@@ -98,6 +98,27 @@ func TestAscendComputeProcessesUsesCachedInfo(t *testing.T) {
 	}
 }
 
+func TestParseAscendProcessesNPUOnlyTable(t *testing.T) {
+	const table = `
+| NPU ID | Name        | Health | Power(W) Temp(C) Hugepages-Usage(page) |
+|        |             | Bus-Id | NPU Util(%) Memory-Usage(MB) HBM-Usage(MB) |
+| 0      | Ascend950DT | OK     | 402.0    47      0 / 0 |
+|        |             | NA     | 44       0 / 0   92038 / 98304 |
+| 1      | Ascend950DT | OK     | 395.0    51      0 / 0 |
+|        |             | NA     | 12       0 / 0   4096 / 98304 |
+| NPU ID                    | Process id    | Process name             | Process memory(MB)       |
+| 0                         | 2018733       | VLLMWorker_TP            | 30212                    |
+| 1                         | 2018734       | VLLMWorker_TP            | 4096                     |
+`
+	want := []ComputeProcess{
+		{PID: 2018733, Name: "VLLMWorker_TP", PCIeBDF: "", MemoryBytes: 30212 << 20},
+		{PID: 2018734, Name: "VLLMWorker_TP", PCIeBDF: "", MemoryBytes: 4096 << 20},
+	}
+	if got := parseAscendProcesses(table); !reflect.DeepEqual(got, want) {
+		t.Fatalf("parseAscendProcesses = %+v, want %+v", got, want)
+	}
+}
+
 func TestAscendComputeProcessesError(t *testing.T) {
 	p := &AscendProber{runner: func(context.Context, ...string) (string, error) {
 		return "", errors.New("dcmi module initialize failed")

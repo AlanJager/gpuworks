@@ -62,6 +62,9 @@ func TestClassOf(t *testing.T) {
 		{"XL4", LinkNVLink, 4},
 		{"XLA", LinkUnknown, 0},
 		{"None", LinkUnknown, 0},
+		{"UB", LinkNVLink, 0},
+		{"UB_SW", LinkNVLink, 0},
+		{"UB4", LinkNVLink, 4},
 		{"???", LinkUnknown, 0},
 	}
 	for _, c := range cases {
@@ -229,6 +232,30 @@ func TestParseAutoAscend910CPhysicalIDs(t *testing.T) {
 	}
 	if !reflect.DeepEqual(topo.FastCliques, [][]int{{0, 1, 2, 3, 4, 5, 6, 7, 8, 9}}) {
 		t.Fatalf("FastCliques = %v", topo.FastCliques)
+	}
+}
+
+func TestParseAutoAscend950DTUBMesh(t *testing.T) {
+	const sample = "       NPU0       NPU1       NPU2       NIC0\n" +
+		"NPU0       X          UB         UB         NA\n" +
+		"NPU1       UB         X          UB         NA\n" +
+		"NPU2       UB         UB         X          NA\n" +
+		"NIC0       NA         NA         NA         X\n"
+	topo, err := ParseAuto(sample)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(topo.GPUs) != 3 {
+		t.Fatalf("GPUs = %+v", topo.GPUs)
+	}
+	if topo.Matrix[0][1].Raw != "UB" || topo.Matrix[0][1].Class != LinkNVLink {
+		t.Fatalf("UB link = %+v", topo.Matrix[0][1])
+	}
+	if !reflect.DeepEqual(topo.FastCliques, [][]int{{0, 1, 2}}) {
+		t.Fatalf("FastCliques = %v, want [[0 1 2]]", topo.FastCliques)
+	}
+	if len(topo.NUMAGroups) != 0 {
+		t.Fatalf("NUMAGroups = %+v, want empty when topo omits NUMA", topo.NUMAGroups)
 	}
 }
 

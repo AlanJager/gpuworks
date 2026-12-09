@@ -3,6 +3,7 @@ package gpu
 import (
 	"context"
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -61,21 +62,90 @@ func (p *AscendProber) rootlessVisibleDevices(indexes []int) (string, error) {
 	return strings.Join(ids, ","), nil
 }
 
-func parseAscendLogicalMapping(out string) (map[[2]int]int, error) {
-	if !strings.Contains(out, "NPU ID") || !strings.Contains(out, "Chip Logic ID") {
-		return nil, fmt.Errorf("Ascend logical device mapping has no recognized header")
+var (
+	npuMappingHeaderSplitRE = regexp.MustCompile(`\t+|\s{2,}`)
+	npuMappingHeaderTokenRE = regexp.MustCompile(`(?i)\b(?:NPU ID|Slot ID|Chip Logic ID|Chip Phy-ID|Chip ID|Chip Name)\b`)
+)
+
+func splitNPUMappingHeader(line string) []string {
+	cols := npuMappingHeaderSplitRE.Split(strings.TrimSpace(line), -1)
+	if len(cols) >= 2 {
+		return cols
 	}
-	result := map[[2]int]int{}
-	for _, line := range strings.Split(out, "\n") {
-		fields := strings.Fields(line)
-		if len(fields) < 4 || fields[2] == "-" {
+	return npuMappingHeaderTokenRE.FindAllString(line, -1)
+}
+
+func parseAscendLogicalMapping(out string) (map[[2]int]int, error) {
+	lines := strings.Split(out, "\n")
+	headerLine := -1
+	npuIdx, chipIdx, logicIdx, phyIdx, nameIdx := -1, -1, -1, -1, -1
+	for i, line := range lines {
+		if !strings.Contains(line, "NPU ID") {
 			continue
 		}
-		npu, e1 := strconv.Atoi(fields[0])
-		chip, e2 := strconv.Atoi(fields[1])
-		logical, e3 := strconv.Atoi(fields[2])
-		if e1 != nil || e2 != nil || e3 != nil || npu < 0 || chip < 0 || logical < 0 {
+		cols := splitNPUMappingHeader(line)
+		nIdx, cIdx, lIdx, pIdx, nmIdx := -1, -1, -1, -1, -1
+		for idx, rawCol := range cols {
+			col := strings.ToLower(strings.TrimSpace(rawCol))
+			switch {
+			case col == "npu id":
+				nIdx = idx
+			case col == "chip id":
+				cIdx = idx
+			case col == "chip logic id":
+				lIdx = idx
+			case col == "chip phy-id" || strings.HasPrefix(col, "chip phy-id "):
+				pIdx = idx
+			case col == "chip name":
+				nmIdx = idx
+			}
+		}
+		if nIdx >= 0 && (cIdx >= 0 || lIdx >= 0 || pIdx >= 0 || nmIdx >= 0) {
+			headerLine = i
+			npuIdx, chipIdx, logicIdx, phyIdx, nameIdx = nIdx, cIdx, lIdx, pIdx, nmIdx
+			break
+		}
+	}
+	if headerLine < 0 {
+		return nil, fmt.Errorf("Ascend logical device mapping has no recognized header")
+	}
+	minFields := max(npuIdx, chipIdx, logicIdx, phyIdx) + 1
+	result := map[[2]int]int{}
+	for _, line := range lines[headerLine+1:] {
+		fields := strings.Fields(line)
+		if len(fields) < minFields {
 			continue
+		}
+		npu, err := strconv.Atoi(fields[npuIdx])
+		if err != nil || npu < 0 {
+			continue
+		}
+		chip := 0
+		if chipIdx >= 0 {
+			chip, err = strconv.Atoi(fields[chipIdx])
+			if err != nil || chip < 0 {
+				continue
+			}
+		}
+		var logical int
+		if logicIdx >= 0 {
+			if fields[logicIdx] == "-" {
+				continue
+			}
+			logical, err = strconv.Atoi(fields[logicIdx])
+			if err != nil || logical < 0 {
+				continue
+			}
+		} else {
+			// Ascend 950DT omits Chip Logic ID (e.g. "NPU ID  Slot ID  Chip ID
+			// Chip Phy-ID  Chip Name"); the logical device ID is the NPU ID.
+			if phyIdx >= 0 && fields[phyIdx] == "-" {
+				continue
+			}
+			if nameIdx >= 0 && nameIdx < len(fields) && strings.EqualFold(fields[nameIdx], "mcu") {
+				continue
+			}
+			logical = npu
 		}
 		key := [2]int{npu, chip}
 		if previous, ok := result[key]; ok && previous != logical {
