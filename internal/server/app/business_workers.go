@@ -86,7 +86,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		workers = append(workers, leaderterm.Every("replicated_settings_follow",
 			"applies the replicated settings to this member's own copies: the data retention of its stores, its telemetry exporter, and on a cluster its update checks, usage report and outbound transport", a.replicated.Follow))
 		if a.replicated.Seeds() {
-			workers = append(workers, leaderterm.Leader("replicated_settings_seed", func(ctx context.Context) { a.replicated.Seed(ctx); <-ctx.Done() }))
+			workers = append(workers, leaderterm.Leader("replicated_settings_seed", func(ctx context.Context) { a.replicated.Seed(ctx, a.store); <-ctx.Done() }))
 		}
 	}
 	if a.ext != nil {

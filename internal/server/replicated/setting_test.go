@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -308,7 +309,7 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 		t.Fatal("a group with a seeded setting does not seed")
 	}
 	start := time.Now()
-	ga.Seed(context.Background())
+	ga.Seed(context.Background(), ms[0])
 	if raw, found, _ := ms[0].LookupSettingRow(key); !found || raw != "11" || a.Get() != 11 || lines.count("WARN") != 1 {
 		t.Fatalf("after a failed try and a retry: %q %v, in effect %d, %d warnings", raw, found, a.Get(), lines.count("WARN"))
 	}
@@ -321,7 +322,7 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 
 	gb, _ := newGroup()
 	b := mustSetting(t, gb, ms[1], Spec[int]{Key: key, Codec: intCodec, Fallback: 22, Seed: true})
-	gb.Seed(context.Background())
+	gb.Seed(context.Background(), ms[1])
 	if raw, _, _ := ms[1].LookupSettingRow(key); raw != "11" || b.Get() != 11 {
 		t.Fatalf("a second seed replaced the row: %q, in effect %d", raw, b.Get())
 	}
@@ -333,11 +334,88 @@ func TestSeedWritesTheFallbackOnlyWhereTheRowIsAbsent(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	start = time.Now()
-	gb.Seed(ctx)
+	gb.Seed(ctx, ms[1])
 	if time.Since(start) > time.Second {
 		t.Fatal("the seed outlived its term")
 	}
 	if g, _ := newGroup(); g.Seeds() {
 		t.Fatal("an empty group seeds")
+	}
+}
+
+// recordingRows is Rows that records every call by method and key.
+type recordingRows struct {
+	Rows
+	mu    sync.Mutex
+	calls []string
+}
+
+func (r *recordingRows) record(call string) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.calls = append(r.calls, call)
+}
+
+func (r *recordingRows) recorded() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]string(nil), r.calls...)
+}
+
+func (r *recordingRows) LookupSettingRow(k string) (string, bool, error) {
+	r.record("lookup " + k)
+	return r.Rows.LookupSettingRow(k)
+}
+
+func (r *recordingRows) SaveSettingRow(ctx context.Context, k, value string) error {
+	r.record("save " + k)
+	return r.Rows.SaveSettingRow(ctx, k, value)
+}
+
+func (r *recordingRows) SeedSettingRow(ctx context.Context, k, value string) (bool, error) {
+	r.record("seed " + k)
+	return r.Rows.SeedSettingRow(ctx, k, value)
+}
+
+func (r *recordingRows) ReplaceSettingRow(ctx context.Context, k, value string, unchanged func(raw string, found bool) bool) error {
+	r.record("replace " + k)
+	return r.Rows.ReplaceSettingRow(ctx, k, value, unchanged)
+}
+
+// Seed writes and reads back through the rows it is given, not through the
+// rows the setting was built with, so a leader can seed through rows bound
+// to its term.
+func TestSeedGoesThroughTheRowsItIsGiven(t *testing.T) {
+	open := func(name string) *store.Store {
+		st, err := store.Open(memdb.DSN(t, name), bus.New())
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = st.Close() })
+		return st
+	}
+	// Two databases, so a write through the wrong rows shows.
+	built := &recordingRows{Rows: open("built")}
+	given := &recordingRows{Rows: open("given")}
+	g, _ := newGroup()
+	a := mustSetting(t, g, built, Spec[int]{Key: key, Codec: intCodec, Fallback: 11, Seed: true})
+	before := built.recorded()
+
+	g.Seed(context.Background(), given)
+
+	if got, want := given.recorded(), []string{"seed " + key, "lookup " + key}; !slices.Equal(got, want) {
+		t.Fatalf("calls through the given rows = %q, want %q", got, want)
+	}
+	if got := built.recorded(); !slices.Equal(got, before) {
+		t.Fatalf("the seed went through the rows the setting was built with: %q after %q", got, before)
+	}
+	if raw, found, _ := given.Rows.LookupSettingRow(key); !found || raw != "11" {
+		t.Fatalf("the given rows hold %q %v, want the fallback", raw, found)
+	}
+	if _, found, _ := built.Rows.LookupSettingRow(key); found {
+		t.Fatal("the seed wrote through the rows the setting was built with")
+	}
+	if v, found := a.Stored(); !found || v != 11 {
+		t.Fatalf("in effect after the seed: %d, row found %v", v, found)
 	}
 }

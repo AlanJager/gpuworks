@@ -147,11 +147,14 @@ func (s *Setting[T]) OnChange(apply func(T)) {
 // fails keeps the value in effect, is logged once until a read succeeds and
 // is returned. A value that does not decode keeps the value in effect and is
 // logged once per value.
-func (s *Setting[T]) Refresh() error {
+func (s *Setting[T]) Refresh() error { return s.refreshFrom(s.rows) }
+
+// refreshFrom is Refresh reading through rows.
+func (s *Setting[T]) refreshFrom(rows Rows) error {
 	s.mu.Lock()
 	saves := s.saves
 	s.mu.Unlock()
-	raw, found, err := s.rows.LookupSettingRow(s.spec.Key)
+	raw, found, err := rows.LookupSettingRow(s.spec.Key)
 
 	s.applyMu.Lock()
 	defer s.applyMu.Unlock()
@@ -254,9 +257,10 @@ func (s *Setting[T]) commit(v T, raw string, write func() error) error {
 	return nil
 }
 
-// seed writes Fallback when the row does not exist and reports whether it
-// wrote; a Setting without Spec.Seed writes nothing.
-func (s *Setting[T]) seed(ctx context.Context) (bool, error) {
+// seed writes Fallback through rows when the row does not exist, reads the
+// row back through the same rows, and reports whether it wrote; a Setting
+// without Spec.Seed writes nothing.
+func (s *Setting[T]) seed(ctx context.Context, rows Rows) (bool, error) {
 	if !s.spec.Seed {
 		return false, nil
 	}
@@ -264,11 +268,11 @@ func (s *Setting[T]) seed(ctx context.Context) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	wrote, err := s.rows.SeedSettingRow(ctx, s.spec.Key, raw)
+	wrote, err := rows.SeedSettingRow(ctx, s.spec.Key, raw)
 	if err != nil || !wrote {
 		return false, err
 	}
-	return true, s.Refresh()
+	return true, s.refreshFrom(rows)
 }
 
 func (s *Setting[T]) seeds() bool { return s.spec.Seed }
@@ -277,7 +281,7 @@ func (s *Setting[T]) seeds() bool { return s.spec.Seed }
 type follower interface {
 	Key() string
 	Refresh() error
-	seed(ctx context.Context) (bool, error)
+	seed(ctx context.Context, rows Rows) (bool, error)
 	seeds() bool
 }
 
@@ -358,11 +362,14 @@ func (g *Group) Follow(ctx context.Context) {
 }
 
 // Seed writes the fallback of every seeded setting whose row does not exist,
-// retrying from 2 s doubling up to a minute until all committed or ctx ends.
-// The leader runs it once per term: the first leader of a new cluster is the
-// member that created it, so the cluster starts from that member's
-// configuration; a row that exists is never replaced.
-func (g *Group) Seed(ctx context.Context) {
+// through rows rather than the rows each setting was built with, and reads
+// the written rows back through the same rows; it retries from 2 s doubling
+// up to a minute until all committed or ctx ends. The leader runs it once per
+// term, with rows bound to that term: the first leader of a new cluster is
+// the member that created it, so the cluster starts from that member's
+// configuration; a row that exists is never replaced, so a seed cut short by
+// the end of a term is completed by the next one.
+func (g *Group) Seed(ctx context.Context, rows Rows) {
 	pending := []follower{}
 	for _, f := range g.all() {
 		if f.seeds() {
@@ -372,7 +379,7 @@ func (g *Group) Seed(ctx context.Context) {
 	for wait := 2 * time.Second; len(pending) > 0; wait = min(2*wait, time.Minute) {
 		var failed []follower
 		for _, f := range pending {
-			wrote, err := f.seed(ctx)
+			wrote, err := f.seed(ctx, rows)
 			switch {
 			case err != nil:
 				failed = append(failed, f)

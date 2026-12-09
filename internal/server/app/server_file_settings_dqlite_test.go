@@ -81,7 +81,7 @@ func TestServerFileSettingsSavedThroughOneMemberAreEnforcedByEveryMember(t *test
 	}
 
 	l := leaderIndex()
-	groups[l].Seed(ctx)
+	groups[l].Seed(ctx, f.stores[l])
 	seeded := locals[l]
 	allEnforce("seed from the leader's server.yaml", seeded)
 
@@ -132,7 +132,7 @@ func TestServerFileSettingsSavedThroughOneMemberAreEnforcedByEveryMember(t *test
 		t.Fatalf("leadership did not move to member %d: %v", target, moved)
 	}
 	// The new leader's term seeds nothing over the rows the cluster has.
-	groups[target].Seed(ctx)
+	groups[target].Seed(ctx, f.stores[target])
 	allEnforce("after the leader moved", save(follower, "nightly", clustersettings.OutboundPolicy{RestrictPrivateHosts: true, AllowPrivateHosts: []string{"192.168.7.0/24"}}))
 	allEnforce("saved through the old leader", save(l, "release", clustersettings.OutboundPolicy{AllowPrivateHosts: []string{}}))
 }

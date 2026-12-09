@@ -97,7 +97,7 @@ func TestAClusterWithoutTheRowsActsOnServerYAMLUntilTheLeaderSeedsThem(t *testin
 	if !g.Seeds() {
 		t.Fatal("the server.yaml settings are not seeded")
 	}
-	g.Seed(context.Background())
+	g.Seed(context.Background(), st)
 	want := map[store.SettingKey]string{
 		store.SettingUpdateChannel: `"release"`, store.SettingAutoCheckUpdates: `true`, store.SettingUsageReport: `true`,
 		store.SettingOutboundPolicy: `{"restrict_private_hosts":true,"allow_private_hosts":["registry.internal"]}`,
@@ -106,7 +106,7 @@ func TestAClusterWithoutTheRowsActsOnServerYAMLUntilTheLeaderSeedsThem(t *testin
 		t.Fatalf("seeded = %v\nwant %v", got, want)
 	}
 	other, og := member(st, Values{UpdateChannel: "nightly"}, slog.New(slog.DiscardHandler))
-	og.Seed(context.Background())
+	og.Seed(context.Background(), st)
 	if got := other.Current(); !equal(got, yaml) {
 		t.Fatalf("the second member acts on %+v, want the cluster's %+v", got, yaml)
 	}
@@ -120,7 +120,7 @@ func TestAClusterWithoutTheRowsActsOnServerYAMLUntilTheLeaderSeedsThem(t *testin
 func TestAMemberWhoseServerYAMLDiffersWarnsOnceAndFollowsTheCluster(t *testing.T) {
 	st := openStore(t)
 	_, g := member(st, yaml, slog.New(slog.DiscardHandler))
-	g.Seed(context.Background())
+	g.Seed(context.Background(), st)
 	log, lines := newLog()
 	local := Values{UpdateChannel: "nightly", AutoCheckUpdates: true, UsageReport: false,
 		Outbound: OutboundPolicy{RestrictPrivateHosts: true, AllowPrivateHosts: []string{"10.9.9.9"}}}
