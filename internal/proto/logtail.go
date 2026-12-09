@@ -29,8 +29,11 @@ const (
 	// (the instance) gives it a new log.
 	ErrorLogFollowBroken = "LOG_FOLLOW_BROKEN"
 	// ErrorLogFollowUnavailable: the agent could not open the container's
-	// log ({runtime}): no runtime is configured, or the runtime refused.
+	// log through its runtime ({runtime}).
 	ErrorLogFollowUnavailable = "LOG_FOLLOW_UNAVAILABLE"
+	// ErrorLogFollowNoRuntime: the node has no container runtime configured,
+	// so there is no log to open.
+	ErrorLogFollowNoRuntime = "LOG_FOLLOW_NO_RUNTIME"
 )
 
 // LogtailEnd is the end frame of a logtail stream: why it ended, with the
@@ -55,6 +58,8 @@ func (e *LogtailEnd) Error() string {
 		return fmt.Sprintf("the %s log reader for the container ended %d times in a row while the container runs; its log may be damaged, recreate the instance", e.Runtime, e.Restarts)
 	case ErrorLogFollowUnavailable:
 		return fmt.Sprintf("the container's log could not be opened through %s", e.Runtime)
+	case ErrorLogFollowNoRuntime:
+		return "the node has no container runtime configured"
 	}
 	return "the log stream ended: " + e.Code
 }

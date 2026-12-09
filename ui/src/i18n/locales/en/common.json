@@ -344,6 +344,7 @@
     "LOG_FOLLOW_CONTAINER_STOPPED": "The instance's container is not running, so there is nothing to follow.",
     "LOG_FOLLOW_BROKEN": "The {{runtime}} log reader for this container ended {{restarts}} times in a row while the container runs; its log file is likely damaged (for example by a full disk). Recreate the instance to restore live logs; the log center still has what was shipped.",
     "LOG_FOLLOW_UNAVAILABLE": "The agent could not open the container's log through {{runtime}}.",
+    "LOG_FOLLOW_NO_RUNTIME": "This node has no container runtime configured, so there is no container log to open.",
     "LOG_STREAM_ENDED": "The live log ended without a reason.",
     "LOGIN_THROTTLED": "Too many login attempts. Please try again later.",
     "PASSWORD_LENGTH": "The password must have {{min}}–{{max}} characters. Choose another.",

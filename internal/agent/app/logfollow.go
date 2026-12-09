@@ -160,9 +160,11 @@ type logFollow struct {
 	// yet (a container still being created) instead of ending.
 	waitForLog bool
 	state      *logFollowState
-	// wait before the next reader after the nth quick end; 0 is the default
-	// backoff (1 s, doubling, at most logReaderWaitMax).
+	// wait before the next reader; 0 is the default backoff (1 s, doubling
+	// with each quick end in a row, at most logReaderWaitMax).
 	wait time.Duration
+	// quickEnd overrides logReaderQuickEnd in tests.
+	quickEnd time.Duration
 	// wake, once closed, cuts the wait before the next reader short: a
 	// removal is draining the container, whose last lines the next reader
 	// must get before the drain gives up on a quiet stream.
@@ -210,10 +212,14 @@ func (f *logFollow) run(ctx context.Context) error {
 			}
 			return &proto.LogtailEnd{Code: proto.ErrorLogFollowContainerStopped}
 		}
-		if time.Since(start) >= logReaderQuickEnd {
+		// A reader that lasted is not a quick end, and ends the run of them:
+		// a follow lives as long as its instance, and ends spread over days
+		// say nothing about the log.
+		if time.Since(start) >= f.quickEndAfter() {
 			f.state.quickEnds = 0
+		} else {
+			f.state.quickEnds++
 		}
-		f.state.quickEnds++
 		if f.state.quickEnds >= logReaderQuickEnds {
 			return &proto.LogtailEnd{Code: proto.ErrorLogFollowBroken, Runtime: f.driver.Name(), Restarts: f.state.quickEnds}
 		}
@@ -240,7 +246,14 @@ func (f *logFollow) backoff() time.Duration {
 	if f.wait > 0 {
 		return f.wait
 	}
-	return min(time.Second<<(f.state.quickEnds-1), logReaderWaitMax)
+	return min(time.Second<<max(f.state.quickEnds-1, 0), logReaderWaitMax)
+}
+
+func (f *logFollow) quickEndAfter() time.Duration {
+	if f.quickEnd > 0 {
+		return f.quickEnd
+	}
+	return logReaderQuickEnd
 }
 
 // open opens the next reader: the last tail lines first, then, on a runtime

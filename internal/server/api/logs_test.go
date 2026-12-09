@@ -184,6 +184,8 @@ func TestInstanceLogsEndsWithTheAgentsReason(t *testing.T) {
 		{proto.LogtailEnd{Code: proto.ErrorLogFollowUnavailable, Runtime: "nerdctl"},
 			`{"code":"LOG_FOLLOW_UNAVAILABLE","error":"the container's log could not be opened through nerdctl","params":{"runtime":"nerdctl"},"retry":true}`},
 		// A code of a newer agent: shown as it is, followed again.
+		{proto.LogtailEnd{Code: proto.ErrorLogFollowNoRuntime},
+			`{"code":"LOG_FOLLOW_NO_RUNTIME","error":"the node has no container runtime configured","retry":true}`},
 		{proto.LogtailEnd{Code: "LOG_FOLLOW_SOMETHING_NEW"},
 			`{"code":"LOG_FOLLOW_SOMETHING_NEW","error":"the log stream ended: LOG_FOLLOW_SOMETHING_NEW","retry":true}`},
 	} {

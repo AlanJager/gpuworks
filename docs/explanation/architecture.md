@@ -55,7 +55,7 @@ agent 主动连接 `wss://server/api/v1/agent/connect`，升级后通过 yamux �
 
 - `ctrl`：双向 JSON Lines 控制消息，envelope 为 `{"t":"...","id":...,"d":{...}}`；
 - `telemetry`：agent 在数据通道上打开，上送指标与日志批次，格式与 ctrl 消息相同；server 不支持（老版本）或 agent 不开数据通道（`--data-lane=false`）时这些批次仍走 ctrl；数据通道在握手后 30 秒内未连上时，该连接先走 ctrl，连上后切到数据通道，见 [ADR 0064](../adr/0064-telemetry-stream-on-the-data-lane.md)；
-- `logtail`：实时日志追踪，按行传输容器输出；server 在 hello 里宣告 `logtail.end` 时，agent 在流的最后写一个结束帧（`\x1e` 加 JSON `{"code", "runtime"?, "restarts"?}`），说明跟随为什么结束：`LOG_FOLLOW_CONTAINER_STOPPED`（容器没在运行）、`LOG_FOLLOW_BROKEN`（容器运行中，运行时的日志读取进程反复刚开始就退出）、`LOG_FOLLOW_UNAVAILABLE`（打不开容器日志）；以 `\x1e` 开头的容器行前面再加一个 `\x1e`，读取端去掉它，所以容器输出不会被读成结束帧。没有宣告这项能力的老 server 收到的是不带结束帧的原始行；老 agent 的流没有结束帧，server 把它当作原因未知的结束；
+- `logtail`：实时日志追踪，按行传输容器输出；server 在 hello 里宣告 `logtail.end` 时，agent 在流的最后写一个结束帧（`\x1e` 加 JSON `{"code", "runtime"?, "restarts"?}`），说明跟随为什么结束：`LOG_FOLLOW_CONTAINER_STOPPED`（容器没在运行）、`LOG_FOLLOW_BROKEN`（容器运行中，运行时的日志读取进程反复刚开始就退出）、`LOG_FOLLOW_UNAVAILABLE`（打不开容器日志）、`LOG_FOLLOW_NO_RUNTIME`（节点没有配置容器运行时）；以 `\x1e` 开头的容器行前面再加一个 `\x1e`，读取端去掉它，所以容器输出不会被读成结束帧。没有宣告这项能力的老 server 收到的是不带结束帧的原始行；老 agent 的流没有结束帧，server 把它当作原因未知的结束；
 - `tunnel`：到实例的数据面；
 - `model.read`/`model.write`、`image.read`/`image.write`：模型目录和 docker save/load 流；
 - `terminal`：host 或 container 的交互 pty。

@@ -545,7 +545,7 @@ func partitionAssetFingerprint(reports []proto.AssetReport) string {
 // server's line scanner. Without follow it writes the last 200 lines.
 func (n *NodeRuntime) StreamLogs(ctx context.Context, ref string, follow bool, w io.Writer) error {
 	if n.engine == nil || n.engine.Driver() == nil {
-		return &proto.LogtailEnd{Code: proto.ErrorLogFollowUnavailable}
+		return &proto.LogtailEnd{Code: proto.ErrorLogFollowNoRuntime}
 	}
 	driver, name := n.engine.Driver(), n.engine.ContainerNameFor(ref)
 	bw := bufio.NewWriter(w)

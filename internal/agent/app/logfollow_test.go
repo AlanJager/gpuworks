@@ -34,7 +34,8 @@ type stampedLogDriver struct {
 	endNext  int // the next endNext readers end after writing what the log holds
 	stopped  bool
 	openErr  error
-	active   int // follow readers whose writer goroutine still runs
+	active   int           // follow readers whose writer goroutine still runs
+	cut      chan struct{} // closed by endOpenReaders
 }
 
 type stampedEntry struct {
@@ -50,7 +51,7 @@ type stampedOpen struct {
 }
 
 func newStampedLogDriver() *stampedLogDriver {
-	return &stampedLogDriver{name: "docker", appended: make(chan struct{})}
+	return &stampedLogDriver{name: "docker", appended: make(chan struct{}), cut: make(chan struct{})}
 }
 
 func (d *stampedLogDriver) Name() string { return d.name }
@@ -113,7 +114,7 @@ func (d *stampedLogDriver) read(ctx context.Context, stamped, follow bool, tail 
 		return io.NopCloser(strings.NewReader(b.String())), nil
 	}
 	pr, pw := io.Pipe()
-	next, wait := len(d.entries), d.appended
+	next, wait, cut := len(d.entries), d.appended, d.cut
 	d.active++
 	go func() {
 		defer func() {
@@ -127,6 +128,9 @@ func (d *stampedLogDriver) read(ctx context.Context, stamped, follow bool, tail 
 		for {
 			select {
 			case <-ctx.Done():
+				pw.Close()
+				return
+			case <-cut:
 				pw.Close()
 				return
 			case <-wait:
@@ -143,6 +147,15 @@ func (d *stampedLogDriver) read(ctx context.Context, stamped, follow bool, tail 
 		}
 	}()
 	return pr, nil
+}
+
+// endOpenReaders ends the follow readers open now, as a container restart
+// ends `docker logs -f`.
+func (d *stampedLogDriver) endOpenReaders() {
+	d.mu.Lock()
+	close(d.cut)
+	d.cut = make(chan struct{})
+	d.mu.Unlock()
 }
 
 func (d *stampedLogDriver) setStopped(stopped bool) {
@@ -267,8 +280,7 @@ type unstampedLogDriver struct{ *stampedLogDriver }
 func (d *unstampedLogDriver) StampedLogs() {}
 
 // Readers that keep ending right after they open, while the container
-// runs, end the follow as broken, with the runtime and the count; a reader
-// that lasted logReaderQuickEnd does not count.
+// runs, end the follow as broken, with the runtime and the count.
 func TestFollowEndsBrokenWhenReadersKeepEnding(t *testing.T) {
 	d := newStampedLogDriver()
 	d.add(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), "x")
@@ -285,6 +297,45 @@ func TestFollowEndsBrokenWhenReadersKeepEnding(t *testing.T) {
 	}
 	if n := len(d.openLog()); n != logReaderQuickEnds {
 		t.Fatalf("%d readers, want %d", n, logReaderQuickEnds)
+	}
+}
+
+// A reader that lasted logReaderQuickEnd before it ended is not a quick end
+// and ends the run of them: two quick ends, a long reader, two more quick
+// ends do not make the follow broken; a third in a row does. A follow lives
+// as long as its instance, so ends days apart must not add up.
+func TestFollowCountsOnlyQuickEndsInARow(t *testing.T) {
+	const quick = 300 * time.Millisecond
+	d := newStampedLogDriver()
+	d.add(time.Date(2026, 12, 9, 10, 0, 0, 0, time.UTC), "x")
+	d.setEndNext(2)
+	c := &collected{}
+	fl := &logFollow{driver: d, container: "c", tail: 200, state: &logFollowState{}, wait: time.Millisecond, quickEnd: quick, deliver: c.deliver}
+	done := make(chan error, 1)
+	go func() { done <- fl.run(t.Context()) }()
+
+	waitOpens(t, d, 3) // two quick ends; the third reader stays open
+	time.Sleep(quick + 100*time.Millisecond)
+	d.setEndNext(2)
+	d.endOpenReaders()
+	waitOpens(t, d, 6) // two more quick ends; the sixth reader stays open
+	select {
+	case err := <-done:
+		t.Fatalf("the follow ended after a long reader and two quick ends: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	d.endOpenReaders() // the sixth reader ends quickly: three in a row
+	select {
+	case err := <-done:
+		var end *proto.LogtailEnd
+		if !errors.As(err, &end) || end.Code != proto.ErrorLogFollowBroken || end.Restarts != logReaderQuickEnds {
+			t.Fatalf("run = %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("three quick ends in a row did not end the follow")
+	}
+	if got := len(d.openLog()); got != 6 {
+		t.Fatalf("%d readers, want 6", got)
 	}
 }
 

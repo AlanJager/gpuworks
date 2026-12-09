@@ -77,6 +77,7 @@ func TestLogtailEndFallbacks(t *testing.T) {
 		{LogtailEnd{Code: ErrorLogFollowContainerStopped}, "not running"},
 		{LogtailEnd{Code: ErrorLogFollowBroken, Runtime: "docker", Restarts: 3}, "docker log reader for the container ended 3 times"},
 		{LogtailEnd{Code: ErrorLogFollowUnavailable, Runtime: "nerdctl"}, "through nerdctl"},
+		{LogtailEnd{Code: ErrorLogFollowNoRuntime}, "no container runtime"},
 	} {
 		if got := tc.end.Error(); !strings.Contains(got, tc.want) {
 			t.Fatalf("%s: %q does not contain %q", tc.end.Code, got, tc.want)

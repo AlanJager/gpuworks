@@ -55,7 +55,7 @@ Stream types include:
 
 - `ctrl`: bidirectional JSON Lines control messages, with an envelope of `{"t":"...","id":...,"d":{...}}`;
 - `telemetry`: opened by the agent on the data lane to ship metric and log batches, in the same format as ctrl messages; against an older server that does not support it, or with `--data-lane=false`, these batches stay on ctrl; if the data lane has not attached within 30 s of the handshake, that connection's batches go on ctrl until it does. See [ADR 0064](../adr/0064-telemetry-stream-on-the-data-lane.md);
-- `logtail`: live log tailing, the container's output line by line. When the server advertises `logtail.end` in its hello, the agent ends the stream with an end frame (`\x1e` followed by JSON `{"code", "runtime"?, "restarts"?}`) that says why the follow ended: `LOG_FOLLOW_CONTAINER_STOPPED` (the container is not running), `LOG_FOLLOW_BROKEN` (the container runs but the runtime's log reader keeps ending right after it starts), `LOG_FOLLOW_UNAVAILABLE` (the container's log could not be opened). A container line that begins with `\x1e` is sent with one more `\x1e` in front, which the reader removes, so container output never reads as an end frame. An older server that does not advertise the capability gets plain lines without a frame; the stream of an older agent has no end frame, and the server treats its end as one without a reason;
+- `logtail`: live log tailing, the container's output line by line. When the server advertises `logtail.end` in its hello, the agent ends the stream with an end frame (`\x1e` followed by JSON `{"code", "runtime"?, "restarts"?}`) that says why the follow ended: `LOG_FOLLOW_CONTAINER_STOPPED` (the container is not running), `LOG_FOLLOW_BROKEN` (the container runs but the runtime's log reader keeps ending right after it starts), `LOG_FOLLOW_UNAVAILABLE` (the container's log could not be opened), `LOG_FOLLOW_NO_RUNTIME` (the node has no container runtime configured). A container line that begins with `\x1e` is sent with one more `\x1e` in front, which the reader removes, so container output never reads as an end frame. An older server that does not advertise the capability gets plain lines without a frame; the stream of an older agent has no end frame, and the server treats its end as one without a reason;
 - `tunnel`: the data plane to instances;
 - `model.read`/`model.write`, `image.read`/`image.write`: model directories and docker save/load streams;
 - `terminal`: interactive pty on a host or in a container.
@@ -134,7 +134,7 @@ the sole entry point for adding dGPU backends. See the [ADR Index](../adr/README
 
 <!-- translation-source-sha256: a1f1235886671543731830a27556c39cbe553571d0e106201087599e437a410e ## Overview -->
 
-<!-- translation-source-sha256: 95ad7da0708c415ea752fcc4a00a64fff4daed4dc7d7bfd65a0ca21d2e5948d1 ## Connections and Streams -->
+<!-- translation-source-sha256: 670ce4beb35073e892fd25c233b5b0db74298644ded98608ddac564823aaa7e0 ## Connections and Streams -->
 
 <!-- translation-source-sha256: 5a757a40072e7ba11430339d8a8cf9cb5e91a3150902d164cd2a8e4f24bb4cbf ## Server Resource and Run Lifetimes -->
 
