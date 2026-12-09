@@ -360,6 +360,12 @@ type MonitorDeployment struct {
 	// GET /logs/search?instances=... (plan §3.2, §9) - always a
 	// (possibly empty) list, never null.
 	LogInstances []string `json:"log_instances"`
+	// LiveInstances is the deployment's instance UUIDs that exist right
+	// now - the instances the deployments page can open. LogInstances also
+	// names replicas already removed whose logs fall in the range; a client
+	// that links an instance links only those listed here. Always a
+	// (possibly empty) list, never null.
+	LiveInstances []string `json:"live_instances"`
 	// PD is the PD disaggregation summary of a PD deployment; absent for
 	// every other deployment. Each figure is null until it has data.
 	PD *MonitorPD `json:"pd,omitempty"`

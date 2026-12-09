@@ -290,6 +290,9 @@ export interface MonitorDeployment {
   // necessarily identical to `replicas` (e.g. a replica that has since
   // stopped or failed can still have logs worth showing).
   log_instances: string[];
+  // The instances that exist now - the ones the deployments page can open.
+  // log_instances also names replicas since removed whose logs are in range.
+  live_instances: string[];
   // Set only for a PD deployment (ADR 0028); an ordinary deployment never
   // carries this and the page never renders the PD card for it.
   pd?: MonitorDeploymentPd;
