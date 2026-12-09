@@ -51,6 +51,47 @@ if violations:
         print("  %s:%d: %s" % (ci_file, number, text), file=sys.stderr)
     raise SystemExit(1)
 
+# The HA guards (make test-ha-guards) run in GitHub's merge queue only, on
+# self-hosted runners with the helper fetched by protocol version
+# (.github/workflows/ha-guards.yml). Nothing else runs them, so the job must
+# keep its trigger, runner label, both parts, the fetch and the target, and
+# may not be made optional.
+def ha_guard_errors(path):
+    if not path.exists():
+        return ["missing: the HA guards run nowhere else"]
+    text = path.read_text()
+    errors = []
+    on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", text)
+    if not on or not re.search(r"(?m)^  merge_group:", on.group(1)):
+        errors.append("must run on merge_group")
+    job = re.search(r"(?ms)^  ha-guards:\n(.*?)(?=^  \S|\Z)", text)
+    if not job:
+        return errors + ["has no ha-guards job"]
+    body = job.group(1)
+    runs_on = re.search(r"(?m)^    runs-on:\s*\[([^\]]*)\]", body)
+    labels = [label.strip() for label in runs_on.group(1).split(",")] if runs_on else []
+    if "self-hosted" not in labels or "ha-helper" not in labels:
+        errors.append("ha-guards must run on runs-on [self-hosted, ..., ha-helper]")
+    parts = re.search(r"(?m)^        part:\s*\[([^\]]*)\]", body)
+    if not parts or sorted(x.strip() for x in parts.group(1).split(",")) != ["matrix", "rest"]:
+        errors.append("ha-guards must run the parts matrix and rest")
+    if "python3 -B scripts/ha_guards.py fetch " not in body:
+        errors.append("ha-guards must fetch the helper with scripts/ha_guards.py fetch")
+    if not re.search(r"(?m)^        run: make test-ha-guards HA_GUARDS_PART=\$\{\{ matrix\.part \}\}$", body):
+        errors.append("ha-guards must run make test-ha-guards HA_GUARDS_PART=${{ matrix.part }}")
+    if re.search(r"(?m)^    if:", body) or "continue-on-error" in body:
+        errors.append("ha-guards may not be conditional or allowed to fail")
+    return errors
+
+import re
+guards = pathlib.Path(".github/workflows/ha-guards.yml")
+if pathlib.Path(".github/workflows").is_dir():
+    errors = ha_guard_errors(guards)
+    if errors:
+        for error in errors:
+            print("%s: %s" % (guards, error), file=sys.stderr)
+        raise SystemExit(1)
+
 if not path.exists():
     print("ci yaml check passed (%d workflows, no .gitlab-ci.yml)" % len(workflows))
     raise SystemExit(0)
