@@ -3688,7 +3688,7 @@ specs:
 # that image is a v6 code object (EI_ABIVERSION 4) while the driver on the BW
 # box we have (6.3.31-V1.5.3.beta) loads only v5, so each forward dies with
 # hipErrorNoBinaryForGpu -- see the README. It needs a node whose driver ships
-# with DTK 26.10; on the older driver use the SGLang int8 recipes below, which
+# with DTK 26.10; on the older driver use the SGLang int8 recipes above, which
 # are measured.
 #
 # Why W4A8 is a memory recipe and not a compute one on this card: of the 35B
