@@ -21,6 +21,14 @@ import (
 
 var ErrUnavailable = errors.New("replicated database requires a Linux build with the dqlite build tag")
 
+// ErrMembershipChangeInProgress means the database leader refused a role
+// change or a removal because it is still carrying out another one, such as
+// promoting a spare whose log is still catching up. The refused request
+// changed nothing. Raft bounds the change in progress (at most ten catch-up
+// rounds, none longer than five seconds), so the same request can be made
+// again once it ends.
+var ErrMembershipChangeInProgress = errors.New("the database leader is still carrying out another membership change")
+
 // DatabaseConfig contains transport settings, not admission credentials. The
 // caller must authorize a joining member before giving it cluster TLS material.
 type DatabaseConfig struct {

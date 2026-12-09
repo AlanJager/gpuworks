@@ -83,8 +83,12 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 const joinSpareSettle = 10 * time.Second
 
 // joinLeaveVotingBound bounds giving up a voting role after a join that did
-// not finish: a leadership transfer and one role change.
-const joinLeaveVotingBound = 15 * time.Second
+// not finish: a leadership transfer and a role change, which the leader
+// refuses while it is still promoting another member. Raft gives a promotion
+// up after ten catch-up rounds or one round longer than five seconds, about
+// fifty seconds at most, so the bound outlasts one promotion
+// (docs/adr/0137, decision 10).
+const joinLeaveVotingBound = 60 * time.Second
 
 // joinMembers is the membership the join observes.
 type joinMembers interface {

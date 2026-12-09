@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
@@ -135,6 +136,9 @@ func (c MembershipChange) Replace(ctx context.Context, oldID, newID uint64, oldK
 // GiveUpVotingRole is the last step of a join that did not finish
 // (docs/adr/0137, decision 10): when member id already votes, it hands the
 // leadership to another voter if it holds it, and then becomes a spare.
+// While the leader is still carrying out another membership change, such as
+// promoting a spare that is catching up, it refuses the role change; that
+// refusal is asked again until ctx ends.
 // The leader then promotes another online spare as it would for any member
 // that went away. A member that does not vote is left as it is; so is the
 // only voter, with an error. The member stays in the membership, so a later
@@ -168,13 +172,43 @@ func (c MembershipChange) GiveUpVotingRole(ctx context.Context, id uint64, log *
 			return fmt.Errorf("hand the leadership over before giving up the joining member's voting role: %w", err)
 		}
 	}
-	if err := c.db.Assign(ctx, id, "spare"); err != nil {
+	if err := retryWhileMembershipChanges(ctx, func() error { return c.db.Assign(ctx, id, "spare") }); err != nil {
 		return fmt.Errorf("give up the joining member's voting role: %w", err)
 	}
 	if log != nil {
 		log.Warn("a join that did not finish gave up its voting role", "member", id, "voters_before", self.Voters)
 	}
 	return nil
+}
+
+// membershipChangeRetry is how soon a role change the leader refused while
+// another membership change was in progress is asked again, doubling up to
+// its maximum. A promotion's catch-up rounds end within seconds each.
+var (
+	membershipChangeRetryInitial = 250 * time.Millisecond
+	membershipChangeRetryMax     = 2 * time.Second
+)
+
+// retryWhileMembershipChanges calls change until the leader stops refusing
+// it for another membership change in progress
+// (cluster.ErrMembershipChangeInProgress), which raft bounds. Any other
+// answer, and ctx ending, is returned; a refusal ctx ended joins ctx's error.
+func retryWhileMembershipChanges(ctx context.Context, change func() error) error {
+	delay := membershipChangeRetryInitial
+	for {
+		err := change()
+		if !errors.Is(err, cluster.ErrMembershipChangeInProgress) {
+			return err
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return errors.Join(err, ctx.Err())
+		case <-timer.C:
+		}
+		delay = min(2*delay, membershipChangeRetryMax)
+	}
 }
 
 // RemoveClusterMember is MembershipChange.Remove without a revocation: the

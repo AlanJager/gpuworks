@@ -217,7 +217,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Remove(ctx, id)
+		return membershipChangeRefusal(c.Remove(ctx, id))
 	}
 	db.assign = func(ctx context.Context, id uint64, role string) error {
 		var nodeRole client.NodeRole
@@ -236,7 +236,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Assign(ctx, id, nodeRole)
+		return membershipChangeRefusal(c.Assign(ctx, id, nodeRole))
 	}
 	db.presented = func(ctx context.Context) (*x509.Certificate, error) {
 		return presentedMemberCertificate(ctx, cfg.DialTLS, info.Address)

@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -165,8 +166,16 @@ type fakeJoinRoles struct {
 	transferErr error
 	assignErr   error
 	removeErr   error
-	calls       []string
+	// changing is how many role changes the leader refuses first because
+	// it is still carrying out another membership change.
+	changing int
+	calls    []string
 }
+
+// changeInProgress is the leader's refusal as the cluster adapter returns
+// it (cluster.membershipChangeRefusal): the sentinel over the gateway's
+// answer, which the client renders as its description and code.
+var changeInProgress = fmt.Errorf("%w: %w", cluster.ErrMembershipChangeInProgress, errors.New("a configuration change is already in progress (5)"))
 
 func (f *fakeJoinRoles) Leader(context.Context) (cluster.Member, error) {
 	if f.leaderErr != nil {
@@ -188,6 +197,10 @@ func (f *fakeJoinRoles) Assign(_ context.Context, id uint64, role string) error 
 	f.calls = append(f.calls, "assign "+string(rune('0'+id))+" "+role)
 	if f.assignErr != nil {
 		return f.assignErr
+	}
+	if f.changing > 0 {
+		f.changing--
+		return changeInProgress
 	}
 	if f.leader == id {
 		// The leader refuses to demote itself, as dqlite does.
@@ -423,6 +436,37 @@ func TestAJoinThatDoesNotFinishGivesUpItsVotingRole(t *testing.T) {
 	refused := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter")}}}, leader: 1, assignErr: dqlitedriver.ErrNoAvailableLeader}
 	if err := (MembershipChange{db: refused}).GiveUpVotingRole(ctx, 3, log); !errors.Is(err, dqlitedriver.ErrNoAvailableLeader) {
 		t.Fatalf("failed role change: %v", err)
+	}
+
+	// While the leader is still promoting another member it refuses the
+	// role change; the join asks again until the promotion has ended
+	// (GWKS-453: a join that gave up after one refusal left an offline voter
+	// and the cluster without a leader).
+	initial, most := membershipChangeRetryInitial, membershipChangeRetryMax
+	membershipChangeRetryInitial, membershipChangeRetryMax = time.Millisecond, 4*time.Millisecond
+	t.Cleanup(func() { membershipChangeRetryInitial, membershipChangeRetryMax = initial, most })
+	promoting := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "spare", "voter")}}}, leader: 1, changing: 2}
+	if err := (MembershipChange{db: promoting}).GiveUpVotingRole(ctx, 3, log); err != nil || !slices.Equal(promoting.calls, []string{"assign 3 spare", "assign 3 spare", "assign 3 spare"}) {
+		t.Fatalf("role change refused twice: %v, calls %v", err, promoting.calls)
+	}
+	if after, _ := promoting.Members(ctx); after[2].Role != "spare" {
+		t.Fatalf("joiner kept its role after the promotion ended: %+v", after)
+	}
+	// A promotion that outlasts the bound leaves the error, with the
+	// bound's, and the role as it was.
+	endless := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "spare", "voter")}}}, leader: 1, changing: 1 << 30}
+	bounded, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+	err := (MembershipChange{db: endless}).GiveUpVotingRole(bounded, 3, log)
+	cancel()
+	if !errors.Is(err, cluster.ErrMembershipChangeInProgress) || !errors.Is(err, context.DeadlineExceeded) || len(endless.calls) < 2 {
+		t.Fatalf("endless promotion: %v, calls %d", err, len(endless.calls))
+	}
+	if after, _ := endless.Members(ctx); after[2].Role != "voter" {
+		t.Fatalf("refused role change applied: %+v", after)
+	}
+	// Any other refusal is not asked again.
+	if len(refused.calls) != 1 {
+		t.Fatalf("a refusal that is not a change in progress was retried: %v", refused.calls)
 	}
 
 	// The only voter keeps its role: giving it up would leave no voter.
