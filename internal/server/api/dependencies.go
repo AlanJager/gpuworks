@@ -28,7 +28,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
-	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -179,7 +178,7 @@ type Deps struct {
 	NodePrecheck  provision.Prechecker
 	NodeInstaller provision.Installer
 	Recovery      interface {
-		Trigger(context.Context, string) (recovery.Outcome, error)
+		Trigger(context.Context, string) (dto.NodeRecoveryOutcome, error)
 	}
 
 	// Cloud providers.
