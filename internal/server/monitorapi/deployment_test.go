@@ -3,6 +3,7 @@ package monitorapi
 import (
 	"context"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -535,6 +536,54 @@ func TestBuildDeploymentPopulatesLogInstances(t *testing.T) {
 	}
 	if len(out.LogInstances) != 2 || out.LogInstances[0] != "i1" || out.LogInstances[1] != "i-stopped" {
 		t.Fatalf("LogInstances = %+v, want [i1 i-stopped]", out.LogInstances)
+	}
+}
+
+// TestBuildDeploymentListsOnlyExistingInstancesAsLive proves live_instances
+// names the instances that exist now and none of the removed replicas
+// log_instances adds from the timeline: the service page links an instance
+// label only when the deployments page can open that instance.
+func TestBuildDeploymentListsOnlyExistingInstancesAsLive(t *testing.T) {
+	store := newTestStore(t)
+	inv := monitor.Inventory{
+		Deployments: []monitor.DeploymentRef{{ID: 7, Name: "svc"}, {ID: 8, Name: "other"}},
+		Instances: []monitor.InstanceRef{
+			{UUID: "i1", DeploymentID: 7}, {UUID: "i2", DeploymentID: 7, Headless: true}, {UUID: "x1", DeploymentID: 8},
+		},
+	}
+	svc := New(Deps{
+		TSDB: store, Inventory: inventoryFunc(inv), Now: func() time.Time { return baseTime },
+		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
+			if before != 0 {
+				return nil, nil
+			}
+			return []EventRef{
+				{ID: 2, InstanceUUID: "i-removed", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()},
+				{ID: 1, InstanceUUID: "i1", CreatedAtMS: baseTime.Add(-2 * time.Minute).UnixMilli()},
+			}, nil
+		},
+	})
+	out, err := svc.Deployment(context.Background(), 7, time.Hour)
+	if err != nil {
+		t.Fatalf("Deployment: %v", err)
+	}
+	if got := strings.Join(out.LogInstances, ","); got != "i1,i2,i-removed" {
+		t.Fatalf("LogInstances = %s, want i1,i2,i-removed", got)
+	}
+	if got := strings.Join(out.LiveInstances, ","); got != "i1,i2" {
+		t.Fatalf("LiveInstances = %s, want i1,i2 (the instances that exist now, headless worker included, no removed replica, no other deployment's)", got)
+	}
+}
+
+// TestLiveInstanceUUIDsIsAListWithoutRepeatsOrBlanks pins the empty case
+// (a list, never nil) and the dedup of liveInstanceUUIDs.
+func TestLiveInstanceUUIDsIsAListWithoutRepeatsOrBlanks(t *testing.T) {
+	if got := liveInstanceUUIDs(nil); got == nil || len(got) != 0 {
+		t.Fatalf("liveInstanceUUIDs(nil) = %#v, want an empty list", got)
+	}
+	got := liveInstanceUUIDs([]monitor.InstanceRef{{UUID: "a"}, {UUID: ""}, {UUID: "b"}, {UUID: "a"}})
+	if strings.Join(got, ",") != "a,b" {
+		t.Fatalf("liveInstanceUUIDs = %v, want [a b]", got)
 	}
 }
 

@@ -24,6 +24,7 @@ await i18n.use(initReactI18next).init({
       monitoring: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/monitoring.json", import.meta.url), "utf8")),
       deployments: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deployments.json", import.meta.url), "utf8")),
       common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
+      scheduling: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/scheduling.json", import.meta.url), "utf8")),
     },
   },
   defaultNS: "monitoring",
@@ -80,10 +81,12 @@ function stubEvents(timeline: InstanceEvent[]) {
   };
 }
 
-function renderStream(logInstances: string[], range: "1h" | "6h" = "1h") {
+// liveInstances defaults to every logged replica: most cases here have no
+// replica removed.
+function renderStream(logInstances: string[], range: "1h" | "6h" = "1h", liveInstances: string[] = logInstances) {
   return render(
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={logInstances} range={range} /></MemoryRouter>
+      <MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={logInstances} liveInstances={liveInstances} range={range} /></MemoryRouter>
     </I18nextProvider>,
   );
 }
@@ -108,7 +111,7 @@ test("shows a loading skeleton until the first fetch resolves", async () => {
 test("an empty replica set shows the empty state without fetching", async () => {
   let called = false;
   api.logsSearch = async () => { called = true; return { items: [] }; };
-  render(<I18nextProvider i18n={i18n}><MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={[]} range="1h" /></MemoryRouter></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={[]} liveInstances={[]} range="1h" /></MemoryRouter></I18nextProvider>);
   await waitFor(() => assert.ok(screen.getByText("No replicas to show logs for")));
   assert.equal(called, false);
 });
@@ -300,7 +303,7 @@ test("the events are read in the time range the logs are read in, and an entry o
   };
   const view = (range: MonitorRange) => (
     <I18nextProvider i18n={i18n}>
-      <MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={[REPLICA_A]} range={range} /></MemoryRouter>
+      <MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={[REPLICA_A]} liveInstances={[REPLICA_A]} range={range} /></MemoryRouter>
     </I18nextProvider>
   );
   const { container, rerender } = render(view(customRange(from, to)));
@@ -361,6 +364,35 @@ test("an entry of a replica since replaced is labelled but opens no instance, on
   // The line's own link still opens the replaced replica's logs.
   const logs = screen.getByRole("link", { name: "Open in log console (9999aaaa)" });
   assert.equal(new URL(logs.getAttribute("href") ?? "", "http://localhost").searchParams.get("instance"), GONE);
+});
+
+test("a removed replica whose logs are in the range is labelled but opens no instance", async () => {
+  // A wide range: the server lists the removed replica in log_instances
+  // (its logs are in the range) but not in live_instances.
+  const GONE = "9999aaaa8888bbbb7777cccc6666dddd";
+  stubLogs({ items: [entry(GONE, 500, "last words")] });
+  stubEvents([
+    { id: 2, instance_uuid: REPLICA_A, node_name: "gpu-a", kind: "state", code: "INSTANCE_STATE_CHANGED", params: { state: "running" }, created_at: new Date(2000).toISOString() },
+    { id: 1, instance_uuid: GONE, node_name: "gpu-old", kind: "residency", code: "INSTANCE_REMOVED", params: { gpus: [0] }, created_at: new Date(1000).toISOString() },
+  ]);
+  const { container } = renderStream([REPLICA_A, GONE], "1h", [REPLICA_A]);
+  await waitFor(() => assert.ok(preText(container).includes("[9999aaaa · gpu-old]")));
+  // Booleans, not the elements: a failing assertion would print a whole DOM node.
+  assert.ok(!screen.queryByRole("link", { name: "[9999aaaa · gpu-old]" }), "the deployments page has no such instance to open");
+  const label = [...container.querySelectorAll("pre span")].find((el) => el.textContent === "[9999aaaa · gpu-old]") as HTMLElement;
+  assert.ok(label && label.style.color === "", "a plain label with no replica tint: it reads in the line's own color");
+  assert.ok(!!screen.queryByRole("link", { name: `[${SHORT_A} · gpu-a]` }), "the replica that exists still opens");
+  // Its logs and its filter chip stay: it is still in the range.
+  assert.ok(preText(container).includes("last words"), "its log line stays");
+  assert.ok(!!screen.queryByText("9999aaaa"), "its filter chip stays");
+});
+
+test("a deployment's scheduling entry reads by its name, never the bare code", async () => {
+  stubLogs({ items: [] });
+  stubEvents([{ id: 1, kind: "schedule", code: "DEPLOYMENT_UNSCHEDULABLE", params: { scheduler: { code: "pool_no_fit", params: { first: "no_free_gpu" } } }, created_at: new Date(1000).toISOString() }]);
+  const { container } = renderStream([REPLICA_A]);
+  await waitFor(() => assert.ok(preText(container).includes("Cannot be placed")));
+  assert.equal(preText(container).includes("DEPLOYMENT_UNSCHEDULABLE"), false);
 });
 
 test("a replica's filter chip hides its entries but not the deployment's own", async () => {

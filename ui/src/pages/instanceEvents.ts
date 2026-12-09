@@ -192,6 +192,15 @@ export function instanceEventText(
   return actor && options.withActor !== false ? text + t("instance.actorNote", { actor }) : text;
 }
 
+// scheduleActionText words a timeline code this file has no sentence for -
+// a schedule entry such as DEPLOYMENT_UNSCHEDULABLE - by the name the
+// scheduling history gives the same code, so a timeline never shows a bare
+// code where a name exists; "" when there is none.
+function scheduleActionText(t: TFunction<"deployments">, code: string): string {
+  if (!code) return "";
+  return t(`history.action.${code}`, { ns: "scheduling", defaultValue: "" });
+}
+
 function eventBodyText(
   t: TFunction<"deployments">,
   tCommon: TFunction<"common">,
@@ -203,7 +212,7 @@ function eventBodyText(
   if (knownLifecycleEventCodes.has(code)) return lifecycleEventText(t, tCommon, event, code);
   if (isNodeReplacementEvent(code)) return nodeReplacementEventText(t, event, code);
   if (isAutomationEvent(code)) return automationEventText(t, event, code, deploymentLabel);
-  if (!knownInstanceEventCodes.has(code)) return event.message?.trim() || code;
+  if (!knownInstanceEventCodes.has(code)) return scheduleActionText(t, code) || event.message?.trim() || code;
 
   const rawState = paramText(event, "state");
   const state = translatedState(tCommon, rawState);

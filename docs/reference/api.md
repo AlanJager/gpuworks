@@ -2342,6 +2342,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 - `deployment.placement`（监控中枢服务表每行的 `placement` 同形）：部署放在哪里，只报事实、不带显示文案，由界面按语言格式化。`nodes` 是节点名，按节点 rank 排序（副本逐个列出，各副本 leader 在前，每个节点只出现一次）；`nnodes` 是最宽那个副本占的节点数，单机为 1；`gpus_per_node` 是单个实例占的最多卡数；`tensor_parallel` 仅当引擎的启动命令写明张量并行度时出现（vLLM、SGLang 的 `--tensor-parallel-size`、`--tp` 等），callable 配方的并行方式平台不知道，各实例写的度数不一致（例如 PD 各角色）时同样省略，不用卡数或节点数推算。尚无实例时 `nodes` 为 `[]`，两个计数为 0。
 - `deployment.no_ready_replica`：部署应在服务（期望副本数大于 0，且列表状态既不是休眠也不是停止）却没有就绪副本时为 `true`；服务监控页据此显示「当前没有可接收请求的就绪副本」提示。
 - `log_instances`：存活及窗口内近期停止的副本 UUID，最多 64 个，可用于 `/logs/search?instances=...`。
+- `live_instances`：部署当前存在的实例 UUID，即部署页能打开的实例；`log_instances` 中不在这里的是已删除、只剩日志的副本，界面不为它们提供实例链接。总是列表，可能为空。
 - `sources`：`ttft`、`e2e`、`prompt_tokens`、`generation_tokens`、`running`、`tpot`、`queue_time`、`prefill_time`、`decode_time`、`kv_hit_rate`（前缀缓存命中率，网关值只统计报了缓存命中数的请求，见[网关缓存命中率](inference-metrics.md#网关缓存命中率)）各取自 `engine` 还是 `gateway`，没有数据的信号省略。口径见[推理指标](inference-metrics.md#网关指标)。
 - `health`：同部署详情的[健康检查](#健康检查)。
 

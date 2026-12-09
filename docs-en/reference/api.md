@@ -2328,6 +2328,7 @@ Custom time ranges for monitoring charts: `overview`, `deployments/{id}`, `deplo
 - `deployment.placement` (same shape as `placement` on each row of the monitoring center's service table): where the deployment runs, as facts only with no display text; the UI formats them per language. `nodes` are node names in node-rank order (replicas listed one by one, each replica's leader first, every node once); `nnodes` is the node count of the widest replica, 1 for single-node; `gpus_per_node` is the most GPUs any one instance holds; `tensor_parallel` appears only when the engine's launch command states a tensor-parallel degree (`--tensor-parallel-size`, `--tp`, … for vLLM and SGLang). The platform does not know a callable recipe's parallel scheme, and omits the degree when instances state different ones (for example PD roles) rather than deriving it from GPU or node counts. With no instances yet, `nodes` is `[]` and both counts are 0.
 - `deployment.no_ready_replica`: `true` when the deployment should be serving (more than 0 replicas desired, and its list state is neither asleep nor stopped) but no replica is ready; the service monitor page shows its "No replica is ready to serve requests" warning from it.
 - `log_instances`: UUIDs of live replicas and replicas recently stopped within the window, up to 64; usable with `/logs/search?instances=...`.
+- `live_instances`: UUIDs of the deployment's instances that exist now, the ones the deployments page can open; a UUID in `log_instances` but not here is a removed replica that only has logs left, and the UI gives it no instance link. Always a list, possibly empty.
 - `sources`: indicates whether `ttft`, `e2e`, `prompt_tokens`, `generation_tokens`, `running`, `tpot`, `queue_time`, `prefill_time`, `decode_time`, and `kv_hit_rate` (prefix cache hit rate; the gateway value counts only requests that stated a cache hit count, see [Gateway Cache Hit Rate](inference-metrics.md#网关缓存命中率)) come from `engine` or `gateway`; signals without data are omitted. See [Inference Metrics](inference-metrics.md#网关指标) for definitions.
 - `health`: same as the [health check](#健康检查) in deployment details.
 
@@ -3343,7 +3344,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 869d71a822c3a50ef5de2b523039f5f5b2d3c71e4571065365084cdc874239d8 ### Logs, Metrics, and Event Timelines -->
 
-<!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
+<!-- translation-source-sha256: dc259b416f91cf0e6131fcdfc72b2a0e8561abd1d8cb50a769d59c482dfc0a12 ### Service Monitoring Response -->
 
 <!-- translation-source-sha256: 0bdfd51481530acc6259df936fac9bf77e91b4a08e8621bab5e54dbdce504a5c ### Find Requests Across Deployments -->
 
