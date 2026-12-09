@@ -21,17 +21,24 @@ const (
 	MaterialModelLogo       MaterialClass = "model-logo"
 	MaterialSSHHostKeys     MaterialClass = "ssh-host-keys"
 	MaterialAgentOverride   MaterialClass = "agent-override"
+	// MaterialBatchFile is a batch input, output or error file (ADR 0120
+	// decision 1), read at batch-files/<file id>.
+	MaterialBatchFile MaterialClass = "batch-file"
 )
 
 var requiredMaterialClasses = []MaterialClass{
 	MaterialMasterSecret, MaterialMemberIdentity, MaterialCatalogPackage, MaterialRuntimeAsset,
 	MaterialOfflineImage, MaterialBenchmarkInput, MaterialBenchmarkDetail,
-	MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride,
+	MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile,
 }
 
 // enrollmentDirectory holds the cluster enrollment bundle under the data
 // directory.
 const enrollmentDirectory = "cluster-enrollment"
+
+// batchFileDirectory holds the batch files' bytes under the data directory,
+// one file per id.
+const batchFileDirectory = "batch-files"
 
 func validMaterialConsumerPath(class MaterialClass, name string) bool {
 	if name == "" || strings.ContainsAny(name, "\\\x00") || path.IsAbs(name) || path.Clean(name) != name || name == "." || name == ".." || strings.HasPrefix(name, "../") {
@@ -57,6 +64,8 @@ func validMaterialConsumerPath(class MaterialClass, name string) bool {
 		return name == "ssh-hostkeys.json"
 	case MaterialAgentOverride:
 		return under("dl")
+	case MaterialBatchFile:
+		return under(batchFileDirectory) && !strings.Contains(name[len(batchFileDirectory)+1:], "/")
 	default:
 		return false
 	}

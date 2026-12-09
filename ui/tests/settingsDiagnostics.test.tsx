@@ -188,6 +188,39 @@ test("the collection's items read in Chinese from their codes", async () => {
   assert.ok(within(offline).getByText(zc.apiError.DIAGNOSTICS_NODE_OFFLINE));
 });
 
+test("on a control-plane cluster each collection names the member that keeps it, and a silent member is named", async () => {
+  const kept = (id: string, member: string, extra: Partial<import("../src/diagnosticsApi.ts").DiagnosticsBundle> = {}) => ({
+    id, requested_by: "admin", created_at: "2026-11-02T10:00:00Z", from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z",
+    deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: false, state: "ready", size_bytes: 10, member,
+    items: [{ id: "server_log", path: "server/gpuworks-server.log", status: "pass", bytes: 10 }], ...extra,
+  });
+  stub({ bundles: () => ({
+    bundles: [kept("b-1", "member-a:9001"), kept("b-2", "member-b:9001", { items: [], items_omitted: true })],
+    unavailable_members: ["member-c:9001"], limits: bundleLimits,
+  }) });
+  const user = renderWith(<DiagnosticsBundleCard />);
+  assert.ok(await screen.findByText(d.bundle.unavailableMembers.replace("{{members}}", "member-c:9001")));
+  assert.ok(screen.getByRole("columnheader", { name: d.bundle.member }));
+  assert.ok(screen.getByRole("cell", { name: "member-a:9001" }));
+  // Each collection downloads through this member, whichever member keeps it.
+  const links = screen.getAllByRole("link", { name: new RegExp(d.bundle.download) });
+  assert.deepEqual(links.map((a) => a.getAttribute("href")), ["/api/v1/diagnostics/bundles/b-1/download", "/api/v1/diagnostics/bundles/b-2/download"]);
+  const expand = screen.getAllByRole("button", { name: /expand row/i });
+  await user.click(expand[1]);
+  assert.ok(await screen.findByText(d.bundle.itemsOmitted.replace("{{member}}", "member-b:9001")));
+});
+
+test("a single server's list has no member column and no notice", async () => {
+  stub({ bundles: () => ({ bundles: [{
+    id: "b-1", requested_by: "admin", created_at: "2026-11-02T10:00:00Z", from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z",
+    deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: false, state: "ready", size_bytes: 10, items: [],
+  }], limits: bundleLimits }) });
+  renderWith(<DiagnosticsBundleCard />);
+  assert.ok(await screen.findByRole("link", { name: new RegExp(d.bundle.download) }));
+  assert.equal(screen.queryByRole("columnheader", { name: d.bundle.member }), null);
+  assert.equal(screen.queryByText(new RegExp(d.bundle.unavailableMembers.split("{{members}}")[1].trim())), null);
+});
+
 test("a running collection blocks another; a failed one says why", async () => {
   const failed = {
     id: "b2", requested_by: "admin", created_at: "2026-11-02T10:00:00Z", from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z",

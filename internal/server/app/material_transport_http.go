@@ -199,6 +199,10 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 			http.Error(w, "invalid material transfer", http.StatusBadRequest)
 			return
 		}
+		if r.Header.Get(materialHeadroomHeader) == materialHeadroomReserve && !materialReceiverHasRoom(st, receiver.root, r.ContentLength) {
+			refuseMaterialReceiverFull(w)
+			return
+		}
 		receipt, err := receiver.receive(r.Context(), chi.URLParam(r, "digest"), r.Body)
 		if err != nil {
 			if receiver.log != nil {

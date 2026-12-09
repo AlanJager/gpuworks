@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 )
 
 // memberState is what an App holds as a member of a replicated control
@@ -41,6 +42,10 @@ type memberState struct {
 	// unmanagedTokenizerRuns says since when full passes have found
 	// server-origin benchmark runs whose tokenizer no member keeps.
 	unmanagedTokenizerRuns materialReferencePendingNotice
+	// batchFilesTakenOver says this process has given every batch file on
+	// its disk written before digests were recorded its digest (ADR 0120
+	// decision 1, existing rows).
+	batchFilesTakenOver atomic.Bool
 
 	// entryCheck observes whether this process may hold the cluster entry.
 	// Nil leaves a business-ready member in the candidate set.

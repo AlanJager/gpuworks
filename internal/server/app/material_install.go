@@ -206,7 +206,7 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 		case MaterialRuntimeAsset:
 			// Runtime assets are already included in the catalog package tree.
 		case MaterialOfflineImage, MaterialBenchmarkInput, MaterialBenchmarkDetail,
-			MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride:
+			MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile:
 			individual = append(individual, file)
 		default:
 			return fmt.Errorf("unknown material class %q", file.Class)

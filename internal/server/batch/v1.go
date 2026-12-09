@@ -205,7 +205,7 @@ func (h *v1) uploadFile(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, invalid("invalid_multipart", "", "the multipart body cannot be read: "+err.Error()))
 		return
 	}
-	file, err := h.s.UploadMultipart(h.owner(r), mr)
+	file, err := h.s.UploadMultipart(r.Context(), h.owner(r), mr)
 	if err != nil {
 		finishRejectedBatchUpload(w, r)
 		h.fail(w, r, err)
@@ -216,7 +216,7 @@ func (h *v1) uploadFile(w http.ResponseWriter, r *http.Request) {
 
 // UploadMultipart reads a multipart upload with a file and a purpose of
 // "batch", in either order, and stores the file.
-func (s *Service) UploadMultipart(owner Owner, mr *multipart.Reader) (File, error) {
+func (s *Service) UploadMultipart(ctx context.Context, owner Owner, mr *multipart.Reader) (File, error) {
 	var (
 		purpose string
 		saved   *File
@@ -243,7 +243,7 @@ func (s *Service) UploadMultipart(owner Owner, mr *multipart.Reader) (File, erro
 				s.discard(owner, saved)
 				return File{}, invalid("invalid_multipart", "file", "the request has more than one file")
 			}
-			f, err := s.Upload(owner, part.FileName(), part)
+			f, err := s.Upload(ctx, owner, part.FileName(), part)
 			if err != nil {
 				return File{}, err
 			}
@@ -323,7 +323,7 @@ func (h *v1) getFile(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *v1) fileContent(w http.ResponseWriter, r *http.Request) {
-	f, fh, err := h.s.OpenFile(h.owner(r), chi.URLParam(r, "id"))
+	f, fh, err := h.s.OpenFile(r.Context(), h.owner(r), chi.URLParam(r, "id"))
 	if err != nil {
 		h.fail(w, r, err)
 		return

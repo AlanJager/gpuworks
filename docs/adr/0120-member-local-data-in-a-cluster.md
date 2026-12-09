@@ -1,6 +1,6 @@
 # ADR 0120: 控制面集群里只写在一个成员上的数据，按类别复制、转发或扇出读取
 
-日期：2026-12-04 · 状态：已接受（2026-12-05，GWKS-712；八个产品问题的决定见「产品负责人决定（2026-12-05）」）；实施步骤 1、2 已实施（GWKS-796），其余步骤尚未实施。补充 [ADR 0095](0095-material-references-bind-through-publication.md) 决策 5：`batch-file`、`plugin-package` 自第一天起是待复制类别（见 0095 末尾的补充）。与 [ADR 0103](0103-metering-facts.md) 衔接：卡时与它的写出、周期与水位归 0103，本 ADR 不重复定义；补充 0103 决策 2：写出结果未知时按写出者行的 `last_flush_ms` 判断是否已提交（见 0103 末尾的补充，待 0103 的负责人确认）
+日期：2026-12-04 · 状态：已接受（2026-12-05，GWKS-712；八个产品问题的决定见「产品负责人决定（2026-12-05）」）；实施步骤 1、2 已实施（GWKS-796，取回路径评测分词器与批处理文件共用），步骤 3 与决策 1.6 的输出与错误文件已实施（GWKS-797），步骤 5 已实施（GWKS-797），其余步骤尚未实施。补充 [ADR 0095](0095-material-references-bind-through-publication.md) 决策 5：`batch-file`、`plugin-package` 自第一天起是待复制类别（见 0095 末尾的补充）。与 [ADR 0103](0103-metering-facts.md) 衔接：卡时与它的写出、周期与水位归 0103，本 ADR 不重复定义；补充 0103 决策 2：写出结果未知时按写出者行的 `last_flush_ms` 判断是否已提交（见 0103 末尾的补充，待 0103 的负责人确认）
 
 ## 背景
 
@@ -68,7 +68,7 @@
 
 诊断包是一次性的排查材料，体积大、7 天后删除，复制给三个成员不值（成员丢失时它上面的诊断包一起丢失，产品负责人决定 6）。
 
-1. **列表**：`GET /api/v1/diagnostics/bundles` 经成员通道问每个成员（`/_member/ask/diagnostics`），合并成一张表，每一项带 `member`（所在成员的名字）。没应答的成员在响应里列为 `unavailable_members`，控制台写明「成员 X 没有应答，它上面的诊断包没有列出」。
+1. **列表**：`GET /api/v1/diagnostics/bundles` 经成员通道问每个成员（`/_member/ask/diagnostics`），合并成一张表，每一项带 `member`（所在成员的名字）。没应答的成员在响应里列为 `unavailable_members`，控制台写明「成员 X 没有应答，它上面的诊断包没有列出」。成员的应答受问答路径 64 KiB 的限制：放不下时先把每项检查的 `evidence` 截到开头，再从最早的诊断包起省去内容清单（该项带 `items_omitted: true`、`items` 为空，压缩包本身完整），诊断包本身一个不少；仍放不下时该成员按没有应答处理。
 2. **下载**：leader 找到持有该包的成员后，经成员通道把下载流式转给它；成员不可达时回 503 `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`，参数给出成员名字。成员通道需要一条新的流式路径（`/_member/stream/diagnostics/<id>`），因为问答路径限 64 KiB。
 3. 不加数据库表：包的列表本来就在各成员的诊断目录里，扇出读取就够了。
 
@@ -160,4 +160,4 @@
   - 设置键：更新通道、自动检查、用量上报、出站策略四项从 `server.yaml` 搬进 settings 表，各一个键。
   - DTO 字段：诊断包列表的 `member`、`unavailable_members`，扇出读取响应的 `partial`、`unavailable_members` 与带成员位置的游标；它们描述的是读取时的事实，不持久化。
   - 本成员 `stats.db` 里的「已导入」标记：只在本成员上，防止重启时重复导入。
-- 新增物料类别 `batch-file`、`plugin-package`，新增码 `BATCH_FILE_NOT_REPLICATED`、`BATCH_FILE_LOST`、`MATERIAL_RECEIVER_FULL`、`BENCHMARK_TOKENIZER_NOT_ON_NODE`、`DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`、`SERVER_SETTING_PER_MEMBER`，批次状态原因 `results_replication_lagging`，各有 en/zh 文案。
+- 新增物料类别 `batch-file`、`plugin-package`，新增码 `BATCH_FILE_NOT_REPLICATED`、`BATCH_FILE_LOST`、`BATCH_FILE_MEMBER_UNAVAILABLE`（持有字节的成员都没有应答，可重试的 503，与无人持有的 `BATCH_FILE_LOST` 区分）、`MATERIAL_RECEIVER_FULL`、`BENCHMARK_TOKENIZER_NOT_ON_NODE`、`DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`、`SERVER_SETTING_PER_MEMBER`，批次状态原因 `results_replication_lagging`，各有 en/zh 文案。

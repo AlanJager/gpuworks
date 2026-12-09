@@ -80,6 +80,10 @@ export interface DiagnosticsBundle {
   error?: string;
   size_bytes: number;
   items: DiagnosticsBundleItem[];
+  /** The control-plane member that keeps the collection; absent on a single server. */
+  member?: string;
+  /** The member left the items out of the list to fit its answer; the archive holds them all. */
+  items_omitted?: boolean;
 }
 
 export interface DiagnosticsBundlesLimits {
@@ -92,6 +96,8 @@ export interface DiagnosticsBundlesLimits {
 
 export interface DiagnosticsBundles {
   bundles: DiagnosticsBundle[];
+  /** Control-plane members that did not answer; their collections are not listed. */
+  unavailable_members?: string[];
   limits: DiagnosticsBundlesLimits;
 }
 

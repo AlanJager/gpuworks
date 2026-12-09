@@ -107,6 +107,9 @@ type Manager struct {
 	// cluster is the control-plane cluster a collection covers; nil on a
 	// single server.
 	cluster Cluster
+	// peers reaches the collections the other members keep; nil on a
+	// single server (bundle_peers.go).
+	peers BundlePeers
 	// hostFacts is this machine's host identity, salted into
 	// server/host-identity.json (hostidentity.Local).
 	hostFacts func() hostidentity.Facts

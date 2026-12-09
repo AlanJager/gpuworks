@@ -11,6 +11,7 @@ import { formatBytes } from "../../format";
 import { nodeDisplayName } from "../../nodeDisplay";
 import { diagnosticsBundleDownloadURL, type DiagnosticsBundle, type DiagnosticsBundleItem } from "../../diagnosticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { Notice } from "../../ui-kit/Notice";
 
 const { Paragraph } = Typography;
 
@@ -44,6 +45,8 @@ export default function DiagnosticsBundleCard() {
   const [busy, setBusy] = useState(false);
 
   const limits = bundles.data?.limits;
+  const silent = bundles.data?.unavailable_members ?? [];
+  const clustered = (bundles.data?.bundles ?? []).some((b) => b.member);
   const running = (bundles.data?.bundles ?? []).some((b) => b.state === "running");
 
   const start = async () => {
@@ -80,6 +83,7 @@ export default function DiagnosticsBundleCard() {
     <Card title={t("diagnostics.bundle.title")}>
       <Paragraph type="secondary">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })} <HelpTip content={t("diagnostics.bundle.descriptionHelp")} /></Paragraph>
       {bundles.error && <Alert type="error" showIcon message={apiErrorText(tCommon, bundles.error)} style={{ marginBottom: 12 }} />}
+      {silent.length > 0 && <div style={{ marginBottom: 12 }}><Notice tone="warning" title={t("diagnostics.bundle.unavailableMembers", { members: silent.join(", ") })} /></div>}
       <Form layout="vertical" disabled={!isAdmin}>
         <Space wrap size={16} align="start">
           <Form.Item label={t("diagnostics.bundle.window")}>
@@ -136,7 +140,9 @@ export default function DiagnosticsBundleCard() {
         locale={{ emptyText: t("diagnostics.bundle.empty") }}
         pagination={false}
         expandable={{
-          expandedRowRender: (b) => (
+          expandedRowRender: (b) => b.items_omitted ? (
+            <span>{t("diagnostics.bundle.itemsOmitted", { member: b.member })}</span>
+          ) : (
             <Table<DiagnosticsBundleItem>
               size="small"
               rowKey="path"
@@ -154,6 +160,7 @@ export default function DiagnosticsBundleCard() {
         columns={[
           { title: t("diagnostics.bundle.createdAt"), render: (_, b) => `${when(b.created_at)} · ${b.requested_by || "—"}` },
           { title: t("diagnostics.bundle.window"), render: (_, b) => `${when(b.from)} – ${when(b.to)}` },
+          ...(clustered ? [{ title: t("diagnostics.bundle.member"), render: (_: unknown, b: DiagnosticsBundle) => b.member || "—" }] : []),
           { title: t("diagnostics.bundle.state"), render: (_, b) => <Tag color={stateColor(b.state)}>{t(`diagnostics.bundle.bundleState.${b.state}`)}</Tag> },
           { title: t("diagnostics.bundle.size"), render: (_, b) => (b.state === "ready" ? formatBytes(b.size_bytes) : b.error || "—") },
           {

@@ -220,6 +220,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		}
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
+		r.forward.bundles = a.ownBundle
 		if r.route != nil {
 			r.route.current.Store(r.forward)
 		}

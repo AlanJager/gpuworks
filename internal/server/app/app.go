@@ -89,7 +89,10 @@ type App struct {
 	cards     *cardHealth          // each card's checks and their failure records
 	batches   *batch.Service       // the Batch API's executor and files
 	telemetry *telemetryService    // the request trace export
-	http      *http.Server
+	// bundles reaches the diagnostics collections the other members of a
+	// control-plane cluster keep (diagnostics_members.go).
+	bundles *memberBundles
+	http    *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
@@ -282,7 +285,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	}
 	a.obs = obs
 	ctrl.SetInstanceViews(px, obs)
-	diag := newDiagnostics(cfg, st, h, obs, px, log)
+	diag := newDiagnostics(cfg, st, h, obs, px, a.memberBundles(), log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
 		if err != nil {
@@ -316,7 +319,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
 	batches := batch.New(batchRepo{a.termStore}, batchSender{px}, batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), Models: batchModels{st, modelPreparation{h, ctrl}, lists}, PriorityClasses: priorityClassExists(st), Log: log,
 		// A cluster member holds a batch whose upload landed on another member.
-		FilesElsewhere: ha != nil, FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
+		FilesElsewhere: ha != nil, Replicas: a.batchReplicas(ha != nil), FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
 	monSvc := newMonitorAPIServiceOn(lists, st, obs.TSDB(), nil, newRequestSource(st, px.LiveRequests, obs.UX()), health.Health, modelPreparation{h, ctrl}, h.Online)
 
 	a.hub, a.ctrl, a.proxyAcct, a.health, a.batches = h, ctrl, acct, health, batches

@@ -23,7 +23,7 @@ import (
 // sessions' requests, and collections read the stores and the log file. A
 // server built without a debug tee (tests, embedding) runs without them: the
 // result is then a nil interface, which the API reads as "off".
-func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, log *slog.Logger) api.Diagnostics {
+func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
 	if cfg.DebugLog == nil {
 		return nil
 	}
@@ -31,8 +31,11 @@ func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability,
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnosticsSources{st: st, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
 	if members := newClusterDiagnostics(cfg); members != nil {
-		// A control-plane cluster member's collection covers every member.
+		// A control-plane cluster member's collection covers every member,
+		// and its list and downloads the collections every member keeps.
 		m.SetCluster(members)
+		peers.local = m
+		m.SetBundlePeers(peers)
 	}
 	return m
 }

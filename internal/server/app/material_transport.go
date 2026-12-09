@@ -348,6 +348,9 @@ func newMaterialReceiverStatus(response *http.Response, text string) *materialRe
 	status := &materialReceiverStatus{status: response.StatusCode, text: text,
 		unauthorized: response.StatusCode == http.StatusServiceUnavailable && uninspectedMaterialRefusal(response.Header.Get(materialRefusalHeader))}
 	status.awaitingUpgrade = status.unauthorized && response.Header.Get(materialAwaitingHeader) == materialAwaitingClusterUpgrade
+	if response.StatusCode == http.StatusInsufficientStorage && response.Header.Get(materialManifestRefusalHeader) == messages.ErrorMaterialReceiverFull {
+		status.code = messages.ErrorMaterialReceiverFull
+	}
 	if response.StatusCode == http.StatusServiceUnavailable {
 		switch code := response.Header.Get(materialManifestRefusalHeader); {
 		case status.unauthorized:
@@ -405,6 +408,13 @@ func materialStatusError(response *http.Response, body []byte) error {
 // target member. The caller supplies an mTLS HTTP client bound to that peer.
 // It returns only a durable-receiver receipt; no replicated DB row is written.
 func sendMaterialReplica(ctx context.Context, client *http.Client, endpoint, source, digest string, expectedMemberID uint64) (materialReceipt, error) {
+	return sendMaterialReplicaChecked(ctx, client, endpoint, source, digest, expectedMemberID, false)
+}
+
+// sendMaterialReplicaChecked is sendMaterialReplica that, with headroom,
+// asks the receiver to refuse the copy when it would leave less than its
+// free-space reserve (materialHeadroomHeader).
+func sendMaterialReplicaChecked(ctx context.Context, client *http.Client, endpoint, source, digest string, expectedMemberID uint64, headroom bool) (materialReceipt, error) {
 	var receipt materialReceipt
 	if client == nil || source == "" || !validMaterialDigest(digest) || expectedMemberID == 0 {
 		return receipt, errors.New("material transfer requires a pinned HTTPS member and source")
@@ -439,6 +449,9 @@ func sendMaterialReplica(ctx context.Context, client *http.Client, endpoint, sou
 	}
 	request.ContentLength = info.Size()
 	request.Header.Set("Content-Type", "application/octet-stream")
+	if headroom {
+		request.Header.Set(materialHeadroomHeader, materialHeadroomReserve)
+	}
 	noRedirect := *client
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
 	response, err := noRedirect.Do(request)

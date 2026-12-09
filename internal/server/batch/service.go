@@ -52,6 +52,9 @@ type Config struct {
 	// that served them: a batch whose input file is not here is left
 	// unfinished, held with HeldInputNotHere, instead of failed.
 	FilesElsewhere bool
+	// Replicas carries the files' bytes between the members of a
+	// control-plane cluster (ADR 0120 decision 1); nil on a single server.
+	Replicas Replicas
 	// FinalCheckpoint bounds the last checkpoint of an executor that stops,
 	// so a server cut off from its database still stops. The default is
 	// 3 s; the server sets it from its storage tier, because on slow

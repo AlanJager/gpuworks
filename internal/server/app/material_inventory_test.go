@@ -82,6 +82,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	write("model-logos/logo.png", "logo bytes")
 	write("ssh-hostkeys.json", "trusted host bytes")
 	write("dl/gpuworks-agent-linux-amd64", "operator override bytes")
+	write("batch-files/file-inventory", "batch bytes")
 	cache, err := packages.New(filepath.Join(root, "catalog-packages"))
 	if err != nil {
 		t.Fatal(err)
@@ -102,6 +103,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "inventory", TokenizerRef: tokenizer},
 		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
 		&store.BenchmarkPoint{RunID: 1, Seq: 1, DetailPath: detail},
+		&store.BatchFile{TenantID: store.DefaultTenantID, ID: "file-inventory", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", SHA256: materialTestDigest([]byte("batch bytes"))},
 	} {
 		if err := st.DB().Create(row).Error; err != nil {
 			t.Fatal(err)

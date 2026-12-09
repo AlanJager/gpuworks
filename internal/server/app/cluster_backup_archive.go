@@ -18,6 +18,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/batch"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -41,13 +42,13 @@ const clusterBackupEnrollment = "cluster-enrollment"
 // reads it there. They are copied as found; each is checked
 // against the manifest on restore, so a file that changed while it was read
 // is detected.
-var clusterBackupMaterialDirectories = []string{"benchmark-artifacts", "catalog-packages", "dl", "images", "material-replicas", "model-logos"}
+var clusterBackupMaterialDirectories = []string{"batch-files", "benchmark-artifacts", "catalog-packages", "dl", "images", "material-replicas", "model-logos"}
 
 var clusterBackupMaterialFiles = []string{"ssh-hostkeys.json"}
 
 // clusterBackupExcluded names what an archive deliberately leaves out.
 var clusterBackupExcluded = []string{
-	"batch-files: batch inputs and results stay on the member that holds them",
+	"batch-files: the partial results of running batches and unfinished uploads",
 	"logs.db, metrics.db, stats.db, ux.db: per-member history that is not replicated",
 	"agent-upgrades: rebuilt from the executable",
 	"the other members' keys: they join the restored cluster again",
@@ -170,6 +171,12 @@ func clusterBackupMaterial(dataDir string) ([]clusterBackupEntry, error) {
 			}
 			if directory == "model-logos" && api.IsModelLogoTemporary(entry.Name()) {
 				return nil // a crashed logo writer's leftover; no model refers to it
+			}
+			if directory == batchFileDirectory && !batch.IsFileID(entry.Name()) {
+				// A running batch's partial results change while they are
+				// read, and an unfinished upload is referenced by no row:
+				// only the committed files are material (ADR 0120 decision 1.7).
+				return nil
 			}
 			if !entry.Type().IsRegular() {
 				return fmt.Errorf("cluster backup refuses %s: not a regular file", current)

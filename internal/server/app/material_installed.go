@@ -91,7 +91,7 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 			}
 			checkedPackages[parts[1]] = true
 		case MaterialMasterSecret, MaterialOfflineImage, MaterialBenchmarkInput,
-			MaterialBenchmarkDetail, MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride:
+			MaterialBenchmarkDetail, MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile:
 			if err := checkMaterialExistingParent(target, file.Path); err != nil {
 				return err
 			}

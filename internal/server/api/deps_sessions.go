@@ -100,10 +100,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.ReadDocumentation":        memberNone,
 	"CatalogPackages.Remove":                   memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
-	"Diagnostics.Bundle":                       memberNone,
-	"Diagnostics.Bundles":                      memberNone,
 	"Diagnostics.DebugStatus":                  memberNone,
+	"Diagnostics.ListBundles":                  memberNone, // asks the other control-plane members, no agent
+	"Diagnostics.LocateBundle":                 memberNone, // asks the other control-plane members, no agent
 	"Diagnostics.OpenBundle":                   memberNone,
+	"Diagnostics.OpenKeptBundle":               memberNone, // streams from another control-plane member
 	"Diagnostics.StartBundle":                  memberCall, // collects from nodes after the answer
 	"Diagnostics.StartDebug":                   memberCall, // calls each node to raise its log level
 	"Diagnostics.StopDebug":                    memberCall, // calls each node to end its debug logs

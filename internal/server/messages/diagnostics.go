@@ -25,6 +25,11 @@ const (
 	// ErrorDiagnosticsBundleNotFound: no collection {bundle} is kept (or it is
 	// not ready to download).
 	ErrorDiagnosticsBundleNotFound = "DIAGNOSTICS_BUNDLE_NOT_FOUND"
+	// ErrorDiagnosticsBundleMemberUnavailable: the collection {bundle} is
+	// kept on another control-plane cluster member, or may be, and that
+	// member ({member}, its database address; several are joined with ", ")
+	// did not answer (ADR 0120 decision 3). Worth retrying once it is back.
+	ErrorDiagnosticsBundleMemberUnavailable = "DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE"
 )
 
 // Diagnostics collection items (ADR 0067): why a part of a collection was
