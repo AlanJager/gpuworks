@@ -27,23 +27,29 @@ const responseWAV = wavHeader + "\x80\x00"
 func TestPPUSpeechSnippetsSaveWAV(t *testing.T) {
 	requireSpeechTools(t, "curl", "python3")
 	for model, want := range map[string]map[string]string{
-		"bosonai/higgs-audio-v3-tts-4b":        {"ref_audio": "data:audio/wav;base64," + base64.StdEncoding.EncodeToString([]byte(referenceWAV))},
+		"bosonai/higgs-audio-v3-tts-4b":        {"model": "tts-service"},
 		"mistralai/voxtral-4b-tts-2603":        {"voice": "casual_female"},
 		"qwen/qwen3-tts-12hz-1.7b-voicedesign": {"task_type": "VoiceDesign", "response_format": "wav"},
 	} {
 		t.Run(model, func(t *testing.T) {
 			op := ppuSpeechOperation(t, model)
-			checkSpeechSnippet(t, op, "curl", op.ExampleInput["ref_audio"], false, http.StatusOK, want)
+			checkSpeechSnippet(t, op, "curl", "", false, http.StatusOK, want)
 		})
 	}
 }
 
 func TestPPUSpeechSnippetFailures(t *testing.T) {
 	op := ppuSpeechOperation(t, "bosonai/higgs-audio-v3-tts-4b")
+	op.ExampleInput = map[string]string{"ref_audio": "@reference.wav"}
 	badVoice := ppuSpeechOperation(t, "mistralai/voxtral-4b-tts-2603")
 	badVoice.ExampleInput = map[string]string{"voice": "bad"}
 	t.Run("curl", func(t *testing.T) {
 		requireSpeechTools(t, "curl", "python3")
+		t.Run("reference WAV", func(t *testing.T) {
+			checkSpeechSnippet(t, op, "curl", "@reference.wav", false, http.StatusOK, map[string]string{
+				"ref_audio": "data:audio/wav;base64," + base64.StdEncoding.EncodeToString([]byte(referenceWAV)),
+			})
+		})
 		t.Run("missing reference", func(t *testing.T) {
 			checkSpeechSnippet(t, op, "curl", "", false, http.StatusUnprocessableEntity, nil)
 		})
@@ -57,7 +63,7 @@ func TestPPUSpeechSnippetFailures(t *testing.T) {
 	t.Run("python", func(t *testing.T) {
 		requireSpeechTools(t, "python3")
 		if err := exec.Command("python3", "-c", "import requests").Run(); err != nil {
-			t.Skip("Python requests is unavailable")
+			speechToolUnavailable(t, "Python requests")
 		}
 		t.Run("HTTP error", func(t *testing.T) {
 			checkSpeechSnippet(t, badVoice, "python", "", false, http.StatusBadRequest, map[string]string{"voice": "bad"})
@@ -81,9 +87,17 @@ func requireSpeechTools(t *testing.T, names ...string) {
 	t.Helper()
 	for _, name := range names {
 		if _, err := exec.LookPath(name); err != nil {
-			t.Skipf("%s is unavailable", name)
+			speechToolUnavailable(t, name)
 		}
 	}
+}
+
+func speechToolUnavailable(t *testing.T, name string) {
+	t.Helper()
+	if os.Getenv("GPUWORKS_TEST_STRICT") == "1" {
+		t.Fatalf("%s is unavailable", name)
+	}
+	t.Skipf("%s is unavailable", name)
 }
 
 func ppuSpeechOperation(t *testing.T, modelID string) inferenceapi.Operation {

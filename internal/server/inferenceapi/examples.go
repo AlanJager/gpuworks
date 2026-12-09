@@ -210,8 +210,16 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	if definition.Response == ResponseAudio {
 		audioOutput = speechOutputFilename(files)
 	}
-	example.Curl = renderCurl(example, model, at, uploads, files, audioOutput)
-	example.Python = renderPython(example, model, definition, at, files, audioOutput)
+	var audioFiles json.RawMessage
+	if len(files) > 0 {
+		encoded, err := json.Marshal(files)
+		if err != nil {
+			return Example{}, fmt.Errorf("encode example audio filenames: %w", err)
+		}
+		audioFiles = encoded
+	}
+	example.Curl = renderCurl(example, model, at, uploads, audioFiles, audioOutput)
+	example.Python = renderPython(example, model, definition, at, audioFiles, audioOutput)
 	return example, nil
 }
 
@@ -341,7 +349,7 @@ func speechOutputFilename(audioFiles map[string]string) string {
 // which curl sends as written, unless it is one of uploads: -F reads a
 // value that starts with "@" or "<" as a file, and a served name or a
 // declared default may start with either.
-func renderCurl(example Example, model string, at exampleAddress, uploads map[string]bool, audioFiles map[string]string, audioOutput string) string {
+func renderCurl(example Example, model string, at exampleAddress, uploads map[string]bool, audioFiles json.RawMessage, audioOutput string) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return fmt.Sprintf("websocat %s%s?model=%s -H=\"Authorization: Bearer $GPUWORKS_API_KEY\"", at.ws, request.Endpoint, modelQuery(model))
@@ -386,7 +394,7 @@ func renderCurl(example Example, model string, at exampleAddress, uploads map[st
 	return result
 }
 
-func renderSpeechCurl(command string, body json.RawMessage, audioFiles map[string]string, output string) string {
+func renderSpeechCurl(command string, body json.RawMessage, audioFiles json.RawMessage, output string) string {
 	lines := []string{
 		"(",
 		"output=" + shellLiteral(output),
@@ -401,7 +409,7 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles map[strin
 		program := "import base64, json, sys\npayload = json.loads(sys.argv[1])\naudio_files = json.loads(sys.argv[2])\n" + exampleAudioEncoding + "\nprint(json.dumps(payload))"
 		lines = append(lines,
 			"python3 -c "+shellLiteral(program)+" "+shellLiteral(string(body))+" "+
-				shellLiteral(string(mustJSON(audioFiles)))+` > "$work/request.json" || exit`)
+				shellLiteral(string(audioFiles))+` > "$work/request.json" || exit`)
 	}
 	// Stage the response so HTTP errors never leave an output file. Noclobber
 	// also protects files created after the existence check.
@@ -412,7 +420,7 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles map[strin
 		`cat "$work/response.wav" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
 }
 
-func renderPython(example Example, model string, definition Definition, at exampleAddress, audioFiles map[string]string, audioOutput string) string {
+func renderPython(example Example, model string, definition Definition, at exampleAddress, audioFiles json.RawMessage, audioOutput string) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return strings.Join([]string{
@@ -441,7 +449,7 @@ func renderPython(example Example, model string, definition Definition, at examp
 		}
 		lines = append(lines, "payload = "+pretty.String())
 		if len(audioFiles) > 0 {
-			lines = append(lines, "audio_files = "+string(mustJSON(audioFiles)), exampleAudioEncoding)
+			lines = append(lines, "audio_files = "+string(audioFiles), exampleAudioEncoding)
 		}
 		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {

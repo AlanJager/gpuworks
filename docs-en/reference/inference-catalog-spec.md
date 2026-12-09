@@ -616,7 +616,7 @@ the curl / Python examples under "Usage" on the template page and the initial in
 It only affects examples and initial values and never rewrites actual requests. Keys normally name the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. `systemone.decide` accepts `state` (state string) and `questions` (a JSON object string of questions without duplicate keys, preserving declared Choice candidate ordering; when `questions` is declared without `state`, `state` defaults to `""`, and required multi-value `audio` inputs receive a minimal valid WAV placeholder data URL). Examples also include `request_defaults`.
 
 `openai.audio.speech` can also set examples for declared `text`, `select`, or `audio` inputs, such as `voice: casual_female`.
-For `data_url` audio, supply a local WAV filename such as `"@reference.wav"` and prepare that file before running the example. The curl snippet uses `python3` to encode the file, and the Python snippet performs the same conversion before sending the request.
+For `data_url` audio, supply a local WAV filename such as `"@reference.wav"` and prepare a few seconds of clear speech in WAV format before running the example. Use this field with a model and runner that support reference audio. The curl snippet uses `python3` to encode the file, and the Python snippet performs the same conversion before sending the request.
 
 Both snippets save the synthesized audio to `speech.wav`. If that name matches a reference file, the snippets use a numbered filename. If the output file already exists, change the `output` path in the snippet before running it.
 These field values appear in the usage examples. Playground inputs and API request defaults are controlled by their own contract fields.
@@ -874,7 +874,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 8b4667f0b0884f3475a336c9570390ced257cc918796953f15fcd00e23ee0b58 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 31cb038711eb69c3255a3eedc824cd0f893602f9cd4bf010d57752b0ccbe3125 ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 

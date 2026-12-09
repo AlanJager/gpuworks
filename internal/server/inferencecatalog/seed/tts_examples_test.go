@@ -10,12 +10,11 @@ import (
 
 func TestBuiltinSpeechExamplesCarryModelSpecificInputs(t *testing.T) {
 	cases := map[string]struct {
-		want       map[string]string
-		skipVendor string
-		minSpecs   int
+		want     map[string]string
+		minSpecs int
 	}{
 		"bosonai/higgs-audio-v3-tts-4b": {
-			want: map[string]string{"ref_audio": "@reference.wav"}, skipVendor: "nvidia", minSpecs: 1,
+			minSpecs: 2,
 		},
 		"mistralai/voxtral-4b-tts-2603": {
 			want: map[string]string{"voice": "casual_female"}, minSpecs: 2,
@@ -36,9 +35,6 @@ func TestBuiltinSpeechExamplesCarryModelSpecificInputs(t *testing.T) {
 		delete(cases, model.ModelID)
 		var checked int
 		for _, spec := range model.Specs {
-			if tc.skipVendor != "" && spec.GPUs.Vendor == tc.skipVendor {
-				continue
-			}
 			checked++
 			t.Run(model.ModelID+"/"+spec.Name, func(t *testing.T) {
 				if spec.API == nil {
@@ -69,6 +65,9 @@ func TestBuiltinSpeechExamplesCarryModelSpecificInputs(t *testing.T) {
 					}
 					if model.ModelID != "mistralai/voxtral-4b-tts-2603" && body["voice"] != "" {
 						t.Errorf("unexpected voice in %v", body)
+					}
+					if model.ModelID == "bosonai/higgs-audio-v3-tts-4b" && len(body) != 2 {
+						t.Errorf("expected a text-only Higgs request, got %v", body)
 					}
 					if model.ModelID == "qwen/qwen3-tts-12hz-1.7b-voicedesign" && body["instructions"] == "" {
 						t.Error("VoiceDesign example needs voice instructions")
