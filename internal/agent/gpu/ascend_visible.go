@@ -67,49 +67,72 @@ var (
 	npuMappingHeaderTokenRE = regexp.MustCompile(`(?i)\b(?:NPU ID|Slot ID|Chip Logic ID|Chip Phy-ID|Chip ID|Chip Name)\b`)
 )
 
+// splitNPUMappingHeader splits an `npu-smi info -m` header line into column
+// labels. Real npu-smi pads columns with multiple spaces or tabs, so splitting
+// on `\t+|\s{2,}` preserves any unfamiliar column's index; if a chunk merges
+// two or more known headers separated by a single space (for example
+// "Chip ID Chip Logic ID" or "Chip Phy-ID Chip Name"), that chunk is expanded
+// into its known header tokens in order so column indexes stay aligned.
 func splitNPUMappingHeader(line string) []string {
-	cols := npuMappingHeaderSplitRE.Split(strings.TrimSpace(line), -1)
-	if len(cols) >= 2 {
-		return cols
+	raw := npuMappingHeaderSplitRE.Split(strings.TrimSpace(line), -1)
+	cols := make([]string, 0, len(raw))
+	for _, chunk := range raw {
+		chunk = strings.TrimSpace(chunk)
+		if chunk == "" {
+			continue
+		}
+		if tokens := npuMappingHeaderTokenRE.FindAllString(chunk, -1); len(tokens) > 1 {
+			cols = append(cols, tokens...)
+			continue
+		}
+		cols = append(cols, chunk)
 	}
-	return npuMappingHeaderTokenRE.FindAllString(line, -1)
+	return cols
 }
 
 func parseAscendLogicalMapping(out string) (map[[2]int]int, error) {
 	lines := strings.Split(out, "\n")
 	headerLine := -1
-	npuIdx, chipIdx, logicIdx, phyIdx, nameIdx := -1, -1, -1, -1, -1
+	npuIdx, slotIdx, chipIdx, logicIdx, phyIdx, nameIdx := -1, -1, -1, -1, -1, -1
 	for i, line := range lines {
 		if !strings.Contains(line, "NPU ID") {
 			continue
 		}
 		cols := splitNPUMappingHeader(line)
-		nIdx, cIdx, lIdx, pIdx, nmIdx := -1, -1, -1, -1, -1
+		nIdx, sIdx, cIdx, lIdx, pIdx, nmIdx := -1, -1, -1, -1, -1, -1
 		for idx, rawCol := range cols {
 			col := strings.ToLower(strings.TrimSpace(rawCol))
-			switch {
-			case col == "npu id":
+			switch col {
+			case "npu id":
 				nIdx = idx
-			case col == "chip id":
+			case "slot id":
+				sIdx = idx
+			case "chip id":
 				cIdx = idx
-			case col == "chip logic id":
+			case "chip logic id":
 				lIdx = idx
-			case col == "chip phy-id" || strings.HasPrefix(col, "chip phy-id "):
+			case "chip phy-id":
 				pIdx = idx
-			case col == "chip name":
+			case "chip name":
 				nmIdx = idx
 			}
 		}
-		if nIdx >= 0 && (cIdx >= 0 || lIdx >= 0 || pIdx >= 0 || nmIdx >= 0) {
+		// Accept either a header with an explicit Chip Logic ID (910B/910C) or
+		// the Ascend 950DT bare-metal header shape (NPU ID, Slot ID, Chip ID,
+		// Chip Phy-ID, Chip Name) which omits Chip Logic ID. Any other header
+		// missing Chip Logic ID is rejected rather than guessing logical IDs.
+		hasExplicitLogic := nIdx >= 0 && lIdx >= 0
+		is950DTShape := nIdx >= 0 && sIdx >= 0 && cIdx >= 0 && pIdx >= 0
+		if hasExplicitLogic || is950DTShape {
 			headerLine = i
-			npuIdx, chipIdx, logicIdx, phyIdx, nameIdx = nIdx, cIdx, lIdx, pIdx, nmIdx
+			npuIdx, slotIdx, chipIdx, logicIdx, phyIdx, nameIdx = nIdx, sIdx, cIdx, lIdx, pIdx, nmIdx
 			break
 		}
 	}
 	if headerLine < 0 {
 		return nil, fmt.Errorf("Ascend logical device mapping has no recognized header")
 	}
-	minFields := max(npuIdx, chipIdx, logicIdx, phyIdx) + 1
+	minFields := max(npuIdx, slotIdx, chipIdx, logicIdx, phyIdx) + 1
 	result := map[[2]int]int{}
 	for _, line := range lines[headerLine+1:] {
 		fields := strings.Fields(line)
@@ -137,8 +160,12 @@ func parseAscendLogicalMapping(out string) (map[[2]int]int, error) {
 				continue
 			}
 		} else {
-			// Ascend 950DT omits Chip Logic ID (e.g. "NPU ID  Slot ID  Chip ID
-			// Chip Phy-ID  Chip Name"); the logical device ID is the NPU ID.
+			// Bare-metal Ascend 950DT (npu-smi 25.6.rc3.1) omits Chip Logic ID
+			// and reports NPU ID == Chip Phy-ID (Slot ID / Chip ID / Chip Phy-ID
+			// / Chip Name). Skip MCU rows marked with "-" in Chip Phy-ID.
+			// Note: 950DT VM passthrough without Chip Logic ID is not yet
+			// hardware-verified; if a driver exposes Chip Logic ID, the branch
+			// above takes precedence.
 			if phyIdx >= 0 && fields[phyIdx] == "-" {
 				continue
 			}

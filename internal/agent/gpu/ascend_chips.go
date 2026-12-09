@@ -199,10 +199,8 @@ func enrichAscendHealthDetails(ctx context.Context, chips []ascendChip, runner a
 		if gpu.HealthCode == "" {
 			continue
 		}
-		out, err := runner(ctx, "info", "-t", "health", "-i", strconv.Itoa(chips[i].npu), "-c", strconv.Itoa(chips[i].chip))
-		if chips[i].chip == 0 && npuRejectsChipFlag(out, err) {
-			out, err = runner(ctx, "info", "-t", "health", "-i", strconv.Itoa(chips[i].npu))
-		}
+		target := ascendChipTarget{npu: chips[i].npu, chip: chips[i].chip}
+		out, err := target.run(ctx, runner, "info", "health")
 		if IsCLIUnresponsive(err) || ctx.Err() != nil {
 			return // the remaining chips would each wait out the same stall
 		}

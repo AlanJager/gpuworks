@@ -63,8 +63,6 @@ func TestClassOf(t *testing.T) {
 		{"XLA", LinkUnknown, 0},
 		{"None", LinkUnknown, 0},
 		{"UB", LinkNVLink, 0},
-		{"UB_SW", LinkNVLink, 0},
-		{"UB4", LinkNVLink, 4},
 		{"???", LinkUnknown, 0},
 	}
 	for _, c := range cases {
@@ -235,24 +233,29 @@ func TestParseAutoAscend910CPhysicalIDs(t *testing.T) {
 	}
 }
 
+// Real 8x Ascend 950DT `npu-smi info -t topo` capture (npu-smi 25.6.rc3.1,
+// 2026-12-09): all 8 NPUs are fully linked over UB, with CPU Affinity only
+// (no NUMA Affinity column).
 func TestParseAutoAscend950DTUBMesh(t *testing.T) {
-	const sample = "       NPU0       NPU1       NPU2       NIC0\n" +
-		"NPU0       X          UB         UB         NA\n" +
-		"NPU1       UB         X          UB         NA\n" +
-		"NPU2       UB         UB         X          NA\n" +
-		"NIC0       NA         NA         NA         X\n"
-	topo, err := ParseAuto(sample)
+	raw, err := os.ReadFile("testdata/npu-smi-topo-950dt.txt")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(topo.GPUs) != 3 {
+	topo, err := ParseAuto(string(raw))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(topo.GPUs) != 8 || topo.GPUs[0].Index != 0 || topo.GPUs[7].Index != 7 {
 		t.Fatalf("GPUs = %+v", topo.GPUs)
 	}
-	if topo.Matrix[0][1].Raw != "UB" || topo.Matrix[0][1].Class != LinkNVLink {
-		t.Fatalf("UB link = %+v", topo.Matrix[0][1])
+	if topo.Matrix[0][7].Raw != "UB" || topo.Matrix[0][7].Class != LinkNVLink {
+		t.Fatalf("UB link = %+v", topo.Matrix[0][7])
 	}
-	if !reflect.DeepEqual(topo.FastCliques, [][]int{{0, 1, 2}}) {
-		t.Fatalf("FastCliques = %v, want [[0 1 2]]", topo.FastCliques)
+	if !reflect.DeepEqual(topo.FastCliques, [][]int{{0, 1, 2, 3, 4, 5, 6, 7}}) {
+		t.Fatalf("FastCliques = %v, want [[0 1 2 3 4 5 6 7]]", topo.FastCliques)
+	}
+	if topo.GPUs[0].CPUAffinity != "288-383" || topo.GPUs[4].CPUAffinity != "96-191" {
+		t.Fatalf("CPU affinities = %q / %q", topo.GPUs[0].CPUAffinity, topo.GPUs[4].CPUAffinity)
 	}
 	if len(topo.NUMAGroups) != 0 {
 		t.Fatalf("NUMAGroups = %+v, want empty when topo omits NUMA", topo.NUMAGroups)

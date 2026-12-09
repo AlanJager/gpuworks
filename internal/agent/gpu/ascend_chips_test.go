@@ -329,54 +329,60 @@ func indexOfGPU(gpus []proto.GPUInfo, index int) int {
 	return -1
 }
 
-// Ascend 950DT connects over UnifiedBus and reports Bus-Id as NA; memory and
-// utilization still sit on the continuation line and must not be dropped, nor
-// shadowed by non-zero Hugepages on the first line.
-func TestParseAscendChipsAndMetrics950DTWithoutPCIeBDF(t *testing.T) {
-	const table = `
-+------------------------------------------------------------------------------------------------------------------+
-| npu-smi 25.1.rc2 Version: 25.1.rc2                                                                               |
-+--------+------------------+---------------+----------------------------------------------------------------------+
-| NPU ID | Name             | Health        | Power(W) Temp(C) Hugepages-Usage(page)                               |
-|        |                  | Bus-Id        | NPU Util(%) Memory-Usage(MB) HBM-Usage(MB)                           |
-+========+==================+===============+======================================================================+
-| 0      | Ascend950DT      | OK            | 402.0      47        16 / 1024                                       |
-|        |                  | NA            | 44         0 / 0     92038 / 98304                                   |
-+===========================+===============+======================================================================+
-| 1      | 950DT            | Warning       | 395.0      51        0 / 0                                           |
-| 0      |                  | NA            | 7          1420 / 4096 18432 / 98304                                 |
-+--------+------------------+---------------+----------------------------------------------------------------------+
-`
+// Real 8x Ascend 950DT capture (npu-smi 25.6.rc3.1, 2026-12-09): cards connect
+// over UnifiedBus and report Bus-Id as NA, with NPU Util(%) and HBM-Usage(MB)
+// on the continuation line.
+func TestParseAscendChipsAndMetrics950DTRealCapture(t *testing.T) {
+	table := readNPUFixture(t, "npu-smi-info-950dt.txt")
 	chips := parseAscendChips(table)
-	assertChips(t, chips, []chipWant{
-		{index: 0, npu: 0, chip: 0, bdf: "", healthy: true, healthSt: "OK", memMiB: 98304, archID: "950DT"},
-		{index: 1, npu: 1, chip: 0, bdf: "", healthy: true, healthSt: "Warning", memMiB: 98304, archID: "950DT"},
-	})
+	var want []chipWant
+	for i := range 8 {
+		want = append(want, chipWant{index: i, npu: i, chip: 0, bdf: "", healthy: true, healthSt: "OK", memMiB: 98304, archID: "950DT"})
+	}
+	assertChips(t, chips, want)
 
 	metrics := parseAscendMetrics(table)
-	if len(metrics) != 2 {
-		t.Fatalf("metrics = %d, want 2: %+v", len(metrics), metrics)
+	if len(metrics) != 8 {
+		t.Fatalf("metrics = %d, want 8: %+v", len(metrics), metrics)
 	}
 	m0 := metrics[0].Values
-	if m0["gpuworks_gpu_memory_used_bytes"] != 92038<<20 || m0["gpuworks_gpu_memory_total_bytes"] != 98304<<20 {
+	if m0["gpuworks_gpu_memory_used_bytes"] != 4780<<20 || m0["gpuworks_gpu_memory_total_bytes"] != 98304<<20 {
 		t.Fatalf("gpu 0 memory = %+v", m0)
 	}
-	if m0["gpuworks_gpu_utilization"] != 44 || m0["gpuworks_gpu_power_watts"] != 402 || m0["gpuworks_gpu_temperature_celsius"] != 47 {
+	if m0["gpuworks_gpu_utilization"] != 0 || m0["gpuworks_gpu_power_watts"] != 401.7 || m0["gpuworks_gpu_temperature_celsius"] != 48 {
 		t.Fatalf("gpu 0 telemetry = %+v", m0)
 	}
-	m1 := metrics[1].Values
-	if m1["gpuworks_gpu_memory_used_bytes"] != 18432<<20 || m1["gpuworks_gpu_memory_total_bytes"] != 98304<<20 || m1["gpuworks_gpu_utilization"] != 7 {
-		t.Fatalf("gpu 1 metrics = %+v", m1)
+	m7 := metrics[7].Values
+	if m7["gpuworks_gpu_memory_used_bytes"] != 4532<<20 || m7["gpuworks_gpu_memory_total_bytes"] != 98304<<20 || m7["gpuworks_gpu_power_watts"] != 394.3 || m7["gpuworks_gpu_temperature_celsius"] != 45 {
+		t.Fatalf("gpu 7 telemetry = %+v", m7)
+	}
+}
+
+// Non-zero Hugepages on the first line and non-zero DDR Memory-Usage on the
+// second line must not shadow HBM-Usage at the end of the continuation row.
+func TestParseAscendMetrics950DTPrefersHBMOverHugepagesAndDDR(t *testing.T) {
+	const table = `
+| NPU ID | Name             | Health        | Power(W)             Temp(C)                 Hugepages-Usage(page)   |
+|        |                  | Bus-Id        | NPU Util(%)          Memory-Usage(MB)        HBM-Usage(MB)           |
+| 0      | Ascend950DT      | OK            | 401.7                48                      16   / 1024             |
+|        |                  | NA            | 44                   1420 / 4096             18432 / 98304           |
+`
+	chips := parseAscendChips(table)
+	if len(chips) != 1 || chips[0].gpu.MemoryTotalBytes != 98304<<20 {
+		t.Fatalf("chips = %+v, want HBM 98304 MiB", chips)
+	}
+	metrics := parseAscendMetrics(table)
+	if len(metrics) != 1 {
+		t.Fatalf("metrics = %+v", metrics)
+	}
+	m := metrics[0].Values
+	if m["gpuworks_gpu_memory_used_bytes"] != 18432<<20 || m["gpuworks_gpu_memory_total_bytes"] != 98304<<20 || m["gpuworks_gpu_utilization"] != 44 {
+		t.Fatalf("metrics = %+v, want HBM 18432/98304 MiB and util 44", m)
 	}
 }
 
 func TestAscendQueriesRetryWithoutChipFlagOn950DT(t *testing.T) {
-	const table = `
-| NPU ID | Name        | Health  | Power(W) Temp(C) Hugepages-Usage(page) |
-|        |             | Bus-Id  | NPU Util(%) Memory-Usage(MB) HBM-Usage(MB) |
-| 0      | Ascend950DT | Warning | 402.0    47      0 / 0 |
-|        |             | NA      | 0        0 / 0   4096 / 98304 |
-`
+	table := strings.Replace(readNPUFixture(t, "npu-smi-info-950dt.txt"), "| 0      | Ascend950DT      | OK", "| 0      | Ascend950DT      | Warning", 1)
 	bin := t.TempDir()
 	tablePath := filepath.Join(bin, "table.txt")
 	logPath := filepath.Join(bin, "calls.log")

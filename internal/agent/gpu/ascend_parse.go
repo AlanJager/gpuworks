@@ -150,11 +150,11 @@ func isAscendContinuationLine(line string) bool {
 	if len(cells) < 3 {
 		return false
 	}
-	lower := strings.ToLower(trimmed)
-	for _, headerWord := range []string{"process id", "no running processes", "health", "power(w)", "bus-id", "hbm-usage"} {
-		if strings.Contains(lower, headerWord) {
-			return false
-		}
+	// A non-PCIe continuation line (e.g. UB-attached 950DT where Bus-Id is NA)
+	// still carries the memory/HBM `used / total` counters in its final cell
+	// and never carries a chip model name.
+	if !slashValueRE.MatchString(cells[len(cells)-1]) {
+		return false
 	}
 	fields := strings.Fields(strings.NewReplacer("|", " ", "/", " ").Replace(trimmed))
 	if len(fields) >= 2 && isAscendIndex(fields[0]) && ascendName(fields) != "" {
