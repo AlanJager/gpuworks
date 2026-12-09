@@ -885,6 +885,25 @@ measure() {
       | grep -v '_test\.go:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(func |//)' \
       | grep -v '^internal/server/app/cluster_membership_change_linux\.go:' | grep -v '^internal/server/cluster/' | grep -c . || true
     ;;
+  api_detached_contexts)
+    # Contexts an API handler makes from nothing (context.Background,
+    # context.TODO): work on one ends with neither the request nor the
+    # leadership term, so a member that loses the term mid-way leaves it
+    # half done with nobody to pick it up (ADR 0109 decision 2, the term
+    # handover amendment). Background work belongs in a leader-only worker
+    # with a declared handover. context.WithoutCancel(r.Context()) under a
+    # timeout the handler waits for is not counted: it ends before the
+    # response does.
+    grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -c . || true
+    ;;
+  leader_workers_without_handover_cell)
+    # Leader-only workers of the community server whose handover no cell of
+    # the three-member handover matrix exercises: the gap entries of
+    # leaderHandoverCells (TestEveryLeaderWorkerHasAHandoverCell lists every
+    # leader-only worker there, with its matrix rows or as a gap).
+    grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_handover_cells_test.go 2>/dev/null || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares

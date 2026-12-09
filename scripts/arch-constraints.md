@@ -1858,6 +1858,40 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
 只降不升。
 看不到的：把存储先存进变量或结构体字段再读（`ls := obs.Logs()` 之后的 `ls.Search`），只在取出的那一行计一次；在评审里拦。
 
+### api_detached_contexts（初值 3，2026-12-09）
+
+意图：API 的处理函数不起既不随请求结束、也不随领导任期结束的工作（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 2 末段「任期交接」）。
+在 `context.Background()` / `context.TODO()` 上做的事，成员在中途失去任期或停止时只做了一半，下一个任期不知道它，也没有人接着做。
+要在后台做，就登记成声明了交接（`leaderterm.Resumes` 或 `Forgets`）的只在 leader 上的工作者。计数单位是**行**。
+
+```sh
+grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' | grep -v '_test\.go:' | grep -c .
+```
+
+排除：测试文件。`context.WithoutCancel(r.Context())` 加处理函数自己等待的期限不计：它在响应之前结束（`runtime_images.go` 的派发、`updates.go` 的下载），
+脱离的只是浏览器断开，不脱离处理函数。初值 3：`catalog_package_gc.go`（推理模板写入后同步清理不再引用的目录包）、
+`preflight.go`（同步停掉预检打开的监听，请求已取消也要停）、`model_quick_register.go`（`go` 起的协程补模型元数据，
+不属于任何任期，成员中途丢失就再也补不上，也不重试）。前两处是处理函数里同步的收尾；第三处是要收回的那种，
+改成登记的工作者或随请求完成后降到 2。
+
+### leader_workers_without_handover_cell（初值 14，2026-12-09）
+
+意图：每个只在 leader 上的工作者的交接都有三成员交接矩阵（`internal/server/cli` 的 `TestEveryControllerHandsOverOnEveryWayLeadershipEnds`，
+`hamatrix` 标签）里的行来验证（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 2 末段「任期交接」）。
+`TestEveryLeaderWorkerHasAHandoverCell` 要求社区版每个只在 leader 上的工作者在 `internal/server/app/leader_handover_cells_test.go`
+的 `leaderHandoverCells` 里有一项：要么列出矩阵源码里定义了的行，要么是 `handoverGap("原因")`。本预算数缺口，
+所以新的只在 leader 上的工作者要带着自己的矩阵行加入，否则就是一次要写放宽记录的上调。计数单位是**缺口项**。
+
+```sh
+grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_handover_cells_test.go
+```
+
+排除：无。初值 14：`stale_nodes`、`event_retention`、`cluster_nodes`、`server_dial_redial`、`ssh_recovery`、`pd_verifier`、
+`card_health`、`usage_report`、`notices`、`batches`、`usage_rollup`、`usage_backfill`、`extension_plugins`、
+`extension_scheduling_holds`；有行的 4 个是 `controller`、`automation`、`health_checks`、`benchmarks`。
+每给一个工作者补上矩阵行，同一个改动里把它从缺口改成行并把限额降 1。看不到的：一项一行的写法之外（多行、换了函数名）
+不会被数到，测试要求每个工作者有且只有一项，换写法要在评审里拦。
+
 ---
 
 ## 依赖方向检查
