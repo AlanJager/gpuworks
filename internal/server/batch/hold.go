@@ -91,7 +91,7 @@ func (r *run) endWithoutInput(ctx context.Context, status string) {
 // reports whether it is here now. A failure is logged; the batch is held and
 // looked at again.
 func (s *Service) fetchInput(ctx context.Context, b Batch) bool {
-	if s.cfg.Replicas == nil {
+	if !s.cfg.Materials.Replicated() {
 		return false
 	}
 	f, err := s.repo.GetFile(b.TenantID, b.InputFileID)

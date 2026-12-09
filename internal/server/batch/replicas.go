@@ -11,48 +11,21 @@ import (
 	"path/filepath"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Replicas carries the bytes of batch files between the members of a
-// control-plane cluster, by the SHA-256 of their content (ADR 0120 decision
-// 1): an upload, and an output or error file a batch ends with, is committed
-// only once a majority of the members hold its bytes, and a member that does
-// not have a file it needs fetches it from one that does. Nil on a single
-// server, whose files are all on its own disk.
-type Replicas interface {
-	// Hold returns once a majority of the members, this one included, hold
-	// the size bytes at path, whose SHA-256 is digest. An error means they
-	// do not: the caller commits no row that names the file.
-	Hold(ctx context.Context, digest, path string, size int64) error
-	// Fetch writes to path the size bytes whose SHA-256 is digest, from this
-	// member's own copy or from a member that holds them, checked against
-	// both. ErrNotHeld: no reachable member answered with them.
-	Fetch(ctx context.Context, digest string, size int64, path string) error
-}
+// The bytes of batch files travel between the members of a control-plane
+// cluster as material of class batch-file (ADR 0120 decision 1), through
+// Config.Materials: an upload, and an output or error file a batch ends
+// with, is committed only once a majority of the members hold its bytes, and
+// a member that does not have a file it needs fetches it from one that does.
 
-// ErrNotHeld is a Fetch that found no reachable member holding the bytes.
-var ErrNotHeld = errors.New("no reachable member holds the file")
+// ErrNotHeld is a fetch that found no reachable member holding the bytes.
+var ErrNotHeld = memberdata.ErrNotHeld
 
-// NotHeldError is ErrNotHeld with the number of members a Fetch tried.
-type NotHeldError struct {
-	// Tried counts the members other than this one that may hold the bytes
-	// and were tried, the ones that were not live members included.
-	Tried int
-	Err   error
-}
-
-func (e *NotHeldError) Error() string {
-	if e.Err == nil {
-		return ErrNotHeld.Error()
-	}
-	return ErrNotHeld.Error() + ": " + e.Err.Error()
-}
-
-// Is makes a NotHeldError an ErrNotHeld.
-func (e *NotHeldError) Is(target error) bool { return target == ErrNotHeld }
-
-func (e *NotHeldError) Unwrap() error { return e.Err }
+// NotHeldError is ErrNotHeld with the number of members a fetch tried.
+type NotHeldError = memberdata.NotHeldError
 
 // HoldBudget bounds how long an upload or an output file waits for a
 // majority of the members to hold it: a second per MiB, at least a minute
@@ -64,12 +37,13 @@ func HoldBudget(size int64) time.Duration {
 // holdOnMajority makes a majority of the members hold the file at path,
 // within the budget its size gives. Nothing to do on a single server.
 func (s *Service) holdOnMajority(ctx context.Context, digest, path string, size int64) error {
-	if s.cfg.Replicas == nil {
+	if !s.cfg.Materials.Replicated() {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, HoldBudget(size))
 	defer cancel()
-	return s.cfg.Replicas.Hold(ctx, digest, path, size)
+	_, err := s.cfg.Materials.Put(ctx, memberdata.ClassBatchFile, memberdata.Content{Path: path, SHA256: digest, Size: size})
+	return err
 }
 
 // notReplicated is the refusal of an upload whose bytes no majority of the
@@ -110,7 +84,7 @@ func (s *Service) ensureLocal(ctx context.Context, f File) (here bool, tried int
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return false, 0, err
 	}
-	if s.cfg.Replicas == nil || f.SHA256 == "" || f.Bytes <= 0 {
+	if !s.cfg.Materials.Replicated() || f.SHA256 == "" || f.Bytes <= 0 {
 		return false, 0, nil
 	}
 	if err := os.MkdirAll(s.cfg.Dir, 0o750); err != nil {
@@ -122,7 +96,7 @@ func (s *Service) ensureLocal(ctx context.Context, f File) (here bool, tried int
 	}
 	_ = tmp.Close()
 	defer os.Remove(tmp.Name())
-	if err := s.cfg.Replicas.Fetch(ctx, f.SHA256, f.Bytes, tmp.Name()); err != nil {
+	if err := s.cfg.Materials.Fetch(ctx, memberdata.Ref{Class: memberdata.ClassBatchFile, Name: f.SHA256, SHA256: f.SHA256, Size: f.Bytes}, tmp.Name()); err != nil {
 		if errors.Is(err, ErrNotHeld) {
 			var notHeld *NotHeldError
 			if errors.As(err, &notHeld) {

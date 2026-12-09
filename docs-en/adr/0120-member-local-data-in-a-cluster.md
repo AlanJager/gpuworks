@@ -106,6 +106,27 @@ A diagnostic bundle is one-off troubleshooting material, large and deleted after
 3. One outbound policy for the whole cluster means every member must reach the network through the same proxy, and the private-host allow list must hold for every member (product owner's decision 4).
 4. Listen addresses (`PUT /api/v1/server/listen`) and restart (`POST /api/v1/server/restart`) are per member, and on a cluster they answer 409 `SERVER_SETTING_PER_MEMBER`, with what to do instead as a parameter: change the listen addresses in that member's `server.yaml`, then restart the members one by one as the cluster documentation describes (product owner's decision 5).
 
+### 7. Every path in the data directory is registered as one class, and material is written through a typed handle
+
+Decisions 1–6 added replication, forwarding and fan-out reads class by class, but which class each path in the data directory belongs to was surveyed only once, in the background table; the code registered nothing. New business code writing `os.WriteFile(filepath.Join(dataDir, …))` met nothing that stopped it, and nobody answered what becomes of that data after a leader change.
+
+1. **The registry.** The untagged `internal/server/memberdata` package registers every path under the server's data directory, each as exactly one of:
+   - material (with a class): replicated by ADR 0095's rules;
+   - one copy per member, merged by a fan-out read (decisions 3 and 4);
+   - member-local by design, with the reason written down;
+   - derivable: rebuilt from other data when missing.
+
+   The list of material classes, the paths a cluster backup archives and the paths a restore puts back are all derived from the registry instead of being kept as separate lists.
+2. **Material is written through `memberdata.Materials.Put`.** It returns a location-independent reference (`artifact://<content name>`, the same form as the tokenizer references of decision 2.1) only after a majority of the members hold the content, and the caller commits the row that names it only then; a member that lacks the bytes fetches them from a holder through `Materials.Fetch`. On a single server `Put` returns at once. Batch files (decision 1) take this path; tokenizers do not wait for a majority, by product owner's decision 7, and keep the shape of decision 2.
+3. **CompShare's SSH host keys, `compshare-hostkeys.json`, are material of the `ssh-host-keys` class** (product owner's decision, 2026-12-09). Like `ssh-hostkeys.json` they are a trust-on-first-use record, and a new leader trusting on first use again after a leader change would be a silent downgrade. No class is added, because the class list in the manifest is part of the protocol between members.
+4. **Guards** (`scripts/arch-constraints.md`):
+   - budget `server_datadir_paths_undeclared` (0): the first element of every `filepath.Join(<data directory>, "<literal>")` in server production code must be registered;
+   - budget `api_os_file_writes`: calls in the API handlers that create or write files themselves only go down;
+   - budget `material_holds_outside_materials` (0): the material transport is called only through `Materials`;
+   - `TestEveryMaterialClassIsInventoriedBackedUpAndRestored`: every material path is a consumer path of its class, is in a cluster backup, and is put back by a restore;
+   - `TestEveryReplicatedPathHasAHandoverCell` and the budget `member_data_paths_without_handover_cell`: every material path and fan-out path has a row of the three-member handover matrix that reads it after a leader change, or is recorded as a gap, and gaps only go down.
+5. **Paths not decided yet.** Paths no ADR defines (the server's own log directory `logs/`, `cluster-backups/`, `expose/`, `initial-credentials`) are registered as member-local for now and marked pending; the paths in the plugin directory are registered as the draft amendment of decision 5 classifies them, and are marked pending until it is accepted.
+
 ## Rejected alternatives
 
 - **Writing all of this into chunked tables in the replicated database.** dqlite keeps the database in each member's memory; 200 MiB batch files and observation data growing every second would turn directly into three copies in memory and into the size of Raft snapshots.
@@ -144,6 +165,7 @@ Each step can merge on its own, in order. Steps 3, 4, 6 and 7 require GWKS-705 t
 6. Statistics summaries in the replicated database (decisions 4.3, 4.4 and the import of existing data) and observation reads across members (decision 4.2), requiring ADR 0103 steps 1 and 2 (the writer row and its `last_flush_ms`). Tests: requests of one hour received by two members before and after a leader change give that hour a count equal to the number of requests in the replicated database (none twice, none missing); a retry after an injected "COMMIT reported an error but committed" does not double the count (`last_flush_ms`); `last_flush_ms` still increases strictly when the wall clock steps back; scheduling activity is written by the leader only and rewriting an hour leaves it unchanged; with one leader change within an hour, that hour's scheduling activity in the replicated database matches a single member's; after importing a history all three members ran, the statistics match a single member's, with service quality added up, scheduling activity within retention recomputed from the events (no member's local copy taken) and card time not imported, and a restart does not import again; after a leader change the analysis card time on the statistics pages does not break; in a log search with one member not answering, the response is `partial: true` with that member in `unavailable_members`, the chart shows a gap there instead of zero, and the cursor picks up from the old position once it is back.
 7. Plugin package replication (decision 5). Replaced by an interim in this release, see the amendment (2026-12-09) at the end; the full design is redone in GWKS-1019. Tests: install a plugin through A, move the leader to B, and the plugin works on B with the installed package's digest; the plugin process on the old leader has stopped (GWKS-705's term end); a third member lacking the package is not closed.
 8. `server.yaml` settings in the replicated database and the refusal of per-member settings (decision 6). Tests: change the outbound policy through A, move the leader to B, and B allows and refuses by the new policy; the update channel likewise; automatic checks on a cluster only announce and never upgrade; `PUT /server/listen` and `POST /server/restart` answer 409 `SERVER_SETTING_PER_MEMBER`; on a single server both endpoints are unchanged.
+9. The data directory registry (decision 7): the registry, `Materials.Put`, batch files written through it, the backup and restore lists derived from the registry, CompShare host keys in the material inventory, and the four budgets. Tests: every registered path is exactly one class and gives its reason; every material path is a consumer path of its class, is in the backup and is put back by a restore; the material inventory takes `compshare-hostkeys.json`; `Put` returns no reference when no majority holds the bytes.
 
 Every step needs tests that fail on master, the three-member ones with the dqlite tag and the real helper. The real-host regression case "member-local data after a leader change" asserts by this ADR's definitions: the batch resumes, the tokenizer is usable, the diagnostic bundle can be downloaded or names its member, observation history is continuous or marks its gaps, the plugin works on the new leader, and settings do not revert.
 
@@ -205,16 +227,31 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
 6. **`storage.ha: shipped` was never implemented.** The manifest field is only checked for its syntax; "replicated with the server's database" is implemented neither on a single server nor on a cluster. [ADR 0071](0071-installable-extensions.md) decision 18 and [Plugin protocol and wire formats](../reference/plugin-protocol.md) are corrected accordingly: `shipped` is a declaration and is not replicated today. Its meaning on a cluster is settled with GWKS-1019.
 
 <!-- translation-source-sha256: 7c247a2b912ccfc6cbfeeb6e286282e354ee5e03ee96c0024b5fde8b1b490217 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
+
 <!-- translation-source-sha256: 6ee506584c9bf8da9ce917a07829830fb27ecea2cdf754bce8d0de81c29b8d89 ## Background -->
+
 <!-- translation-source-sha256: 137b6c95ad44b3b541e8d897a7a1236c0304f281c6197dae6ae5e642971cd1b4 ## Decision -->
+
 <!-- translation-source-sha256: 11af43d0ffd26063297a200131c584a770c80d6c34359a9281dae9fdc73c91c7 ### 1. Batch files are replicated by ADR 0095's material model, and any leader can get them -->
+
 <!-- translation-source-sha256: 3314dd70deac5ca49e73e7eeedafa971c764ad86089e965d3f537862189c744d ### 2. Benchmark tokenizers and benchmark files: the replication rule belongs to ADR 0095 step 2, and the reference becomes location-independent -->
+
 <!-- translation-source-sha256: a0913a3059691953f94b8fca8db8ff306fe88f20277832753ceee0a90cb56711 ### 3. Diagnostic bundles stay on the member that built them; the list is read from every member and the download is forwarded to that member -->
+
 <!-- translation-source-sha256: d30fe69adcb086c053caf1cd59fdaff470816bc7a6d9f45e2c8ccd73fac79ab3 ### 4. Logs, metrics and request records: one copy of raw data per member, read from every member and merged; statistics summaries move into the replicated database and only the leader writes them -->
+
 <!-- translation-source-sha256: 6cb0d07bd51bc958864b90f7e3ab09f4a1b3590daad5bb97ac8d4f9ea7128e6c ### 5. Plugin packages are replicated as material; running plugin processes on the leader is provided by GWKS-705 -->
+
 <!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
+
+<!-- translation-source-sha256: 2d36bc71281b21147fc6ab89e25134c05451e53a6ea1bae87bd3d0faaf4e809c ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
+
 <!-- translation-source-sha256: ec5af8992c5f51d5e090659e63f4257a4c89476308cb1fbc25257e63bae37eb9 ## Rejected alternatives -->
+
 <!-- translation-source-sha256: 68db08b113f2cab587e6689b1fe95b70031b5a61f96160144a4c61a783714450 ## Product owner's decisions (2026-12-05) -->
-<!-- translation-source-sha256: dd2bde67bd2eef3ad43d84dbb02947b9a2fbd7d7957a8b94d6a2e21daefc3a2a ## Implementation steps -->
+
+<!-- translation-source-sha256: 1b11d12879282924d0daf6b6e810b299d96c4788ea6d21e4aabeebf81dd84125 ## Implementation steps -->
+
 <!-- translation-source-sha256: a23904a462e73c855139bfa758da4f8892c2cb11f63c7f5ab15a327d5fe36dcd ## Consequences -->
+
 <!-- translation-source-sha256: e68e703e75ffeca379119fd71d4ca1084f59aebda124380929d5d5a250140fe5 ## Amendment (2026-12-09): no plugins on a cluster for now; decision 5's replication design is redone separately -->

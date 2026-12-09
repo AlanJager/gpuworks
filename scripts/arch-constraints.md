@@ -1735,6 +1735,73 @@ grep -rnE "\.(${readers})\(" internal/server --include='*.go' \
 看不到的：经别名或方法值间接调用（`read := st.OfflineImageBlobRows`），或在 store 里新增不以 `Rows` 结尾的物料读取方法，这两种在评审里拦。
 目录包回收（`store/catalog_package_gc.go`）不在计数内：删除包的一方必须在读不出的引用上失败，不能略去。
 
+### server_datadir_paths_undeclared（初值 0，2026-12-09）
+
+意图：server 数据目录下的每个路径在 `internal/server/memberdata/registry.go` 的登记表里恰好属于一类：物料（按类别复制）、
+每个成员一份且读取时扇出合并、按设计只在本成员（写明理由）、可从别的数据重算
+（[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 7）。新业务往数据目录里写一个新名字，要先登记，
+说清楚集群换主后这份数据怎么办；没登记就在这里失败。计数对象是 `internal/server` 生产代码里
+`filepath.Join(<…DataDir 或 …dataDir>, "<字面量>")` 的第一段名字，去重后不在登记表顶层名里的个数，单位是名字。
+
+```sh
+registered=$(grep -oE '\{Name: "[^"]+"' internal/server/memberdata/registry.go \
+  | sed -E 's/^\{Name: "([^"/]+).*/\1/' | sort -u)
+grep -rhoE 'filepath\.Join\([A-Za-z_.]*[Dd]ata[Dd]ir, *"[^"]+"' internal/server --include='*.go' \
+  --exclude='*_test.go' --exclude-dir=experiencelaunch \
+  | sed -E 's/.*"([^"]+)"$/\1/; s#/.*##' | sort -u | grep -vxF "$registered" | grep -c .
+```
+
+排除：测试文件；`experiencelaunch`（它的 `DataDir` 是体验环境自己的目录 `<data>/experience`，登记表把 `experience/` 整体登记）。
+初值：最新 master（`39ba1317d7`）上没有登记表，实测 27 个不同的名字全部未登记；本改动登记后为 0。
+看不到的：经常量拼出的名字（`serverLockFile`、`initialCredentialsFile`、`layout.DirName` 等，登记表已手工登记）、
+经别的变量（`root := EvalSymlinks(dataDir)` 之后的 `filepath.Join(root, …)`）或 `path.Join` 拼出的名字，这些在评审里拦。
+
+### api_os_file_writes（初值 1，2026-12-09）
+
+意图：API handler 不直接写数据目录。要让每个成员都能读的字节交给 `memberdata.Materials`，其余交给路径的所有者包；
+handler 只做解码、调用与状态码映射。计数对象是 `internal/server/api` 生产代码里 `os.WriteFile`、`os.Create`、
+`os.CreateTemp`、`os.OpenFile` 的调用，单位是行。
+
+```sh
+grep -rnE '\bos\.(WriteFile|Create|CreateTemp|OpenFile)\(' internal/server/api --include='*.go' \
+  | grep -v '_test\.go:' | grep -c .
+```
+
+排除：测试文件。初值：最新 master（`39ba1317d7`）上实测 3 处（`benchmarks.go` 导入分词器的 `os.WriteFile`、
+`benchmark_tokenizer.go` 从节点取回分词器的 `os.CreateTemp`、`model_logo_file.go` 写模型图标的 `os.CreateTemp`）；
+GWKS-796 把分词器的写入移进 `benchexec.TokenizerFiles` 后剩 1 处，限额取 1。剩下的模型图标写入搬出 api 后降到 0。
+看不到的：经别的包的辅助函数写文件（`ioutil`、自写的 `writeFile`），在评审里拦。
+
+### material_holds_outside_materials（初值 0，2026-12-09）
+
+意图：要让多数成员都持有的字节只经 `memberdata.Materials.Put` 进入集群，读不到时只经 `Materials.Fetch` 取回：
+`Put` 在多数成员持有之后才返回与位置无关的引用，调用方此后才提交点名它的行
+（[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 1、7）。物料传输本身
+（`holdMaterialOnMajority`、`fetchMaterialToPath`）只由 `internal/server/app/material_majority.go` 与
+`memberdata.Holder` 的实现 `material_holder_dqlite.go` 调用。计数对象是 `internal/server` 生产代码里这两个函数在这两个文件之外的调用，单位是行。
+
+```sh
+grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath)\(' internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -vE '^internal/server/app/(material_majority|material_holder_dqlite)\.go:' | grep -c .
+```
+
+排除：测试文件；上面两个文件。初值 0：最新 master（`39ba1317d7`）上这两个函数还不存在；GWKS-797 的两处调用
+（批处理文件的 Hold、存量批处理文件的接管）本改动改经 `Materials`。看不到的：经方法值间接调用，在评审里拦。
+
+### member_data_paths_without_handover_cell（初值 22，2026-12-09）
+
+意图：登记表里换主后不能丢（物料）或不能断开（扇出）的路径，都要有三成员交接矩阵（`internal/server/cli`，`hamatrix` 标签）
+里换主后读这份数据的行；还没有的记为缺口并写明原因。`TestEveryReplicatedPathHasAHandoverCell`
+（`internal/server/memberdata/handover_cells_test.go`）要求每条物料与扇出路径在 `pathHandoverCells` 里有一项，
+项里的行名必须是矩阵定义的行；本预算数其中的缺口项，只降不升，新增路径要带上它的行，或者写放宽记录。
+
+```sh
+grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/handover_cells_test.go
+```
+
+初值 22：登记表的 18 条物料路径与 4 条扇出路径，矩阵里还没有一行在换主后读它们（`K1` 跑的是不读分词器文件的估算评测，
+`O4` 只看样本仍在某个成员上写入，不是跨成员的扇出查询）。矩阵用例目前不在任何 CI 里运行，只在 vet 里编译。
+
 ---
 
 ## 依赖方向检查

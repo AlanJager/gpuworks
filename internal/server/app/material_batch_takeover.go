@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // takeOverBatchFiles gives the batch files on this member's disk whose rows
@@ -73,7 +74,8 @@ func (a *App) takeOverBatchFile(ctx context.Context, bundle *enrollmentBundle, d
 	}
 	hold, cancel := context.WithTimeout(ctx, batch.HoldBudget(size))
 	defer cancel()
-	if err := holdMaterialOnMajority(hold, a.cfg.DataDir, a.store, bundle, digest, filepath.Join(dir, id), size, a.log); err != nil {
+	materials := memberdata.NewMaterials(clusterMaterialHolder{a: a, bundle: bundle})
+	if _, err := materials.Put(hold, memberdata.ClassBatchFile, memberdata.Content{Path: filepath.Join(dir, id), SHA256: digest, Size: size}); err != nil {
 		if ctx.Err() == nil {
 			a.log.WarnContext(ctx, "batch file did not reach a majority of the members", "file", id, "err", err)
 		}

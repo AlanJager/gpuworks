@@ -133,8 +133,8 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	if _, err := readClusterBackup(archive, unpacked); err != nil {
 		return result, err
 	}
-	for from, to := range map[string]string{"master.key": "master.key", enrollmentDirectory: enrollmentDirectory} {
-		if err := os.Rename(filepath.Join(unpacked, from), filepath.Join(data, to)); err != nil {
+	for _, own := range append(slices.Clone(clusterBackupOwnFiles), clusterBackupOwnDirectories...) {
+		if err := os.Rename(filepath.Join(unpacked, own), filepath.Join(data, own)); err != nil {
 			return result, err
 		}
 	}

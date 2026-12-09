@@ -206,7 +206,7 @@ func TestNativeAMemberFetchesABatchFileFromTheNextHolder(t *testing.T) {
 	// The batch service is told how many holders were tried, both stopped
 	// members: it answers 503 BATCH_FILE_MEMBER_UNAVAILABLE, not a lost file.
 	var notHeld *batch.NotHeldError
-	if converted := batchFetchError(err); !errors.Is(converted, batch.ErrNotHeld) || !errors.As(converted, &notHeld) || notHeld.Tried != 2 {
+	if converted := materialFetchError(err); !errors.Is(converted, batch.ErrNotHeld) || !errors.As(converted, &notHeld) || notHeld.Tried != 2 {
 		t.Fatalf("fetch error for the batch service = %#v, want not held after 2 members tried", converted)
 	}
 	if _, err := os.Stat(missing); !errors.Is(err, os.ErrNotExist) {

@@ -775,6 +775,48 @@ measure() {
     grep -rnE "\.(${readers})\(" internal/server --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/server/store/' | grep -v '^internal/server/app/material_rows\.go:' | grep -c . || true
     ;;
+  server_datadir_paths_undeclared)
+    # Names directly under the server's data directory that server
+    # production code joins as a literal (filepath.Join(<x>DataDir or
+    # <x>dataDir, "<name>[/...]")) and the member data registry
+    # (internal/server/memberdata/registry.go) does not register. Unit:
+    # distinct names. experiencelaunch is left out: its DataDir is the
+    # experience environment's own directory (<data>/experience), which the
+    # registry registers as a whole.
+    registered=$(grep -oE '\{Name: "[^"]+"' internal/server/memberdata/registry.go 2>/dev/null \
+      | sed -E 's/^\{Name: "([^"/]+).*/\1/' | sort -u)
+    grep -rhoE 'filepath\.Join\([A-Za-z_.]*[Dd]ata[Dd]ir, *"[^"]+"' internal/server --include='*.go' 2>/dev/null \
+      --exclude='*_test.go' --exclude-dir=experiencelaunch \
+      | sed -E 's/.*"([^"]+)"$/\1/; s#/.*##' | sort -u \
+      | { if [ -n "$registered" ]; then grep -vxF "$registered"; else cat; fi; } | grep -c . || true
+    ;;
+  api_os_file_writes)
+    # Files the API handlers create or write themselves (os.WriteFile,
+    # os.Create, os.CreateTemp, os.OpenFile) in internal/server/api
+    # production code. A handler hands bytes to the owner of the path
+    # (memberdata.Materials for material, ADR 0120) instead of writing the
+    # data directory.
+    grep -rnE '\bos\.(WriteFile|Create|CreateTemp|OpenFile)\(' internal/server/api --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -c . || true
+    ;;
+  material_holds_outside_materials)
+    # Calls of the cluster material transport's hold and fetch
+    # (holdMaterialOnMajority, fetchMaterialToPath) in server production code
+    # outside the transport itself (internal/server/app/material_majority.go)
+    # and its memberdata.Holder (internal/server/app/material_holder_dqlite.go):
+    # business code reaches them through memberdata.Materials.
+    grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath)\(' internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -vE '^internal/server/app/(material_majority|material_holder_dqlite)\.go:' \
+      | grep -c . || true
+    ;;
+  member_data_paths_without_handover_cell)
+    # Material and fan-out paths of the member data registry whose data no
+    # row of the three-member handover matrix reads after a leadership
+    # change: the gap entries of pathHandoverCells
+    # (TestEveryReplicatedPathHasAHandoverCell lists every such path there,
+    # with its matrix rows or as a gap).
+    grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/handover_cells_test.go 2>/dev/null || true
+    ;;
   role_checks_outside_ceiling)
     # Comparisons of an account's role with the administrator's (the literal
     # or a constant named for it, such as auth.RoleAdmin or a local

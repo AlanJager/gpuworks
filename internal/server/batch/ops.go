@@ -106,7 +106,7 @@ func (s *Service) OpenFile(ctx context.Context, owner Owner, id string) (File, *
 	if err != nil {
 		return File{}, nil, notFound(CodeFileNotFound, "No such File object: "+id)
 	}
-	if s.cfg.Replicas != nil {
+	if s.cfg.Materials.Replicated() {
 		here, tried, err := s.ensureLocal(ctx, f)
 		switch {
 		case err != nil:

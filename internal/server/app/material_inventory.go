@@ -19,6 +19,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -492,17 +493,21 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, err
 		}
 	}
-	// No row names the SSH host pins, so their absence is not a missing
+	// No row names the SSH host pins (the installer's and each cloud
+	// provider's, memberdata.ClassPaths), so their absence is not a missing
 	// reference: a member without the file trusts on first use again (and
 	// pins are not checked while host-key verification is off). A cluster
 	// backup's manifest records that the file was there; a restore requires
 	// every entry its manifest lists.
-	if _, err := os.Lstat(filepath.Join(root, "ssh-hostkeys.json")); err == nil {
-		if err := add(MaterialSSHHostKeys, filepath.Join(root, "ssh-hostkeys.json")); err != nil {
+	for _, pins := range memberdata.ClassPaths(MaterialSSHHostKeys) {
+		path := filepath.Join(root, filepath.FromSlash(pins.Name))
+		if _, err := os.Lstat(path); err == nil {
+			if err := add(MaterialSSHHostKeys, path); err != nil {
+				return MaterialInventory{}, err
+			}
+		} else if !errors.Is(err, os.ErrNotExist) {
 			return MaterialInventory{}, err
 		}
-	} else if !errors.Is(err, os.ErrNotExist) {
-		return MaterialInventory{}, err
 	}
 	if err := addTree(MaterialAgentOverride, filepath.Join(root, "dl")); err != nil {
 		return MaterialInventory{}, err

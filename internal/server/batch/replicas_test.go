@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -108,7 +109,7 @@ func digestOf(s string) string {
 // stops it the same way.
 func TestAnUploadIsCommittedOnlyOnceAMajorityHoldsIt(t *testing.T) {
 	replicas := newFakeReplicas()
-	r := newRig(t, Config{Replicas: replicas}, echo)
+	r := newRig(t, Config{Materials: memberdata.NewMaterials(replicas)}, echo)
 	content := inputLines(2)
 	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
@@ -167,7 +168,7 @@ func TestTheHoldBudgetGrowsWithTheFileSize(t *testing.T) {
 // digest's are never served.
 func TestAMemberServesAFileFromTheMemberThatHoldsIt(t *testing.T) {
 	replicas := newFakeReplicas()
-	r := newRig(t, Config{Replicas: replicas, FilesElsewhere: true}, echo)
+	r := newRig(t, Config{Materials: memberdata.NewMaterials(replicas), FilesElsewhere: true}, echo)
 	content := inputLines(2)
 	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
@@ -228,7 +229,7 @@ func TestAMemberServesAFileFromTheMemberThatHoldsIt(t *testing.T) {
 // with input_file_not_on_member, and it runs once a member holds it again.
 func TestAnExecutorFetchesTheInputFileBeforeItHoldsTheBatch(t *testing.T) {
 	replicas := newFakeReplicas()
-	r := newRig(t, Config{Replicas: replicas, FilesElsewhere: true}, echo)
+	r := newRig(t, Config{Materials: memberdata.NewMaterials(replicas), FilesElsewhere: true}, echo)
 	content := inputLines(2)
 	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
@@ -272,7 +273,7 @@ func TestTheResultFilesAreRecordedOnceAMajorityHoldsThem(t *testing.T) {
 		}
 		return okReply(`{"ok":true}`)
 	}
-	r := newRig(t, Config{Replicas: replicas}, half)
+	r := newRig(t, Config{Materials: memberdata.NewMaterials(replicas)}, half)
 	r.start()
 	b := r.batchFrom(inputLinesWithN(2))
 	replicas.mu.Lock()

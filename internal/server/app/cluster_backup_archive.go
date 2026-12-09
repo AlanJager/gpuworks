@@ -13,12 +13,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -41,10 +43,13 @@ const clusterBackupEnrollment = "cluster-enrollment"
 // the replication cache's copy (material-replicas), because a restored member
 // reads it there. They are copied as found; each is checked
 // against the manifest on restore, so a file that changed while it was read
-// is detected.
-var clusterBackupMaterialDirectories = []string{"batch-files", "benchmark-artifacts", "catalog-packages", "dl", "images", "material-replicas", "model-logos"}
+// is detected. Both lists are the registry's (memberdata.BackupUnderData).
+var clusterBackupMaterialDirectories, clusterBackupMaterialFiles = memberdata.BackupUnderDataNames()
 
-var clusterBackupMaterialFiles = []string{"ssh-hostkeys.json"}
+// clusterBackupOwnDirectories and clusterBackupOwnFiles are archived under
+// their own names, outside data/, and a restore puts them back there: the
+// master key and the cluster enrollment directory (memberdata.BackupOwnName).
+var clusterBackupOwnDirectories, clusterBackupOwnFiles = memberdata.BackupOwnNames()
 
 // clusterBackupExcluded names what an archive deliberately leaves out.
 var clusterBackupExcluded = []string{
@@ -118,11 +123,13 @@ func validClusterBackupName(name string) bool {
 	if name == "" || name == clusterBackupManifestName || path.Clean(name) != name || path.IsAbs(name) || strings.HasPrefix(name, "../") || name == ".." || strings.ContainsRune(name, 0) {
 		return false
 	}
-	switch {
-	case name == clusterBackupDatabaseName, name == "master.key", name == "server.yaml":
+	if name == clusterBackupDatabaseName || name == "server.yaml" || slices.Contains(clusterBackupOwnFiles, name) {
 		return true
-	case strings.HasPrefix(name, clusterBackupEnrollment+"/"):
-		return path.Dir(name) == clusterBackupEnrollment
+	}
+	for _, directory := range clusterBackupOwnDirectories {
+		if strings.HasPrefix(name, directory+"/") {
+			return path.Dir(name) == directory
+		}
 	}
 	for _, directory := range clusterBackupMaterialDirectories {
 		if strings.HasPrefix(name, "data/"+directory+"/") {

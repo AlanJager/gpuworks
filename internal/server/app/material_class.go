@@ -2,35 +2,37 @@ package app
 
 import (
 	"path"
+	"slices"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // MaterialClass identifies a source of durable application bytes. A consumer
 // must account for every class, including classes with no current references.
-// The registry is untagged so the backup coverage guard runs in every build.
-type MaterialClass string
+// The classes are defined once, with the data directory paths they are read
+// from, in internal/server/memberdata; the registry is untagged so the backup
+// coverage guard runs in every build.
+type MaterialClass = memberdata.Class
 
 const (
-	MaterialMasterSecret    MaterialClass = "master-secret"
-	MaterialMemberIdentity  MaterialClass = "member-identity"
-	MaterialCatalogPackage  MaterialClass = "catalog-package"
-	MaterialRuntimeAsset    MaterialClass = "runtime-asset"
-	MaterialOfflineImage    MaterialClass = "offline-image"
-	MaterialBenchmarkInput  MaterialClass = "benchmark-input"
-	MaterialBenchmarkDetail MaterialClass = "benchmark-detail"
-	MaterialModelLogo       MaterialClass = "model-logo"
-	MaterialSSHHostKeys     MaterialClass = "ssh-host-keys"
-	MaterialAgentOverride   MaterialClass = "agent-override"
+	MaterialMasterSecret    = memberdata.ClassMasterSecret
+	MaterialMemberIdentity  = memberdata.ClassMemberIdentity
+	MaterialCatalogPackage  = memberdata.ClassCatalogPackage
+	MaterialRuntimeAsset    = memberdata.ClassRuntimeAsset
+	MaterialOfflineImage    = memberdata.ClassOfflineImage
+	MaterialBenchmarkInput  = memberdata.ClassBenchmarkInput
+	MaterialBenchmarkDetail = memberdata.ClassBenchmarkDetail
+	MaterialModelLogo       = memberdata.ClassModelLogo
+	MaterialSSHHostKeys     = memberdata.ClassSSHHostKeys
+	MaterialAgentOverride   = memberdata.ClassAgentOverride
 	// MaterialBatchFile is a batch input, output or error file (ADR 0120
 	// decision 1), read at batch-files/<file id>.
-	MaterialBatchFile MaterialClass = "batch-file"
+	MaterialBatchFile = memberdata.ClassBatchFile
 )
 
-var requiredMaterialClasses = []MaterialClass{
-	MaterialMasterSecret, MaterialMemberIdentity, MaterialCatalogPackage, MaterialRuntimeAsset,
-	MaterialOfflineImage, MaterialBenchmarkInput, MaterialBenchmarkDetail,
-	MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile,
-}
+// requiredMaterialClasses is every material class in manifest order.
+var requiredMaterialClasses = memberdata.MaterialClasses()
 
 // enrollmentDirectory holds the cluster enrollment bundle under the data
 // directory.
@@ -61,7 +63,7 @@ func validMaterialConsumerPath(class MaterialClass, name string) bool {
 	case MaterialModelLogo:
 		return under("model-logos")
 	case MaterialSSHHostKeys:
-		return name == "ssh-hostkeys.json"
+		return slices.ContainsFunc(memberdata.ClassPaths(MaterialSSHHostKeys), func(p memberdata.Path) bool { return p.Name == name })
 	case MaterialAgentOverride:
 		return under("dl")
 	case MaterialBatchFile:
