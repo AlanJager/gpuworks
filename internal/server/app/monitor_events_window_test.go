@@ -39,7 +39,9 @@ func recordTimelineStatements(t *testing.T, st *store.Store) *timelineStatements
 	rec := &timelineStatements{}
 	note := func(db *gorm.DB) {
 		sql := db.Statement.SQL.String()
-		if !strings.Contains(sql, "instance_events") {
+		// The test's own EXPLAIN of a recorded query is not a query the
+		// requests ran.
+		if strings.HasPrefix(sql, "EXPLAIN") || !strings.Contains(sql, "instance_events") {
 			return
 		}
 		rec.mu.Lock()

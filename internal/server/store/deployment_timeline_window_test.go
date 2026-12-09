@@ -317,6 +317,10 @@ func countWindowLookups(t *testing.T, st *Store) *windowLookups {
 	w := &windowLookups{}
 	note := func(db *gorm.DB) {
 		sql := db.Statement.SQL.String()
+		// The test's own EXPLAIN of a lookup is not a lookup.
+		if strings.HasPrefix(sql, "EXPLAIN") {
+			return
+		}
 		if strings.Contains(sql, "instance_events") && strings.Contains(sql, "created_at") && !strings.Contains(sql, "deployment_id") {
 			w.n.Add(1)
 			w.mu.Lock()
