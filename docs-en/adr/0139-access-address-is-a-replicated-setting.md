@@ -282,7 +282,7 @@ The product owner took all eight questions as recommended on 2026-12-09; they ar
 2. An address that fails the check cannot be saved; when a saved one goes bad it is only shown, not cleared automatically (decision 2).
 3. Three kinds of entry health check, three keepalived levels (decision 6; ADR 0046 of the cluster distribution amends the first decision of 2026-12-04).
 4. Saving migrates existing agents automatically, at most 20 online nodes per second (decision 8).
-5. Automatic fallback only within the 10-minute confirmation period after switching, and only when the old address works (decision 8).
+5. Automatic fallback only within the 10-minute confirmation period after switching, and only when the old address works (decision 8). Confirmed by the product owner on 2026-12-09: the 10-minute confirmation period decides whether to fall back, and the 10-minute fallback probe period after it only decides whether a fallback is still possible (decision 8 step 4).
 6. Nodes enrolled through Kubernetes and Slurm migrate too (decision 9: Kubernetes by applying the manifest again, Slurm entries from a cloud account by running setup again).
 7. The console expansion drawer offers three choices for the access address (ADR 0046 of the cluster distribution amendment).
 8. keepalived is not bundled this time; offline delivery gets a separate tracking ticket, GWKS-996, waiting for a site that needs it (ADR 0046 of the cluster distribution amendment).
@@ -311,4 +311,4 @@ After the review, the product owner decided one more item on 2026-12-09:
 
 <!-- translation-source-sha256: 6701301ce9d3c240452231d7401aafd4d921c23751e83074c69156844ae1e0b5 ## Consequences -->
 
-<!-- translation-source-sha256: ba918fdd4299388433b24b90ef995694d863f35a7a315476dd847d088271a822 ## Product decisions (2026-12-09) -->
+<!-- translation-source-sha256: 4932bf1cf2ca3e5069e069b75b69616c6f1cacd22072f92fa0bec2a251cc3dab ## Product decisions (2026-12-09) -->
