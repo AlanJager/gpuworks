@@ -1060,7 +1060,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0139
 
-访问地址是一条复制的平台设置（`access_address`，只存 URL，管理员可改），保存前核对：可解析、不是成员自己的监听、成员版本一致、经它三次拿到本集群就绪成员签名的入口证明（`GET /api/v1/entry-proof`，只回指纹与签名）、落在成员上时恰好一个持有者，不通过回 409 逐项码；明文 `http` 可以保存但不迁移 agent；控制台按 agent、控制台、网关三个功能分别预填；agent 经 `Registered` 与 `access.address` 收到期望地址与钉扎集合，先钉扎 TLS、经当前会话让 server 校验证明，之后才带令牌试拨并改写配置、重连，迁移记录存在 `access-address.json`，10 分钟确认期内连不上且旧地址可用才退回，退回有上限与退避，在线节点每秒至多 20 个；Kubernetes 与 Slurm 条目随之改写，产品管理的 Kubernetes 条目在试拨通过后自动重新应用清单；入口健康检查按 readyz 的回答分就绪、应答（带 `X-Gpuworks-Refusal` 的非持久拒绝 503，读取失败也带 `business_reads_failed`）、无应答三类，参考 HAProxy（2.2 及以上）用 backup 服务器（GWKS-987）；成员之间的 9001、9002、9443 从不经访问地址；修订 0025 决策 1、2，0051 决策 2，0109 决策 4、10、14
+访问地址是一条复制的平台设置（`access_address`，只存 URL，管理员可改），保存前核对：可解析、不是成员自己的监听、成员版本一致、经它三次拿到本集群就绪成员签名的入口证明（`GET /api/v1/entry-proof`，只回指纹与签名）、落在成员上时恰好一个持有者，不通过回 409 逐项码；明文 `http` 只迁移本来就走明文的 agent，`https` 永不降为 `http`；控制台按 agent、控制台、网关三个功能分别预填；agent 经 `Registered` 与 `access.address` 收到期望地址与钉扎集合，先钉扎 TLS、经当前会话让 server 校验证明，之后才带令牌试拨并改写配置、重连，迁移记录存在 `access-address.json`，10 分钟确认期内连不上且旧地址可用才退回，退回有上限与退避，在线节点每秒至多 20 个；Kubernetes 与 Slurm 条目随之改写，产品管理的 Kubernetes 条目在试拨通过后自动重新应用清单；入口健康检查按 readyz 的回答分就绪、应答（带 `X-Gpuworks-Refusal` 的非持久拒绝 503，读取失败也带 `business_reads_failed`）、无应答三类，参考 HAProxy（2.2 及以上）用 backup 服务器（GWKS-987）；成员之间的 9001、9002、9443 从不经访问地址；修订 0025 决策 1、2，0051 决策 2，0109 决策 4、10、14
 
 [决策原文](0139-access-address-is-a-replicated-setting.md) · 2026-12-09
 
