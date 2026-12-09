@@ -912,6 +912,20 @@ measure() {
     # worker there, ADR 0109 decision 2).
     grep -cE '^[[:space:]]+"[a-z_]+": +memberStore\(' internal/server/app/leader_term_store_test.go 2>/dev/null || true
     ;;
+  server_unbounded_detached_contexts)
+    # Contexts in the server (outside api, which api_detached_contexts
+    # counts, and selfinstall's install and upgrade steps) detached from
+    # their parent with context.WithoutCancel and not bounded on the same
+    # line by WithTimeout or WithDeadline: work on one ends only when
+    # something else ends it, so each is listed in arch-constraints.md with
+    # what does (GWKS-1024: a collection detached this way never ended).
+    grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' \
+      | grep -vE '^internal/server/(api|selfinstall)/' \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' \
+      | grep -vE 'With(Timeout|Deadline)\(context\.WithoutCancel\(' \
+      | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares

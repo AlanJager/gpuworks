@@ -112,3 +112,4 @@ cluster_membership_mutations_outside_change	0	max
 api_detached_contexts	3	max
 leader_workers_without_handover_cell	14	max
 leader_workers_on_member_store	0	max
+server_unbounded_detached_contexts	15	max
