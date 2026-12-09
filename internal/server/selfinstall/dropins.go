@@ -35,10 +35,11 @@ var ErrDropInContent = errors.New("drop-in content is outside what the product w
 // installation's (CheckUninstallServiceOverrides).
 var ErrServiceOverrides = errors.New("cannot establish service ownership with systemd overrides")
 
-// legacyServeEnv are the settings `serve` reads from its environment when
-// there is no server.yaml (cli's applyLegacyEnv), which units older than
-// server.yaml passed with Environment=: a product drop-in may not set them,
-// since they change which data the unit's server serves.
+// legacyServeEnv are the settings units older than server.yaml passed to
+// `serve` with Environment=. serve no longer reads them and refuses to start
+// without --config while one is set (cli's refusePreServerYAMLEnv), so a
+// product drop-in may not set them: on the unit install writes they would
+// only look like a setting.
 var legacyServeEnv = []string{"GPUWORKS_DATA_DIR", "GPUWORKS_ADDR", "GPUWORKS_TRUSTED_PROXIES"}
 
 // envName is the variable names an Environment= word of a product drop-in
@@ -202,7 +203,7 @@ func checkDropInEnvironment(value string) error {
 			return fmt.Errorf("holds %q, which is not NAME=value", word)
 		}
 		if slices.Contains(legacyServeEnv, name) {
-			return fmt.Errorf("sets %s, which serve reads when there is no server.yaml", name)
+			return fmt.Errorf("sets %s, which only units written before server.yaml passed to serve", name)
 		}
 	}
 	return nil

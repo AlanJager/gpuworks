@@ -116,17 +116,17 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 		}
 	case "uninstall":
 		if err := uninstallCommand(cmdContext(), rest, opt); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("uninstall failed", "err", err)
+			opt.logFailure(log, "uninstall failed", err)
 			return 1
 		}
 	case "restart":
 		if err := restartCommand(cmdContext(), rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("restart failed", "err", err)
+			opt.logFailure(log, "restart failed", err)
 			return 1
 		}
 	case "stop":
 		if err := stopCommand(cmdContext(), rest); err != nil && !errors.Is(err, flag.ErrHelp) {
-			log.Error("stop failed", "err", err)
+			opt.logFailure(log, "stop failed", err)
 			return 1
 		}
 	case "support-bundle":
@@ -246,10 +246,12 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	hostidentity.Local()
 	given := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { given[f.Name] = true })
-	legacy := readLegacyEnv()
+	if err := refusePreServerYAMLEnv(*configPath != "", given, os.Getenv, programDir()); err != nil {
+		return err
+	}
 	var file *serverconfig.File
 	if *configPath != "" {
-		loaded, err := loadServerConfig(*configPath, given["addr"] || legacy.addr != "", serverconfig.SystemHost())
+		loaded, err := loadServerConfig(*configPath, given["addr"], serverconfig.SystemHost())
 		if err != nil {
 			return err
 		}
@@ -278,7 +280,6 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 			cfg.ConfigPath = abs
 		}
 	}
-	applyLegacyEnv(&cfg, legacy, given, file)
 	// A service manager (systemd, launchd) or serve --supervise starts this
 	// server again after it exits, so the console may restart it by exiting.
 	supervised := selfinstall.TakeSupervised()
@@ -570,9 +571,10 @@ given on the command line overrides the file. Without --config it serves every
 function on --addr. Configure the server through server.yaml; environment
 variables are not a configuration source and are not recommended. The only one
 read is GPUWORKS_ADMIN_PASSWORD (the initial admin password, used once on first
-start). GPUWORKS_ADDR, GPUWORKS_DATA_DIR and GPUWORKS_TRUSTED_PROXIES are still
-honored, only when neither a flag nor server.yaml gives the value, so units
-written before server.yaml existed keep working. The log goes to
+start). Without --config, serve refuses to start when GPUWORKS_ADDR,
+GPUWORKS_DATA_DIR or GPUWORKS_TRUSTED_PROXIES is set: a unit written before
+server.yaml passes them, and that installation must first be upgraded with a
+v26.11 or v26.12 release. The log goes to
 <data>/logs/gpuworks-server.log (rotated, 10MB x 20) and to stderr.`)
 }
 

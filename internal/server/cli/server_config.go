@@ -4,17 +4,19 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
 
 // loadServerConfig reads server.yaml. On the first start of an installation
 // the file has no listen section yet; the address the default route leaves
 // from is detected and written back, so the file always shows what the server
-// binds. A caller-provided address (--addr, or the legacy GPUWORKS_ADDR)
+// binds. A caller-provided address (--addr)
 // replaces the section for this run and skips detection.
 func loadServerConfig(path string, addrGiven bool, host serverconfig.Host) (serverconfig.File, error) {
 	file, err := serverconfig.Load(path)
@@ -95,37 +97,48 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 	}
 }
 
-// legacyEnv is the environment a unit written before server.yaml configured
-// the server passes to it: GPUWORKS_ADDR, GPUWORKS_DATA_DIR and
-// GPUWORKS_TRUSTED_PROXIES Environment lines. An old unit starts a new binary
-// without --config, so without this bridge the server would fall back to
-// ./data relative to the unit's working directory and fail to create it.
-type legacyEnv struct {
-	addr, dataDir, trustedProxies string
+// preServerYAMLEnv are the variables a unit written before server.yaml (by a
+// release before v26.11.0) passes to serve, each with the flag that replaces
+// it. That unit starts serve without --config; this release no longer reads
+// them, so it refuses to start rather than come up on a default data
+// directory beside an installation whose database it does not see.
+var preServerYAMLEnv = []struct{ name, flag string }{
+	{"GPUWORKS_ADDR", "addr"},
+	{"GPUWORKS_DATA_DIR", "data"},
+	{"GPUWORKS_TRUSTED_PROXIES", "trusted-proxies"},
 }
 
-func readLegacyEnv() legacyEnv {
-	return legacyEnv{
-		addr:           os.Getenv("GPUWORKS_ADDR"),
-		dataDir:        os.Getenv("GPUWORKS_DATA_DIR"),
-		trustedProxies: os.Getenv("GPUWORKS_TRUSTED_PROXIES"),
+// refusePreServerYAMLEnv refuses serve without --config when one of those
+// variables is set and its flag was not given. dir is the directory of the
+// program, which is the installation directory such a unit starts.
+func refusePreServerYAMLEnv(configGiven bool, given map[string]bool, getenv func(string) string, dir string) error {
+	if configGiven {
+		return nil
 	}
+	var found []string
+	for _, v := range preServerYAMLEnv {
+		if strings.TrimSpace(getenv(v.name)) != "" && !given[v.flag] {
+			found = append(found, v.name)
+		}
+	}
+	if len(found) == 0 {
+		return nil
+	}
+	names := strings.Join(found, ", ")
+	return messages.NewProductError(messages.ErrorInstallationPredatesServerYAML,
+		fmt.Sprintf("%s was installed by a release before v26.11.0 (%s set for serve without --config), and this release no longer converts that layout: upgrade it once with a v26.11 or v26.12 release, then run this release; nothing was changed", dir, names),
+		map[string]any{"dir": dir, "found": names})
 }
 
-// applyLegacyEnv fills what neither the command line nor server.yaml provided
-// from the legacy environment. The file and the flags stay the sources of
-// truth: the environment only keeps a pre-server.yaml installation running
-// until `gpuworks install` adopts it, and the unit install rewrites carries
-// none of these variables. file is nil when serve runs without --config.
-func applyLegacyEnv(cfg *app.Config, e legacyEnv, given map[string]bool, file *serverconfig.File) {
-	e.addr, e.dataDir, e.trustedProxies = strings.TrimSpace(e.addr), strings.TrimSpace(e.dataDir), strings.TrimSpace(e.trustedProxies)
-	if e.addr != "" && !given["addr"] && cfg.Listen.Empty() {
-		cfg.Addr = e.addr
+// programDir is the directory of the running program, or "." when it cannot
+// be found.
+func programDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
 	}
-	if e.dataDir != "" && !given["data"] && (file == nil || file.DataDir == "") {
-		cfg.DataDir = e.dataDir
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
 	}
-	if e.trustedProxies != "" && !given["trusted-proxies"] && (file == nil || len(file.TrustedProxies) == 0) {
-		cfg.TrustedProxies = e.trustedProxies
-	}
+	return filepath.Dir(exe)
 }

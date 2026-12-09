@@ -1,8 +1,11 @@
 package cli
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"os"
@@ -13,6 +16,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/storagerules"
 	"gpuworks.ai/gpuworks/internal/testenv"
@@ -110,91 +114,84 @@ func TestServerSecurityPolicyComesOnlyFromTheHostConfiguration(t *testing.T) {
 	}
 }
 
-// A unit written before server.yaml passes everything through Environment
-// lines and no --config, which is how an un-adopted installation upgrades.
-func TestLegacyEnvBridgesUnitsWrittenBeforeServerYAML(t *testing.T) {
-	t.Setenv("GPUWORKS_ADDR", ":8800")
-	t.Setenv("GPUWORKS_DATA_DIR", "/opt/gpuworks/server/data")
-	t.Setenv("GPUWORKS_TRUSTED_PROXIES", "127.0.0.1/32,::1/128")
-	cfg := app.DefaultConfig()
-	applyLegacyEnv(&cfg, readLegacyEnv(), map[string]bool{}, nil)
-	if cfg.Addr != ":8800" || cfg.DataDir != "/opt/gpuworks/server/data" ||
-		cfg.TrustedProxies != "127.0.0.1/32,::1/128" || cfg.ListenOverridden {
-		t.Fatalf("env bridge = %+v", cfg)
+// A unit written before server.yaml passes its settings as Environment lines
+// and starts serve without --config. This release no longer reads them, so
+// serve refuses with the same code install and upgrade use, instead of
+// starting on a default data directory that does not hold the installation's
+// database.
+func TestRefusePreServerYAMLEnv(t *testing.T) {
+	env := func(vars map[string]string) func(string) string {
+		return func(name string) string { return vars[name] }
+	}
+	all := map[string]string{"GPUWORKS_ADDR": ":8800", "GPUWORKS_DATA_DIR": "/opt/gpuworks/server/data", "GPUWORKS_TRUSTED_PROXIES": "127.0.0.1/32"}
+	for _, tc := range []struct {
+		name   string
+		config bool
+		given  map[string]bool
+		vars   map[string]string
+		found  string
+	}{
+		{name: "old unit", vars: all, found: "GPUWORKS_ADDR, GPUWORKS_DATA_DIR, GPUWORKS_TRUSTED_PROXIES"},
+		{name: "data only", vars: map[string]string{"GPUWORKS_DATA_DIR": "/srv/data"}, found: "GPUWORKS_DATA_DIR"},
+		{name: "flag replaces one", vars: all, given: map[string]bool{"addr": true}, found: "GPUWORKS_DATA_DIR, GPUWORKS_TRUSTED_PROXIES"},
+		{name: "flags replace all", vars: all, given: map[string]bool{"addr": true, "data": true, "trusted-proxies": true}},
+		{name: "with --config", config: true, vars: all},
+		{name: "blank", vars: map[string]string{"GPUWORKS_ADDR": "  ", "GPUWORKS_DATA_DIR": ""}},
+		{name: "none"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			err := refusePreServerYAMLEnv(tc.config, tc.given, env(tc.vars), "/opt/gpuworks/server")
+			if tc.found == "" {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			var product *messages.ProductError
+			if !errors.As(err, &product) || product.Code() != messages.ErrorInstallationPredatesServerYAML {
+				t.Fatalf("err = %v", err)
+			}
+			if p := product.Params(); p["dir"] != "/opt/gpuworks/server" || p["found"] != tc.found {
+				t.Fatalf("params = %v", p)
+			}
+			if !strings.Contains(err.Error(), "v26.11 or v26.12") {
+				t.Fatalf("fallback = %q", err.Error())
+			}
+		})
 	}
 }
 
-// The command line and server.yaml are the sources of truth; the environment
-// only fills what they leave out, so an adopted installation ignores the
-// variables its old unit might still export.
-func TestLegacyEnvYieldsToFlagsAndServerYAML(t *testing.T) {
-	e := legacyEnv{addr: "192.168.1.1:8800", dataDir: "/env/data", trustedProxies: "127.0.0.1/32"}
-
-	file := serverconfig.File{
-		Listen:         serverconfig.Listen{Console: []string{"10.0.0.1:8800"}},
-		DataDir:        "/file/data",
-		TrustedProxies: []string{"10.0.0.0/8"},
-	}
-	cfg := app.DefaultConfig()
-	applyServerConfig(&cfg, file, map[string]bool{})
-	applyLegacyEnv(&cfg, e, map[string]bool{}, &file)
-	if cfg.Listen.Console[0] != "10.0.0.1:8800" || cfg.Addr != ":8800" || cfg.DataDir != "/file/data" ||
-		cfg.TrustedProxies != "10.0.0.0/8" {
-		t.Fatalf("file must win over the environment: %+v", cfg)
-	}
-
-	// A file that only places the data still leaves room for the other two.
-	partial := serverconfig.File{DataDir: "/file/data"}
-	cfg = app.DefaultConfig()
-	applyServerConfig(&cfg, partial, map[string]bool{})
-	applyLegacyEnv(&cfg, e, map[string]bool{}, &partial)
-	if cfg.Addr != "192.168.1.1:8800" || cfg.DataDir != "/file/data" || cfg.TrustedProxies != "127.0.0.1/32" {
-		t.Fatalf("partial file = %+v", cfg)
-	}
-
-	// Flags beat the environment even without a file, as they always did.
-	cfg = app.DefaultConfig()
-	cfg.Addr, cfg.DataDir, cfg.TrustedProxies = "127.0.0.1:9000", "/flag/data", "10.1.0.0/16"
-	applyLegacyEnv(&cfg, e, map[string]bool{"addr": true, "data": true, "trusted-proxies": true}, nil)
-	if cfg.Addr != "127.0.0.1:9000" || cfg.DataDir != "/flag/data" || cfg.TrustedProxies != "10.1.0.0/16" {
-		t.Fatalf("flags must win over the environment: %+v", cfg)
-	}
-
-	// A file listen makes the environment's address moot even unflagged.
-	withListen := serverconfig.File{Listen: serverconfig.Listen{Console: []string{"10.0.0.2:8800"}}}
-	cfg = app.DefaultConfig()
-	applyServerConfig(&cfg, withListen, map[string]bool{})
-	applyLegacyEnv(&cfg, e, map[string]bool{}, &withListen)
-	if cfg.Listen.Console[0] != "10.0.0.2:8800" {
-		t.Fatalf("listen from file = %+v", cfg)
-	}
-
-	// Blank variables bridge nothing.
-	cfg = app.DefaultConfig()
-	applyLegacyEnv(&cfg, legacyEnv{addr: "  ", dataDir: "", trustedProxies: ""}, map[string]bool{}, nil)
-	if cfg.Addr != ":"+serverconfig.DefaultPort || cfg.DataDir != "./data" || cfg.TrustedProxies != "" {
-		t.Fatalf("blank environment changed the config: %+v", cfg)
-	}
-}
-
-// An environment address is a caller-provided address: nothing is detected
-// and written back into a listen-less server.yaml behind the unit's back.
-func TestLegacyEnvAddrSkipsListenDetection(t *testing.T) {
-	path := filepath.Join(t.TempDir(), serverconfig.FileName)
-	if err := os.WriteFile(path, []byte("data_dir: /srv/data\n"), 0o664); err != nil {
+// serve refuses before it creates anything: the working directory an old
+// unit starts it in stays empty, and the refusal is logged with its code.
+func TestServeRefusesAUnitWrittenBeforeServerYAML(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
 		t.Fatal(err)
 	}
-	e := legacyEnv{addr: ":8800"}
-	if e.addr == "" {
-		t.Fatal("env addr missing")
+	defer held.Close()
+	work := t.TempDir()
+	t.Chdir(work)
+	data := filepath.Join(t.TempDir(), "srv-data")
+	t.Setenv("GPUWORKS_DATA_DIR", data)
+	var out bytes.Buffer
+	log := slog.New(slog.NewTextHandler(&out, nil))
+
+	// The held address makes a serve that does not refuse fail at the bind
+	// rather than run, after it created its data directory.
+	code := Run(log, []string{"serve", "--addr", held.Addr().String(), "--recovery-enabled=false"}, io.Discard, Options{})
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
 	}
-	file, err := loadServerConfig(path, e.addr != "", routeHost("192.0.2.156"))
-	if err != nil || !file.Listen.Empty() || file.DataDir != "/srv/data" {
-		t.Fatalf("listen-less file with an env address = %+v, %v", file, err)
+	if got := out.String(); !strings.Contains(got, "code="+messages.ErrorInstallationPredatesServerYAML) ||
+		!strings.Contains(got, "params.found=GPUWORKS_DATA_DIR") {
+		t.Fatalf("log = %s", got)
 	}
-	reloaded, err := serverconfig.Load(path)
-	if err != nil || !reloaded.Listen.Empty() {
-		t.Fatalf("detection wrote back despite the env address: %+v, %v", reloaded, err)
+	if entries, err := os.ReadDir(work); err != nil || len(entries) != 0 {
+		t.Fatalf("working directory = %v, %v", entries, err)
+	}
+	if _, err := os.Stat(data); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("data directory: %v", err)
 	}
 }
 

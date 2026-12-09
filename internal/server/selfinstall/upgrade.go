@@ -219,11 +219,6 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	if err := i.preflightSensitiveFiles(ctx); err != nil {
 		return err
 	}
-	if inst.FromInstallJSON {
-		if err := i.adoptInstallJSON(ctx, inst, svc); err != nil {
-			return err
-		}
-	}
 	staged, err := src.stage(ctx)
 	if err != nil {
 		return err

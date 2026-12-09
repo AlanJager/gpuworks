@@ -35,18 +35,18 @@ type installation struct {
 	ReleaseID string
 	// BuiltAt is the build time the installed binary reports.
 	BuiltAt string
-	// FromInstallJSON marks an installation made before server.yaml: Config
-	// was read from its install.json, and its unit (if any) still passes the
-	// settings as environment variables.
-	FromInstallJSON bool
 }
 
-// ErrNotInstalled reports that the directory holds neither server.yaml nor
-// the install.json of an installation made before it.
+// ErrNotInstalled reports that the directory holds no server.yaml. A
+// directory that holds the install.json of an installation made before
+// server.yaml is refused instead (refusePreServerYAML).
 var ErrNotInstalled = errors.New("no gpuworks installation found")
 
 // readInstallation loads the installation in the layout's directory.
 func (i *Installer) readInstallation(ctx context.Context) (installation, error) {
+	if err := i.layout.refusePreServerYAML(); err != nil {
+		return installation{}, err
+	}
 	// Reading tolerates the older shared-root shape: the configuration is
 	// still at its legacy path, and a mutating run migrates it first.
 	if _, err := i.layout.sharedConfig(); err != nil && !isLegacySharedRoot(err) {
@@ -54,10 +54,6 @@ func (i *Installer) readInstallation(ctx context.Context) (installation, error) 
 	}
 	inst := installation{Mode: ModeNohup}
 	cfg, err := serverconfig.Load(i.layout.ConfigPath())
-	if errors.Is(err, os.ErrNotExist) {
-		cfg, err = readInstallJSON(i.layout.installJSONPath())
-		inst.FromInstallJSON = err == nil
-	}
 	if errors.Is(err, os.ErrNotExist) {
 		return installation{}, fmt.Errorf("%w at %s; run `gpuworks install --dir %s` first to adopt it",
 			ErrNotInstalled, i.layout.Dir, i.layout.Dir)
