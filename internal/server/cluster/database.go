@@ -227,7 +227,8 @@ func (c DatabaseConfig) validate() error {
 	return nil
 }
 
-// ApplyTransportPolicySnapshot allows only additive authorization changes on an
+// ApplyTransportPolicySnapshot allows only tightening authorization changes
+// (keys added or revoked, no revocation lifted) on an
 // explicitly authorized transport. It does not grant Raft membership/readiness.
 func (d *Database) ApplyTransportPolicySnapshot(snapshot identity.TransportPolicy) (identity.TransportPolicy, error) {
 	if d == nil || d.transportPolicy == nil {
