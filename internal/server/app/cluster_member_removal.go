@@ -5,17 +5,16 @@ import (
 	"errors"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/clustermembers"
 )
 
-// ErrRemovalBreaksQuorum means the voters that would remain and answer now
-// could not commit a write, or would be a single voter. The call does not
-// change membership.
-var ErrRemovalBreaksQuorum = errors.New("removing this member would leave fewer than two voters that answer, or voters without a majority that answers")
-
-// ErrRemovalLeavesTooFewMembers means fewer than three members would remain.
-// A cluster of two cannot lose either member, and the database process keeps
-// a single voter in a cluster under three. The call does not change membership.
-var ErrRemovalLeavesTooFewMembers = errors.New("removing this member would leave fewer than three members")
+// ErrRemovalBreaksQuorum and ErrRemovalLeavesTooFewMembers are the
+// removal rules' refusals; the management routes tell them apart
+// (clustermembers), so they are defined there.
+var (
+	ErrRemovalBreaksQuorum        = clustermembers.ErrRemovalBreaksQuorum
+	ErrRemovalLeavesTooFewMembers = clustermembers.ErrRemovalLeavesTooFewMembers
+)
 
 // ErrRemovalWithoutRetirement means a removal or replacement was asked of a
 // change that does not say what happens to the member it removes. A

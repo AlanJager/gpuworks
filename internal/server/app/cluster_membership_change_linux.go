@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/clustermembers"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // removalObservation binds the caller's observation to one call. A nil observation
@@ -125,12 +127,44 @@ func (c MembershipChange) Replace(ctx context.Context, oldID, newID uint64, oldK
 			return err
 		}
 		if promote {
+			c.markLeaving(ctx, members, oldID)
 			if err := c.db.Assign(ctx, newID, "voter"); err != nil {
 				return err
 			}
 		}
 	}
 	return c.Remove(ctx, oldID, oldKey, force)
+}
+
+// leavingMemberWeight is the weight a replaced member gets before its
+// replacement is promoted. The leader's role adjustment demotes the voter
+// of the highest weight first when there are more voters than it keeps, so
+// the voter it demotes is the one that is leaving and not a healthy one;
+// every other member keeps the database process's default weight.
+const leavingMemberWeight = 1 << 20
+
+// memberWeigher is a database that can set a member's weight;
+// cluster.MembershipNode is one.
+type memberWeigher interface {
+	Weigh(ctx context.Context, address string, weight uint64) error
+}
+
+// markLeaving raises the weight of member oldID when it answers. A member
+// that does not answer needs none: the leader demotes a voter that does
+// not answer first. A weight that cannot be set changes only which voter
+// the leader demotes for a moment; the removal that follows takes the old
+// member out whichever it is, and the leader promotes a spare in place of
+// a healthy voter it demoted.
+func (c MembershipChange) markLeaving(ctx context.Context, members []cluster.Member, oldID uint64) {
+	weigher, ok := c.db.(memberWeigher)
+	if !ok || c.online == nil {
+		return
+	}
+	i := slices.IndexFunc(members, func(m cluster.Member) bool { return m.ID == oldID })
+	if i < 0 || !c.online(ctx, members[i]) {
+		return
+	}
+	_ = weigher.Weigh(ctx, members[i].Address, leavingMemberWeight)
 }
 
 // GiveUpVotingRole is the last step of a join that did not finish
@@ -208,6 +242,28 @@ func retryWhileMembershipChanges(ctx context.Context, change func() error) error
 		case <-timer.C:
 		}
 		delay = min(2*delay, membershipChangeRetryMax)
+	}
+}
+
+// admissionRevoker revokes a member key's admission; *store.Store is one.
+type admissionRevoker interface {
+	RevokeClusterAdmission(ctx context.Context, clusterID, key string) (store.ClusterAdmission, error)
+}
+
+// newMembershipChangeOn binds a change to this member's database node, as
+// the management routes use it: a member answers when its database node
+// answers within the bound the member list uses (clustermembers.Answers),
+// and a removal revokes the admission in cluster clusterID.
+func newMembershipChangeOn(node cluster.MembershipNode, admissions admissionRevoker, clusterID string) MembershipChange {
+	return MembershipChange{
+		db: node,
+		online: func(ctx context.Context, member cluster.Member) bool {
+			return clustermembers.Answers(ctx, node, member)
+		},
+		revoke: func(ctx context.Context, key string) error {
+			_, err := admissions.RevokeClusterAdmission(ctx, clusterID, key)
+			return err
+		},
 	}
 }
 

@@ -238,6 +238,23 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		defer c.Close()
 		return membershipChangeRefusal(c.Assign(ctx, id, nodeRole))
 	}
+	db.answers = func(ctx context.Context, address string) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		_, err = c.Leader(ctx)
+		return err
+	}
+	db.weigh = func(ctx context.Context, address string, weight uint64) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		return c.Weight(ctx, weight)
+	}
 	db.presented = func(ctx context.Context) (*x509.Certificate, error) {
 		return presentedMemberCertificate(ctx, cfg.DialTLS, info.Address)
 	}

@@ -1911,7 +1911,7 @@ vet 这个模块。
 `RemoveClusterMember`、`ReplaceClusterMember`、`RevokeClusterAdmission`、数据库的 `Assign(ctx, …)` 与 `db.Remove(ctx, …)` 的**行**。
 
 ```sh
-grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' \
+grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |\.Weigh\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' \
   | grep -v '_test\.go:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(func |//)' \
   | grep -v '^internal/server/app/cluster_membership_change_linux\.go:' | grep -v '^internal/server/cluster/' | grep -c .
 ```
@@ -1920,6 +1920,7 @@ grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(
 经 go-dqlite 客户端发出）。初值 3：master（d10c45f540）上 `cluster_member_remove_linux.go` 里 `RemoveClusterMember`、
 `ReplaceClusterMember` 对数据库的 3 次调用，它们还没有生产调用方。同一改动把这两个函数并进 `MembershipChange` 的文件、
 加入失败时放弃投票角色也经它，降为 0。新的成员操作（管理入口、企业版命令）调 `MembershipChange` 的方法，不直接调这些函数。
+2026-12-09 收紧（GWKS-453 管理入口）：计数加上数据库节点的 `Weigh(ctx, …)`（设成员权重，决定 leader 先降级哪个投票成员），它只由 `MembershipChange` 的更换调用；值仍为 0。
 
 ### ADR 0067 guards（初值均为 0）
 

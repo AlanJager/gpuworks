@@ -881,7 +881,7 @@ measure() {
     # (internal/server/app/cluster_membership_change_linux.go, ADR 0137
     # decision 6) and outside the cluster package, which implements the
     # database's Assign and Remove. Definitions and comments do not count.
-    grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' 2>/dev/null \
+    grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |\.Weigh\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(func |//)' \
       | grep -v '^internal/server/app/cluster_membership_change_linux\.go:' | grep -v '^internal/server/cluster/' | grep -c . || true
     ;;
