@@ -44,8 +44,8 @@ class PrecheckTests(unittest.TestCase):
     def master_here(self, ref="refs/remotes/origin/master"):
         self.git("update-ref", ref, "HEAD")
 
-    def run_dry(self, **env):
-        res = subprocess.run(["bash", "scripts/precheck.sh"], cwd=self.repo, capture_output=True, text=True,
+    def run_dry(self, *args, **env):
+        res = subprocess.run(["bash", "scripts/precheck.sh", *args], cwd=self.repo, capture_output=True, text=True,
                              env={**self.env, "PRECHECK_DRY_RUN": "1", **env})
         steps = [line.split()[-1] for line in res.stdout.splitlines() if line.strip().startswith("would run")]
         return res.returncode, steps, res.stdout + res.stderr
@@ -63,8 +63,23 @@ class PrecheckTests(unittest.TestCase):
         self.commit("go")
         code, steps, out = self.run_dry()
         self.assertEqual(code, 0, out)
-        self.assertEqual(steps, ["time-policy", "architecture", "gofmt", "goimports", "vet",
-                                 "api-conventions", "route-docs", "diff-check"])
+        # The default compiles nothing: no budgets, vet, API conventions or route test.
+        self.assertEqual(steps, ["time-policy", "gofmt", "goimports", "diff-check"])
+        full = ["time-policy", "architecture", "gofmt", "goimports", "vet",
+                "api-conventions", "route-docs", "diff-check"]
+        code, steps, out = self.run_dry("--full")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(steps, full)
+        self.assertIn("precheck --full against", out)
+        _, steps, out = self.run_dry(PRECHECK_FULL="1")
+        self.assertEqual(steps, full, out)
+
+    def test_unknown_argument_is_a_usage_error(self):
+        self.master_here()
+        code, steps, out = self.run_dry("--fast")
+        self.assertEqual(code, 64, out)
+        self.assertEqual(steps, [])
+        self.assertIn("usage", out)
 
     def test_docs_and_ui_change(self):
         self.master_here()
@@ -73,7 +88,7 @@ class PrecheckTests(unittest.TestCase):
         self.commit("docs ui")
         code, steps, out = self.run_dry()
         self.assertEqual(code, 0, out)
-        self.assertEqual(steps, ["time-policy", "architecture", "ui-architecture", "i18n",
+        self.assertEqual(steps, ["time-policy", "ui-architecture", "i18n",
                                  "doc-links", "translations", "diff-check"])
 
     def test_deleted_go_file_runs_no_go_checks(self):
@@ -82,7 +97,9 @@ class PrecheckTests(unittest.TestCase):
         self.commit("rm")
         code, steps, out = self.run_dry()
         self.assertEqual(code, 0, out)
-        self.assertEqual(steps, ["time-policy", "architecture", "diff-check"])
+        self.assertEqual(steps, ["time-policy", "diff-check"])
+        _, steps, out = self.run_dry("--full")
+        self.assertEqual(steps, ["time-policy", "architecture", "diff-check"], out)
 
     def test_hook_change_runs_ci_checks(self):
         self.master_here()
@@ -97,7 +114,7 @@ class PrecheckTests(unittest.TestCase):
         self.commit("docs")
         self.master_here("refs/remotes/github/master")  # github/master already holds the change
         _, steps, out = self.run_dry()
-        self.assertEqual(steps, ["time-policy", "architecture", "diff-check"], out)
+        self.assertEqual(steps, ["time-policy", "diff-check"], out)
         _, steps, out = self.run_dry(PRECHECK_BASE="origin/master")
         self.assertIn("doc-links", steps, out)
 
@@ -107,8 +124,8 @@ class PrecheckTests(unittest.TestCase):
         path.write_text(f"#!/bin/sh\necho stub {rel}\nexit {code}\n")
         path.chmod(0o755)
 
-    def run_real(self):
-        res = subprocess.run(["bash", "scripts/precheck.sh"], cwd=self.repo, capture_output=True, text=True,
+    def run_real(self, *args):
+        res = subprocess.run(["bash", "scripts/precheck.sh", *args], cwd=self.repo, capture_output=True, text=True,
                              env=self.env)
         return res.returncode, res.stdout + res.stderr
 
@@ -117,7 +134,7 @@ class PrecheckTests(unittest.TestCase):
         self.stub_script("scripts/check_architecture.sh", 0)
         self.commit("stubs")
         self.master_here()
-        code, out = self.run_real()
+        code, out = self.run_real("--full")
         self.assertEqual(code, 1, out)
         self.assertRegex(out, r"FAIL\s+time-policy")
         self.assertRegex(out, r"ok\s+architecture")
@@ -127,9 +144,14 @@ class PrecheckTests(unittest.TestCase):
         self.stub_script("scripts/check_architecture.sh", 0)
         self.commit("stubs")
         self.master_here()
-        code, out = self.run_real()
+        code, out = self.run_real("--full")
         self.assertEqual(code, 0, out)
         self.assertIn("precheck: ok", out)
+        self.assertRegex(out, r"ok\s+architecture")
+        # The default leaves the architecture budgets to --full and CI.
+        code, out = self.run_real()
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("architecture", out)
 
     def test_many_changed_files_still_match(self):
         self.master_here()

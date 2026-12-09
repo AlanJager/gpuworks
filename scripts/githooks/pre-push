@@ -1,6 +1,7 @@
 #!/bin/sh
-# Run scripts/precheck.sh on each branch commit a push sends: the static CI
-# gates for what the branch changed, in one to three minutes. A failed check
+# Run scripts/precheck.sh on each branch commit a push sends: the light static
+# CI gates for what the branch changed, in seconds (PRECHECK_FULL=1 adds the
+# ones that compile, which take minutes). A failed check
 # stops the push. When the pushed commit is HEAD and the working tree has
 # no change and no untracked file (the architecture check lists files from
 # disk) it checks this checkout; otherwise it checks the pushed commit in a

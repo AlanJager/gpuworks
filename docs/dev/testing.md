@@ -376,11 +376,13 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
 ### 推送前的 precheck 与共享构建机
 
 `scripts/precheck.sh` 在本地跑 `make test` 与 CI 的静态检查中与分支改动相关的部分，`make githooks` 之后由
-pre-push 钩子自动运行（见 [PR / MR 操作指南](pull-requests.md#3-实现并验证)）。它跑 `check_architecture.sh`、
-`go list`、`go vet` 和一个路由表测试，空闲机器上一两分钟，高负载时四五分钟。多个会话共用一台构建机时，
-不要让每次推送各自并发地跑：把机器上用来排队重任务的命令设给 `GPUWORKS_PRECHECK_WRAPPER`，钩子就以
-`$GPUWORKS_PRECHECK_WRAPPER ./scripts/precheck.sh` 运行，整轮检查排进同一个队列；只想排队其中的 Go 测试时，
-设 `PRECHECK_TEST_WRAPPER`。机器已经满载、宁可交给 CI 时，`GPUWORKS_SKIP_PRECHECK=1` 跳过钩子。
+pre-push 钩子自动运行（见 [PR / MR 操作指南](pull-requests.md#3-实现并验证)）。默认只跑不编译仓库代码的
+检查，几秒完成，不必在共享构建机上排队。`--full`（或 `PRECHECK_FULL=1`）再加上要编译的
+`check_architecture.sh`、`go vet`、API 规范和一个路由表测试：在负载约 40 的 32 核构建机上实测 176 秒，其中
+架构预算 133 秒、vet 38 秒，排队还要另算。CI 对每个 PR 都会跑这些，所以本地默认不跑。多个会话共用一台
+构建机、又要跑 `--full` 时，不要让各自并发：把机器上用来排队重任务的命令设给 `GPUWORKS_PRECHECK_WRAPPER`，
+钩子就以 `$GPUWORKS_PRECHECK_WRAPPER ./scripts/precheck.sh` 运行；只想排队其中的 Go 测试时，设
+`PRECHECK_TEST_WRAPPER`。`GPUWORKS_SKIP_PRECHECK=1` 跳过钩子。
 
 ## 成本和缓存
 

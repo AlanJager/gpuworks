@@ -87,11 +87,13 @@ make test-l2
 make test-l3 GO_TEST_FLAGS='-count=1 -v' L3_TIMEOUT=40m
 ```
 
-Run `scripts/precheck.sh` before pushing. It picks the static checks of `make test` and CI by the files the branch
-changed against master (architecture budgets, gofmt and goimports grouping, vet of the changed
-packages, the route-table test, UI architecture and i18n, doc links and translation hashes, CI
-configuration), runs no Go test suite, usually takes one to three minutes, and prints the reason for
-each failure. Once `make githooks` (which `make test` also runs) points the repository's hooks at
+Run `scripts/precheck.sh` before pushing. It picks the light static checks of `make test` and CI by the files the
+branch changed against master (gofmt and goimports grouping, the time policy, UI architecture and
+i18n, doc links and translation hashes, CI configuration), compiles none of the repository's code,
+runs no test, usually takes seconds, and prints the reason for each failure. The checks that compile
+(architecture budgets, vet of the changed packages, API conventions, the route-table test) take
+minutes on a shared build machine, so by default they are left to CI; `scripts/precheck.sh --full`
+runs them locally as well. Once `make githooks` (which `make test` also runs) points the repository's hooks at
 `scripts/githooks`, `git push` runs it on the pushed commits: with uncommitted changes in the
 working tree it checks the pushed commit in a temporary checkout, and with no master ref to compare
 against it does not block the push. `git push --no-verify` skips it. Passing it does not mean CI
@@ -191,9 +193,8 @@ instructions, and rollback limitations with the change.
 
 <!-- translation-source-sha256: 49a9ed95d64f4d4f57f7db6deb57e8cff0e64bac37ce35b92a6135a034912966 ## 2. Create a working branch -->
 
-<!-- translation-source-sha256: 8e3e2fdc36f90e23ba1efa427da6e25a2af6d8af6398fc21892bb6f14732c801 ## 3. Implement and validate -->
+<!-- translation-source-sha256: b1f4a2db45004ca0d14136d15322714350d3227e85fde17f94ecaacfb351bf5d ## 3. Implement and validate -->
 
-<!-- translation-source-sha256: ec86208ddb4c061445549e7fca7b2fc0c8e388973291c290f24ab6ee09fb5bf5 ## 3. Implement and validate -->
 <!-- translation-source-sha256: 144e886c7f3a55b4479c71b34a156ee28eec7edd0744c04eed735cbbf502d331 ## 4. Review the diff and commit -->
 
 <!-- translation-source-sha256: 2afde31744a9b3c2ea95179190cec4917926d115c9b0d9587916aeb9d12164b3 ## 5. Open the PR / MR -->

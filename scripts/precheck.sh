@@ -1,26 +1,37 @@
 #!/usr/bin/env bash
-# precheck: the static checks of make test and CI, limited to what the
-# branch changed,
-# in one to three minutes and without the Go test suite (the route-table
-# test is its only go test). It exists so that a
-# budget, import-grouping, i18n, translation-hash or route-table failure is
-# found before the push instead of one CI round (15-60 min) later.
+# precheck: the light static checks of make test and CI, limited to what the
+# branch changed. By default it runs only checks that compile nothing and run
+# no test (formatting, import grouping, the time policy, UI architecture and
+# i18n, doc links, translation hashes, CI YAML, diff --check): seconds, no
+# need to queue on a shared build machine. --full (or PRECHECK_FULL=1) adds
+# the checks that compile: the architecture budgets, go vet, the API
+# conventions and the route-table test, which take minutes under load; CI
+# runs them on every pull request anyway.
 #
 # The base is the merge base with the first of $PRECHECK_BASE, github/master,
 # upstream/master, origin/master that exists. Only the files changed since it
-# choose which checks run; scripts/check_architecture.sh and the time policy
-# always run, since a budget can move without its file changing.
+# choose which checks run, except the time policy and, with --full,
+# scripts/check_architecture.sh, which always run since a budget can move
+# without its file changing.
 #
 # It checks the files of the checkout it runs in, against HEAD's merge base.
 # Exit 0 all passed (or skipped for a missing tool), 1 a check failed, 2
 # nothing was checked (no master ref to compare with).
 #
-# PRECHECK_TEST_WRAPPER prefixes the one go test it runs (the route-table
+# PRECHECK_TEST_WRAPPER prefixes the one go test --full runs (the route-table
 # test), for machines that queue tests through a shared slot.
 # PRECHECK_DRY_RUN=1 prints the checks it would run and runs none.
 # scripts/githooks/pre-push runs this; `git push --no-verify` or
 # GPUWORKS_SKIP_PRECHECK=1 skips it.
 set -uo pipefail
+
+full=${PRECHECK_FULL:-}
+for arg in "$@"; do
+  case $arg in
+    --full) full=1 ;;
+    *) echo "usage: precheck.sh [--full]" >&2; exit 64 ;;
+  esac
+done
 
 root=$(git rev-parse --show-toplevel) || exit 2
 cd "$root" || exit 2
@@ -69,15 +80,15 @@ step() {
 log=$(mktemp)
 trap 'rm -f "$log"' EXIT
 
-echo "precheck against $(git rev-parse --short "$base") ($(printf '%s\n' "$changed" | grep -c .) files changed)"
+echo "precheck${full:+ --full} against $(git rev-parse --short "$base") ($(printf '%s\n' "$changed" | grep -c .) files changed)"
 
 step time-policy ./scripts/check_time_policy.sh
-step architecture env GPUWORKS_ARCH_BASELINE="$base" ./scripts/check_architecture.sh
+[ -n "$full" ] && step architecture env GPUWORKS_ARCH_BASELINE="$base" ./scripts/check_architecture.sh
 
 go_files=$(printf '%s\n' "$changed" | grep -E '\.go$' | while read -r f; do [ -f "$f" ] && echo "$f"; done)
 if [ -n "$go_files" ]; then
   # gofmt and goimports grouping (.golangci.yml local-prefixes) on the
-  # changed files only; vet on their packages with the CI tags.
+  # changed files only; with --full, vet on their packages with the CI tags.
   gofmt_check() { out=$(gofmt -l $go_files); [ -z "$out" ] || { echo "gofmt needed:"; echo "$out"; return 1; }; }
   step gofmt gofmt_check
   goimports_check() {
@@ -89,18 +100,18 @@ if [ -n "$go_files" ]; then
   }
   step --may-skip goimports goimports_check
   pkgs=$(printf '%s\n' $go_files | grep -vE '^(test/l[234]|build/|pkg/extapi/)' | xargs -n1 dirname | sort -u | sed 's|^|./|')
-  if [ -n "$pkgs" ]; then
+  if [ -n "$full" ] && [ -n "$pkgs" ]; then
     step vet env CGO_ENABLED=0 go vet -tags tenantguard $pkgs
   fi
-  if has '^test/l[234]/'; then
+  if [ -n "$full" ] && has '^test/l[234]/'; then
     step vet-tagged env CGO_ENABLED=0 go vet -tags 'multiproc docker' ./test/l2/... ./test/l3/...
   fi
 fi
 
-if has '^internal/server/api/'; then
+if [ -n "$full" ] && has '^internal/server/api/'; then
   step api-conventions env CGO_ENABLED=0 go run ./scripts/apiconv
 fi
-if has '^(internal/server/(api|aihelper)/|docs/reference/api\.md|docs-en/reference/api\.md)'; then
+if [ -n "$full" ] && has '^(internal/server/(api|aihelper)/|docs/reference/api\.md|docs-en/reference/api\.md)'; then
   # The route table, its English page and apidocs_gen.go are derived
   # together (make api-docs); this is the test that finds them out of step.
   step route-docs env CGO_ENABLED=0 ${PRECHECK_TEST_WRAPPER:-} go test -count=1 -run '^TestRouteDoc' ./internal/server/aihelper
