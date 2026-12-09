@@ -1665,7 +1665,7 @@ grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|Role
 `role = 'admin'` 过滤的两处（`cluster_admission.go` 核对签发邀请的人是管理员，`user_identities.go` 数剩下的本地管理员）
 是查询条件，不是 Go 的比较，不在计数之内，它们在 ADR 0094 第 3 步按租户收窄。
 
-### peer_transfer_codeless_failure_writes（初值 13，2026-12-09）
+### peer_transfer_codeless_failure_writes（初值 13，2026-12-09；GWKS-1016 降到 0）
 
 意图：节点间传输（模型同步、镜像同步）的结局用码加参数表达（[ADR 0067](../docs/adr/0067-runtime-outcomes-as-codes.md)
 决策 1）。store 有两个不带码的终态写法：模型行停在 `download_required` 的 `SetModelSyncDownloadRequired`、镜像行记为
@@ -1683,6 +1683,10 @@ grep -rnE '\.(SetModelSyncDownloadRequired|FailImageSyncIfActive)\(' internal pk
 该修复把源会话断开所在的那处（`controller/modelsync.go` 复制失败）改成带码写法。余下 13 处各自的说法（源已没有这个模型
 或镜像、没有可用来源、目标未确认完成、归档超限等）还没有码。[ADR 0127](../docs/adr/0127-peer-copy-ownership.md)
 决策 5 只规定其中几种不用 `PEER_TRANSFER_INTERRUPTED`，没有给它们定码；给它们定新码按 ADR 0067 单独决定，定码后把限额降到新实测值。
+
+GWKS-1016 给余下 13 处各定了码（决策 5 同时修订为「用别的码」），并删掉了 store 的这两个不带码写法；带码写法收到空码时
+返回 `store.ErrTransferErrorCodeRequired`、不改行。限额降到 0。键保留：重新加回同名的不带码写法会让计数离开 0。
+每处结局写出的码由 `internal/server/hub` 的 `TestEveryPeerTransferEndingRecordsItsCode` 逐条列出。
 
 ---
 
