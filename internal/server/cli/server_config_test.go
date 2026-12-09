@@ -397,3 +397,37 @@ func TestInstalledCommandsLogTheRefusalsCode(t *testing.T) {
 		})
 	}
 }
+
+// serve with --config reaches the warning: the line is in its log file.
+func TestServeWithConfigLogsTheIgnoredVariables(t *testing.T) {
+	held, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer held.Close()
+	dir := t.TempDir()
+	config := filepath.Join(dir, serverconfig.FileName)
+	if err := os.WriteFile(config, []byte("data_dir: "+filepath.Join(dir, "data")+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	logFile := filepath.Join(dir, "logs", "gpuworks-server.log")
+	t.Setenv("GPUWORKS_DATA_DIR", filepath.Join(dir, "elsewhere"))
+
+	// The held address makes serve exit at the bind once it has logged.
+	code := Run(slog.New(slog.NewTextHandler(io.Discard, nil)), []string{"serve", "--config", config,
+		"--addr", held.Addr().String(), "--log-file", logFile, "--recovery-enabled=false"}, io.Discard, Options{})
+
+	if code != 1 {
+		t.Fatalf("exit code = %d, want 1", code)
+	}
+	raw, err := os.ReadFile(logFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := string(raw); !strings.Contains(got, "environment variables ignored") || !strings.Contains(got, "vars=GPUWORKS_DATA_DIR") {
+		t.Fatalf("log:\n%s", got)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "elsewhere")); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the ignored data directory was used: %v", err)
+	}
+}

@@ -15,7 +15,7 @@ v26.11.0 之前的版本安装的 server 没有 `server.yaml`：设置在安装�
 `restart`、`stop`、`uninstall` 都以 `INSTALLATION_PREDATES_SERVER_YAML` 报错；不带 `--config` 的
 `serve` 在这三个变量有值（且没有对应的命令行参数）时同样报错、不启动。报错不改、不删任何文件。
 处理办法：下载 v26.11 或 v26.12 的发布包，用包里的 `gpuworks` 执行
-`gpuworks install --dir <安装目录>` 接管这套安装（它把设置转写成 `server.yaml`、重写单元并删除
+`gpuworks install --dir <安装目录>` 接管这套安装（systemd 安装要以 root 执行，即 `sudo ./gpuworks install --dir <安装目录>`）（它把设置转写成 `server.yaml`、重写单元并删除
 `install.json`，数据原样保留），再升级到当前版本。这一步要用包里的程序：这些版本的 `upgrade`
 只接受由已安装的二进制执行，`install` 则不限。如果已经用旧安装自带的二进制直接 `upgrade` 到了当前版本，
 新版本会因上面的拒绝起不来，数据没有被动过，按同样的步骤接管后再升级即可。
