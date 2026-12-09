@@ -562,7 +562,7 @@
     "SERVER_UPGRADE_ARCHIVE_INVALID": "Not a gpuworks release archive this server can use: {{detail}}",
     "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD": "{{release}} does not speak console upgrade protocol {{required}}, so it cannot be installed from this server's console. Nothing was changed. Install this archive from the command line on the server host.",
     "SERVER_ALREADY_AT_RELEASE": "The server already runs {{release}}; there is nothing to upgrade.",
-    "SERVER_EDITION_MISMATCH": "{{release}} is the {{release_edition}} edition, but this server runs the {{edition}} edition. Run gpuworks upgrade with --allow-edition-change on the server host.",
+    "SERVER_EDITION_MISMATCH": "{{release}} is the {{release_edition}} edition, but this server runs the {{edition}} edition, and the console cannot switch editions. On the server host, unpack that release's package and run the gpuworks inside it with install --dir <install directory>.",
     "SERVER_NEWER_THAN_RELEASE": "The server runs {{current}}, which is newer than {{release}} in this channel; it will not be downgraded.",
     "UPDATE_CHANNEL_READ_ONLY": "The server has no server.yaml, so its update channel cannot be changed here.",
     "SERVER_UPGRADE_IN_PROGRESS": "A server upgrade is in progress. Check its result.",
