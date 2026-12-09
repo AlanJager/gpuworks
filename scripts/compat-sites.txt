@@ -1,0 +1,6 @@
+# Known compatibility sites (ADR 0122 decision 5): one repository-relative
+# file and one declaration per line (Type.Method for a method; one name of a
+# constant or variable group). Every listed declaration carries a
+# `compat: until vYY.M` marker in its doc comment. A line goes only in the
+# change that removes its code; new compatibility code adds its line in the
+# same change. make check-compat-markers checks this file.
