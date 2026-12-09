@@ -153,11 +153,11 @@ func (a *App) flushRequestSinks() {
 // New's deferred Close also handles partial construction failures.
 func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	var err error
-	if a.telemetry, err = newTelemetryWithPrivateHosts(a.store, readPrivateHosts); err != nil {
+	if a.telemetry, err = newTelemetryWithPrivateHosts(a.replicated, a.store, readPrivateHosts); err != nil {
 		return err
 	}
 	a.proxy.SetTraceSampler(a.telemetry.exporter.Sample)
-	a.ops, err = newOpsStats(a.cfg.DataDir, a.cfg.MetricsRetention, a.cfg.statisticsSince(), a.store, a.termStore, a.obs, a.log)
+	a.ops, err = newOpsStats(a.replicated, a.cfg.DataDir, a.cfg.MetricsRetention, a.cfg.statisticsSince(), a.store, a.termStore, a.obs, a.log)
 	if err != nil {
 		return err
 	}

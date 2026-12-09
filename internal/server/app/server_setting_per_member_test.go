@@ -22,10 +22,23 @@ import (
 // base URL and the server.yaml path.
 func perMemberApp(t *testing.T, ha haRuntime) (string, string) {
 	t.Helper()
+	_, base, path := settingsApp(t, ha, "")
+	return base, path
+}
+
+// settingsApp is perMemberApp with more server.yaml (extra, YAML lines after
+// listen) loaded into the configuration as the command line loads it, and
+// the App.
+func settingsApp(t *testing.T, ha haRuntime, extra string) (*App, string, string) {
+	t.Helper()
 	port := freePortFor(t, "127.0.0.2")
 	dir := t.TempDir()
 	path := filepath.Join(dir, serverconfig.FileName)
-	if err := os.WriteFile(path, []byte("listen:\n  console: [127.0.0.2:"+port+"]\n"), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte("listen:\n  console: [127.0.0.2:"+port+"]\n"+extra), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	file, err := serverconfig.Load(path)
+	if err != nil {
 		t.Fatal(err)
 	}
 	host := serverconfig.Host{Interfaces: func() ([]serverconfig.Interface, error) {
@@ -34,6 +47,9 @@ func perMemberApp(t *testing.T, ha haRuntime) (string, string) {
 	cfg := normalizeRuntimeConfig(Config{
 		Listen: serverconfig.Listen{Console: []string{"127.0.0.2:" + port}}, ConfigPath: path, Host: host, SelfRestart: true,
 		DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"), AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026",
+		UpdateChannel: file.UpdateChannel, ManualUpdateChecks: file.AutoCheckUpdates != nil && !*file.AutoCheckUpdates,
+		UsageReportOff:               file.UsageReport != nil && !*file.UsageReport,
+		OutboundRestrictPrivateHosts: file.OutboundRestrictPrivateHosts, OutboundAllowPrivateHosts: file.OutboundAllowPrivateHosts,
 	})
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	events := bus.New()
@@ -77,7 +93,7 @@ func perMemberApp(t *testing.T, ha haRuntime) (string, string) {
 			t.Fatal("listeners did not bind")
 		}
 	}
-	return "http://127.0.0.2:" + port, path
+	return a, "http://127.0.0.2:" + port, path
 }
 
 // On a member of a control plane cluster the console cannot change the

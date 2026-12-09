@@ -49,6 +49,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 	"gpuworks.ai/gpuworks/internal/server/recovery"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/slurmsweep"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -93,7 +94,10 @@ type App struct {
 	// bundles reaches the diagnostics collections the other members of a
 	// control-plane cluster keep (diagnostics_members.go).
 	bundles *memberBundles
-	http    *http.Server
+	// replicated is the replicated settings this process keeps in memory,
+	// followed together (package replicated).
+	replicated *replicated.Group
+	http       *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
 	// trackingListener also lets shutdown close hijacked agent websocket
@@ -177,6 +181,9 @@ func New(cfg Config, log *slog.Logger) (*App, error) {
 // and ha from the call on: a failure closes both.
 func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store, master string, ha haRuntime) (a *App, err error) {
 	a = &App{cfg: cfg, log: log, store: st, bus: b, selfLog: cfg.SelfLog, ha: ha}
+	// The replicated settings this process keeps in memory, followed
+	// together by every member (replicated_settings_follow).
+	a.replicated = replicated.NewGroup(log)
 	// The leader-only workers' calls made without a context end with their
 	// term, after the term's final-write limit (ADR 0109 decision 2).
 	a.terms.Grace = termFinalWriteFor(cluster.ProcessStorageTier())
@@ -206,6 +213,12 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// the same catalog: every network declared in the store.
 	networks := network.New(st, network.StoreCatalog{Store: st})
 	readPrivateHosts := privateHostPermissions(cfg, log)
+	// A cluster member takes the business settings of server.yaml from the
+	// replicated database, the outbound policy included (ADR 0120 decision 6).
+	memberSettings := clusterServerSettings(cfg, a.replicated, st, ha, log)
+	if memberSettings != nil {
+		readPrivateHosts = memberSettings.PrivateHosts
+	}
 	h, err := newPolicyHub(st, log, cfg.PeerRelay, networks, readPrivateHosts)
 	if err != nil {
 		return nil, err
@@ -337,6 +350,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
 	a.settings.replicated = st.RuntimeBackend().Replicated()
 	a.settings.clusterMember = ha != nil && ha.clusterMember()
+	a.settings.cluster = memberSettings
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)

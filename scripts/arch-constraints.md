@@ -1648,6 +1648,28 @@ grep -rnoE 'countlimit\.(Cards|GPUMemoryMiB|Deployments)\b|\bDimension(:| ==| !=
 排除：测试文件（测试要构造各维的上限）；`countlimit` 包本身。看不到的：把维度名先赋给别的常量再比较，这种写法在评审里拦；
 线格式 `pkg/extapi` 不列维度，推送的未知维度由 `pushstate` 的描述经 `countlimit.ParseDimension` 拒绝。
 
+### replicated_setting_copies_outside_follow（初值 5，2026-12-09）
+
+意图：进程内存里保留的复制库设置只经 `internal/server/replicated` 的 `Setting[T]` 读、跟随与保存
+（[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 6 的实施说明）：它每 5 秒重读、读失败时沿用正在生效的值、
+本进程保存后不被更早开始的读覆盖、从不把默认值写回复制库。业务不再自己读设置行、自己记一份、自己写跟随循环；
+事件总线只通知本进程，自己记的那份在集群里别的成员改了之后不会更新。计数对象是 `internal/server` 生产代码里，
+store 与 `replicated` 之外对设置行的原始读写（`LookupSetting`、`LookupSettingRow`、`GetSetting`、`SetSetting`、
+`SetBusinessSetting`，以及 `replicated.Rows` 的 `SaveSettingRow`、`SeedSettingRow`、`ReplaceSettingRow`），以及手写的跟随周期（名字以 `followEvery`/`FollowEvery` 结尾的标识符），单位是**行**。
+
+```sh
+grep -rnE '\.(LookupSetting|LookupSettingRow|GetSetting|SetSetting|SetBusinessSetting|SaveSettingRow|SeedSettingRow|ReplaceSettingRow)\(|\b[A-Za-z]*[Ff]ollowEvery\b' internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -vE '^internal/server/(store|replicated)/' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
+```
+
+排除：测试文件；store（行的原语与带类型的访问器在这里）；`replicated` 包本身；注释行。初值 5 是 api 里按请求读写的五处
+（`images_community.go` 社区镜像目录、`mcp.go` 两处 MCP 开关、`settings_deployment.go` 部署策略、`provider.go` 通用设置路由的写入），
+每次请求都读库，不在内存里留副本；改成 store 的带类型访问器后逐处下调。同一命令在 2026-12-09 的 master 上是 14：
+另有 `app` 里 GWKS-712 手写的数据保留与遥测导出跟随 9 行，本改动把它们搬到 `Setting[T]` 上。
+看不到的：经 store 的带类型访问器（如 `DeploymentPolicy()`）读出后存进结构体字段长期使用，这种写法在评审里拦；
+另有 `serverconfig` 的 `TestEveryServerYAMLKeyHasAScope` 要求 `server.yaml` 的每个顶层键登记为 `PerMember` 或 `Replicated`，
+`app` 的 `TestEveryReplicatedServerYAMLKeyIsFollowedOnAClusterMember` 要求登记为 `Replicated` 的键在集群成员上经 `Setting[T]` 跟随。
+
 ### role_checks_outside_ceiling（初值 22，2026-12-03 降到 2）
 
 意图：哪种角色能做什么只由核心的角色上限回答（`internal/server/auth/action_ceiling.go` 的 `RoleCeiling`，

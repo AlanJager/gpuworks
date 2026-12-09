@@ -817,6 +817,15 @@ measure() {
     # with its matrix rows or as a gap).
     grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/handover_cells_test.go 2>/dev/null || true
     ;;
+  replicated_setting_copies_outside_follow)
+    # A process keeps a replicated setting in memory only through package
+    # replicated (ADR 0120 decision 6): it reads, follows and saves the
+    # row, keeps the value in effect over a failed read and never writes a
+    # default back. Counts, outside the store and that package, every raw
+    # access to a settings row and every hand-written follow interval.
+    grep -rnE '\.(LookupSetting|LookupSettingRow|GetSetting|SetSetting|SetBusinessSetting|SaveSettingRow|SeedSettingRow|ReplaceSettingRow)\(|\b[A-Za-z]*[Ff]ollowEvery\b' internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -vE '^internal/server/(store|replicated)/' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c . || true
+    ;;
   role_checks_outside_ceiling)
     # Comparisons of an account's role with the administrator's (the literal
     # or a constant named for it, such as auth.RoleAdmin or a local

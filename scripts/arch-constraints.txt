@@ -98,6 +98,7 @@ feature_key_literals_in_core	0	max
 published_tags_outside_grammar	120	max
 pushstate_kind_refs_outside_descriptors	0	max
 count_limit_dimensions_outside_definition	0	max
+replicated_setting_copies_outside_follow	5	max
 role_checks_outside_ceiling	2	max
 peer_transfer_codeless_failure_writes	0	max
 download_status_classifiers_outside_download	0	max

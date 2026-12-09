@@ -13,6 +13,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // fakeServerSettings records what the handlers pass through and answers from
@@ -196,6 +197,50 @@ func TestServerSettingPerMemberIsAConflictWithItsParameters(t *testing.T) {
 		wantJSON, _ := json.Marshal(want)
 		if rec.Code != http.StatusConflict || string(gotJSON) != string(wantJSON) {
 			t.Fatalf("%s %s = %d %s\nwant 409 %s", c.method, c.path, rec.Code, gotJSON, wantJSON)
+		}
+	}
+}
+
+// The rows a cluster keeps instead of server.yaml (ADR 0120 decision 6) are
+// neither listed nor written by the generic settings routes: each has its
+// own route, which validates it.
+func TestServerFileSettingsHaveTheirOwnRoutes(t *testing.T) {
+	signer, err := auth.NewTokenSigner("server-settings-secret", time.Hour)
+	if err != nil {
+		t.Fatal(err)
+	}
+	st := managementSessionTestStore(t)
+	admin, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
+	r := Router(Deps{Store: st, AuthSigner: signer, Server: &fakeServerSettings{}})
+	for key, route := range map[string]string{
+		"update_channel": "/api/v1/updates/channel", "auto_check_updates": "/api/v1/updates/auto-check",
+		"usage_report": "/api/v1/usage-report/enabled", "outbound_policy": "/api/v1/server/outbound-policy",
+	} {
+		rec := serverSettingsCall(r, http.MethodPut, "/api/v1/settings/"+key, admin, `true`)
+		want := `{"code":"SETTING_HAS_OWN_ROUTE","error":"` + key + ` is set through ` + route + `","params":{"route":"` + route + `","setting":"` + key + `"}}`
+		if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
+			t.Errorf("PUT %s = %d %s\nwant 400 %s", key, rec.Code, rec.Body.String(), want)
+		}
+		if raw, err := st.LookupSetting(store.SettingKey(key)); err != nil || raw != "" {
+			t.Errorf("PUT %s stored %q, %v", key, raw, err)
+		}
+	}
+	for key, raw := range map[store.SettingKey]string{
+		store.SettingUpdateChannel: `"release"`, store.SettingAutoCheckUpdates: `true`, store.SettingUsageReport: `true`,
+		store.SettingOutboundPolicy: `{"restrict_private_hosts":false,"allow_private_hosts":[]}`,
+	} {
+		if _, err := st.SeedSettingRow(context.Background(), string(key), raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rec := serverSettingsCall(r, http.MethodGet, "/api/v1/settings", admin, "")
+	var listed map[string]json.RawMessage
+	if err := json.Unmarshal(rec.Body.Bytes(), &listed); rec.Code != http.StatusOK || err != nil {
+		t.Fatalf("GET settings = %d %s", rec.Code, rec.Body.String())
+	}
+	for _, key := range []string{"update_channel", "auto_check_updates", "usage_report", "outbound_policy"} {
+		if _, ok := listed[key]; ok {
+			t.Errorf("GET settings lists %s: %s", key, rec.Body.String())
 		}
 	}
 }

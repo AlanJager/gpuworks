@@ -78,9 +78,16 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			leaderterm.Leader("usage_backfill", a.ops.backfill),
 		)
 	}
-	if a.telemetry != nil {
-		// The telemetry export following its replicated setting.
-		workers = append(workers, leaderterm.Every("telemetry_follow", "applies the replicated telemetry export setting to this member's own exporter, which exports the requests this member served", a.telemetry.run))
+	if a.replicated != nil {
+		// The replicated settings this process keeps in memory (package
+		// replicated): every member follows them; on a cluster the leader
+		// seeds the server.yaml ones the cluster does not have yet (ADR 0120
+		// decision 6).
+		workers = append(workers, leaderterm.Every("replicated_settings_follow",
+			"applies the replicated settings to this member's own copies: the data retention of its stores, its telemetry exporter, and on a cluster its update checks, usage report and outbound transport", a.replicated.Follow))
+		if a.replicated.Seeds() {
+			workers = append(workers, leaderterm.Leader("replicated_settings_seed", func(ctx context.Context) { a.replicated.Seed(ctx); <-ctx.Done() }))
+		}
 	}
 	if a.ext != nil {
 		workers = append(workers, a.ext.services...)
