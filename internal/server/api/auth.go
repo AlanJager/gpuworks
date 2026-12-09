@@ -412,7 +412,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, TenantID: uint(user.TenantID),
-			Restrictions: a.actionRestrictions()}, token: token}, nil
+			Restrictions: a.actionRestrictions(), Reach: newTokenReach(token, a.extensionEffects)}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
 	if err == nil {
