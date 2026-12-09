@@ -1207,9 +1207,9 @@ specs:
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
 # https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e
-- name: fp8-sglang-ppu-m890p-tp1
-  display_name_zh_cn: PPU M890P · FP8 · 单卡 TP1 · 128K
-  display_name_en: PPU M890P · FP8 · Single card TP1 · 128K
+- name: fp8-sglang-ppu-m890p
+  display_name_zh_cn: PPU M890P · SGLang · FP8 · TP1/2/4 · 128K
+  display_name_en: PPU M890P · SGLang · FP8 · TP1/2/4 · 128K
   scenario: balanced
   engine: sglang
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
@@ -1229,7 +1229,7 @@ specs:
   args:
   - --trust-remote-code
   - --tp-size
-  - '1'
+  - '${TP_SIZE}'
   - --attention-backend
   - fa3
   - --mem-fraction-static
@@ -1251,9 +1251,12 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 128:
-              return reject("requires one M890P with at least 128 GiB")
-          return accept(gpu_memory_mib_per_device=126976, variables={"TP_SIZE": 1})
+          # Each routed expert has four 128-wide FP8 scale blocks across its 512-wide intermediate dimension.
+          if gpu.nnodes != 1 or gpu.count not in (1, 2, 4):
+              return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
+          if gpu.min_memory_gib < 128:
+              return reject("requires at least 128 GiB per M890P")
+          return accept(gpu_memory_mib_per_device=126976, variables={"TP_SIZE": gpu.count})
   api:
     health_endpoint: /health
     operations:
@@ -1261,9 +1264,9 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=m890&variant=default
-- name: fp8-vllm-ppu-m890p-tp1
-  display_name_zh_cn: PPU M890P · vLLM · FP8 · 单卡 TP1 · MTP 3
-  display_name_en: PPU M890P · vLLM · FP8 · Single card TP1 · MTP 3
+- name: fp8-vllm-ppu-m890p
+  display_name_zh_cn: PPU M890P · vLLM · FP8 · TP1/2/4 · MTP 3
+  display_name_en: PPU M890P · vLLM · FP8 · TP1/2/4 · MTP 3
   scenario: balanced
   engine: vllm
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
@@ -1285,7 +1288,7 @@ specs:
   - --trust-remote-code
   - --enable-prefix-caching
   - --tensor-parallel-size
-  - '1'
+  - '${TP_SIZE}'
   - --enable-auto-tool-choice
   - --tool-call-parser
   - qwen4
@@ -1303,9 +1306,12 @@ specs:
     language: starlark
     resolver: |
       def resolve(gpu):
-          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 128:
-              return reject("requires one M890P with at least 128 GiB")
-          return accept(gpu_memory_mib_per_device=131072, variables={"TP_SIZE": 1})
+          # Each routed expert has four 128-wide FP8 scale blocks across its 512-wide intermediate dimension.
+          if gpu.nnodes != 1 or gpu.count not in (1, 2, 4):
+              return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
+          if gpu.min_memory_gib < 128:
+              return reject("requires at least 128 GiB per M890P")
+          return accept(gpu_memory_mib_per_device=131072, variables={"TP_SIZE": gpu.count})
   api:
     health_endpoint: /health
     operations:

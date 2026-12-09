@@ -17,6 +17,55 @@ import (
 // name the predicate would have rejected first.
 const ppuDeviceName = "PPU-M890"
 
+func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
+	for engineName, tpFlag := range map[string]string{"sglang": "--tp-size", "vllm": "--tensor-parallel-size"} {
+		t.Run(engineName, func(t *testing.T) {
+			_, spec := catalogSpec(t, "qwen/qwen4-35b-a3b", "fp8-"+engineName+"-ppu-m890p")
+			engine, err := deploy.SelectEngine(spec.Engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, tc := range []struct {
+				cards, nodes int
+				memoryGiB    float64
+				accept       bool
+			}{
+				{1, 1, 144, true}, {2, 1, 144, true}, {4, 1, 144, true},
+				{3, 1, 144, false}, {8, 1, 144, false}, {2, 2, 144, false}, {2, 1, 96, false},
+			} {
+				result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{
+					Count: tc.cards, NNodes: tc.nodes, MinMemoryGiB: tc.memoryGiB, Vendor: "ppu",
+				})
+				if err != nil || (result.Reason == "") != tc.accept {
+					t.Fatalf("placement %+v: reason=%q err=%v", tc, result.Reason, err)
+				}
+				if !tc.accept {
+					continue
+				}
+				// Equal preferences let automatic placement pick the smallest feasible group.
+				if result.Prefer != 0 || result.Variables["TP_SIZE"] != int64(tc.cards) {
+					t.Fatalf("%d cards: unexpected placement %+v", tc.cards, result)
+				}
+				launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+					Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
+					PlacementVariables: result.Variables,
+					Params: deploy.Params{
+						ModelPath: "/model", APIPort: 30000, AssignedGPUs: tc.cards, TensorParallel: tc.cards,
+						TemplateArgs: spec.Args, TemplateEnv: spec.Env,
+					},
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				command := append(launch.Entrypoint, launch.Argv...)
+				if commandFlagCount(command, tpFlag) != 1 || commandFlagValue(command, tpFlag) != strconv.Itoa(tc.cards) {
+					t.Fatalf("%d cards: want one %s %d in %v", tc.cards, tpFlag, tc.cards, command)
+				}
+			}
+		})
+	}
+}
+
 func TestQwenImage21ZW810EPlacement(t *testing.T) {
 	_, spec := catalogSpec(t, "qwen/qwen-image-2.1", "bf16-sglang-diffusers-ppu-zw810e")
 	for _, tc := range []struct {
