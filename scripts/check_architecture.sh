@@ -875,6 +875,16 @@ measure() {
     grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HTTPStatus\(\)' internal/agent --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/agent/download/' | grep -c . || true
     ;;
+  cluster_membership_mutations_outside_change)
+    # Production calls that change the database membership, a member's role
+    # or a member's admission, outside MembershipChange
+    # (internal/server/app/cluster_membership_change_linux.go, ADR 0137
+    # decision 6) and outside the cluster package, which implements the
+    # database's Assign and Remove. Definitions and comments do not count.
+    grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(func |//)' \
+      | grep -v '^internal/server/app/cluster_membership_change_linux\.go:' | grep -v '^internal/server/cluster/' | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares

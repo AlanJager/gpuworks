@@ -1902,6 +1902,25 @@ vet 这个模块。
 `internal/proto` 那条只匹配 import 列表，绝不匹配包自身的 import path——否则
 `./internal/proto` 会因为自己的路径里含 `gpuworks/` 而永远"违规"。
 
+### cluster_membership_mutations_outside_change（初值 3，2026-12-09 降到 0）
+
+意图：控制面集群的成员关系、成员角色与成员准入只经 `MembershipChange`（`internal/server/app/cluster_membership_change_linux.go`，
+[ADR 0137](../docs/adr/0137-membership-and-cluster-generation.md) 决策 6）改动，它把步骤的顺序钉死：先从数据库成员中移除、再吊销准入，
+替换者先成为投票成员、被替换者再离开，没完成的加入先交出 leadership 再放弃投票角色。第二个入口最容易犯的错是先吊销后移除，
+那会让其余成员一起关闭业务（GWKS-453 评论 2、3）。计数对象是 `internal/`、`cmd/` 生产代码里调用
+`RemoveClusterMember`、`ReplaceClusterMember`、`RevokeClusterAdmission`、数据库的 `Assign(ctx, …)` 与 `db.Remove(ctx, …)` 的**行**。
+
+```sh
+grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(|\.Assign\(ctx, |[dD]b\.Remove\(ctx, ' internal cmd --include='*.go' \
+  | grep -v '_test\.go:' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(func |//)' \
+  | grep -v '^internal/server/app/cluster_membership_change_linux\.go:' | grep -v '^internal/server/cluster/' | grep -c .
+```
+
+排除：测试文件；函数定义与注释行；`MembershipChange` 自己的文件；`internal/server/cluster`（数据库 `Assign`、`Remove` 的实现，
+经 go-dqlite 客户端发出）。初值 3：master（d10c45f540）上 `cluster_member_remove_linux.go` 里 `RemoveClusterMember`、
+`ReplaceClusterMember` 对数据库的 3 次调用，它们还没有生产调用方。同一改动把这两个函数并进 `MembershipChange` 的文件、
+加入失败时放弃投票角色也经它，降为 0。新的成员操作（管理入口、企业版命令）调 `MembershipChange` 的方法，不直接调这些函数。
+
 ### ADR 0067 guards（初值均为 0）
 
 意图：失败、拒绝与检查结果以「码 + 参数」表达，不以英文散文表达，也不让下游再去解析散文

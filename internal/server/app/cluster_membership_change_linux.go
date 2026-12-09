@@ -1,0 +1,177 @@
+//go:build linux && dqlite
+
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"slices"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster"
+)
+
+// removalObservation binds the caller's observation to one call. A nil observation
+// stays nil, and the removal rules refuse it.
+func removalObservation(ctx context.Context, online func(context.Context, cluster.Member) bool) func(cluster.Member) bool {
+	if online == nil {
+		return nil
+	}
+	return func(member cluster.Member) bool { return online(ctx, member) }
+}
+
+// membershipDatabase is what a membership change asks of the database;
+// *cluster.Database is one.
+type membershipDatabase interface {
+	Members(context.Context) ([]cluster.Member, error)
+	Leader(context.Context) (cluster.Member, error)
+	Transfer(context.Context, uint64) error
+	Assign(context.Context, uint64, string) error
+	Remove(context.Context, uint64) error
+}
+
+// MembershipChange is the one way this server changes the database
+// membership, a member's role in it, or a member's admission
+// (docs/adr/0137, decision 6). It fixes the order of the steps: a member
+// leaves the database membership before its admission is revoked, a
+// replacement votes before the member it replaces leaves, and a joining
+// member that gives up hands its leadership over before it stops voting.
+// Every step reads the membership first and does only what is still to do,
+// so a change that failed half-way is completed by running it again.
+// No other production code calls the database's Remove or Assign or the
+// store's admission revocation (budget
+// cluster_membership_mutations_outside_change).
+type MembershipChange struct {
+	db     membershipDatabase
+	online func(context.Context, cluster.Member) bool
+	revoke func(context.Context, string) error
+}
+
+// NewMembershipChange binds a change to the database. online reports
+// whether a member answers now; removals refuse without it. revoke revokes
+// a member key's admission (the store's RevokeClusterAdmission for this
+// cluster); a removal that names a key requires it.
+func NewMembershipChange(db *cluster.Database, online func(context.Context, cluster.Member) bool, revoke func(context.Context, string) error) MembershipChange {
+	change := MembershipChange{online: online, revoke: revoke}
+	if db != nil {
+		change.db = db
+	}
+	return change
+}
+
+// Remove drops member id from the database membership when the removal
+// rules allow it (memberRemovalRefusal), then revokes key's admission when
+// key is given. A member already gone from the membership is not judged
+// again; only its revocation is left to do.
+func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, force bool) error {
+	if c.db == nil {
+		return cluster.ErrUnavailable
+	}
+	if key != "" && c.revoke == nil {
+		return errors.New("a removal that revokes an admission requires a revocation")
+	}
+	members, err := c.db.Members(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(members, func(m cluster.Member) bool { return m.ID == id }) {
+		if err := memberRemovalRefusal(members, removalObservation(ctx, c.online), id, force); err != nil {
+			return err
+		}
+		if err := c.db.Remove(ctx, id); err != nil {
+			return err
+		}
+	}
+	if key == "" {
+		return nil
+	}
+	if err := c.revoke(ctx, key); err != nil {
+		return fmt.Errorf("member %d left the database membership, but its admission was not revoked; run the removal again: %w", id, err)
+	}
+	return nil
+}
+
+// Replace removes oldID only after newID is already a voter. It promotes a
+// joined spare when the current voter set can accept that promotion, and
+// refuses before promoting when the removal that follows would be refused.
+// oldKey's admission is revoked last, as in Remove.
+func (c MembershipChange) Replace(ctx context.Context, oldID, newID uint64, oldKey string, force bool) error {
+	if c.db == nil {
+		return cluster.ErrUnavailable
+	}
+	members, err := c.db.Members(ctx)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(members, func(m cluster.Member) bool { return m.ID == oldID }) {
+		promote, err := memberReplacementRefusal(members, removalObservation(ctx, c.online), oldID, newID, force)
+		if err != nil {
+			return err
+		}
+		if promote {
+			if err := c.db.Assign(ctx, newID, "voter"); err != nil {
+				return err
+			}
+		}
+	}
+	return c.Remove(ctx, oldID, oldKey, force)
+}
+
+// GiveUpVotingRole is the last step of a join that did not finish
+// (docs/adr/0137, decision 10): when member id already votes, it hands the
+// leadership to another voter if it holds it, and then becomes a spare.
+// The leader then promotes another online spare as it would for any member
+// that went away. A member that does not vote is left as it is; so is the
+// only voter, with an error. The member stays in the membership, so a later
+// join or start with the same identity resumes it.
+func (c MembershipChange) GiveUpVotingRole(ctx context.Context, id uint64, log *slog.Logger) error {
+	if c.db == nil || id == 0 {
+		return nil
+	}
+	members, err := c.db.Members(ctx)
+	if err != nil {
+		return fmt.Errorf("read the membership to give up the joining member's voting role: %w", err)
+	}
+	self := summarizeCatchUp(id, members)
+	if self.Role != "voter" {
+		return nil
+	}
+	var successor uint64
+	for _, member := range members {
+		if member.ID != id && member.Role == "voter" {
+			successor = member.ID
+			break
+		}
+	}
+	if successor == 0 {
+		return errors.New("the joining member is the only voter; it keeps its role")
+	}
+	if leader, err := c.db.Leader(ctx); err != nil {
+		return fmt.Errorf("find the leader to give up the joining member's voting role: %w", err)
+	} else if leader.ID == id {
+		if err := c.db.Transfer(ctx, successor); err != nil {
+			return fmt.Errorf("hand the leadership over before giving up the joining member's voting role: %w", err)
+		}
+	}
+	if err := c.db.Assign(ctx, id, "spare"); err != nil {
+		return fmt.Errorf("give up the joining member's voting role: %w", err)
+	}
+	if log != nil {
+		log.Warn("a join that did not finish gave up its voting role", "member", id, "voters_before", self.Voters)
+	}
+	return nil
+}
+
+// RemoveClusterMember is MembershipChange.Remove without a revocation: the
+// database step alone. It does not open the application or create a
+// cluster.
+func RemoveClusterMember(ctx context.Context, db *cluster.Database, id uint64, online func(context.Context, cluster.Member) bool, force bool) error {
+	return NewMembershipChange(db, online, nil).Remove(ctx, id, "", force)
+}
+
+// ReplaceClusterMember is MembershipChange.Replace without a revocation. It
+// does not open the application.
+func ReplaceClusterMember(ctx context.Context, db *cluster.Database, oldID, newID uint64, online func(context.Context, cluster.Member) bool, force bool) error {
+	return NewMembershipChange(db, online, nil).Replace(ctx, oldID, newID, "", force)
+}
