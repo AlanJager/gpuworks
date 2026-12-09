@@ -44,6 +44,7 @@ The database stores the digest and structured records extracted from the package
 | API contract | Which interfaces the launched service provides and how to call them |
 
 Specs do not specify `tp`/`nodes`; parallelism is derived from the GPUs actually allocated during deployment.
+In the `model.yaml` of a built-in template, the specs of one vendor (`gpus.vendor`) sit together, and a new recipe goes after the last spec of its vendor. Pull requests that add recipes for different vendors then change different places in the file instead of all appending to the end of the list and conflicting. Matching rules out other vendors first and only compares how specific the specs of one vendor are; when two are equally specific a deployment must name the spec, and catalog order only affects list order and the hint in the match explanation. Grouping keeps the relative order within a vendor, so it does not change which spec is selected. Guarded by `TestBuiltinSpecsOfOneVendorAreContiguous` in the seed package.
 Choose either `pre_start_argv` or `pre_start_script`. The script size limit is 64 KiB.
 
 See [ADR 0009](../adr/0009-flat-spec-catalog.md) and [ADR 0010](../adr/0010-executable-inference-catalog-package.md) for the design rationale behind the flat structure and multi-file packages, respectively. See the [API Reference](api.md) for import, export, and sync interfaces.
@@ -206,7 +207,7 @@ When checking weight indexes, also account for these differences:
 
 <!-- translation-source-sha256: dd93e2671b941fcd03c83df536d596d85644af21fb59b28eb5f686d332fadfe2 ## Package Contents -->
 
-<!-- translation-source-sha256: fc8d2eea70c402aa03dfa2ce7f0d73d656bf27e7f0e338b95d3fd51dda907396 ### Relationship Between model.yaml and Specs -->
+<!-- translation-source-sha256: bb0c9f9b26c9218a0beebb273febce4964f857ac51dd4941415bd3cfece8697b ### Relationship Between model.yaml and Specs -->
 
 <!-- translation-source-sha256: 428a9cbf8c223a2aff4f3eb05c69ab4f8f40736bccd9b5342cdeaada1e9ff3d7 ## Importing and Overwriting -->
 
