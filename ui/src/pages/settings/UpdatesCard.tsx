@@ -235,22 +235,27 @@ export default function UpdatesCard() {
         const dir = status?.server.install_dir;
         // An installed server that nothing would start again: the fix is to
         // run it behind its supervisor, which restart does on a host and the
-        // container's start command does in a container.
-        if (status?.server.self_upgrade_blocker === "no_service_manager" && dir) {
-          const restart = `${dir}/gpuworks restart --dir ${dir}`;
-          const entry = `${dir}/gpuworks serve --supervise --config ${dir}/server.yaml`;
+        // container's start command does in a container. Both commands, and
+        // whether they apply, are the server's: the page shows them as sent.
+        const superviseHost = status?.server.supervise_host_command;
+        const superviseContainer = status?.server.supervise_container_command;
+        if (superviseHost || superviseContainer) {
           return (
             <Space direction="vertical" size={2}>
               {browseVersions}
-              <Text type="secondary">{t("updates.blocker.no_service_manager")}</Text>
-              <Text type="secondary">{t("updates.superviseHost")}</Text>
-              <span className="inline-flex items-center gap-1"><Text code>{restart}</Text>
-                <CopyButton size="small" text={restart} label={tCommon("gpuHealth.copyCommand")} />
-              </span>
-              <Text type="secondary">{t("updates.superviseContainer")}</Text>
-              <span className="inline-flex items-center gap-1"><Text code>{entry}</Text>
-                <CopyButton size="small" text={entry} label={tCommon("gpuHealth.copyCommand")} />
-              </span>
+              <Text type="secondary">{t(`updates.blocker.${status?.server.self_upgrade_blocker}`, { defaultValue: status?.server.self_upgrade_blocker, dir })}</Text>
+              {superviseHost && <>
+                <Text type="secondary">{t("updates.superviseHost")}</Text>
+                <span className="inline-flex items-center gap-1"><Text code>{superviseHost}</Text>
+                  <CopyButton size="small" text={superviseHost} label={tCommon("gpuHealth.copyCommand")} />
+                </span>
+              </>}
+              {superviseContainer && <>
+                <Text type="secondary">{t("updates.superviseContainer")}</Text>
+                <span className="inline-flex items-center gap-1"><Text code>{superviseContainer}</Text>
+                  <CopyButton size="small" text={superviseContainer} label={tCommon("gpuHealth.copyCommand")} />
+                </span>
+              </>}
             </Space>
           );
         }
