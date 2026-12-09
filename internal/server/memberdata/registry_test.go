@@ -142,8 +142,8 @@ func TestBackupNamesComeFromTheRegistry(t *testing.T) {
 	}
 }
 
-// A path still waiting for a decision says which one, and keeps the kind
-// its draft recommends meanwhile.
+// A path still waiting for a decision, or for a decided change to be
+// implemented, says which, and keeps the kind it has meanwhile.
 func TestPendingPathsNameTheirDecision(t *testing.T) {
 	pending := 0
 	for _, p := range Registry() {
@@ -151,7 +151,7 @@ func TestPendingPathsNameTheirDecision(t *testing.T) {
 			continue
 		}
 		pending++
-		if !strings.Contains(p.Pending, "ADR") && !strings.Contains(p.Pending, "not classified") {
+		if !strings.Contains(p.Pending, "ADR") && !strings.Contains(p.Pending, "not classified") && !strings.Contains(p.Pending, "not implemented") {
 			t.Errorf("%q is pending on %q, which names no decision", p.Name, p.Pending)
 		}
 	}
