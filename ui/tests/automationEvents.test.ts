@@ -55,6 +55,21 @@ test("waiting, giving up and yielding entries name the instances, the wait and w
   assert.equal(text("SCHEDULE_ACTION_FAILED", { trigger: "schedule", action: "sleep", reason: "deployment cannot sleep", reason_code: "SLEEP_NOT_ENABLED", schedule_id: 3 }), "Scheduled sleep failed: deployment cannot sleep");
 });
 
+test("an overlap on a card names the other deployment and the card, in both languages", async () => {
+  const en = await texts("en");
+  assert.equal(
+    en("RESIDENCY_OVERLAP", { for_deployment: 7, node_id: 2, gpu: 0, instances: [uuid] }),
+    "Awake on GPU 0 together with deployment #7, which the card cannot hold both of: it gives way by its yield policy",
+  );
+  // Another tenant's deployment is not named (the API drops for_deployment).
+  assert.equal(
+    en("RESIDENCY_OVERLAP", { for_other_tenant: true, node_id: 2, gpu: 1, instances: [uuid] }),
+    "Awake on GPU 1 together with another deployment, which the card cannot hold both of: it gives way by its yield policy",
+  );
+  const zh = await texts("zh");
+  assert.equal(zh("RESIDENCY_OVERLAP", { for_deployment: 7, node_id: 2, gpu: 0, instances: [uuid] }), "与 部署 #7 同时醒在 GPU 0 上，这张卡放不下两者：按出让策略让卡");
+});
+
 test("the same entries read in Chinese, and a payload without params still renders", async () => {
   const text = await texts("zh");
   assert.equal(text("AUTO_SLEEP", { trigger: "idle", level: 2, idle_sec: 900 }), "已休眠（L2），无抢占时自动休眠（15 分钟内没有请求）");

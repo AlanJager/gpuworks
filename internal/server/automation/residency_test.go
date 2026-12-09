@@ -29,6 +29,7 @@ type residencyWorld struct {
 	// never asks that, a request or a resume wakes only the platform's.
 	heldWakes []uint
 	settling  map[uint]bool // waiting to be placed, or starting
+	overlaps  []Overlap     // cards charged more than they hold
 	restartLog
 }
 
