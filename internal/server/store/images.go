@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/pullref"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 const (
@@ -596,10 +597,6 @@ func (s *Store) UpsertImageNode(row *ImageNode) (*ImageNode, error) {
 	return &existing, nil
 }
 
-func (s *Store) FailImageSyncIfActive(imageID, nodeID uint, transferID, message string) error {
-	return s.FailImageSyncIfActiveCode(imageID, nodeID, transferID, message, "")
-}
-
 // FailImageNodeIfUnchanged fails a transfer that stopped reporting.
 //
 // A pull or a URL fetch runs on the node, so the server only knows it is alive
@@ -777,7 +774,9 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 		// measured independently by the node's inventory.
 		updates["size_bytes"], updates["transferred_bytes"] = int64(0), int64(0)
 	}
-	if st.State == ImageStatePresent {
+	// PEER_TARGET_UNCONFIRMED says the target did not report its load; its
+	// report is its own account and replaces that one.
+	if st.State == ImageStatePresent || (st.State == ImageStateFailed && current.TransferErrorCode == messages.ErrorPeerTargetUnconfirmed) {
 		updates["transfer_error_code"] = ""
 	}
 	if st.State == ImageStatePresent || st.State == ImageStateFailed {

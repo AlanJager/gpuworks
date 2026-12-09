@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // FileRef names one model-file row: a model in a storage on a node. NodeID 0
@@ -288,8 +289,10 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 		"state":    st.State,
 		"rate_bps": st.RateBytesPerS, "message": st.Message,
 	}
+	// PEER_TARGET_UNCONFIRMED says the target did not report; a report from
+	// it is its own account and replaces that one.
 	if proto.ModelFileStateReady(st.State) || st.State == proto.MFCanceled || proto.IsModelDownloadErrorCode(current.TransferErrorCode) ||
-		current.TransferErrorCode == proto.ErrorStorageRemounting {
+		current.TransferErrorCode == proto.ErrorStorageRemounting || current.TransferErrorCode == messages.ErrorPeerTargetUnconfirmed {
 		updates["transfer_error_code"] = ""
 	}
 	// A download or copy parked while its storage is remounted says so until
@@ -489,12 +492,6 @@ func (s *Store) updateRef(ref FileRef, updates map[string]any, reason string) er
 		s.publishModelFile(mf.ID, reason)
 	}
 	return res.Error
-}
-
-// SetModelSyncDownloadRequired parks an unfinished transfer until the user
-// picks another source.
-func (s *Store) SetModelSyncDownloadRequired(ref FileRef, transferID, message string) error {
-	return s.SetModelSyncDownloadRequiredCode(ref, transferID, message, "")
 }
 
 // SetModelSyncSource records the user-selected peer for the next sync.
