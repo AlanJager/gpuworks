@@ -169,3 +169,33 @@ func TestServerRestartAnswersAcceptedOrExplainsTheCommand(t *testing.T) {
 		t.Fatalf("static settings update = %d %s", rec.Code, rec.Body.String())
 	}
 }
+
+// A member of a control plane cluster refuses both per-member changes with
+// SERVER_SETTING_PER_MEMBER; the handler answers 409 with the settings'
+// parameters as they are, exactly, on the wire (ADR 0120 decision 6.4).
+func TestServerSettingPerMemberIsAConflictWithItsParameters(t *testing.T) {
+	refusal := func(setting string) error {
+		return &ServerSettingsError{Code: ErrorServerSettingPerMember, Fallback: "edit the member's server.yaml",
+			Params: map[string]any{"setting": setting, "config_path": "/opt/gpuworks/server.yaml"}}
+	}
+	fake := &fakeServerSettings{updateErr: refusal("listen"), restartErr: refusal("restart")}
+	r, admin, _ := serverSettingsRouter(t, fake)
+	for _, c := range []struct{ method, path, body, want string }{
+		{http.MethodPut, "/api/v1/server/listen", `{"console":["10.0.0.1:8800"]}`,
+			`{"code":"SERVER_SETTING_PER_MEMBER","error":"edit the member's server.yaml","params":{"config_path":"/opt/gpuworks/server.yaml","setting":"listen"}}`},
+		{http.MethodPost, "/api/v1/server/restart", "",
+			`{"code":"SERVER_SETTING_PER_MEMBER","error":"edit the member's server.yaml","params":{"config_path":"/opt/gpuworks/server.yaml","setting":"restart"}}`},
+	} {
+		rec := serverSettingsCall(r, c.method, c.path, admin, c.body)
+		var got, want map[string]any
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("%s %s: %v", c.method, c.path, err)
+		}
+		_ = json.Unmarshal([]byte(c.want), &want)
+		gotJSON, _ := json.Marshal(got)
+		wantJSON, _ := json.Marshal(want)
+		if rec.Code != http.StatusConflict || string(gotJSON) != string(wantJSON) {
+			t.Fatalf("%s %s = %d %s\nwant 409 %s", c.method, c.path, rec.Code, gotJSON, wantJSON)
+		}
+	}
+}

@@ -572,6 +572,13 @@ const (
 	ErrorClusterClockSkew          = "CLUSTER_CLOCK_SKEW"          // readiness and business of a member whose clock is {offset_ms} off the leader's (beyond {limit_ms})
 )
 
+// ErrorServerSettingPerMember refuses, on a member of a control plane
+// cluster, a console change to what each member keeps for itself: its
+// listen addresses or its restart ({setting}: listen, restart). The change
+// is made on the member's host, in its server.yaml ({config_path}), then the
+// members are restarted one at a time (ADR 0120 decision 6.4).
+const ErrorServerSettingPerMember = "SERVER_SETTING_PER_MEMBER"
+
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}
 // sleeps by an operator's or a schedule's order, which requests do not wake.
 const WarningBatchModelSleepHeld = "BATCH_MODEL_SLEEP_HELD"

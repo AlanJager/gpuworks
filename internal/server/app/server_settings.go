@@ -35,6 +35,11 @@ type serverSettings struct {
 	// which the new release copies into the snapshot at its first start
 	// (docs/adr/0108).
 	replicated bool
+	// clusterMember: this server is a member of a control plane cluster
+	// (haRuntime.clusterMember). Its listen addresses and its restart are
+	// its own, which the console cannot reach through the cluster: they are
+	// refused with SERVER_SETTING_PER_MEMBER (ADR 0120 decision 6.4).
+	clusterMember bool
 	// executablePath replaces os.Executable in tests.
 	executablePath string
 	// inSharedRoot is selfinstall.Layout.InSharedRoot; tests, which cannot
@@ -215,6 +220,9 @@ func (s *serverSettings) restartCommand() string {
 }
 
 func (s *serverSettings) UpdateListen(update dto.ServerListenUpdate, localAddr string) (dto.ServerListen, error) {
+	if s.clusterMember {
+		return dto.ServerListen{}, s.perMember("listen")
+	}
 	if s.cfg.ConfigPath == "" {
 		return dto.ServerListen{}, &api.ServerSettingsError{Code: api.ErrorServerListenReadOnly,
 			Fallback: "the server was started without server.yaml, so its addresses cannot be changed here"}
@@ -295,6 +303,9 @@ func keepsConsole(next serverconfig.Listen, localAddr string) bool {
 }
 
 func (s *serverSettings) Restart() error {
+	if s.clusterMember {
+		return s.perMember("restart")
+	}
 	if s.restart == nil {
 		return &api.ServerSettingsError{Code: api.ErrorServerRestartManual,
 			Fallback: "no service manager restarts this server; run " + s.restartCommand() + " on its host",
@@ -302,6 +313,20 @@ func (s *serverSettings) Restart() error {
 	}
 	s.restart()
 	return nil
+}
+
+// perMember refuses a change to setting ("listen" or "restart") of one
+// member of a control plane cluster. A console request reaches whichever
+// member serves business, not the member the operator means, so the change
+// is made on that member's host: listen in its server.yaml (configPath, the
+// path on this member; members are normally installed alike), then the
+// members restarted one at a time through their own service units, as the
+// cluster documentation describes (ADR 0120 decision 6.4, product decision 5).
+func (s *serverSettings) perMember(setting string) error {
+	return &api.ServerSettingsError{Code: api.ErrorServerSettingPerMember,
+		Fallback: "on a control plane cluster each member has its own " + setting +
+			"; edit the member's server.yaml on its host and restart the members one at a time as the cluster documentation describes",
+		Params: map[string]any{"setting": setting, "config_path": s.cfg.ConfigPath}}
 }
 
 func sameBindings(a, b []serverconfig.Binding) bool {
