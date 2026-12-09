@@ -202,11 +202,11 @@ L1 约 2.5 秒，L2 在模型文件留在页缓存里时 3.5–5 秒、读盘时
 
 原决定只规定有等卡方时占卡方怎样让卡，并假定放置和唤醒准入已经保证一张卡上醒着的部署放得下。一次被打断的轮转打破了这个前提：被让卡一方的唤醒还没落地时，它的引擎上报的仍是唤醒之前的休眠级别，仲裁器据此把它当成已经睡下，又为另一方让它休眠；那条休眠命令随即被当作已落地，另一方也醒了。结果是两个按时自动出让的部署在同一张卡上都醒着，卡上记的占用超过了显存。之后没有请求在等卡，仲裁器不再看这张卡，两个一直醒着。根因已经修正：自己的唤醒还没落地的占卡方不判定，等它开始服务再判定，轮次与闲置时间从那时算起（见[服务等级](../explanation/service-levels.md)）。但上报丢失、换主时在途的命令这类时序仍可能留下同样的局面，仲裁器不能假定它不会出现。改为（GWKS-979；决策 7 是 GWKS-998）：
 
-**1. 仲裁器自己核对一条不变量：一张卡上记的占用不超过它的显存。** 记法与台账相同：醒着的副本按全量，睡着的按残留。两个以上出让策略不是 `never` 的部署，各有副本在同一张卡上醒着（没有休眠命令在途），并且这张卡上记的占用超过显存，就是违反。几个部署都放得下时同时醒着不算违反，不纠正。
+**1. 仲裁器自己核对一条不变量：一张卡上记的占用不超过它的显存。** 记法与台账相同：醒着的副本按全量，睡着的按残留。两个以上可休眠、出让策略不是 `never` 的部署，各有副本在同一张卡上醒着（没有休眠命令在途），并且这张卡上记的占用超过显存，就是违反。几个部署都放得下时同时醒着不算违反，不纠正。
 
-**2. 每个 tick 和每次到点的查看都核对，只读必要的部分。** 先一次读出出让策略不是 `never` 的活跃部署的实例；只有某张卡上有两个以上这样的部署醒着时，才读那个节点的台账。
+**2. 每个 tick 核对全部，tick 之间只复看已知重叠的卡。** tick 时先一次读出可休眠、出让策略不是 `never` 的活跃部署的实例；只有某张卡上有两个以上这样的部署醒着时，才读那个节点的台账。tick 之间到点的查看（每 2 秒等一方开始服务、等占卡方闲置或轮次到点）只复看上一次查看发现重叠的那几张卡，只读当时在卡上的那几个部署；上一次没有发现重叠，就什么都不读。两个 tick 之间新出现的重叠，等下一个 tick 发现。复看的到点时间单独记，不因一次等卡方的查看（请求触发、挂起的唤醒）被清掉。
 
-**3. 以下情形不另外纠正。** 副本还在启动，或它自己的唤醒还没落地时，等它开始服务再看，每 2 秒看一次。其中一方正被本次查看按原规则判断（有等卡方要它的卡）、正在排空，或刚为别人让过卡时，交给原来的流程。
+**3. 以下情形不另外纠正。** 副本还在启动，或它自己的唤醒还没落地（在决策 8 的期限之内）时，等它开始服务再看，每 2 秒看一次；它开始服务的时间按决策 4 从事件里取，不另外记。其中一方正被本次查看按原规则判断（有等卡方要它的卡）、正在排空，或刚为别人让过卡时，交给原来的流程。
 
 **4. 较早开始这一轮服务的一方当作占卡方，另一方当作等卡方，按占卡方的出让策略判断。** 开始服务的时间取实例的状态与休眠事件（最多回看 1 小时）；仲裁器自己看到的更晚的唤醒优先；两者都说不出时，从 server 开始看起算；相同时部署 id 小的在先。判断就是规则 2（`yieldpolicy.Yields`）：闲置满 `idle_sec`，或排位更低且可被抢，或同为按时自动出让且本轮已服务满 `max_serve_sec`。还没到时，记下到点的时间再看。占卡方只在闲置时出让而一直有请求时，两个继续醒着，直到它闲置或另一方休眠。
 
@@ -216,18 +216,23 @@ L1 约 2.5 秒，L2 在模型文件留在页缓存里时 3.5–5 秒、读盘时
 
 **7. 排空随任期结束（GWKS-998）。** 2026-11-13 修订的决策 5 只讲了重启：排空进度随进程消失，副本重启后照常接请求。换主而进程不退出时，排空标记留在旧 leader 的网关里，没有谁会撤销：被排空的副本醒着，经这个成员到达的请求却被当作它在休眠而挂起。改为任期结束时撤掉本任期设下的排空。占卡方此时还没睡，照常服务；新任期需要时会再让它让卡。
 
-**8. 唤醒还没落地的实例不下休眠命令。** 休眠命令一律经 `planning.OrderSleep` 写入，planning 之外直接写休眠命令的地方由预算 `sleep_order_writes_outside_planning` 守在 0。命令点到的实例里有唤醒还没落地的（期望醒着，引擎仍上报休眠级别），整条命令拒绝，码 `SLEEP_WAKE_IN_FLIGHT`，参数带这些实例和唤醒已下达多久（`waited_sec`，时间线说不出时不带）。各发送方这样处理：
+**8. 唤醒还没落地的实例不下休眠命令，但只等有限的时间。** 休眠命令一律经 `planning.OrderSleep` 写入，planning 之外直接写休眠命令的地方由预算 `sleep_order_writes_outside_planning` 守在 0。命令点到的实例里有唤醒还没落地的（期望醒着，引擎仍上报休眠级别），只拦这些实例，码 `SLEEP_WAKE_IN_FLIGHT`，参数带这些实例、唤醒已下达多久（`waited_sec`，时间线说不出时不带）和唤醒的期限（`limit_sec`）：
 
-- 仲裁器把这样的占卡方留到它开始服务再判断（见上面决策 3）。
-- 定时计划的休眠不算失败：这次到点先不认领，下一个 tick 再试，直到唤醒落地。超出补执行窗口（12 小时）才放弃，记 `SCHEDULE_ACTION_SKIPPED`（`reason_code: SLEEP_WAKE_IN_FLIGHT`）。
-- 运维的休眠回 409，界面按 `waited_sec` 提示稍后再试。
-- 运维的让位唤醒：要让卡的占用者还在唤醒时，回 409 同一个码，什么都不休眠。
+- **按批量处理。** 一条命令点到多个副本时就是对这些副本的批量操作（[批量操作的实现规则](../dev/batch-operations.md)）：还在唤醒的副本留下不睡，其余照常休眠，不整条回滚；留下的逐条带码和参数，与单独休眠它时被拒的码、参数相同。整个部署的休眠留下了副本时，命令改为点名其余副本，部署整体不在这条命令之下。命令点到的全部都还在唤醒时，与单条一样整条拒绝。必须整体执行的命令仍然整条拒绝：让位休眠（只睡一部分腾不出卡）和一个副本的各成员（它们是同一个引擎）。
+- **期限。** 唤醒在 `planning.WakeLandingLimit` 之内没有落地就按失败处理，不再拦休眠。这个期限就是 agent 执行一条休眠或唤醒命令的上限 `proto.SleepOrderTimeout`（10 分钟，agent 的 `sleepOrderTimeout` 用的同一个常量）：过了这个时间，agent 已经放弃这条唤醒，或者根本没收到。唤醒下达的时间从时间线读（运维的 `WAKE_ORDERED`、自动的 `AUTO_WAKE`，最多回看 1 小时；每条唤醒路径都记这两者之一，回看里找不到就是早已超期）。越过期限的休眠照常写入，同时在部署时间线记一条 `WAKE_NOT_LANDED`（参数 `instances`、`limit_sec`，能算出时带 `waited_sec`），归入调度中心的「失败」类。之后唤醒若迟到落地，两个都醒着的卡由决策 1 的核对按出让规则纠正。
+
+各发送方这样处理：
+
+- 仲裁器把这样的占卡方留到它开始服务再判断（见上面决策 3），超过期限的不再等。
+- 定时计划的休眠照常认领执行：还在唤醒的副本留下，其余副本休眠并记 `AUTO_SLEEP`（带 `instances`）；留下的副本记在本任期内存里，每个 tick 再下一次只点它们的休眠，唤醒落地或超过期限时它们随之休眠，再记一条 `AUTO_SLEEP`。全部都还在唤醒时同样记在内存里等。超出补执行窗口（12 小时）还没完成才放弃，记 `SCHEDULE_ACTION_SKIPPED`（`reason_code: SLEEP_WAKE_IN_FLIGHT`）。换主时这份内存不带到新任期：留下的副本保持醒着，等下一次到点的休眠。
+- 运维对一个副本的休眠回 409；对整个部署或一个 PD 角色的休眠回 200，其余副本休眠，响应的 `held_back` 逐条列出留下的副本，界面按 `waited_sec` 与 `limit_sec` 说明还要等多久。
+- 运维的让位唤醒：要让卡的占用者还在唤醒（期限之内）时，回 409 同一个码，什么都不休眠。
 
 这道守卫补的是 agent 的上报不说明它回答的是哪条命令。上报带上所回答命令的代际之后（GWKS-999），唤醒之前留下的上报不会再被当作休眠已落地，这道守卫可以随之收窄。
 
 **后果。**
 
 - 一张卡上两个共卡部署都醒着、而卡放不下的局面，在占卡方的出让条件到点后收敛，不再一直持续；放得下的照常都醒着。
-- 每个 tick 多一次读：出让策略不是 `never` 的活跃部署（有 5 秒缓存）和它们的实例；只有出现两个都醒着的卡时才读台账。
-- 唤醒刚下达、还没落地时，休眠要等它落地：定时计划自动等，运维要稍后再点一次。
-- 用例：根因由 `TestAnInterruptedSwapDoesNotLeaveBothDeploymentsOfACardAwake` 覆盖，纠正由 `TestAnOverlapOnACardIsCorrectedByTheEarliersPolicy` 及其同组用例覆盖，排空由 `TestADrainEndsWithTheTermThatStartedIt` 与网关上的 `TestAGatewayDrainEndsWithTheTermThatStartedIt` 覆盖，唤醒在途时的休眠由 `TestOrderSleepRefusesAnInstanceStillWaking`、`TestAScheduledSleepWaitsForAWakeToLand`、`TestASleepOfInstancesStillWakingIsRefusedAsWireJSON` 与 `TestAYieldingWakeWaitsForAnOccupantStillWaking` 覆盖。
+- 每个 tick 多一次读：可休眠、出让策略不是 `never` 的活跃部署（有 5 秒缓存）和它们的实例；只有出现两个都醒着的卡时才读台账。tick 之间的复看只读已知重叠的卡上的部署。
+- 唤醒刚下达、还没落地时，只有那个副本的休眠要等，其余副本照常休眠；等待最多 10 分钟，之后休眠照常执行并记 `WAKE_NOT_LANDED`。定时计划的跟进只在本任期内，换主后留下的副本等下一次到点。
+- 用例：根因由 `TestAnInterruptedSwapDoesNotLeaveBothDeploymentsOfACardAwake` 覆盖，纠正由 `TestAnOverlapOnACardIsCorrectedByTheEarliersPolicy` 及其同组用例覆盖，排空由 `TestADrainEndsWithTheTermThatStartedIt` 与网关上的 `TestAGatewayDrainEndsWithTheTermThatStartedIt` 覆盖，唤醒在途时的休眠由 `TestOrderSleepRefusesAnInstanceStillWaking`、`TestOrderSleepHoldsBackOnlyTheInstancesStillWaking`、`TestAScheduledSleepHoldsBackAReplicaStillWaking`、`TestASleepOfInstancesStillWakingHoldsThemBackAsWireJSON` 与 `TestAYieldingWakeWaitsForAnOccupantStillWaking` 覆盖，期限由 `TestOrderSleepGoesAheadOverAWakeNotLandedWithinTheLimit` 与 `TestAnOverlapWithAWakeNotLandedIsCorrectedOnceTheLimitPasses`（唤醒一直不落地、过了期限、休眠照常执行、卡上不留两个都醒着的部署）覆盖，复看只读已知重叠的卡由 `TestLooksBetweenTicksReadOnlyTheCardsKnownToOverlap` 覆盖。

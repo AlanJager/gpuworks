@@ -1948,7 +1948,7 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 
 ### sleep_order_writes_outside_planning（初值 0，2026-12-09）
 
-意图：休眠命令只经 `planning.OrderSleep` 写入（唤醒经 planning 的唤醒，级别 0），它在命令点到的实例还在唤醒时整条拒绝，
+意图：休眠命令只经 `planning.OrderSleep` 写入（唤醒经 planning 的唤醒，级别 0），它把命令点到的、唤醒还没落地（在期限之内）的实例留下不睡，
 码 `SLEEP_WAKE_IN_FLIGHT`（[ADR 0059](../docs/adr/0059-service-levels-and-the-residency-arbiter.md) 2026-12-09 修订决策 8，GWKS-979）。
 planning 之外直接调用 store 写休眠命令的方法，就绕过了这道守卫：一条在唤醒落地前下的休眠会按唤醒之前的上报被当作已落地，
 留下两个都醒着的共卡部署。计数对象是 `internal`、`cmd`、`pkg` 生产代码里对 `OrderInstancesSleep`、`OrderInstancesSleepHeld`、
@@ -1960,7 +1960,7 @@ grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|S
 ```
 
 排除：测试文件（测试要直接摆出休眠的期望状态）；`planning` 包本身；`store` 包里一个方法包装另一个的两处。初值 0，2026-12-09 在
-master（`39ba1317d7`）上测得：调用只在 `planning/lifecycle.go`（唤醒）与 `planning/sleep_level.go`（`OrderSleep`）。看不到的：
+分支基线 `d10c45f540` 与当时最新的 master `f0f20f659e` 上各测一次，都是 0：调用只在 `planning/lifecycle.go`（唤醒）与 `planning/sleep_level.go`（`OrderSleep`）。看不到的：
 经接口或函数值间接调用这些方法，这种写法在评审里拦。上报带上所回答命令的代际之后（GWKS-999），守卫可以收窄，这条预算仍然守住唯一写入口。
 
 ---
