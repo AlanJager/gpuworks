@@ -64,6 +64,9 @@ type Service interface {
 	Run(ctx context.Context) error
 	Placement() (where app.ServicePlacement, reason string) // app.OnLeader or app.OnEveryMember
 }
+type LeaderHandover interface {
+	Handover() app.ServiceHandover // required OnLeader: app.Resumes or app.Forgets
+}
 ```
 
 A module's name is its only identity: its `extensions.<name>` section in `server.yaml`, its migration namespace and the `module` label on its log records all use it. An invalid or repeated name, or a migration set whose namespace is not the module's name, stops the server before the database is opened.
@@ -171,7 +174,7 @@ A holder that keeps the work already running on the nodes it holds (holds never 
 - A holder whose answers depend on every card reads every card's hold facts from `CardFleet(ctx)` and recomputes, coalesced, after `store.NodeFleetTopic` events (a card added or removed, or a change of its hold facts, publishes `NodeFactsChanged`), rather than recording the cards it sees in `HoldCard`.
 - `HoldCard` is called once per card on every report, so the purity rules below apply: no allocation when it does not hold, and a prebuilt answer when it does. `store.Store.CardHoldFor(facts)` is exactly the ask the writer transaction makes and reads nothing; the contract tests use it to prove that nothing is allocated.
 
-`Service.Run` is registered in the same list as the server's own background loops (`businessWorkerPlan`), and `Placement` declares where it runs in a control-plane cluster ([ADR 0109](../adr/0109-member-serving-state.md), the end of decision 2): `app.OnLeader` runs it only while this member leads scheduling, in the same leadership term as the controller, health checks and schedules; at the end of a term it is cancelled and waited for, and the next term calls it again. `app.OnEveryMember` runs it on every member whose business generation is open, and needs a reason. A service that changes the replicated database or the world outside belongs `OnLeader`; a single server runs it either way. `New` fails when the placement is missing or `OnEveryMember` has no reason, and also when a module has `Run(ctx) error` but no `Placement`, so it cannot silently stop running for no longer meeting the interface. It returns when `ctx` is done; an error it returns is logged and the service is not restarted within the term. `Run` is called more than once (each term, an in-place restart), so it must tolerate being called again and start each call from the replicated database rather than from what an earlier call left in memory.
+`Service.Run` is registered in the same list as the server's own background loops (`businessWorkerPlan`), and `Placement` declares where it runs in a control-plane cluster ([ADR 0109](../adr/0109-member-serving-state.md), the end of decision 2): `app.OnLeader` runs it only while this member leads scheduling, in the same leadership term as the controller, health checks and schedules; at the end of a term it is cancelled and waited for, and the next term calls it again. `app.OnEveryMember` runs it on every member whose business generation is open, and needs a reason. A service that changes the replicated database or the world outside belongs `OnLeader`; a single server runs it either way. `New` fails when the placement is missing or `OnEveryMember` has no reason, and also when a module has `Run(ctx) error` but no `Placement`, so it cannot silently stop running for no longer meeting the interface. It returns when `ctx` is done; an error it returns is logged and the service is not restarted within the term. `Run` is called more than once (each term, an in-place restart), so it must tolerate being called again and start each call from the replicated database rather than from what an earlier call left in memory. A service placed `OnLeader` also implements `LeaderHandover`, declaring how the next term (possibly on another member) picks up the work a term had in flight when it ended: `app.Resumes("where it is read back from")`, read back from the replicated database and settled or carried on, or `app.Forgets("why the loss is acceptable")` ([ADR 0109](../adr/0109-member-serving-state.md), the end of decision 2, "term handover"). `New` fails when it is missing, when its text is empty, and when an `OnEveryMember` service implements it.
 
 ## Node identity and node inventory
 
@@ -639,13 +642,13 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: b76a8e8851205efc202b60cc91feba41f2719c3a1457927d50ea88ed10913890 ## How a build composes -->
 
-<!-- translation-source-sha256: 75c658011f1892e160afe4eb9dc1ef2e2cfa584b0bcb4c9ba8a3edf144b8a567 ## Modules and the Host -->
+<!-- translation-source-sha256: 9c8b1fd34c2d07b62a39d1b63976452ef1fb79718022eb9bb102f8d65c52f600 ## Modules and the Host -->
 
 <!-- translation-source-sha256: c89adc380d59271d17c059c3a87c79538801da45870c3927288a5fd861de9ac4 ## Identity connectors -->
 
 <!-- translation-source-sha256: 2d7e3baf0efa7b387dd4af62f173bcc99549abfef45597d43911373bdaf8b82a ## Reapplying holds and the node fleet -->
 
-<!-- translation-source-sha256: 2fa56610d60efcfb1f6f33422224ed44b4f0ea298aeaaa65bd19d25222d285e7 ## Card holders -->
+<!-- translation-source-sha256: 28879aed1bac68496782cba7a73dee9d661201454a447d0bdba11a2df065b8f0 ## Card holders -->
 
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
 

@@ -32,35 +32,73 @@ type businessWorkers struct {
 // leader-only ones run in this member's leadership terms (runLeaderTerm), the
 // others for the whole generation. TestBusinessWorkersStartOnlyFromThePlan
 // fails when startBusinessWorkers starts a loop of its own.
+//
+// A leader-only loop also says what the next term makes of the work a term
+// had in flight when it ended, which may be on another member (the term
+// handover amendment): leaderterm.Resumes with where it is read back from, or
+// leaderterm.Forgets with why the loss is acceptable.
+// TestEveryLeaderWorkerHasAHandoverCell asks each for its cells of the
+// three-member handover matrix.
 func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 	workers := []leaderterm.Worker{
 		// Reconcile deployments into instances and dispatch Agent upgrades.
-		leaderterm.Leader("controller", func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) }),
+		leaderterm.Leader("controller",
+			leaderterm.Resumes("every deployment reconciled from its stored desired state, the term memory rebuilt from the store (TestEveryControllerFieldIsTermClassified); the cache operations and network tests an earlier term left running settled as the term begins (RecoverCacheOperations, InterruptRunningNetworkTests); agent upgrades from their stored phases (RecoverAgentUpgrades; drain preferences are dropped, ADR 0090 decision 10)"),
+			func(ctx context.Context) { a.agentUpgrades.RunBeside(ctx, a.ctrl.Run) }),
 		// Flip stale-online nodes to offline as a safety net, by the leader's
 		// clock.
-		leaderterm.Leader("stale_nodes", a.staleLoop),
+		leaderterm.Leader("stale_nodes",
+			leaderterm.Resumes("the stored heartbeats (last_seen_at); a round is one write, so none is left half done"),
+			a.staleLoop),
 		// Bound the deployment event timeline.
-		leaderterm.Leader("event_retention", a.eventRetentionLoop),
+		leaderterm.Leader("event_retention",
+			leaderterm.Resumes("the events past the cutoff are the work; a sweep cut short leaves some, removed by the sweep each term runs as it begins"),
+			a.eventRetentionLoop),
 		// Remove Kubernetes and Slurm nodes that left their cluster.
-		leaderterm.Leader("cluster_nodes", a.clusterNodeLoop),
+		leaderterm.Leader("cluster_nodes",
+			leaderterm.Forgets("the nodes one sweep found gone are memory: a new term finds them gone twice again before removing them, one sweep interval later"),
+			a.clusterNodeLoop),
 		// Reconnect nodes that listen for reverse server_dial sessions.
-		leaderterm.Leader("server_dial_redial", func(ctx context.Context) {
-			a.hub.RunServerDialReconnect(ctx, a.cfg.ServerDialReconnectInterval)
-		}),
+		leaderterm.Leader("server_dial_redial",
+			leaderterm.Forgets("the redial backoff is memory; a new term dials every stored server_dial node at once from zero backoff, and a dial the term cut is made again"),
+			func(ctx context.Context) {
+				a.hub.RunServerDialReconnect(ctx, a.cfg.ServerDialReconnectInterval)
+			}),
 		// The independent SSH path after ordinary reconnects exhaust.
-		leaderterm.Leader("ssh_recovery", a.recovery.Run),
+		leaderterm.Leader("ssh_recovery",
+			leaderterm.Resumes("each node's recovery phase, attempts and last probe in its row: the next term's first pass claims a round cut short again (ClaimNodeRecoveryRound) once its stored backoff allows"),
+			a.recovery.Run),
 		// Verify each PD prefill instance's KV handoff once.
-		leaderterm.Leader("pd_verifier", func(ctx context.Context) { runPDVerifier(ctx, a.termStore, a.proxy, a.obs.fan) }),
+		leaderterm.Leader("pd_verifier",
+			leaderterm.Resumes("the prefill instances with no verification on their timeline; one the term cut recorded nothing and is verified again"),
+			func(ctx context.Context) { runPDVerifier(ctx, a.termStore, a.proxy, a.obs.fan) }),
 		// Schedules, auto sleep, waiting wakes and the residency arbiter.
-		leaderterm.Leader("automation", a.runAutomation),
-		leaderterm.Leader("health_checks", a.health.Run),
-		leaderterm.Leader("card_health", a.cards.run),
-		leaderterm.Leader("usage_report", a.usage.Run),
-		leaderterm.Leader("notices", a.notices.Run),
+		// The handover below states what master does today; GWKS-979
+		// replaces the wakes and yields kept in memory with persistent
+		// intents and restates it.
+		leaderterm.Leader("automation",
+			leaderterm.Resumes("schedule occurrences from their claims (last_fired_at) and the residency arbiter's resume list and turns from the event log (residency_restart.go); the wakes and yields in flight are memory only, and lost (GWKS-979)"),
+			a.runAutomation),
+		leaderterm.Leader("health_checks",
+			leaderterm.Forgets("the results are memory (package healthcheck): the new leader's history starts with its own round, run as the term begins; a check the term cut is not recorded"),
+			a.health.Run),
+		leaderterm.Leader("card_health",
+			leaderterm.Resumes("the open failure records from the store as the term begins (Tracker.Reload); a term writes what is pending within the final-write limit as it ends, and the agents report the cards again"),
+			a.cards.run),
+		leaderterm.Leader("usage_report",
+			leaderterm.Resumes("the last day delivered (UsageReportLastDay); the in-process counts and a day no endpoint took are memory and lost, and a delivery cut before its day was recorded is sent again"),
+			a.usage.Run),
+		leaderterm.Leader("notices",
+			leaderterm.Forgets("the fetched notices are a cache the next fetch fills again; the read marks are in the store"),
+			a.notices.Run),
 		// The batches in progress, resumed from their checkpoints.
-		leaderterm.Leader("batches", a.runBatches),
+		leaderterm.Leader("batches",
+			leaderterm.Resumes("the unfinished batches from the store, from their checkpoints (batch.Service.Start); the requests in flight are sent again, and a member without the partial results starts the batch over"),
+			a.runBatches),
 		// Benchmark admission and server-origin execution (ADR 0124).
-		leaderterm.Leader("benchmarks", a.benchmarks.RunTerm),
+		leaderterm.Leader("benchmarks",
+			leaderterm.Resumes("the runs an earlier term left running are failed as the term begins (FailInterrupted) and the queued ones admitted again from the store (ADR 0124 decision 6)"),
+			a.benchmarks.RunTerm),
 		leaderterm.Every("node_queues", "persists the reports of the agent sessions this member holds; a member without sessions has none queued",
 			func(ctx context.Context) { a.hub.RunNodeQueues(ctx) }),
 	}
@@ -74,8 +112,12 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			leaderterm.Every("self_logs", "keeps this member's own server log, which no other member holds", func(ctx context.Context) { a.obs.RunSelfLogs(ctx, a.selfLog) }),
 			// The replicated token usage's day roll-ups, retention and the
 			// one-off fill from the request log: one member writes them.
-			leaderterm.Leader("usage_rollup", a.ops.runUsageMaintenance),
-			leaderterm.Leader("usage_backfill", a.ops.backfill),
+			leaderterm.Leader("usage_rollup",
+				leaderterm.Resumes("the finished days not yet rolled up (usage_rolled_days), looked for again from the retention's start by each term"),
+				a.ops.runUsageMaintenance),
+			leaderterm.Leader("usage_backfill",
+				leaderterm.Resumes("the fill's progress (UsageRollupState); it reads the request log of the member that leads"),
+				a.ops.backfill),
 		)
 	}
 	if a.replicated != nil {

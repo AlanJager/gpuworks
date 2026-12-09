@@ -64,6 +64,9 @@ type Service interface {
 	Run(ctx context.Context) error
 	Placement() (where app.ServicePlacement, reason string) // app.OnLeader or app.OnEveryMember
 }
+type LeaderHandover interface {
+	Handover() app.ServiceHandover // required OnLeader: app.Resumes or app.Forgets
+}
 ```
 
 模块名是它唯一的标识：`server.yaml` 里 `extensions.<名>` 一节、迁移命名空间、日志的 `module` 标签都用它。名字非法、重复，或迁移集的命名空间不是模块名，server 在打开数据库之前就拒绝启动。
@@ -171,7 +174,7 @@ type Service interface {
 - 答案取决于全部卡的保持者从 `CardFleet(ctx)` 读全部卡的保持事实，在 `store.NodeFleetTopic` 的事件之后合并重算（卡的增减与保持事实的变化都发 `NodeFactsChanged`），不在 `HoldCard` 里记下见过的卡。
 - `HoldCard` 在每次上报里对每张卡各调用一次，纯函数规则（见下）同样适用：不保持时零分配，保持时返回预先构造好的答复。`store.Store.CardHoldFor(facts)` 就是写事务里问的那一次，不读任何东西，契约测试用它证明零分配。
 
-`Service.Run` 与 server 自己的后台循环登记在同一张表里（`businessWorkerPlan`），`Placement` 声明它在控制面集群里的归属（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）：`app.OnLeader` 只在本成员领导调度时运行，与控制器、健康检查、定时同属一个领导任期，任期结束时被取消并等待返回，下一个任期再调用一次；`app.OnEveryMember` 在每个业务代际开着的成员上运行，必须给出理由。改写复制库或外部世界的服务归 `OnLeader`；单机两种都照常运行。归属缺失、`OnEveryMember` 没写理由时 `New` 失败；模块有 `Run(ctx) error` 却没有 `Placement` 时 `New` 同样失败，不会因为没满足接口而悄悄不再运行。`ctx` 结束时返回，返回的错误只记日志、本任期内不重启。`Run` 会被多次调用（每个任期、原地重启），所以必须能被再次调用，并且每次从复制库开始，而不是从上一次留在内存里的状态开始。
+`Service.Run` 与 server 自己的后台循环登记在同一张表里（`businessWorkerPlan`），`Placement` 声明它在控制面集群里的归属（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）：`app.OnLeader` 只在本成员领导调度时运行，与控制器、健康检查、定时同属一个领导任期，任期结束时被取消并等待返回，下一个任期再调用一次；`app.OnEveryMember` 在每个业务代际开着的成员上运行，必须给出理由。改写复制库或外部世界的服务归 `OnLeader`；单机两种都照常运行。归属缺失、`OnEveryMember` 没写理由时 `New` 失败；模块有 `Run(ctx) error` 却没有 `Placement` 时 `New` 同样失败，不会因为没满足接口而悄悄不再运行。`ctx` 结束时返回，返回的错误只记日志、本任期内不重启。`Run` 会被多次调用（每个任期、原地重启），所以必须能被再次调用，并且每次从复制库开始，而不是从上一次留在内存里的状态开始。放在 `OnLeader` 的服务还要实现 `LeaderHandover`，声明下一个任期（可能在另一个成员上）怎样接上一个任期结束时在途的工作：`app.Resumes("从哪里读回")`，从复制库读回并结清或接着做；或 `app.Forgets("为什么可以丢")`（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段「任期交接」）。没有实现、说明为空，或 `OnEveryMember` 的服务实现了它，`New` 都失败。
 
 ## 节点身份与节点清单
 

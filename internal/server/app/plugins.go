@@ -141,6 +141,13 @@ func (m *pluginsModule) Run(ctx context.Context) error { return m.bridge.Run(ctx
 // requests, which only the leader answers, and write pushed state.
 func (m *pluginsModule) Placement() (ServicePlacement, string) { return OnLeader, "" }
 
+// Handover: the next term starts every enabled resident plugin again, from
+// the packages this member keeps, and pushed state persists when each went
+// down; an upgrade still in its health gate is rolled back as a term ends.
+func (m *pluginsModule) Handover() ServiceHandover {
+	return Resumes("pushed state from the store and the enabled plugins this member keeps: the next term starts each enabled resident plugin again; an upgrade still in its health gate is rolled back as the term ends")
+}
+
 // pluginCgroups gives plugins cgroups of their own when systemd delegates
 // the server's unit cgroup to it (Delegate=yes, which install writes): the
 // server moves into a leaf beside the plugins' parent, as cgroup v2 asks.
