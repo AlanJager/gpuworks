@@ -1881,6 +1881,7 @@ grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' 
 `TestEveryLeaderWorkerHasAHandoverCell` 要求社区版每个只在 leader 上的工作者在 `internal/server/app/leader_handover_cells_test.go`
 的 `leaderHandoverCells` 里有一项：要么列出矩阵源码里定义了的行，要么是 `handoverGap("原因")`。本预算数缺口，
 所以新的只在 leader 上的工作者要带着自己的矩阵行加入，否则就是一次要写放宽记录的上调。计数单位是**缺口项**。
+只在集群成员上、或只在有持有节点的模块时才注册的工作者不在测试应用的计划里，测试另从 `package app` 源码里的每个 `leaderterm.Leader` 调用读出它们（名字与交接都要是字面量），同样要有一项。
 
 ```sh
 grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_handover_cells_test.go
@@ -1901,6 +1902,7 @@ grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_han
 `termView()` 的，函数体里不能出现 `a.store`；插件的推送状态（`pluginsModule` 的 `term`）与调试会话的记录（`newDiagnostics` 的任期参数）
 在构建处检查。本预算数 `memberStore` 项，计数单位是**用成员存储的工作者**。工作者调用的共享服务（hub 的会话、云厂商服务、网关的路由表）
 自己的写入不在此列。
+只在集群成员上、或只在有持有节点的模块时才注册的工作者不在测试应用的计划里，测试另从 `package app` 源码里的每个 `leaderterm.Leader` 调用读出它们（名字与交接都要是字面量），同样要有一项。
 
 ```sh
 grep -cE '^[[:space:]]+"[a-z_]+": +memberStore\(' internal/server/app/leader_term_store_test.go

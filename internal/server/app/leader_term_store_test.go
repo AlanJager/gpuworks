@@ -27,7 +27,9 @@ func termView() leaderStore { return leaderStore{} }
 func memberStore(why string) leaderStore { return leaderStore{member: why} }
 
 // leaderWorkerStores has one entry per leader-only worker of a community
-// server's plan (businessWorkerPlan), extension services included. It names
+// server's plan (businessWorkerPlan), extension services included, and per
+// leader-only worker package app registers only on a cluster member or with
+// a module that holds nodes (leaderRegistrations). It names
 // the store the worker itself is built on; the writes of the shared
 // services it calls (the hub's sessions, the provider service, the
 // gateway's route table) are those services' and are not counted here.
@@ -59,7 +61,9 @@ var leaderWorkerStores = map[string]leaderStore{
 // Every leader-only worker is built on the leadership term's view of the
 // store (ADR 0109 decision 2), so what it writes as a term ends stops with
 // the term's final-write limit instead of landing after another member's
-// term began (GWKS-914), or says why it is not. A worker the app runs
+// term began (GWKS-914), or says why it is not. The workers are the test
+// app's plan and every registration in package app's source, so one
+// registered only on a cluster member is held to the same. A worker the app runs
 // directly, as a function literal or an App method, is also read: its body
 // may not reach for the member's store (a.store) when its entry says it is
 // built on the term's view. The plugins' pushed state and the debug
@@ -73,24 +77,32 @@ func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	files, methods := appSources(t)
 	leaders := map[string]bool{}
 	for _, w := range plan.LeaderOnly() {
 		leaders[w.Name] = true
-		entry, ok := leaderWorkerStores[w.Name]
+	}
+	// A worker registered only on a cluster member, or only with a module
+	// that holds nodes, is not in the test app's plan: its registration is
+	// read from the source.
+	for name := range leaderRegistrations(t, files) {
+		leaders[name] = true
+	}
+	for name := range leaders {
+		entry, ok := leaderWorkerStores[name]
 		switch {
 		case !ok:
-			t.Errorf("leader-only worker %s has no entry in leaderWorkerStores: build it on App.termStore (termView), or record why it uses the member's store (memberStore)", w.Name)
+			t.Errorf("leader-only worker %s has no entry in leaderWorkerStores: build it on App.termStore (termView), or record why it uses the member's store (memberStore)", name)
 		case entry.member != "" && strings.TrimSpace(entry.member) == "":
-			t.Errorf("%s uses the member's store without a reason", w.Name)
+			t.Errorf("%s uses the member's store without a reason", name)
 		}
 	}
 	for name := range leaderWorkerStores {
 		if !leaders[name] {
-			t.Errorf("leaderWorkerStores lists %s, which is no leader-only worker of the plan", name)
+			t.Errorf("leaderWorkerStores lists %s, which is no leader-only worker of the plan or registered in package app", name)
 		}
 	}
 
-	files, methods := appSources(t)
 	plugins, built := 0, false
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
@@ -243,6 +255,49 @@ func appSources(t *testing.T) ([]*ast.File, map[string]*ast.FuncDecl) {
 		}
 	}
 	return files, methods
+}
+
+// leaderRegistrations reads the leader-only workers package app registers
+// with leaderterm.Leader, whichever branch registers them, by name, with the
+// text of the handover each declares: "" when the handover is not a
+// leaderterm.Resumes or leaderterm.Forgets call with a literal text. A test
+// app's plan has only the workers of a single server with the modules the
+// test builds; one registered only on a cluster member, or only with a
+// module that holds nodes, is in no plan a test builds and is read here. A
+// registration whose name is not a string literal fails: no entry could be
+// checked for it. Module services (moduleService) take their names from the
+// modules and are checked through the plan.
+func leaderRegistrations(t *testing.T, files []*ast.File) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	for _, f := range files {
+		ast.Inspect(f, func(n ast.Node) bool {
+			call, ok := n.(*ast.CallExpr)
+			if !ok || !isSelector(call.Fun, "leaderterm", "Leader") {
+				return true
+			}
+			if len(call.Args) != 3 {
+				t.Errorf("a leaderterm.Leader call with %d arguments, want name, handover and run", len(call.Args))
+				return true
+			}
+			name := stringLit(call.Args[0])
+			if name == "" {
+				t.Error("a leaderterm.Leader call whose name is not a string literal: name the worker with a literal so its entries can be checked")
+				return true
+			}
+			if _, dup := out[name]; dup {
+				t.Errorf("leader-only worker %s is registered twice", name)
+			}
+			text := ""
+			if h, ok := call.Args[1].(*ast.CallExpr); ok && len(h.Args) == 1 &&
+				(isSelector(h.Fun, "leaderterm", "Resumes") || isSelector(h.Fun, "leaderterm", "Forgets")) {
+				text = stringLit(h.Args[0])
+			}
+			out[name] = text
+			return true
+		})
+	}
+	return out
 }
 
 func isSelector(e ast.Expr, x, sel string) bool {

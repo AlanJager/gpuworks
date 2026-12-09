@@ -32,7 +32,9 @@ func handoverRows(rows ...string) handoverCells { return handoverCells{rows: row
 func handoverGap(why string) handoverCells { return handoverCells{gap: why} }
 
 // leaderHandoverCells has one entry per leader-only worker of a community
-// server's plan (businessWorkerPlan), extension services included.
+// server's plan (businessWorkerPlan), extension services included, and per
+// leader-only worker package app registers only on a cluster member or with
+// a module that holds nodes (leaderRegistrations).
 var leaderHandoverCells = map[string]handoverCells{
 	// Placement kept and fresh, a scale-up across the event, a sleep in
 	// flight, and the standing PD and multi-node deployments.
@@ -115,7 +117,9 @@ func matrixRows(t *testing.T) []string {
 // flight (leaderterm.Resumes or Forgets, NewPlan refuses neither), and has
 // the rows of the three-member handover matrix that carry that work across
 // an event, or is a recorded gap (ADR 0109 decision 2, the term handover
-// amendment). A new leader-only worker fails here until it has an entry; an
+// amendment). The workers are the test app's plan and every registration
+// in package app's source, so one registered only on a cluster member is
+// held to the same. A new leader-only worker fails here until it has an entry; an
 // entry naming a row the matrix does not define fails too, so a renamed or
 // removed row is noticed.
 func TestEveryLeaderWorkerHasAHandoverCell(t *testing.T) {
@@ -134,24 +138,36 @@ func TestEveryLeaderWorkerHasAHandoverCell(t *testing.T) {
 		if strings.TrimSpace(w.Handover.Text()) == "" {
 			t.Errorf("%s declares no handover", w.Name)
 		}
-		cells, ok := leaderHandoverCells[w.Name]
+	}
+	// A worker registered only on a cluster member, or only with a module
+	// that holds nodes, is not in the test app's plan, so NewPlan never
+	// refused it: its registration and handover are read from the source.
+	files, _ := appSources(t)
+	for name, handover := range leaderRegistrations(t, files) {
+		leaders[name] = true
+		if strings.TrimSpace(handover) == "" {
+			t.Errorf("%s declares no handover: pass leaderterm.Resumes or leaderterm.Forgets with what the next term makes of its work", name)
+		}
+	}
+	for name := range leaders {
+		cells, ok := leaderHandoverCells[name]
 		switch {
 		case !ok:
-			t.Errorf("leader-only worker %s has no entry in leaderHandoverCells: name the handover matrix rows that carry its work across an event, or record it as a gap", w.Name)
+			t.Errorf("leader-only worker %s has no entry in leaderHandoverCells: name the handover matrix rows that carry its work across an event, or record it as a gap", name)
 		case len(cells.rows) > 0 && cells.gap != "":
-			t.Errorf("%s has rows and a gap", w.Name)
+			t.Errorf("%s has rows and a gap", name)
 		case len(cells.rows) == 0 && strings.TrimSpace(cells.gap) == "":
-			t.Errorf("%s has neither rows nor a gap", w.Name)
+			t.Errorf("%s has neither rows nor a gap", name)
 		}
 		for _, row := range cells.rows {
 			if !slices.Contains(rows, row) {
-				t.Errorf("%s names matrix row %q, which the matrix does not define (rows: %v)", w.Name, row, rows)
+				t.Errorf("%s names matrix row %q, which the matrix does not define (rows: %v)", name, row, rows)
 			}
 		}
 	}
 	for name := range leaderHandoverCells {
 		if !leaders[name] {
-			t.Errorf("leaderHandoverCells lists %s, which is no leader-only worker of the plan", name)
+			t.Errorf("leaderHandoverCells lists %s, which is no leader-only worker of the plan or registered in package app", name)
 		}
 	}
 }
