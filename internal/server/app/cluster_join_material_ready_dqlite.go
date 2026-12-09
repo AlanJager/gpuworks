@@ -140,6 +140,12 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		recordCandidateProofStage(ctx, proofStageSelfNotMember, nil)
 		return false, nil
 	}
+	// Before any byte is compared: a member whose data a restore
+	// superseded is refused whatever its files say (ADR 0137).
+	if err := clusterGenerationRound(ctx, members, memberID); err != nil {
+		recordCandidateProofStage(ctx, proofStageDataSuperseded, err)
+		return false, err
+	}
 	pointers, err := joinedMaterialPointers(ctx, st, expected, members, memberID)
 	if err != nil || len(pointers) == 0 {
 		return fail(proofStagePointers, err)

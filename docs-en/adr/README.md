@@ -1058,6 +1058,14 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0137
+
+Membership and cluster generation: a control-plane member is replaced by adding before removing, never below three voters, with no permanent shrink (`--force` only for disaster recovery); a removed member is stopped and its data directory kept and marked; the membership, roles and admissions change only through `MembershipChange`, which removes from the database membership before revoking the admission and can be run again (budget `cluster_membership_mutations_outside_change`). In a join: a peer's 404 is "unanswered" (sub-reasons `holds_no_copy`, `serves_no_route`) and does not vote; the probe tolerates members that do not answer as long as a majority of the voters answer; a spare beside three voters for 10 seconds has completed the join; a join that exits unfinished first gives up its voting role (GWKS-453). A restore writes a new cluster generation (`cluster_identities.generation`, migration 302, and `generation` in the member identity); before opening business, each member's eligibility proof asks the others for their generation over `POST /_cluster/generation` on the enrollment listener, and a member that sees a higher generation under the same cluster ID latches it and closes business with `cluster_data_superseded` (`CLUSTER_DATA_SUPERSEDED`); members on old data directories may elect a leader but do not serve; with no member of a higher generation reachable they cannot tell, and selection by generation at the entry is an enterprise follow-up; removing, replacing and listing members are management routes on the enrollment listener, and a revocation takes effect on new handshakes while members run, waiting for every member to confirm (`revocation_undelivered`); a removed member's old directory is refused by the raft vote rules (`RetiredByVoteRule`), and starting from a copy or a snapshot is a forbidden operator action (GWKS-933, GWKS-997, GWKS-1009, GWKS-1010)
+
+[Decision record](0137-membership-and-cluster-generation.md) · 2026-12-09
+
+**Status** Accepted
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1327,5 +1335,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
+<!-- translation-source-sha256: 4b23c5b8fa9248e2189cb042c21d72bcd099408953ee2718d0d0c0ea7cb2c59c ## ADR 0137 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
