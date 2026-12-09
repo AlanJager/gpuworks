@@ -439,7 +439,7 @@ test("Pre-read size/format validation, concurrent FileReader limit race, FileRea
   assert.ok(await screen.findByText(/exceeds max_length 4096/));
 });
 
-test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), RequestDrawer placeholder expansion (R7/#9), and SleepNotice (#8)", async () => {
+test("Legacy undeclared audio model (R4), RequestDrawer placeholder expansion (R7/#9), and SleepNotice (#8)", async () => {
   const bodies: Record<string, any>[] = [];
   globalThis.fetch = (async (_input: RequestInfo | URL, init?: RequestInit) => {
     bodies.push(JSON.parse(String(init?.body || "{}")));
@@ -448,11 +448,9 @@ test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), 
 
   // Legacy Jev model persisted before operation.inputs was added (inputs: []).
   const legacyAudioModel = makeDecisionModel("legacy-jev", ["text", "audio"], { sleeping: true, wakes_on_request: false }, []);
-  const textModel = makeDecisionModel("intern-decision-4b", ["text", "image"]);
-  textModel.operations[0].example!.request.body.state = "42";
 
   const catalog: PlaygroundCatalog = {
-    models: [legacyAudioModel, textModel],
+    models: [legacyAudioModel],
     parameters: [],
     html_preview: { allow_network: false },
   };
@@ -518,16 +516,25 @@ test("Legacy undeclared audio model (R4), verbatim State Text/JSON toggle (#7), 
   ));
   assert.equal(bodies[1].model, "legacy-jev");
   assert.deepEqual(bodies[1].audios, ["data:audio/wav;base64,UklGRg=="], "unmodified placeholder expands back to original data URL");
+});
 
-  // Switching to text+image model preserves state verbatim across Text <-> JSON without wrapping into {"text": ...} (#7).
-  await user.click(screen.getByRole("combobox", { name: "System One model" }));
-  await user.click(await screen.findByRole("option", { name: "intern-decision-4b" }));
+test("switching models preserves subsequent state edits across Text and JSON", async () => {
+  const textModel = makeDecisionModel("intern-decision-4b", ["text", "image"]);
+  textModel.operations[0].example!.request.body.state = "42";
+  renderDecision({
+    models: [makeDecisionModel("legacy-jev", ["text", "audio"]), textModel],
+    parameters: [],
+    html_preview: { allow_network: false },
+  });
+  const user = userEvent.setup();
+  await chooseOption(screen.getByRole("combobox", { name: "System One model" }), textModel.id);
   const textStateBox = await screen.findByRole("textbox", { name: "State" }) as HTMLTextAreaElement;
   assert.equal(textStateBox.value, "42");
   await user.click(screen.getByRole("tab", { name: "JSON" }));
   assert.equal(textStateBox.value, "42", "Text -> JSON preserves raw input without wrapping into {text: ...}");
   await user.clear(textStateBox);
   await user.type(textStateBox, "Plain sentence");
+  assert.equal(textStateBox.value, "Plain sentence");
   await user.click(screen.getByRole("tab", { name: "Text" }));
   assert.equal(textStateBox.value, "Plain sentence");
   await user.click(screen.getByRole("tab", { name: "JSON" }));
