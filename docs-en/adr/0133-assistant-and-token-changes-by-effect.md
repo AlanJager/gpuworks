@@ -48,6 +48,28 @@ Once the assistant can write, the logs, events and model output it reads may car
 - `internal/server/aihelper/changes_test.go`: the four modes' decisions; `change_api` running, holding and refusing; a round's hold limit; `call_api` only previews; the answer closing once changes are held; confirmed changes made first and stopped at a failure; the streamed `action` event.
 - `internal/server/app/aiservice_changes_test.go`: the mode reaches the system prompt and the tool list, held changes stream as events, and once confirmed they are made and their results handed back to the model.
 
+## Supplement (2026-12-09): A GET That Hands Out a Credential or Opens a Session Is Not a Read (GWKS-1020)
+
+Context: decision 1 counts every GET as `read`. Three kinds of GET are not reads, so a `read` token reached them too:
+- The terminal, `GET /nodes/{uuid}/terminal`, upgrades to a WebSocket and opens a root shell on a node or in a container.
+- `GET /kube/clusters/{uuid}/manifest` and `GET /slurm/clusters/{uuid}/setup` hand out the cluster's enrollment token.
+- The cluster list, the Slurm list and the node detail have fields that carry credentials, which also went to a `read` token: in the first two, the apply, verify, setup, check, remove and uninstall commands; in the node detail, the node token (the agent's identity) and the install command.
+
+Decision (definition change):
+
+1. **The terminal takes a login session only**: it is mounted under `sessionOnly`, and every platform token, `write` included, gets `403 PLATFORM_TOKEN_NOT_ALLOWED`. A `write` token opened the terminal before; this is a behaviour change.
+2. **A GET that hands out a credential has its effect registered**: the `credentialReads` table in `route_effects.go` registers the two routes above as `irreversible`, and a GET is `read` only when the table does not list it. Why: whoever holds an enrollment token can bring machines into the platform, which no later request undoes; this follows decision 1's "when in doubt, `irreversible`". So neither a `read` nor a `recoverable` token gets them: the first gets `PLATFORM_TOKEN_READ_ONLY`, the second `PLATFORM_TOKEN_RECOVERABLE_ONLY`. An action's effect (what DTO projections use) takes such GETs into account. `GET /slurm/clusters/{uuid}/script` is not registered: its token is already replaced by a placeholder.
+3. **Fields that carry a credential are projected by `Claims.Offers`**:
+   - the command fields of a cluster or Slurm entry, by whether the caller is offered `clusters.manage`;
+   - a node detail's `token` and `install_command`, by whether it is offered `nodes.access`.
+
+   Both actions include irreversible routes, so only a `write` token and a login session get them; the other fields are unchanged. The writes that answer with an entry project the same way: when a `recoverable` token edits an entry, the response has no apply command.
+4. **Guards**:
+   - `TestEveryUpgradingRouteTakesOnlyASession` finds in the source the handlers that call `websocket.Accept` (indirectly through a function of the package too); the routes they serve must refuse every platform token, or have their effect registered.
+   - `TestNoGETHandsANarrowTokenACredential` asks every GET of the route inventory with a `read` and a `recoverable` token (`{uuid}` filled with each entity of the fixture) and fails when an answer holds a node token, a cluster enrollment token, or an SSH password or private key. A route added later is checked without being listed.
+
+   Not covered: what a streamed answer (SSE, a log follow) writes after its first half second; the enterprise build's extension routes, which that build will cover the same way.
+
 <!-- translation-source-sha256: 12ec270b71d7a0403ecabab2d27c49490ef13670adc13871e828d4c8c5d03bd0 # ADR 0133: The AI Assistant, MCP and Platform Tokens Change the Platform by Each Route's Effect; the Assistant Has Four Permission Modes, and Changes That Need Confirmation Go to the User Statelessly -->
 
 <!-- translation-source-sha256: 789a69fb93b2bb91ac330a586e539c1afa618a0840e753f083de770d2cb0d729 ## Context -->
@@ -56,4 +78,6 @@ Once the assistant can write, the logs, events and model output it reads may car
 
 <!-- translation-source-sha256: f37fb558273c69da7adfa0b2437461fb6223eb91bf464bdad58c0741ee80baa2 ## Trade-offs -->
 
-<!-- translation-source-sha256: dc8331351b24e74eb3579073fbaf673a9e7239e3e1fd22291df441ae4bd48bd4 ## Verification -->
+<!-- translation-source-sha256: 9aa0cec20bf6f9bdff37b3709c9d87980f0f6ca6ae9a27dc1ad2d8d23a4a52c5 ## Verification -->
+
+<!-- translation-source-sha256: 6645526e2f736ee9669f8a5ff1391038e3f58b95a13aafa9adaabd4e9d9ee412 ## Supplement (2026-12-09): A GET That Hands Out a Credential or Opens a Session Is Not a Read (GWKS-1020) -->
