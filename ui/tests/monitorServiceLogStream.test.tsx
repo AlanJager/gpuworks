@@ -25,6 +25,7 @@ await i18n.use(initReactI18next).init({
       deployments: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deployments.json", import.meta.url), "utf8")),
       common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")),
       scheduling: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/scheduling.json", import.meta.url), "utf8")),
+      deploy: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deploy.json", import.meta.url), "utf8")),
     },
   },
   defaultNS: "monitoring",
@@ -387,12 +388,20 @@ test("a removed replica whose logs are in the range is labelled but opens no ins
   assert.ok(!!screen.queryByText("9999aaaa"), "its filter chip stays");
 });
 
-test("a deployment's scheduling entry reads by its name, never the bare code", async () => {
+test("a deployment the scheduler could not place says why, never the bare code", async () => {
   stubLogs({ items: [] });
-  stubEvents([{ id: 1, kind: "schedule", code: "DEPLOYMENT_UNSCHEDULABLE", params: { scheduler: { code: "pool_no_fit", params: { first: "no_free_gpu" } } }, created_at: new Date(1000).toISOString() }]);
+  stubEvents([
+    { id: 2, kind: "schedule", code: "DEPLOYMENT_UNSCHEDULABLE", params: { scheduler: { code: "pool_no_fit", params: { tried: 1, candidates: 1, node: "gpu-a", first: "no_free_gpu", first_reason: { code: "no_free_gpu" } } } }, created_at: new Date(2000).toISOString() },
+    // An entry with no reason still reads by its name.
+    { id: 1, kind: "schedule", code: "DEPLOYMENT_UNSCHEDULABLE", params: {}, created_at: new Date(1000).toISOString() },
+  ]);
   const { container } = renderStream([REPLICA_A]);
-  await waitFor(() => assert.ok(preText(container).includes("Cannot be placed")));
+  await waitFor(() => assert.equal(preText(container).split("\n").length, 2));
+  const [withReason, withoutReason] = preText(container).split("\n");
+  assert.ok(withReason.includes("Cannot be placed: None of the 1 best of 1 candidate nodes has room for a replica. The best, gpu-a, refused: The selected node has no free GPUs. Stop or sleep another deployment, or select another node."), withReason);
+  assert.ok(withoutReason.includes("Cannot be placed"), withoutReason);
   assert.equal(preText(container).includes("DEPLOYMENT_UNSCHEDULABLE"), false);
+  assert.equal(preText(container).includes("no_free_gpu"), false);
 });
 
 test("a replica's filter chip hides its entries but not the deployment's own", async () => {

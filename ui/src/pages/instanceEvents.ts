@@ -1,6 +1,6 @@
 import type { TFunction } from "i18next";
 
-import type { InstanceEvent } from "../api";
+import type { InstanceEvent, ScheduleMessage } from "../api";
 import { isNodeReplacementEvent, nodeReplacementEventText } from "./nodeReplacementEvents.ts";
 import { automationEventText, isAutomationEvent, type DeploymentLabel } from "./automationEvents.ts";
 import { isOperatorEvent, operatorEventText } from "./operatorEvents.ts";
@@ -8,6 +8,7 @@ import { stateLabel } from "./state.ts";
 import { formatBytes as formatSize } from "../format";
 import { storageStateLabel } from "../storageDisplay";
 import { attemptFailureText, isProductMessage, runtimeFailureText } from "../runtimeFailure";
+import { reasonWithFirst, scheduleText } from "./deploy/deploySchedule";
 
 export const instanceEventCodes = [
   "INSTANCE_CREATED",
@@ -192,6 +193,19 @@ export function instanceEventText(
   return actor && options.withActor !== false ? text + t("instance.actorNote", { actor }) : text;
 }
 
+// unschedulableEventText words the scheduler's refusal to place a
+// deployment with the reason it gave (params.scheduler, a code and params,
+// rendered as the placement status renders it: the refusal a pool_no_fit
+// names is rendered into it); "" when the entry carries no reason.
+function unschedulableEventText(t: TFunction<"deployments">, event: InstanceEvent): string {
+  const reason = event.params?.scheduler;
+  if (!reason || typeof reason !== "object") return "";
+  const tDeploy = ((key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options })) as unknown as TFunction<"deploy">;
+  const render = (value: ScheduleMessage) => scheduleText(tDeploy, value);
+  const why = render(reasonWithFirst(reason as ScheduleMessage, (first) => render(first).replace(/[。.]$/, "")));
+  return why ? t("instance.event.DEPLOYMENT_UNSCHEDULABLE", { reason: why }) : "";
+}
+
 // scheduleActionText words a timeline code this file has no sentence for -
 // a schedule entry such as DEPLOYMENT_UNSCHEDULABLE - by the name the
 // scheduling history gives the same code, so a timeline never shows a bare
@@ -212,6 +226,7 @@ function eventBodyText(
   if (knownLifecycleEventCodes.has(code)) return lifecycleEventText(t, tCommon, event, code);
   if (isNodeReplacementEvent(code)) return nodeReplacementEventText(t, event, code);
   if (isAutomationEvent(code)) return automationEventText(t, event, code, deploymentLabel);
+  if (code === "DEPLOYMENT_UNSCHEDULABLE") return unschedulableEventText(t, event) || scheduleActionText(t, code);
   if (!knownInstanceEventCodes.has(code)) return scheduleActionText(t, code) || event.message?.trim() || code;
 
   const rawState = paramText(event, "state");
