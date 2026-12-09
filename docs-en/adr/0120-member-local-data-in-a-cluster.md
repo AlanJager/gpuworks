@@ -125,7 +125,7 @@ Decisions 1–6 added replication, forwarding and fan-out reads class by class, 
    - budget `material_holds_outside_materials` (0): the material transport is called only through `Materials`;
    - `TestEveryMaterialClassIsInventoriedBackedUpAndRestored`: every material path is a consumer path of its class, is in a cluster backup, and is put back by a restore;
    - `TestEveryReplicatedPathHasAHandoverCell` and the budget `member_data_paths_without_handover_cell`: every material path and fan-out path has a row of the three-member handover matrix that reads it after a leader change, or is recorded as a gap, and gaps only go down.
-5. **Paths not decided yet.** Paths no ADR defines (the server's own log directory `logs/`, `cluster-backups/`, `expose/`, `initial-credentials`) are registered as member-local for now and marked pending; the paths in the plugin directory are registered as the draft amendment of decision 5 classifies them, and are marked pending until it is accepted.
+5. **Paths not decided yet.** Paths no ADR defines (the server's own log directory `logs/`, `cluster-backups/`, `expose/`, `initial-credentials`) are registered as member-local for now and marked pending; the paths in the plugin directory are registered as the draft amendment of decision 5 classifies them, and are marked pending until it is accepted. The experience environment, `experience/`, runs beside a single server only, and a cluster answers 409 `EXPERIENCE_CLUSTER_MEMBER` (decision 6.5, GWKS-804).
 
 ## Rejected alternatives
 
@@ -244,7 +244,7 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
 
 <!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
 
-<!-- translation-source-sha256: 2d36bc71281b21147fc6ab89e25134c05451e53a6ea1bae87bd3d0faaf4e809c ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
+<!-- translation-source-sha256: 6fac29a7d7dbd131f541c6aab40a79fa2e6b3c3173ad060d6e2520b3213c046a ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
 
 <!-- translation-source-sha256: ec5af8992c5f51d5e090659e63f4257a4c89476308cb1fbc25257e63bae37eb9 ## Rejected alternatives -->
 

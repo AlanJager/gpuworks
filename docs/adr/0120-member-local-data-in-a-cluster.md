@@ -125,7 +125,7 @@
    - 预算 `material_holds_outside_materials`（0）：物料传输只经 `Materials` 调用；
    - `TestEveryMaterialClassIsInventoriedBackedUpAndRestored`：每个物料路径都是它类别的消费方路径，在集群备份里，并由恢复放回；
    - `TestEveryReplicatedPathHasAHandoverCell` 与预算 `member_data_paths_without_handover_cell`：每条物料路径与扇出路径在三成员交接矩阵里有换主后读它的行，或记为缺口，缺口只减不增。
-5. **还没有决定的路径。** 没有 ADR 定义的路径（server 自己的日志目录 `logs/`、`cluster-backups/`、`expose/`、`initial-credentials`）暂按「只在本成员」登记并标为待定；插件目录下的各路径按决策 5 的修订草案登记，修订通过前同样标为待定。
+5. **还没有决定的路径。** 没有 ADR 定义的路径（server 自己的日志目录 `logs/`、`cluster-backups/`、`expose/`、`initial-credentials`）暂按「只在本成员」登记并标为待定；插件目录下的各路径按决策 5 的修订草案登记，修订通过前同样标为待定。体验环境 `experience/` 只随单机运行，集群上回 409 `EXPERIENCE_CLUSTER_MEMBER`（决策 6.5，GWKS-804）。
 
 ## 不采用的方案
 
