@@ -1,7 +1,7 @@
 {
   "schema_version": 6,
-  "catalog_version": "2026-12-09.2cd65320",
-  "sha256": "4c9ad524ff31aa3cdf7a9311e4f13b466792207388b55790c368c114c2f088b2",
+  "catalog_version": "2026-12-09.beaf1754",
+  "sha256": "190be4240488350659c6bc33085e9fa5aacaf5d9d7c2326607681ef5ac186463",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -497,6 +497,27 @@
       ]
     },
     {
+      "name": "vLLM Omni · MUSA",
+      "engine": "vllm-omni",
+      "purpose": "inference",
+      "framework": "musa",
+      "versions": [
+        {
+          "name": "musa5.1.0-s4000-vllm-omni0.30.0-r1",
+          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1",
+          "engine_version": "0.30.0",
+          "framework_version": "5.1.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1"
+          ],
+          "notes": "vLLM-Omni 0.30.0 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on 4x MTT S4000 (host driver 5.2.0-server) running MiniMax-H3 (FL2VA 64B joint video+audio generation via /v1/videos/sync: 640x360, 4s, 24fps H.264 + 32kHz stereo AAC in 344s, peak VRAM 25,105 MiB/GPU). Includes MUSAOmniPlatform torch_musa detection, vLLM 0.30-\u003e0.28.1 shims, Python 3.10 duplex slots fix, CPU AudioVAE fallback, and blocking MUSA SequentialOffloadHook D2H.\nrequires: engine, omni, mooncake\nmodel: s4000",
+          "vllm_omni": true
+        }
+      ]
+    },
+    {
       "name": "vLLM · CANN",
       "engine": "vllm",
       "purpose": "inference",
@@ -845,7 +866,7 @@
             "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1",
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1"
           ],
-          "notes": "vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4, Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3-Embedding-8B, and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph), vllm-mooncake PD disaggregation, and 2-node distributed mp inference. Carries native mp_22 cumem_allocator and _musa_fast_quant extensions, mooncake-transfer-engine-musa 0.3.14, and Qwen4Exp architecture support.\nrequires: engine, mooncake\nmodel: s4000",
+          "notes": "vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4, Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3.5-122B-A10B-GPTQ-Int4, Qwen3.8-Flash-Next-FP8, Qwen3-Embedding-8B, and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph), vllm-mooncake PD disaggregation, and 2-node distributed mp inference. Carries native mp_22 cumem_allocator and _musa_fast_quant extensions, PyNccl libmccl.so.2 backend, mooncake-transfer-engine-musa 0.3.14, and Qwen4Exp support.\nrequires: engine, mooncake\nmodel: s4000",
           "vllm_omni": false
         }
       ]
