@@ -52,11 +52,11 @@ func TestConsumerReferencesTakeAnUnlistedDetailAsPendingForItsSource(t *testing.
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			run := &store.BenchmarkRun{Name: "detail", LoadOrigin: "server", KeepDetail: true, State: "running", TokenizerRef: tc.tokenizer}
-			if err := st.DB().Create(run).Error; err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
 				t.Fatal(err)
 			}
 			if tc.detail != "" {
-				if err := st.DB().Create(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: tc.detail}).Error; err != nil {
+				if err := st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: tc.detail}); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -120,10 +120,10 @@ func TestInventoryTakesAnAbsentDetailAsPendingAndKeepsLinkAndEscapeVerdicts(t *t
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			run := &store.BenchmarkRun{Name: "detail", LoadOrigin: "server", KeepDetail: true, State: "running"}
-			if err := st.DB().Create(run).Error; err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
 				t.Fatal(err)
 			}
-			if err := st.DB().Create(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: tc.detail(artifacts)}).Error; err != nil {
+			if err := st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: tc.detail(artifacts)}); err != nil {
 				t.Fatal(err)
 			}
 			inventory, err := InspectRequiredMaterials(t.Context(), root, st)
