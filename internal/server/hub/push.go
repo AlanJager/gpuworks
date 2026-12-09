@@ -299,7 +299,7 @@ func (s *Session) call(ctx context.Context, method string, params any) (json.Raw
 	case <-ctx.Done():
 		return nil, ctx.Err()
 	case <-s.closed:
-		return nil, errors.New("node session closed: " + s.NodeUUID)
+		return nil, sessionClosed(s.NodeUUID)
 	case env := <-ch:
 		var resp rpcResponse
 		if err := json.Unmarshal(env.D, &resp); err != nil {
@@ -492,7 +492,7 @@ func (h *Hub) ProbeModelPath(ctx context.Context, req proto.ModelSyncCopyRequest
 func (h *Hub) callNodeForModelSync(ctx context.Context, uuid, method string, params any, long bool) (json.RawMessage, error) {
 	s := h.session(uuid)
 	if s == nil {
-		return nil, errors.New("node not connected: " + uuid)
+		return nil, nodeNotConnected(uuid)
 	}
 	if long {
 		return s.CallLong(ctx, method, params)

@@ -435,7 +435,10 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		if run.automatic && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
 			return
 		}
-		_ = c.store.SetModelSyncDownloadRequired(refOf(dstMF), run.transferID, message)
+		// The code is the copy's outcome when the hub classified it (a source
+		// whose session ended, a direct dial that failed); message is its
+		// English fallback and evidence.
+		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
 		return
 	}
 	if result.InProgress {

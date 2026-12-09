@@ -162,7 +162,7 @@ function FileDetails({ row }: { row: ModelFile }) {
   const node = "node_uuid" in row;
   const tagTextColors: Record<string, string> = { red: "var(--fg-danger)", orange: "var(--fg-warning)" };
   const code = row.transfer_error_code;
-  const codedMessage = code ? productMessageText(common, { code, message: row.message ?? "" }) : undefined;
+  const codedMessage = code ? productMessageText(common, { code, params: { reason: row.message ?? "" }, message: row.message ?? "" }) : undefined;
   // Listing categories guide recovery; the provider's address/revision/status
   // still explains which request failed. Unknown codes already return raw text.
   const listingMessage = code?.startsWith("MODEL_DOWNLOAD_") && row.message && codedMessage && codedMessage !== row.message
