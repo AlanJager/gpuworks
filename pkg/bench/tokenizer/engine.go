@@ -163,7 +163,14 @@ func (e Engine) vocabularySize(ctx context.Context) (int, error) {
 // question is asked of a window: some id of it decoding to text means the
 // vocabulary reaches id. A window that straddles the end of a refusing
 // tokenizer's vocabulary is refused, so there the size found falls short by
-// fewer than engineProbeWindow ids, which sampling does without.
+// fewer than engineProbeWindow ids, which sampling does without. The window
+// assumes no run of engineProbeWindow or more ids decoding to nothing lies
+// where the search looks. SGLang skips special tokens, so a block of them
+// decodes to nothing: at the end of the vocabulary (Llama 3's last 256 ids)
+// the size found stops where the block starts, leaving out ids sampling
+// would not want; a block inside the vocabulary that the search lands on
+// cuts the size short there too, and the sample is drawn from fewer ids,
+// without an error.
 func (e Engine) inVocabulary(ctx context.Context, id int) (bool, error) {
 	ids := make([]int, engineProbeWindow)
 	for i := range ids {
