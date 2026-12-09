@@ -129,10 +129,10 @@ On 2026-12-09 the user asked to make the access address a closed product loop: w
 
 ## Implementation
 
-1. Setting key, check, entry proof endpoint, the member call for held addresses, read and write routes; documentation: `docs/reference/api.md`, the three kinds and the reference HAProxy in `docs/explanation/control-plane-cluster.md`, error codes with en/zh text, "access address" in `CONTEXT.md`, with `docs-en` in step.
-2. Agent desired state, probe, switch and fallback; the convergence worker and states; Kubernetes and Slurm entry addresses following the setting.
-3. Console: the access address card, `default_server_url` prefill.
-4. After ADR 0138 merges: the proof carries `generation` and the check compares generations.
+1. (GWKS-993) Setting key, check, entry proof endpoint, the member call for held addresses, read and write routes; documentation: `docs/reference/api.md`, the three kinds and the reference HAProxy in `docs/explanation/control-plane-cluster.md`, error codes with en/zh text, "access address" in `CONTEXT.md`, with `docs-en` in step.
+2. (GWKS-994) Agent desired state, probe, switch and fallback; the convergence worker and states; Kubernetes and Slurm entry addresses following the setting.
+3. (GWKS-993; showing convergence progress goes with GWKS-994) Console: the access address card, `default_server_url` prefill.
+4. (GWKS-993) After ADR 0138 merges: the proof carries `generation` and the check compares generations.
 
 ## Consequences
 
@@ -153,7 +153,7 @@ On 2026-12-09 the product owner took all eight questions as recommended; they ar
 5. Automatic fallback only within the 10-minute confirmation period after switching, and only if the old address works (decision 8).
 6. Nodes enrolled through Kubernetes and Slurm migrate too (decision 8).
 7. The console expansion drawer offers three choices for the access address (ADR 0046 of the cluster distribution amendment).
-8. keepalived is not bundled this time; offline delivery gets a separate tracking ticket, waiting for a site that needs it (ADR 0046 of the cluster distribution amendment).
+8. keepalived is not bundled this time; offline delivery gets a separate tracking ticket, GWKS-996, waiting for a site that needs it (ADR 0046 of the cluster distribution amendment).
 
 <!-- translation-source-sha256: 64f0676d6b44ef9b6ba7bd42dc0526c696045da24214ef63fb350ae8a70c044c # ADR 0139: The Access Address Is a Replicated Platform Setting, Saved Only After It Passes a Check; Agents and the Console Converge on It; Entry Health Checks Read Three Kinds of readyz Answer -->
 
@@ -167,8 +167,8 @@ On 2026-12-09 the product owner took all eight questions as recommended; they ar
 
 <!-- translation-source-sha256: ead25c8e30cd44a78a34b8861b42cbc9f3356d1c3bba2b9ddc2cdb459edfa129 ## Verification -->
 
-<!-- translation-source-sha256: a65299620301624bef3369ab6ac475cc89da7c84245337166586409259fae307 ## Implementation -->
+<!-- translation-source-sha256: 136b82751b965407d4cb452ef548cdf52c4a189a94483b41fcadb4ab04817b73 ## Implementation -->
 
 <!-- translation-source-sha256: df574aaff258bb90d74dd0af3996f37287d56b2fe5e031358a09d9ce95b5f651 ## Consequences -->
 
-<!-- translation-source-sha256: f47349f86839e2e39a7803859bd0819f9cb05a420ea06ab753db8a46f22b3e0b ## Product decisions (2026-12-09) -->
+<!-- translation-source-sha256: 04df1aca3e8944a2bc6efd95a8af669152210eeacf5d82c692bb3215b2e61759 ## Product decisions (2026-12-09) -->

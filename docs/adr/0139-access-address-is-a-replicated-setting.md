@@ -129,10 +129,10 @@
 
 ## 实施
 
-1. 设置键、核对、入口证明端点、成员持有地址的成员调用、读写路由；文档：`docs/reference/api.md`、`docs/explanation/control-plane-cluster.md` 的三类回答与参考 HAProxy、错误码与 en/zh 文案、`CONTEXT.md` 的「访问地址」，`docs-en` 同步。
-2. agent 的期望状态、试拨、切换与退回；收敛工作者与状态；Kubernetes 与 Slurm 条目地址的联动。
-3. 控制台：访问地址卡片、`default_server_url` 预填。
-4. ADR 0138 合入后：证明带 `generation`，核对比较代际。
+1. （GWKS-993）设置键、核对、入口证明端点、成员持有地址的成员调用、读写路由；文档：`docs/reference/api.md`、`docs/explanation/control-plane-cluster.md` 的三类回答与参考 HAProxy、错误码与 en/zh 文案、`CONTEXT.md` 的「访问地址」，`docs-en` 同步。
+2. （GWKS-994）agent 的期望状态、试拨、切换与退回；收敛工作者与状态；Kubernetes 与 Slurm 条目地址的联动。
+3. （GWKS-993；收敛进度的展示随 GWKS-994）控制台：访问地址卡片、`default_server_url` 预填。
+4. （GWKS-993）ADR 0138 合入后：证明带 `generation`，核对比较代际。
 
 ## 后果
 
@@ -153,4 +153,4 @@
 5. 只在切换后 10 分钟的确认期内、且旧地址可用时自动退回（决策 8）。
 6. 经 Kubernetes、Slurm 接入的节点一起迁移（决策 8）。
 7. 控制台扩容抽屉的访问地址三选一（企业版 ADR 0046 修订）。
-8. 本次不随产品打包 keepalived，离线交付另建跟踪单，等现场需要（企业版 ADR 0046 修订）。
+8. 本次不随产品打包 keepalived，离线交付另建跟踪单 GWKS-996，等现场需要（企业版 ADR 0046 修订）。
