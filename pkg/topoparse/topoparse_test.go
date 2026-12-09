@@ -57,6 +57,11 @@ func TestClassOf(t *testing.T) {
 		{"NV1", LinkNVLink, 1},
 		{"NV", LinkNVLink, 0},
 		{"ICN2", LinkNVLink, 2},
+		{"XL", LinkNVLink, 0},
+		{"HSW", LinkNVLink, 0},
+		{"XL4", LinkNVLink, 4},
+		{"XLA", LinkUnknown, 0},
+		{"None", LinkUnknown, 0},
 		{"???", LinkUnknown, 0},
 	}
 	for _, c := range cases {

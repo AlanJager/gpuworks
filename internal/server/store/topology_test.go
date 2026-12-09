@@ -2,8 +2,11 @@ package store
 
 import (
 	"encoding/json"
+	"reflect"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
 
@@ -24,5 +27,66 @@ func TestParseTopoJSONAcceptsAscendHCCS(t *testing.T) {
 	}
 	if len(topo.FastCliques) != 1 || len(topo.FastCliques[0]) != 2 {
 		t.Fatalf("FastCliques = %+v", topo.FastCliques)
+	}
+}
+
+func storedTopology(t *testing.T, s *Store, uuid string) *topoparse.Topology {
+	t.Helper()
+	n, err := s.NodeByUUID(uuid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return s.NodeTopology(n.ID)
+}
+
+// A vendor whose topology output does not parse (AMD's PCI/NUMA table) still
+// gets its cards' NUMA groups; a matrix stored earlier is never replaced by
+// them, and a matrix that parses replaces them.
+func TestTopologyFallsBackToReportedNUMAWithoutErasingAMatrix(t *testing.T) {
+	s := newTestStore(t)
+	if _, err := s.RegisterNode("uuid-topo", HashToken("t"), "topo-host"); err != nil {
+		t.Fatal(err)
+	}
+	ok := true
+	cards := []proto.GPUInfo{
+		{Index: 1, UUID: "amd-1", Vendor: "amd", NUMANode: 1, Healthy: true},
+		{Index: 0, UUID: "amd-0", Vendor: "amd", NUMANode: 0, Healthy: true},
+		{Index: -1, Vendor: "amd", PCIeBDF: "0000:1a:00.0", Ownership: accelerator.CardWithoutDriver},
+	}
+	report := func(raw string) {
+		t.Helper()
+		if err := s.UpdateNodeStatus("uuid-topo", proto.NodeStatus{GPUProbeOK: &ok, GPUs: cards, TopoRaw: raw}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	report("DRM\tBDF\tNUMA\n0\t0000:43:00.0\t0\n1\t0000:c3:00.0\t1\n")
+	topo := storedTopology(t, s, "uuid-topo")
+	if topo == nil || len(topo.Matrix) != 0 || len(topo.GPUs) != 2 || topo.GPUs[0].Index != 0 {
+		t.Fatalf("NUMA-only topology = %+v", topo)
+	}
+	if !reflect.DeepEqual(topo.NUMAGroups, map[int][]int{0: {0}, 1: {1}}) {
+		t.Fatalf("NUMAGroups = %v", topo.NUMAGroups)
+	}
+
+	report("\tGPU0\tGPU1\tCPU Affinity\tNUMA Affinity\nGPU0\t X \tXGMI\t0-15\t0\nGPU1\tXGMI\t X \t16-31\t1\n")
+	topo = storedTopology(t, s, "uuid-topo")
+	if topo == nil || len(topo.Matrix) != 2 || !reflect.DeepEqual(topo.FastCliques, [][]int{{0, 1}}) {
+		t.Fatalf("parsed topology = %+v", topo)
+	}
+
+	report("garbled")
+	report("")
+	if again := storedTopology(t, s, "uuid-topo"); again == nil || len(again.Matrix) != 2 {
+		t.Fatalf("an unparsable report replaced the matrix: %+v", again)
+	}
+}
+
+func TestTopologyWithoutKnownNUMAStaysEmpty(t *testing.T) {
+	if got := numaOnlyTopoJSON([]proto.GPUInfo{{Index: 0, NUMANode: -1}}); got != "" {
+		t.Fatalf("numaOnlyTopoJSON = %s", got)
+	}
+	if topoJSONHasMatrix("") || topoJSONHasMatrix("not json") || topoJSONHasMatrix(`{"GPUs":[{"Index":0}]}`) {
+		t.Fatal("a topology without a matrix counted as one")
 	}
 }
