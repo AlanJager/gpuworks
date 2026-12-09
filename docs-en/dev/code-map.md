@@ -203,9 +203,15 @@ Top-level shared packages in `internal/`:
 React + Vite; build artifacts are output to `internal/server/webui/dist` and embedded by the server with `go:embed`. Parameter dictionaries are delivered by the server's `/engines` endpoint and are **not hardcoded into the frontend**. i18n: `ui/src/i18n/` (en/zh locales) + `ui/i18n/` (glossary and review status); `make i18n-check` is a prerequisite for `make ui`.
 
 <!-- translation-source-sha256: 588f105fae27aee99bc97d2ac52f14f46b799973a21cad8eb22dd0a76d9b9965 # Code Map -->
+
 <!-- translation-source-sha256: d48fad84a03855763576864da1675ea753787128c2589540ac9749e3899fc4d0 ## Server Side (`internal/server/`) -->
+
 <!-- translation-source-sha256: 3f4004f8625c5fa819fabcaec61f34834fb9894bad1e26121aaff7cf60ca0e56 ## Agent Side (`internal/agent/`) -->
+
 <!-- translation-source-sha256: 61cd714c8be329302474ea97a85baeccb5add344a05578303bddf1101fdb9784 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
+
 <!-- translation-source-sha256: 6a69d253c94b390216da20de6fcb82292dec8131e2da5a83bb7a118a56dcbb90 ## Test Assets (`test/`) -->
+
 <!-- translation-source-sha256: 0cf534a1e01ef0258a30dafd393fad03c94f48c7dfd17bd35626668d76f3eecc ## Frontend (`ui/`) -->

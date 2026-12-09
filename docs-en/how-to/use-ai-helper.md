@@ -122,9 +122,15 @@ and after you act, does the instance become ready, do requests recover, or is th
 Receiving an answer or passing platform checks does not mean the failure is fixed. When evidence is insufficient, retain the uncertainty and continue checking logs or request records.
 
 <!-- translation-source-sha256: 30a67958a117cd6da38c6de29b9eec4de7769dfbd619ee4132e46be83619980d # Use the AI Assistant -->
+
 <!-- translation-source-sha256: b4d260a961d79ab106a80b197ba463888fe78efef0bcf36132bb1f30988f67e2 ## Entry Points: Start With a Click, No Prompt Required -->
+
 <!-- translation-source-sha256: 44d601ee4ec3fc722c889a9a1a4601b7bb75971dd4272ebbe4fc4aa72af70570 ## Two Parts: Platform Checks and AI Analysis -->
+
 <!-- translation-source-sha256: d093f0c87d4b0e99f1a353b93dd3f59970584af60cdfd0e06a5f688ff23832f4 ## How AI Analysis Works -->
+
 <!-- translation-source-sha256: e62555f17b95f2ca5de86e0fd5cb479a74de10da232449d4d66c271ae69a6dcf ## Permission Modes -->
+
 <!-- translation-source-sha256: 65111d375ac9943f3ca2e9b4dc9b001659a2c91b8ace0e54d32d9a316dc7c7a0 ## Boundaries -->
+
 <!-- translation-source-sha256: e8383f41a6a5aa3f79485bb79d9d9a5f0b34ccb5819c8e8e18fc531b875271ca ## Evaluate the Analysis -->

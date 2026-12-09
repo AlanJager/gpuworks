@@ -622,37 +622,71 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 - It never interrupts running workloads: the gate acts only on new requests and writes, and holders cordon without draining.
 
 <!-- translation-source-sha256: 600e483e0b83247381c3c8f35d4c3a9cd2add820dab7afdc49b2c72a818f3699 # Extension Points: The Module Contract and Installable Extensions -->
+
 <!-- translation-source-sha256: 6e2c8b3b69d01b86bf00ccf832608a3f9f438723c909f6c6ff0f4fb9bf33a032 ## Tiers -->
+
 <!-- translation-source-sha256: b76a8e8851205efc202b60cc91feba41f2719c3a1457927d50ea88ed10913890 ## How a build composes -->
+
 <!-- translation-source-sha256: 75c658011f1892e160afe4eb9dc1ef2e2cfa584b0bcb4c9ba8a3edf144b8a567 ## Modules and the Host -->
+
 <!-- translation-source-sha256: c89adc380d59271d17c059c3a87c79538801da45870c3927288a5fd861de9ac4 ## Identity connectors -->
+
 <!-- translation-source-sha256: 2d7e3baf0efa7b387dd4af62f173bcc99549abfef45597d43911373bdaf8b82a ## Reapplying holds and the node fleet -->
+
 <!-- translation-source-sha256: 2fa56610d60efcfb1f6f33422224ed44b4f0ea298aeaaa65bd19d25222d285e7 ## Card holders -->
+
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
+
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
+
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
+
 <!-- translation-source-sha256: e46333109041ef5eb7bee34d55acb77209371690523415ebf47bc99b200504a6 ## Hooks and call threads -->
+
 <!-- translation-source-sha256: be530f73e0c666ae072bec0b9e53f42c2dbf56c02ee693e60fe50bfe16d85a0f ## Purity rules -->
+
 <!-- translation-source-sha256: 4618dce3be58d3f7e61c7af168ab924406d537b428f5ccaaaaab5c37400e81bc ## Availability -->
+
 <!-- translation-source-sha256: c7557a766fc722bac4b8591dfcbcf792b9fb38220c9234a104862b432ad67a3c ### Availability of the whole server -->
+
 <!-- translation-source-sha256: f307aa1e91459afc483f1d45ce64c52675f2d205317eb54338aa3f15d765324d ## Console overlay -->
+
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
+
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
+
 <!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->
+
 <!-- translation-source-sha256: 5d53140ea1b81ddd5aa82bf77688c09e587d5ce5e3f061758fbd16b7a4e158cd ### The plugin host module -->
+
 <!-- translation-source-sha256: f661b22d129a49d5c35e13fd3d2c39f0e0780184211c3d25b1fcfdec1a76912c ### Management API -->
+
 <!-- translation-source-sha256: ee1585e74c9cef0b04f22119405aae3edd9a2fa237b17373f4924915a347e4ed ### Local administrator floor -->
+
 <!-- translation-source-sha256: 11a2a79af68dee78e6260046e43fb148f11bb660e4b545aa1331fd11dafe52f8 ### Not built yet -->
+
 <!-- translation-source-sha256: 363fc87d5e625d6ac6f187464547bf40922265cd3965db0d0008e7ba40cc8b0b ### Trampoline: `gpuworks plugin-exec` -->
+
 <!-- translation-source-sha256: 798dbe0813cad6921845730325e9ed3b7823a4c799e890df606828eb7d1d7b8c ### Supervision -->
+
 <!-- translation-source-sha256: c9070a14f05dd8d51d1cb641518d156440d04fb476df691531cbd8e070ced948 ### Health: banners, the diagnostics check and metrics -->
+
 <!-- translation-source-sha256: 58ed25f22c31370bdecb8fb867663dc480e9591da9543ed7940805a7a71b6574 ### Calls and the route table -->
+
 <!-- translation-source-sha256: 0f233829a95996c53912e15001b159b3f1da7a84878fdbfdd06a0298c40096bc ### Host setup -->
+
 <!-- translation-source-sha256: 56b08a949b6c2598cdd5ca87291dabe8a5d57e70156a3ae679ccc9ebc0a898a8 ### Plugin routes -->
+
 <!-- translation-source-sha256: 14fa2e1c9fb41cb50efb0b831f714c10a449381862dbcb9478707c85e83d3919 ### gwx/1 connections and the host API -->
+
 <!-- translation-source-sha256: aaf8f3059021b513660e26edfea7ef83fdc92d07e7b4972eacfb805de2622b1c ### Plugin SDK: `pkg/pluginsdk` -->
+
 <!-- translation-source-sha256: 023cdd527089a4ca4ae0c9d9cb96a646ca41eaf425c51a7e34899709efb9e3bb ### Conformance suite: `pkg/pluginsdk/conformance` -->
+
 <!-- translation-source-sha256: 9e62f53dc7e89b3ecd8585528764f57bc49cc6d817218e702fadfcbdbad0b894 ### Pushed state -->
+
 <!-- translation-source-sha256: fb53fec7f49053ce3707ca3fc81a3331e0fb8c156f5dc01f45a3b459bd927c2f ### Action restrictions -->
+
 <!-- translation-source-sha256: 6f958fd3176422bc648f064b01f409b354b8e8f04d6ad85228f58fbfb5209fa7 ### Count limits -->
+
 <!-- translation-source-sha256: 3a9a24030110d056398b971f646b463c808967a03ef33c0b91a8c948e97d89ed ## What the open-source code does not do -->

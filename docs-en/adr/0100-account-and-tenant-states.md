@@ -135,8 +135,13 @@ Step 1 is implemented; steps 2 and 3 are not. This ADR adds no pushed table kind
 3. `lock` and `unlock` in `host.accounts` for plugin packages, with step 3 of ADR 0085, with contract tests against a fake plugin process.
 
 <!-- translation-source-sha256: d2d99df5704b6ed14c6f7d6ab51a6f1764fb60907e91ebb925974850415891c2 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+
 <!-- translation-source-sha256: f44e0e35e11a057a134a20fd66237a8f6de7eb6be6e66eeadbd16e6e6f8b1eb7 ## Background -->
+
 <!-- translation-source-sha256: 0514db129935f3da750e6c0fea2c9fd926bec35926bb98c3237f43b0ba87be6b ## Decision -->
+
 <!-- translation-source-sha256: 15975b793c7aa3e0d6ce082471abd7d548a1cff04aaf87cbce888142f1c87a70 ## Extension level -->
+
 <!-- translation-source-sha256: 0f9a709d22fe7e76bf299a6401666d1ef87d50c89d0678c9b71e656306045a57 ## Trade-offs -->
+
 <!-- translation-source-sha256: 207d3db7bfbc40a5be36aee9bba815d71f01cd8a78421a8417cea81a55772d88 ## Implementation status -->

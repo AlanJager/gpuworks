@@ -101,10 +101,17 @@ No new runtime path, state or persisted fact. The check runs only in builds and 
 - The expectations for the background's "call a session" routes during these two kinds of events belong to the node, deployment, model and image, and diagnostics rows; those rows' cells remain in verification.
 
 <!-- translation-source-sha256: 6b882d5c3487dd2dd6a13746e03421378cb87e3e74acf7ea7d843b79966f9987 # ADR 0126: Businesses Answered by the Control Plane Alone Get No Separate High-Availability Guarantee Under Agent Network Events; Routes Among Them That Go Through an Agent Session Are Guaranteed by the Agent-Path Businesses, Guarded by a Route Classification -->
+
 <!-- translation-source-sha256: 48700401e6efa064c80d2c483be1d64ba92bbfdb555336a441715659bac58c39 ## Background -->
+
 <!-- translation-source-sha256: 0a5310fa6db7c729067e5625aa425be78e7e8c93d365327903c1e17dd599d489 ## Decision -->
+
 <!-- translation-source-sha256: 9be9138045bffaba1764575c3bb33e7d8f86922d878816500f32a49e0fe44f3b ## Alternatives Not Adopted -->
+
 <!-- translation-source-sha256: 4931db9cc00fc0ce0963361ee04348b3233916f2b127354b3e482ec96e2bcb32 ## Trade-offs -->
+
 <!-- translation-source-sha256: f026190af48059e190685580b43f67256a6a533544cb64901c3c9cd64f75b7a1 ## Cost (at 1000 Nodes / 3000 Instances) -->
+
 <!-- translation-source-sha256: c5077856c53a6e7e6b23d06c3d8c9a7d456e6d864ba29f30d1b8f429b292a8bb ## Verification -->
+
 <!-- translation-source-sha256: 99385c15500a9814460409e16706036129fdf8791853fa64f91821f990b110cc ## Consequences -->

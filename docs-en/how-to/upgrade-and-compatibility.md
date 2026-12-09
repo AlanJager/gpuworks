@@ -186,19 +186,35 @@ Run the following commands in the actual installation directory on the control p
 For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuworks-upgrade) and [Installation Layout](../reference/install-layout.md). For the connection mechanism, see [Architecture](../explanation/architecture.md#连接与流).
 
 <!-- translation-source-sha256: de2240a874585c961e840533e91144c4d6f6039756425b0f0dd21e7418ef79ae # Upgrades and Version Compatibility -->
+
 <!-- translation-source-sha256: 8cd0f224807fa6819be174b85d72455d526c1394a3c2701f29e2107922d2b2d7 ## Pre-Upgrade Checks -->
+
 <!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
+
 <!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
+
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
+
 <!-- translation-source-sha256: e90327acb77fca6e3aa7955d4195c7cbd27106f7e0781aa5b0275184eb93df22 ### Upgrade With an Offline Package -->
+
 <!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
+
 <!-- translation-source-sha256: 708e4d867256804234fdd7c46dbcc4324b82c0c8045f232206a13a2c65e4b8b3 ### Upgrade Through the Console -->
+
 <!-- translation-source-sha256: 568d3ff0ac17a9ed890209d30fdc8e9f9f32eeb426f71fc62a24fbf71f9c94da ### Nodes of a Kubernetes Cluster -->
+
 <!-- translation-source-sha256: 0edcca9f1f69dc90201e8fe0fd9766b1cfe3ebfabd1411daac65883c83463959 ### Nodes of a Slurm Cluster -->
+
 <!-- translation-source-sha256: 055276d2e625869088ff0f0825c15cbdbb8030295aabe009de531bd40f76917e ### Rerun the Installation Script on the Node -->
+
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
+
 <!-- translation-source-sha256: fd31523b37041693a516cad18ee34d5874bf0e74b2353559d6bc2b4628467a1e ## What Happens When Versions Differ -->
+
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
+
 <!-- translation-source-sha256: f81dbe6f6c9b81da1b57d49252215267465be1d163365ceab15564c303d63e66 ### Rollback -->
+
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
 <!-- translation-localized-code-block: a55f0c19bcc94075a6148de522ad5e9559f13d4ecac8b070a5d0483f303608ab 853eb242efd6c57c33a48c52b2dee9bb32684441a0c5dd7ebbe8746ce3a92f39 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

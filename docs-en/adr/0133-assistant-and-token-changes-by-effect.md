@@ -49,7 +49,11 @@ Once the assistant can write, the logs, events and model output it reads may car
 - `internal/server/app/aiservice_changes_test.go`: the mode reaches the system prompt and the tool list, held changes stream as events, and once confirmed they are made and their results handed back to the model.
 
 <!-- translation-source-sha256: 12ec270b71d7a0403ecabab2d27c49490ef13670adc13871e828d4c8c5d03bd0 # ADR 0133: The AI Assistant, MCP and Platform Tokens Change the Platform by Each Route's Effect; the Assistant Has Four Permission Modes, and Changes That Need Confirmation Go to the User Statelessly -->
+
 <!-- translation-source-sha256: 789a69fb93b2bb91ac330a586e539c1afa618a0840e753f083de770d2cb0d729 ## Context -->
+
 <!-- translation-source-sha256: 9a8aee67f257e37f50a8b554c12d4a509144a901eff489c7d6624a2349b6224d ## Decision -->
+
 <!-- translation-source-sha256: f37fb558273c69da7adfa0b2437461fb6223eb91bf464bdad58c0741ee80baa2 ## Trade-offs -->
+
 <!-- translation-source-sha256: dc8331351b24e74eb3579073fbaf673a9e7239e3e1fd22291df441ae4bd48bd4 ## Verification -->

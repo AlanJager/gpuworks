@@ -98,8 +98,13 @@ Steps 1 and 2 are implemented; step 3 is not. In order:
 3. (Not implemented) Usage analytics rows give the account's display name too.
 
 <!-- translation-source-sha256: da436a8ae6383fb829280399446b3841125951e399b447fda69590c5fb0fdbf3 # ADR 0135: Accounts Have a Display Name; a Connector Can Complete a Sign-in Only for a Linked Identity -->
+
 <!-- translation-source-sha256: ea7139e0ed1e1039ed773dedfcd96a4e62a822392a7fd36a7f25ae8411ca91dd ## Background -->
+
 <!-- translation-source-sha256: cb712aa1ad42f9d50dd4af403ed33a091a37543ae88f24a0d8a9cc774a611d9f ## Decision -->
+
 <!-- translation-source-sha256: 71cd528f0291e4bc172d278fe3caebc7893c90570fb44f7276faca00714ed690 ## Extension level -->
+
 <!-- translation-source-sha256: c9912c1a9fccbe53b72454df87128a5d7c8c20745653bab0a44aac7bbb6a7834 ## Trade-offs -->
+
 <!-- translation-source-sha256: 34b54b7f3a9d73407fffeeced7194c48b75f0d2d30e3e0eea2d3e64574920f91 ## Implementation status -->

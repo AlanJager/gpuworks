@@ -141,9 +141,15 @@ Decided but not implemented yet: dynamic route mounting, on-demand starts of on-
 - Contract and operating details are in [Extension Points](../dev/extensions.md); the wire formats are in [Plugin Protocol and Wire Formats](../reference/plugin-protocol.md).
 
 <!-- translation-source-sha256: 9e6106095104fd8bbd77c410bd366cfb03de7202786e6222c4f81fdd64073446 # ADR 0071: Installable Extensions: A General Core Plus Signed Plugin Packages -->
+
 <!-- translation-source-sha256: 905493fb4b58077f2c6a5434f6667c7d2aeab3edc690ff709131e7234332df02 ## Context -->
+
 <!-- translation-source-sha256: c325bcf20bc84e03489d471879acde804ae154d085da7b219db31f5c6af867f3 ## Decision -->
+
 <!-- translation-source-sha256: 2d8dba33fa5f08caaa79f42d4155f3429e2c87f62e6b5717dc30c3211187a71e ## Where each ADR 0070 decision goes -->
+
 <!-- translation-source-sha256: 152cebf774672df202ca660e08a60a78f527906e1f68090654e72a771430a649 ## Implementation status -->
+
 <!-- translation-source-sha256: 0e5930e6fe9a66ea6d976b621ceb579d3f70bc2fae31720564c3bd9b5696c6af ## Trade-offs -->
+
 <!-- translation-source-sha256: c670029635e6bf13a75c98f5cac32f338f749a827f74c59d65542dac4a3625ef ## Consequences -->

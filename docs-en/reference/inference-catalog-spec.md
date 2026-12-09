@@ -835,39 +835,75 @@ Warnings do not block import. A successful import response includes the same `wa
   [Image Catalog and Inference Image Families](image-families.md#manifest-格式).
 
 <!-- translation-source-sha256: 987d33a952651d5b137a2c3a48aacfbf40b3efecfc00a4738e536304577ec69c # Inference Catalog model.yaml Syntax Reference -->
+
 <!-- translation-source-sha256: 79a18bb26e45b993d195fe01087ba9566f53e634117deada735b9a7a0bcd2e6a ## Overview -->
+
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
+
 <!-- translation-source-sha256: 3e050a5693fb46ef522f80f97cbeb107bf48ef54bcffce48423f28f0d5f3835f ## Spec-Level Fields -->
+
 <!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
+
 <!-- translation-source-sha256: da0b0a8be2391dca43fb283b931a3583caec9c661ce1118fe70a91643b7bda93 ### weights.sources: Compact Single-Key Form -->
+
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
+
 <!-- translation-source-sha256: ad7eaab32f35f7cd46870557a94a23d13cc8e4863699c8207732d7291eac22d4 ### GPU Selectors (gpus / unsupported[].gpus) -->
+
 <!-- translation-source-sha256: 10f8e878fe47c8726cfd234b9ccbd6beffa018e6242632cb689e45ea41bff5fe ### Display Names -->
+
 <!-- translation-source-sha256: e3430d7e59546f9f0e233c4f700ce07ec690a95a04bb7273d626354f5d919d1f ### assets[] -->
+
 <!-- translation-source-sha256: 83b305081ab8f015fcc842b0f7d0a0d03a0c7e75846702aff54692db07c1894d ### PD Layout and Manual Command -->
+
 <!-- translation-source-sha256: 176db8f4df2199f8502e798a84e1bb3533e61144f0f1fb94e41a3f8367d0e7dd ## What the Template Declares and What the Platform Provides -->
+
 <!-- translation-source-sha256: ca8ad9d228ec55ff4037230581f5a1230b2b5fed81b4a0103dfa73df72cd835d ## entrypoint: The Sole Declaration Point for Entrypoint Overrides -->
+
 <!-- translation-source-sha256: 8aa019b6e8ab20f918555f11275840ef6da3032607bd6140c43350c2e156f044 ## placement: Starlark Topology Derivation -->
+
 <!-- translation-source-sha256: 8730a225b2be22fb1a6ce28a3795c8c6ef8697f0af90adfad1c78236c1eb3dd1 ### Variable Expansion -->
+
 <!-- translation-source-sha256: 326983de77aaf4bb52b0516a7cb8fe35122d37bffd501bf241bd514297f95ad7 ### How Thresholds Relate to Scheduling Admission -->
+
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
+
 <!-- translation-source-sha256: 422f551f21b4d515b4b27624ed86e9aadd1b20b5d899221e00d590b20244b69e ## api: External HTTP Contract -->
+
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
+
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
+
 <!-- translation-source-sha256: c43a7f1c915e00849d832b88aa1423056a03dc492634a4d24793ca3c94807e8d ### api.request_stats: Per-Request Statistics in Responses -->
+
 <!-- translation-source-sha256: 9203eaf09250b38d293f241e7f2aee52baa7d892ee3c1ebfa30c885089dc3235 ## components: Multiple Weight Sets -->
+
 <!-- translation-source-sha256: 5ffa7b32ad221104b1942267515674a5d244169f2e115e30796d882f6ccf52d0 ## dirs: Managed Writable Directories -->
+
 <!-- translation-source-sha256: 7620f9348a37aef34bcf86161854f38f331c06682ad4a107b572bec32258b27f ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
+
 <!-- translation-source-sha256: 2ebe9bf5d43fdc1e745261f42679fd5503d1e94c1c37aaa7ffffdc4a46edbf40 ## Pre-Import Checks and Warnings -->
+
 <!-- translation-source-sha256: 439b1bcae33f36e507bd1217f4552947335ee6d22d0072b928a34e3ba1fbd9ac ## Validation Entry Points and Tools -->
+
 <!-- translation-localized-code-block: af007ac86b0112ecdaccb7a2ecf7dfb1426bdc6b3724cb644b7d4ac5188f6867 0ea2b12ae080ffebed1ecae5117c62853c7ecc31c89a9ad75bab6fba7eca6371 -->
+
 <!-- translation-localized-code-block: 9a54a7271e193f98f78581cbb5fb446f8d5d1aa46c942d8f4fb3536f5f81b115 22ec1397368cfc809b65ad278feb838b5690c611dd587bc022c6e151b5596d99 Translate YAML comments and illustrative user-facing reason text. -->
+
 <!-- translation-localized-code-block: 4cf9267c119973bda779b8e29a9ad818c097c803df34a09ac14492502ab9dce2 e78acb98a7a082fdad6d2080ea7754cc18152f1bec68f60c312e46e33f3bfd59 -->
+
 <!-- translation-localized-code-block: e28686136fbe7b0d12c9c674730602018dfcabbdcc80267b7c135df4b687c67b 6d4450e6bdb0328e860e63ffa596f48efb38a084deedd3530509a23dae9149ec -->
+
 <!-- translation-localized-code-block: 06db934de28e923689ee3d7a5291cfb9c5c39413ce9a4c3a87dfc3b0d6dc051d 213afdd99d9dc95fee88560f64a09e012578484b424f46c160ffd92f44b8bd72 Translate YAML comments and illustrative user-facing reason text. -->
+
 <!-- translation-localized-code-block: 0db7a21f5d58dc3f0536ef0b3909ce67ba6415f6c0e158dbee9122f79b1f2209 8da5a4455c5d0ab53369e8e0b4455543b9acd70a2615f7faf4b34b620d9cd204 Translate the inline shell comment. -->
+
 <!-- translation-localized-code-block: a611f2e8254725bdcf88ae19eb23c532ef8c679903131a8881bbd61f09aafdb2 33859cded67f664966175739bc36d429175e7fe4c8f3d71422f40719d24be6e6 Translate YAML comments and illustrative user-facing reason text. -->
+
 <!-- translation-localized-code-block: 151f143ab24f08d036968baacae07125b714bca63c205ea0be8ae3812a2a220d 0b8efcb47cc8de90a335fd7271f5781fdf5b97c8a3d1895f20384d6c79655113 -->
+
 <!-- translation-localized-code-block: ed93aa7d8dc7ab4de4eb6a57ba14a8d08385ab5c6f68ce1d01d09b1520808e6c 6eea2db5a786a386d47baff90f8f621ce18884b6a8f127c011e81e77c4de00ed -->
+
 <!-- translation-localized-code-block: a7d524edd753182838ebcc0b5d00da0acb23a4e6ceb9481fd31f031c520b6138 7454b07423d39cda5d3f4e571f923044557c02bd167ecf53284bb63e4e601388 Translate YAML comments and illustrative user-facing reason text. -->
+
 <!-- translation-localized-code-block: cb01e807364a6fa35f11fd6e177ffbbcbfe444a9860c0043a088d4693962c102 7c96acf3d55e07b7b1526005845a7f4eaae06818f9de255105ab3e2d2216985f Translate YAML comments and illustrative user-facing reason text. -->

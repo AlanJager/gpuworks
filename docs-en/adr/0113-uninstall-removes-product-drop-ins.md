@@ -171,9 +171,15 @@ The root cause is architectural: the core does not know which drop-ins the produ
   - the "Uninstall" section of the enterprise `install-upgrade-rollback.md`, and `control-plane-cluster.md`.
 
 <!-- translation-source-sha256: d06cb5df01059a523c2ae2ae6f018ea90801cff67f0c1f8feb97f0fd81967728 # ADR 0113: Uninstall Recognizes the Product's Own Drop-ins: It Removes Them by Declared Name, and Every Other `.conf` Still Refuses -->
+
 <!-- translation-source-sha256: b8b60f767bc38cd4a080b08586f9557c0196678cf8593e372f31f2dd6393f9f4 ## Background -->
+
 <!-- translation-source-sha256: 96f52531e1a9759e818aee0e7643caccec96ec07990fa7f6d67fe2f2b41f42d8 ## Decision -->
+
 <!-- translation-source-sha256: 54ba4c20de85117fd745f12e37ed64a2b8bd927b72ee5838fee5497eba2d5941 ## What This ADR Does Not Do -->
+
 <!-- translation-source-sha256: 725d7b4033477c5c06438bcb2783b7e543297bb42fe2e28cb251add992ced7b4 ## Trade-offs -->
+
 <!-- translation-source-sha256: e9cfb58e8017d9b9a3715abda170e4676603335f3775cf4adae824040537850c ## Verification -->
+
 <!-- translation-source-sha256: 7a9d3465f318b09b6b13726b2edc41acaa65b353f1f6975085b257bcab872bd0 ## Consequences -->

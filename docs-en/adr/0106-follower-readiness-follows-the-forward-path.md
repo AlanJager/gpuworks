@@ -94,7 +94,11 @@ readyz said "send to me", yet business sent there was bound to fail or hang, and
 - [ADR 0110](0110-session-migration.md) decision 10 (2026-12-04 amendment, GWKS-708) revises the wait of decision 5: the relayed sessions are ended on the down verdict itself, but no earlier than one leader-observation freshness (3 seconds, stretched by the tier) after the run's first failed probe started; when packets are dropped that is the verdict itself, and an election after the leader is killed still has that time. The leader also pings each session relayed over the member route itself and judges it gone in about 4 seconds. Decision 10.5 also revises this ADR's "a failed probe does not interrupt streams in flight": one failed probe still closes only idle connections, while the down verdict closes every connection to that leader, so forwards in flight get 503 `leader_unreachable` before their answer starts; the connections at both ends of the member route carry the same keepalive as the database member connections (an idle connection to a dead peer closed in about 4 seconds, stretched by the tier), without their `TCP_USER_TIMEOUT`.
 
 <!-- translation-source-sha256: dadab4a49874ed6080244427c4e547de5b62b7669bee3ae0ca1a34c0939d0aca # ADR 0106: A Member That Does Not Lead Is Ready Only While It Can Hand Business to the Leader -->
+
 <!-- translation-source-sha256: c0bf2312bb985c6ac0a016c436ea6cef6f58d4d17848a1aef21dc3f0f56f1dc8 ## Background -->
+
 <!-- translation-source-sha256: b28604c66253a2ad7b6aa7c5927918a5f60c0ccd7e3642cce75ef0255b67badb ## Decision -->
+
 <!-- translation-source-sha256: e36b5ab75147a5c87aec8587fa1624d89f9a46478a09522c791e1b42ea4d7cd7 ## Trade-offs -->
+
 <!-- translation-source-sha256: bd8cc6ad5905b3d7f83062ac2a53b2b82f5b76f140e6a10774e52a15143e8e00 ## Consequences -->

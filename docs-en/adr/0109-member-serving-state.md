@@ -662,12 +662,21 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 - It only shortens how long a blackholed or dead peer host takes to be judged dead. When the database process is paused (for example by `SIGSTOP`), the kernel still answers acknowledgements and keepalives, and statements on the connection still wait until it resumes.
 
 <!-- translation-source-sha256: 61aabbe1075ddeff28e6ff28fa6aa42a632fbbd3333c387808878f5e174931ee # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
+
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
+
 <!-- translation-source-sha256: 99df2cb13d22ce06447c8484cbd38a6c81fdfdd2ce0bc9b1347217898563c8a9 ## Decision -->
+
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
+
 <!-- translation-source-sha256: f9590f4ef7850b6cc14736f8a02a3550758c8be014956e25ae907e3ea651a414 ## Trade-offs -->
+
 <!-- translation-source-sha256: 82997a325ee4100b2aa05f6cdae63f2438dc7671a30b8648c36a41c2745f2184 ## Cost (at 1000 nodes / 3000 instances) -->
+
 <!-- translation-source-sha256: de7c4e3b28a72f29ea1236de8d3a00eece91496c190244a4558f22d76f14ae8e ## Verification -->
+
 <!-- translation-source-sha256: ba8500aaa23c5b9a7f5e03e4a8a671c80564db0a1b767a16ba4f527a9a4ac618 ## Implementation -->
+
 <!-- translation-source-sha256: 2aa60fe0a72d1594cad69ec2d905c52641753fe9e143c6b490230844ba19a3f1 ## Consequences -->
+
 <!-- translation-source-sha256: 2aa19931cdadf6470bb82ea2f587aa8fc6b0b61a5ac2f851d629e83a1b72f8a4 ## Amendment (2026-12-08): a member's SQL connections to a database do not grow their liveness limit with the tier -->

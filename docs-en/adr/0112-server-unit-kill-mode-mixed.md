@@ -287,9 +287,15 @@ In the journals of soak run 4 (build 85191693f, whose code is still on master), 
 - The time split in the `helperStopWait` comment now matches what actually happens. The comment in `unit.go` about when the unit is rewritten is corrected along with it.
 
 <!-- translation-source-sha256: ed95e972747646218d180ef140977e1b928d433788659e4b72e12063efa58444 # ADR 0112: The Server's systemd Unit Moves to `KillMode=mixed`, and the Server Stops Its Own Children in Order -->
+
 <!-- translation-source-sha256: c0dc3221285a466b8ad84d3a1461d7d177b050d2ccafc9ad769dc4aba36cc1fe ## Background -->
+
 <!-- translation-source-sha256: 330169673de3c8ff261d46dd9e2866230813af6644a9662502947787fecaa313 ## Decision -->
+
 <!-- translation-source-sha256: a187fbb85320aaed10d5890a51312800737e8022e6396447de0e0e4c8ea964c7 ## Out of scope -->
+
 <!-- translation-source-sha256: 8c550338f67f18dbc4e0010b656e96e8c4498304af42902b60819e5e7b60cd5e ## Trade-offs -->
+
 <!-- translation-source-sha256: 7558d7f84afe2067e5193f39d4ebfc85ca3e415c38b043d37d51c738546e7118 ## Verification -->
+
 <!-- translation-source-sha256: 47396f7faab6c38d8c4c3102523cb09b75afc5fff562be916d31fc7757f4ba4a ## Consequences -->

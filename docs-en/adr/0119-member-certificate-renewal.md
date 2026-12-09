@@ -102,7 +102,11 @@ So about 30 days after joining, both joined members' certificates expire at once
 - Documentation: [Control-plane cluster](../explanation/control-plane-cluster.md) describes the member certificate lifetime, renewal, its logs and recovery after expiry; the [API reference](../reference/api.md) adds `certificate_expires_at`; [API conventions](../reference/api-conventions.md) add the new code.
 
 <!-- translation-source-sha256: 2d46d1b4b056cc38c6f23a124f70748d2cc951fce70fcc356219fa3d3e3c1a17 # ADR 0119: A Member Renews Its Certificate with the Database Leader When a Third of Its Lifetime Is Left; the Renewal Is Written Atomically and Reread on Every Handshake -->
+
 <!-- translation-source-sha256: b7ac1279a3ce1303c94c02e0cf7fddbf1bab28150200333a54479ffb0ff2d0ef ## Background -->
+
 <!-- translation-source-sha256: 52a3bf296209b129cdb6933468f4c5f1bf921799e505d4e08d100b2421e62c14 ## Decision -->
+
 <!-- translation-source-sha256: d001fb6d27fb45af7c128301c569011a08c5e3ee78ef380f8accc4212410523b ## Trade-offs -->
+
 <!-- translation-source-sha256: e3f86f85fbbff9f6669e7c347501760dc7d0b64c462b65d50206b7bb5a828fe4 ## Consequences -->

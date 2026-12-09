@@ -81,12 +81,21 @@ Two existing implementations can be read side by side. Both predate these rules 
 - Console, with RTL: selection, the count and scope in the confirmation, per-item results, keyboard operation.
 
 <!-- translation-source-sha256: 7e9814777a8923009a9d8a3c09faf223a290ef2161e65ec073a7db58925edffa # Rules for Batch Operations -->
+
 <!-- translation-source-sha256: 53c1875fee11d9c697fa1aafa4ce1160de1413757620d187037f48ac6f305b94 ## Scope -->
+
 <!-- translation-source-sha256: f31e5743a30f42461209673ca78be05a9471c99f9a709eefeb3e39d60f90d75d ## Eligibility Is Decided by the Server -->
+
 <!-- translation-source-sha256: d747066f310ecb2d7a3bbe416e70373e023d29123b5f0c842095609d3c79969f ## Per-Item Results -->
+
 <!-- translation-source-sha256: 07e4606744827c7c46d3621025cd6477a2a3b491cf980929eb5b84831ab1abdf ## Idempotency and Concurrency -->
+
 <!-- translation-source-sha256: 776985423c156c2273348aa353af8e672b741fb2addd38a6b961faaed69ea5fe ## Permissions and Audit -->
+
 <!-- translation-source-sha256: b8e5029594630522f49705984420472e0895f336ebdb9425812ebc2f8d384a06 ## Scale -->
+
 <!-- translation-source-sha256: 32884f5e4b506c0cc1001052d3fd7c32c8d0e2ec7d11c25538d95f94f89c1309 ## Synchronous or Asynchronous -->
+
 <!-- translation-source-sha256: 8564dfc1e86086ef241ea0a00ee39c98ea11c1c76f19de4c9548f42d434cdc2a ## Console -->
+
 <!-- translation-source-sha256: 44e093f9f63e48ac7c8cc1f8c8059d1e76a9abb0ec90d8ce11278e81539b5e02 ## Tests -->

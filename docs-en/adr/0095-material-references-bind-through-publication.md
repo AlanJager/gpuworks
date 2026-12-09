@@ -188,12 +188,21 @@ Step 2 of decision 5 already says benchmark detail becomes a pending class and t
 - No new code: a refused publication uses the existing "too few receipts", and the log names the missing leader.
 
 <!-- translation-source-sha256: 38397e158b78659b059544ad074775d055bc9004d67fcd5b12d5ef71758d4175 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
+
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
+
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
+
 <!-- translation-source-sha256: 966e5aeed41fd6bab727d5645e1f9bb84ff7c4f74bc84da28223b626545b7495 ## Consequences -->
+
 <!-- translation-source-sha256: c54f9d4a5251175d511aff000e17d8819a7fbb90179b1a4643a2a0e2c61b4322 ## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
+
 <!-- translation-source-sha256: dfa0994707f1933a742411b929e673a4baaa42bc153aa83840db6088f0c84152 ## Addendum (2026-12-04, ADR 0120): batch files and plugin packages are pending classes from the start -->
+
 <!-- translation-source-sha256: 2eb8e74b5236939a75d68af235f8f8939c1c99ba994e1d311d753f60a4110955 ## Addendum (2026-12-05): of a benchmark's tokenizer references, only the managed kind is material -->
+
 <!-- translation-source-sha256: 38ce35cc2522a29d9af638427f8bde124715919bd0bf952eafe0efe92b889c8e ## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own -->
+
 <!-- translation-source-sha256: 93e74764d44823b8ea6270b4949af619bb2ff691bba2bb2ec07f832af1ebc3dd ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->

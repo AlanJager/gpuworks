@@ -618,22 +618,41 @@ The core part is implemented (GWKS-693):
 The enterprise part (registering the conversion step and the error-code mapping, the codes and their en/zh text, the guides) is in the amendment to enterprise ADR 0039. The hardware and L4 checks (the last group under "Tests") have not been run.
 
 <!-- translation-source-sha256: 94f49d03f7e962338335c2d59d79b9b368424ab55a27518a4f916f31b29d222f # ADR 0093: A Separately Built Server Can Add Install Steps That Run With the Service Stopped; a Build With the Cluster Runtime Uses One to Convert a SQLite Main Database to a Single-Member Replicated Database -->
+
 <!-- translation-source-sha256: 2aa6fa56bd0e9b0c7b9a88fff813838be32334521e96f05ff064697b8c6e5761 ## Background -->
+
 <!-- translation-source-sha256: 0dd0b9b3b6bae9f03ae3b3797016163f7022a146bf290da9ecb9837a9246e9a1 ## Decision -->
+
 <!-- translation-source-sha256: 4541b6e4d966f7922ef47681a2549af118ae35bcc4ddcd8030971acc26945951 ## Extension level -->
+
 <!-- translation-source-sha256: 56f80d2b4813c5297353e9a46f1f12367e22708c9392b22fa4e02bbdd4d97c74 ## Trade-offs -->
+
 <!-- translation-source-sha256: 1a0b2d8ec2995c131ab416ca926bb76783693e736fb869a6d3f4f13e2311daf4 ## Consequences -->
+
 <!-- translation-source-sha256: b56ce429ec27dd32df4a95d90ee1b878fb9e0177f830bb7d306dadf76bc923fd ## Implementation status -->
+
 <!-- translation-source-sha256: 92b29eb379a26045763259573e18b60cec9d90cbf5f51b02a3af22c94fac238f ## Amendment (2026-12-03): An Enterprise Binary Converts a SQLite Single Node When It Upgrades It; the Community Edition's `upgrade` and Console Upload Do Not Change -->
+
 <!-- translation-source-sha256: 2ea486f9aad418ff1b7847b5894447064a7f44347ae67de979edb79b4ba07607 ### The product owner's decisions -->
+
 <!-- translation-source-sha256: d3082453980e8e4ef94a06508cfd1f333235c973870797cb1d211c647b7da3e5 ### Background -->
+
 <!-- translation-source-sha256: 31791f0fa69c2b827de843726b1ef929e12442d2876ae97b8a835e2ba4ec191c ### Decision -->
+
 <!-- translation-source-sha256: 74948d49283b6c57d8de424a8cc0c2eee26b1423031d1a3d640eb7220016b15b ### Outcome of each path -->
+
 <!-- translation-source-sha256: ac0b0ea9db9c8a59991e27728f6b98224343303e34637cf1b30fe270214ef0f1 ### Error types and product codes -->
+
 <!-- translation-source-sha256: 1c674e39f8fc07198982bcdcbdaee1101e078a840099133479c6046e521ef5f6 ### The contract between builds and steps -->
+
 <!-- translation-source-sha256: cac8caf57a1864a69469dc218c0f29f30d1b64d2b6a7a7884715a39082f0cd0c ### Documentation -->
+
 <!-- translation-source-sha256: 502b7950c346f81cd8e284a8249808fd194aa7d9626c65dde7bd251f6220301e ### Tests -->
+
 <!-- translation-source-sha256: 5e35f81fafc95fb55eb703fb48881ff0e52ab86ccca7163a38518431abb562e3 ### Trade-offs -->
+
 <!-- translation-source-sha256: a1504b3c91bae4ea139d63ba925f1d0a5cb477ffa1d49e451c33fdc63224f87d ### Consequences -->
+
 <!-- translation-source-sha256: 733c75df8ab64872a1adb3c5f0db2de3185e462c0577d10a6c50efbab7d54a7f ### Implementation status -->
+
 <!-- translation-localized-code-block: ea7aad9da95c6dd3712757f30a8e3aa14c562b98ea6147f87f6486f6e726e84b 77f8b7d1aa7b6a2ced2a58afe2217b85c42909587c787343223dc19450dd7f80 -->
