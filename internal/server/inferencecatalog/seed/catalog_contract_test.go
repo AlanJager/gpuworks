@@ -439,6 +439,11 @@ func TestNonNVIDIAChatSpecsInheritModelFunctionalArgs(t *testing.T) {
 					continue
 				}
 				for _, value := range values {
+					// The Qwen4 SAIL image selects its reasoning and tool parsers from the checkpoint.
+					if key.model == "qwen/qwen4-35b-a3b" && spec.Name == "fp8-sglang-ppu-m890p-tp1" &&
+						value == "qwen4" && (flag == "--reasoning-parser" || flag == "--tool-call-parser") {
+						value = "auto"
+					}
 					if !containsArgumentPair(spec.Args, flag, value) {
 						t.Errorf("%s/%s %s spec %s misses %s %s", key.model, key.engine, spec.GPUs.Vendor, spec.Name, flag, value)
 					}

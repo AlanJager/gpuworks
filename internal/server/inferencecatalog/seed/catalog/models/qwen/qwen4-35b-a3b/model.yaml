@@ -1206,6 +1206,112 @@ specs:
         atlas_time_to_first_token_seconds: ttft_seconds
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
+# https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e
+- name: fp8-sglang-ppu-m890p-tp1
+  display_name_zh_cn: PPU M890P · FP8 · 单卡 TP1 · 128K
+  display_name_en: PPU M890P · FP8 · Single card TP1 · 128K
+  scenario: balanced
+  engine: sglang
+  image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+  weight_bytes: 60183664954
+  gpus:
+    vendor: ppu
+    name: '(?i)(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P?([^A-Za-z0-9]|$)'
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '1'
+  - --attention-backend
+  - fa3
+  - --mem-fraction-static
+  - '0.85'
+  - --context-length
+  - '131072'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    SGLANG_SAIL_PLA_CUDA: '1'
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 128:
+              return reject("requires one M890P with at least 128 GiB")
+          return accept(gpu_memory_mib_per_device=126976, variables={"TP_SIZE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=m890&variant=default
+- name: fp8-vllm-ppu-m890p-tp1
+  display_name_zh_cn: PPU M890P · vLLM · FP8 · 单卡 TP1 · MTP 3
+  display_name_en: PPU M890P · vLLM · FP8 · Single card TP1 · MTP 3
+  scenario: balanced
+  engine: vllm
+  image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 4b9b611fcf2de6533970ecb8f950b719648b5053
+    - huggingface:
+        repo_id: Qwen/Qwen4-35B-A3B-FP8
+        revision: 7e689cc8aa1658cac9c3186dacd502852f312385
+  weight_bytes: 60183664954
+  gpus:
+    vendor: ppu
+    name: '(?i)(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P?([^A-Za-z0-9]|$)'
+  entrypoint: [bash, /opt/fly-tiger/entrypoint.sh, vllm, serve]
+  args:
+  - --trust-remote-code
+  - --enable-prefix-caching
+  - --tensor-parallel-size
+  - '1'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  env:
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    VLLM_USE_RUST_FRONTEND: '1'
+  memlock_unlimited: true
+  docker_args: [--ipc=host, --init]
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1 or gpu.min_memory_gib < 128:
+              return reject("requires one M890P with at least 128 GiB")
+          return accept(gpu_memory_mib_per_device=131072, variables={"TP_SIZE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # T-Head PPU ZW810E (96 GB), the SGLang cookbook's PPU setting with its
 # SAIL image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3
 # attention backend, 128K context, tensor parallel over the cards given (one
