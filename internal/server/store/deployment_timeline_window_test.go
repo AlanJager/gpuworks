@@ -3,8 +3,12 @@ package store
 import (
 	"fmt"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 )
 
 // windowTimeline writes a deployment's timeline at fixed times, with a row of
@@ -292,5 +296,124 @@ func TestStoreDeploymentTimelineReadsOnlyTheWindow(t *testing.T) {
 	}
 	if joined := timelinePlan(t, st, scope, args); !strings.Contains(joined, "idx_instance_events_deployment_id_id (deployment_id=? AND id>?)") || strings.Contains(joined, "TEMP B-TREE") {
 		t.Errorf("the window since 201 s is not a bounded range of the deployment's index: %s", joined)
+	}
+}
+
+// windowLookups records the queries that turn a time window into ids:
+// instance_events read by created_at alone, naming no deployment.
+type windowLookups struct {
+	n    atomic.Int64
+	mu   sync.Mutex
+	seen []struct {
+		sql  string
+		vars []any
+	}
+}
+
+func (w *windowLookups) Load() int64 { return w.n.Load() }
+
+func countWindowLookups(t *testing.T, st *Store) *windowLookups {
+	t.Helper()
+	w := &windowLookups{}
+	note := func(db *gorm.DB) {
+		sql := db.Statement.SQL.String()
+		if strings.Contains(sql, "instance_events") && strings.Contains(sql, "created_at") && !strings.Contains(sql, "deployment_id") {
+			w.n.Add(1)
+			w.mu.Lock()
+			w.seen = append(w.seen, struct {
+				sql  string
+				vars []any
+			}{sql, append([]any(nil), db.Statement.Vars...)})
+			w.mu.Unlock()
+		}
+	}
+	for name, register := range map[string]func() error{
+		"row": func() error { return st.DB().Callback().Row().After("gorm:row").Register("test:lookup_row", note) },
+		"query": func() error {
+			return st.DB().Callback().Query().After("gorm:query").Register("test:lookup_query", note)
+		},
+		"raw": func() error { return st.DB().Callback().Raw().After("gorm:raw").Register("test:lookup_raw", note) },
+	} {
+		if err := register(); err != nil {
+			t.Fatalf("register the %s callback: %v", name, err)
+		}
+	}
+	return w
+}
+
+// A window resolved once is read by any number of timeline reads, across
+// tenants and in the tenant, without its ids being looked up again, and
+// reads the rows a window each read resolves for itself reads.
+func TestResolvedEventWindowIsLookedUpOnce(t *testing.T) {
+	st, tenant, dep, at := windowTimeline(t)
+	sec := func(n int) time.Time { return at(time.Duration(n) * time.Second) }
+	lookups := countWindowLookups(t, st)
+
+	resolved, err := st.ResolveEventWindow(EventWindow{Since: sec(201)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := lookups.Load(); n != 2 {
+		t.Fatalf("resolving the window ran %d lookups, want 2", n)
+	}
+	// Each lookup is a range of the created_at index - what it reads is the
+	// window's edge, not the table.
+	for _, q := range lookups.seen {
+		var plan []struct{ Detail string }
+		if err := st.DB().Raw("EXPLAIN QUERY PLAN "+q.sql, q.vars...).Scan(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
+		var detail []string
+		for _, row := range plan {
+			detail = append(detail, row.Detail)
+		}
+		joined := strings.Join(detail, " | ")
+		if !strings.Contains(joined, "USING COVERING INDEX idx_instance_events_created_at (created_at") || strings.Contains(joined, "SCAN instance_events") || strings.Contains(joined, "TEMP B-TREE") {
+			t.Errorf("window lookup %q is not a range of the created_at index: %s", q.sql, joined)
+		}
+	}
+	for i := 0; i < 3; i++ {
+		got, err := st.DeploymentTimelineIn(dep, resolved, 0, 0)
+		if err != nil || timelineCodes(got) != "E400,D300,B202" {
+			t.Fatalf("read %d of the resolved window = %q (%v), want E400,D300,B202", i, timelineCodes(got), err)
+		}
+	}
+	if got, err := tenant.DeploymentTimelineIn(dep, resolved, 0, 0); err != nil || timelineCodes(got) != "E400,D300,B202" {
+		t.Fatalf("the tenant's read of the resolved window = %q (%v)", timelineCodes(got), err)
+	}
+	if again, err := st.ResolveEventWindow(resolved); err != nil || again != resolved {
+		t.Fatalf("resolving a resolved window = %+v (%v), want it unchanged", again, err)
+	}
+	if n := lookups.Load(); n != 2 {
+		t.Fatalf("reads of a resolved window ran %d lookups in all, want only the 2 that resolved it", n)
+	}
+
+	// A window that is not resolved is still looked up by the read itself.
+	if got, err := st.DeploymentTimelineIn(dep, EventWindow{Since: sec(201)}, 0, 0); err != nil || timelineCodes(got) != "E400,D300,B202" {
+		t.Fatalf("the unresolved window = %q (%v)", timelineCodes(got), err)
+	}
+	if n := lookups.Load(); n != 4 {
+		t.Fatalf("an unresolved read ran %d lookups, want 2 more", n-2)
+	}
+
+	// A window no entry lies in resolves empty, and its reads return none
+	// without a lookup; an open window needs none.
+	empty, err := st.ResolveEventWindow(EventWindow{Since: sec(500)})
+	if err != nil || !empty.empty {
+		t.Fatalf("a window after every entry resolved to %+v (%v), want empty", empty, err)
+	}
+	before := lookups.Load()
+	if got, err := st.DeploymentTimelineIn(dep, empty, 0, 0); err != nil || len(got) != 0 {
+		t.Fatalf("the empty window = %d entries (%v), want none", len(got), err)
+	}
+	open, err := st.ResolveEventWindow(EventWindow{})
+	if err != nil || open.resolved {
+		t.Fatalf("an open window resolved to %+v (%v), want it as is", open, err)
+	}
+	if got, err := st.DeploymentTimelineIn(dep, open, 0, 0); err != nil || timelineCodes(got) != "E400,D300,C200,B202,A100" {
+		t.Fatalf("the open window = %q (%v)", timelineCodes(got), err)
+	}
+	if n := lookups.Load(); n != before {
+		t.Fatalf("reading an empty and an open window ran %d lookups, want none", n-before)
 	}
 }

@@ -318,22 +318,26 @@ func sortByHealth(rows []dto.MonitorServiceRow) {
 // changes; node online/offline is tracked purely as the current Node.State
 // column (store.SetNodeState), with no history table at all.
 //
-// Per deployment, it reads Deps.DeploymentEvents in the requested range
-// (deploymentEventsInRange): the server cuts the timeline to the window, so
-// what one overview reads is each deployment's events in the range, not its
-// history.
+// It opens the requested range once (Deps.DeploymentEvents) and reads each
+// deployment's events through it (deploymentEventsInRange): the server cuts
+// the timeline to the window, so what one overview reads is each
+// deployment's events in the range, not its history, and the window's ids
+// are looked up once for all of them.
 func (s *Service) overviewEvents(ctx context.Context, inv monitor.Inventory, now time.Time, rng time.Duration) ([]dto.MonitorEvent, error) {
-	if s.deps.DeploymentEvents == nil {
+	if s.deps.DeploymentEvents == nil || len(inv.Deployments) == 0 {
 		return []dto.MonitorEvent{}, nil
 	}
-	sinceMS := now.Add(-rng).UnixMilli()
+	read, err := s.deps.DeploymentEvents(ctx, now.Add(-rng).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
 	names := make(map[uint]string, len(inv.Deployments))
 	for _, d := range inv.Deployments {
 		names[d.ID] = d.Name
 	}
 	var out []dto.MonitorEvent
 	for _, d := range inv.Deployments {
-		evs, err := s.deploymentEventsInRange(ctx, d.ID, sinceMS)
+		evs, err := deploymentEventsInRange(ctx, read, d.ID)
 		if err != nil {
 			return nil, err
 		}
@@ -357,15 +361,15 @@ func (s *Service) overviewEvents(ctx context.Context, inv monitor.Inventory, now
 	return out, nil
 }
 
-// deploymentEventsInRange reads one deployment's folded timeline entries
-// written at or after sinceMS, newest first, through Deps.DeploymentEvents'
-// time window: one read for almost every deployment, and more pages of the
-// same window only while they come back full, up to eventMaxPages.
-func (s *Service) deploymentEventsInRange(ctx context.Context, deploymentID uint, sinceMS int64) ([]EventRef, error) {
+// deploymentEventsInRange reads one deployment's folded timeline entries in
+// the window read was opened on, newest first: one read for almost every
+// deployment, and more pages of the same window only while they come back
+// full, up to eventMaxPages.
+func deploymentEventsInRange(ctx context.Context, read DeploymentEventsReader, deploymentID uint) ([]EventRef, error) {
 	var out []EventRef
 	var before uint
 	for page := 0; page < eventMaxPages; page++ {
-		evs, err := s.deps.DeploymentEvents(ctx, deploymentID, sinceMS, before, eventPageSize)
+		evs, err := read(ctx, deploymentID, before, eventPageSize)
 		if err != nil {
 			return nil, err
 		}

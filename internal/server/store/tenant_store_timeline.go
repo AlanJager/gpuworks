@@ -130,7 +130,16 @@ func (t *TenantStore) DeploymentTimeline(deploymentID uint, before uint, limit i
 
 // EventWindow bounds a timeline read by the time each entry was written,
 // both ends included; a zero end leaves that side open.
-type EventWindow struct{ Since, Until time.Time }
+type EventWindow struct {
+	Since, Until time.Time
+
+	// resolved, ids and empty are the window turned into the ids its
+	// entries can hold, once Store.ResolveEventWindow has looked them up;
+	// a window that is not resolved is looked up by each read.
+	resolved bool
+	ids      eventIDRange
+	empty    bool
+}
 
 func (w EventWindow) open() bool { return w.Since.IsZero() && w.Until.IsZero() }
 
@@ -160,6 +169,24 @@ func (t *TenantStore) DeploymentTimelineIn(deploymentID uint, window EventWindow
 	return eventTimeline(db, scope, args, before, limit)
 }
 
+// ResolveEventWindow turns window into the ids its entries can hold, the
+// lookup every windowed read otherwise makes for itself. The ids depend on
+// the window alone, not on a deployment, so a request that reads many
+// deployments' timelines in one window resolves it once and passes the
+// result to each read. An open or already resolved window is returned as
+// is.
+func (s *Store) ResolveEventWindow(window EventWindow) (EventWindow, error) {
+	if window.open() || window.resolved {
+		return window, nil
+	}
+	ids, empty, err := s.historyIDRange(window.Since, window.Until)
+	if err != nil {
+		return EventWindow{}, err
+	}
+	window.resolved, window.ids, window.empty = true, ids, empty
+	return window, nil
+}
+
 // deploymentTimelineScope is the predicate, and its arguments, of a
 // deployment's timeline in window: the deployment alone for an open window,
 // and otherwise also the id range the window's entries can hold and the
@@ -169,11 +196,11 @@ func (s *Store) deploymentTimelineScope(deploymentID uint, window EventWindow) (
 	if window.open() {
 		return scope, args, false, nil
 	}
-	ids, empty, err := s.historyIDRange(window.Since, window.Until)
-	if err != nil || empty {
-		return "", nil, empty, err
+	window, err = s.ResolveEventWindow(window)
+	if err != nil || window.empty {
+		return "", nil, window.empty, err
 	}
-	scope, args = windowedScope(scope, args, ids, window)
+	scope, args = windowedScope(scope, args, window.ids, window)
 	return scope, args, false, nil
 }
 
