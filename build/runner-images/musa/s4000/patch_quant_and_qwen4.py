@@ -781,4 +781,42 @@ if os.path.exists(fmu_p):
             fh.write("\n\ndef is_model_fused_shared_expert_compatible(*args, **kwargs) -> bool:\n    return False\n")
         print("OK: Add vLLM 0.30 compat shim is_model_fused_shared_expert_compatible to fused_moe/utils.py")
 
+# (xix) vllm/utils/nccl.py: find_nccl_library() only checked CUDA/ROCm and threw
+#       ValueError on MUSA, silently disabling PyNcclCommunicator even though
+#       pynccl_wrapper.py already maps all mccl* symbols! Without PyNccl, multi-GPU
+#       TP falls back to ProcessGroupMCCL which hangs during MUSA Graph replay.
+nccl_p = os.path.join(VLLM, "utils/nccl.py")
+patch_file(
+    nccl_p,
+    "        elif torch.version.hip is not None:\n"
+    "            so_file = \"librccl.so.1\"\n"
+    "        else:\n"
+    "            raise ValueError(\"NCCL only supports CUDA and ROCm backends.\")",
+    "        elif torch.version.hip is not None:\n"
+    "            so_file = \"librccl.so.1\"\n"
+    "        elif getattr(torch.version, \"musa\", None) is not None or hasattr(torch, \"musa\"):\n"
+    "            so_file = \"libmccl.so.2\"\n"
+    "        else:\n"
+    "            raise ValueError(\"NCCL only supports CUDA, ROCm, and MUSA backends.\")",
+    "so_file = \"libmccl.so.2\"",
+    "Enable PyNcclCommunicator (libmccl.so.2) on MUSA to unlock multi-GPU MUSA Graph",
+)
+
+# (xx) model_loader/weight_utils.py: mp_22 muDNN cannot cast float8 -> float16 directly
+#      when initializing dummy weights for --load-format dummy profiling.
+wu_p = os.path.join(VLLM, "model_executor/model_loader/weight_utils.py")
+patch_file(
+    wu_p,
+    "        dtype = param.data.dtype\n"
+    "        tmp_param = param.data.to(torch.float16)",
+    "        dtype = param.data.dtype\n"
+    "        # MUSA_MP22_DUMMY_FP8: mp_22 muDNN cannot cast float8 -> float16 directly\n"
+    "        if param.dtype == torch.float8_e4m3fn:\n"
+    "            param.data.view(torch.uint8).fill_(0x38)\n"
+    "            return\n"
+    "        tmp_param = param.data.to(torch.float16)",
+    "MUSA_MP22_DUMMY_FP8",
+    "Support --load-format dummy for FP8 weights on mp_22",
+)
+
 print("ALL_PATCHES_APPLIED_SUCCESSFULLY")

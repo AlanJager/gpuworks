@@ -143,14 +143,9 @@ def w4a16_gemm(
     stream = _current_stream_ptr()
     if M <= 8:
         num_groups = K // group_size
-        if M == 1 and num_groups >= 16:
-            split_k = 16
-        elif M <= 4 and num_groups >= 8:
-            split_k = 8
-        elif num_groups >= 4:
-            split_k = 4
-        else:
-            split_k = 1
+        gx = ((N >> 3) + 127) >> 7
+        # Saturate all 56 SMs on MTT S4000 (target >= 336 blocks = 6 warps/SM)
+        split_k = min(num_groups, max(1, (336 + gx - 1) // max(gx, 1)))
         y = torch.empty((M, N), dtype=x2.dtype, device=x2.device)
         partial = torch.empty((split_k, M, N), dtype=torch.float32, device=x2.device) if split_k > 1 else None
         p_ptr = partial.data_ptr() if partial is not None else 0
@@ -189,7 +184,7 @@ def fp8_block_gemm(
     if x2.dtype != out_dtype:
         x2 = x2.to(out_dtype)
 
-    if M <= 8 and (K & 3) == 0:
+    if M <= 2 and (K & 3) == 0:
         y = torch.empty((M, N), dtype=out_dtype, device=x2.device)
         lib.launch_fp8_block_gemv(
             x2.data_ptr(), w.data_ptr(), sc.data_ptr(), y.data_ptr(),
