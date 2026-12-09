@@ -45,38 +45,60 @@ func verifyClusterJoinTransport(ctx context.Context, cfg Config, target ClusterJ
 		}
 		defer client.Close()
 		certificate := []byte(material.CertificatePEM)
-		source, err := client.FetchTransportPolicy(ctx, certificate, key)
-		if err != nil {
-			return err
-		}
-		if source.SourceRevision != policy.SourceRevision || source.ClusterID != policy.ClusterID || source.CAFingerprint != policy.CAFingerprint || !slices.Equal(source.AllowedKeys, policy.AllowedKeys) || !slices.Equal(source.RevokedKeys, policy.RevokedKeys) {
-			return errors.New("joining policy differs from current source; receive a fresh policy before verification")
-		}
-		members, err := client.FetchClusterMembership(ctx, certificate, key)
-		if err != nil {
-			return err
-		}
-		if members.SourceRevision != source.SourceRevision {
-			return errors.New("membership and authorization source revisions differ")
-		}
-		if err := probeJoinMembers(ctx, info, members.Members, func(ctx context.Context, member enrollment.ClusterMember) error {
+		return verifyJoinTransportAgainst(ctx, client, info, policy, func(ctx context.Context, member enrollment.ClusterMember) error {
 			return probe(ctx, member.Address, member.KeyFingerprint, trust, certificate, key, policy)
-		}, slog.Default()); err != nil {
-			return err
-		}
-		finalPolicy, err := client.FetchTransportPolicy(ctx, certificate, key)
-		if err != nil {
-			return err
-		}
-		finalMembers, err := client.FetchClusterMembership(ctx, certificate, key)
-		if err != nil {
-			return err
-		}
-		if !reflect.DeepEqual(source, finalPolicy) || !reflect.DeepEqual(members, finalMembers) {
-			return errors.New("cluster authorization or membership changed during transport verification")
-		}
-		return ctx.Err()
+		}, certificate, key)
 	})
+}
+
+// joinMemberRequests is what the transport verification asks the member it
+// joins through; *enrollment.Client is one.
+type joinMemberRequests interface {
+	FetchTransportPolicy(context.Context, []byte, []byte) (enrollment.TransportPolicySnapshot, error)
+	FetchClusterMembership(context.Context, []byte, []byte) (enrollment.ClusterMembershipSnapshot, error)
+}
+
+// verifyJoinTransportAgainst reads the source's transport policy and
+// membership, probes the members, and reads both again to see that nothing
+// changed meanwhile. A read the source answers as unavailable (503) is asked
+// again, as every idempotent member request of the join is
+// (retryUnavailable).
+func verifyJoinTransportAgainst(ctx context.Context, source joinMemberRequests, info ClusterJoinInfo, policy identity.TransportPolicy, probe func(context.Context, enrollment.ClusterMember) error, certificate, key []byte) error {
+	fetchPolicy := func() (enrollment.TransportPolicySnapshot, error) {
+		return source.FetchTransportPolicy(ctx, certificate, key)
+	}
+	fetchMembers := func() (enrollment.ClusterMembershipSnapshot, error) {
+		return source.FetchClusterMembership(ctx, certificate, key)
+	}
+	current, err := retryUnavailable(ctx, fetchPolicy)
+	if err != nil {
+		return err
+	}
+	if current.SourceRevision != policy.SourceRevision || current.ClusterID != policy.ClusterID || current.CAFingerprint != policy.CAFingerprint || !slices.Equal(current.AllowedKeys, policy.AllowedKeys) || !slices.Equal(current.RevokedKeys, policy.RevokedKeys) {
+		return errors.New("joining policy differs from current source; receive a fresh policy before verification")
+	}
+	members, err := retryUnavailable(ctx, fetchMembers)
+	if err != nil {
+		return err
+	}
+	if members.SourceRevision != current.SourceRevision {
+		return errors.New("membership and authorization source revisions differ")
+	}
+	if err := probeJoinMembers(ctx, info, members.Members, probe, slog.Default()); err != nil {
+		return err
+	}
+	finalPolicy, err := retryUnavailable(ctx, fetchPolicy)
+	if err != nil {
+		return err
+	}
+	finalMembers, err := retryUnavailable(ctx, fetchMembers)
+	if err != nil {
+		return err
+	}
+	if !reflect.DeepEqual(current, finalPolicy) || !reflect.DeepEqual(members, finalMembers) {
+		return errors.New("cluster authorization or membership changed during transport verification")
+	}
+	return ctx.Err()
 }
 
 func shouldProbeJoinMember(info ClusterJoinInfo, member enrollment.ClusterMember) (bool, error) {
