@@ -160,7 +160,12 @@
         "nerdctl",
         "udocker"
       ],
-      "features": []
+      "features": [
+        "engine_sleep",
+        "multi_node",
+        "prefill_decode_disaggregation",
+        "pipeline_parallelism"
+      ]
     }
   ],
   "total": 8
