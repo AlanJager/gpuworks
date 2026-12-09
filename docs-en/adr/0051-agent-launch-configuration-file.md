@@ -1,6 +1,6 @@
 # ADR 0051: Agent Launch Configuration Lives in `<state>/gpuworks-agent.conf`; Every Launch Method Uses `run --state`
 
-Date: 2026-10-19. Status: Accepted.
+Date: 2026-10-19. Status: Accepted; decision 2 amended by [ADR 0139](0139-access-address-is-a-replicated-setting.md) (proposed): the access-address switch is a second writer, also through `agentconf.Write`.
 
 ## Background
 
@@ -41,7 +41,7 @@ For an extended period, readers that identify agents on a host must handle both 
 - **Keep configuration in argv and the environment, merely centralizing its spelling in one function**: this removes duplication but does not solve token exposure or the need to read another process's command line. Parsers would still need to handle three formats: units, plists, and scripts.
 - **Place a sidecar file beside each binary (`<install-dir>/gpuworks-agent.conf`)**: multiple agents can run on one host (one per installation directory in nohup mode), so one configuration per installation directory is semantically reasonable. However, the agent already uses its state directory as its identity (`identity.json`, logs, models, and PID all live there, and `uninstall` and `runveil` also locate agents by state). Tying configuration to the binary creates ambiguity when two binaries use the same state directory with two configurations, and upgrades that replace the binary must also consider whether to move the file. Tying it to state matches the existing identity and cleanup boundaries.
 
-<!-- translation-source-sha256: 6e62d5dbe0f86db47ea22df2305857d58fd71d2a0e5dbfc5c8a442f7ae491de1 # ADR 0051: Agent Launch Configuration Lives in `<state>/gpuworks-agent.conf`; Every Launch Method Uses `run --state` -->
+<!-- translation-source-sha256: 685a79158dfe59ee7409b339d986a7604edc3dce2e363f43d8d578014d3ca04c # ADR 0051: Agent Launch Configuration Lives in `<state>/gpuworks-agent.conf`; Every Launch Method Uses `run --state` -->
 
 <!-- translation-source-sha256: 46c867ae9f7afb6156c371af9a535cb48422f4c12c317f8cdb256833bfb2e194 ## Background -->
 

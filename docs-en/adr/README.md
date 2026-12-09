@@ -200,7 +200,7 @@ The server does not manage its own external address; the party obtaining it supp
 
 [Decision record](0025-server-holds-no-external-address.md) · 2026-09-27
 
-**Status** Accepted; supersedes 0012
+**Status** Accepted; supersedes 0012; decisions 1 and 2 and the second consequence amended by 0139 (proposed)
 
 ## ADR 0026
 
@@ -408,7 +408,7 @@ Store agent launch configuration in `<state>/gpuworks-agent.conf`; every launch 
 
 [Decision record](0051-agent-launch-configuration-file.md) · 2026-10-19
 
-**Status** Accepted
+**Status** Accepted; decision 2 amended by 0139 (proposed)
 
 ## ADR 0052
 
@@ -1058,6 +1058,14 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0139
+
+The access address is a replicated platform setting (`access_address`, URL only, changed by administrators), checked before saving: it resolves, is not a member address, three times yields an entry proof signed by a ready member of this cluster (`GET /api/v1/entry-proof`), and an address on the members has exactly one holder; a failure answers 409 with per-item codes; the console prefills with the server's `default_server_url`; agents get it as desired state through `Registered` and `access.address`, probe the new address with their own token (`Hello.Smoke`) and only then rewrite their configuration and reconnect, fall back only if they cannot register within the 10-minute confirmation period and the old address works, at most 20 online nodes per second, nodes enrolled through Kubernetes and Slurm migrate too; entry health checks read readyz as ready, answering (a 503 with `X-Gpuworks-Refusal` that is not a persistent refusal) or not answering, the reference HAProxy using backup servers (GWKS-987); 9001, 9002 and 9443 between members never use the access address; amends 0025 decisions 1 and 2 and 0051 decision 2
+
+[Decision record](0139-access-address-is-a-replicated-setting.md) · 2026-12-09
+
+**Status** Proposed (product decisions made 2026-12-09)
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1112,7 +1120,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 640260761f86dc468ae5de6d731f73e1abc7aaff4bcfc3259e6ab240132a4bc4 ## ADR 0024 -->
 
-<!-- translation-source-sha256: e205aee59720ba8fd6774c1e0741b75438e4461353b7f9a7941721fd993d7ac5 ## ADR 0025 -->
+<!-- translation-source-sha256: 4697f672040760e00aa65e942246ac7ae401e8d5e194af957f1b5c294dfec74c ## ADR 0025 -->
 
 <!-- translation-source-sha256: 57fdb291555580b46b4545effde873df0c2a1bc9da583636722ff58bc9f4f1e0 ## ADR 0026 -->
 
@@ -1164,7 +1172,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f54d2bed265f906a5ceb8fa52ab19016e3738468bd40b47e91396969fe5d4881 ## ADR 0050 -->
 
-<!-- translation-source-sha256: 014677027678b40aeff8e347e49f31f4b744a9916660c3f8dd185267ed653455 ## ADR 0051 -->
+<!-- translation-source-sha256: 0cf1d1484a89990526c37e3baa9b6f0501001ecba776e615568a652e5abe6669 ## ADR 0051 -->
 
 <!-- translation-source-sha256: b8c91c4d0dccbcd73d6d5d73bd047d5923d5419b4342884eb32086b72be00c97 ## ADR 0052 -->
 
@@ -1327,5 +1335,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
+<!-- translation-source-sha256: 50a66d3220a3b209c9d400fe7598bbcff6323b80cc0ffb2a5305c98cfd274bb8 ## ADR 0139 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

@@ -200,7 +200,7 @@ server 不管理自己的对外地址，地址由拿到它的一方给出
 
 [决策原文](0025-server-holds-no-external-address.md) · 2026-09-27
 
-**状态** 已接受；取代 0012
+**状态** 已接受；取代 0012；决策 1、2 与「后果」第 2 条由 0139 修订（提议中）
 
 ## ADR 0026
 
@@ -408,7 +408,7 @@ agent 的启动配置记在 `<state>/gpuworks-agent.conf`，所有启动方式�
 
 [决策原文](0051-agent-launch-configuration-file.md) · 2026-10-19
 
-**状态** 已接受
+**状态** 已接受；决策 2 由 0139 修订（提议中）
 
 ## ADR 0052
 
@@ -1057,6 +1057,14 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 [决策原文](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
 
 **状态** 提议中
+
+## ADR 0139
+
+访问地址是一条复制的平台设置（`access_address`，只存 URL，管理员可改），保存前核对：可解析、不是成员地址、经它三次拿到本集群就绪成员签名的入口证明（`GET /api/v1/entry-proof`）、落在成员上时恰好一个持有者，不通过回 409 逐项码；控制台预填改用 server 下发的 `default_server_url`；agent 经 `Registered` 与 `access.address` 收到期望状态，用自己的令牌经新地址试拨（`Hello.Smoke`）通过才改写配置并重连，切换后 10 分钟确认期内连不上且旧地址可用才退回，在线节点每秒至多 20 个，Kubernetes 与 Slurm 接入的节点一起迁；入口健康检查按 readyz 的回答分就绪、应答（带 `X-Gpuworks-Refusal` 的非持久拒绝 503）、无应答三类，参考 HAProxy 用 backup 服务器（GWKS-987）；成员之间的 9001、9002、9443 从不经访问地址；修订 0025 决策 1、2 与 0051 决策 2
+
+[决策原文](0139-access-address-is-a-replicated-setting.md) · 2026-12-09
+
+**状态** 提议中（产品决定已于 2026-12-09 定）
 
 ## 编号沿革
 
