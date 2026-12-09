@@ -125,7 +125,13 @@
    - 预算 `material_holds_outside_materials`（0）：物料传输只经 `Materials` 调用；
    - `TestEveryMaterialClassIsInventoriedBackedUpAndRestored`：每个物料路径都是它类别的消费方路径，在集群备份里，并由恢复放回；
    - `TestEveryReplicatedPathHasAHandoverCell` 与预算 `member_data_paths_without_handover_cell`：每条物料路径与扇出路径在三成员交接矩阵里有换主后读它的行，或记为缺口，缺口只减不增。
-5. **还没有决定的路径。** 没有 ADR 定义的路径（server 自己的日志目录 `logs/`、`cluster-backups/`、`expose/`、`initial-credentials`）暂按「只在本成员」登记并标为待定；插件目录下的各路径按决策 5 的修订草案登记，修订通过前同样标为待定。体验环境 `experience/` 只随单机运行，集群上回 409 `EXPERIENCE_CLUSTER_MEMBER`（决策 6.5，GWKS-804）。
+5. **按设计只在本成员的其余路径**：
+   - `logs/`：server 进程自己的日志文件；诊断包已按成员收集它。
+   - `cluster-backups/`：备份留在执行命令的成员上，由运维人员拷离主机。
+   - `expose/`：公网入口按主机配置，由该主机的连接器服务使用；集群统一入口是另一个产品问题，不在本 ADR。
+   - `initial-credentials`：本主机安装时打印的首个管理员密码，在别的主机上没有意义。
+   - `plugins/`（含其下的索引）：集群上拒绝插件（决策 5 的过渡做法），完整设计见 GWKS-1019。
+   - `experience/`：体验环境只随单机运行，集群上回 409 `EXPERIENCE_CLUSTER_MEMBER`（决策 6.5，GWKS-804）。
 
 ## 不采用的方案
 

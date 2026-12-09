@@ -95,10 +95,8 @@ func TestLookupAnswersTheMostSpecificPath(t *testing.T) {
 		{"gpuworks.db.dqlite/cluster.yaml", "gpuworks.db.dqlite/", KindMemberLocalByDesign, true},
 		{"diagnostics/bundles/b-1.tar.gz", "diagnostics/bundles/", KindMemberLocalFanOut, true},
 		{"diagnostics/stalls/1.txt", "diagnostics/", KindMemberLocalByDesign, true},
-		{"plugins/acme/data/state.db", "plugins/*/data/", KindMemberLocalByDesign, true},
-		{"plugins/acme/pkg/1.0.0/bin", "plugins/*/pkg/", KindDerivable, true},
-		{"plugins/.index/acme/index.json", "plugins/.index/", KindMemberLocalByDesign, true},
-		{"plugins/.incoming-acme.partial/x", "plugins/.incoming-*.partial/", KindMemberLocalByDesign, true},
+		{"plugins/acme/data/state.db", "plugins/", KindMemberLocalByDesign, true},
+		{"plugins/.index/acme/index.json", "plugins/", KindMemberLocalByDesign, true},
 		{"agent-cache/abc/agent", "agent-cache/", KindDerivable, true},
 		{"master.key/x", "", 0, false},
 		{"unregistered.json", "", 0, false},
@@ -139,24 +137,6 @@ func TestBackupNamesComeFromTheRegistry(t *testing.T) {
 		case p.Kind != KindMaterial && slices.Contains(archived, p.Name):
 			t.Errorf("%s path %q is archived", p.Kind, p.Name)
 		}
-	}
-}
-
-// A path still waiting for a decision, or for a decided change to be
-// implemented, says which, and keeps the kind it has meanwhile.
-func TestPendingPathsNameTheirDecision(t *testing.T) {
-	pending := 0
-	for _, p := range Registry() {
-		if p.Pending == "" {
-			continue
-		}
-		pending++
-		if !strings.Contains(p.Pending, "ADR") && !strings.Contains(p.Pending, "not classified") && !strings.Contains(p.Pending, "not implemented") {
-			t.Errorf("%q is pending on %q, which names no decision", p.Name, p.Pending)
-		}
-	}
-	if pending == 0 {
-		t.Fatal("no pending path: drop this test with the last one")
 	}
 }
 

@@ -108,9 +108,6 @@ type Path struct {
 	// Reason is why the path is of its kind: the decision that says so, or
 	// for KindMemberLocalByDesign why no other member needs it.
 	Reason string
-	// Pending names a decision that is not settled yet; the kind is the
-	// recommended one until it is. Empty when the kind is decided.
-	Pending string
 }
 
 // Dir reports whether the path is a directory.
@@ -125,11 +122,6 @@ func (p Path) TopLevel() string {
 
 // elements answers the name's elements without the directory slash.
 func (p Path) elements() []string { return strings.Split(strings.TrimSuffix(p.Name, "/"), "/") }
-
-const (
-	pendingPluginReview = "ADR 0120 decision 5 amendment (plugin install record and lifecycle) is under review; the kind is the draft's 5.4.4 classification"
-	pendingIndexQ4      = "ADR 0120 decision 5 amendment, question Q4: whether the imported package index becomes a material class"
-)
 
 // registry is every path a server writes under its data directory. Business
 // code that writes a new path registers it here first; the architecture
@@ -209,17 +201,13 @@ var registry = []Path{
 	{Name: ".gpuworks-pending-install.json", Kind: KindMemberLocalByDesign,
 		Reason: "the installer's state for this host's installation"},
 	{Name: "logs/", Kind: KindMemberLocalByDesign,
-		Reason:  "this process's own log file, which this member's diagnostics bundles collect",
-		Pending: "not classified by an ADR"},
+		Reason: "this process's own log file; diagnostics bundles already collect it per member (ADR 0120 decision 7.5)"},
 	{Name: "cluster-backups/", Kind: KindMemberLocalByDesign,
-		Reason:  "an archive stays on the host where the operator ran the backup, who copies it off the host",
-		Pending: "not classified by an ADR"},
+		Reason: "a backup stays on the member that ran the command, and the operator copies it off the host (ADR 0120 decision 7.5)"},
 	{Name: "expose/", Kind: KindMemberLocalByDesign,
-		Reason:  "the public entry point this host's connector service publishes; one per host",
-		Pending: "not classified by an ADR"},
+		Reason: "the public entry point is configured per host, by that host's connector service (ADR 0120 decision 7.5)"},
 	{Name: "initial-credentials", Kind: KindMemberLocalByDesign,
-		Reason:  "the first administrator's password as the installation on this host printed it",
-		Pending: "not classified by an ADR"},
+		Reason: "the first administrator's password as the installation on this host printed it; it means nothing on another host (ADR 0120 decision 7.5)"},
 
 	// Rebuilt from other data.
 	{Name: "offline/", Kind: KindDerivable,
@@ -229,29 +217,9 @@ var registry = []Path{
 	{Name: "agent-upgrades/", Kind: KindDerivable,
 		Reason: "sealed upgrade artifacts, sealed again from the manifest by a new leader (ADR 0090 decision 10)"},
 
-	// The plugin directory (ADR 0120 decision 5).
+	// The plugin directory.
 	{Name: "plugins/", Kind: KindMemberLocalByDesign,
-		Reason: "the plugin directory; each path below is classified on its own"},
-	{Name: "plugins/*/data/", Kind: KindMemberLocalByDesign,
-		Reason: "a plugin's own data directory is member-local; state that must outlive a leader change goes through the host API into the replicated database (ADR 0120 decision 5.3)"},
-	{Name: "plugins/*/tmp/", Kind: KindMemberLocalByDesign,
-		Reason: "a plugin's scratch directory", Pending: pendingPluginReview},
-	{Name: "plugins/*/pkg/", Kind: KindDerivable,
-		Reason: "unpacked from the canonical package the install record names; until the record exists the package directory is this member's only copy", Pending: pendingPluginReview},
-	{Name: "plugins/*/control.json", Kind: KindDerivable,
-		Reason: "written from the install record, read only by this member's host", Pending: pendingPluginReview},
-	{Name: "plugins/*/upgrade.json", Kind: KindMemberLocalByDesign,
-		Reason: "which upgrade changed this member's data/ and which snapshot puts it back", Pending: pendingPluginReview},
-	{Name: "plugins/*/snapshots/", Kind: KindMemberLocalByDesign,
-		Reason: "copies of this member's data/, which only this member can put back", Pending: pendingPluginReview},
-	{Name: "plugins/.trash/", Kind: KindMemberLocalByDesign,
-		Reason: "this member's removals", Pending: pendingPluginReview},
-	{Name: "plugins/.incoming-*.partial/", Kind: KindMemberLocalByDesign,
-		Reason: "this member's staged package", Pending: pendingPluginReview},
-	{Name: "plugins/maintenance.jsonl", Kind: KindMemberLocalByDesign,
-		Reason: "root steps appended offline on this member and applied when it starts", Pending: pendingPluginReview},
-	{Name: "plugins/.index/", Kind: KindMemberLocalByDesign,
-		Reason: "an imported package index; import it on every member", Pending: pendingIndexQ4},
+		Reason: "plugins are refused on a cluster (ADR 0120 decision 5 interim); full design GWKS-1019"},
 }
 
 // Registry answers every registered path.
