@@ -52,17 +52,20 @@ export function SpecMonitoring({ spec }: { spec: InferenceSpec }) {
   const { t } = useTranslation("inferenceTemplates");
   const metrics = spec.api?.metrics;
   const requestStats = spec.api?.request_stats;
-  if (!metrics && !Object.keys(requestStats ?? {}).length) {
+  const hasCollection = metrics && (metrics.endpoint || metrics.port || metrics.format || metrics.inherit);
+  if (!hasCollection && !Object.keys(metrics?.map ?? {}).length && !Object.keys(requestStats ?? {}).length) {
     return <EmptyState compact description={t("facts.noMonitoring")} />;
   }
+  const collectionLabel = t(metrics?.endpoint ? "facts.metricsEndpoint" : "facts.metricCollection");
   return <div className="grid gap-4">
-    {metrics && <section aria-label={t("facts.metricsEndpoint")} className="flex min-w-0 flex-wrap items-center gap-2">
-      <div className="inline-flex items-center gap-1.5">
-        <h3 className="m-0 text-base font-semibold text-fg-default">{t("facts.metricsEndpoint")}</h3>
-        <HelpTip label={t("facts.metricsEndpointHelpLabel")} content={t(metrics.format === "json" ? "facts.jsonEndpointHelp" : "facts.prometheusEndpointHelp")} />
-      </div>
-      <Badge size="sm" status="info" className="h-auto! min-h-badge-sm whitespace-normal [overflow-wrap:anywhere]">{metrics.endpoint || "/metrics"}</Badge>
-      <Badge size="sm">{t(metrics.port === "separate" ? "facts.separatePort" : "facts.apiPort")}</Badge>
+    {hasCollection && <section aria-label={collectionLabel} className="flex min-w-0 flex-wrap items-center gap-2">
+      <h3 className="m-0 text-base font-semibold text-fg-default">{collectionLabel}</h3>
+      {metrics.endpoint && <Badge size="sm" status="info" className="h-auto! min-h-badge-sm whitespace-normal [overflow-wrap:anywhere]">{metrics.endpoint}</Badge>}
+      {metrics.format && <span className="inline-flex items-center gap-1.5">
+        <Badge size="sm">{metrics.format === "json" ? "JSON" : "Prometheus"}</Badge>
+        <HelpTip label={t("facts.metricsFormatHelpLabel")} content={t(metrics.format === "json" ? "facts.jsonEndpointHelp" : "facts.prometheusEndpointHelp")} />
+      </span>}
+      {metrics.port === "separate" && <Badge size="sm">{t("facts.separatePort")}</Badge>}
       {metrics.inherit && <Badge size="sm" className="h-auto! min-h-badge-sm whitespace-normal [overflow-wrap:anywhere]">{t("facts.inherit", { engine: metrics.inherit })}</Badge>}
     </section>}
     <MetricMappings kind="metricMap" entries={metrics?.map} />

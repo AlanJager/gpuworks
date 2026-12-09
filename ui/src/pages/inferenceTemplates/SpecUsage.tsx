@@ -22,7 +22,7 @@ export default function SpecUsage({ spec, templateID }: { spec: InferenceSpec; t
       return <section key={operation.type} aria-label={title} className="template-operation-usage grid min-w-0 gap-2 border-b border-border-subtle pb-5 last:border-b-0 last:pb-0">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <h3 className="m-0 text-base font-semibold text-fg-default">{title}</h3>
-          <Badge size="sm" title={t(`usageGuide.mode.${operation.mode}`, { defaultValue: operation.mode })}>{operation.mode}</Badge>
+          <Badge size="sm">{t(`usageGuide.mode.${operation.mode}`, { defaultValue: operation.mode })}</Badge>
           <Badge size="sm" status="info" className="h-auto! min-h-badge-sm whitespace-normal [overflow-wrap:anywhere]">{operation.endpoint}</Badge>
           <Button size="sm" variant="primary" onClick={() => navigate(route)}>{t("detail.openPlayground")}</Button>
         </div>

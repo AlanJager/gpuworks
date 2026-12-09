@@ -728,14 +728,14 @@ test("detail usage opens the declared operation in Playground with template and 
   await userEvent.setup().click(await screen.findByText("Usage"));
   const usage = await screen.findByRole("region", { name: "Video generation" });
   assert.ok(within(usage).getByText("/v1/videos"));
-  assert.equal(within(usage).getByTitle("Asynchronous").textContent, "async");
+  assert.ok(within(usage).getByText("Asynchronous", { exact: true }));
   assert.ok(within(usage).getByText("curl video"));
   assert.equal(within(screen.getByRole("tabpanel", { name: "Usage" })).queryByText("/health"), null);
   await userEvent.setup().click(within(usage).getByRole("tab", { name: "Python" }));
   assert.ok(within(usage).getByText("requests.post('video')"));
-  await userEvent.setup().click(screen.getByRole("tab", { name: "Monitoring" }));
-  const monitoring = screen.getByRole("tabpanel", { name: "Monitoring" });
-  assert.ok(within(monitoring).getByText("This spec declares no monitoring configuration"));
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Template monitoring" }));
+  const monitoring = screen.getByRole("tabpanel", { name: "Template monitoring" });
+  assert.ok(within(monitoring).getByText("This spec has no monitoring overrides. At deployment, the platform collects metrics using the inference engine’s default rules."));
   assert.equal(within(monitoring).queryByText("/health"), null);
   assert.equal(screen.queryByText("/metrics"), null, "a health probe alone does not declare metric collection");
   assert.equal(screen.queryByRole("button", { name: "About engine metric mappings" }), null);
@@ -1173,7 +1173,7 @@ test("empty detail tabs keep the same compact illustration and explain what each
   const drawer = within(screen.getByRole("dialog", { name: ascendSpec.display_name_en }));
   for (const [tab, message] of [
     ["Usage", "This spec has no Playground operation"],
-    ["Monitoring", "This spec declares no monitoring configuration"],
+    ["Template monitoring", "This spec has no monitoring overrides. At deployment, the platform collects metrics using the inference engine’s default rules."],
     ["Model Guide", "This model does not include a localized guide"],
   ]) {
     await user.click(drawer.getByRole("tab", { name: tab, exact: true }));
@@ -1181,6 +1181,27 @@ test("empty detail tabs keep the same compact illustration and explain what each
     const empty = description.closest('[data-slot="empty"][data-density="compact"][data-scope="inline"]');
     assert.equal(description.getAttribute("data-slot"), "empty-description", tab);
     assert.ok(empty?.querySelector('[data-slot="empty-illustration"][data-variant="general"]'), tab);
+  }
+});
+
+test("mapping-only and empty contracts never imply an engine endpoint, format or port", async () => {
+  for (const [apiFields, table] of [
+    [{ metrics: { map: { queued: "requests_waiting" } } }, "Engine metric mappings"],
+    [{ request_stats: { prefill: "prefill_seconds" } }, "Per-request statistic mappings"],
+    [{ metrics: { map: {} }, request_stats: {} }, null],
+  ] as const) {
+    api.inferenceTemplate = (async () => ({ ...upstreamModel, specs: [{ ...h100Spec, api: { ...h100Spec.api, ...apiFields } }] })) as never;
+    api.evaluate = (async () => ({ ok: true, argv: [] })) as never;
+    renderDetail();
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole("button", { name: "Details" }));
+    await user.click(screen.getByRole("tab", { name: "Template monitoring" }));
+    const panel = within(screen.getByRole("tabpanel", { name: "Template monitoring" }));
+    if (table) assert.ok(panel.getByRole("table", { name: table }));
+    else assert.ok(panel.getByText(/inference engine’s default rules/));
+    assert.equal(panel.queryByRole("region"), null);
+    assert.equal(panel.queryByText("/metrics"), null);
+    cleanup();
   }
 });
 
@@ -1204,7 +1225,7 @@ test("spec details keep declared monitoring, packaged files and component weight
       ...["encoder", "vocoder"].map(name => ({ name, role: "auxiliary", mount_path: "/" + name, weight_bytes: 1024, weights: { sources: [] } })),
     ],
   };
-  const primaryOnly = { ...h100Spec, id: 10, name: "primary-only", display_name_en: "Primary only", components: [primary], api: { ...h100Spec.api, metrics: { format: "json", endpoint: "/stats" } } };
+  const primaryOnly = { ...h100Spec, id: 10, name: "primary-only", display_name_en: "Primary only", components: [primary], api: { ...h100Spec.api, metrics: { format: "json" } } };
   api.inferenceTemplate = (async () => ({
     ...upstreamModel, architecture: "FullArchitectureForCausalLM", parameter_count: "32B (3B active)",
     release_date: "2026-08-10", specs: [rich, primaryOnly, { ...h100Spec, id: 9, name: "other", display_name_en: "Other spec" }],
@@ -1225,13 +1246,13 @@ test("spec details keep declared monitoring, packaged files and component weight
   assert.ok(await screen.findByRole("heading", { name: "Chat", exact: true }));
   assert.equal(within(screen.getByRole("tabpanel", { name: "Usage" })).queryByText("/ready"), null);
   const chat = within(screen.getByRole("region", { name: "Chat" }));
-  assert.ok(chat.getByText("sync", { exact: true }));
+  assert.ok(chat.getByText("Synchronous", { exact: true }));
   assert.ok(chat.getByText("/v1/chat/completions", { exact: true }));
   assert.equal(chat.queryByText("JSON", { exact: true }), null, "the usage summary only labels the mode and endpoint");
-  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
+  await user.click(screen.getByRole("tab", { name: "Template monitoring" }));
   const endpoints = await screen.findByRole("region", { name: "Metrics endpoint" });
   assert.ok(within(endpoints).getByText("/internal/metrics"));
-  assert.equal(within(screen.getByRole("tabpanel", { name: "Monitoring" })).queryByText("/ready"), null);
+  assert.equal(within(screen.getByRole("tabpanel", { name: "Template monitoring" })).queryByText("/ready"), null);
   assert.ok(within(endpoints).getByText("Separate metrics port"));
   assert.ok(within(endpoints).getByText("Inherits vllm mappings"));
   assert.ok(screen.getByText("queue_depth"));
@@ -1243,7 +1264,7 @@ test("spec details keep declared monitoring, packaged files and component weight
     return text;
   };
   assert.equal(within(endpoints).queryByText("Metrics format"), null);
-  assert.match(await readHint(within(endpoints).getByRole("button", { name: "About the metrics endpoint" })), /Prometheus text/);
+  assert.equal(within(endpoints).queryByRole("button", { name: "About the metrics format" }), null);
   for (const [tableName, titleHelpLabel, sourceExample, targetExample, scaleExample] of [
     ["Engine metric mappings", "About engine metric mappings", "tensorfold:requests_waiting", "requests_waiting", "0.01"],
     ["Per-request statistic mappings", "About per-request statistic mappings", "tensorfold.prefill_s", "prefill_seconds", "0.001"],
@@ -1298,18 +1319,19 @@ test("spec details keep declared monitoring, packaged files and component weight
   const only = within(screen.getByRole("tabpanel", { name: "Launch Configuration" }));
   assert.ok(only.getByRole("rowheader", { name: "Primary model weight sources" }));
   assert.equal(only.queryByRole("button", { name: "Show details" }), null);
-  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
-  const jsonEndpoint = within(screen.getByRole("region", { name: "Metrics endpoint" }));
-  assert.ok(jsonEndpoint.getByText("/stats"));
-  assert.ok(jsonEndpoint.getByText("Shares inference API port"));
-  assert.equal(jsonEndpoint.queryByText(/^Inherits /), null);
-  assert.match(await readHint(jsonEndpoint.getByRole("button", { name: "About the metrics endpoint" })), /JSON/);
+  await user.click(screen.getByRole("tab", { name: "Template monitoring" }));
+  const jsonCollection = within(screen.getByRole("region", { name: "Metric collection" }));
+  assert.ok(jsonCollection.getByText("JSON"));
+  assert.equal(jsonCollection.queryByText("/metrics"), null);
+  assert.equal(jsonCollection.queryByText("Shares inference API port"), null);
+  assert.equal(jsonCollection.queryByText(/^Inherits /), null);
+  assert.match(await readHint(jsonCollection.getByRole("button", { name: "About the metrics format" })), /JSON/);
   await user.click(within(screen.getByRole("dialog", { name: "Primary only" })).getByRole("button", { name: "Close", exact: true }));
   await open("Other spec");
   await user.click(screen.getByRole("tab", { name: "Launch Configuration" }));
   assert.equal(within(screen.getByRole("tabpanel", { name: "Launch Configuration" })).queryByText("Health endpoint"), null);
-  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
-  assert.ok(await screen.findByText("This spec declares no monitoring configuration"));
+  await user.click(screen.getByRole("tab", { name: "Template monitoring" }));
+  assert.ok(await screen.findByText("This spec has no monitoring overrides. At deployment, the platform collects metrics using the inference engine’s default rules."));
   assert.equal(within(screen.getByRole("tabpanel")).queryByText("/ready"), null);
   assert.equal(within(screen.getByRole("tabpanel")).queryByText("/internal/metrics"), null);
   await user.click(screen.getByRole("tab", { name: "Launch Configuration" }));
