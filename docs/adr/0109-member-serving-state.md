@@ -163,7 +163,7 @@
      | `card_health` | Resumes | 任期开始时从库里读回打开的失败记录（`Tracker.Reload`）；任期结束时在最后写入的期限内写下待写的，agent 会再次上报卡的状态 | 缺口 |
      | `usage_report` | Resumes | 已送达的最后一天（`UsageReportLastDay`）；进程内的计数与没送达的那一天只在内存里，丢失；记下这一天之前被打断的发送会再发一次 | 缺口 |
      | `notices` | Forgets | 取到的通知是缓存，下一次取再填；已读标记在库里 | 缺口 |
-     | `debug_session` | Forgets | 任期结束时会话随之结束，结束原因写进复制库的会话记录（集群上 `leader_change`，单机 `server_stopped`），不在下一个任期接着采集；采集的文件留在运行它的成员上，按 [ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 3 诊断包的规则处理；下一个任期开始时把仍记为打开的会话（旧 leader 没来得及写结束的）记为随换主结束，新 leader 显示这条记录 | T1 |
+     | `debug_session` | Forgets | 任期结束时会话随之结束，结束原因写进复制库的会话记录（集群上 `leader_change`，单机 `server_stopped`），不在下一个任期接着采集；采集的文件留在运行它的成员上，按 [ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 3 诊断包的规则处理；下一个任期开始时把仍记为打开的会话（旧 leader 没来得及写结束的）记为随换主结束，新 leader 显示这条记录。诊断信息收集同样只在发起时的任期内运行，读记录走任期视图：任期结束时正在进行的收集被停下，在最终写入时限内记为失败，原因码 `DIAGNOSTICS_COLLECTION_TERM_ENDED`，不在下一个任期接着收集，由管理员重新发起；两个任期之间发起的收集以同一个码拒绝（503）；进程停止时留下的运行中收集读出为失败 `DIAGNOSTICS_COLLECTION_INTERRUPTED`，下一个任期开始时按此写回（GWKS-1024） | T1 |
      | `batches` | Resumes | 库里未完成的批次，从检查点接着执行；在途请求重发，没有部分结果文件的成员从头执行 | 缺口 |
      | `usage_rollup` | Resumes | 还没汇总的已结束日（`usage_rolled_days`），每个任期从保留期的起点重新找 | 缺口 |
      | `usage_backfill` | Resumes | 回填进度（`UsageRollupState`）；读的是当时 leader 自己的请求日志 | 缺口 |

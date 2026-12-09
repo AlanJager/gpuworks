@@ -63,8 +63,8 @@ var leaderWorkerStores = map[string]leaderStore{
 // directly, as a function literal or an App method, is also read: its body
 // may not reach for the member's store (a.store) when its entry says it is
 // built on the term's view. The plugins' pushed state and the debug
-// sessions' records, built outside the plan, are checked where they are
-// built.
+// sessions' records and the collections' sources, built outside the plan,
+// are checked where they are built.
 //
 //	go test ./internal/server/app -count=1 -run '^TestEveryLeaderWorkerIsBuiltOnTheTermStore$'
 func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
@@ -91,7 +91,7 @@ func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
 	}
 
 	files, methods := appSources(t)
-	plugins := 0
+	plugins, built := 0, false
 	for _, f := range files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			call, ok := n.(*ast.CallExpr)
@@ -131,6 +131,12 @@ func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
 			}
 			return true
 		})
+		for _, d := range f.Decls {
+			if fn, ok := d.(*ast.FuncDecl); ok && fn.Name.Name == "newDiagnostics" && fn.Recv == nil {
+				built = true
+				checkDiagnosticsOnTerm(t, fn)
+			}
+		}
 		ast.Inspect(f, func(n ast.Node) bool {
 			lit, ok := n.(*ast.CompositeLit)
 			if !ok {
@@ -154,6 +160,54 @@ func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
 	if plugins != 1 {
 		t.Errorf("found %d constructions of pluginsModule, want 1", plugins)
 	}
+	if !built {
+		t.Error("newDiagnostics not found in package app")
+	}
+}
+
+// checkDiagnosticsOnTerm reads newDiagnostics: the debug sessions' records
+// (debugSessionRecords) and the collections' sources (diagnosticsSources)
+// it builds are on its term parameter, not the member's store.
+func checkDiagnosticsOnTerm(t *testing.T, fn *ast.FuncDecl) {
+	t.Helper()
+	records, sources := 0, 0
+	ast.Inspect(fn.Body, func(n ast.Node) bool {
+		lit, ok := n.(*ast.CompositeLit)
+		if !ok {
+			return true
+		}
+		id, ok := lit.Type.(*ast.Ident)
+		if !ok {
+			return true
+		}
+		switch id.Name {
+		case "debugSessionRecords":
+			records++
+			if len(lit.Elts) != 1 || !isIdent(lit.Elts[0], "term") {
+				t.Error("newDiagnostics builds the debug sessions' records on something other than its term parameter")
+			}
+		case "diagnosticsSources":
+			sources++
+			onTerm := false
+			for _, el := range lit.Elts {
+				if kv, ok := el.(*ast.KeyValueExpr); ok && isIdent(kv.Key, "st") && isIdent(kv.Value, "term") {
+					onTerm = true
+				}
+			}
+			if !onTerm {
+				t.Error("newDiagnostics builds the collections' sources on something other than its term parameter (diagnosticsSources' st is not term)")
+			}
+		}
+		return true
+	})
+	if records != 1 || sources != 1 {
+		t.Errorf("newDiagnostics builds %d debugSessionRecords and %d diagnosticsSources, want 1 each", records, sources)
+	}
+}
+
+func isIdent(e ast.Expr, name string) bool {
+	id, ok := e.(*ast.Ident)
+	return ok && id.Name == name
 }
 
 // appSources parses package app's own files, and indexes the App methods.

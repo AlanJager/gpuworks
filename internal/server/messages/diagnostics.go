@@ -32,6 +32,21 @@ const (
 	ErrorDiagnosticsBundleMemberUnavailable = "DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE"
 )
 
+// Diagnostics collection outcomes: why a collection failed, kept with it
+// (diagnostics.Bundle.Code) and answered by its list and its own read.
+const (
+	// ErrorDiagnosticsCollectionTermEnded: the leadership term the
+	// collection ran in ended (another member leads, or the server is
+	// stopping) before it finished, so it was stopped and not carried on;
+	// a collection asked for between terms is refused with it (503). The
+	// administrator starts a new one.
+	ErrorDiagnosticsCollectionTermEnded = "DIAGNOSTICS_COLLECTION_TERM_ENDED"
+	// ErrorDiagnosticsCollectionInterrupted: the server process that ran
+	// the collection stopped before it finished (it restarted or was
+	// killed), so it was found still running with nothing building it.
+	ErrorDiagnosticsCollectionInterrupted = "DIAGNOSTICS_COLLECTION_INTERRUPTED"
+)
+
 // Diagnostics collection items (ADR 0067): why a part of a collection was
 // not collected whole. {path} is the part's place in the archive, {node} the
 // node a node part belongs to; a failed read's own error text is the item's

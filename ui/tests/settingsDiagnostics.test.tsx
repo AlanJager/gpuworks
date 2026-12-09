@@ -249,6 +249,23 @@ test("a running collection blocks another; a failed one says why", async () => {
   assert.ok(busy.className.includes("loading"));
 });
 
+test("a collection the leader change stopped, or one a stopped server left, says so in the reader's language", async () => {
+  const zh = await createI18n(["settings", "common"], "zh");
+  const zc = zh.locale.common as { apiError: Record<string, string> };
+  const failed = {
+    requested_by: "admin", created_at: "2026-11-02T10:00:00Z", from: "2026-11-02T09:00:00Z", to: "2026-11-02T10:00:00Z",
+    deployment_ids: [], instance_uuids: [], node_uuids: [], doctor: false, state: "failed", size_bytes: 0, items: [],
+  };
+  stub({ bundles: () => ({ bundles: [
+    { ...failed, id: "b4", code: "DIAGNOSTICS_COLLECTION_TERM_ENDED", error: "this server stopped leading before the diagnostics collection finished; start a new collection" },
+    { ...failed, id: "b5", code: "DIAGNOSTICS_COLLECTION_INTERRUPTED", error: "the server that ran this diagnostics collection stopped before it finished; start a new collection" },
+  ], limits: bundleLimits }) });
+  render(<I18nextProvider i18n={zh.i18n}><DiagnosticsBundleCard /></I18nextProvider>);
+  assert.ok(await screen.findByText(zc.apiError.DIAGNOSTICS_COLLECTION_TERM_ENDED));
+  assert.ok(screen.getByText(zc.apiError.DIAGNOSTICS_COLLECTION_INTERRUPTED));
+  assert.equal(screen.queryByText(/stopped leading/), null);
+});
+
 test("each card states what it does in one line and keeps the details behind the help mark", async () => {
   stub({});
   for (const [card, description, help] of [

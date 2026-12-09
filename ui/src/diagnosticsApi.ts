@@ -77,6 +77,9 @@ export interface DiagnosticsBundle {
   doctor: boolean;
   // running, ready or failed.
   state: string;
+  // Why a failed collection failed, when the server knows; error is then
+  // its English fallback.
+  code?: string;
   error?: string;
   size_bytes: number;
   items: DiagnosticsBundleItem[];

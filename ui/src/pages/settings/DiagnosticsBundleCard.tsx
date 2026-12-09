@@ -74,6 +74,7 @@ export default function DiagnosticsBundleCard() {
     }
   };
 
+  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, message: b.error ?? "" }) : b.error || "—");
   const itemNote = (item: DiagnosticsBundleItem) => item.code ? <>
     {productMessageText(tCommon, { code: item.code, params: item.params, message: item.message ?? "" })}
     {item.evidence && <>{" "}<Typography.Text code>{item.evidence}</Typography.Text></>}
@@ -162,7 +163,7 @@ export default function DiagnosticsBundleCard() {
           { title: t("diagnostics.bundle.window"), render: (_, b) => `${when(b.from)} – ${when(b.to)}` },
           ...(clustered ? [{ title: t("diagnostics.bundle.member"), render: (_: unknown, b: DiagnosticsBundle) => b.member || "—" }] : []),
           { title: t("diagnostics.bundle.state"), render: (_, b) => <Tag color={stateColor(b.state)}>{t(`diagnostics.bundle.bundleState.${b.state}`)}</Tag> },
-          { title: t("diagnostics.bundle.size"), render: (_, b) => (b.state === "ready" ? formatBytes(b.size_bytes) : b.error || "—") },
+          { title: t("diagnostics.bundle.size"), render: (_, b) => (b.state === "ready" ? formatBytes(b.size_bytes) : failure(b)) },
           {
             title: "",
             render: (_, b) =>

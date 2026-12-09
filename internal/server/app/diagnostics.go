@@ -27,7 +27,10 @@ import (
 //
 // term is the leadership term's view of st (App.termStore): the sessions'
 // records, which the debug_session worker of the leader's terms ends and
-// shows, follow the term that wrote them.
+// shows, follow the term that wrote them, and a collection, which runs
+// within the term that leads when it is asked for, reads its records through
+// it, so its reads end with the term (GWKS-1024). The checks of a request
+// made before anything starts read st.
 func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
 	if cfg.DebugLog == nil {
 		return nil
@@ -35,7 +38,7 @@ func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, obs *observab
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, diagnosticsScope{st}, log)
 	m.SetRecords(debugSessionRecords{term})
 	px.SetRequestRecorder(m)
-	m.SetSources(diagnosticsSources{st: st, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
+	m.SetSources(diagnosticsSources{st: term, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
 	if members := newClusterDiagnostics(cfg); members != nil {
 		// A control-plane cluster member's collection covers every member,
 		// and its list and downloads the collections every member keeps.

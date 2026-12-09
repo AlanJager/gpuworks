@@ -91,7 +91,9 @@ type DiagnosticsBundlesLimits struct {
 }
 
 // DiagnosticsBundle is a collection: running, ready (downloadable) or
-// failed.
+// failed. Code says why a failed one failed when the server knows
+// (DIAGNOSTICS_COLLECTION_TERM_ENDED, DIAGNOSTICS_COLLECTION_INTERRUPTED);
+// Error is its English fallback, or the failure's own text without a code.
 type DiagnosticsBundle struct {
 	ID            string                  `json:"id"`
 	RequestedBy   string                  `json:"requested_by"`
@@ -104,6 +106,7 @@ type DiagnosticsBundle struct {
 	NodeUUIDs     []string                `json:"node_uuids"`
 	Doctor        bool                    `json:"doctor"`
 	State         string                  `json:"state"`
+	Code          string                  `json:"code,omitempty"`
 	Error         string                  `json:"error,omitempty"`
 	SizeBytes     int64                   `json:"size_bytes"`
 	Items         []DiagnosticsBundleItem `json:"items"`

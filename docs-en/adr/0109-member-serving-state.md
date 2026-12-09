@@ -163,7 +163,7 @@ The cross-ticket analysis traces GWKS-633, 637, 641, 645, 652 and part of ADR 00
      | `card_health` | Resumes | the open failure records read back from the database as the term begins (`Tracker.Reload`); a term writes what is pending within the final-write limit as it ends, and the agents report the cards again | gap |
      | `usage_report` | Resumes | the last day delivered (`UsageReportLastDay`); the in-process counts and a day no endpoint took live only in memory and are lost; a delivery cut before its day was recorded is sent again | gap |
      | `notices` | Forgets | the fetched notices are a cache the next fetch fills again; the read marks are in the database | gap |
-     | `debug_session` | Forgets | a session ends with its term, and why is written to the session's record in the replicated database (`leader_change` on a cluster, `server_stopped` on a single server); the next term does not carry the collection on; its files stay on the member that ran it and follow the diagnostics bundle rules of [ADR 0120](0120-member-local-data-in-a-cluster.md) decision 3; as the next term begins it records the sessions still recorded open (an old leader that could not write the end) as ended by the leader change, and the new leader shows that record | T1 |
+     | `debug_session` | Forgets | a session ends with its term, and why is written to the session's record in the replicated database (`leader_change` on a cluster, `server_stopped` on a single server); the next term does not carry the collection on; its files stay on the member that ran it and follow the diagnostics bundle rules of [ADR 0120](0120-member-local-data-in-a-cluster.md) decision 3; as the next term begins it records the sessions still recorded open (an old leader that could not write the end) as ended by the leader change, and the new leader shows that record. A diagnostics collection likewise runs only within the term it was asked for in and reads the records through the term's view: one running when the term ends is stopped and recorded as failed within the final-write limit with the code `DIAGNOSTICS_COLLECTION_TERM_ENDED`, the next term does not carry it on, and the administrator starts a new one; one asked for between terms is refused with the same code (503); one a stopped process left running reads as failed with `DIAGNOSTICS_COLLECTION_INTERRUPTED`, and the next term writes it so as it begins (GWKS-1024) | T1 |
      | `batches` | Resumes | the unfinished batches in the database, carried on from their checkpoints; the requests in flight are sent again, and a member without the partial results file starts the batch over | gap |
      | `usage_rollup` | Resumes | the finished days not yet rolled up (`usage_rolled_days`), looked for again from the retention's start by each term | gap |
      | `usage_backfill` | Resumes | the fill's progress (`UsageRollupState`); it reads the request log of the member that leads at the time | gap |
@@ -698,7 +698,7 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
 
-<!-- translation-source-sha256: 73454fe5eb1bfbc68e2f1a54c2187fc1bc6481a58b37288df15eb4e4354326f0 ## Decision -->
+<!-- translation-source-sha256: 76af255bb5a4670c1ac5d9927c66e42a8ad02d3a3ea186cd77ca02caadcca0c5 ## Decision -->
 
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 

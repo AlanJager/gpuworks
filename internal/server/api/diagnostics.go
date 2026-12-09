@@ -152,7 +152,7 @@ const (
 func bundleDTO(b diagnostics.Bundle) dto.DiagnosticsBundle {
 	out := dto.DiagnosticsBundle{ID: b.ID, RequestedBy: b.RequestedBy, CreatedAt: b.CreatedAt.UTC().Format(time.RFC3339),
 		From: b.From.UTC().Format(time.RFC3339), To: b.To.UTC().Format(time.RFC3339), DeploymentIDs: b.Deployments,
-		InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes, Doctor: b.Doctor, State: b.State, Error: b.Error, SizeBytes: b.SizeBytes,
+		InstanceUUIDs: b.Instances, NodeUUIDs: b.Nodes, Doctor: b.Doctor, State: b.State, Code: b.Code, Error: b.Error, SizeBytes: b.SizeBytes,
 		Items: []dto.DiagnosticsBundleItem{}}
 	if b.FinishedAt != nil {
 		out.FinishedAt = b.FinishedAt.UTC().Format(time.RFC3339)
@@ -251,6 +251,9 @@ func (a *apiHandlers) postDiagnosticsBundle(w http.ResponseWriter, r *http.Reque
 	switch {
 	case errors.As(err, &pe) && pe.Code() == ErrorDiagnosticsBundleRunning:
 		writeErr(w, http.StatusConflict, err)
+	case errors.As(err, &pe) && pe.Code() == messages.ErrorDiagnosticsCollectionTermEnded:
+		// This member does not lead now: the one that does takes it.
+		writeErr(w, http.StatusServiceUnavailable, err)
 	case errors.As(err, &pe):
 		writeErr(w, http.StatusBadRequest, err)
 	case err != nil:

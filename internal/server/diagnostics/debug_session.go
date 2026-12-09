@@ -178,8 +178,11 @@ type Manager struct {
 	mu      sync.Mutex
 	current *runningSession
 	last    *DebugSession
-	// bundleRunning is the collection being built, "" when none.
-	bundleRunning string
+	// bundle is the collection being built, nil when none.
+	bundle *runningBundle
+	// term is the leadership term RunTerm holds, nil between terms: a
+	// collection runs within it (bundle_term.go).
+	term context.Context
 	// unsaved are collections whose manifest could not be written (a full
 	// disk): kept here so the list still shows them, and why they failed,
 	// until a later write of the manifest succeeds.
@@ -378,49 +381,6 @@ func (m *Manager) DebugStatus() (DebugSession, bool) {
 		return *last, true
 	}
 	return DebugSession{}, false
-}
-
-// RunTerm holds the debug session for one leadership term: the gateway the
-// session records from, the nodes it raised and the files it writes are
-// this member's, so a session does not outlive the term it ran in. As the
-// term begins it ends the sessions an earlier term left recorded open (one
-// cut off on a member that stopped, or never wrote its end); as the term
-// ends it ends this member's open session within finalWrite, which bounds
-// the nodes' stop calls and the record's write. The reason is
-// leader_change on a cluster member and server_stopped on a single server.
-func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
-	reason := EndedServerStopped
-	if m.cluster != nil {
-		reason = EndedLeaderChange
-	}
-	if m.records != nil {
-		m.recordsMu.Lock()
-		keep := ""
-		m.mu.Lock()
-		if m.current != nil {
-			keep = m.current.session.ID
-		}
-		m.mu.Unlock()
-		ended, err := m.records.EndOpenDebugSessions(ctx, keep, reason, m.now())
-		m.recordsMu.Unlock()
-		if err != nil {
-			if ctx.Err() == nil {
-				m.log.Warn("debug sessions an earlier term left open not ended", "err", err)
-			}
-		} else if len(ended) > 0 {
-			m.log.Warn("debug sessions an earlier term left open ended", "sessions", strings.Join(ended, ","), "reason", reason)
-		}
-	}
-	<-ctx.Done()
-	m.mu.Lock()
-	rs := m.current
-	m.mu.Unlock()
-	if rs == nil {
-		return
-	}
-	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWrite)
-	defer cancel()
-	m.end(final, rs, reason)
 }
 
 func (m *Manager) snapshotLocked(rs *runningSession) DebugSession {

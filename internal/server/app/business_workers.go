@@ -93,9 +93,10 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			leaderterm.Forgets("the fetched notices are a cache the next fetch fills again; the read marks are in the store"),
 			a.notices.Run),
 		// A debug session records this member's gateway and raised the
-		// nodes this member reaches, so it ends with the term it ran in.
+		// nodes this member reaches, so it ends with the term it ran in;
+		// a diagnostics collection runs within the term too.
 		leaderterm.Leader("debug_session",
-			leaderterm.Forgets("a session open when the term ends is ended with it (leader_change, server_stopped on a single server) and not carried on: its files stay on the member that ran it (ADR 0120 decision 3); the next term ends any session still recorded open and shows the record"),
+			leaderterm.Forgets("a session open when the term ends is ended with it (leader_change, server_stopped on a single server) and not carried on: its files stay on the member that ran it (ADR 0120 decision 3); the next term ends any session still recorded open and shows the record. A diagnostics collection running when the term ends is stopped and fails with DIAGNOSTICS_COLLECTION_TERM_ENDED within the final-write limit, and the administrator starts a new one; one a stopped process left running reads as DIAGNOSTICS_COLLECTION_INTERRUPTED"),
 			a.runDebugSessions),
 		// The batches in progress, resumed from their checkpoints.
 		leaderterm.Leader("batches",
