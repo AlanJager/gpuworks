@@ -315,6 +315,8 @@ func TestDeploymentEventsNameTheirInstance(t *testing.T) {
 func TestInstanceEventWireJSONNamesTheInstance(t *testing.T) {
 	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
 	a := &apiHandlers{}
+	// No event here is a memory kill, so no limit is read and no tenant
+	// handle is needed.
 	out, err := a.instanceEventDTOs(nil, []store.InstanceEvent{
 		{ID: 43, InstanceUUID: "inst-a", Kind: "state", Code: "INSTANCE_CREATED", Data: `{"state":"pending"}`, CreatedAt: created},
 		{ID: 41, Kind: "lifecycle", Code: "REPLICA_REBUILT", Data: `{"replica":1}`, CreatedAt: created},

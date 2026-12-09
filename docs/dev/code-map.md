@@ -63,6 +63,7 @@
 - `installscript`：agent 安装脚本 `/install.sh` 的唯一来源（叶子包），server 提供、SSH 向导上传、离线包内嵌的是同一份。
 - `offlinepkg`：离线包 `/dl/gpuworks-agent.run` 的构建与服务（自解压 sh：三个平台的 agent + `installscript.Script`，server 启动后第一次被请求时构建，存进 `<data_dir>/offline/`，不含 token）。
 - `tsdb` / `logstore`：内嵌时序库 + FTS5 日志检索。
+- `tenantscope`：叶子包（不依赖本仓库），独立存储（`ux.db`、`stats.db`、`logs.db`、`metrics.db`）按租户回答时收的部署与 key 集合（`Deployments`、`Keys`）；只由 store 的租户句柄读出（`DeploymentScope`、`KeyScope`，[ADR 0099](../adr/0099-resource-ownership-classified.md) 决策 5），构造函数在 store 之外的调用由预算 `tenant_scopes_built_outside_store` 守住。
 - `uxrecord` / `uxstore`：网关逐请求记录（叶子包，网关、请求存储与监控 API 共用）与它的存储：独立 `ux.db`，单写协程按 UTC 日分区写请求日志（`req_`，超出每秒预算时异常请求全留、正常请求抽样并记权重）、分布网格（`grid_`）与覆盖计数（`cnt_`，后两者按全部请求统计），保留按整日删表；请求表带 `trace_id`（不建索引，按时间窗经部署索引查找，见 `lookup.go`）。
 - `tracecontext`：叶子包，W3C Trace Context：解析 `traceparent`/`tracestate`、网关新起 trace 的时间有序 trace id、span id、按 trace id 低 56 位的比例采样；网关在 `proxy/request_identity.go` 为每个转发请求确立网关 span 并透传给引擎（ADR 0046）。
 - `rollup` / `statsdb`：用量分析的长期统计（[ADR 0055](../adr/0055-long-term-statistics.md)）。`rollup` 是累加器：网关结束的每个请求（Token 用量、服务质量）、指标入库的每个 GPU 样本、每分钟一次的持有 GPU 快照（卡时）在内存里按小时累加，取出的是增量，写失败还回去。`statsdb` 是数据目录下独立的 `stats.db`：服务质量、GPU 利用、卡时的按小时与按天表、日汇总、按保留期分批删除、补算进度。Token 用量在主库（`store/usage_stats.go`）。`app/opsstats.go` 把三者串起来：定时写出、按天汇总、按数据保留设置（`store/data_retention.go`）清理全部存储，升级时从 ux.db 补一次历史（`opsstats_backfill.go`），并实现 `api.Analytics`；复制库里 Token 用量的日汇总与保留只在 leader 上做（`opsstats_usage.go`）。

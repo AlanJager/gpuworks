@@ -146,15 +146,15 @@ tenant_table_skip='^(tenant_store[a-z_]*|cross_tenant[a-z_]*|tenant_guard[a-z_]*
 # tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
 # acrossTenants, the cross-tenant handle, is a helper of every table: a
 # statement it issues is one of its listed call sites (cross_tenant_sites).
-tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances"
-tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance"
+tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily"
+tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily"
 # The cross-tenant query builders start their statement on acrossTenants
 # and are listed call sites themselves; a chain from one is the handle's.
-tenant_handle_across_builders="liveInstancesQuery,ledgerDeploymentsQuery,yieldEventsQuery,recentScheduleEventsQuery,residencyBoundaryQuery,residencyRemovedQuery,residencyWindowQuery,residencyPriorQuery,activityReplayQuery,historyKindQuery"
-tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks,tenantDeployments,tenantInstances,tenantDeletedDeployments,acrossTenants,$tenant_handle_across_builders"
-tenant_handle_child_tables="deployment_node_requirements,lifecycle_schedules,instance_events,instance_model_files"
-tenant_handle_child_types="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile"
-tenant_handle_child_helpers="DeploymentNodeRequirement:acrossTenants,LifecycleSchedule:acrossTenants,InstanceEvent:acrossTenants,InstanceEvent:eventsUnder,InstanceModelFile:acrossTenants$(printf '%s' "$tenant_handle_across_builders" | tr ',' '\n' | sed 's/^/,InstanceEvent:/' | tr -d '\n')"
+tenant_handle_across_builders="apiKeyByPrefix,liveInstancesQuery,ledgerDeploymentsQuery,yieldEventsQuery,recentScheduleEventsQuery,residencyBoundaryQuery,residencyRemovedQuery,residencyWindowQuery,residencyPriorQuery,activityReplayQuery,historyKindQuery,openBenchmarkRunsQuery,queuedBenchmarkRunsQuery"
+tenant_handle_helpers="users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks,tenantDeployments,tenantInstances,tenantDeletedDeployments,tenantAPIKeys,keys,tenantBatches,tenantBatchFiles,batches,batchFiles,tenantBenchmarkRuns,benchmarkRuns,tenantUsageDays,usageDayRows,usageIn,acrossTenants,$tenant_handle_across_builders"
+tenant_handle_child_tables="deployment_node_requirements,lifecycle_schedules,instance_events,instance_model_files,api_key_deployments,batch_metadata,benchmark_points,notice_reads"
+tenant_handle_child_types="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,APIKeyDeployment,BatchMetadata,BenchmarkPoint,NoticeRead"
+tenant_handle_child_helpers="DeploymentNodeRequirement:acrossTenants,DeploymentNodeRequirement:requirementsOf,LifecycleSchedule:acrossTenants,LifecycleSchedule:schedulesOf,InstanceEvent:acrossTenants,InstanceEvent:eventsUnder,InstanceModelFile:acrossTenants,APIKeyDeployment:acrossTenants,APIKeyDeployment:grantsOf,APIKeyDeployment:grantsUnder,BatchMetadata:metadataOf,BatchMetadata:metadataUnder,BatchMetadata:acrossTenants,BenchmarkPoint:pointsOf,BenchmarkPoint:acrossTenants,NoticeRead:noticeReadsOf,NoticeRead:acrossTenants$(printf '%s' "$tenant_handle_across_builders" | tr ',' '\n' | sed 's/^/,InstanceEvent:/' | tr -d '\n')"
 
 # tenant_table_hits prints "file:line:text" for every production store line
 # that names a table of tenant_handle_tables or tenant_handle_child_tables in
@@ -473,6 +473,16 @@ measure() {
       | xargs grep -hE 'credentialOwner(s|Links)\(' 2>/dev/null \
       | grep -vE '^[[:space:]]*//' | grep -c . || true
     ;;
+  tenant_scopes_built_outside_store)
+    # ADR 0099 decision 5: a tenant's scope of the independent stores
+    # (tenantscope.New*) is built only by the store's tenant handle
+    # (tenant_store_scopes.go); tests may build their own. Intent:
+    # scripts/arch-constraints.md.
+    grep -rnE 'tenantscope\.New(Deployments|Keys)\(' internal cmd pkg --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' \
+      | grep -vE '^internal/server/store/tenant_store_scopes\.go:' \
+      | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c . || true
+    ;;
   store_default_tenant_uses)
     store_prod_files | grep -v '/tenant_store\.go$' \
       | xargs grep -hE 'defaultTenant\(\)' 2>/dev/null \
@@ -540,9 +550,9 @@ measure() {
       sed 's/^/    /' "$uk_dir/err" >&2
       echo BROKEN
     elif ! "$uk_dir/structcount" -dir internal/server/store \
-      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,Deployment,DeletedDeployment,Instance \
+      -type User,UserIdentity,SignInTicket,APIKey,APIKeyDeployment,ManagementSession,PlatformToken,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily \
       -measure uniquekeys \
-      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID 2>"$uk_dir/err"; then
+      -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID 2>"$uk_dir/err"; then
       sed 's/^/    /' "$uk_dir/err" >&2
       echo REFUSED
     fi
@@ -1342,6 +1352,7 @@ tree_forbids ./internal/server/proxyproto 'gpuworks/' 'proxyproto imports nothin
 tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothing from this repository (a leaf: it runs workers for a term and knows nothing of how leadership is observed)'
 tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
 tree_forbids ./internal/server/requestdrain 'gpuworks/' 'requestdrain imports nothing from this repository (a leaf: the bounded drain of the requests a serving period admitted, ADR 0109 decision 9; its owner injects sessions and the refusal)'
+tree_forbids ./internal/server/tenantscope 'gpuworks/' 'tenantscope imports nothing from this repository (a leaf: the tenant scopes the store builds and the independent stores read, ADR 0099)'
 
 # --- agent sessions -----------------------------------------------------------
 # ADR 0126 decision 3: every route keeps its class toward agent sessions

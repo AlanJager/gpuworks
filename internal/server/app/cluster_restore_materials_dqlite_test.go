@@ -75,7 +75,7 @@ func seedEveryMaterial(t *testing.T, dataDir string, st *store.Store) clusterRes
 	if err := pins.Put(seeded.sshEndpoint, seeded.sshPin); err != nil {
 		t.Fatal(err)
 	}
-	run := &store.BenchmarkRun{Name: "restore", TokenizerRef: "artifact://tokenizer-restore.json", KeepDetail: true, State: "completed"}
+	run := &store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "restore", TokenizerRef: "artifact://tokenizer-restore.json", KeepDetail: true, State: "completed"}
 	for _, row := range []any{
 		&store.InferenceModel{ModelID: "restore-catalog", PackageDigest: digest},
 		&store.Image{ImageRef: "restore:offline", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: materialTestDigest(offline), OfflineBlobBytes: int64(len(offline))},

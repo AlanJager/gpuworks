@@ -62,12 +62,12 @@ func TestOmniImageFindingAllowsEvaluatedDeployment(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.NodeUUID = "omni-node"
-	preset, err := svc.Evaluate(t.Context(), dto.EvaluateRequest{DeployRequest: req})
+	preset, err := svc.Evaluate(t.Context(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil || !preset.OK || preset.Image != compatible || hasWarningCode(preset.Warnings, messages.WarningVLLMOmniMissing) || hasWarningCode(preset.Warnings, messages.WarningVLLMOmniUnverified) {
 		t.Fatalf("template default image=%s ok=%v warnings=%v errors=%v: %v", preset.Image, preset.OK, preset.Warnings, preset.Errors, err)
 	}
 	req.Image = cuda13Runner
-	preview, err := svc.Evaluate(t.Context(), dto.EvaluateRequest{DeployRequest: req})
+	preview, err := svc.Evaluate(t.Context(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestOmniImageFindingAllowsEvaluatedDeployment(t *testing.T) {
 	if _, err := imagecatalog.ImportManifest(st, body); err != nil {
 		t.Fatal(err)
 	}
-	again, err := svc.Evaluate(t.Context(), dto.EvaluateRequest{DeployRequest: req})
+	again, err := svc.Evaluate(t.Context(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil || !again.OK || again.Image != cuda13Runner || hasWarningCode(again.Warnings, messages.WarningVLLMOmniMissing) || hasWarningCode(again.Warnings, messages.WarningVLLMOmniUnverified) {
 		t.Fatalf("evaluation after catalog update: %+v, %v", again, err)
 	}

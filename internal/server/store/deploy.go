@@ -175,13 +175,15 @@ func (s *Store) ListDeployments() ([]Deployment, error) {
 	return ds, err
 }
 
-// DeploymentsByServedName returns active rollout candidates newest-first. A
-// served name is intentionally not a database unique key: a replacement may
-// be starting while the previous deployment is still serving traffic.
-func (s *Store) DeploymentsByServedName(name string) ([]Deployment, error) {
-	var deployments []Deployment
-	err := acrossTenants(s.db).db.Where("served_name = ? AND desired_state = ?", name, "active").Order("id desc").Find(&deployments).Error
-	return deployments, err
+// DeploymentsByServedName returns tenant's active rollout candidates for
+// served name, newest-first: the gateway's fallback when its route table
+// does not have the name, read through the tenant's handle by the
+// per-tenant served-name index (ADR 0099 decision 4). A served name of
+// another tenant has none. A served name is intentionally not a database
+// unique key: a replacement may be starting while the previous deployment
+// is still serving traffic.
+func (s *Store) DeploymentsByServedName(tenant TenantID, name string) ([]Deployment, error) {
+	return s.InTenant(tenant).DeploymentsByServedName(name)
 }
 
 func (s *Store) SetDeploymentRoutingPolicy(id uint, policy string) error {
@@ -1009,7 +1011,9 @@ func (s *Store) DesiredStateForNode(nodeID uint) (proto.DesiredState, error) {
 		nodeUUID = n.UUID
 	}
 	if nodeUUID != "" {
-		_ = s.db.Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
+		// The node runs the agent-origin runs of every tenant (ADR 0099
+		// decision 6).
+		_ = acrossTenants(s.db).db.Model(&BenchmarkRun{}).Where("load_origin = ? AND state IN ?", nodeUUID, []string{"pending", "running"}).Find(&runs).Error
 		for _, run := range runs {
 			apiKey, _ := DecryptAIKey(s.secretbox, run.APIKey)
 			ds.Benchmarks = append(ds.Benchmarks, proto.BenchmarkSpec{ID: run.ID, DesiredState: "running", TargetURL: run.BaseURL, APIKey: apiKey, Model: run.Model, Mode: run.Mode, Dataset: json.RawMessage(run.Dataset), Search: json.RawMessage(run.Search), TokenizerRef: run.TokenizerRef, KeepDetail: run.KeepDetail, DetailCapMB: run.DetailCapMB})
