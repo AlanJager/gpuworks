@@ -94,3 +94,22 @@ test("a topology without a matrix (only the cards' NUMA nodes) shows no link tab
 	render(wrap(<TopologyMatrix topology={numaOnly} />));
 	assert.equal(screen.queryByRole("table"), null);
 });
+
+test("Ascend 950DT UB links follow server tier=fast in both the graph and matrix", () => {
+	const ub = link("UB", 6, "fast");
+	const ubMesh = JSON.parse(JSON.stringify({
+		gpus: gpus([-1, -1, -1]),
+		matrix: [[self, ub, ub], [ub, self, ub], [ub, ub, self]],
+		fast_cliques: [[0, 1, 2]], nvlink_cliques: [[0, 1, 2]], numa_groups: {},
+		spread: { numa: [], cross_cpu_pairs: [] },
+	})) as Topology;
+	render(wrap(<>
+		<TopologySpreadNotice topology={ubMesh} />
+		<TopologyGraph topology={ubMesh} />
+		<TopologyMatrix topology={ubMesh} />
+	</>));
+	assert.equal(screen.queryByRole("alert"), null);
+	assert.ok(screen.getByText("High-speed links 3"));
+	assert.ok(screen.getAllByText("UB").length >= 9, "3 graph edge labels plus 6 matrix cells");
+	assert.equal(screen.getAllByText("High-speed link").length, 2, "both graph and matrix legends show fast links");
+});

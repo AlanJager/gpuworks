@@ -90,3 +90,29 @@ func TestTopologyWithoutKnownNUMAStaysEmpty(t *testing.T) {
 		t.Fatal("a topology without a matrix counted as one")
 	}
 }
+
+func TestParseTopoJSONDoesNotEraseParsedNUMAWithUnknownReportedNUMA(t *testing.T) {
+	raw := "\tNPU0\tNPU1\tCPU Affinity\tNUMA Affinity\n" +
+		"NPU0\t X \tUB\t0-31\t0\n" +
+		"NPU1\tUB\t X \t32-63\t1\n"
+	js := parseTopoJSON(raw, []proto.GPUInfo{
+		{Index: 0, NUMANode: -1},
+		{Index: 1, NUMANode: -1},
+	})
+	if js == "" {
+		t.Fatal("parseTopoJSON returned empty")
+	}
+	var topo topoparse.Topology
+	if err := json.Unmarshal([]byte(js), &topo); err != nil {
+		t.Fatal(err)
+	}
+	if topo.GPUs[0].NUMANode != 0 || topo.GPUs[1].NUMANode != 1 {
+		t.Fatalf("GPUs = %+v, want NUMA 0 and 1 preserved", topo.GPUs)
+	}
+	if len(topo.NUMAGroups[0]) != 1 || len(topo.NUMAGroups[1]) != 1 {
+		t.Fatalf("NUMAGroups = %+v", topo.NUMAGroups)
+	}
+	if len(topo.FastCliques) != 1 || len(topo.FastCliques[0]) != 2 {
+		t.Fatalf("FastCliques = %+v, want [0 1]", topo.FastCliques)
+	}
+}

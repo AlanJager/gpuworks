@@ -124,6 +124,11 @@ func ClassOf(token string) (LinkClass, int) {
 		bonds, _ := strconv.Atoi(t[2:])
 		return LinkNVLink, bonds
 	}
+	// UB (UnifiedBus) is the high-speed interconnect on Ascend 950 series
+	// (`npu-smi info -t topo` Legend: "UB = Connection traversing UB.").
+	if t == "UB" {
+		return LinkNVLink, 0
+	}
 	if strings.HasPrefix(t, "ICN") {
 		bonds := 0
 		if n, err := strconv.Atoi(t[3:]); err == nil {

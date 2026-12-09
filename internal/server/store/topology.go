@@ -22,7 +22,7 @@ func parseTopoJSON(raw string, reported ...[]proto.GPUInfo) string {
 		}
 		topo.NUMAGroups = map[int][]int{}
 		for i := range topo.GPUs {
-			if numa, ok := numaByIndex[topo.GPUs[i].Index]; ok {
+			if numa, ok := numaByIndex[topo.GPUs[i].Index]; ok && numa >= 0 {
 				topo.GPUs[i].NUMANode = numa
 			}
 			if topo.GPUs[i].NUMANode >= 0 {
