@@ -12,6 +12,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // keepBundle writes a ready collection into m's directory as a finished
@@ -57,16 +59,15 @@ type peerView struct {
 	self uint64
 }
 
-func (v peerView) Members(context.Context) ([]ClusterMember, error) {
-	out := make([]ClusterMember, len(v.c.members))
+func (v peerView) Members(context.Context) ([]memberdata.Member, error) {
+	out := make([]memberdata.Member, len(v.c.members))
 	for i, m := range v.c.members {
-		m.Self = m.ID == v.self
-		out[i] = m
+		out[i] = memberdata.Member{ID: m.ID, Name: MemberName(m), Self: m.ID == v.self}
 	}
 	return out, nil
 }
 
-func (v peerView) AskBundles(_ context.Context, member ClusterMember, question []byte) ([]byte, error) {
+func (v peerView) AskBundles(_ context.Context, member memberdata.Member, question []byte) ([]byte, error) {
 	v.c.mu.Lock()
 	v.c.asked[member.ID]++
 	down, limit := v.c.down[member.ID], v.c.limit
@@ -77,7 +78,7 @@ func (v peerView) AskBundles(_ context.Context, member ClusterMember, question [
 	return v.c.managers[member.ID].AnswerBundles(question, limit)
 }
 
-func (v peerView) OpenBundle(_ context.Context, member ClusterMember, id string) (io.ReadCloser, int64, error) {
+func (v peerView) OpenBundle(_ context.Context, member memberdata.Member, id string) (io.ReadCloser, int64, error) {
 	v.c.mu.Lock()
 	refused := v.c.down[member.ID] || v.c.noStream[member.ID]
 	v.c.mu.Unlock()
@@ -175,7 +176,7 @@ func TestACollectionIsOpenedFromTheMemberThatKeepsIt(t *testing.T) {
 	if _, err := c.managers[1].LocateBundle(t.Context(), "../etc"); !errors.Is(err, ErrBundleNotFound) {
 		t.Fatalf("locate of a bad id = %v", err)
 	}
-	if _, _, err := c.managers[1].OpenKeptBundle(t.Context(), KeptBundle{local: true}); err == nil {
+	if _, _, err := c.managers[1].OpenKeptBundle(t.Context(), KeptBundle{member: memberdata.Member{Self: true}}); err == nil {
 		t.Fatal("a local collection opened as another member's")
 	}
 }

@@ -298,6 +298,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	a.obs = obs
+	obs.reachMembers(a)
 	ctrl.SetInstanceViews(px, obs)
 	diag := newDiagnostics(cfg, st, h, obs, px, a.memberBundles(), log)
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {

@@ -193,14 +193,17 @@ type Deps struct {
 	Server ServerSettings
 
 	// Metrics + logs. Decoupled from the tsdb/logstore packages via callbacks.
-	MetricsQuery func(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]dto.MonitorSeries, error)
+	// On a control-plane cluster MetricsQuery, LogsSearch, LogsContext and
+	// LogsHistogram read every member's part and say which members they
+	// cover (ADR 0120 decision 4.2).
+	MetricsQuery func(ctx context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsAnswer, error)
 	// MetricsLatest accepts an optional inclusive upper bound, applied before
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
-	LogsSearch    func(filter LogsFilter) (LogsPage, error)
-	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
-	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	LogsSearch    func(ctx context.Context, filter LogsFilter) (LogsPage, error)
+	LogsContext   func(ctx context.Context, anchor LogsAnchor) (LogsWindow, error)
+	LogsHistogram func(ctx context.Context, filter LogsFilter, bucketMS int64) (LogsBuckets, error)
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see

@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -30,23 +31,22 @@ type memberBundlePeers struct {
 	down     map[uint64]bool
 }
 
-func (p *memberBundlePeers) Members(context.Context) ([]diagnostics.ClusterMember, error) {
-	out := make([]diagnostics.ClusterMember, len(p.members))
+func (p *memberBundlePeers) Members(context.Context) ([]memberdata.Member, error) {
+	out := make([]memberdata.Member, len(p.members))
 	for i, m := range p.members {
-		m.Self = m.ID == p.self
-		out[i] = m
+		out[i] = memberdata.Member{ID: m.ID, Name: diagnostics.MemberName(m), Self: m.ID == p.self}
 	}
 	return out, nil
 }
 
-func (p *memberBundlePeers) AskBundles(_ context.Context, member diagnostics.ClusterMember, question []byte) ([]byte, error) {
+func (p *memberBundlePeers) AskBundles(_ context.Context, member memberdata.Member, question []byte) ([]byte, error) {
 	if p.down[member.ID] {
 		return nil, errors.New("connection refused")
 	}
 	return p.managers[member.ID].AnswerBundles(question, 64<<10)
 }
 
-func (p *memberBundlePeers) OpenBundle(_ context.Context, member diagnostics.ClusterMember, id string) (io.ReadCloser, int64, error) {
+func (p *memberBundlePeers) OpenBundle(_ context.Context, member memberdata.Member, id string) (io.ReadCloser, int64, error) {
 	if p.down[member.ID] {
 		return nil, 0, errors.New("connection refused")
 	}
@@ -136,7 +136,7 @@ func TestDiagnosticsBundlesAcrossClusterMembers(t *testing.T) {
 	peers.down[3] = true
 	if rec := call("/api/v1/diagnostics/bundles"); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"bundles":[`+
 		bundle("bundle-b", "2026-12-01T10:01:00Z", "member-b:9001")+","+bundle("bundle-a", "2026-12-01T10:00:00Z", "member-a:9001")+
-		`],"unavailable_members":["member-c:9001"],`+limits+`}` {
+		`],`+limits+`,"partial":true,"unavailable_members":["member-c:9001"]}` {
 		t.Fatalf("list with a member down = %d %s", rec.Code, rec.Body.String())
 	}
 	unavailable := `{"code":"DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE","error":"the collection is kept on a control-plane member that did not answer","params":{"bundle":"bundle-c","member":"member-c:9001"}}`

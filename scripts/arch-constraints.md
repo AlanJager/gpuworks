@@ -1826,6 +1826,33 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 初值 22：登记表的 18 条物料路径与 4 条扇出路径，矩阵里还没有一行在换主后读它们（`K1` 跑的是不读分词器文件的估算评测，
 `O4` 只看样本仍在某个成员上写入，不是跨成员的扇出查询）。矩阵用例目前不在任何 CI 里运行，只在 vet 里编译。
 
+### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797）
+
+意图：控制面集群上，日志（`logs.db`）、指标样本（`metrics.db`）与请求记录（`ux.db`）是成员本地数据，留在接收它的成员上；
+读取要经 `internal/server/obsfan` 问每个成员、按时间合并，并带出 `partial` 与 `unavailable_members`
+（[ADR 0120](../docs/adr/0120-member-local-data-in-a-cluster.md) 决策 4.2，扇出与游标在 `internal/server/memberdata`）。
+直接调用 obsingest 的 `TSDB()`、`Logs()`、`UX()` 去读，只看得到本成员的那一份，换主之后旧 leader 上的历史就看不见了（GWKS-797 现象 b）。
+新的列表或查询接口若直接读这三个存储，计数就会上升。
+计数对象是 `internal/server` 生产代码里 `.TSDB()`、`.Logs()`、`.UX()` 的出现处，单位是行。
+
+```sh
+grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
+  | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
+  | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \
+  | grep -vE '\.(TSDB|Logs|UX)\(\)\.(WriteBatch|Append|Retain|Checkpoint|SetLimits|Observe|Sync)\(' | grep -c .
+```
+
+排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
+（`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`）；`app/diagnostics.go`
+（诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）。
+初值 13：改动前 master 上实测 17 处，本改动把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
+剩下的 13 处是还没扇出的读取，只降不升：监控中心与请求记录（`app.go` 把 `TSDB()`、`UX()` 交给监控服务，
+`analytics_api.go`、`opsstats_backfill.go`）、`MetricsLatest` 与主机内存（`observability.go`）、AI 助手的种子日志
+（`aicontext.go`、`aitasks.go`）、体验环境的历史（`experience_history.go`）、PD 校验（`business_workers.go`）与用量统计（`app.go`）。
+其中请求记录分页属于决策 4.2，是 GWKS-797 的后续提交；统计汇总归决策 4.3、4.4。
+看不到的：把存储先存进变量或结构体字段再读（`ls := obs.Logs()` 之后的 `ls.Search`），只在取出的那一行计一次；在评审里拦。
+
 ---
 
 ## 依赖方向检查

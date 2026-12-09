@@ -398,6 +398,7 @@
     "METRIC_UNKNOWN": "没有名为“{{metric}}”的指标。相近的有：{{similar}}。",
     "LOGS_FILTER_INVALID": "日志筛选中的级别或来源无效。",
     "LOGS_CONTEXT_INVALID": "上下文需要行定位且窗口为 0-1000 行。",
+    "LOGS_CURSOR_INVALID": "日志翻页游标无效，请从第一页重新检索。",
     "LOGS_FILTER_INSTANCES_CONFLICT": "日志筛选不能同时指定 instance 和 instances，两者只能二选一。",
     "LOGS_FILTER_INSTANCES_TOO_MANY": "日志筛选的 instances 列表有 {{count}} 个，超过上限 {{maximum}} 个。",
     "TERMINAL_TARGET_UNSUPPORTED": "不支持终端目标“{{target}}”。",

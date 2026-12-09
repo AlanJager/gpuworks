@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // memberBundlesModule is the name the member route asks a member's
@@ -30,17 +31,17 @@ func (a *App) memberBundles() *memberBundles {
 }
 
 // Members are the members the route knows, this one marked Self.
-func (p *memberBundles) Members(ctx context.Context) ([]diagnostics.ClusterMember, error) {
-	return p.app.bundleRouteMembers(ctx)
+func (p *memberBundles) Members(ctx context.Context) ([]memberdata.Member, error) {
+	return p.app.routeMembers(ctx)
 }
 
 // AskBundles asks member's diagnostics over the member route.
-func (p *memberBundles) AskBundles(ctx context.Context, member diagnostics.ClusterMember, question []byte) ([]byte, error) {
+func (p *memberBundles) AskBundles(ctx context.Context, member memberdata.Member, question []byte) ([]byte, error) {
 	return p.app.askMember(ctx, member.ID, memberBundlesModule, question)
 }
 
 // OpenBundle streams member's archive over the member route.
-func (p *memberBundles) OpenBundle(ctx context.Context, member diagnostics.ClusterMember, id string) (io.ReadCloser, int64, error) {
+func (p *memberBundles) OpenBundle(ctx context.Context, member memberdata.Member, id string) (io.ReadCloser, int64, error) {
 	return p.app.streamMemberBundle(ctx, member.ID, id)
 }
 

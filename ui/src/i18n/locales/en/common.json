@@ -398,6 +398,7 @@
     "METRIC_UNKNOWN": "No metric is named \"{{metric}}\". Similar: {{similar}}.",
     "LOGS_FILTER_INVALID": "Unknown level or source in the log filter.",
     "LOGS_CONTEXT_INVALID": "Context needs a line reference and a 0-1000 line window.",
+    "LOGS_CURSOR_INVALID": "The log page cursor is not one a page gave; search again from the first page.",
     "LOGS_FILTER_INSTANCES_CONFLICT": "The log filter cannot combine `instance` and `instances`; use only one at a time.",
     "LOGS_FILTER_INSTANCES_TOO_MANY": "The log filter's `instances` list has {{count}} entries, which exceeds the {{maximum}} limit.",
     "TERMINAL_TARGET_UNSUPPORTED": "Terminal target “{{target}}” is not supported.",

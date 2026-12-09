@@ -7,10 +7,9 @@ import (
 	"fmt"
 	"io"
 	"sort"
-	"strconv"
 	"strings"
-	"sync"
-	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // On a control-plane cluster each member keeps the collections it made
@@ -26,14 +25,14 @@ import (
 // none.
 type BundlePeers interface {
 	// Members are the cluster's members as this one knows them, itself
-	// included (Self), or an error when the membership is not known.
-	Members(ctx context.Context) ([]ClusterMember, error)
+	// included (Self): memberdata.MemberList.
+	Members(ctx context.Context) ([]memberdata.Member, error)
 	// AskBundles asks member what AnswerBundles answers there to question.
-	AskBundles(ctx context.Context, member ClusterMember, question []byte) ([]byte, error)
+	AskBundles(ctx context.Context, member memberdata.Member, question []byte) ([]byte, error)
 	// OpenBundle streams the archive of member's ready collection id; size
 	// is its length, -1 when the member did not say. ErrBundleNotFound: the
 	// member answered that it keeps no such collection ready.
-	OpenBundle(ctx context.Context, member ClusterMember, id string) (body io.ReadCloser, size int64, err error)
+	OpenBundle(ctx context.Context, member memberdata.Member, id string) (body io.ReadCloser, size int64, err error)
 }
 
 // SetBundlePeers makes the list and the downloads cover the collections the
@@ -42,42 +41,38 @@ func (m *Manager) SetBundlePeers(p BundlePeers) { m.peers = p }
 
 // memberBundleAsk bounds each member's answer to a list: a member that is
 // down costs the list this long, not the client's whole request.
-var memberBundleAsk = 3 * time.Second
+var memberBundleAsk = memberdata.DefaultWait
 
 // MemberName is how a list names a member: its database address, the name
 // the cluster's status and console give it.
 func MemberName(member ClusterMember) string {
-	if member.Address != "" {
-		return member.Address
-	}
-	return "member-" + strconv.FormatUint(member.ID, 10)
+	return memberdata.MemberName(member.ID, member.Address)
 }
 
 // KeptBundle is a collection and the member that keeps it.
 type KeptBundle struct {
 	Bundle
-	// Member names the member that keeps it (MemberName); empty on a single
-	// server.
+	// Member names the member that keeps it (memberdata.Member.Name);
+	// empty on a single server.
 	Member string
 	// ItemsOmitted says the member left the collection's items out of its
 	// answer to fit the member route's bound; the collection itself is
 	// whole. Only another member's collection in a list can be so.
 	ItemsOmitted bool
 	// member is the member that keeps it, for a download.
-	member ClusterMember
-	local  bool
+	member memberdata.Member
 }
 
 // Local says this member keeps the collection.
-func (k KeptBundle) Local() bool { return k.local }
+func (k KeptBundle) Local() bool { return k.member.Self }
 
 // BundleListing is every member's collections, newest first, and the
 // members that did not answer.
 type BundleListing struct {
 	Bundles []KeptBundle
-	// Unavailable names the members that gave no answer (MemberName),
-	// sorted; their collections are not in Bundles.
-	Unavailable []string
+	// Coverage names the members that gave no answer, sorted; their
+	// collections are not in Bundles.
+	memberdata.Coverage
 }
 
 // ErrBundleNotFound: no member that answered keeps the collection.
@@ -96,30 +91,28 @@ func (e *BundleMemberUnavailableError) Error() string {
 }
 func (e *BundleMemberUnavailableError) Unwrap() error { return e.Err }
 
-// ListBundles lists every member's collections. Without peers, or when the
-// membership is not known, it lists this member's alone, unnamed.
+// errNoAnswer stands for the answer of a member that gave none, in the
+// error that names it.
+var errNoAnswer = errors.New("the member did not answer")
+
+// ListBundles lists every member's collections. Without peers it lists
+// this member's alone, unnamed.
 func (m *Manager) ListBundles(ctx context.Context) BundleListing {
-	own := m.Bundles()
-	members, self, err := m.bundleMembers(ctx)
-	out := BundleListing{Bundles: make([]KeptBundle, 0, len(own))}
-	for _, b := range own {
-		out.Bundles = append(out.Bundles, KeptBundle{Bundle: b, Member: self.name(), member: self.ClusterMember, local: true})
+	gathered, err := m.askMembers(ctx, memberBundleQuestion{})
+	if err != nil {
+		// Only this member's own answer fails the read, and it cannot.
+		return BundleListing{}
 	}
-	if err != nil || len(members) == 0 {
-		return out
+	out := BundleListing{Coverage: gathered.Coverage}
+	for _, part := range gathered.Parts {
+		for _, b := range part.Value.Bundles {
+			out.Bundles = append(out.Bundles, KeptBundle{Bundle: b, Member: part.Member.Name, ItemsOmitted: part.Value.omitted[b.ID], member: part.Member})
+		}
 	}
-	answers := m.askMembers(ctx, members, memberBundleQuestion{})
-	for _, a := range answers {
-		if a.err != nil {
-			out.Unavailable = append(out.Unavailable, MemberName(a.member))
-			continue
-		}
-		for _, b := range a.answer.Bundles {
-			out.Bundles = append(out.Bundles, KeptBundle{Bundle: b, Member: MemberName(a.member), ItemsOmitted: a.answer.omitted[b.ID], member: a.member})
-		}
+	if out.Bundles == nil {
+		out.Bundles = []KeptBundle{}
 	}
 	sort.SliceStable(out.Bundles, func(i, j int) bool { return out.Bundles[i].CreatedAt.After(out.Bundles[j].CreatedAt) })
-	sort.Strings(out.Unavailable)
 	return out
 }
 
@@ -131,29 +124,22 @@ func (m *Manager) LocateBundle(ctx context.Context, id string) (KeptBundle, erro
 	if !validID(id) {
 		return KeptBundle{}, ErrBundleNotFound
 	}
-	members, self, err := m.bundleMembers(ctx)
 	if b, ok := m.Bundle(id); ok {
-		return KeptBundle{Bundle: b, Member: self.name(), member: self.ClusterMember, local: true}, nil
+		return KeptBundle{Bundle: b, Member: m.selfName(ctx), member: memberdata.Member{Self: true}}, nil
 	}
-	if err != nil || len(members) == 0 {
+	gathered, err := m.askMembers(ctx, memberBundleQuestion{Bundle: id})
+	if err != nil {
 		return KeptBundle{}, ErrBundleNotFound
 	}
-	var silent []string
-	var cause error
-	for _, a := range m.askMembers(ctx, members, memberBundleQuestion{Bundle: id}) {
-		if a.err != nil {
-			silent, cause = append(silent, MemberName(a.member)), a.err
-			continue
-		}
-		for _, b := range a.answer.Bundles {
+	for _, part := range gathered.Parts {
+		for _, b := range part.Value.Bundles {
 			if b.ID == id {
-				return KeptBundle{Bundle: b, Member: MemberName(a.member), ItemsOmitted: a.answer.omitted[b.ID], member: a.member}, nil
+				return KeptBundle{Bundle: b, Member: part.Member.Name, ItemsOmitted: part.Value.omitted[b.ID], member: part.Member}, nil
 			}
 		}
 	}
-	if len(silent) > 0 {
-		sort.Strings(silent)
-		return KeptBundle{}, &BundleMemberUnavailableError{Members: silent, Err: cause}
+	if len(gathered.Unavailable) > 0 {
+		return KeptBundle{}, &BundleMemberUnavailableError{Members: gathered.Unavailable, Err: errNoAnswer}
 	}
 	return KeptBundle{}, ErrBundleNotFound
 }
@@ -163,7 +149,7 @@ func (m *Manager) LocateBundle(ctx context.Context, id string) (KeptBundle, erro
 // a member that cannot stream it is a *BundleMemberUnavailableError naming
 // it.
 func (m *Manager) OpenKeptBundle(ctx context.Context, kept KeptBundle) (io.ReadCloser, int64, error) {
-	if kept.local || m.peers == nil {
+	if kept.Local() || m.peers == nil {
 		return nil, 0, errors.New("the collection is not kept on another member")
 	}
 	body, size, err := m.peers.OpenBundle(ctx, kept.member, kept.ID)
@@ -176,74 +162,67 @@ func (m *Manager) OpenKeptBundle(ctx context.Context, kept KeptBundle) (io.ReadC
 	return body, size, nil
 }
 
-// selfMember is this member as a list names it; the zero value is a single
-// server's, unnamed.
-type selfMember struct {
-	ClusterMember
-	known bool
+// askMembers asks every member what it keeps (memberdata.FanOut): this
+// member's own collections read here, the others' over the member route,
+// each within memberBundleAsk.
+func (m *Manager) askMembers(ctx context.Context, q memberBundleQuestion) (memberdata.Gathered[memberBundles], error) {
+	var members memberdata.MemberList
+	if m.peers != nil {
+		members = func(ctx context.Context) ([]memberdata.Member, error) {
+			list, err := m.peers.Members(ctx)
+			if err != nil {
+				m.log.Warn("diagnostics collections: the cluster membership is not known; listing this member's alone", "err", err)
+			}
+			return list, err
+		}
+	}
+	question, err := json.Marshal(q)
+	if err != nil {
+		return memberdata.Gathered[memberBundles]{}, err
+	}
+	return memberdata.FanOut[memberBundles]{
+		Members: members,
+		Wait:    memberBundleAsk,
+		Answer: func(ctx context.Context, member memberdata.Member) (memberBundles, error) {
+			if member.Self {
+				return m.ownBundles(q), nil
+			}
+			raw, err := m.peers.AskBundles(ctx, member, question)
+			if err != nil {
+				return memberBundles{}, err
+			}
+			return decodeMemberBundles(raw)
+		},
+	}.Gather(ctx)
 }
 
-func (s selfMember) name() string {
-	if !s.known {
+// selfName is this member's name in a list: empty on a single server or
+// when the membership is not known.
+func (m *Manager) selfName(ctx context.Context) string {
+	if m.peers == nil {
 		return ""
 	}
-	return MemberName(s.ClusterMember)
-}
-
-// bundleMembers are the other members to ask, and this one.
-func (m *Manager) bundleMembers(ctx context.Context) ([]ClusterMember, selfMember, error) {
-	if m.peers == nil {
-		return nil, selfMember{}, nil
-	}
-	all, err := m.peers.Members(ctx)
+	members, err := m.peers.Members(ctx)
 	if err != nil {
-		m.log.Warn("diagnostics collections: the cluster membership is not known; listing this member's alone", "err", err)
-		return nil, selfMember{}, err
+		return ""
 	}
-	var self selfMember
-	others := make([]ClusterMember, 0, len(all))
-	for _, member := range all {
+	for _, member := range members {
 		if member.Self {
-			self = selfMember{ClusterMember: member, known: true}
-			continue
+			return member.Name
 		}
-		others = append(others, member)
 	}
-	return others, self, nil
+	return ""
 }
 
-type memberBundleAnswer struct {
-	member ClusterMember
-	answer memberBundles
-	err    error
-}
-
-// askMembers asks every member at once, each within memberBundleAsk, and
-// answers in the members' order.
-func (m *Manager) askMembers(ctx context.Context, members []ClusterMember, q memberBundleQuestion) []memberBundleAnswer {
-	question, err := json.Marshal(q)
-	out := make([]memberBundleAnswer, len(members))
-	var wg sync.WaitGroup
-	for i, member := range members {
-		out[i].member = member
-		if err != nil {
-			out[i].err = err
-			continue
-		}
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			askCtx, cancel := context.WithTimeout(ctx, memberBundleAsk)
-			defer cancel()
-			raw, err := m.peers.AskBundles(askCtx, member, question)
-			if err == nil {
-				out[i].answer, err = decodeMemberBundles(raw)
-			}
-			out[i].err = err
-		}()
+// ownBundles is this member's answer to q, whole.
+func (m *Manager) ownBundles(q memberBundleQuestion) memberBundles {
+	if q.Bundle == "" {
+		return memberBundles{Bundles: m.Bundles()}
 	}
-	wg.Wait()
-	return out
+	if b, ok := m.Bundle(q.Bundle); ok {
+		return memberBundles{Bundles: []Bundle{b}}
+	}
+	return memberBundles{}
 }
 
 // memberBundleQuestion is what one member asks another: every collection it

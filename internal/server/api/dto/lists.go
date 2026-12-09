@@ -396,3 +396,17 @@ type TemplateWeightMatch struct {
 	Subfolder    string `json:"subfolder,omitempty"`
 	ReuseModelID uint   `json:"reuse_model_id,omitempty"`
 }
+
+// Coverage says which control-plane members a read over member-local data
+// covers. Each member keeps the logs, samples and request records it
+// received, and a read asks every member for its part (ADR 0120 decision
+// 4.2, docs/adr/0120-member-local-data-in-a-cluster.md). Partial says the
+// answer may lack what some member holds; UnavailableMembers names the
+// members that did not answer, or did not answer in full (none named: the
+// membership itself was not known, so only the serving member's part is
+// in). Both are absent on a single server and when every member answered.
+// A client shows a gap where a member did not answer, never zero.
+type Coverage struct {
+	Partial            bool     `json:"partial,omitempty"`
+	UnavailableMembers []string `json:"unavailable_members,omitempty"`
+}

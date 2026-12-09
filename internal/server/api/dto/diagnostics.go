@@ -71,13 +71,13 @@ type DiagnosticsBundleStart struct {
 // DiagnosticsBundles lists the kept collections, newest first, with the
 // bounds a new one may take. On a control-plane cluster each member keeps
 // the collections it made and the list asks every member (ADR 0120
-// decision 3); UnavailableMembers names the members that did not answer,
-// whose collections are not listed. It is absent when every member
-// answered, and on a single server.
+// decision 3); Coverage names the members that did not answer, whose
+// collections are not listed. It is absent when every member answered,
+// and on a single server.
 type DiagnosticsBundles struct {
-	Bundles            []DiagnosticsBundle      `json:"bundles"`
-	UnavailableMembers []string                 `json:"unavailable_members,omitempty"`
-	Limits             DiagnosticsBundlesLimits `json:"limits"`
+	Bundles []DiagnosticsBundle      `json:"bundles"`
+	Limits  DiagnosticsBundlesLimits `json:"limits"`
+	Coverage
 }
 
 // DiagnosticsBundlesLimits are the server's collection bounds.

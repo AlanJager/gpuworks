@@ -121,6 +121,9 @@ func (a *App) memberAnswerer(name string) MemberAnswerer {
 	if own := a.ownBundleAnswerer(name); own != nil {
 		return own
 	}
+	if own := a.ownObservabilityAnswerer(name); own != nil {
+		return own
+	}
 	if a.ext == nil {
 		return nil
 	}

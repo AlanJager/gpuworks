@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // memberBundleStreamPrefix is the member route's path a member streams
@@ -85,10 +86,11 @@ func (a *App) streamMemberBundle(ctx context.Context, member uint64, id string) 
 	return forward.openBundle(ctx, member, id)
 }
 
-// bundleRouteMembers are the members this member's route knows: the
-// membership it last confirmed, or, while it has none recent enough, the
-// members it has routes to, named by id. This member is marked Self.
-func (a *App) bundleRouteMembers(context.Context) ([]diagnostics.ClusterMember, error) {
+// routeMembers are the members this member's route knows: the membership
+// it last confirmed, named by database address, or, while it has none
+// recent enough, the members it has routes to, named by id. This member is
+// marked Self.
+func (a *App) routeMembers(context.Context) ([]memberdata.Member, error) {
 	forward, err := a.memberRouteForward()
 	if err != nil {
 		return nil, err
@@ -99,18 +101,18 @@ func (a *App) bundleRouteMembers(context.Context) ([]diagnostics.ClusterMember, 
 	}
 	if forward.members != nil {
 		if members, ok := forward.members(); ok {
-			out := make([]diagnostics.ClusterMember, 0, len(members))
+			out := make([]memberdata.Member, 0, len(members))
 			for _, m := range members {
-				out = append(out, diagnostics.ClusterMember{ID: m.ID, Address: m.Address, Role: m.Role, Self: m.ID == self})
+				out = append(out, memberdata.Member{ID: m.ID, Name: memberdata.MemberName(m.ID, m.Address), Self: m.ID == self})
 			}
 			return out, nil
 		}
 	}
 	forward.mu.Lock()
-	out := []diagnostics.ClusterMember{{ID: self, Self: true}}
+	out := []memberdata.Member{{ID: self, Name: memberdata.MemberName(self, ""), Self: true}}
 	for id := range forward.routes {
 		if id != self {
-			out = append(out, diagnostics.ClusterMember{ID: id})
+			out = append(out, memberdata.Member{ID: id, Name: memberdata.MemberName(id, "")})
 		}
 	}
 	forward.mu.Unlock()

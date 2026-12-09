@@ -117,6 +117,7 @@ const (
 	ErrorLogsFilterInvalid                      = "LOGS_FILTER_INVALID"
 	ErrorQueryWindowInvalid                     = "QUERY_WINDOW_INVALID"
 	ErrorLogsContextInvalid                     = "LOGS_CONTEXT_INVALID"
+	ErrorLogsCursorInvalid                      = "LOGS_CURSOR_INVALID"
 	ErrorLogsFilterInstancesConflict            = "LOGS_FILTER_INSTANCES_CONFLICT"
 	ErrorLogsFilterInstancesTooMany             = "LOGS_FILTER_INSTANCES_TOO_MANY"
 	ErrorTerminalTargetUnsupported              = "TERMINAL_TARGET_UNSUPPORTED"

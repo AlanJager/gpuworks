@@ -190,7 +190,7 @@ func (a *apiHandlers) getDiagnosticsBundles(w http.ResponseWriter, r *http.Reque
 		for _, b := range list.Bundles {
 			out.Bundles = append(out.Bundles, keptBundleDTO(b))
 		}
-		out.UnavailableMembers = list.Unavailable
+		out.Coverage = dto.Coverage{Partial: list.Partial, UnavailableMembers: list.Unavailable}
 	}
 	writeJSON(w, http.StatusOK, out)
 }

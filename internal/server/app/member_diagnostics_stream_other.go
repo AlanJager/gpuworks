@@ -6,7 +6,7 @@ import (
 	"context"
 	"io"
 
-	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // streamMemberBundle has no member to stream from on a server without the
@@ -15,8 +15,7 @@ func (a *App) streamMemberBundle(context.Context, uint64, string) (io.ReadCloser
 	return nil, 0, ErrNotClusterMember
 }
 
-// bundleRouteMembers has no members on a server without the cluster
-// runtime.
-func (a *App) bundleRouteMembers(context.Context) ([]diagnostics.ClusterMember, error) {
+// routeMembers has no members on a server without the cluster runtime.
+func (a *App) routeMembers(context.Context) ([]memberdata.Member, error) {
 	return nil, ErrNotClusterMember
 }
