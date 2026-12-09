@@ -151,11 +151,43 @@ func TestRefusePreServerYAMLEnv(t *testing.T) {
 			if !errors.As(err, &product) || product.Code() != messages.ErrorInstallationPredatesServerYAML {
 				t.Fatalf("err = %v", err)
 			}
-			if p := product.Params(); p["dir"] != "/opt/gpuworks/server" || p["found"] != tc.found {
+			if p := product.Params(); p["dir"] != "/opt/gpuworks/server" || p["found"] != tc.found ||
+				p["fix"] != "gpuworks install --dir /opt/gpuworks/server" {
 				t.Fatalf("params = %v", p)
 			}
 			if !strings.Contains(err.Error(), "v26.11 or v26.12") {
 				t.Fatalf("fallback = %q", err.Error())
+			}
+		})
+	}
+}
+
+// With --config the variables are not read, and serve says so once rather
+// than drop an operator's override without a word.
+func TestServeWithConfigWarnsAboutIgnoredPreServerYAMLEnv(t *testing.T) {
+	env := map[string]string{"GPUWORKS_ADDR": ":8800", "GPUWORKS_DATA_DIR": "/srv/data"}
+	getenv := func(name string) string { return env[name] }
+	for _, tc := range []struct {
+		name   string
+		config string
+		given  map[string]bool
+		want   string
+	}{
+		{name: "with config", config: "/opt/gpuworks/server/server.yaml", want: "vars=GPUWORKS_ADDR,GPUWORKS_DATA_DIR"},
+		{name: "flag given", config: "/opt/gpuworks/server/server.yaml", given: map[string]bool{"addr": true}, want: "vars=GPUWORKS_DATA_DIR"},
+		{name: "without config", config: ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var out bytes.Buffer
+			warnIgnoredPreServerYAMLEnv(slog.New(slog.NewTextHandler(&out, nil)), tc.config, tc.given, getenv)
+			if tc.want == "" {
+				if out.Len() != 0 {
+					t.Fatalf("log = %s", out.String())
+				}
+				return
+			}
+			if got := out.String(); !strings.Contains(got, "level=WARN") || !strings.Contains(got, tc.want) {
+				t.Fatalf("log = %s", got)
 			}
 		})
 	}
@@ -331,6 +363,37 @@ func TestTrustedProxyConsoleLoginAndPasswordChange(t *testing.T) {
 			}
 			cookie = nil
 			post("login", loginBody(newPassword), http.StatusOK, "")
+		})
+	}
+}
+
+// uninstall, restart and stop log their failure as install and upgrade do:
+// in a build with an error-code mapping the line carries the refusal's code
+// and params, and nothing in the installation changes.
+func TestInstalledCommandsLogTheRefusalsCode(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "install.json"), []byte(`{"version":1}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mapped := Options{ErrorCodes: func(err error) error { return err }}
+	for _, args := range [][]string{
+		{"uninstall", "--dir", dir, "--yes"},
+		{"restart", "--dir", dir},
+		{"stop", "--dir", dir},
+	} {
+		t.Run(args[0], func(t *testing.T) {
+			var out bytes.Buffer
+			code := Run(slog.New(slog.NewTextHandler(&out, nil)), args, io.Discard, mapped)
+			if code != 1 {
+				t.Fatalf("exit code = %d", code)
+			}
+			if got := out.String(); !strings.Contains(got, "code="+messages.ErrorInstallationPredatesServerYAML) ||
+				!strings.Contains(got, "params.fix=") {
+				t.Fatalf("log = %s", got)
+			}
+			if entries, err := os.ReadDir(dir); err != nil || len(entries) != 1 {
+				t.Fatalf("%s = %v, %v", dir, entries, err)
+			}
 		})
 	}
 }

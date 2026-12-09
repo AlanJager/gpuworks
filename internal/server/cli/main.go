@@ -326,6 +326,7 @@ func serve(log *slog.Logger, args []string, opt Options) (err error) {
 	// launchd is a file nothing rotates.
 	slog.SetDefault(log)
 	warnUnclaimedSections(log, file, opt.claimedSections())
+	warnIgnoredPreServerYAMLEnv(log, *configPath, given, os.Getenv)
 	capServerMaxProcs(log)
 
 	defer startStallWatch(log, stallAfter, cfg.DataDir)()
@@ -573,8 +574,9 @@ variables are not a configuration source and are not recommended. The only one
 read is GPUWORKS_ADMIN_PASSWORD (the initial admin password, used once on first
 start). Without --config, serve refuses to start when GPUWORKS_ADDR,
 GPUWORKS_DATA_DIR or GPUWORKS_TRUSTED_PROXIES is set: a unit written before
-server.yaml passes them, and that installation must first be upgraded with a
-v26.11 or v26.12 release. The log goes to
+server.yaml passes them, and that installation must first be adopted with
+"gpuworks install --dir <dir>" run by the binary of a v26.11 or v26.12 package.
+With --config they are ignored, with a warning. The log goes to
 <data>/logs/gpuworks-server.log (rotated, 10MB x 20) and to stderr.`)
 }
 

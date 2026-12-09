@@ -33,8 +33,18 @@ func (l Layout) refusePreServerYAML() error {
 	if _, err := os.Stat(l.installJSONPath()); err != nil {
 		return nil
 	}
+	return PreServerYAMLRefusal(l.Dir, l.installJSONPath()+", no server.yaml", l.installJSONPath())
+}
+
+// PreServerYAMLRefusal is the refusal of an installation made before
+// server.yaml at dir; found names what gave it away. The way out it names is
+// the one a release inside the window offers: that release's binary adopts
+// the installation with `install --dir`, from any binary, and an upgrade to
+// this release follows.
+func PreServerYAMLRefusal(dir, found, foundParam string) error {
+	fix := "gpuworks install --dir " + dir
 	return messages.NewProductError(messages.ErrorInstallationPredatesServerYAML,
-		fmt.Sprintf("%s was installed by a release before v26.11.0 (%s, no server.yaml), and this release no longer converts that layout: "+
-			"upgrade it once with a v26.11 or v26.12 release, then run this release; nothing was changed", l.Dir, l.installJSONPath()),
-		map[string]any{"dir": l.Dir, "found": l.installJSONPath()})
+		fmt.Sprintf("%s was installed by a release before v26.11.0 (%s), and this release no longer converts that layout: "+
+			"adopt it with the gpuworks binary of a v26.11 or v26.12 package (`%s`), then upgrade to this release; nothing was changed", dir, found, fix),
+		map[string]any{"dir": dir, "found": foundParam, "fix": fix})
 }

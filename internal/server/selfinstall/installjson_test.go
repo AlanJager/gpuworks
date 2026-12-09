@@ -93,10 +93,12 @@ func (h *harness) assertRefusedUnchanged(err error, before map[string]string, ol
 	if !errors.As(err, &product) || product.Code() != messages.ErrorInstallationPredatesServerYAML {
 		h.t.Fatalf("err = %v; want %s", err, messages.ErrorInstallationPredatesServerYAML)
 	}
-	if params := product.Params(); params["dir"] != h.layout.Dir || params["found"] != h.layout.installJSONPath() {
+	if params := product.Params(); params["dir"] != h.layout.Dir || params["found"] != h.layout.installJSONPath() ||
+		params["fix"] != "gpuworks install --dir "+h.layout.Dir {
 		h.t.Fatalf("params = %v", params)
 	}
-	if !strings.Contains(err.Error(), "v26.11 or v26.12") || !strings.Contains(err.Error(), h.layout.installJSONPath()) {
+	if !strings.Contains(err.Error(), "v26.11 or v26.12") || !strings.Contains(err.Error(), h.layout.installJSONPath()) ||
+		!strings.Contains(err.Error(), "`gpuworks install --dir "+h.layout.Dir+"`") {
 		h.t.Fatalf("fallback = %q", err.Error())
 	}
 	if errors.Is(err, ErrNotInstalled) {

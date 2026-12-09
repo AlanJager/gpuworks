@@ -9,7 +9,8 @@ import (
 )
 
 // Every installation layout code has en and zh text that names the
-// directory and what was found there, the params the refusal sets.
+// directory, what was found there and the command that adopts it: the
+// params the refusal sets.
 func TestInstallationLayoutCodesHaveClientText(t *testing.T) {
 	for _, locale := range []string{"en", "zh"} {
 		raw, err := os.ReadFile(filepath.Join("..", "..", "..", "ui", "src", "i18n", "locales", locale, "common.json"))
@@ -27,7 +28,7 @@ func TestInstallationLayoutCodesHaveClientText(t *testing.T) {
 			if strings.TrimSpace(text) == "" {
 				t.Errorf("%s common.json has no apiError.%s", locale, code)
 			}
-			for _, param := range []string{"{{dir}}", "{{found}}"} {
+			for _, param := range []string{"{{dir}}", "{{found}}", "{{fix}}"} {
 				if !strings.Contains(text, param) {
 					t.Errorf("%s text of %s does not show %s: %q", locale, code, param, text)
 				}

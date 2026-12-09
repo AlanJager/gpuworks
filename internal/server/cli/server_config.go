@@ -2,6 +2,7 @@ package cli
 
 import (
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -9,7 +10,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/app"
-	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
 
@@ -108,26 +109,41 @@ var preServerYAMLEnv = []struct{ name, flag string }{
 	{"GPUWORKS_TRUSTED_PROXIES", "trusted-proxies"},
 }
 
-// refusePreServerYAMLEnv refuses serve without --config when one of those
-// variables is set and its flag was not given. dir is the directory of the
-// program, which is the installation directory such a unit starts.
-func refusePreServerYAMLEnv(configGiven bool, given map[string]bool, getenv func(string) string, dir string) error {
-	if configGiven {
-		return nil
-	}
+// preServerYAMLEnvSet lists the variables of preServerYAMLEnv that are set
+// and whose flag was not given.
+func preServerYAMLEnvSet(given map[string]bool, getenv func(string) string) []string {
 	var found []string
 	for _, v := range preServerYAMLEnv {
 		if strings.TrimSpace(getenv(v.name)) != "" && !given[v.flag] {
 			found = append(found, v.name)
 		}
 	}
-	if len(found) == 0 {
+	return found
+}
+
+// refusePreServerYAMLEnv refuses serve without --config when one of those
+// variables is set and its flag was not given. dir is the directory of the
+// program, which is the installation directory such a unit starts.
+func refusePreServerYAMLEnv(configGiven bool, given map[string]bool, getenv func(string) string, dir string) error {
+	found := preServerYAMLEnvSet(given, getenv)
+	if configGiven || len(found) == 0 {
 		return nil
 	}
 	names := strings.Join(found, ", ")
-	return messages.NewProductError(messages.ErrorInstallationPredatesServerYAML,
-		fmt.Sprintf("%s was installed by a release before v26.11.0 (%s set for serve without --config), and this release no longer converts that layout: upgrade it once with a v26.11 or v26.12 release, then run this release; nothing was changed", dir, names),
-		map[string]any{"dir": dir, "found": names})
+	return selfinstall.PreServerYAMLRefusal(dir, names+" set for serve without --config", names)
+}
+
+// warnIgnoredPreServerYAMLEnv says once, at start, that serve with --config
+// ignores those variables. Releases up to v26.12 still read them where
+// server.yaml left the value out, so an operator's own override that relied
+// on that would otherwise stop working without a word.
+func warnIgnoredPreServerYAMLEnv(log *slog.Logger, configPath string, given map[string]bool, getenv func(string) string) {
+	if configPath == "" {
+		return
+	}
+	if found := preServerYAMLEnvSet(given, getenv); len(found) > 0 {
+		log.Warn("environment variables ignored; set these values in server.yaml or with flags", "vars", strings.Join(found, ","), "config", configPath)
+	}
 }
 
 // programDir is the directory of the running program, or "." when it cannot

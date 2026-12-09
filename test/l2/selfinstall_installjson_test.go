@@ -95,7 +95,8 @@ func TestCommandsRefuseAnInstallJSONInstallation(t *testing.T) {
 
 func assertPreServerYAMLRefusal(t *testing.T, command, out, dir string) {
 	t.Helper()
-	for _, want := range []string{dir + " was installed by a release before v26.11.0", "v26.11 or v26.12", "nothing was changed"} {
+	for _, want := range []string{dir + " was installed by a release before v26.11.0", "v26.11 or v26.12",
+		"`gpuworks install --dir " + dir + "`", "nothing was changed"} {
 		if !strings.Contains(out, want) {
 			t.Fatalf("%s output lacks %q:\n%s", command, want, out)
 		}

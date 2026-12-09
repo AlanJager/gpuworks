@@ -7,7 +7,8 @@ const (
 	// install.json, or an environment variable of the unit those installers
 	// wrote), outside every support window. This release no longer converts
 	// that layout: upgrade it once with a v26.11 or v26.12 release, then run
-	// this release. Nothing was changed.
+	// this release. Nothing was changed. {fix} is the command that adopts it,
+	// run with the gpuworks binary of a v26.11 or v26.12 package.
 	ErrorInstallationPredatesServerYAML = "INSTALLATION_PREDATES_SERVER_YAML"
 )
 
