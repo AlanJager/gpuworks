@@ -74,11 +74,10 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			leaderterm.Resumes("the prefill instances with no verification on their timeline; one the term cut recorded nothing and is verified again"),
 			func(ctx context.Context) { runPDVerifier(ctx, a.termStore, a.proxy, a.obs.fan) }),
 		// Schedules, auto sleep, waiting wakes and the residency arbiter.
-		// The handover below states what master does today; GWKS-979
-		// replaces the wakes and yields kept in memory with persistent
-		// intents and restates it.
+		// Undoing the drains as the term ends is the arbiter's own
+		// (automation.Evaluator.Run, ADR 0059's 2026-12-09 amendment).
 		leaderterm.Leader("automation",
-			leaderterm.Resumes("schedule occurrences from their claims (last_fired_at) and the residency arbiter's resume list and turns from the event log (residency_restart.go); the wakes and yields in flight are memory only, and lost (GWKS-979)"),
+			leaderterm.Forgets("wakes and sleeps are the deployments' desired state in the store, which the next term reads, with the schedule occurrences' claims (last_fired_at) and the residency resume list and turns from the event log (residency_restart.go); the drains the arbiter set on this member's gateway are memory only and are undone as the term ends: the holder was not put to sleep yet and serves on, and the next term makes it give way again if it still must"),
 			a.runAutomation),
 		leaderterm.Leader("health_checks",
 			leaderterm.Forgets("the results are memory (package healthcheck): the new leader's history starts with its own round, run as the term begins; a check the term cut is not recorded"),
