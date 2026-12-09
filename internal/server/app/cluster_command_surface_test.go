@@ -34,6 +34,10 @@ func TestClusterCommandsReachTheInstallationSurface(t *testing.T) {
 		_                                                                                 = selfinstall.NewIO
 		_ *selfinstall.IO
 		_ error = selfinstall.ErrNoTerminal
+		// A cluster upgrade's precheck holds a target to this floor, not to
+		// ConsoleUpgradeProtocol (docs/adr/0040 amendment 2026-12-09).
+		_ int = selfinstall.ConsoleProtocolReplica
+		_ int = selfinstall.ConsoleUpgradeProtocol
 		// The backup commands read and prune archives in every build.
 		_ func(string) (app.ClusterBackup, error)   = app.InspectClusterBackup
 		_ func(string) ([]app.ClusterBackup, error) = app.ListClusterBackups
@@ -44,6 +48,9 @@ func TestClusterCommandsReachTheInstallationSurface(t *testing.T) {
 		_ error                                     = app.ErrClusterBackupInvalid
 		_                                           = dto.ClusterInvitationResponse{}
 	)
+	if selfinstall.ConsoleProtocolReplica > selfinstall.ConsoleUpgradeProtocol {
+		t.Fatalf("the cluster floor %d is above the protocol this build answers, %d", selfinstall.ConsoleProtocolReplica, selfinstall.ConsoleUpgradeProtocol)
+	}
 	if selfinstall.DefaultDir == "" {
 		t.Fatal("the default install directory is empty")
 	}
