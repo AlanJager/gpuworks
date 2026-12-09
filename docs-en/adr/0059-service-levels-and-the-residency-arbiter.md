@@ -198,6 +198,40 @@ Decision 6 of the original says held requests, each turn's start, the pending-re
 - Clients retry on connection errors and on a 503 with `Retry-After`, with a total backoff that covers a restart.
 - The process-level case `TestProcessResidencyAcrossAServerStopAndKill` covers a graceful stop, SIGKILL and a resume.
 
+## Amendment (2026-12-09): When What a Card Is Charged Exceeds Its Memory, the Arbiter Corrects It by the Yield Rule
+
+The original decision only says how a holder yields when a waiter is there, and assumes placement and wake admission already keep the deployments awake on a card within what it holds. An interrupted rotation broke that assumption. While the wake of the deployment that had been given the card had not landed, its engine still reported the sleep level from before the wake; the arbiter read it as asleep and put it to sleep for the other one, that sleep order then read as landed, and the other one woke too. Two yield-on-a-turn deployments ended up awake on one card, charged more than its memory. With no request waiting for the card afterwards, the arbiter never looked at it again, and both stayed awake. The root cause is fixed: a holder whose own wake has not landed is not judged until it serves, and its turn and idle time count from then (see [service levels](../explanation/service-levels.md)). But timings of the same kind, such as a lost report or an order in flight across a leader change, can still leave the same state behind, and the arbiter may not assume it never happens. It is changed (GWKS-979; decision 7 is GWKS-998):
+
+**1. The arbiter checks one invariant itself: what a card is charged does not exceed its memory.** The charges are the ledger's: an awake replica in full, a sleeping one at its residue. Replicas of two or more deployments whose yield policy is not `never`, awake on one card (no sleep order in flight), with that card charged more than its memory, are a violation. Deployments that fit together may all be awake; that is no violation, and nothing is corrected.
+
+**2. It is checked on every tick and every due look, reading only what it needs.** The instances of the active deployments whose yield policy is not `never` are read first, in one read; a node's ledger is read only when one of its cards has two or more such deployments awake.
+
+**3. These cases are not corrected separately.** A replica still starting, or whose own wake has not landed, is looked at again once it serves, every 2 seconds. When one side is being judged by this look under the original rules (a waiter wants its cards), is draining, or has just yielded to someone, the original flow handles it.
+
+**4. The side whose turn of serving began earlier is the holder, the other the waiter, and the holder's yield policy decides.** When serving began is taken from the instances' state and sleep events (looking back at most 1 hour); a later wake the arbiter saw itself takes precedence; when neither tells, it counts from the server's start; on a tie the smaller deployment id comes first. The decision is rule 2 (`yieldpolicy.Yields`): idle for `idle_sec`, or ranked lower and preemptible, or both yield on a turn and this turn has served `max_serve_sec`. Until then, the time it falls due is noted and looked at again. A holder that yields only once idle and keeps getting requests leaves both awake until it is idle or the other sleeps.
+
+**5. A correction cuts off no request in flight.** The holder sleeps with `mode=wait`, whatever its `unfinished` setting: the gateway sends it no new requests, and the engine sleeps once the requests in flight finish. It sleeps at its preferred level, not held; a preemptible one goes on the pending-resume list. Its requests are then held and wait for the card under the original rules.
+
+**6. A coded record.** When a violation is found, the holder's timeline gets one `RESIDENCY_OVERLAP` naming the other deployment, the node and the card index; once while the overlap lasts, and again if it ends and comes back or the term changes. The correcting sleep is recorded as an `AUTO_SLEEP` as usual (`trigger: preempt`, `reason`, `for_deployment` the other one), with `overlap: true`.
+
+**7. A drain ends with its term (GWKS-998).** Decision 5 of the 2026-11-13 amendment covers only a restart: drain progress goes with the process, and the replica takes requests as usual after it. When the leader changes and the process does not exit, the drain mark stays in the old leader's gateway with no one to undo it: the drained replica is awake, but requests reaching that member are held as if it slept. Now a term undoes the drains it set when it ends. The holder has not slept yet and serves on; the new term makes it yield again if it must.
+
+**8. No sleep is ordered for an instance whose wake has not landed.** Every sleep order is written through `planning.OrderSleep`; the budget `sleep_order_writes_outside_planning` keeps the places outside planning that write sleep orders directly at 0. When an instance the order names is still waking (ordered awake, its engine still reporting a sleep level), the whole order is refused with `SLEEP_WAKE_IN_FLIGHT`, whose params carry those instances and how long ago their wake was ordered (`waited_sec`, absent when the timeline does not tell). The senders handle it this way:
+
+- The arbiter leaves such a holder until it serves (decision 3 above).
+- A schedule's sleep is no failure: the occurrence is not claimed yet, and the next tick tries again until the wake lands. Only past the catch-up window (12 hours) is it given up, recorded as `SCHEDULE_ACTION_SKIPPED` (`reason_code: SLEEP_WAKE_IN_FLIGHT`).
+- An operator's sleep gets a 409, and the console uses `waited_sec` to say to try again shortly.
+- An operator's yielding wake: when an occupant that has to give way is still waking, it gets a 409 with the same code, and nothing is put to sleep.
+
+The guard makes up for the agent's report not saying which order it answers. Once a report carries the generation of the order it answers (GWKS-999), a report left from before the wake no longer reads as a landed sleep, and the guard can narrow accordingly.
+
+**Consequences.**
+
+- Two sharing deployments awake on a card that cannot hold both converge once the holder's yield condition falls due, instead of staying that way; deployments that fit stay awake as before.
+- Each tick reads one more thing: the active deployments whose yield policy is not `never` (cached for 5 seconds) and their instances; a ledger is read only for a card with two of them awake.
+- A sleep ordered just after a wake, before it lands, waits for it: a schedule waits on its own, an operator clicks again a little later.
+- Cases: `TestAnInterruptedSwapDoesNotLeaveBothDeploymentsOfACardAwake` covers the root cause, `TestAnOverlapOnACardIsCorrectedByTheEarliersPolicy` and its group cover the correction, `TestADrainEndsWithTheTermThatStartedIt` and, on the gateway, `TestAGatewayDrainEndsWithTheTermThatStartedIt` cover the drain, and `TestOrderSleepRefusesAnInstanceStillWaking`, `TestAScheduledSleepWaitsForAWakeToLand`, `TestASleepOfInstancesStillWakingIsRefusedAsWireJSON` and `TestAYieldingWakeWaitsForAnOccupantStillWaking` cover a sleep while a wake is in flight.
+
 <!-- translation-source-sha256: d266c9fb9d2b19cbc6a5c82ab16961de500c588dd8074c9121a919a20b526c00 # ADR 0059: Share GPUs by Service Level: the Gateway Holds Requests While a Wake Happens, and the Residency Arbiter Preempts by One Yield Rule -->
 
 <!-- translation-source-sha256: e80ebfd90bec3cc2dc718b5b4aa27be3ba6c03e86cd60d216bbcd6a54bde774c ## Background -->
@@ -218,4 +252,6 @@ Decision 6 of the original says held requests, each turn's start, the pending-re
 
 <!-- translation-source-sha256: 9dd5d208cc81067d994b883b7dfedc1a9454afe79389d1db88b3d85fc1bc2422 ## Amendment (2026-11-03): An Operator's Sleep Is Held or Not by Yield Policy -->
 
-<!-- translation-source-sha256: 7455ca58b590e0a2f79758bc31754190e515c0392187958b9c744a9c02b2382a ## Amendment (2026-11-13): After a Server Restart, Read Back the Scheduling State That Can Be Told -->
+<!-- translation-source-sha256: 551dec321909593aa3f07ca23f9a6dc15939685638b040c0a6777faa82f47b6a ## Amendment (2026-11-13): After a Server Restart, Read Back the Scheduling State That Can Be Told -->
+
+<!-- translation-source-sha256: 9170963dcface025755ff6eb33c27bd103137db23571f534bfbce28a4df9d033 ## Amendment (2026-12-09): When What a Card Is Charged Exceeds Its Memory, the Arbiter Corrects It by the Yield Rule -->

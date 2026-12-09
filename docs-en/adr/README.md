@@ -472,7 +472,7 @@ Share GPUs by service level: the gateway holds requests while a wake happens, an
 
 [Decision record](0059-service-levels-and-the-residency-arbiter.md) · 2026-10-28
 
-**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06)
+**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06); amended 2026-12-09: when a card is charged more than its memory the arbiter corrects it by the yield rule, and a drain ends with its term
 
 ## ADR 0060
 
@@ -1188,7 +1188,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b494c1a485e9ce7c2ce44f8e8c752fdf171d15cbe290062beac906f09adfd2f6 ## ADR 0058 -->
 
-<!-- translation-source-sha256: 3fbe307cff2c5ea4a3983d39b7e700899ff95fd31bbba7654c82603dc4f77b41 ## ADR 0059 -->
+<!-- translation-source-sha256: e9ca2d4bbb34d7986e8bfdbd07bcf7bdbea9b42acb2d8d7a3f3bd973d6bb9467 ## ADR 0059 -->
 
 <!-- translation-source-sha256: 4682861965ca7a51364ee7811f4252c145d79b5048a7aa6a51e21138377ba656 ## ADR 0060 -->
 
