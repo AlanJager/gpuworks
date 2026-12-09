@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"time"
 
 	"gorm.io/gorm"
 )
@@ -42,17 +43,21 @@ const eventFoldKey = `COALESCE(instance_uuid,'') || char(31) || COALESCE(kind,''
 // the end of its run if the next row by id is a different milestone, which is a
 // property of the row itself - so it does not change as the cursor moves, and a
 // run that straddles a page boundary can neither be returned twice nor lost.
+//
+// The scope is read newest first along the (instance_uuid, id) or
+// (deployment_id, id) index, and the next row by id is the previous one in that
+// order (LAG over id DESC). The outer query keeps that order rather than
+// sorting again: an ORDER BY there would copy every row of the scope into a
+// temporary b-tree before the first one could be returned. The tests pin both
+// the order and the plan.
 const eventTimelineQuery = `SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at FROM (
-	SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at, fold_key,
-		LEAD(fold_key) OVER (ORDER BY id) AS next_fold_key
-	FROM (
-		SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at,
-			` + eventFoldKey + ` AS fold_key
-		FROM instance_events WHERE %s
-	)
+	SELECT id, instance_id, instance_uuid, deployment_id, node_uuid, kind, code, message, data, created_at,
+		` + eventFoldKey + ` AS fold_key,
+		LAG(` + eventFoldKey + `) OVER (ORDER BY id DESC) AS next_fold_key
+	FROM instance_events WHERE %s ORDER BY id DESC
 )
 WHERE (next_fold_key IS NULL OR next_fold_key <> fold_key) AND (? = 0 OR id < ?)
-ORDER BY id DESC LIMIT ?`
+LIMIT ?`
 
 // NormalizeEventTimelineLimit clamps a requested page size into the supported
 // range. Zero selects the default.
@@ -120,6 +125,26 @@ func (t *TenantStore) eventsUnder(db *gorm.DB, parent string) *gorm.DB {
 // those of a deployment since deleted. A deployment of another tenant has
 // none.
 func (t *TenantStore) DeploymentTimeline(deploymentID uint, before uint, limit int) ([]InstanceEvent, error) {
+	return t.DeploymentTimelineIn(deploymentID, EventWindow{}, before, limit)
+}
+
+// EventWindow bounds a timeline read by the time each entry was written,
+// both ends included; a zero end leaves that side open.
+type EventWindow struct{ Since, Until time.Time }
+
+func (w EventWindow) open() bool { return w.Since.IsZero() && w.Until.IsZero() }
+
+// DeploymentTimelineIn is DeploymentTimeline cut to the entries written in
+// window, so a view of a past time range reads what happened then rather
+// than the newest page. The cursor pages within the window, and a run of
+// identical milestones folds to the newest row the window holds: a run that
+// goes on past the window's end still shows in it.
+//
+// The window is first turned into an id range through the created_at index
+// (as the scheduling history does), so the read is a bounded range of the
+// (deployment_id, id) index: a window long past costs the rows in it, not
+// the deployment's whole history.
+func (t *TenantStore) DeploymentTimelineIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, error) {
 	if deploymentID == 0 {
 		return nil, nil
 	}
@@ -127,8 +152,47 @@ func (t *TenantStore) DeploymentTimeline(deploymentID uint, before uint, limit i
 	if err != nil || !ok {
 		return nil, err
 	}
-	db := markParentIDs(t.reader(), "instance_events", "deployment_id = ?", deploymentID)
-	return eventTimeline(db, "deployment_id = ?", []any{deploymentID}, before, limit)
+	scope, args := timelineDeploymentScope, []any{deploymentID}
+	if !window.open() {
+		ids, empty, err := t.s.historyIDRange(window.Since, window.Until)
+		if err != nil || empty {
+			return nil, err
+		}
+		scope, args = windowedScope(scope, args, ids, window)
+	}
+	db := markParentIDs(t.reader(), "instance_events", timelineDeploymentScope, deploymentID)
+	return eventTimeline(db, scope, args, before, limit)
+}
+
+// timelineDeploymentScope is the predicate of a deployment's timeline; the
+// window's bounds are joined to it with AND only, so it stays the condition
+// the tenant guard binds.
+const (
+	timelineDeploymentScope = "deployment_id = ?"
+	timelineFromID          = " AND id >= ?"
+	timelineToID            = " AND id <= ?"
+	timelineSince           = " AND created_at >= ?"
+	timelineUntil           = " AND created_at <= ?"
+)
+
+// windowedScope adds the window's bounds to scope: the id range its entries
+// can hold, which the index reads, and the times themselves, which decide
+// which rows are in.
+func windowedScope(scope string, args []any, ids eventIDRange, window EventWindow) (string, []any) {
+	args = append([]any(nil), args...)
+	if ids.from != 0 {
+		scope, args = scope+timelineFromID, append(args, ids.from)
+	}
+	if ids.to != 0 {
+		scope, args = scope+timelineToID, append(args, ids.to)
+	}
+	if !window.Since.IsZero() {
+		scope, args = scope+timelineSince, append(args, window.Since.UTC())
+	}
+	if !window.Until.IsZero() {
+		scope, args = scope+timelineUntil, append(args, window.Until.UTC())
+	}
+	return scope, args
 }
 
 // hasDeploymentHistory reports whether id is a deployment of the tenant,

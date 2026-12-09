@@ -926,7 +926,7 @@ const importBody = {
 | PUT | `/api/v1/deployments/{id}/dgpu` | 调整单机 dGPU 部署的 `vram_limit_gib`，返回立即生效的 `live` 与待重启的 `pending` 实例；见[调整显存上限](#调整显存上限) | JWT |
 | PUT | `/api/v1/deployments/{id}/health-check` | 开关部署的健康检查并设阈值：`{"enabled": true, "threshold_sec": 60}`（`threshold_sec` 1–600，省略或 0 保持当前）。开启要求模型提供 chat、completions、embedding 或 System One 决策，否则 400 `FIELD_INVALID`（`params.field` 为 `health_check`）；阈值越界 400 `FIELD_INVALID`；不重启实例，下一轮检查即按新设置。返回部署详情 | JWT |
 | PUT | `/api/v1/deployments/{id}/tokenize` | 开关网关对该部署的分词转发（`/v1/tokenize`、`/v1/detokenize`）：`{"enabled": false}`。`enabled` 必填，缺省 400 `FIELD_INVALID`（`params.field` 为 `enabled`），不是布尔 400；部署不存在 404。不重启实例，网关路由表随变更事件重建后生效。返回部署详情（带 `tokenize_enabled`） | JWT |
-| GET | `/api/v1/deployments/{id}/events` | 部署事件时间线（最新优先、游标分页、读取时折叠） | JWT |
+| GET | `/api/v1/deployments/{id}/events` | 部署事件时间线（最新优先、游标分页、读取时折叠；`since`/`until` 只取时间窗口内的记录） | JWT |
 | POST | `/api/v1/deployments/{id}/clone` | 克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{"name": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
 | POST | `/api/v1/deployments/{id}/catalog-template` | 把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板) | JWT |
 | POST | `/api/v1/deployments/{id}/stop` | 停止部署：删除全部实例，保留配置 | JWT |
@@ -2309,9 +2309,10 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 `GET /api/v1/instances/{uuid}/events` 和 `GET /api/v1/deployments/{id}/events` 返回历史事件时间线，
 按最新优先排列，响应为 `{"items": [...]}`。`limit` 默认 100、上限 500；下一页传
 `before=<上一页最后一条的 id>`。非法游标返回 `400 EVENT_CURSOR_INVALID`，非法页大小返回 `400 EVENT_LIMIT_INVALID`。
+部署时间线另可带 `since`、`until`（RFC 3339，可带小数秒，含边界），只返回在这个时间窗口内写入的记录，游标在窗口内翻页；不带时返回最新一页，与原来相同。服务监控的日志流用它读取与日志同一时间范围的事件。时间格式不对，或 `until` 早于 `since`，返回 `400 FIELD_INVALID`，`params.field` 指明是哪个参数。
 
 时间线会在**读取时合并连续重复事件**：同一实例内，`kind`、`code`、`state`、`phase` 都相同的连续记录，
-只返回最新的一条。因此，旧库里大量重复的进度上报会呈现为较少的状态里程碑。
+只返回最新的一条（带时间窗口时，取窗口内最新的一条）。因此，旧库里大量重复的进度上报会呈现为较少的状态里程碑。
 每条记录用 `instance_uuid` 标明所属实例（部署时间线混合各副本的记录时靠它区分），并用 `node_uuid`、`node_name` 标明该实例所在的节点（`node_name` 只用于显示，节点已删除时取删除时的名字）。节点在写入记录时一并保存，实例删除后仍可查到；保存节点之前写入的旧记录，在实例仍存在时按实例当前所在节点补出，实例已删除的则不带节点。部署自身的记录（如实例创建之前的调度结果）这三个字段都没有。带 `code` 的记录用 `params` 承载详细值，不再重复下发 `data` 原文；早于 code 机制的历史记录仍带 `data`。进入 `failed` 的记录在 `params.failure` 带结构化失败原因（形状同实例的 `runtime_failure`），`params.detail` 仍是英文 fallback。
 
 
