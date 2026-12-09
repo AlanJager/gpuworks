@@ -350,7 +350,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.wake = &termWake{}
 	px.SetWakeDemand(a.wake.demand)
 	ctrl.PlacementWaits().OnWait(a.wake.demand)
-	a.slurmSweep = newSlurmSweep(log, a.termStore, provSvc, h.Kick)
+	a.slurmSweep = newSlurmSweep(log, a.termStore, provSvc)
 	var restart func()
 	if cfg.SelfRestart {
 		restart = a.requestRestart

@@ -3,9 +3,11 @@ package store
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -16,6 +18,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // The fleet a node deletion runs against, per node: its cards, its copies
@@ -258,9 +261,10 @@ func (l *statementLog) stop() []loggedStatement {
 }
 
 // tableScans explains each statement and answers the tables a plan reads
-// whole: a SCAN of a table with no index named, which costs the table's
-// rows each time the statement runs. A scan of a subquery's result or of an
-// index is not one.
+// whole: a SCAN of a table, with no index or along a whole index (USING
+// [COVERING] INDEX), which costs the table's rows each time the statement
+// runs. A SEARCH is a lookup; a scan of a subquery's result, a constant row
+// or a virtual table is not one.
 func tableScans(t testing.TB, s *Store, runs []loggedStatement) []string {
 	t.Helper()
 	var out []string
@@ -291,11 +295,11 @@ func tableScans(t testing.TB, s *Store, runs []loggedStatement) []string {
 	return out
 }
 
-// scannedTable reads one EXPLAIN QUERY PLAN line: SCAN <table> with no
-// index is a read of the whole table.
+// scannedTable reads one EXPLAIN QUERY PLAN line: SCAN <table>, with an
+// index or without, is a read of the whole table.
 func scannedTable(detail string) (string, bool) {
 	rest, ok := strings.CutPrefix(detail, "SCAN ")
-	if !ok || strings.Contains(rest, " USING ") || strings.HasPrefix(rest, "(") || strings.HasPrefix(rest, "CONSTANT") {
+	if !ok || strings.HasPrefix(rest, "(") || strings.HasPrefix(rest, "CONSTANT") || strings.HasPrefix(rest, "subquery") || strings.Contains(rest, " VIRTUAL TABLE") {
 		return "", false
 	}
 	table, _, _ := strings.Cut(rest, " ")
@@ -375,6 +379,7 @@ func (t *nodeDeleteTx) Rollback() error { return t.committer.Rollback() }
 // nodeDeleteMeasure is one measured deletion of a set of nodes.
 type nodeDeleteMeasure struct {
 	fleet, deleted   int
+	used, chunk      int
 	transactions     int
 	statements       int
 	scans            map[string]int
@@ -392,25 +397,31 @@ func (m nodeDeleteMeasure) String() string {
 		scans += n
 	}
 	sort.Strings(tables)
-	return fmt.Sprintf("fleet %4d, delete %3d: %4d txn, %5d statements (%.1f per txn), %4d full-table scans [%s], writer held longest %v, total %v, wall %v\n\tstatement time by shape: %s",
-		m.fleet, m.deleted, m.transactions, m.statements, m.statementsPerTxn, scans, strings.Join(tables, " "), m.longest.Round(time.Microsecond), m.total.Round(time.Microsecond), m.wall.Round(time.Microsecond), m.times)
+	return fmt.Sprintf("fleet %4d, delete %3d (%2d in use) in chunks of %3d: %4d txn, %5d statements (%.1f per txn), %4d full-table scans [%s], writer held longest %v, total %v, wall %v\n\tstatement time by shape: %s",
+		m.fleet, m.deleted, m.used, m.chunk, m.transactions, m.statements, m.statementsPerTxn, scans, strings.Join(tables, " "), m.longest.Round(time.Microsecond), m.total.Round(time.Microsecond), m.wall.Round(time.Microsecond), m.times)
 }
 
-// deleteNodesForMeasure deletes the nodes the way the sweeps and the
-// handlers delete a set of them today.
-func deleteNodesForMeasure(s *Store, nodes []Node) error {
-	for _, n := range nodes {
-		if err := s.DeleteNode(n.UUID); err != nil {
-			return fmt.Errorf("node %s: %w", n.UUID, err)
+// deleteNodesForMeasure deletes the nodes uuids the way DeleteNodes does (a
+// sweep, a reaper), in transactions of chunk nodes, and answers what became
+// of each.
+func deleteNodesForMeasure(s *Store, uuids []string, chunk int) ([]NodeDeleteResult, error) {
+	var out []NodeDeleteResult
+	for start := 0; start < len(uuids); start += chunk {
+		results, err := s.deleteNodes(uuids[start:min(start+chunk, len(uuids))], nodeDeleteOptions{by: PlatformProcess})
+		out = append(out, results...)
+		if err != nil {
+			return out, err
 		}
 	}
-	return nil
+	return out, nil
 }
 
 // measureNodeDelete seeds a fleet of fleet nodes on a database file and
-// deletes the last deleted of them, counting statements and the tables
-// their plans read whole, and timing the writer's holds.
-func measureNodeDelete(t *testing.T, fleet, deleted int) nodeDeleteMeasure {
+// deletes the last deleted of them, with the first used of the fleet's
+// nodes that deployments use in the same request, in chunks of chunk,
+// counting statements and the tables their plans read whole, and timing
+// the writer's holds. The nodes used must be refused and kept.
+func measureNodeDelete(t *testing.T, fleet, deleted, used, chunk int) nodeDeleteMeasure {
 	t.Helper()
 	s, err := Open(filepath.Join(t.TempDir(), "gpuworks.db"), bus.New())
 	if err != nil {
@@ -418,21 +429,40 @@ func measureNodeDelete(t *testing.T, fleet, deleted int) nodeDeleteMeasure {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	nodes := seedNodeDeleteFleet(t, s, fleet, deleted)
-	gone := nodes[fleet-deleted:]
+	gone, kept := nodes[fleet-deleted:], nodes[:used]
+	// The nodes used are spread among the others.
+	asked := uuidsOf(gone)
+	for i, n := range kept {
+		asked = slices.Insert(asked, min(i*(deleted/used+1), len(asked)), n.UUID)
+	}
 	log := logStatements(t, s)
 	holds := timeNodeDeletes(s)
 	log.start()
 	began := time.Now()
-	if err := deleteNodesForMeasure(s, gone); err != nil {
+	results, err := deleteNodesForMeasure(s, asked, chunk)
+	if err != nil {
 		t.Fatal(err)
 	}
 	wall := time.Since(began)
+	refused := 0
+	for _, r := range results {
+		var inUse *InUseError
+		switch {
+		case errors.As(r.Err, &inUse) && inUse.Code == messages.ErrorNodeInUse:
+			refused++
+		case r.Err != nil:
+			t.Fatalf("node %s: %v", r.UUID, r.Err)
+		}
+	}
+	if refused != used {
+		t.Fatalf("%d nodes refused, want the %d in use", refused, used)
+	}
 	runs := log.stop()
 	var left int64
 	if err := s.DB().Model(&Node{}).Where("id IN ?", nodeIDsOf(gone)).Count(&left).Error; err != nil || left != 0 {
 		t.Fatalf("%d of the nodes left (%v)", left, err)
 	}
-	m := nodeDeleteMeasure{fleet: fleet, deleted: deleted, statements: len(runs), wall: wall, scans: map[string]int{}}
+	m := nodeDeleteMeasure{fleet: fleet, deleted: deleted, used: used, chunk: chunk, statements: len(runs), wall: wall, scans: map[string]int{}}
 	for _, held := range holds.take() {
 		m.transactions++
 		m.total += held
@@ -458,21 +488,31 @@ func nodeIDsOf(nodes []Node) []uint {
 
 // TestNodeDeleteScale measures node deletion over a fleet of 1, 100 and
 // 1000 nodes: one node, and a set of 100 (all of a 100-node fleet), as a
-// sweep or an entry's deletion removes them. It logs, for each, the
-// transactions, the statements, the tables a statement's plan reads whole
-// (EXPLAIN QUERY PLAN) and the writer's hold, and judges nothing: it is the
-// measurement ADR 0138 takes before choosing indexes and the chunk a sweep
-// deletes at once. It writes a database file and takes about a minute, so it
-// runs on request:
+// sweep or an entry's deletion removes them, in chunks of NodeReapChunk;
+// then, at 1000 nodes, 400 nodes in chunks of 1 to 400, the curve
+// NodeReapChunk is chosen from; and a chunk with nodes deployments still
+// use among them, which are refused by the same set reads. It logs, for
+// each, the transactions, the statements, the tables a statement's plan
+// reads whole (EXPLAIN QUERY PLAN) and the writer's hold, and judges
+// nothing: it is the measurement ADR 0138 takes before choosing indexes and
+// the chunk a sweep deletes at once (TestDeleteNodesChunkHoldsTheWriterBriefly
+// is the gate). It writes database files and takes a few minutes, so it runs
+// on request:
 //
 //	GPUWORKS_TEST_PERF=1 go test -tags tenantguard -count=1 -v -run '^TestNodeDeleteScale$' ./internal/server/store/
 func TestNodeDeleteScale(t *testing.T) {
 	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
 		t.Skip("measures node deletion on a database file; set GPUWORKS_TEST_PERF=1 to run (full command in the test's doc comment)")
 	}
-	for _, c := range []struct{ fleet, deleted int }{{1, 1}, {100, 1}, {100, 100}, {1000, 1}, {1000, 100}} {
-		t.Run(fmt.Sprintf("fleet%d_delete%d", c.fleet, c.deleted), func(t *testing.T) {
-			t.Log(measureNodeDelete(t, c.fleet, c.deleted))
+	type scaleCase struct{ fleet, deleted, used, chunk int }
+	cases := []scaleCase{{1, 1, 0, NodeReapChunk}, {100, 1, 0, NodeReapChunk}, {100, 100, 0, NodeReapChunk}, {1000, 1, 0, NodeReapChunk}, {1000, 100, 0, NodeReapChunk}}
+	for _, chunk := range []int{1, 25, 50, 100, 200, 400} {
+		cases = append(cases, scaleCase{1000, 400, 0, chunk})
+	}
+	cases = append(cases, scaleCase{1000, 90, 10, NodeReapChunk})
+	for _, c := range cases {
+		t.Run(fmt.Sprintf("fleet%d_delete%d_used%d_chunk%d", c.fleet, c.deleted, c.used, c.chunk), func(t *testing.T) {
+			t.Log(measureNodeDelete(t, c.fleet, c.deleted, c.used, c.chunk))
 		})
 	}
 }

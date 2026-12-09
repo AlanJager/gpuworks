@@ -113,20 +113,18 @@ func (a *apiHandlers) deleteSlurmNodes(w http.ResponseWriter, r *http.Request, c
 		}
 		return false
 	}
+	// The nodes go as the caller deletes them (it takes no deployment), so a
+	// refusal from a deployment that named a node since the check above says
+	// whether this caller could take it (ADR 0099 decision 7).
+	by := requestDeleter(r)
 	for _, n := range nodes {
-		if err := a.d.Store.DeleteNode(n.UUID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		if _, err := a.d.Store.DeleteNodeAndDeployments(n.UUID, false, by); err != nil && !errors.Is(err, store.ErrNotFound) {
 			// A deployment that named the node since the check above.
 			if writeNodeRefusal(w, r, err, false) {
 				return false
 			}
 			a.writeNodeDeleteError(w, err)
 			return false
-		}
-		if a.d.CardHealth != nil {
-			a.d.CardHealth.ForgetNode(n.UUID, n.ID)
-		}
-		if a.d.KickNode != nil {
-			a.d.KickNode(n.UUID)
 		}
 	}
 	if a.d.Log != nil {

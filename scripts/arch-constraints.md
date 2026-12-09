@@ -803,8 +803,9 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `model_delete.go` `modelReferences`（c）：删除模型前读引用它的部署（决策 6、7）。
 - `model_eviction.go` `modelFilesInUse`（c）：淘汰模型文件前读在用它的实例。
 - `model_file_retract.go` `retractMissingModelFiles`（c）：agent 上报模型路径缺失后收回节点上实例读的模型文件。
-- `node_delete.go` `DeleteNodeAndDeployments`（c）：删除节点与它上面空闲的部署（决策 7）。
 - `node_delete.go` `nodeUsers`（c）：删除节点前读用它的部署（决策 6、7）。
+- `node_delete_set.go` `deleteNodesTx`（c）：按集合删除节点与它们上面空闲的部署、只等待被移除的实例（决策 7；ADR 0138 决定 1）。
+- `node_delete_set.go` `nodeRefusals`（c）：删除一组节点前，一次读出用它们的部署，并按节点数它们上面不只在离开的实例（ADR 0138 决定 1）。
 - `node_drain_feedback.go` `LatestDrainFailure`（c）：清空节点时读部署最近失败的实例。
 - `node_occupancy.go` `AwakeGPUHolders`（c）：规划读所有醒着的实例占的卡（`planning/cards.go` 的 `HeldGPUs`）。
 - `node_occupancy.go` `SleepingGPUHolders`（c）：规划读所有睡着的实例占的卡。

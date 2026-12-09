@@ -43,39 +43,21 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		a.writeNodeDeleteError(w, err)
 		return
 	}
-	// The deployments that use the node are named before anything is
-	// uninstalled: one that names it would be left pointing at a node that
-	// no longer exists (GWKS-558). Stopped, empty ones may go with it when
-	// asked; anything else keeps the node. Another tenant's idle
-	// deployment goes with it only when a platform administrator asks (ADR
-	// 0099 decision 7), which the deletion checks again in its own
-	// transaction.
+	// A Kubernetes node's agent belongs to its cluster's DaemonSet, and a Slurm
+	// node's to the cluster's health check; nothing here can uninstall either.
+	// The node comes back while the DaemonSet still selects it or the health
+	// check still runs (the cluster is where it is removed).
+	uninstall := !force && node.KubeClusterID == 0 && node.SlurmClusterID == 0
+	// Before an uninstall, what keeps the node is read first: an agent
+	// uninstalled for a node that is then kept leaves a node with no agent,
+	// and a deployment that names it would point at a node that no longer
+	// exists (GWKS-558). This read is a preview; the deletion's transaction
+	// decides again and is what counts (ADR 0138 decision 4). With nothing to
+	// uninstall, the transaction alone decides. Another tenant's idle
+	// deployment goes with the node only when a platform administrator asks
+	// (ADR 0099 decision 7).
 	by := requestDeleter(r)
-	refs, err := a.d.Store.NodeDeploymentReferences(node.ID)
-	if err != nil {
-		a.writeNodeDeleteError(w, err)
-		return
-	}
-	if refused := store.NodeInUse(refs, by); len(refs) > 0 && (!withIdle || !by.MayDeleteWith(refs)) {
-		writeNodeRefusal(w, r, refused, false)
-		return
-	}
-	instances, err := a.d.Store.InstancesForNode(node.ID)
-	if err != nil {
-		a.writeNodeDeleteError(w, err)
-		return
-	}
-	// A row only waiting to be removed (a replica moved away while the node
-	// was offline) does not keep the node: it goes with it. Any other row
-	// belongs to a deployment listed above, or to none left.
-	running := 0
-	for _, inst := range instances {
-		if inst.State != proto.InstRemoving && inst.State != proto.InstPendingRemoval {
-			running++
-		}
-	}
-	if running != 0 {
-		writeNodeRefusal(w, r, store.NodeHasInstances(running), false)
+	if uninstall && !a.nodeDeletionPreviewAllows(w, r, node, withIdle, by) {
 		return
 	}
 	// Keep the agent available to finish an unresolved deletion. Hold the
@@ -87,23 +69,11 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer release()
-	files, err := a.d.Store.ModelFilesForNode(node.ID)
-	if err != nil {
-		a.writeNodeDeleteError(w, err)
-		return
-	}
-	for _, file := range files {
-		if file.State == proto.MFDeleting {
-			a.writeNodeDeleteError(w, store.ErrCacheDeletionPending)
+	uninstalled := false
+	if uninstall {
+		if a.nodeCacheDeletionPending(w, node) {
 			return
 		}
-	}
-	// A Kubernetes node's agent belongs to its cluster's DaemonSet, and a Slurm
-	// node's to the cluster's health check; nothing here can uninstall either.
-	// The node comes back while the DaemonSet still selects it or the health
-	// check still runs (the cluster is where it is removed).
-	uninstalled := false
-	if !force && node.KubeClusterID == 0 && node.SlurmClusterID == 0 {
 		if !node.HasSSHCredential {
 			writeProductError(w, http.StatusConflict, ErrorNodeDeleteSSHRequired,
 				"normal deletion requires saved SSH credentials to uninstall the agent; node retained. Configure SSH and retry, or uninstall the agent manually and use force=true to remove only its management record", nil)
@@ -124,7 +94,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		if writeNodeRefusal(w, r, err, uninstalled) {
 			return
 		}
-		if !force {
+		if uninstalled {
 			err = wrapProductError(ErrorNodeDeleteCleanupFailed,
 				"agent uninstalled, but node record cleanup failed: "+err.Error(), map[string]any{"detail": err.Error()}, err)
 		}
@@ -132,20 +102,67 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.releaseDeletedDeploymentDirs(deleted)
-	if a.d.CardHealth != nil {
-		a.d.CardHealth.ForgetNode(uuid, node.ID)
-	}
-	// Deleting a Slurm node takes it off its entry's list too (the node may
-	// have left the cluster with no agent left to say so); the next report
-	// stores the list whole again, even when it is the one remembered, so a
-	// node still in the cluster comes back on it.
-	if node.SlurmClusterID != 0 {
-		a.slurm.ListChanged(node.SlurmClusterID)
-	}
-	if a.d.KickNode != nil {
-		a.d.KickNode(uuid)
-	}
+	// What the server keeps of the node in memory (its card checks, its
+	// session) is forgotten by the deletion's subscriber
+	// (app/node_forget.go, ADR 0138 decision 6); its entry's list memory
+	// notices the missing row on the next report.
 	writeJSON(w, http.StatusOK, nodeDeleteResponse{Status: "deleted", AgentUninstalled: !force})
+}
+
+// nodeDeletionPreviewAllows reads what would keep node before its agent is
+// uninstalled: the deployments that use it, on the read pool (stopped,
+// empty ones may go with it when withIdle), and the instances on it that
+// are not only leaving. It answers the refusal and false when one would.
+// The deletion's transaction decides again; this only spares an uninstall
+// that would be refused.
+func (a *apiHandlers) nodeDeletionPreviewAllows(w http.ResponseWriter, r *http.Request, node *store.Node, withIdle bool, by store.Deleter) bool {
+	refs, err := a.d.Store.NodeDeploymentReferences(node.ID)
+	if err != nil {
+		a.writeNodeDeleteError(w, err)
+		return false
+	}
+	if refused := store.NodeInUse(refs, by); len(refs) > 0 && (!withIdle || !deletableWithDeployments(refused)) {
+		writeNodeRefusal(w, r, refused, false)
+		return false
+	}
+	instances, err := a.d.Store.InstancesForNode(node.ID)
+	if err != nil {
+		a.writeNodeDeleteError(w, err)
+		return false
+	}
+	// A row only waiting to be removed (a replica moved away while the node
+	// was offline) does not keep the node: it goes with it. Any other row
+	// belongs to a deployment listed above, or to none left.
+	running := 0
+	for _, inst := range instances {
+		if inst.State != proto.InstRemoving && inst.State != proto.InstPendingRemoval {
+			running++
+		}
+	}
+	if running != 0 {
+		writeNodeRefusal(w, r, store.NodeHasInstances(running), false)
+		return false
+	}
+	return true
+}
+
+// nodeCacheDeletionPending answers CACHE_DELETION_PENDING and true when a
+// cache deletion on node is not confirmed by its agent yet: the agent must
+// stay to finish it. Read with the node's cache reserved, so no new
+// deletion starts after it.
+func (a *apiHandlers) nodeCacheDeletionPending(w http.ResponseWriter, node *store.Node) bool {
+	files, err := a.d.Store.ModelFilesForNode(node.ID)
+	if err != nil {
+		a.writeNodeDeleteError(w, err)
+		return true
+	}
+	for _, file := range files {
+		if file.State == proto.MFDeleting {
+			a.writeNodeDeleteError(w, store.ErrCacheDeletionPending)
+			return true
+		}
+	}
+	return false
 }
 
 // writeNodeRefusal answers a refused node deletion (*store.InUseError:

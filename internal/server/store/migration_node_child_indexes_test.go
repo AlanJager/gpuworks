@@ -61,10 +61,10 @@ func TestNodeChildIndexMigrations(t *testing.T) {
 				ID, Parent, Notused int
 				Detail              string
 			}
-			explain := func(sql string) string {
+			explain := func(sql string, vars ...any) string {
 				t.Helper()
 				plan = nil
-				if err := db.Raw("EXPLAIN QUERY PLAN " + sql).Scan(&plan).Error; err != nil {
+				if err := db.Raw("EXPLAIN QUERY PLAN "+sql, vars...).Scan(&plan).Error; err != nil {
 					t.Fatal(err)
 				}
 				var details []string
@@ -73,9 +73,10 @@ func TestNodeChildIndexMigrations(t *testing.T) {
 				}
 				return strings.Join(details, "; ")
 			}
-			// The node deletion's statement (nodeRowsOf) searches the index.
-			del := db.Session(&gorm.Session{DryRun: true}).Where("node_id IN ? AND node_id > 0", []uint{1, 2}).Delete(c.entity).Statement
-			deletion := explain(db.Dialector.Explain(del.SQL.String(), del.Vars...))
+			// The node deletion's statement (nodeRowsOf), with its bound
+			// values, searches the index.
+			del := nodeRowsOf(db.Session(&gorm.Session{DryRun: true}), []uint{1, 2}).Delete(c.entity).Statement
+			deletion := explain(del.SQL.String(), del.Vars...)
 			if !strings.Contains(deletion, c.index) {
 				t.Fatalf("a node deletion does not search %s: %s", c.index, deletion)
 			}
@@ -85,15 +86,20 @@ func TestNodeChildIndexMigrations(t *testing.T) {
 				}
 			}
 			// The index is partial: a statement without the node_id > 0
-			// term keeps the plan it had before the index.
-			for _, sql := range []string{
-				fmt.Sprintf("SELECT id FROM %s WHERE node_id = 0", c.table),
-				fmt.Sprintf("SELECT id FROM %s WHERE node_id = 7", c.table),
-				fmt.Sprintf("SELECT id FROM %s WHERE node_id <> 0 ORDER BY node_id", c.table),
-				fmt.Sprintf("SELECT node_id, COUNT(*) FROM %s GROUP BY node_id", c.table),
+			// term, such as the deletion before it stated it, keeps the plan
+			// it had before the index.
+			for _, q := range []struct {
+				sql  string
+				vars []any
+			}{
+				{fmt.Sprintf("SELECT id FROM %s WHERE node_id IN (1, 2)", c.table), nil},
+				{fmt.Sprintf("SELECT id FROM %s WHERE node_id = ?", c.table), []any{7}},
+				{fmt.Sprintf("SELECT id FROM %s WHERE node_id = 0", c.table), nil},
+				{fmt.Sprintf("SELECT id FROM %s WHERE node_id <> 0 ORDER BY node_id", c.table), nil},
+				{fmt.Sprintf("SELECT node_id, COUNT(*) FROM %s GROUP BY node_id", c.table), nil},
 			} {
-				if got := explain(sql); strings.Contains(got, c.index) {
-					t.Fatalf("%s uses %s: %s", sql, c.index, got)
+				if got := explain(q.sql, q.vars...); strings.Contains(got, c.index) {
+					t.Fatalf("%s %v uses %s: %s", q.sql, q.vars, c.index, got)
 				}
 			}
 			var marker SchemaMigration

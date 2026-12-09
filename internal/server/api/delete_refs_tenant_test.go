@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/provision"
+	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -211,4 +212,43 @@ func TestDeletingANodeReferencedByTwoTenants(t *testing.T) {
 		t.Fatalf("node = %v, want it deleted", err)
 	}
 	assertDeploymentsDeleted(t, st, mine, theirs)
+}
+
+// A deployment that names a Slurm entry's node between the handler's check
+// and the node's deletion keeps the node, and the refusal answers for the
+// caller: a member of the default tenant is not offered taking tenant 2's
+// deployment, as the platform's own deletion would be (ADR 0099 decision 7).
+//
+//	go test -tags tenantguard -count=1 -run '^TestASlurmEntryDeletionRacedByDeploymentsAnswersForItsCaller$' ./internal/server/api/
+func TestASlurmEntryDeletionRacedByDeploymentsAnswersForItsCaller(t *testing.T) {
+	rig := newTokenRig(t)
+	uuid, _ := enrolledSlurmNode(t, rig, "gpu-1")
+	var node store.Node
+	if err := rig.st.DB().Where("slurm_node = ?", "gpu-1").First(&node).Error; err != nil {
+		t.Fatal(err)
+	}
+	mine, theirs := referencedByTwoTenants(t, rig.st, func(*store.Deployment) {})
+	// Revoking the entry, between the check and the deletion, is when both
+	// deployments come to name the node.
+	if err := rig.st.DB().Exec(fmt.Sprintf(`CREATE TRIGGER deployments_name_the_node_meanwhile AFTER UPDATE OF revoked_at ON slurm_clusters
+		BEGIN UPDATE deployments SET node_id = %d, node_ids = '[%d]' WHERE id IN (%d, %d); END`, node.ID, node.ID, mine.ID, theirs.ID)).Error; err != nil {
+		t.Fatal(err)
+	}
+	h := &apiHandlers{slurm: slurmcluster.New(), d: Deps{Store: rig.st}}
+	req := as(httptest.NewRequest(http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", nil), defaultTenantMember)
+	req = withNodeRecoveryURLParam(req, "uuid", uuid)
+	rec := httptest.NewRecorder()
+	h.deleteSlurmCluster(rec, req)
+	want := `{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":` +
+		fmt.Sprintf(`{"count":1,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"mine","state":"stopped"}],"other_tenants":1}}`, mine.ID)
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("raced deletion = %d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	if _, err := rig.st.NodeByUUID(node.UUID); err != nil {
+		t.Fatalf("the raced deletion removed the node: %v", err)
+	}
+	assertDeploymentsStay(t, rig.st, mine, theirs)
+	if c, err := rig.st.SlurmClusterByUUID(uuid); err != nil || c.RevokedAt == nil {
+		t.Fatalf("after the raced refusal the entry = %+v, %v; want it kept and revoked", c, err)
+	}
 }

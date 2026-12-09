@@ -1,10 +1,7 @@
 package store
 
 import (
-	"errors"
-	"fmt"
 	"slices"
-	"time"
 
 	"gorm.io/gorm"
 
@@ -46,19 +43,27 @@ var nodeLeavingStates = []string{proto.InstRemoving, proto.InstPendingRemoval}
 // deployments' instances: they go with the nodes, so a stopped deployment
 // whose only row is one a dead node will never confirm still goes with it.
 func nodeReferences(db *gorm.DB, nodeIDs []uint) ([]DeploymentReference, error) {
+	refs, _, err := nodeReferenceSet(db, nodeIDs)
+	return refs, err
+}
+
+// nodeReferenceSet is nodeReferences with, for each deployment, which of
+// the nodes it uses (nodeUsers): four queries however many nodes there are.
+func nodeReferenceSet(db *gorm.DB, nodeIDs []uint) ([]DeploymentReference, map[uint][]uint, error) {
 	users, err := nodeUsers(db, nodeIDs)
 	if err != nil || len(users) == 0 {
-		return nil, err
+		return nil, nil, err
 	}
 	ids := make([]uint, 0, len(users))
 	for id := range users {
 		ids = append(ids, id)
 	}
-	return deploymentReferences(db,
+	refs, err := deploymentReferences(db,
 		func(q *gorm.DB) *gorm.DB { return q.Where("id IN ?", ids) },
 		func(q *gorm.DB) *gorm.DB {
 			return q.Where("NOT (node_id IN ? AND state IN ?)", nodeIDs, nodeLeavingStates)
 		})
+	return refs, users, err
 }
 
 // nodeUsers maps each deployment that uses any of the nodes in db to the
@@ -135,142 +140,31 @@ func (s *Store) DeleteNode(uuid string) error {
 }
 
 // DeleteNodeAndDeployments removes a node and clears records that point at
-// it; its name stays behind in DeletedNode for the statistics it leaves.
-// A node any deployment of any tenant uses (nodeReferences) is refused with
-// NODE_IN_USE (NodeInUse) listing them. With withIdleDeployments those
-// deployments go too, in the same transaction, when by may delete them with
-// it (Deleter.MayDeleteWith: every one stopped with no instance row left,
-// and in by's tenant unless by is a platform administrator); any other
-// still refuses the whole deletion, since its instances must be removed
-// through the deployment/controller path first (GWKS-558), and another
-// tenant's deployments are only a platform administrator's to delete (ADR
-// 0099 decision 7). The rule holds in the deletion's own transaction, so a
-// deployment made after a read ahead (NodeDeploymentReferences) is never
-// deleted by a caller that may not. It returns the deployments it deleted.
+// it, deleteNodesTx with one node; its name stays behind in DeletedNode for
+// the statistics it leaves. A node any deployment of any tenant uses
+// (nodeReferences) is refused with NODE_IN_USE (NodeInUse) listing them.
+// With withIdleDeployments those deployments go too, in the same
+// transaction, when by may delete them with it (Deleter.MayDeleteWith: every
+// one stopped with no instance row left, and in by's tenant unless by is a
+// platform administrator); any other still refuses the whole deletion,
+// since its instances must be removed through the deployment/controller path
+// first (GWKS-558), and another tenant's deployments are only a platform
+// administrator's to delete (ADR 0099 decision 7). The rule holds in the
+// deletion's own transaction, so a deployment made after a read ahead
+// (NodeDeploymentReferences) is never deleted by a caller that may not. It
+// returns the deployments it deleted.
 func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
-	var nodeID uint
-	var removals []InstanceEvent
-	var leftWith []string
-	var gone map[uint]deletedDeployment
-	var deleted []DeploymentReference
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var n Node
-		err := acrossTenants(tx).db.Where("uuid = ?", uuid).First(&n).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrNotFound
-		}
-		if err != nil {
-			return err
-		}
-		refs, err := nodeReferences(tx, []uint{n.ID})
-		if err != nil {
-			return err
-		}
-		if len(refs) > 0 {
-			if !withIdleDeployments || !by.MayDeleteWith(refs) {
-				return NodeInUse(refs, by)
-			}
-			ids := make([]uint, len(refs))
-			for i, ref := range refs {
-				ids[i] = ref.ID
-			}
-			if gone, err = deleteDeploymentsTx(tx, ids); err != nil {
-				if errors.Is(err, ErrNotFound) {
-					// Somebody deleted one since it was listed: the node
-					// is still there, so this is a changed state, not a
-					// missing node.
-					return ErrStateChanged
-				}
-				return err
-			}
-			deleted = refs
-		}
-		// Any instance left on the node that is not only leaving belongs to
-		// no deployment row; it still keeps the node.
-		var instanceCount int64
-		if err := acrossTenants(tx).db.Model(&Instance{}).Where("node_id = ? AND state NOT IN ?", n.ID, nodeLeavingStates).Count(&instanceCount).Error; err != nil {
-			return err
-		}
-		if instanceCount > 0 {
-			return NodeHasInstances(int(instanceCount))
-		}
-		var leavingIDs []uint
-		if err := acrossTenants(tx).db.Model(&Instance{}).Where("node_id = ? AND state IN ?", n.ID, nodeLeavingStates).Pluck("id", &leavingIDs).Error; err != nil {
-			return err
-		}
-		leaving, removed, err := deleteInstancesTx(tx, leavingIDs)
-		if err != nil {
-			return err
-		}
-		removals = removed
-		for _, inst := range leaving {
-			leftWith = append(leftWith, inst.UUID)
-		}
-		if err := checkNoCacheDeletion(acrossTenants(tx).db.Where("node_id = ?", n.ID)); err != nil {
-			return err
-		}
-		if err := deleteNodeStorageRecords(tx, n.ID); err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&ModelFile{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&ImageNode{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&ProviderBootstrapToken{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&NodeSSHCredential{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Model(&ProviderInstance{}).Where("node_id = ?", n.ID).Update("node_id", 0).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&NetworkAttachment{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&GPU{}).Error; err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Where("node_id = ?", n.ID).Delete(&CardHealthEpisode{}).Error; err != nil {
-			return err
-		}
-		if err := rememberDeletedNode(tx, n, time.Now().UTC()); err != nil {
-			return err
-		}
-		if err := forgetSlurmListedNode(tx, n); err != nil {
-			return err
-		}
-		if err := acrossTenants(tx).db.Delete(&Node{}, n.ID).Error; err != nil {
-			return err
-		}
-		nodeID = n.ID
-		return nil
-	})
+	results, err := s.deleteNodes([]string{uuid}, nodeDeleteOptions{withIdleDeployments: withIdleDeployments, by: by})
 	if err != nil {
 		return nil, err
 	}
-	for depID, rows := range gone {
-		s.publishDeletedDeployment(depID, rows)
-	}
-	for _, ev := range removals {
-		s.observe(ev, nil)
-	}
-	// The rows that went with the node are deleted instances like any
-	// other: what is cached by the instance generation (the gateway's
-	// routes, wake leases) is stale without them (GWKS-599).
-	for _, inst := range leftWith {
-		s.Bus.PublishChange("instance", inst, "deleted")
-	}
-	s.publishNode(uuid, fmt.Sprintf("deleted:%d", nodeID))
-	s.publishNodeFleet(nodeID, NodeDeleted)
-	return deleted, nil
+	return results[0].Deployments, results[0].Err
 }
 
 // NodeDeploymentReferences lists the deployments that use any of the nodes
 // (nodeReferences): what a deletion of them would be refused for. It is a
-// read ahead of the deletion, which checks again in its own transaction.
+// preview on the read pool, ahead of the deletion, which decides again in
+// its own transaction (ADR 0138 decision 4).
 func (s *Store) NodeDeploymentReferences(nodeIDs ...uint) ([]DeploymentReference, error) {
-	return nodeReferences(s.db, nodeIDs)
+	return nodeReferences(s.reader(), nodeIDs)
 }
