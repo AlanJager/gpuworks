@@ -1874,7 +1874,7 @@ grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' 
 不属于任何任期，成员中途丢失就再也补不上，也不重试）。前两处是处理函数里同步的收尾；第三处是要收回的那种，
 改成登记的工作者或随请求完成后降到 2。
 
-### leader_workers_without_handover_cell（初值 15，2026-12-09）
+### leader_workers_without_handover_cell（初值 14，2026-12-09）
 
 意图：每个只在 leader 上的工作者的交接都有三成员交接矩阵（`internal/server/cli` 的 `TestEveryControllerHandsOverOnEveryWayLeadershipEnds`，
 `hamatrix` 标签）里的行来验证（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 2 末段「任期交接」）。
@@ -1886,9 +1886,9 @@ grep -rnE 'context\.(Background|TODO)\(\)' internal/server/api --include='*.go' 
 grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_handover_cells_test.go
 ```
 
-排除：无。初值 15：`stale_nodes`、`event_retention`、`cluster_nodes`、`server_dial_redial`、`ssh_recovery`、`pd_verifier`、
-`card_health`、`usage_report`、`notices`、`debug_session`、`batches`、`usage_rollup`、`usage_backfill`、`extension_plugins`、
-`extension_scheduling_holds`；有行的 4 个是 `controller`、`automation`、`health_checks`、`benchmarks`。
+排除：无。初值 14：`stale_nodes`、`event_retention`、`cluster_nodes`、`server_dial_redial`、`ssh_recovery`、`pd_verifier`、
+`card_health`、`usage_report`、`notices`、`batches`、`usage_rollup`、`usage_backfill`、`extension_plugins`、
+`extension_scheduling_holds`；有行的 5 个是 `controller`、`automation`、`health_checks`、`benchmarks`、`debug_session`（T1）。
 每给一个工作者补上矩阵行，同一个改动里把它从缺口改成行并把限额降 1。看不到的：一项一行的写法之外（多行、换了函数名）
 不会被数到，测试要求每个工作者有且只有一项，换写法要在评审里拦。
 

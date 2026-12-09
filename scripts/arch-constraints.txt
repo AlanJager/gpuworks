@@ -110,4 +110,4 @@ member_data_paths_without_handover_cell	18	max
 member_local_reads_outside_fanout	2	max
 cluster_membership_mutations_outside_change	0	max
 api_detached_contexts	3	max
-leader_workers_without_handover_cell	15	max
+leader_workers_without_handover_cell	14	max
