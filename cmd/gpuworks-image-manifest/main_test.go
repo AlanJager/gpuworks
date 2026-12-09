@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -22,8 +21,9 @@ const (
 )
 
 // The checked-in seed is the generator's output for the checked-in matrix,
-// byte for byte. A matrix change without `make image-manifest` fails here
-// instead of shipping a catalog that no longer matches the images built.
+// byte for byte, unstamped (a release build stamps it, scripts/seed_catalog.sh).
+// A matrix change without `make image-manifest` fails here instead of
+// shipping a catalog that no longer matches the images built.
 func TestSeedMatchesMatrix(t *testing.T) {
 	matrix, err := os.ReadFile(matrixPath)
 	if err != nil {
@@ -33,12 +33,7 @@ func TestSeedMatchesMatrix(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var current manifest.Manifest
-	if err := json.Unmarshal(seed, &current); err != nil {
-		t.Fatal(err)
-	}
-	date, _, _ := strings.Cut(current.CatalogVersion, ".")
-	got, err := generate(matrix, options{Registry: DefaultRegistry, Date: date})
+	got, err := generate(matrix, options{Registry: DefaultRegistry})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -519,15 +514,31 @@ func TestExportedGrammarIsTheGenerators(t *testing.T) {
 	}
 }
 
-func TestGenerateRequiresAnISOCatalogDate(t *testing.T) {
+func TestGenerateStampsOnlyAValidDate(t *testing.T) {
 	matrix := []byte("items:\n  - id: cuda13.0-vllm0.34.0\n    revision: r1\n    backend: cuda\n    base: docker.io/library/ubuntu:24.04\n    platforms: [linux/amd64]\n")
-	for _, date := range []string{"", "2026.11.26", "2026-11-26.1", "26-11-26", "2026-13-01"} {
+	for _, date := range []string{"2026.11.26", "2026-11-26.1", "26-11-26", "2026-13-01"} {
 		if _, err := generate(matrix, options{Date: date}); err == nil || !strings.Contains(err.Error(), "must be YYYY-MM-DD") {
 			t.Errorf("date %q: %v", date, err)
 		}
 	}
 	if _, err := generate(matrix, options{Date: "2026-11-26"}); err != nil {
 		t.Fatalf("ISO date: %v", err)
+	}
+	// No date leaves the catalog unstamped, as `make image-manifest` checks it in.
+	out, err := generate(matrix, options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, err := manifest.Parse(out); err != nil || !m.IsUnstamped() || m.SHA256 != "" {
+		t.Fatalf("undated catalog %q sha256 %q: %v", m.CatalogVersion, m.SHA256, err)
+	}
+	// Stamping the undated catalog is generating it for the date.
+	dated, err := generate(matrix, options{Date: "2026-11-26"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if stamped, err := manifest.Stamp(out, "2026-11-26"); err != nil || !bytes.Equal(stamped, dated) {
+		t.Fatalf("stamp(undated) differs from the dated catalog: %v", err)
 	}
 }
 

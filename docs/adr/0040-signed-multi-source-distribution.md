@@ -82,3 +82,16 @@ server 有三样东西要从发布方拿：新版本的二进制、系统镜像�
 - **使用报告不在此列。** 每日使用报告的收集端是 [ADR 0054](0054-usage-report-and-notices.md) 写定的二进制常量，不随发布配置变化；没有在线渠道的版本类型仍按 `usage_report` 开关向它们上报，报告带 `server.edition`。是否按版本类型区分上报地址待产品决定（GWKS-629），在此之前私有化交付按 ADR 0054 写 `usage_report: false`。
 
 后果：社区版行为不变（它的发布配置是零值）。单独构建的版本类型若要在线渠道，必须在自己的发布配置里写明源与公钥；只写版本类型等于声明「只靠文件更新」。
+
+## 补充（2026-12-09）：内嵌镜像目录在构建时盖章
+
+背景：系统镜像目录的内嵌种子 `internal/server/imagecatalog/catalog-seed.json` 文件头有 `catalog_version`（`<日期>.<内容 hash 前 8 位>`）与 `sha256`，每次 `make image-manifest` 都会改写它们。两个改动构建矩阵的 PR 即使改的是不同镜像，也必然在这两行上冲突；日期还随重新生成的那一天变。
+
+决策（设计变更）：
+
+- **仓库里的种子不盖章。** `make image-manifest` 写出的种子 `catalog_version` 固定为 `unstamped`，不写 `sha256`；单测守护仓库里的文件保持这个形态。
+- **构建时盖章。** `scripts/seed_catalog.sh` 像对内嵌推理目录一样处理镜像种子：取最近一次修改它的 Git 提交的作者时间（按 UTC 取日期，`SEED_IMAGE_CATALOG_PUBLISHED_AT` 可覆盖），用 `gpuworks-image-manifest -stamp` 写出 `catalog_version` = `<日期>.<series 内容 hash 前 8 位>` 与 `sha256`，经编译器 overlay 嵌入；正文不变，所以盖章结果与此前生成器为同一天写出的文件逐字节相同。经 `SEED_BUILD` 的构建（server、`make release-packages`、`make dist-tool`）都嵌入盖过章的种子。
+- **一次生成，所有作业共用。** 浅克隆的作业读不到历史，CI 在拿到完整历史的作业里生成一次盖章种子（`make seed-manifest` 写 `bin/seed-catalog/catalog-seed.json`），与推理目录清单放在同一个制品里交给构建与发布作业（`SEED_IMAGE_CATALOG`）。四个构建作业与发布作业嵌入同一个文件，所以发布出去的目录与各平台二进制内嵌的目录逐字节相同；`publish_dist.sh` 的矩阵 pin 检查读的也是这份盖章文件。版本号只随种子内容的提交变化，nightly 之间内容不变时版本不变，不会出现假的「有更新」。
+- **不经脚本的构建是开发构建。** `go build`、`go test` 嵌入的是未盖章的种子，`imagecatalog.Seed` 把它命名为 `dev.<series 内容 hash 前 8 位>`：不是发布版本的形态，不会被当成正式版本，它的兼容投影按自定义版本标记。这样的 server 记下的镜像目录版本总与渠道里的不同，所以「检查更新」总会提示渠道里的镜像目录可更新；这只影响不经 `scripts/seed_catalog.sh` 构建的开发二进制，发布包与 `make server` 构建的二进制不受影响。`gpuworks-dist` 拒绝发布未盖章的种子。
+
+取舍：版本号的日期从「谁哪天重新生成了种子」变成「种子内容最后一次提交的作者日期」，两者通常是同一天；换来的是改矩阵的 PR 之间不再在文件头冲突。构建依赖种子的提交历史：浅克隆要先加深到该提交（企业版的打包作业在加深开源检出时同样要覆盖这个路径），或者用 CI 交来的制品，否则构建报错而不是嵌入一个日期不同的版本。

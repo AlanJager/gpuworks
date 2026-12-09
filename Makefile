@@ -91,11 +91,14 @@ seed-manifest:
 	@mkdir -p bin/seed-catalog
 	@set -eu; tmp=$$(mktemp bin/seed-catalog/manifest.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
 		$(SEED_BUILD) manifest > "$$tmp"; mv "$$tmp" bin/seed-catalog/manifest.yaml
+	@set -eu; tmp=$$(mktemp bin/seed-catalog/catalog-seed.XXXXXX); trap 'rm -f "$$tmp"' EXIT; \
+		$(SEED_BUILD) images > "$$tmp"; mv "$$tmp" bin/seed-catalog/catalog-seed.json
 
 .PHONY: test-seed-catalog-build
 test-seed-catalog-build:
 	python3 -B -m unittest discover -s scripts -p test_seed_catalog.py
 	$(SEED_BUILD) test -count=1 -run '^TestPublishedSeedMatchesServerPackage$$' ./internal/server/inferencecatalog/seed
+	$(SEED_BUILD) test -count=1 -run '^TestEmbeddedSeedIsTheStampedOneWhenBuiltThroughTheScript$$' ./internal/server/imagecatalog
 
 .PHONY: server
 ## server: build the control-plane binary (embeds UI + cross-compiled agents)
@@ -668,7 +671,7 @@ IMAGE_TAG_GRAMMAR := build/runner-images/tag-grammar.txt
 .PHONY: image-manifest
 ## image-manifest: regenerate the system image catalog seed from the gpuworks-runner matrix
 image-manifest:
-	$(GO) run ./cmd/gpuworks-image-manifest -in $(IMAGE_MATRIX) -out $(IMAGE_MANIFEST_SEED) -grammar-out $(IMAGE_TAG_GRAMMAR) $(if $(IMAGE_MANIFEST_DATE),-date $(IMAGE_MANIFEST_DATE))
+	$(GO) run ./cmd/gpuworks-image-manifest -in $(IMAGE_MATRIX) -out $(IMAGE_MANIFEST_SEED) -grammar-out $(IMAGE_TAG_GRAMMAR)
 
 .PHONY: image-manifest-verify
 ## image-manifest-verify: check every reference in the seed pulls whole from every registry it lists

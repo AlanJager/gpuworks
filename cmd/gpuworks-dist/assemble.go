@@ -185,6 +185,12 @@ func assemble(in assembleInput) (distribution.Index, error) {
 	if err != nil {
 		return distribution.Index{}, fmt.Errorf("image catalog: %w", err)
 	}
+	if images.IsUnstamped() {
+		// Every server built for this release embeds the stamped seed; an
+		// unstamped one here means this tool was built without
+		// scripts/seed_catalog.sh, and its catalog would not be theirs.
+		return distribution.Index{}, errors.New("image catalog is the unstamped checked-in seed; build gpuworks-dist with `make dist-tool` (scripts/seed_catalog.sh stamps it)")
+	}
 	if images.SchemaVersion >= manifest.OmniSchema {
 		index.ImageCatalogV6, err = writeImageCatalog(in.OutDir, in.ImageCatalog)
 		if err != nil {

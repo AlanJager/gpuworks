@@ -247,7 +247,11 @@ Each vendor's release assets support only the declared platform combinations (PP
 The server runs versioned migrations at startup. Before release, verify migration markers (which record migration versions), idempotency on repeated execution, and transaction rollback.
 The built-in inference catalog is a content-addressed package, meaning it is identified by its content digest. Release builds must apply the same schema, path, and digest checks to the package. The system image catalog's
 embedded seed is generated from the gpuworks-runner build matrix by `make image-manifest` and enters the [distribution channel](#发布通道) with every release; see the
-[CLI Reference](../reference/cli.md#gpuworks-image-manifest). Unit tests fail if the embedded seed differs from the matrix.
+[CLI Reference](../reference/cli.md#gpuworks-image-manifest). Unit tests fail if the embedded seed differs from the matrix. The seed in the repository is unstamped;
+`scripts/seed_catalog.sh` stamps it with the author date of the newest commit that changed it before embedding it. CI generates it once in `make seed-manifest`
+(`bin/seed-catalog/catalog-seed.json`) and hands it to the build and publish jobs in the same artifact as the inference catalog manifest (`SEED_IMAGE_CATALOG`),
+so the published image catalog is byte for byte the one every platform binary embeds. A `go build` outside this script embeds the unstamped seed, shows its version as
+`dev.<hash>`, and "check for updates" always offers the channel's image catalog ([ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)).
 
 ## Upgrade and Rollback
 
@@ -275,7 +279,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->
 
-<!-- translation-source-sha256: a6733565856202d23003d644b735bd8ce7dce418fb278199d5e2dd49c202561d ## Database and Catalog Packages -->
+<!-- translation-source-sha256: a1539c421e61521104b90ec65dc7122d4e20d2488a2f9bc943dd72cdfc4826a9 ## Database and Catalog Packages -->
 
 <!-- translation-source-sha256: 3027f836a7754e1a3e7900b93c5102a75164ef89c3a9c1e20e9bcc2541175d09 ## Upgrade and Rollback -->
 

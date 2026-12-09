@@ -27,11 +27,26 @@ var ErrLegacyProjection = errors.New("image catalog is the schema 3 projection f
 // a catalog series name or image ref.
 var ErrConflict = manifest.ErrConflict
 
-// Seed returns the embedded system catalog.
-func Seed() (manifest.Manifest, error) { return manifest.Parse(seedJSON) }
+// Seed returns the embedded system catalog. A release build embeds the seed
+// stamped by scripts/seed_catalog.sh; a binary built without it (go build, go
+// test) embeds the checked-in, unstamped seed, which Seed names with a
+// development version (manifest.DevelopmentCatalogVersion) so it is never
+// taken for a published catalog. Such a server records that version as its
+// image catalog, so "check for updates" offers it the channel's catalog,
+// whose version always differs (ADR 0040, amendment 2026-12-09).
+func Seed() (manifest.Manifest, error) {
+	m, err := manifest.Parse(seedJSON)
+	if err != nil || !m.IsUnstamped() {
+		return m, err
+	}
+	m.CatalogVersion, err = manifest.DevelopmentCatalogVersion(m)
+	return m, err
+}
 
 // SeedJSON returns the embedded catalog file byte for byte, which is what the
-// distribution channel publishes (ADR 0040).
+// distribution channel publishes (ADR 0040). It is unstamped in a binary
+// built without scripts/seed_catalog.sh, which gpuworks-dist refuses to
+// publish.
 func SeedJSON() []byte { return append([]byte(nil), seedJSON...) }
 
 // SyncSeed imports the embedded system catalog. It runs on every server start

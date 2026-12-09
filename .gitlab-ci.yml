@@ -443,7 +443,7 @@ core-test:
   # not need the test compile, so the longest job carries tests only.
   script:
     - make seed-manifest
-    - SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
+    - SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml SEED_IMAGE_CATALOG=bin/seed-catalog/catalog-seed.json make test-seed-catalog-build
     - if [ "${CHECK_CORE_IMAGE_SHELLCHECK:-}" = 1 ]; then ./scripts/test_slurmboot_shellcheck.sh; fi
     - test -f internal/server/webui/dist/index.html
     # -timeout: the 10m default is per package binary, and a starved runner
@@ -498,6 +498,7 @@ core-test:
     when: always
     paths:
       - bin/seed-catalog/manifest.yaml
+      - bin/seed-catalog/catalog-seed.json
       - coverage-core.out
       - .testlogs/core-test.log
     expire_in: 14 days
@@ -920,6 +921,7 @@ release-docs-pdf:
   stage: release
   variables:
     SEED_CATALOG_MANIFEST: bin/seed-catalog/manifest.yaml
+    SEED_IMAGE_CATALOG: bin/seed-catalog/catalog-seed.json
   # Same gate policy as .l4-acceptance: only the fast deterministic gates.
   # core-l2/l3/ui-test flakes must not also kill the nightly packages, as
   # they did on 2026-09-30 and 2026-10-01.
@@ -1053,6 +1055,7 @@ release-publish:
   interruptible: false
   variables:
     SEED_CATALOG_MANIFEST: bin/seed-catalog/manifest.yaml
+    SEED_IMAGE_CATALOG: bin/seed-catalog/catalog-seed.json
     # Not RCLONE_VERSION: rclone reads every RCLONE_<FLAG> variable as that
     # flag, and took this one for --version (job 217655).
     GPUWORKS_RCLONE_VERSION: "v1.75.2"
@@ -1207,6 +1210,7 @@ release-agent-image:
   extends: .l4-cloud
   variables:
     SEED_CATALOG_MANIFEST: bin/seed-catalog/manifest.yaml
+    SEED_IMAGE_CATALOG: bin/seed-catalog/catalog-seed.json
   stage: l4-acceptance
   timeout: 120m
   # A needs graph otherwise lets these costly jobs bypass stage ordering as

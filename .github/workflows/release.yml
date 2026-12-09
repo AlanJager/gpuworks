@@ -67,6 +67,7 @@ jobs:
     needs: [meta, gates]
     env:
       SEED_CATALOG_MANIFEST: bin/seed-catalog/manifest.yaml
+      SEED_IMAGE_CATALOG: bin/seed-catalog/catalog-seed.json
     strategy:
       fail-fast: false
       matrix:
@@ -172,6 +173,7 @@ jobs:
     env:
       GPUWORKS_RCLONE_VERSION: v1.75.2
       SEED_CATALOG_MANIFEST: bin/seed-catalog/manifest.yaml
+      SEED_IMAGE_CATALOG: bin/seed-catalog/catalog-seed.json
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-go@v6

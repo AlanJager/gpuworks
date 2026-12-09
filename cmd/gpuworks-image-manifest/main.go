@@ -7,9 +7,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
@@ -62,7 +59,8 @@ func main() {
 	inPath := flag.String("in", "", "gpuworks-runner matrix.yaml")
 	outPath := flag.String("out", "-", "output manifest JSON")
 	registry := flag.String("registry", DefaultRegistry, "canonical image repository")
-	date := flag.String("date", "", "catalog date (YYYY-MM-DD); defaults to today")
+	date := flag.String("date", "", "stamp the catalog for this date (YYYY-MM-DD, or an RFC 3339 time taken in UTC); without it the catalog is left unstamped, as the checked-in seed is")
+	stampPath := flag.String("stamp", "", "instead of generating, stamp this catalog for -date and write it to -out")
 	verifyPath := flag.String("verify", "", "instead of generating, check that every reference in this manifest pulls whole from every registry it lists")
 	pinsOnly := flag.Bool("pins-only", false, "with -verify and -in, check the matrix and pinned source tags before publishing")
 	grammarPath := flag.String("grammar-out", "", "also write the release tag grammar the publishing scripts read")
@@ -73,6 +71,20 @@ func main() {
 	if strings.TrimSpace(*verifyPath) != "" {
 		os.Exit(runVerify(*verifyPath, *inPath, *pinsOnly))
 	}
+	if strings.TrimSpace(*stampPath) != "" {
+		body, err := os.ReadFile(*stampPath)
+		if err != nil {
+			fatal(err)
+		}
+		out, err := manifest.Stamp(body, *date)
+		if err != nil {
+			fatal(fmt.Errorf("stamp %s: %w", *stampPath, err))
+		}
+		if err := writePath(*outPath, out); err != nil {
+			fatal(err)
+		}
+		return
+	}
 	if strings.TrimSpace(*inPath) == "" {
 		fatal(fmt.Errorf("-in is required"))
 	}
@@ -80,11 +92,7 @@ func main() {
 	if err != nil {
 		fatal(err)
 	}
-	catalogDate := strings.TrimSpace(*date)
-	if catalogDate == "" {
-		catalogDate = time.Now().UTC().Format("2006-01-02")
-	}
-	out, err := generate(data, options{Registry: *registry, Date: catalogDate})
+	out, err := generate(data, options{Registry: *registry, Date: strings.TrimSpace(*date)})
 	if err != nil {
 		fatal(err)
 	}
@@ -109,7 +117,9 @@ func grammarFile() []byte {
 
 type options struct {
 	Registry string
-	Date     string
+	// Date, when set, stamps the catalog for that day (manifest.Stamp);
+	// empty leaves it unstamped, which is what `make image-manifest` checks in.
+	Date string
 }
 
 type matrixFile struct {
@@ -178,11 +188,10 @@ func parseTag(id string) (parsedTag, error) {
 }
 
 func generate(data []byte, opt options) ([]byte, error) {
-	if _, err := time.Parse("2006-01-02", opt.Date); err != nil {
-		// The catalog version is <date>.<hash>: publication reads the date
-		// back by cutting at the first dot, and only that shape gets the
-		// -schema3 marker on its compatibility projection.
-		return nil, fmt.Errorf("catalog date %q must be YYYY-MM-DD", opt.Date)
+	if opt.Date != "" {
+		if _, err := manifest.StampDate(opt.Date); err != nil {
+			return nil, err
+		}
 	}
 	var matrix matrixFile
 	if err := yaml.Unmarshal(data, &matrix); err != nil {
@@ -246,21 +255,11 @@ func generate(data []byte, opt options) ([]byte, error) {
 		series = append(series, *value)
 	}
 	sort.Slice(series, func(i, j int) bool { return series[i].Name < series[j].Name })
-	seriesJSON, err := json.Marshal(series)
-	if err != nil {
-		return nil, err
+	out, err := manifest.Encode(manifest.Manifest{SchemaVersion: manifest.RunnerSchema, CatalogVersion: manifest.UnstampedCatalogVersion, Series: series})
+	if err != nil || opt.Date == "" {
+		return out, err
 	}
-	sum := sha256.Sum256(seriesJSON)
-	m := manifest.Manifest{SchemaVersion: manifest.RunnerSchema, CatalogVersion: opt.Date + "." + hex.EncodeToString(sum[:])[:8], Series: series}
-	if err := m.Validate(); err != nil {
-		return nil, err
-	}
-	m.SHA256 = manifest.ComputeSHA256(m)
-	out, err := json.MarshalIndent(m, "", "  ")
-	if err != nil {
-		return nil, err
-	}
-	return append(out, '\n'), nil
+	return manifest.Stamp(out, opt.Date)
 }
 
 func versionFromItem(item matrixItem, defaultPlatforms []string, registry string) (manifest.ManifestVersion, parsedTag, error) {
@@ -439,7 +438,12 @@ func publicationPins(matrix, body []byte) (map[string]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	date, _, _ := strings.Cut(catalog.CatalogVersion, ".")
+	// A stamped catalog is checked against the matrix stamped for its own
+	// date; the checked-in, unstamped seed against the matrix as generated.
+	date := ""
+	if !catalog.IsUnstamped() {
+		date, _, _ = strings.Cut(catalog.CatalogVersion, ".")
+	}
 	generated, err := generate(matrix, options{Date: date})
 	if err != nil {
 		return nil, err

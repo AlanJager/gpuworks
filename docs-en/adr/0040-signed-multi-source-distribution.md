@@ -83,6 +83,19 @@ Decision (a design change):
 
 Consequences: the community edition is unchanged (its profile is the zero value). A separately built edition that wants an online channel must name its sources and keys in its own profile; naming only the edition declares "updated from files only".
 
+## Supplement (2026-12-09): The Embedded Image Catalog Is Stamped at Build Time
+
+Context: the header of the system image catalog's embedded seed, `internal/server/imagecatalog/catalog-seed.json`, carries `catalog_version` (`<date>.<first 8 hex digits of the content hash>`) and `sha256`, and every `make image-manifest` rewrites both. Two PRs that change the build matrix therefore always conflict on these two lines, even when they change different images; the date also moves with the day the seed was regenerated.
+
+Decision (design change):
+
+- **The seed in the repository is unstamped.** `make image-manifest` writes the seed with `catalog_version` fixed to `unstamped` and no `sha256`; a unit test keeps the checked-in file in that form.
+- **Builds stamp it.** `scripts/seed_catalog.sh` treats the image seed as it treats the embedded inference catalog: it takes the author time of the newest Git commit that changed the seed (the date in UTC; `SEED_IMAGE_CATALOG_PUBLISHED_AT` overrides it), writes `catalog_version` = `<date>.<first 8 hex digits of the series content hash>` and `sha256` with `gpuworks-image-manifest -stamp`, and embeds the result through a compiler overlay. The body is unchanged, so the stamped file is byte for byte what the generator used to write for the same day. Every build through `SEED_BUILD` (the server, `make release-packages`, `make dist-tool`) embeds the stamped seed.
+- **Generated once, shared by every job.** A shallow clone cannot read the history, so CI generates the stamped seed once in a job with the full history (`make seed-manifest` writes `bin/seed-catalog/catalog-seed.json`) and hands it to the build and publish jobs in the same artifact as the inference catalog manifest (`SEED_IMAGE_CATALOG`). The four build jobs and the publish job embed the same file, so the published catalog is byte for byte the one every platform binary embeds; the matrix pin check in `publish_dist.sh` reads that stamped file too. The version changes only with a commit to the seed's content: nightlies with the same content keep the same version, and no false "update available" appears.
+- **A build outside the script is a development build.** `go build` and `go test` embed the unstamped seed, which `imagecatalog.Seed` names `dev.<first 8 hex digits of the series content hash>`: not the shape of a published version, so it is never taken for one, and its compatibility projections are marked as custom versions. The image catalog version such a server records always differs from the channel's, so "check for updates" always offers the channel's image catalog; this affects only development binaries built without `scripts/seed_catalog.sh`, not release packages or binaries built with `make server`. `gpuworks-dist` refuses to publish an unstamped seed.
+
+Tradeoffs: the date in the version changes from "the day someone regenerated the seed" to "the author date of the last commit to the seed's content", usually the same day; in exchange, PRs that change the matrix no longer conflict in the file header. Builds depend on the seed's commit history: a shallow clone must first be deepened to that commit (the enterprise edition's packaging jobs must cover this path when they deepen the open-source checkout), or use the artifact CI hands over; otherwise the build fails instead of embedding a version with a different date.
+
 <!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
 
 <!-- translation-source-sha256: 4c311a14c6fc75216b276b75d161202938f8b6d5fc2244f1d8d200f272d6c489 ## Context -->
@@ -99,4 +112,6 @@ Consequences: the community edition is unchanged (its profile is the zero value)
 
 <!-- translation-source-sha256: f4060a5e1c646d76d49d757e6074469b237423214f2c879e52d70ebdcced04c5 ## Supplement (2026-11-16): Indexes Are Scoped to an Edition -->
 
-<!-- translation-source-sha256: 1d0f6de83cb44e852650d33b976ba530eac12aa3902b6e235b7e54a6856b8ad4 ## Supplement (2026-12-02): A Profile Without Sources Has No Online Channel -->
+<!-- translation-source-sha256: 009d3431f96d5ecb82fde3c107d546a573de5bcb2c5fcfa1fc1ff7294c76a8c2 ## Supplement (2026-12-02): A Profile Without Sources Has No Online Channel -->
+
+<!-- translation-source-sha256: 72e8e363fbfe6cf52f7e463b65ee588d29582b09c426be576702b9a233d60fc4 ## Supplement (2026-12-09): The Embedded Image Catalog Is Stamped at Build Time -->

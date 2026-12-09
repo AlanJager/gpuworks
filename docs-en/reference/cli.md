@@ -620,14 +620,17 @@ and the CI `release-publish` job. rclone handles uploads; this tool does not hol
 
 Generate the system image catalog
 manifest (schema 3) from the gpuworks-runner build matrix (`build/runner-images/matrix.yaml`). The same output serves as the server's embedded seed, `internal/server/imagecatalog/catalog-seed.json`, and is included in every release through the
-[release channel](#gpuworks-dist). For the format and import rules, see [Image Catalog](image-families.md#manifest-格式).
+[release channel](#gpuworks-dist). For the format and import rules, see [Image Catalog](image-families.md#manifest-格式). The seed in the repository is unstamped: `catalog_version`
+is `unstamped` and there is no `sha256`; builds stamp it with `-stamp` through `scripts/seed_catalog.sh` before embedding it
+([ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)).
 
 | Flag | Default | Description |
 |---|---|---|
 | `-in PATH` | None (required) | Build matrix `matrix.yaml` |
 | `-out PATH` | `-` (stdout) | Output manifest JSON |
 | `-registry REPO` | `gpuworks/gpuworks-runner` | Canonical repository written to `image_ref` |
-| `-date YYYY-MM-DD` | Current date (UTC) | Date portion of `catalog_version`; `catalog_version` = `<date>.<first-8-characters-of-content-hash>` |
+| `-date DATE` | None (unstamped) | Stamp for this date: `catalog_version` = `<date>.<first-8-characters-of-series-content-hash>`, plus `sha256`; takes `YYYY-MM-DD` or an RFC 3339 time (the date in UTC). Without it the output is unstamped, as the seed in the repository is |
+| `-stamp PATH` | None | Instead of generating, stamp this catalog for `-date` and write it to `-out`; the body is unchanged, and stamping again for the same date changes nothing |
 | `-verify PATH` | None | Instead of generating a manifest, check that every reference in this manifest can be pulled in full; see below |
 
 Each matrix entry produces one version, `<registry>:<id>-<revision>`. Its `registry_sources` are the same tag in the three registries:
@@ -652,7 +655,7 @@ Two make targets:
 
 | Target | Purpose |
 |---|---|
-| `make image-manifest` | Regenerate `internal/server/imagecatalog/catalog-seed.json`. Use `IMAGE_MATRIX=<path>` to select a different matrix and `IMAGE_MANIFEST_DATE=<YYYY-MM-DD>` to fix the date |
+| `make image-manifest` | Regenerate the unstamped `internal/server/imagecatalog/catalog-seed.json`. Use `IMAGE_MATRIX=<path>` to select a different matrix |
 | `make image-manifest-verify` | Run `-verify` on the committed seed |
 
 ### template-probe
@@ -745,7 +748,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 1aef641cd1b21706e2407379a8c7a698a092304e66f3b046047608156466ce3c ### gpuworks-dist -->
 
-<!-- translation-source-sha256: d7ac91dc2d516e46436bfc8c681d71ffda1fc25f77efaf669b999ef6604e6643 ### gpuworks-image-manifest -->
+<!-- translation-source-sha256: ef64fa160cb547cd8f506d4ed1909d7e934322340341a1e0c1cd82ca9b6fa96e ### gpuworks-image-manifest -->
 
 <!-- translation-source-sha256: 08e8efd3ebc6584b3186f57ac2f417e31199000da630e50f46ae83751d306a8f ### template-probe -->
 

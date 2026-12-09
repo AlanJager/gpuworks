@@ -11,6 +11,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 )
 
 const (
@@ -397,5 +399,30 @@ func TestVerifyRejectsChangedPinnedManifest(t *testing.T) {
 		if len(report.Problems) != 1 || !strings.Contains(report.Problems[0], "quay.io/gpuworks/gpuworks-runner:"+tag+": registry digest") {
 			t.Fatalf("wrong digest check: %+v", report)
 		}
+	}
+}
+
+// Publication checks the stamped catalog it publishes against the matrix
+// stamped for the catalog's own date, and the checked-in, unstamped seed
+// against the matrix as generated; a catalog stamped for another day or from
+// another matrix is stale either way.
+func TestPublicationPinsReadStampedAndUnstampedCatalogs(t *testing.T) {
+	matrix := []byte("items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    builder: prebuilt\n    backend: cuda\n    artifact: quay.io/gpuworks/gpuworks-runner@sha256:" + strings.Repeat("0", 64) + "\n    platforms: [linux/amd64,linux/arm64]\n")
+	unstamped, err := generate(matrix, options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stamped, err := manifest.Stamp(unstamped, "2026-12-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, body := range map[string][]byte{"unstamped": unstamped, "stamped": stamped} {
+		if pins, err := publicationPins(matrix, body); err != nil || len(pins) != 1 {
+			t.Errorf("%s: pins=%v err=%v", name, pins, err)
+		}
+	}
+	changed := []byte(strings.Replace(string(matrix), "revision: r2", "revision: r3", 1))
+	if _, err := publicationPins(changed, stamped); err == nil || !strings.Contains(err.Error(), "differs from the runner matrix") {
+		t.Errorf("a stamped catalog of another matrix passed: %v", err)
 	}
 }

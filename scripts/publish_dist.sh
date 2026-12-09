@@ -17,7 +17,9 @@
 #    version tag below the one it names: a patch to an older release line
 #    published after a newer line would otherwise be offered as an upgrade.
 # 2. gpuworks-dist assemble signs a fresh tree from the release archives and
-#    the catalogs embedded in this checkout.
+#    the catalogs embedded in this checkout. The image catalog is the seed
+#    stamped by scripts/seed_catalog.sh, the very file the build jobs
+#    embedded when CI hands it over as $SEED_IMAGE_CATALOG (ADR 0040).
 # 3. rclone copies the immutable files to every source first, refusing to
 #    replace an object that holds other bytes (--immutable).
 # 4. gpuworks-dist verify checks every public URL against the new index
@@ -72,6 +74,15 @@ trap 'rm -rf "$work"' EXIT INT TERM
 # reading (or complaining about) the operator's own.
 : >"$work/rclone.conf"
 export RCLONE_CONFIG="$work/rclone.conf"
+# One stamped image catalog for the tool's embedded seed and the pin check
+# below: CI's shared artifact, or this checkout's seed stamped from history.
+image_catalog="$work/image-catalog.json"
+if [ -n "${SEED_IMAGE_CATALOG:-}" ]; then
+  cp "$SEED_IMAGE_CATALOG" "$image_catalog"
+else
+  ./scripts/seed_catalog.sh images >"$image_catalog"
+fi
+export SEED_IMAGE_CATALOG="$image_catalog"
 make dist-tool DIST_TOOL="$work/gpuworks-dist"
 
 release_id=$("$work/gpuworks-dist" release-id -dist "$dist")
@@ -160,9 +171,10 @@ tree="$work/tree"
   -commit "$commit" -built-at "$built_at" -database-migration "$database_migration" -database-migrations "$database_migrations" -adopted="$adopted_release" -keep "$keep" -previous-index "$previous_index"
 
 # Refuse a stale seed or a registry tag that no longer serves its matrix pin
-# before uploading the immutable tree or changing any channel pointer.
+# before uploading the immutable tree or changing any channel pointer. The
+# check reads the stamped catalog the tree publishes, not the checked-in seed.
 go run ./cmd/gpuworks-image-manifest -in build/runner-images/matrix.yaml \
-  -verify internal/server/imagecatalog/catalog-seed.json -pins-only
+  -verify "$image_catalog" -pins-only
 
 immutable='Cache-Control: public, max-age=31536000, immutable'
 pointer='Cache-Control: no-cache'

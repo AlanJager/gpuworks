@@ -620,14 +620,17 @@ server 在 `/install.sh` 提供的引导脚本，添加节点时界面生成 `cu
 
 从 gpuworks-runner 构建矩阵（`build/runner-images/matrix.yaml`）生成系统镜像目录
 manifest（schema 3）。同一份输出既是 server 内嵌的种子 `internal/server/imagecatalog/catalog-seed.json`，也随每次发布进入
-[发布通道](#gpuworks-dist)。格式与导入规则见[镜像目录](image-families.md#manifest-格式)。
+[发布通道](#gpuworks-dist)。格式与导入规则见[镜像目录](image-families.md#manifest-格式)。仓库里的种子不盖章：`catalog_version`
+为 `unstamped`、没有 `sha256`；构建经 `scripts/seed_catalog.sh` 用 `-stamp` 盖章后嵌入
+（[ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)）。
 
 | flag | 默认值 | 说明 |
 |---|---|---|
 | `-in PATH` | 无（必填） | 构建矩阵 `matrix.yaml` |
 | `-out PATH` | `-`（stdout） | 输出 manifest JSON |
 | `-registry REPO` | `gpuworks/gpuworks-runner` | 写进 `image_ref` 的规范仓库 |
-| `-date YYYY-MM-DD` | 当天（UTC） | `catalog_version` 的日期部分；`catalog_version` = `<日期>.<内容 hash 前 8 位>` |
+| `-date DATE` | 无（不盖章） | 按该日期盖章：`catalog_version` = `<日期>.<series 内容 hash 前 8 位>`，并写 `sha256`；接受 `YYYY-MM-DD` 或 RFC 3339 时间（按 UTC 取日期）。不给时输出未盖章的目录，即仓库里的种子 |
+| `-stamp PATH` | 无 | 不生成，改为给该目录按 `-date` 盖章并写到 `-out`；正文不变，对同一日期重复盖章结果不变 |
 | `-verify PATH` | 无 | 不生成，改为检查该 manifest 里每个引用都能完整拉取，见下 |
 
 每个矩阵条目产出一个版本 `<registry>:<id>-<revision>`，`registry_sources` 为 quay.io、
@@ -652,7 +655,7 @@ Docker Hub 的 manifest GET
 
 | target | 作用 |
 |---|---|
-| `make image-manifest` | 重新生成 `internal/server/imagecatalog/catalog-seed.json`；可用 `IMAGE_MATRIX=<路径>` 换矩阵、`IMAGE_MANIFEST_DATE=<YYYY-MM-DD>` 固定日期 |
+| `make image-manifest` | 重新生成未盖章的 `internal/server/imagecatalog/catalog-seed.json`；可用 `IMAGE_MATRIX=<路径>` 换矩阵 |
 | `make image-manifest-verify` | 对已提交的种子跑 `-verify` |
 
 ### template-probe

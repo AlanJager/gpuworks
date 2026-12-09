@@ -183,7 +183,7 @@ Top-level shared packages in `internal/`:
 ## Auxiliary Commands
 
 - `cmd/gpuworks-dist`: Generates and verifies the release channel directory tree (`assemble` signs indexes, `verify` reads back from each source, `newer` prevents out-of-order releases, `prune` selects old versions). Called by `scripts/publish_dist.sh` / `make dist-publish` and CI `release-publish`; uploads use rclone, and this tool holds no storage credentials.
-- `cmd/gpuworks-image-manifest`: Generates the system image catalog manifest from the gpuworks-runner build matrix (the embedded seed `imagecatalog/catalog-seed.json`, which enters the distribution channel with every release). Called by `make image-manifest` / `make image-manifest-verify`; each version's `registry_sources` are derived from pullref's built-in rewrite rules, and the registry list is defined only in `pullref`.
+- `cmd/gpuworks-image-manifest`: Generates the system image catalog manifest from the gpuworks-runner build matrix (the embedded seed `imagecatalog/catalog-seed.json`, unstamped in the repository; builds stamp it with `-stamp` through `scripts/seed_catalog.sh` before embedding it, and it enters the distribution channel with every release). Called by `make image-manifest` / `make image-manifest-verify`; each version's `registry_sources` are derived from pullref's built-in rewrite rules, and the registry list is defined only in `pullref`.
 - `cmd/template-probe`: CLI for L1/L2/L3 inference template catalog validation (`l1|l2-command|l3|classify|alignment|calibrate`), for catalog maintainers and CI.
 - `cmd/gpuworks-catalog-model-config`: Fetches the actual config.json from repositories declared in specs and fills in `model_config` (the estimation subset) in inference catalog packages, eliminating remote fetches at deployment time. Gated repositories require `HF_TOKEN`; inaccessible repositories use `fallback-sources.json`. Reports only by default; writes to disk only with `-write`.
 
@@ -210,7 +210,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: 61cd714c8be329302474ea97a85baeccb5add344a05578303bddf1101fdb9784 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 
-<!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
+<!-- translation-source-sha256: 09cbdc0e45153ff58d9cdc312baee202fd44d035ce4ce92ae604f364bc383c1d ## Auxiliary Commands -->
 
 <!-- translation-source-sha256: 6a69d253c94b390216da20de6fcb82292dec8131e2da5a83bb7a118a56dcbb90 ## Test Assets (`test/`) -->
 

@@ -47,11 +47,17 @@ func realInput(t *testing.T, dist string) assembleInput {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A release build embeds the seed stamped by scripts/seed_catalog.sh;
+	// this test binary embeds the checked-in, unstamped one.
+	images, err := manifest.Stamp(imagecatalog.SeedJSON(), "2026-10-11")
+	if err != nil {
+		t.Fatal(err)
+	}
 	return assembleInput{
 		Channel: "nightly", DistDir: dist, OutDir: filepath.Join(t.TempDir(), "tree"),
 		Commit: "c0ffee", BuiltAt: "2026-10-11T00:00:00Z", PublishedAt: time.Date(2026, 10, 11, 1, 0, 0, 0, time.UTC),
 		KeyID: "test", Key: testPrivate,
-		ImageCatalog: imagecatalog.SeedJSON(), TemplateArchive: archive, TemplateDigest: digest, TemplateInfo: info,
+		ImageCatalog: images, TemplateArchive: archive, TemplateDigest: digest, TemplateInfo: info,
 	}
 }
 
@@ -94,7 +100,7 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	if err != nil || m.SchemaVersion != 3 || m.CatalogVersion != index.ImageCatalog.Version || !bytes.Equal(legacy, readTree(t, in.OutDir, "nightly/manifest.json")) {
 		t.Fatalf("legacy catalog %s: %v", m.CatalogVersion, err)
 	}
-	if !bytes.Equal(readTree(t, in.OutDir, index.CurrentImageCatalog().Path), imagecatalog.SeedJSON()) {
+	if !bytes.Equal(readTree(t, in.OutDir, index.CurrentImageCatalog().Path), in.ImageCatalog) {
 		t.Fatal("current catalog differs from seed")
 	}
 	// Servers that read schema 4 (up to v26.12.0) take image_catalog_v4: the
@@ -113,7 +119,7 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	if m, err := manifest.Parse(selection); err != nil || m.SchemaVersion != manifest.SelectionSchema || m.CatalogVersion != index.ImageCatalogV4.Version || !m.IsLegacyProjection() {
 		t.Fatalf("schema 4 catalog %+v: %v", m.CatalogVersion, err)
 	}
-	if want, _ := manifest.SelectionCatalog(imagecatalog.SeedJSON()); !bytes.Equal(selection, want) {
+	if want, _ := manifest.SelectionCatalog(in.ImageCatalog); !bytes.Equal(selection, want) {
 		t.Fatal("image_catalog_v4 is not the seed's schema 4 projection")
 	}
 	if _, err := os.Stat(filepath.Join(in.OutDir, "manifest.json")); !os.IsNotExist(err) {
@@ -155,6 +161,8 @@ func TestAssembleRefuses(t *testing.T) {
 		"existing out":    {archives: []string{"gpuworks-a1-linux-amd64.tar.gz"}, mutate: func(in *assembleInput) { in.OutDir = t.TempDir() }, want: "already exists"},
 		"bad image catalog": {archives: []string{"gpuworks-a1-linux-amd64.tar.gz"},
 			mutate: func(in *assembleInput) { in.ImageCatalog = []byte(`{"schema_version":99}`) }, want: "image catalog"},
+		"unstamped image catalog": {archives: []string{"gpuworks-a1-linux-amd64.tar.gz"},
+			mutate: func(in *assembleInput) { in.ImageCatalog = imagecatalog.SeedJSON() }, want: "unstamped"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

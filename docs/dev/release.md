@@ -239,7 +239,11 @@ tag 是运行环境版本（`build/agent-image/REVISION`，如 `r1`），也就�
 server 启动会执行版本化迁移；发布前必须验证 migration marker（记录迁移版本的标记）、重复执行的幂等性和事务回滚。
 内置推理目录是内容寻址包，即以内容摘要标识包；发布构建应对包做同一套 schema、路径和摘要校验。系统镜像目录
 由 `make image-manifest` 从 gpuworks-runner 构建矩阵生成内嵌种子，随每次发布进入[发布通道](#发布通道)，见
-[CLI 参考](../reference/cli.md#gpuworks-image-manifest)；内嵌种子与矩阵不一致时单测失败。
+[CLI 参考](../reference/cli.md#gpuworks-image-manifest)；内嵌种子与矩阵不一致时单测失败。仓库里的种子不盖章，
+`scripts/seed_catalog.sh` 按最近一次修改它的提交的作者日期盖章后嵌入；CI 在 `make seed-manifest` 里生成一次
+（`bin/seed-catalog/catalog-seed.json`），与推理目录清单放在同一个制品里交给构建与发布作业（`SEED_IMAGE_CATALOG`），
+所以发布出去的镜像目录与各平台二进制内嵌的逐字节相同。不经这个脚本的 `go build` 嵌入未盖章的种子，版本显示为
+`dev.<hash>`，「检查更新」总会提示渠道里的镜像目录可更新（[ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)）。
 
 ## 升级与回滚
 

@@ -229,12 +229,17 @@ jobs:
       # prints which decision paths it did not check.
       - run: CGO_ENABLED=0 go run ./scripts/changerecord
       - run: make seed-manifest
-      - run: SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
+      - run: SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml SEED_IMAGE_CATALOG=bin/seed-catalog/catalog-seed.json make test-seed-catalog-build
+      # Both seeds, generated once from history: every release binary and the
+      # publisher embed these files (scripts/seed_catalog.sh, ADR 0040).
       - uses: actions/upload-artifact@v5
         if: inputs.release_gates
         with:
           name: seed-catalog-manifest
-          path: bin/seed-catalog/manifest.yaml
+          path: |
+            bin/seed-catalog/manifest.yaml
+            bin/seed-catalog/catalog-seed.json
+          if-no-files-found: error
       - run: ./scripts/check_time_policy.sh
       - run: ./scripts/check_architecture.sh
       - run: make check-ci-yaml
