@@ -12,10 +12,25 @@ import { Notice } from "../ui-kit/Notice";
 import { message } from "../ui-kit/feedback";
 import { detailBadgeTone, effectiveDeploymentState, lifecycleOrders, stateLabel } from "./state";
 
-export type DeploymentBatchTarget = Pick<DeploymentListItem, "id" | "name">;
+export type DeploymentBatchTarget = Pick<DeploymentListItem, "id" | "name" | "served_name">;
 
 type BatchAction = "start" | "stop" | "restart" | "delete";
 type RestartStrategy = "rolling" | "all";
+type SkipReason = "notOnPage" | "deleting" | "stopped" | "notStopped";
+
+interface PlannedTarget extends DeploymentBatchTarget {
+  /** The state this page shows for it; none once it has left the page. */
+  state?: string;
+  /** A delete interrupts its service. */
+  inUse: boolean;
+  skipReason?: SkipReason;
+}
+
+/** Who an order goes to, in id order, and who it skips. */
+interface BatchPlan {
+  sendable: PlannedTarget[];
+  skipped: PlannedTarget[];
+}
 
 interface BatchItem extends DeploymentBatchTarget {
   status: "done" | "skipped" | "not_found" | "failed";
@@ -36,11 +51,41 @@ const IDLE_STATES = new Set(["stopped", "failed", "deleting"]);
 // What a batch delete asks to be typed, the same in every language.
 const DELETE_WORD = "delete";
 
+// planBatch splits the checked deployments by what this page shows for each
+// now: one no longer on the page is skipped, since the scope is this page's
+// rows, and so is one the drawer would not offer the order (lifecycleOrders).
+// Delete goes to every deployment still on the page.
+function planBatch(action: BatchAction | null, selected: DeploymentBatchTarget[], rows: DeploymentListItem[]): BatchPlan {
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const plan: BatchPlan = { sendable: [], skipped: [] };
+  for (const { id, name, served_name } of [...selected].sort((a, b) => a.id - b.id)) {
+    const row = current.get(id);
+    const state = row ? effectiveDeploymentState(row) : undefined;
+    const target: PlannedTarget = { id, name, served_name, state, inUse: action === "delete" && state !== undefined && !IDLE_STATES.has(state) };
+    const skipReason: SkipReason | undefined = !row ? "notOnPage"
+      : !action || action === "delete" || lifecycleOrders(row)[action] ? undefined
+      : row.desired_state === "deleting" ? "deleting" : row.desired_state === "stopped" ? "stopped" : "notStopped";
+    if (skipReason) plan.skipped.push({ ...target, skipReason });
+    else plan.sendable.push(target);
+  }
+  return plan;
+}
+
+// TargetName names a deployment by its display name and, below it, its
+// served name: two deployments may share a display name, not a served name.
+function TargetName({ target, strong }: { target: DeploymentBatchTarget; strong?: boolean }) {
+  return <span className="flex min-w-0 flex-col">
+    <span className={strong ? "font-semibold" : undefined}>{target.name || `#${target.id}`}</span>
+    {target.served_name && <span className="text-label text-fg-muted">{target.served_name}</span>}
+  </span>;
+}
+
 /**
  * The deployment list's batch actions on the checked rows of this page. A
- * deployment is sent an order only when the drawer would offer it that order
- * (lifecycleOrders); the rest are skipped, and the confirmation says which
- * and why. Each order is the one the drawer sends for one deployment, sent
+ * deployment is sent an order only while it is on the page and the drawer
+ * would offer it that order (planBatch); the rest are skipped, and the
+ * confirmation says which and why. What the confirmation showed when it was
+ * confirmed is what runs, whatever the list refreshes to meanwhile. Each order is the one the drawer sends for one deployment, sent
  * one after another in id order, so the server judges every deployment as it
  * does a single one and its refusal is shown in the page's language. A
  * deployment that is gone by then counts as already gone, not as a failure.
@@ -62,6 +107,8 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
   const [typed, setTyped] = useState("");
   const [progress, setProgress] = useState<number | null>(null);
   const [result, setResult] = useState<BatchResult | null>(null);
+  // The plan confirmed, held while it runs.
+  const [running, setRunning] = useState<BatchPlan | null>(null);
   const busy = progress !== null;
   const count = selected.length;
   if (!count && !result) return null;
@@ -83,19 +130,7 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
     failed: items.filter((item) => item.status === "failed").length,
   });
 
-  // The targets in id order, each with the state the list shows for it now
-  // and whether it takes the order; one the list no longer shows is sent it,
-  // for the server to answer.
-  const current = new Map(rows.map((row) => [row.id, row]));
-  const targets = [...selected].sort((a, b) => a.id - b.id).map((target) => {
-    const row = current.get(target.id);
-    const state = row ? effectiveDeploymentState(row) : undefined;
-    const takes = !action || action === "delete" || !row || lifecycleOrders(row)[action];
-    const skipReason = row?.desired_state === "deleting" ? "deleting" : row?.desired_state === "stopped" ? "stopped" : "notStopped";
-    return { ...target, state, takes, skipReason, inUse: action === "delete" && state !== undefined && !IDLE_STATES.has(state) };
-  });
-  const sendable = targets.filter((target) => target.takes);
-  const skipped = targets.filter((target) => !target.takes);
+  const { sendable, skipped } = running ?? planBatch(action, selected, rows);
   // A delete puts the ones still in use first.
   const inUse = sendable.filter((target) => target.inUse);
   const listed = [...inUse, ...sendable.filter((target) => !target.inUse)];
@@ -104,10 +139,11 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
   const run = async () => {
     if (!action || busy || !confirmed) return;
     const kind = action;
-    const items: BatchItem[] = skipped.map(({ id, name }) => ({ id, name, status: "skipped" }));
+    setRunning({ sendable, skipped });
+    const items: BatchItem[] = skipped.map(({ id, name, served_name }) => ({ id, name, served_name, status: "skipped" }));
     setProgress(0);
-    for (const { id, name } of sendable) {
-      const target = { id, name };
+    for (const { id, name, served_name } of sendable) {
+      const target = { id, name, served_name };
       try {
         await send(kind, target.id);
         items.push({ ...target, status: "done" });
@@ -117,6 +153,7 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
       setProgress(items.length - skipped.length);
     }
     items.sort((a, b) => a.id - b.id);
+    setRunning(null);
     setProgress(null);
     setAction(null);
     onDone();
@@ -154,7 +191,7 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
             {listed.map((target) => {
               const label = target.state ? stateLabel(target.state, tCommon) : null;
               return <li key={target.id} className="flex items-center justify-between gap-3" data-in-use={target.inUse || undefined}>
-                <span className={target.inUse ? "font-semibold text-fg-default" : "text-fg-default"}>{target.name || `#${target.id}`}</span>
+                <TargetName target={target} strong={target.inUse} />
                 {label ? <Badge variant={target.inUse ? "solid" : "dot"} status={detailBadgeTone[label.status]}>{label.text}</Badge> : <span className="text-fg-muted">—</span>}
               </li>;
             })}
@@ -164,8 +201,8 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
           <span className="text-body text-fg-muted">{t("batch.skipped", { count: skipped.length })}</span>
           <ul className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto rounded-lg border border-border-subtle p-2" aria-label={t("batch.skipped", { count: skipped.length })}>
             {skipped.map((target) => <li key={target.id} className="flex items-center justify-between gap-3 text-fg-muted">
-              <span>{target.name || `#${target.id}`}</span>
-              <span>{t(`batch.skip.${target.skipReason}`)}</span>
+              <TargetName target={target} />
+              <span className="shrink-0">{t(`batch.skip.${target.skipReason}`)}</span>
             </li>)}
           </ul>
         </div>}
@@ -195,7 +232,7 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
         <Notice tone="warning" title={summary(result.items)} />
         <ul className="m-0 flex min-h-0 list-none flex-col gap-3 overflow-y-auto p-0" aria-label={t("batch.failedList")}>
           {failed.map((item) => <li key={item.id} className="flex flex-col gap-1">
-            <span className="font-medium text-fg-default">{item.name || `#${item.id}`}</span>
+            <span className="font-medium text-fg-default"><TargetName target={item} /></span>
             <span className="text-fg-muted">{apiErrorText(tCommon, item.error)}</span>
           </li>)}
         </ul>

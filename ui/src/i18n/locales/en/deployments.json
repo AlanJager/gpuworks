@@ -170,6 +170,7 @@
     "none": "None of the selected deployments can take this action",
     "skipped": "{{count}} skipped",
     "skip": {
+      "notOnPage": "No longer on this page",
       "notStopped": "Not stopped",
       "stopped": "Already stopped",
       "deleting": "Being deleted"

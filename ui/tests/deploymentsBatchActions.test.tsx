@@ -12,6 +12,8 @@ const tt = (key: string, options?: Record<string, unknown>) => i18n.t(key, optio
 class Events { addEventListener() {} removeEventListener() {} close() {} }
 Object.defineProperty(globalThis, "EventSource", { value: Events, configurable: true });
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
+// A visible page, so a visibilitychange makes the list poll again.
+Object.defineProperty(dom.window.document, "hidden", { value: false, configurable: true });
 
 const { MemoryRouter } = await import("react-router-dom");
 const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
@@ -40,13 +42,22 @@ const fleet: DeploymentListItem[] = Array.from({ length: 25 }, (_, i) => {
 });
 
 // The answers are the server's own (internal/server/api/deployments.go and
-// deployments_lifecycle.go): stop 200 {"status":"stopping"}, delete 202
+// deployments_lifecycle.go): start 200 with the deployment, stop 200
+// {"status":"stopping"}, restart 202 with the deployment, delete 202
 // {"status":"deleting"} or, forced, 200 {"status":"deleted"}; a deployment
 // that is gone 404 with the generic NOT_FOUND code; a refusal 409 with its
 // code, its params and the English fallback in "error".
+function served(method: string, path: string): Answer {
+  const row = fleet.find((d) => d.id === Number(/deployments\/(\d+)/.exec(path)?.[1]));
+  if (method === "DELETE") return path.endsWith("?force=true") ? { status: 200, body: { status: "deleted" } } : { status: 202, body: { status: "deleting" } };
+  if (path.endsWith("/stop")) return { status: 200, body: { status: "stopping" } };
+  if (path.endsWith("/start")) return { status: 200, body: { ...row, desired_state: "active" } };
+  if (path.endsWith("/restart")) return { status: 202, body: row };
+  throw new Error(`no server answer for ${method} ${path}`);
+}
+type Answer = { status: number; body: unknown };
 const gone = { status: 404, body: { error: "not found", code: "NOT_FOUND" } };
 const deleting = { status: 409, body: { error: "the deployment is being deleted", code: "DEPLOYMENT_DELETING" } };
-type Answer = { status: number; body: unknown };
 let sent: Array<{ method: string; path: string; body?: unknown }> = [];
 let answers: Record<string, Answer> = {};
 // While set, every order's answer waits for it.
@@ -69,7 +80,7 @@ beforeEach(() => {
     const path = url.pathname + url.search;
     sent.push({ method: init?.method ?? "GET", path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     if (hold) await hold;
-    const answer = answers[`${init?.method} ${path}`] ?? (init?.method === "DELETE" ? { status: 202, body: { status: "deleting" } } : { status: 200, body: { status: "ok" } });
+    const answer = answers[`${init?.method} ${path}`] ?? served(init?.method ?? "GET", path);
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
 });
@@ -121,7 +132,8 @@ test("checked deployments are stopped one by one, and every one that did not sto
   const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 3 }) });
   within(dialog).getByText(batch.stop.body);
   // The confirmation names every target with the state the list shows.
-  assert.deepEqual(targetsOf(dialog).map((item) => item.textContent), ["svc-23", "svc-24", "svc-25"].map((name) => name + tt("common:states.running")));
+  // The served name tells apart two deployments of one display name.
+  assert.deepEqual(targetsOf(dialog).map((item) => item.textContent), [23, 24, 25].map((id) => `svc-${id}api-${id}` + tt("common:states.running")));
   assert.ok(targetsOf(dialog).every((item) => !item.hasAttribute("data-in-use")), "only a delete marks the ones in use");
   await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 3 }) }));
 
@@ -132,6 +144,7 @@ test("checked deployments are stopped one by one, and every one that did not sto
   const failed = within(results).getByRole("list", { name: batch.failedList });
   assert.equal(within(failed).getAllByRole("listitem").length, 1, "a deployment already gone is not a failure");
   within(failed).getByText("svc-24");
+  within(failed).getByText("api-24");
   within(failed).getByText(tt("common:apiError.DEPLOYMENT_DELETING"));
   // The selection went with the orders.
   assert.ok(screen.queryByRole("group", { name: batch.aria }) === null, "the selection is cleared");
@@ -224,12 +237,12 @@ test("a start goes only to the stopped deployments; the rest are skipped with th
   await user.click(within(bar).getByRole("button", { name: batch.start.button }));
   // The drawer offers Start to a stopped deployment only.
   const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.start.confirm", { count: 1 }) });
-  assert.deepEqual(targetsOf(dialog).map((item) => item.textContent), ["svc-22" + tt("common:states.stopped")]);
+  assert.deepEqual(targetsOf(dialog).map((item) => item.textContent), ["svc-22api-22" + tt("common:states.stopped")]);
   const skippedList = within(dialog).getByRole("list", { name: tt("deployments:batch.skipped", { count: 3 }) });
   assert.deepEqual(within(skippedList).getAllByRole("listitem").map((item) => item.textContent), [
-    "svc-20" + batch.skip.deleting,
-    "svc-21" + batch.skip.notStopped,
-    "svc-25" + batch.skip.notStopped,
+    "svc-20api-20" + batch.skip.deleting,
+    "svc-21api-21" + batch.skip.notStopped,
+    "svc-25api-25" + batch.skip.notStopped,
   ]);
   await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.start.action", { count: 1 }) }));
   await screen.findByText(tt("deployments:batch.summary", { done: 1, skipped: 3, notFound: 0, failed: 0 }));
@@ -243,7 +256,7 @@ test("a stop with nothing to stop says so and sends nothing", async () => {
   await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
   const dialog = await screen.findByRole("dialog", { name: batch.none });
   const skippedList = within(dialog).getByRole("list", { name: tt("deployments:batch.skipped", { count: 2 }) });
-  assert.deepEqual(within(skippedList).getAllByRole("listitem").map((item) => item.textContent), ["svc-20" + batch.skip.deleting, "svc-22" + batch.skip.stopped]);
+  assert.deepEqual(within(skippedList).getAllByRole("listitem").map((item) => item.textContent), ["svc-20api-20" + batch.skip.deleting, "svc-22api-22" + batch.skip.stopped]);
   assert.ok(within(dialog).queryByRole("list", { name: batch.targets }) === null, "no target list when there is nothing to stop");
   const confirm = within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 0 }) });
   assert.ok((confirm as HTMLButtonElement).disabled, "the stop cannot be sent");
@@ -271,11 +284,11 @@ test("a delete puts the deployments still in use first, says how many, and waits
   within(dialog).getByText(tt("deployments:batch.delete.inUse", { count: 2 }));
   const items = targetsOf(dialog);
   assert.deepEqual(items.map((item) => item.textContent), [
-    "svc-19" + tt("common:states.asleep"),
-    "svc-25" + tt("common:states.running"),
-    "svc-20" + tt("common:states.deleting"),
-    "svc-21" + tt("common:states.failed"),
-    "svc-22" + tt("common:states.stopped"),
+    "svc-19api-19" + tt("common:states.asleep"),
+    "svc-25api-25" + tt("common:states.running"),
+    "svc-20api-20" + tt("common:states.deleting"),
+    "svc-21api-21" + tt("common:states.failed"),
+    "svc-22api-22" + tt("common:states.stopped"),
   ]);
   assert.deepEqual(items.map((item) => item.hasAttribute("data-in-use")), [true, true, false, false, false]);
 
@@ -310,4 +323,47 @@ test("a delete opened again asks for the word again", async () => {
   assert.equal((within(dialog).getByRole("textbox", { name: typeToConfirm }) as HTMLInputElement).value, "");
   assert.ok((within(dialog).getByRole("button", { name: tt("deployments:batch.delete.action", { count: 1 }) }) as HTMLButtonElement).disabled);
   assert.equal(sent.length, 0);
+});
+
+// listRefresh makes the list poll again, as the page does when it becomes
+// visible, and serves it rows from then on.
+async function listRefresh(rows: DeploymentListItem[]) {
+  api.deploymentsPage = async (query: ListQuery): Promise<DeploymentPage> => ({ node_options: [], items: rows.slice(0, query.page_size), page: query.page, page_size: query.page_size, total: rows.length });
+  await act(async () => { document.dispatchEvent(new dom.window.Event("visibilitychange")); });
+}
+
+test("what was confirmed is what runs and shows, whatever the list refreshes to meanwhile", async () => {
+  renderPage();
+  const user = userEvent.setup();
+  const bar = await select(user, ["svc-25", "svc-24"]);
+  let answer = () => {};
+  hold = new Promise((resolve) => { answer = resolve; });
+  await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
+  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 2 }) });
+  await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 2 }) }));
+  await waitFor(() => assert.equal(sent.length, 1));
+  // The list reports the first one stopped while the batch runs.
+  await listRefresh(fleet.map((row) => row.id === 24 ? { ...row, ...states[22] } : row));
+  await waitFor(() => assert.ok(screen.queryByText(tt("deployments:batch.progress", { done: 0, total: 2 })) !== null, "the total stays the two confirmed"));
+  assert.ok(screen.queryByRole("list", { name: tt("deployments:batch.skipped", { count: 1 }) }) === null, "nothing confirmed turns skipped");
+  assert.ok(screen.getByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 2 }) }), "the title keeps the count confirmed");
+  await act(async () => { answer(); });
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the confirmation closed"));
+  assert.deepEqual(sent.map(({ path }) => path), ["/api/v1/deployments/24/stop", "/api/v1/deployments/25/stop"]);
+});
+
+test("a checked deployment a refresh moved off the page is skipped, not sent", async () => {
+  renderPage();
+  const user = userEvent.setup();
+  const bar = await select(user, ["svc-25", "svc-6"]);
+  // A new deployment pushes svc-6 onto the next page.
+  await listRefresh([{ ...fleet[0], id: 26, name: "svc-26", served_name: "api-26" }, ...fleet]);
+  await screen.findByText("svc-26");
+  await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
+  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 1 }) });
+  const skippedList = within(dialog).getByRole("list", { name: tt("deployments:batch.skipped", { count: 1 }) });
+  assert.deepEqual(within(skippedList).getAllByRole("listitem").map((item) => item.textContent), ["svc-6api-6" + batch.skip.notOnPage]);
+  await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 1 }) }));
+  await screen.findByText(tt("deployments:batch.summary", { done: 1, skipped: 1, notFound: 0, failed: 0 }));
+  assert.deepEqual(sent.map(({ path }) => path), ["/api/v1/deployments/25/stop"]);
 });

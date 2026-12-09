@@ -170,6 +170,7 @@
     "none": "所选的部署都不适用此操作",
     "skipped": "跳过 {{count}} 个",
     "skip": {
+      "notOnPage": "不在当前页",
       "notStopped": "未停止",
       "stopped": "已停止",
       "deleting": "正在删除"
