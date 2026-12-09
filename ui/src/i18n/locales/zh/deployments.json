@@ -158,6 +158,42 @@
     "forceWarning": "不会联系计算节点或云平台",
     "forceDescription": "请确认远端实例已经关闭；仍在运行的容器或云资源需要单独清理。"
   },
+  "batch": {
+    "aria": "批量操作",
+    "selectDeployment": "选择 {{name}}",
+    "selected": "已选 {{count}} 项",
+    "clear": "清除选择",
+    "progress": "已处理 {{done}}/{{total}}",
+    "summary": "成功 {{done}} 个，已不存在 {{notFound}} 个，失败 {{failed}} 个",
+    "failedList": "失败的部署",
+    "start": {
+      "button": "启动",
+      "confirm": "启动所选的 {{count}} 个部署？",
+      "action": "启动 {{count}} 个部署",
+      "result": "批量启动结果"
+    },
+    "stop": {
+      "button": "停止",
+      "confirm": "停止所选的 {{count}} 个部署？",
+      "body": "停止后不再提供服务，并释放所占 GPU。",
+      "action": "停止 {{count}} 个部署",
+      "result": "批量停止结果"
+    },
+    "restart": {
+      "button": "重启",
+      "strategy": "重启方式",
+      "confirm": "重启所选的 {{count}} 个部署？",
+      "action": "重启 {{count}} 个部署",
+      "result": "批量重启结果"
+    },
+    "delete": {
+      "button": "删除",
+      "confirm": "删除所选的 {{count}} 个部署？",
+      "action": "删除 {{count}} 个部署",
+      "forceAction": "强制删除 {{count}} 个部署",
+      "result": "批量删除结果"
+    }
+  },
   "detail": {
     "serviceOverview": "服务概览",
     "modelAndEngine": "模型与引擎",

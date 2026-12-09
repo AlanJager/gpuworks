@@ -158,6 +158,42 @@
     "forceWarning": "Compute nodes and cloud platforms will not be contacted",
     "forceDescription": "Confirm that remote instances are already shut down. Running containers or cloud resources must be cleaned up separately."
   },
+  "batch": {
+    "aria": "Batch actions",
+    "selectDeployment": "Select {{name}}",
+    "selected": "{{count}} selected",
+    "clear": "Clear selection",
+    "progress": "{{done}} of {{total}} processed",
+    "summary": "{{done}} succeeded, {{notFound}} already gone, {{failed}} failed",
+    "failedList": "Deployments that failed",
+    "start": {
+      "button": "Start",
+      "confirm": "Start the {{count}} selected deployments?",
+      "action": "Start {{count}} deployments",
+      "result": "Batch start results"
+    },
+    "stop": {
+      "button": "Stop",
+      "confirm": "Stop the {{count}} selected deployments?",
+      "body": "They stop serving and release their GPUs.",
+      "action": "Stop {{count}} deployments",
+      "result": "Batch stop results"
+    },
+    "restart": {
+      "button": "Restart",
+      "strategy": "Restart strategy",
+      "confirm": "Restart the {{count}} selected deployments?",
+      "action": "Restart {{count}} deployments",
+      "result": "Batch restart results"
+    },
+    "delete": {
+      "button": "Delete",
+      "confirm": "Delete the {{count}} selected deployments?",
+      "action": "Delete {{count}} deployments",
+      "forceAction": "Force delete {{count}} deployments",
+      "result": "Batch delete results"
+    }
+  },
   "detail": {
     "serviceOverview": "Service overview",
     "modelAndEngine": "Model and engine",
