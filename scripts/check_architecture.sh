@@ -904,6 +904,14 @@ measure() {
     # leader-only worker there, with its matrix rows or as a gap).
     grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_handover_cells_test.go 2>/dev/null || true
     ;;
+  leader_workers_on_member_store)
+    # Leader-only workers of the community server built on the member's own
+    # store rather than the leadership term's view (App.termStore): the
+    # memberStore entries of leaderWorkerStores
+    # (TestEveryLeaderWorkerIsBuiltOnTheTermStore lists every leader-only
+    # worker there, ADR 0109 decision 2).
+    grep -cE '^[[:space:]]+"[a-z_]+": +memberStore\(' internal/server/app/leader_term_store_test.go 2>/dev/null || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares

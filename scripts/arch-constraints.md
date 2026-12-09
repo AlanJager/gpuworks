@@ -1889,8 +1889,28 @@ grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_han
 排除：无。初值 14：`stale_nodes`、`event_retention`、`cluster_nodes`、`server_dial_redial`、`ssh_recovery`、`pd_verifier`、
 `card_health`、`usage_report`、`notices`、`batches`、`usage_rollup`、`usage_backfill`、`extension_plugins`、
 `extension_scheduling_holds`；有行的 5 个是 `controller`、`automation`、`health_checks`、`benchmarks`、`debug_session`（T1）。
+
 每给一个工作者补上矩阵行，同一个改动里把它从缺口改成行并把限额降 1。看不到的：一项一行的写法之外（多行、换了函数名）
 不会被数到，测试要求每个工作者有且只有一项，换写法要在评审里拦。
+
+### leader_workers_on_member_store（初值 0，2026-12-09）
+
+意图：只在 leader 上的工作者建在任期视图的存储上（`App.termStore`，`store.WithTermContext`），它写复制库的调用随任期结束、在最终写入期限内完成或放弃，不会在另一成员的任期开始之后才落地（[ADR 0109](../docs/adr/0109-member-serving-state.md) 决策 2「任期交接」第 5 条，GWKS-914、GWKS-1005）。
+`TestEveryLeaderWorkerIsBuiltOnTheTermStore` 要求社区版每个只在 leader 上的工作者在 `internal/server/app/leader_term_store_test.go`
+的 `leaderWorkerStores` 里有一项：`termView()`，或 `memberStore("原因")`；应用直接运行的工作者（函数字面量或 `App` 的方法）声明了
+`termView()` 的，函数体里不能出现 `a.store`；插件的推送状态（`pluginsModule` 的 `term`）与调试会话的记录（`newDiagnostics` 的任期参数）
+在构建处检查。本预算数 `memberStore` 项，计数单位是**用成员存储的工作者**。工作者调用的共享服务（hub 的会话、云厂商服务、网关的路由表）
+自己的写入不在此列。
+
+```sh
+grep -cE '^[[:space:]]+"[a-z_]+": +memberStore\(' internal/server/app/leader_term_store_test.go
+```
+
+排除：无。按同一分类在改动前的主线上数是 3：`extension_plugins`（推送状态、它的节点读取与插件的读取都在 `m.st`）、
+`debug_session`（记录是 `debugSessionRecords{st}`）、`server_dial_redial`（节点列表经 hub 自己的存储）；本改动把三者都建到任期视图上，初值 0。
+
+看不到的：函数体检查只看一跳，组件在别处构造（`app.go` 里 `controller.New(a.termStore, …)` 这类）时拿了成员存储，声明与实情不符要在评审里拦；
+新增 `memberStore` 项是一次要写放宽记录的上调。
 
 ---
 
@@ -1955,6 +1975,7 @@ grep -rnE 'RemoveClusterMember\(|ReplaceClusterMember\(|RevokeClusterAdmission\(
 `ReplaceClusterMember` 对数据库的 3 次调用，它们还没有生产调用方。同一改动把这两个函数并进 `MembershipChange` 的文件、
 加入失败时放弃投票角色也经它，降为 0。新的成员操作（管理入口、企业版命令）调 `MembershipChange` 的方法，不直接调这些函数。
 2026-12-09 收紧（GWKS-453 管理入口）：计数加上数据库节点的 `Weigh(ctx, …)`（设成员权重，决定 leader 先降级哪个投票成员），它只由 `MembershipChange` 的更换调用；值仍为 0。
+
 
 ### ADR 0067 guards（初值均为 0）
 

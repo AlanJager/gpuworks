@@ -56,7 +56,7 @@ var leaderHandoverCells = map[string]handoverCells{
 	"batches":                    handoverGap("no row runs a batch across an event"),
 	"usage_rollup":               handoverGap("no row has a finished day to roll up during the run"),
 	"usage_backfill":             handoverGap("no row has a request log to fill from"),
-	"extension_plugins":          handoverGap("the matrix installs no plugin"),
+	"extension_plugins":          handoverGap("the matrix installs no plugin, so no row pushes state across an event; the read-back is TestATermReadsBackWhatAnEarlierLeaderCommitted (pushstate) and TestATermReadsPushedStateBeforeItStartsAPlugin (pluginbridge), the fence TestASupersededTermCommitsNothingAndSaysSo"),
 	"extension_scheduling_holds": handoverGap("the matrix runs no module that holds nodes"),
 }
 
