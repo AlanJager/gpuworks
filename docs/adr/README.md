@@ -992,7 +992,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0127-peer-copy-ownership.md) · 2026-12-05
 
-**状态** 已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施
+**状态** 已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施；2026-12-09 修订决策 5（其余结局用别的码，GWKS-1016）提议中，随修复实施
 
 ## ADR 0128
 
