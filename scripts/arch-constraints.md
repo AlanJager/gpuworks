@@ -1912,7 +1912,7 @@ grep -cE '^[[:space:]]+"[a-z_]+": +memberStore\(' internal/server/app/leader_ter
 看不到的：函数体检查只看一跳，组件在别处构造（`app.go` 里 `controller.New(a.termStore, …)` 这类）时拿了成员存储，声明与实情不符要在评审里拦；
 新增 `memberStore` 项是一次要写放宽记录的上调。
 
-### server_unbounded_detached_contexts（初值 15，2026-12-09）
+### server_unbounded_detached_contexts（初值 15，2026-12-09；收紧到 13，2026-12-09）
 
 意图：server 里用 `context.WithoutCancel` 脱离父 context 的工作，要么在同一处加上期限，要么写明由什么结束它。
 脱离后不加期限，又没有别的东西结束，工作就永远停不下来：GWKS-1024 的诊断信息收集就是 `go buildBundle(context.WithoutCancel(ctx))`，
@@ -1927,7 +1927,8 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 
 排除：测试文件；注释行；同一行里被 `context.WithTimeout` / `WithDeadline` 包住的（期限就在那里，例如 `provision.boundedDetached`）；
 `api`（由 `api_detached_contexts` 计数）；`selfinstall`（安装与升级的步骤，一旦开始改主机就要做完，由安装命令与升级流程自己的期限约束）。
-初值 15，每处由谁结束、为什么够：
+初值 15（同口径下改动前的主线是 16，多出的是 GWKS-1024 去掉的 `diagnostics/bundle.go` 收集）；GWKS-1037 给 provision 安装结尾的两处清理加了 15 s 期限
+（`cleanUpRemote`，同其他清理一样经 `boundedDetached`），棘轮收紧到 13。现在每处由谁结束、为什么够：
 
 - `app/joined_material_lifecycle.go` `runJoinedMaterialLifecycle`：`run` 结束时 `AfterFunc` 先给成员 store 停止期限、再取消，函数返回时 `defer cancel`；脱离只为让期限先于取消落到 store。
 - `app/joined_material_lifecycle.go` `cancelAfter`：父 context 结束且 `first`（唯一调用处是只置内存标志的 `markServerStopping`）返回后取消，或调用方取消；只把取消顺延一个不做 I/O 的调用。
@@ -1937,7 +1938,6 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 - `hub/image_takeover.go` `awaitAdoptedImageReceiver` 停掉被接管后卡住的接收端：只做 `stopImageTransfer` 的两次 `CallNode`，每次受 `Session.Call` 的 30 s 期限约束。
 - `pluginbridge/upgrade.go` `Upgrade`、`Rollback`（2 处）：请求断开也要做完；阻塞的步骤各自有期限（停插件 `stopWait`，健康门 `upgradeGate + gateStartSlack`），同一 id 的停用或卸载等待超过 10 s 会结束健康门。
 - `pluginbridge/bridge.go` `Run`：推送状态的 writer 在插件全部停下后由 `defer stopState()` 结束，`Run` 随任期 context 结束返回；它经任期视图写库，受最终写入期限约束。
-- `provision/install_script.go` `runInstallScript`、`provision/install_mac.go` `installMac`（2 处）：`defer` 里经 SSH 删除上传的临时文件。主机不再应答时由 TCP keepalive 断开连接结束；主机仍应答但 `rm` 卡住（挂起的网络文件系统）时**没有东西结束它**，待另开单修复。
 
 看不到的：脱离和期限不在同一行（先 `ctx = context.WithoutCancel(ctx)`，几行后再 `WithTimeout`）会被计入，期限要写在同一行，或在上面清单里写明；
 经变量间接调用（`detach := context.WithoutCancel`）、在 `go` 语句里直接用 `context.Background()` 起工作的不在计数之内，评审里拦。
