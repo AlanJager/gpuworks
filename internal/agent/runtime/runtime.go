@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/pkg/httpproxy"
 )
@@ -423,6 +424,16 @@ type Driver interface {
 // progress; a driver without it leaves that unknown.
 type ProcessRooter interface {
 	RootPID(ctx context.Context, containerID string) (int, error)
+}
+
+// StampedLogReader is optional: a runtime that records when it wrote each line
+// of a container's log. StampedLogs reads the log like Driver.Logs, every
+// line preceded by that time (RFC 3339 with nanoseconds) and a space; with
+// since set it returns only the lines written at or after since, which a
+// runtime may round down (tail is then 0). A follower that opens the log
+// again uses the times to skip what it already delivered and nothing more.
+type StampedLogReader interface {
+	StampedLogs(ctx context.Context, containerID string, follow bool, tail int, since time.Time) (io.ReadCloser, error)
 }
 
 // PTYExecer is an optional runtime extension for opening a real terminal for
