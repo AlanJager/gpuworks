@@ -97,7 +97,11 @@ const (
 	ErrorAIImageInputOff                        = "AI_IMAGE_INPUT_OFF"
 	ErrorAIImageInvalid                         = "AI_IMAGE_INVALID"
 	ErrorAIImageRejected                        = "AI_IMAGE_REJECTED"
+	ErrorAIUpstreamStalled                      = "AI_UPSTREAM_STALLED"
+	ErrorAIPermissionModeInvalid                = "AI_PERMISSION_MODE_INVALID"
+	ErrorAIConfirmActionsInvalid                = "AI_CONFIRM_ACTIONS_INVALID"
 	ErrorPlatformTokenReadOnly                  = "PLATFORM_TOKEN_READ_ONLY"
+	ErrorPlatformTokenRecoverableOnly           = "PLATFORM_TOKEN_RECOVERABLE_ONLY"
 	ErrorPlatformTokenNotAllowed                = "PLATFORM_TOKEN_NOT_ALLOWED"
 	ErrorPlatformTokenScopeInvalid              = "PLATFORM_TOKEN_SCOPE_INVALID"
 	ErrorPlatformTokenNameInvalid               = "PLATFORM_TOKEN_NAME_INVALID"
@@ -462,10 +466,8 @@ const (
 	ErrorDeploymentFieldNotEditable = "DEPLOYMENT_FIELD_NOT_EDITABLE"
 	// ErrorDeploymentChanged: the deployment's configuration changed since
 	// the draft the edit was made on was read.
-	ErrorDeploymentChanged = "DEPLOYMENT_CHANGED"
-	// ErrorDeploymentEditApplyInvalid: the edit asks to reach the instances
-	// in a way ({apply}) its plan does not offer ({options}).
-	ErrorDeploymentEditApplyInvalid = "DEPLOYMENT_EDIT_APPLY_INVALID"
+	ErrorDeploymentChanged          = "DEPLOYMENT_CHANGED"
+	ErrorDeploymentEditApplyInvalid = messages.ErrorDeploymentEditApplyInvalid
 )
 
 // dGPU quota codes: why a deployment's dGPU quota could not be changed

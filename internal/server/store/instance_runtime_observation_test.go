@@ -24,7 +24,7 @@ func TestUpdateInstanceObservationIsNodeBoundAndDoesNotChangeLifecycle(t *testin
 	if err := st.DB().Create(&nodeB).Error; err != nil {
 		t.Fatal(err)
 	}
-	instance, err := st.CreateInstance(&Instance{
+	instance, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st),
 		UUID: "instance-observed", NodeID: nodeA.ID, State: proto.InstRunning, ContainerID: "lifecycle-container-value",
 	})
 	if err != nil {
@@ -80,7 +80,7 @@ func TestRuntimeObservationRecordsTheImageTheReplicaRuns(t *testing.T) {
 	if err := st.DB().Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	instance, err := st.CreateInstance(&Instance{UUID: "replica-img", NodeID: node.ID, State: proto.InstRunning, Image: "vllm/vllm-openai:v1", ImageDigestID: "sha256:from-ledger"})
+	instance, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "replica-img", NodeID: node.ID, State: proto.InstRunning, Image: "vllm/vllm-openai:v1", ImageDigestID: "sha256:from-ledger"})
 	if err != nil {
 		t.Fatal(err)
 	}

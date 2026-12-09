@@ -38,6 +38,10 @@ func ObserveClusterStatus(ctx context.Context, cfg Config, httpAddr string, time
 	if err != nil {
 		return "", err
 	}
+	// Only the written report shows certificates (here and in a diagnostics
+	// collection): the cluster observation served to the console does not
+	// carry them, so it does not wait for the handshakes.
+	report.observeCertificates(ctx, cfg, timeout)
 	// Peer/quorum discovery can outlast an earlier material eligibility result.
 	// Observe business admission last, through the same gate as real requests.
 	if httpAddr != "" && report.httpState == "listening" {
@@ -63,6 +67,7 @@ func observeClusterStatus(ctx context.Context, cfg Config, httpAddr string, time
 	report.probeLocal(ctx, httpAddr, timeout)
 	report.peers = probePeerDatabases(ctx, report, timeout)
 	report.observeQuorum(ctx, cfg, timeout)
+	report.observeRaftProgress(ctx, cfg, timeout)
 	report.observeStorageStalls(ctx, timeout)
 	report.observeTransportPolicy(cfg)
 	report.observedAt, report.probeTimeout = time.Now(), timeout
@@ -112,6 +117,11 @@ type clusterStatus struct {
 	probeTimeout  time.Duration
 	// stalls is this member's answer to the storage stall question.
 	stalls statusStalls
+	// certificate is the earliest expiry among the member certificates this
+	// member presents.
+	certificate statusCertificate
+	// progress is each member's own Raft progress, by member id.
+	progress map[uint64]statusProgress
 }
 
 type statusMember struct {
@@ -133,6 +143,7 @@ type statusPeer struct {
 	// read.
 	origin, key string
 	stalls      statusStalls
+	certificate statusCertificate
 }
 
 type persistedRaftNode struct {
@@ -421,7 +432,9 @@ func (s clusterStatus) format() string {
 	fmt.Fprintf(&b, "materials_ready: %s\n", s.materials)
 	fmt.Fprintf(&b, "Leader: %s\n", s.leader)
 	fmt.Fprintf(&b, "Term: %s\n", s.term)
-	fmt.Fprintf(&b, "Commit index: %s\n", s.commit)
+	// The leader's barrier index, the same on every member; each member's
+	// own progress is under Raft progress.
+	fmt.Fprintf(&b, "Leader commit index: %s\n", s.commit)
 	fmt.Fprintf(&b, "Configuration index: %s\n", s.configIndex)
 	fmt.Fprintf(&b, "Members:\n")
 	for _, member := range s.members {
@@ -431,6 +444,8 @@ func (s clusterStatus) format() string {
 	for _, peer := range s.peers {
 		fmt.Fprintf(&b, "  %d %s database: %s enrollment: %s material route: %s\n", peer.id, peer.address, peer.database, peer.enrollment, peer.material)
 	}
+	s.formatCertificates(&b)
+	s.formatRaftProgress(&b)
 	s.formatStorageStalls(&b)
 	return b.String()
 }

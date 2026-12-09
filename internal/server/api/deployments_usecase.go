@@ -71,7 +71,7 @@ func (a *apiHandlers) createDeployment(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	created, err := a.deployments().Create(r.Context(), req)
+	created, err := a.deployments().Create(r.Context(), a.deploymentCaller(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return
@@ -88,7 +88,7 @@ func (a *apiHandlers) evaluate(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	resp, err := a.deployments().Evaluate(r.Context(), req)
+	resp, err := a.deployments().Evaluate(r.Context(), requestTenant(r), req)
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

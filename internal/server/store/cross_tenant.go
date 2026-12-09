@@ -11,16 +11,21 @@ import "gorm.io/gorm"
 //	(a) a cross-tenant view, a method named ...AcrossTenants;
 //	(b) finding a credential row itself before its tenant is known (an API
 //	    key by prefix, a session, platform token or sign-in ticket by hash).
-//	    In step 1 of ADR 0094 credentials are not tenant-owned and the
-//	    account behind one is read in the default tenant (credentialOwners,
-//	    decision 4); the one use is telling an API key's owner of another
-//	    tenant from one that has no row (apiKeyOwnerRefused);
+//	    An API key stores its tenant (ADR 0099 decision 4): it is found by
+//	    prefix through this handle (apiKeyByPrefix) and its owner is then
+//	    read in the key's tenant. The other credentials are not tenant-owned
+//	    yet, and the account behind one is read in the default tenant
+//	    (credentialOwners, decision 4);
 //	(c) whole-installation maintenance and platform flows, such as startup
-//	    seeding. Migrations and the in-memory schema replay run outside both
-//	    checks of decision 5 and use no handle.
+//	    seeding, scheduling, the controller's reconcile, the gateway's
+//	    route table and retention (ADR 0099 decision 6). Migrations and the
+//	    in-memory schema replay run outside both checks of decision 5 and
+//	    use no handle.
 //
 // Everything else goes through a tenant handle (Store.InTenant). The
-// cross-tenant handle never inserts.
+// cross-tenant handle never inserts: a platform flow that writes a row of a
+// tenant does so through the handle of that row's tenant (markTenant), as
+// creating an instance writes it in its deployment's tenant.
 type crossTenantDB struct{ db *gorm.DB }
 
 // acrossTenants is db as the cross-tenant handle.

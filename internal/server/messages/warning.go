@@ -4,14 +4,27 @@
 // interpolation parameters.
 package messages
 
+// WarningSeverity controls presentation independently of whether creation is allowed.
+type WarningSeverity string
+
+const (
+	SeverityWarning WarningSeverity = "warning"
+	SeverityError   WarningSeverity = "error"
+)
+
 // Warning is a non-blocking, language-neutral product warning.
 type Warning struct {
+	Severity WarningSeverity `json:"severity,omitempty"`
+
 	Code   string         `json:"code"`
 	Params map[string]any `json:"params,omitempty"`
 }
 
 // Warning codes used by deployment evaluation.
 const (
+	WarningVLLMOmniMissing    = "VLLM_OMNI_MISSING"
+	WarningVLLMOmniUnverified = "VLLM_OMNI_UNVERIFIED"
+
 	WarningModelNotFound                   = "MODEL_NOT_FOUND"
 	WarningImageOverrideIncompatible       = "IMAGE_OVERRIDE_INCOMPATIBLE"
 	WarningImageEngineDefaultIncompatible  = "IMAGE_ENGINE_DEFAULT_INCOMPATIBLE"
@@ -49,6 +62,14 @@ const (
 	// not what it does, so the platform states the risk rather than deciding:
 	// the patch may refuse the other image's sources and fail the start.
 	WarningTemplateImagePinnedByRuntimePatch = "TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH"
+	// WarningTemplateImageOverridden: the request runs a template spec on
+	// another image ({requested}) than the template's own ({image}). The
+	// spec's arguments were validated on its own image; another image's
+	// engine may not accept them and fail the start. Advisory: the image
+	// is the deployer's choice. A spec that also patches its runtime gets
+	// WarningTemplateImagePinnedByRuntimePatch instead, which states the
+	// same risk more specifically.
+	WarningTemplateImageOverridden = "TEMPLATE_IMAGE_OVERRIDDEN"
 	// WarningExtraArgsEngineUnverified: a residual user flag is documented by
 	// another engine's dictionary, not this target's. It remains passthrough;
 	// dictionary absence is not evidence that the target CLI refuses it.
@@ -67,6 +88,10 @@ const (
 	// WarningPlanningKVBelowContext is an uncertain KV capacity prediction,
 	// not a startup/resource refusal. Params: kv_tokens, max_model_len.
 	WarningPlanningKVBelowContext = "PLANNING_KV_BELOW_CONTEXT"
+	// WarningPlanningGPUsCrossCPU is a plan whose cards share a model while
+	// some pair of them talks across CPU sockets (SYS); it runs, limited by
+	// that link. Params: gpus, numa, pairs, pair_count.
+	WarningPlanningGPUsCrossCPU = "PLANNING_GPUS_CROSS_CPU"
 	// WarningDGPUStartupMemory flags a tested configuration that may fail
 	// Decode graph capture. Params: quota_gib, utilization, max_utilization.
 	WarningDGPUStartupMemory = "DGPU_STARTUP_MEMORY"
@@ -76,15 +101,45 @@ const (
 	// device names of two nodes, say). The command cannot be edited from the
 	// form; no params.
 	WarningManualDraftUnavailable = "MANUAL_DRAFT_UNAVAILABLE"
-	// WarningDockerArgPrivileged: a docker arg runs the container privileged
-	// (every device, the host's kernel interfaces). It is allowed; the warning
-	// says what it does. Params: arg (the token as written), option.
-	WarningDockerArgPrivileged = "DOCKER_ARG_PRIVILEGED"
-	// WarningDockerArgSharedPID: a docker arg (--pid) puts the container in
-	// the host's or another container's process namespace, whose processes it
-	// can then read and signal. Allowed and warned the same way. Params: arg,
-	// option.
-	WarningDockerArgSharedPID = "DOCKER_ARG_SHARED_PID"
+	// WarningDockerArgHostAccess: a docker arg takes host access (ADR 0129
+	// decision 2) and is accepted: the template layer states it, the
+	// platform setting container_host_access allows it, or an edit keeps
+	// what the deployment already states. Params: arg (the token as
+	// written), option. Its refusal is ErrorDockerArgHostAccessRefused.
+	WarningDockerArgHostAccess = "DOCKER_ARG_HOST_ACCESS"
+	// WarningMountHostPathHostAccess: an extra mount of a protected host
+	// directory (ADR 0129 decision 3), accepted the same ways. Params:
+	// host_path, protected. Its refusal is
+	// ErrorMountHostPathHostAccessRefused.
+	WarningMountHostPathHostAccess = "MOUNT_HOST_PATH_HOST_ACCESS"
+	// WarningEnvHostAccess: an environment key turns on a vendor runtime's
+	// device switch (ADR 0129 decision 8), accepted the same ways as
+	// WarningDockerArgHostAccess. Params: key. Its refusal is
+	// ErrorEnvHostAccessRefused.
+	WarningEnvHostAccess = "ENV_HOST_ACCESS"
+	// WarningEnvPlatformOwned: an environment key the platform owns (ADR
+	// 0129 decision 8) is accepted because the template layer states it or
+	// an edit keeps what the deployment already states. Params: key. Its
+	// refusal is ErrorEnvPlatformOwnedRefused.
+	WarningEnvPlatformOwned = "ENV_PLATFORM_OWNED"
+	// WarningEnvIgnored: an environment key picks the cards a vendor's
+	// runtime hands over, which the platform alone decides; the agent makes
+	// it unread at every start (ADR 0129 decision 8). Params: key.
+	WarningEnvIgnored = "ENV_IGNORED"
+	// WarningEnvVendorRuntimeOption: an environment key chooses among what
+	// the node's administrator set up for the vendor's runtime, such as
+	// extra mount lists (ADR 0129 decision 8). Params: key.
+	WarningEnvVendorRuntimeOption = "ENV_VENDOR_RUNTIME_OPTION"
+	// WarningEnvPartitionLimitIgnored: on a GPU slice the platform sets the
+	// limits; an environment key the slicing library reads for one (its
+	// memory limit, its cache path, the library it forwards to) is dropped
+	// at every start (GWKS-898). Params: key.
+	WarningEnvPartitionLimitIgnored = "ENV_PARTITION_LIMIT_IGNORED"
+	// WarningDockerArgAnnotation: a docker arg states an OCI annotation
+	// whose key does not ask for CDI devices; the runtime still reads it
+	// (ADR 0129 decision 2). One that asks for CDI devices is host access
+	// (DOCKER_ARG_HOST_ACCESS_REFUSED). Params: arg (the token as written).
+	WarningDockerArgAnnotation = "DOCKER_ARG_ANNOTATION"
 	// Container CPU and memory limit warnings (ADR 0121; their error
 	// siblings are in container_resources.go).
 	// WarningContainerMemoryLimitTight: the memory limit {limit_gib} GiB

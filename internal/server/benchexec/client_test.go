@@ -36,7 +36,7 @@ func newClientFixture(t *testing.T, name, loopback string) (*Executor, *store.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: name + "-served", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: name, ServedName: name + "-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

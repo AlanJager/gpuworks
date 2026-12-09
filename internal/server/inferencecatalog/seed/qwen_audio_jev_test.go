@@ -2,9 +2,11 @@ package seed
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
@@ -60,6 +62,37 @@ func TestQwenAudioJevPlacementAndChipGate(t *testing.T) {
 			}
 			if res := resolve(2, tc.minMemoryGiB); res.Reason == "" {
 				t.Errorf("2 GPUs must be rejected, got %+v", res)
+			}
+
+			if spec.API == nil {
+				t.Fatal("spec.API is required")
+			}
+			var decideOp *inferenceapi.Operation
+			for i := range spec.API.Operations {
+				if spec.API.Operations[i].Type == inferenceapi.OperationDecide {
+					decideOp = &spec.API.Operations[i]
+					break
+				}
+			}
+			if decideOp == nil || len(decideOp.Inputs) != 2 {
+				t.Fatalf("systemone.decide inputs = %+v, want audios + audio_roles", decideOp)
+			}
+			example, err := inferenceapi.BuildExample(*decideOp, tc.modelID)
+			if err != nil {
+				t.Fatalf("BuildExample(%s): %v", tc.modelID, err)
+			}
+			for label, snippet := range map[string]string{
+				"body":   string(example.Request.Body),
+				"curl":   example.Curl,
+				"python": example.Python,
+			} {
+				if !strings.Contains(snippet, `"audios"`) || !strings.Contains(snippet, "data:audio/wav;base64,") {
+					t.Errorf("%s missing runnable WAV audios placeholder:\n%s", label, snippet)
+				}
+				iSpeech, iMusic, iNoise := strings.Index(snippet, `"speech"`), strings.Index(snippet, `"music"`), strings.Index(snippet, `"noise"`)
+				if iSpeech < 0 || !(iSpeech < iMusic && iMusic < iNoise) {
+					t.Errorf("%s lost catalog Choice criteria order speech -> music -> noise:\n%s", label, snippet)
+				}
 			}
 		})
 	}

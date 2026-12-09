@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -43,9 +42,9 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 	if p.TransferID == "" || p.Key == "" || p.TargetPath == "" || strings.TrimSpace(p.Token) == "" {
 		return nil, errors.New("model sync listen requires transfer_id, key, target_path, and token")
 	}
-	cleanTarget := filepath.Clean(p.TargetPath)
-	if filepath.IsAbs(cleanTarget) || cleanTarget == "." || cleanTarget == ".." || strings.HasPrefix(cleanTarget, ".."+string(filepath.Separator)) {
-		return nil, errors.New("model sync target_path must stay inside the managed model directory")
+	cleanTarget, err := proto.CleanModelSyncTargetPath(p.TargetPath)
+	if err != nil {
+		return nil, err
 	}
 	p.TargetPath = cleanTarget
 	// A model larger than the archive limit would be cut off only after its
@@ -83,6 +82,9 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 		return nil, err
 	}
 	defer leave()
+	if !n.storageWork().backedFor(proto.ModelFileTask{StorageID: p.StorageID}) {
+		return nil, errors.New("the target storage is not mounted on this node any more")
+	}
 	if p.ExpectedFileBytes > 0 {
 		if err := n.checkDownloadSpace(p.StorageID, absTarget, p.ExpectedFileBytes); err != nil {
 			return nil, err

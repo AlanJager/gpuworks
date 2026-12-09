@@ -82,7 +82,7 @@ func metricsAPIRequest(t *testing.T, h *apiHandlers, endpoint string, templateID
 	if endpoint == "/api/v1/evaluate" {
 		h.evaluate(recorder, request)
 	} else {
-		h.createDeployment(recorder, request)
+		h.createDeployment(recorder, asDeploymentCaller(request))
 	}
 	return recorder
 }

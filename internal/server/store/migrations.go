@@ -36,7 +36,7 @@ func migratePartitionCapabilityFramework(db *gorm.DB) error {
 		}
 	}
 	if db.Migrator().HasTable(&Deployment{}) {
-		if err := db.AutoMigrate(&Deployment{}); err != nil {
+		if err := db.AutoMigrate(&deploymentBeforeTenants{}); err != nil {
 			return err
 		}
 		if err := db.Exec("UPDATE deployments SET partition_backend = ? WHERE v_ram_limit_bytes > 0 AND (partition_backend IS NULL OR trim(partition_backend) = '')", "nvidia-dgpu").Error; err != nil {
@@ -89,8 +89,8 @@ var migrations = []migration{
 			// The baseline is intentionally explicit but uses GORM's idempotent
 			// table/column creation for legacy v1 databases.
 			return autoMigratePreservingGPUIndexes(db,
-				&Node{}, &GPU{}, &usersBaseline{}, &APIKey{},
-				&Model{}, &ModelFile{}, &Deployment{}, &Instance{}, &InstanceEvent{},
+				&Node{}, &GPU{}, &usersBaseline{}, &apiKeyBeforeTenants{},
+				&Model{}, &ModelFile{}, &deploymentBeforeTenants{}, &instanceBeforeTenants{}, &InstanceEvent{},
 				&Provider{}, &ProviderInstance{}, &ProviderBootstrapToken{}, &Setting{}, &AIConfig{}, &legacyJob{}, &Profile{},
 			)
 		},
@@ -148,28 +148,28 @@ var migrations = []migration{
 		Version: 9,
 		Name:    "deployment_distributed_fields",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Deployment{})
+			return db.AutoMigrate(&deploymentBeforeTenants{})
 		},
 	},
 	{
 		Version: 10,
 		Name:    "deployment_node_ids",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Deployment{})
+			return db.AutoMigrate(&deploymentBeforeTenants{})
 		},
 	},
 	{
 		Version: 11,
 		Name:    "instance_distributed_fields",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Instance{})
+			return db.AutoMigrate(&instanceBeforeTenants{})
 		},
 	},
 	{
 		Version: 12,
 		Name:    "distributed_group_attempts",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Deployment{}, &Instance{})
+			return db.AutoMigrate(&deploymentBeforeTenants{}, &instanceBeforeTenants{})
 		},
 	},
 	{
@@ -310,7 +310,7 @@ var migrations = []migration{
 		Version: 28,
 		Name:    "deployment_dgpu_quota_fields",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Deployment{})
+			return db.AutoMigrate(&deploymentBeforeTenants{})
 		},
 	},
 	{
@@ -333,21 +333,21 @@ var migrations = []migration{
 			if err := autoMigratePreservingGPUIndexes(db, &Node{}); err != nil {
 				return err
 			}
-			return db.AutoMigrate(&Deployment{})
+			return db.AutoMigrate(&deploymentBeforeTenants{})
 		},
 	},
 	{
 		Version: 31,
 		Name:    "instance_startup_progress",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&Instance{})
+			return db.AutoMigrate(&instanceBeforeTenants{})
 		},
 	},
 	{
 		Version: 32,
 		Name:    "image_catalog_v2_runspec_verification",
 		Apply: func(db *gorm.DB) error {
-			return db.AutoMigrate(&ImageSeries{}, &Image{}, &Instance{})
+			return db.AutoMigrate(&ImageSeries{}, &Image{}, &instanceBeforeTenants{})
 		},
 	},
 	{
@@ -371,7 +371,7 @@ var migrations = []migration{
 	{
 		Version: 35,
 		Name:    "deployment_runspec_overrides",
-		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&Deployment{}) },
+		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&deploymentBeforeTenants{}) },
 	},
 	{
 		Version: 36,
@@ -418,15 +418,16 @@ var migrations = []migration{
 	{
 		Version: 40,
 		Name:    "instance_image_digest_snapshot",
-		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&Instance{}) },
+		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&instanceBeforeTenants{}) },
 	},
 	{
 		Version: 41,
 		Name:    "benchmark_schema_reconcile",
 		Apply: func(db *gorm.DB) error {
 			// Versions 37-40 are occupied by image migrations in some deployed
-			// databases, so benchmark schema starts at 41.
-			return db.AutoMigrate(&BenchmarkRun{}, &BenchmarkPoint{})
+			// databases, so benchmark schema starts at 41. Runs are built from
+			// their shape before migration 272 (migration_owned_shapes.go).
+			return db.AutoMigrate(&benchmarkRunBeforeTenants{}, &BenchmarkPoint{})
 		},
 	},
 	{
@@ -436,7 +437,7 @@ var migrations = []migration{
 			// Version 38 was already occupied by an image migration on some
 			// deployed databases, so its jobs cleanup was skipped there. Recheck
 			// the benchmark schema as well to keep this migration self-contained.
-			if err := db.AutoMigrate(&BenchmarkRun{}, &BenchmarkPoint{}); err != nil {
+			if err := db.AutoMigrate(&benchmarkRunBeforeTenants{}, &BenchmarkPoint{}); err != nil {
 				return err
 			}
 			return db.Exec("DROP TABLE IF EXISTS jobs").Error
@@ -517,7 +518,7 @@ var migrations = []migration{
 	{
 		Version: 53,
 		Name:    "benchmark_verdict",
-		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&BenchmarkRun{}) },
+		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&benchmarkRunBeforeTenants{}) },
 	},
 	{
 		Version: 54,
@@ -545,7 +546,7 @@ var migrations = []migration{
 	{
 		Version: 58,
 		Name:    "benchmark_curve_and_target_snapshot",
-		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&BenchmarkRun{}, &BenchmarkPoint{}) },
+		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&benchmarkRunBeforeTenants{}, &BenchmarkPoint{}) },
 	},
 	{
 		Version: 59,
@@ -582,7 +583,7 @@ var migrations = []migration{
 	{
 		Version: 70,
 		Name:    "instance_desired_state_launch_snapshot",
-		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&Instance{}) },
+		Apply:   func(db *gorm.DB) error { return db.AutoMigrate(&instanceBeforeTenants{}) },
 	},
 	{
 		Version: 71,
@@ -1407,6 +1408,15 @@ var migrations = []migration{
 	{Version: 262, Name: "container_limits_out_of_docker_args", Apply: moveContainerLimitsOutOfDockerArgs},
 	{Version: 263, Name: "benchmark_run_admitted_at", Apply: addBenchmarkRunAdmittedAt},
 	{Version: 264, Name: "pushed_state_action_restrictions", Apply: createActionRestrictionTable},
+	{Version: 265, Name: "deployment_tenants", Apply: addDeploymentTenants},
+	{Version: 266, Name: "deployment_launch_config_changed_at", Apply: addDeploymentLaunchConfigChangedAt},
+	{Version: 267, Name: "instance_event_node_uuid", Apply: addInstanceEventNodeUUID},
+	{Version: 270, Name: "api_key_tenants", Apply: addAPIKeyTenants},
+	{Version: 271, Name: "batch_tenants", Apply: addBatchTenants},
+	{Version: 272, Name: "benchmark_tenants", Apply: addBenchmarkTenants},
+	{Version: 273, Name: "usage_tenants", Apply: addUsageTenants},
+	{Version: 274, Name: "deleted_deployment_tenant_index", Apply: addDeletedDeploymentTenantIndex},
+	{Version: 290, Name: "image_vllm_omni", Apply: migrateImageVLLMOmni},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
@@ -1551,7 +1561,7 @@ func migrateFlatInferenceCatalog(db *gorm.DB) error {
 			}
 		}
 	}
-	if err := db.AutoMigrate(&InferenceModel{}, &InferenceSpecRow{}, &Deployment{}); err != nil {
+	if err := db.AutoMigrate(&InferenceModel{}, &InferenceSpecRow{}, &deploymentBeforeTenants{}); err != nil {
 		return err
 	}
 	if db.Migrator().HasColumn("deployments", "template_profile_key") {

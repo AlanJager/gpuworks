@@ -41,7 +41,7 @@
 - `automation`：调度分析的执行者，评估器按 10 秒 tick 执行定时计划与唤醒等位，驻留仲裁在让卡到期时（闲置时间满、一轮服务结束、等待完成的上限到）由一个定时器触发，只通过 `Source` / `Actions` 接口读写，动作经与 API 相同的生命周期锁；由 `app` 接线（`automation_adapter.go`）。
 - `yieldpolicy`：叶子包（仅标准库），部署的出让策略（`never` / `idle` / `timeslice` / `anytime`）及其参数的唯一产地：取值范围、默认值与归一、让卡规则 `Yields` 与让卡条件 `TermsOf`；store（列值）、网关（唤醒时请求最多等多久）、放置与驻留仲裁（谁可以让谁休眠）共用，见 [出让策略](../explanation/service-levels.md)。
 - `deploy`：引擎参数组装、instance 状态机（含 `optimizing`、sleep/wake；状态枚举定义在 `internal/proto`）。
-- `deployment`：部署用例层。创建与评估一个部署（请求类型进，部署行、预览或 ProductError 出；`Kind` 区分请求错误、集群当前状态的冲突与服务端故障，api 映射成 HTTP 状态）以及部署的读模型（`StoreRows`/`ListRows` 行查找、`EffectiveState`/`EffectiveStates` 部署展示状态的唯一推导，列表、监控中心与批处理共用、`ModelPreparation` 模型准备观测）。不依赖 `net/http` 与 `api`（`make check-architecture` 守护），api 的 handler 只做解码、调用、映射；自动化、批处理、MCP 复用同一实现。编辑、节点删除、存储移除与评测执行器尚在 api，按组迁入。
+- `deployment`：部署用例层。创建、克隆与评估一个部署（请求类型与调用方 `Caller`（租户与属主账号）进，部署行、预览或 ProductError 出；服务端建出的部署只来自创建与克隆两个用例；`Kind` 区分请求错误、集群当前状态的冲突与服务端故障，api 映射成 HTTP 状态）以及部署的读模型（`StoreRows`/`ListRows` 行查找、`EffectiveState`/`EffectiveStates` 部署展示状态的唯一推导，列表、监控中心与批处理共用、`ModelPreparation` 模型准备观测）。不依赖 `net/http` 与 `api`（`make check-architecture` 守护），api 的 handler 只做解码、调用、映射；自动化、批处理、MCP 复用同一实现。编辑、节点删除、存储移除与评测执行器尚在 api，按组迁入。
 - `proxy`：`/v1` OpenAI 兼容反代 + API key；睡眠实例返回 503。PD 交接在 `pd_sequential.go` / `pd_concurrent.go`，请求的 prefill 阶段（实例、等待、prefill 实例自报的排队与 Prefill、降级原因、`pd.prefill` span）由 `pd_stage.go` 记下，进请求记录与在途表。 网关不持有 store、不订阅事件总线、不导入 hub：它读写所经的接口在 `proxy/plane`（路由行快照 `Snapshots`、请求路径上的查找 `Lookups`、回写 `Reports`、需要控制面的调用 `ControlPlane`），本进程的实现在 `proxy/storeplane`（store 与总线之上，隧道经 hub），由 `app` 接线；行类型暂时仍是 store 的实体。
 - `inferenceapi`：稳定的推理操作词表与 Contract（openai.chat/embeddings/rerank 等），被目录、部署快照、proxy、Playground 共享。
 - `aihelper`：AI 助手的 agent 循环（流式、并行工具、步数预算）、任务种子与已知故障表；工具以提问用户的身份在进程内读本平台 API（`APIReader`，由 `api` 按请求提供，复用同一路由与鉴权）：`cluster_overview`、`search_api`（目录 `apidocs_gen.go` 由 `docs/reference/api.md` 生成并由测试守护）、`call_api`（jq、条数与长度上限、敏感字段脱敏、时间换算）、`search_metrics`；不可读的 GET 路由及原因在 `apiread.go`。`app/aiservice.go` 组装每次请求。
@@ -59,9 +59,11 @@
 
   `provider` 的可选 `DriverFactory` 绑定应用级依赖，`InferenceNodeLifecycleProvider` 由驱动判断节点归属并提供生命周期处理。`provider/zstack/cloud/agent_install.go` 组织主机接入准备与共享 SSH 安装，`host_onboarding.go` 负责 Cloud 主机检查和初始快照；`cloud/resourceclaim.Service` 负责所选 GPU 的占用、释放与核对，占用所需的查询、变更和核对接口由该子包维护；`cloud/inventory` 保存发现、接入与占用共用的主机/GPU/容量类型，`cloud.Driver` 适配资源接口并组装服务。`cloud/apiclient` 负责远端 API 通信。部署暂不做 CPU/内存累计预留，当前不启动定时核对任务，超时或中断后的自动恢复待实现。`app` 不引用具体厂商实现。
 - `recovery`：独立 SSH 旁路恢复离线 agent（刻意放在 controller 外，SSH 可阻塞几十秒）。登录前先重读关联的云厂商实例（`endpoints.go`）：被平台重新编号的 SSH 端点与 server_dial 的映射地址在这里跟随，一个云账号的实例清单一轮内只读一次（30 秒缓存）。
+- `requestdrain`：纯叶子包（仅标准库），一段服务期接纳的请求集合：撤下时先停止接纳，已接纳的请求在上限内跑完，再截断剩下的；还没开始回答就被截断的请求用所有者给的拒绝应答。哪些请求是会话、拒绝怎么答由所有者注入；控制面集群的业务代际用它做 5 秒排空（`app` 只装配）。
 - `installscript`：agent 安装脚本 `/install.sh` 的唯一来源（叶子包），server 提供、SSH 向导上传、离线包内嵌的是同一份。
 - `offlinepkg`：离线包 `/dl/gpuworks-agent.run` 的构建与服务（自解压 sh：三个平台的 agent + `installscript.Script`，server 启动后第一次被请求时构建，存进 `<data_dir>/offline/`，不含 token）。
 - `tsdb` / `logstore`：内嵌时序库 + FTS5 日志检索。
+- `tenantscope`：叶子包（不依赖本仓库），独立存储（`ux.db`、`stats.db`、`logs.db`、`metrics.db`）按租户回答时收的部署与 key 集合（`Deployments`、`Keys`）；只由 store 的租户句柄读出（`DeploymentScope`、`KeyScope`，[ADR 0099](../adr/0099-resource-ownership-classified.md) 决策 5），构造函数在 store 之外的调用由预算 `tenant_scopes_built_outside_store` 守住。
 - `uxrecord` / `uxstore`：网关逐请求记录（叶子包，网关、请求存储与监控 API 共用）与它的存储：独立 `ux.db`，单写协程按 UTC 日分区写请求日志（`req_`，超出每秒预算时异常请求全留、正常请求抽样并记权重）、分布网格（`grid_`）与覆盖计数（`cnt_`，后两者按全部请求统计），保留按整日删表；请求表带 `trace_id`（不建索引，按时间窗经部署索引查找，见 `lookup.go`）。
 - `tracecontext`：叶子包，W3C Trace Context：解析 `traceparent`/`tracestate`、网关新起 trace 的时间有序 trace id、span id、按 trace id 低 56 位的比例采样；网关在 `proxy/request_identity.go` 为每个转发请求确立网关 span 并透传给引擎（ADR 0046）。
 - `rollup` / `statsdb`：用量分析的长期统计（[ADR 0055](../adr/0055-long-term-statistics.md)）。`rollup` 是累加器：网关结束的每个请求（Token 用量、服务质量）、指标入库的每个 GPU 样本、每分钟一次的持有 GPU 快照（卡时）在内存里按小时累加，取出的是增量，写失败还回去。`statsdb` 是数据目录下独立的 `stats.db`：服务质量、GPU 利用、卡时的按小时与按天表、日汇总、按保留期分批删除、补算进度。Token 用量在主库（`store/usage_stats.go`）。`app/opsstats.go` 把三者串起来：定时写出、按天汇总、按数据保留设置（`store/data_retention.go`）清理全部存储，升级时从 ux.db 补一次历史（`opsstats_backfill.go`），并实现 `api.Analytics`；复制库里 Token 用量的日汇总与保留只在 leader 上做（`opsstats_usage.go`）。
@@ -95,7 +97,7 @@
 - `featuregate`：功能可用性的叶子包（只依赖 `messages`）：功能键、四种可用性（完整、只读、锁定、隐藏）与预先构造的拒绝；扩展路由与控制台清单经它询问扩展模块提供的功能来源，社区路径从不查询。
 - `accounts`：经外部身份到达的账号规则（[ADR 0085](../adr/0085-external-identity-connectors.md)）：身份源归哪个扩展（`Registry`）、经来源登录时找或建账号（按 `auth.external.provision`）、连接器能对本来源的账号做什么；管理员不受连接器管辖，由 store 在写入的事务里检查。只经本包声明的窄接口 `Store` 读写，`app` 把 `*store.Store` 适配给它并把 store 的错误转成码；编译模块经 `app.Host.Accounts()` 拿到它。
 - `holdpass`：扩展模块请求的调度保持重新应用（`Host.ReapplySchedulingHolds`）：合并请求，两次全表写事务之间有下限间隔，失败退避重试；只依赖标准库，由 app 作为只在 leader 上的工作者接进 `businessWorkerPlan`。
-- `leaderterm`：后台工作者的归属（只在 leader 上 / 每个成员并写明理由，零值被拒绝）与领导任期运行器 `RunTerm`（任期开始时启动、结束时取消并等全部返回）；只依赖标准库，不知道领导如何观察，由 app 交给今天的控制器监督（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）。
+- `leaderterm`：后台工作者的归属（只在 leader 上 / 每个成员并写明理由，零值被拒绝）与领导任期运行器 `RunTerm`（任期开始时启动、结束时取消并等全部返回）；`Current` 记下正在运行的任期，只在 leader 上的工作者建在 store 的任期视图（`store.WithTermContext`）上，它们不带 context 的 store 调用随任期结束，任期结束后最多再跑一个最后写入的期限，失去多数派的成员上等数据库的工作者因此在排空期限内返回；只依赖标准库，不知道领导如何观察，由 app 交给今天的控制器监督（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）。
 - `benchqueue`、`benchexec`：评测排队（[ADR 0124](../adr/0124-benchmark-runs-queue-on-conflict.md)）。`benchqueue` 是叶子包（不依赖本仓库），冲突规则的纯函数：两个运行怎样冲突、未结束的运行里谁可以准入、排在第几、被谁挡住；store 的创建与准入事务和评测的读模型共用它。`benchexec` 拥有准入循环、server 发压执行体、目标快照与逐请求明细的文件格式，由 app 作为 `leaderterm.Leader("benchmarks", …)` 只在 leader 的任期里运行：任期开始时把上一任期留下的运行写失败，以条件更新先占后执行，任期的状态是 `RunTerm` 的局部值、随任期丢弃；取消经当前任期找到执行。
 - `selfinstall` / `installcred`：`gpuworks install` / `upgrade` 的实现（复制二进制、写 service 定义、从发布通道或发布站拉发布件、带备份可回滚）、控制台升级的启动守卫、无 systemd 时的 `serve --supervise` 守护循环，与首启 bootstrap admin 凭据记录（叶子包，install 与 server 两端共用，不得反向依赖 server）。
 - `cluster`（+`cluster/identity`）：控制面集群的数据库成员。启动并监管 `gpuworks-dqlite` 子进程（父进程退出时子进程随之退出；辅助程序不在本仓库构建，就绪声明里的协议版本须等于 `HelperProtocolVersion`），经 go-dqlite 的纯 Go client/driver 提供应用与本地调度两个 SQL 池、写入者准入、法定人数证明与快照、成员探测；`identity` 是成员证书、传输策略（允许与吊销的成员密钥）及其 TLS 校验。集群文件在 `linux && dqlite` 下构建，其余平台是返回不可用的桩。
@@ -192,6 +194,7 @@
 - `l3/`（`-tags=docker`，容器级）、
 - `l4/`（`-tags=cloudgpu,<provider>`，云/真机；`l4/cmd/` 含 `cleanup-leaked`、`prepare-compshare-golden`、`prepare-aliyun-golden`、`ascend-nerdctl-verify`）、
 - `fake-engine/` / `fake-model/`（fake 引擎镜像与 tiny 模型）、
+- `fake-modelhub/` / `fake-digitalocean/`（真机测试用的独立进程：Hugging Face/ModelScope 镜像站与 DigitalOcean API 的 fake，后者的实现在 `internal/testenv/fakedigitalocean`、Go 测试可在进程内启动；不进发布包）、
 - `ocifixture`（确定性合成 OCI 镜像，覆盖硬链接/软链接/whiteout/opaque dir/大 layer 等 Dockerfile 表达不了的边界）、
 - `runtime-wrapper-*`（runtime 包装镜像）、
 - `e2e/`（Playwright Python 脚本，真 Chrome 跑 Playground/推理目录验收，只属于显式 gpu3/L4 job，不进离线 suite）。

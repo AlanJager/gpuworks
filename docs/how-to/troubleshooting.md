@@ -124,8 +124,11 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 3. 反代或监听没有转发 `/api/v1/agent/connect` 的 WebSocket upgrade，或该地址不在 `listen.agent` 里
    （不承载的功能返回 404，见[配置参考](../reference/configuration.md)）。
 4. 协议版本不匹配，reason 为 `proto_mismatch`（detail 形如 `server supports 1-1`），需要升级 agent。
-5. `stale_session`：只出现在**数据通道**握手，表示它绑定的控制会话已过期。agent 只打 Debug 日志并退避
-   重试，控制通道重连后自愈，见 [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md)；持续出现才需要处理。
+5. `stale_session`：只出现在**数据通道**握手，表示它绑定的控制会话在 server 上已经不在了。agent 随即结束
+   这条控制连接并重新登记（日志 `the server holds no session for this connection; registering again`，之后
+   `connection ended` 的 reason 为 `stale_session`），换主后约 3 秒的快速重试里除外，见
+   [ADR 0110](../adr/0110-session-migration.md) 决策 10.9 与 [ADR 0024](../adr/0024-data-lane-no-ctrl-fallback.md)；
+   反复出现才需要处理。
 6. 两个 agent 用同一个节点身份：两边轮流接入、互相顶掉连接，节点页却一直「在线」（被顶掉的旧连接不会把节点标成离线），
    表现是终端、日志跟随、模型或镜像传输反复中断；两台主机的 agent 日志都反复出现 `connection ended` 和 `reconnecting`，却没有 reject；
    server 日志有 `AGENT_DUPLICATE_INSTANCE`，`host`/`remote` 与 `other_host`/`other_remote` 是互相顶替连接的两个 agent。
@@ -885,6 +888,8 @@ runveil 只要 Linux 的 amd64 / arm64，
 
 容器启动后退出时，失败信息带上引擎最后一行报错，例如 `container exited (code 2): vllm: error: unrecognized arguments: …`；
 完全没有输出时写 `… with no output`，这多半是磁盘已满、日志都写不进去。
+引擎不接受某个启动参数（`ENGINE_ARGS_UNRECOGNIZED`），而部署用的不是模板自带的镜像时，失败信息还会写明模板参数是在哪个镜像上验证的：
+参数多半属于那个镜像的引擎版本。换回该镜像，或删去引擎不接受的参数。该原因由 agent 识别，需要升级后的 agent。
 
 ## 同一台机器上有多套 gpuworks 的容器
 
@@ -1104,6 +1109,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `IMAGE_DRIVER_TOO_OLD` | 400 | 平台自家的 CUDA 镜像（`params.image`，`params.framework_version`）要求 NVIDIA 驱动不低于 `params.minimum_driver`，节点 `params.node` 上报的是 `params.driver`，镜像在那里起不来，评估、创建或编辑在拉镜像之前拒绝。升级节点驱动，或换满足要求的节点；确需在旧驱动上运行（例如自行启用了前向兼容库）时，把镜像推到自己的仓库、以自己的引用登记，或填写目录之外的地址，回到告警；同一个引用不能改登记 |
 | `IMAGE_DRIVER_COMPATIBILITY` | 警告 | 节点驱动 `params.driver` 不满足镜像 framework 版本的要求 `params.driver_requirement`；平台只提示，不阻止 |
 | `IMAGE_DRIVER_UNVERIFIED` | 警告 | 自动选出的镜像（`params.framework` `params.framework_version`）无法与节点驱动对照：驱动或版本没有上报，或没有覆盖这一组合的兼容规则。平台只提示；在节点上确认驱动版本后再部署 |
+| `TEMPLATE_IMAGE_OVERRIDDEN` | 警告 | 模板部署选了模板自带镜像（`params.image`）以外的镜像（`params.requested`）。模板参数是在自带镜像上验证的，另一个镜像的引擎可能不接受其中的参数而启动失败。平台只警告不阻止；部署页可一键恢复模板镜像 |
 | `TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH` | 警告 | 该模板的档位会在容器内修补引擎，补丁按它自己镜像（`params.image`）的源码编写；所选镜像（`params.requested`）可能被补丁拒绝而启动失败。平台只警告不阻止；除非确认补丁适用于该镜像，否则请用模板自带的镜像 |
 | `MANUAL_COMMAND_RANK_BLIND` | 400 | 多机或 PD 部署的手工命令由所有 rank 共用，却没有引用能区分 rank 的变量（`params.missing` 列出缺少的变量名）。多机要引用 `${GPUWORKS_NODE_RANK}` 或 `${GPUWORKS_HEADLESS}`，PD 要引用 `${GPUWORKS_PD_ROLE}`；从部署页「编辑命令文本」得到的脚本初稿已经引用。已存下的部署不受影响 |
 | `COMMAND_OVERRIDE_RANK_BLIND` | 400 | 多机或 PD 部署在 `engine` 或 `image-entry` 模式下覆盖了 Cmd：这段参数会原样交给每个 rank，没有变量能区分它们。清空 Cmd 覆盖，或改用手工命令。 |
@@ -1117,9 +1123,9 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `insufficient_empty_gpus` / `insufficient_shared_gpus` | 空闲整卡 / 可共享的卡不够 |
 | `external_resource_unavailable` | 节点所在的平台（例如 ZStack Cloud 的 GPU 租约）没有为副本要用的卡预留底层资源，副本没有启动；参数给出 `node` 和 `gpus`（多机部署另有 `rank`）。平台返回的原文写在 server 日志 `external resource reservation refused` 里。控制器会退避后再试（这台节点排到候选末尾约 2 分钟，节点状态上报约 20 秒内不再触发这个部署），同样的拒绝在等待窗口内只记一次。一直失败时到该平台上检查这台节点的 GPU 分配。只有平台的拒绝记这一条（平台拒绝了写入或没有应答、卡已分配、卡被另一台主机或未完成的操作占着）；本地数据库或租约账本出错不算平台拒绝，不记这条，这一轮调和失败并重试，原因写在 server 日志里 |
 | `pinned_gpus_too_few` | 手动放置的单机部署钉住的整卡同时放不下它的副本数（例如在扩容功能加上这项检查之前扩的容）：能放下的副本已在运行，其余的永远启动不了。参数同 `PINNED_GPUS_TOO_FEW`，另有 `node`。减少副本数、多钉几张卡，或改成自动放置 |
-| `pinned_gpus_unavailable` | 手动放置的部署（单机副本或 PD 实例）钉住的卡被其他部署占着；参数给出 `node`、`gpus`（钉住的卡号列表）和 `holders`（占卡的部署，每项是部署名 `deployment` 和它在这些卡上的实例状态 `state`，如 `starting`、`running`、`sleeping`、`removing`；较早的记录里 `gpus` 与 `holders` 都是逗号分隔的文本）。副本不会改用同节点的其他空卡，而是等钉住的卡空出来：停掉或迁走占卡的部署、改钉其他卡，或把这个部署改成自动放置（PD 用 `PUT /deployments/{id}/placement-mode`），由平台改用空闲的卡。钉住的卡被平台外进程占着、不健康或空着仍放不下时，仍是对应的原因码 |
-| `waiting_for_yield` | 副本在共卡的部署按出让策略让出卡后放得下，正在等它们让卡；参数给出 `node`、`holders`（占卡的部署，各带 `at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`：它按什么条件把卡让给这个部署）和 `instances`。占卡者睡下后自行解决，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上)；不自动出让的占卡者从不被要求让卡 |
-| `reserved_for_sleepers` | 只因为休眠中的部署为请求唤醒留着卡，这个部署放不下；参数给出 `node`、`gpus`（它本来会用的卡）和 `sleepers`（休眠者，每项 `deployment` 与它的出让策略 `policy`）。共卡的休眠部署在请求能唤醒它时才留卡；你或定时计划下的休眠（保持休眠）不留卡。处理：换一张卡，为本部署开启可休眠并选能共卡的出让策略，或手动休眠占卡的部署，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上) |
+| `pinned_gpus_unavailable` | 手动放置的部署（单机副本或 PD 实例）钉住的卡被其他部署占着；参数给出 `node`、`gpus`（钉住的卡号列表）和 `holders`（占卡的部署，每项是部署名 `deployment` 和它在这些卡上的实例状态 `state`，如 `starting`、`running`、`sleeping`、`removing`；较早的记录里 `gpus` 与 `holders` 都是逗号分隔的文本），只点名本部署所在租户的占卡者，别的租户的按部署计数在 `other_tenants` 里。副本不会改用同节点的其他空卡，而是等钉住的卡空出来：停掉或迁走占卡的部署、改钉其他卡，或把这个部署改成自动放置（PD 用 `PUT /deployments/{id}/placement-mode`），由平台改用空闲的卡。钉住的卡被平台外进程占着、不健康或空着仍放不下时，仍是对应的原因码 |
+| `waiting_for_yield` | 副本在共卡的部署按出让策略让出卡后放得下，正在等它们让卡；参数给出 `node`、`holders`（占卡的部署，各带 `at_once`，或 `idle_sec` 与按时自动出让的 `max_serve_sec`：它按什么条件把卡让给这个部署）和 `instances`，只点名本部署所在租户的占卡者，别的租户的只计数在 `other_tenants` 里。占卡者睡下后自行解决，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上)；不自动出让的占卡者从不被要求让卡 |
+| `reserved_for_sleepers` | 只因为休眠中的部署为请求唤醒留着卡，这个部署放不下；参数给出 `node`、`gpus`（它本来会用的卡）和 `sleepers`（休眠者，每项 `deployment` 与它的出让策略 `policy`；别的租户的休眠者只计数在 `other_tenants` 里）。共卡的休眠部署在请求能唤醒它时才留卡；你或定时计划下的休眠（保持休眠）不留卡。处理：换一张卡，为本部署开启可休眠并选能共卡的出让策略，或手动休眠占卡的部署，见[新部署怎样放到共用的卡上](scheduling-center.md#新部署怎样放到共用的卡上) |
 | `does_not_wait_for_yield` | 仅部署表单预览：占卡的部署都睡下就放得下，但本部署不自动出让，不等它们让卡；参数给出 `node`、`gpus`、`holders`（会让给共卡部署的占卡者）和 `blockers`（不自动出让的占卡者），每项 `deployment` 与出让策略 `policy`。处理：为本部署开启可休眠并选能共卡的出让策略；有 `blockers` 时还要换一张卡或为它们开启能共卡的出让策略 |
 | `held_by_non_yielding` | 仅部署表单预览：占卡的部署都睡下就放得下，但 `blockers` 里的部署不自动出让，不会把卡让给本部署；参数给出 `node`、`gpus`、`blockers`（每项 `deployment`、`policy`）和 `holders`（会让卡的占卡者，另带 `waiting_for_yield` 的让卡条件）。处理：换一张卡，或为 `blockers` 里的部署开启可休眠并选能共卡的出让策略 |
 | `no_free_gpu` | 没有空闲的 GPU |
@@ -1412,6 +1418,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | 事件 | 含义与处理 |
 |---|---|
 | `SCHEDULE_ACTION_FAILED` | 自动动作被拒绝，`params.reason` 是原因，`reason_code` 是对应错误码（见上表）；失败的时间点不会重试，处理后等下一次，或手动执行 |
+| `SCHEDULE_ACTION_SKIPPED` | 整台服务端受限，到点的动作没有执行：增加副本的动作在只读、锁定或增长受限时跳过，唤醒在锁定时跳过；`reason_code` 是限制的码。下一次到点时再判断 |
 | `WAKE_WAITING` | 定时唤醒放不下，已进入等位；到调度看板看谁占着卡 |
 | `WAKE_WAIT_TIMEOUT` | 等位满 30 分钟仍没有空位，已放弃；腾出卡后重新唤醒 |
 | `AUTO_SLEEP`（`trigger` 为 `preempt`） | 为别的部署让卡，`reason` 是 `idle`（闲置满闲置时间）、`rank`（对方等级更高）或 `turn`（按时自动出让轮到对方，已服务满最长服务时间），`for_deployment` 是为谁让；部署不想被抢就把出让策略设为不自动出让（健康检查等平台自发请求不算用户请求，不重置闲置计时）。没有别的部署等它的卡时，部署不会自己休眠；之前靠“无抢占时自动休眠”睡下的，改用定时计划 |

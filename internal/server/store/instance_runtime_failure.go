@@ -140,7 +140,7 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 	}
 	cleared := false
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := tx.Model(&Instance{}).Where("id = ?", inst.ID).Updates(updates).Error; err != nil {
+		if err := acrossTenants(tx).db.Model(&Instance{}).Where("id = ?", inst.ID).Updates(updates).Error; err != nil {
 			return err
 		}
 		if failure == nil {
@@ -153,7 +153,7 @@ func (s *Store) setInstanceState(uuid, state, message string, failure *proto.Run
 		// claim until the agent confirms the engine is gone. The row decides
 		// that as it is when it is written, not as it was read above, so a
 		// sleep reported in between keeps its claim.
-		res := tx.Model(&Instance{}).Where("id = ? AND phase <> ?", inst.ID, proto.PhaseSleep).Updates(map[string]any{
+		res := acrossTenants(tx).db.Model(&Instance{}).Where("id = ? AND phase <> ?", inst.ID, proto.PhaseSleep).Updates(map[string]any{
 			"phase": "", "progress": 0, "bytes_done": 0, "bytes_total": 0, "rate_bps": 0,
 		})
 		cleared = res.RowsAffected > 0
@@ -196,7 +196,7 @@ func (s *Store) AddFailurePeers(uuid string, peers []proto.PeerOutput) (bool, er
 	failure.Peers = peers
 	// The row is changed only as it was read: a report or a retry in between
 	// keeps what it wrote.
-	res := s.db.Model(&Instance{}).Where("id = ? AND state = ? AND runtime_failure = ?", inst.ID, proto.InstFailed, inst.RuntimeFailure).
+	res := acrossTenants(s.db).db.Model(&Instance{}).Where("id = ? AND state = ? AND runtime_failure = ?", inst.ID, proto.InstFailed, inst.RuntimeFailure).
 		Update("runtime_failure", storedRuntimeFailure(failure))
 	if res.Error != nil || res.RowsAffected == 0 {
 		return false, res.Error

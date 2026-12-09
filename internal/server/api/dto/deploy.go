@@ -226,6 +226,12 @@ type Deployment struct {
 	// RestartRequestedAt is set while a rolling restart replaces the
 	// deployment's replicas one at a time: when it was asked for.
 	RestartRequestedAt *time.Time `json:"restart_requested_at,omitempty"`
+	// LaunchConfigChangedAt is when an edit last changed what a launch reads
+	// (ADR 0128); OutdatedInstances is how many of the instances were created
+	// before it and still run the earlier configuration, which a restart
+	// replaces. Both are omitted when there is nothing to report.
+	LaunchConfigChangedAt *time.Time `json:"launch_config_changed_at,omitempty"`
+	OutdatedInstances     int        `json:"outdated_instances,omitempty"`
 	// PlacementStatus is set while replicas of an ordinary single-node
 	// deployment have no instance.
 	PlacementStatus *DeploymentPlacementStatus `json:"placement_status,omitempty"`
@@ -393,6 +399,10 @@ type Instance struct {
 	// PreviousAttempt is a retained failed attempt superseded by a later
 	// failure or a filled replica; absent for the current failure.
 	PreviousAttempt bool `json:"previous_attempt,omitempty"`
+	// LaunchConfigOutdated: the instance was created before its deployment's
+	// launch configuration last changed and still runs the earlier one until
+	// it is replaced (ADR 0128). Omitted when false.
+	LaunchConfigOutdated bool `json:"launch_config_outdated,omitempty"`
 	// CanSleepAlone and CanWakeAlone say whether the instance takes a sleep
 	// or wake order of its own now (POST /instances/{uuid}/sleep|wake).
 	CanSleepAlone bool   `json:"can_sleep_alone"`
@@ -448,14 +458,25 @@ type InstanceModelFile struct {
 // ID is the pagination cursor: pass the id of the last entry of a page as
 // `before` to read the entries before it. Data carries the raw payload of rows
 // written before events had codes; a coded row describes itself with Params.
+// InstanceUUID names the instance the entry belongs to, so a deployment's
+// timeline, which interleaves every replica's entries, says which one moved;
+// it is empty for an entry recorded for the deployment itself, such as a
+// scheduling outcome before any instance existed. NodeUUID and NodeName are
+// the node that instance ran on (NodeName is for display, and is the name it
+// had when deleted for a node deleted since); both are empty on the
+// deployment's own entries and on an older entry whose instance has since
+// been deleted, since nothing recorded where it was.
 type InstanceEvent struct {
-	ID        uint           `json:"id"`
-	Kind      string         `json:"kind"`
-	Code      string         `json:"code,omitempty"`
-	Params    map[string]any `json:"params,omitempty"`
-	Message   string         `json:"message,omitempty"`
-	Data      string         `json:"data,omitempty"`
-	CreatedAt time.Time      `json:"created_at"`
+	ID           uint           `json:"id"`
+	InstanceUUID string         `json:"instance_uuid,omitempty"`
+	NodeUUID     string         `json:"node_uuid,omitempty"`
+	NodeName     string         `json:"node_name,omitempty"`
+	Kind         string         `json:"kind"`
+	Code         string         `json:"code,omitempty"`
+	Params       map[string]any `json:"params,omitempty"`
+	Message      string         `json:"message,omitempty"`
+	Data         string         `json:"data,omitempty"`
+	CreatedAt    time.Time      `json:"created_at"`
 }
 
 // DeployRequest is the create-deployment body.

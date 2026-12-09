@@ -75,7 +75,7 @@ func TestDeploymentRunsThroughRealAppAndFakeDriver(t *testing.T) {
 	if instances[0].ContainerID == "" || instances[0].DirectAddr == "" {
 		t.Fatalf("running instance missing runtime details: %+v", instances[0])
 	}
-	key, err := env.Store().CreateAPIKey("deploy", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("deploy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +183,7 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 		"container_overrides": map[string]any{
 			"model_mount_path":   "/override-model",
 			"env":                setEnv,
-			"docker_args":        []string{"--cap-add=SYS_NICE"},
+			"docker_args":        []string{"--group-add=video"},
 			"extra_mounts":       []map[string]any{{"host_path": "/kv-cache", "container_path": "/kv", "purpose": "kv-cache"}},
 			"entrypoint_display": `["custom-engine"]`,
 			"cmd_display":        `["serve", "/model"]`,
@@ -285,7 +285,7 @@ func TestContainerOverridesPreviewCreateAndRuntimeAgree(t *testing.T) {
 	if len(ran.Mounts) != 2 || !containsMountTarget(ran.Mounts, "/override-model") || !containsMountTarget(ran.Mounts, "/kv") {
 		t.Fatalf("runtime mounts = %+v", ran.Mounts)
 	}
-	if !reflect.DeepEqual(ran.DockerArgs, []string{"--cap-add=SYS_NICE"}) {
+	if !reflect.DeepEqual(ran.DockerArgs, []string{"--group-add=video"}) {
 		t.Fatalf("runtime docker args = %+v", ran.DockerArgs)
 	}
 	if !reflect.DeepEqual(ran.Entrypoint, []string{"custom-engine"}) || !reflect.DeepEqual(ran.Cmd, []string{"serve", "/override-model"}) {

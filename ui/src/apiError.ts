@@ -131,12 +131,21 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // The tiers to roll through, in order (ADR 0125).
     params.steps = params.steps.map(String).join(" → ");
   }
+  if (error.code === "AI_CONFIRM_ACTIONS_INVALID") {
+    // The reason is a stable word; too_many carries the limit.
+    const reason = String(params.reason ?? "");
+    params.reason = t(`ai:confirmReason.${reason}`, { ...params, defaultValue: reason });
+  }
+  if (error.code === "PLATFORM_TOKEN_RECOVERABLE_ONLY") {
+    const scope = String(params.scope ?? "");
+    params.scope = t(`apikeys:platform.scopes.${scope}`, { defaultValue: scope });
+  }
   if (error.code === "SLURM_APPLY_NOT_APPLICABLE") {
     const reason = String(params.reason ?? "");
     params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });
   }
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
-    return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
+    return t("acceleratorFeature:unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);

@@ -53,7 +53,7 @@ func TestMonitorAndBatchPDSleepStateMatchTheGateway(t *testing.T) {
 				t.Fatal(err)
 			}
 			placement := `{"pd":{"mode":"` + tc.mode + `","roles":{"prefill":{"units":[{"node_uuid":"pd-node","gpus":[0]}]},"decode":{"units":[{"node_uuid":"pd-node","gpus":[1]}]}}}}`
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "pd", ServedName: "pd", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive, Sleepable: true, Placement: placement})
+			dep, err := createDeployment(st, &store.Deployment{Name: "pd", ServedName: "pd", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive, Sleepable: true, Placement: placement})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -75,7 +75,7 @@ func TestMonitorAndBatchPDSleepStateMatchTheGateway(t *testing.T) {
 			if len(overview.Services) != 1 || overview.Services[0].State != tc.wantMonitor {
 				t.Errorf("monitor services = %+v, want one in state %q", overview.Services, tc.wantMonitor)
 			}
-			entries, err := batchModels{st: st}.List()
+			entries, err := batchModels{st: st}.List(1)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -98,7 +98,7 @@ func TestMonitorAndBatchHeadlessRankIsNotAServingReplica(t *testing.T) {
 	if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "mn", ServedName: "mn", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "mn", ServedName: "mn", Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestMonitorAndBatchHeadlessRankIsNotAServingReplica(t *testing.T) {
 	if len(overview.Services) != 1 || overview.Services[0].State != "failed" {
 		t.Errorf("monitor services = %+v, want one failed", overview.Services)
 	}
-	entries, err := batchModels{st: st}.List()
+	entries, err := batchModels{st: st}.List(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestMonitorAndBatchReadTheListSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, state := range []string{proto.InstRunning, proto.InstPulling, proto.InstFailed} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("snap-%d", i), ServedName: fmt.Sprintf("snap-%d", i), Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive})
+		dep, err := createDeployment(st, &store.Deployment{Name: fmt.Sprintf("snap-%d", i), ServedName: fmt.Sprintf("snap-%d", i), Engine: "vllm", NodeID: node.ID, Replicas: 1, State: store.DeployActive})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -172,12 +172,12 @@ func TestMonitorAndBatchReadTheListSnapshot(t *testing.T) {
 		return out
 	}
 	want := states(perRequest)
-	wantBatch, err := batchModels{st: st}.List()
+	wantBatch, err := batchModels{st: st}.List(1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	states(snapshot)
-	if _, err := (batchModels{st: st, lists: lists}).List(); err != nil {
+	if _, err := (batchModels{st: st, lists: lists}).List(1); err != nil {
 		t.Fatal(err)
 	}
 	reads.Store(0)
@@ -185,7 +185,7 @@ func TestMonitorAndBatchReadTheListSnapshot(t *testing.T) {
 		if got := states(snapshot); fmt.Sprint(got) != fmt.Sprint(want) {
 			t.Fatalf("monitor states from the snapshot %v, per request %v", got, want)
 		}
-		got, err := batchModels{st: st, lists: lists}.List()
+		got, err := batchModels{st: st, lists: lists}.List(1)
 		if err != nil {
 			t.Fatal(err)
 		}

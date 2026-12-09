@@ -231,6 +231,8 @@ type StorageImportItem struct {
 	Subfolder string `json:"subfolder,omitempty"`
 	Name      string `json:"name,omitempty"`
 	SizeBytes int64  `json:"size_bytes,omitempty"`
+
+	Force bool `json:"force,omitempty"`
 }
 
 // StorageImportResult reports each imported directory.
@@ -247,6 +249,49 @@ type StorageImported struct {
 	Error   string `json:"error,omitempty"`
 
 	ErrorDetail *ProductMessage `json:"error_detail,omitempty"`
+
+	// RegistrationFindings is what a forced import went past.
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelDirFinding is one finding of a node directory's registration check.
+// Status is fail for a finding that refused the registration and warn for
+// one a forced registration went past.
+type ModelDirFinding struct {
+	Check  string `json:"check"`
+	Status string `json:"status"`
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
+// RegisteredModel answers POST /models/local: the model, and the findings a
+// forced registration went past.
+type RegisteredModel struct {
+	Model
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelPathRegistered answers POST /models/{id}/register-path.
+type ModelPathRegistered struct {
+	Status               string            `json:"status"`
+	RegistrationFindings []ModelDirFinding `json:"registration_findings,omitempty"`
+}
+
+// ModelFileEviction answers DELETE /models/{id}/nodes/{uuid}. FilesKept is
+// set when the record went but the directory stayed: it is a directory an
+// operator registered that no longer inspects as one complete model.
+type ModelFileEviction struct {
+	LogicalBytes  int64 `json:"logical_bytes"`
+	PhysicalBytes int64 `json:"physical_bytes"`
+	FilesKept     bool  `json:"files_kept,omitempty"`
+}
+
+// StorageModelDeleted answers DELETE /models/{id}/storages/{storage_id};
+// FilesKept as in ModelFileEviction.
+type StorageModelDeleted struct {
+	Deleted   string `json:"deleted"`
+	SizeBytes int64  `json:"size_bytes"`
+	FilesKept bool   `json:"files_kept,omitempty"`
 }
 
 // StorageControlPlane is another gpuworks installation using a shared storage.

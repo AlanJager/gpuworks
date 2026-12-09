@@ -553,7 +553,7 @@ func TestNodeListCarriesTheComputeNetworkAndInstancesKeepRankZero(t *testing.T) 
 	}
 
 	model, _ := n.store.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/m", Name: "m"})
-	dep, _ := n.store.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
+	dep, _ := createDeployment(n.store, &store.Deployment{ModelID: model.ID, NodeID: node.ID, State: "active", NNodes: 2})
 	if _, err := n.store.CreateInstance(&store.Instance{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, NodeRank: 0}); err != nil {
 		t.Fatal(err)
 	}

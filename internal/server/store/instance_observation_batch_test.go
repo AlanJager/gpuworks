@@ -114,6 +114,7 @@ func TestApplyInstanceObservationMatchesFullPathEverywhere(t *testing.T) {
 		for _, c := range combos {
 			row := c.row
 			row.NodeID = node.ID
+			row.DeploymentID = fixtureDeploymentID(t, s)
 			if c.other {
 				row.NodeID = other.ID
 			}
@@ -166,7 +167,7 @@ func TestApplyInstanceObservationMatchesFullPathEverywhere(t *testing.T) {
 // the same instance waits for it.
 func TestAnObservationAndTheResultAfterItKeepTheirOrder(t *testing.T) {
 	s, node, _, _ := progressStore(t, "observation-order")
-	if _, err := s.CreateInstance(&Instance{UUID: "adopted", NodeID: node, State: proto.InstRunning}); err != nil {
+	if _, err := s.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: "adopted", NodeID: node, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
 	first := observationReport("adopted", "sha256:first")

@@ -64,7 +64,7 @@ func TestPDTemplateRequestReportsTheRejectedField(t *testing.T) {
 				}
 			}
 			rec = httptest.NewRecorder()
-			h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			var refusal struct {
 				Code   string         `json:"code"`
 				Params map[string]any `json:"params"`
@@ -92,7 +92,7 @@ func TestPDTemplateRequestReportsTheRejectedField(t *testing.T) {
 		t.Fatalf("valid PD evaluate = %d %s", rec.Code, rec.Body.String())
 	}
 	rec = httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	var created dto.Deployment
 	if err := json.Unmarshal(rec.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)

@@ -72,7 +72,7 @@ func TestAMDDefaultPlacementSkipsIncompatibleRuntime(t *testing.T) {
 	request["node_uuid"] = result.SelectedNode.UUID
 	raw, _ := json.Marshal(request)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw)))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create after default evaluation=%d %s", created.Code, created.Body.String())
 	}

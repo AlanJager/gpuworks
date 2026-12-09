@@ -41,7 +41,6 @@ type materialReceiver struct {
 	mu       sync.Mutex
 	syncFile func(*os.File) error
 	syncDir  func(string) error
-	onChange func()
 	log      *slog.Logger
 }
 
@@ -198,7 +197,7 @@ func (receiver *materialReceiver) receive(ctx context.Context, digest string, so
 	stage = "digest"
 	if hex.EncodeToString(hash.Sum(nil)) != digest {
 		_ = temporary.Close()
-		return receipt, errors.New("material transfer digest mismatch")
+		return receipt, errMaterialTransferDigestMismatch
 	}
 	stage = "file_sync"
 	if err := receiver.syncFile(temporary); err != nil {
@@ -224,9 +223,6 @@ func (receiver *materialReceiver) receive(ctx context.Context, digest string, so
 		if err := verifyMaterialFile(final, digest, count); err != nil {
 			return receipt, err
 		}
-	} else if receiver.onChange != nil {
-		// The final inode is visible now, including when a later fsync fails.
-		receiver.onChange()
 	}
 	// The receipt follows a directory sync that includes only the final name.
 	stage = "temporary_remove"
@@ -500,7 +496,12 @@ func verifyRemoteMaterialReplica(ctx context.Context, client *http.Client, endpo
 	if response.TLS == nil || len(response.TLS.PeerCertificates) == 0 || (len(response.TLS.VerifiedChains) == 0 && !transport.TLSClientConfig.InsecureSkipVerify) {
 		return errors.New("remote material peer identity was not verified")
 	}
-	if response.StatusCode != http.StatusOK || response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.ContentLength != size {
+	if response.StatusCode != http.StatusOK {
+		// As in the HEAD probe: a refusal the receiver labels as made before
+		// reading any byte is an unavailable peer, not a replica that differs.
+		return newMaterialReceiverStatus(response, fmt.Sprintf("remote material read did not return current bytes: HTTP %d", response.StatusCode))
+	}
+	if response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.ContentLength != size {
 		return errors.New("remote material member or length does not match")
 	}
 	hash := sha256.New()

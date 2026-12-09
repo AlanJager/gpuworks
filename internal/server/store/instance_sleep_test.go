@@ -96,6 +96,10 @@ func TestSleepFailureRollsBackOnlyTheMatchingIntent(t *testing.T) {
 	for _, event := range events {
 		if event.Code == "INSTANCE_SLEEP_RESULT" && strings.Contains(event.Data, `"failed_rollback"`) {
 			foundRollback = true
+			// The rollback entry names the node the instance is on (GWKS-733).
+			if event.NodeUUID != node.UUID {
+				t.Fatalf("rollback entry node = %q, want %q", event.NodeUUID, node.UUID)
+			}
 		}
 	}
 	if !foundRollback {
@@ -122,7 +126,7 @@ func TestStatusWithoutSleepLevelDoesNotOverwriteObservedLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst, err := st.CreateInstance(&Instance{UUID: "sleep-level-preserve", NodeID: node.ID, State: proto.InstRunning, SleepLevel: 2})
+	inst, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "sleep-level-preserve", NodeID: node.ID, State: proto.InstRunning, SleepLevel: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +149,7 @@ func TestRunningHealthReportClearsObservedSleepLevel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	inst, err := st.CreateInstance(&Instance{UUID: "sleep-level-clear", NodeID: node.ID, State: proto.InstRunning, SleepLevel: 1})
+	inst, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "sleep-level-clear", NodeID: node.ID, State: proto.InstRunning, SleepLevel: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

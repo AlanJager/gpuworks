@@ -2,6 +2,7 @@ package automation
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"sort"
 	"time"
@@ -118,6 +119,9 @@ type Evaluator struct {
 	wake    chan struct{}
 	// res is the residency arbiter, nil when off (WithResidency).
 	res *residencyState
+	// limits is the server's limit, nil when nothing limits it
+	// (WithLimits).
+	limits Limits
 }
 
 // New returns an evaluator. log may be nil.
@@ -304,6 +308,13 @@ func (e *Evaluator) fire(s Schedule, at time.Time) {
 		return
 	}
 	params := map[string]any{"trigger": TriggerSchedule, "schedule_id": s.ID, "scheduled_at": at.UTC().Format(time.RFC3339)}
+	if code, skip := e.skipped(s); skip {
+		skipped := copyParams(params)
+		skipped["action"] = s.Action
+		skipped["reason_code"] = code
+		e.actions.Record(s.DeploymentID, EventScheduleActionSkipped, skipped)
+		return
+	}
 	switch s.Action {
 	case "sleep":
 		params["level"] = s.SleepLevel
@@ -335,6 +346,10 @@ func (e *Evaluator) fire(s Schedule, at time.Time) {
 	default:
 		return
 	}
+	if errors.Is(err, ErrOrderCut) {
+		e.log.Warn("automation: scheduled order cut short by a new leadership term", "schedule", s.ID, "deployment", s.DeploymentID, "action", s.Action, "err", err)
+		return
+	}
 	if err != nil {
 		failed := copyParams(params)
 		failed["action"] = s.Action
@@ -354,6 +369,14 @@ func copyParams(in map[string]any) map[string]any {
 	}
 	return out
 }
+
+// ErrOrderCut is the error of an order the leadership term could no longer
+// carry out because another member's term has begun (the scheduling
+// generation it began with is no longer current). Like an order cut short
+// when the leader stops, it is neither recorded as failed nor carried out
+// again: the occurrence was claimed, and the member that leads now places
+// what the deployment then asks for.
+var ErrOrderCut = errors.New("the order was cut short: another member's leadership term has begun")
 
 // coded is an error with a stable product code (messages.ProductError).
 type coded interface{ Code() string }

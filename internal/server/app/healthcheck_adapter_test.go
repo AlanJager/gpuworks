@@ -34,7 +34,7 @@ func TestHealthSourceListsTheCheckedDeploymentsAndWhatToAsk(t *testing.T) {
 	decision := model("decision", `[{"type":"systemone.decide","endpoint":"/v1/systemone"}]`)
 	completion := model("completion", `[{"type":"openai.embeddings","endpoint":"/v1/embeddings"},{"type":"openai.completions","endpoint":"/v1/completions"}]`)
 	deployment := func(name string, modelID uint, state store.DeploymentState, on bool, threshold int) uint {
-		d, err := st.CreateDeployment(&store.Deployment{Name: name, ServedName: name, ModelID: modelID, State: state})
+		d, err := createDeployment(st, &store.Deployment{Name: name, ServedName: name, ModelID: modelID, State: state})
 		if err != nil {
 			t.Fatal(err)
 		}

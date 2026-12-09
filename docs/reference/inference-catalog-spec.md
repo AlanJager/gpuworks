@@ -119,7 +119,7 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `memlock_unlimited` | 可选布尔，缺省 `false`；写成非布尔值（数字、字符串等）会被拒绝 | 为 `true` 时该部署的容器带 `--ulimit memlock=-1:-1`（只对这个容器取消锁定内存上限），给要锁页大块主机内存的引擎用（例如 DeepInfer 用 `cudaHostRegister` 锁住约 197 GB）。部署自己的 `docker_args` 已写 `memlock` 时以部署为准，不重复追加；与主机 RDMA 网络注入的 `memlock` 合并为一条。详见 [锁定内存](deployment-launch-sources.md#锁定内存memlock) |
 | `cpu_limit_millis` / `memory_limit_bytes` | 可选整数，毫核 / 字节；`0` 或不写表示沿用站点默认，`-1` 表示不限，小于 `-1` 报稳定错误码 `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID` | 容器 CPU 上限（CFS 配额，不是绑核）与内存硬上限的模板层；部署自己的值优先。内存上限须容纳引擎整块写入的 CPU 内存层与 CPU 卸载。详见 [容器 CPU 与内存上限](deployment-launch-sources.md#容器-cpu-与内存上限) |
 | `start_timeout_sec` | 可选整数，秒；60–86400（与部署自己的 `start_timeout_sec` 同界），否则报稳定错误码 `CATALOG_START_TIMEOUT_INVALID`；显式写 `0` 等同于不写 | 该档位实例的启动健康检查预算，给首次启动要转换权重、预热缓存、耗时数十分钟的配方用。它是启动等待上限的模板一步（来源 `template`）：集群默认 → 模板 → 引擎等待上限抬高 → 部署的 `start_timeout_sec`，顺序与规则见 [启动等待上限](deployment-launch-sources.md#启动等待上限)。随档位快照保存，之后改模板不影响已有部署 |
-| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；`--privileged`、`--pid` 不拒绝，部署评估时给出警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；取得宿主访问的项（`--privileged`、`--pid`、`--cap-add=SYS_PTRACE` 等，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)）在模板层不拒绝（模板只有平台管理员能写），部署评估时逐项警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | 可选，至多 8 项；`name` 为 1–32 个小写字母、数字或 `-`（首尾不为 `-`），spec 内唯一；`mount_path` 为容器绝对路径、规整、不是 `/`，与 spec 的其他容器路径不重叠（[一个容器路径空间](#模板与平台的分工)）；`limit_bytes` 为字节数，> 0 且 ≤ 64 TiB（`1<<46`）；`retain` 只能是 `deployment`，缺省时导入写回 | 平台为部署在它运行的每个节点上保留的可写主机目录，见 [dirs：托管的可写目录](#dirs托管的可写目录) |
 | `gpus` | 必填 | 见下 |
 | `args` | 字符串数组 | 进入引擎命令行，支持 `${VAR}` [变量展开](#变量展开)；部署时按参数字典拆分（见下） |
@@ -597,7 +597,7 @@ api:
     - {name: seconds, kind: number}
     - {name: size, kind: select, options: [640x360, 1280x720]}
     - {name: input_reference, kind: image, encoding: data_url}
-    example_input:                # 可选：文本主输入（prompt / input / query；chat 为 message）的可用示例值
+    example_input:                # 可选：主输入的可用示例值（prompt / input / query；chat 为 message；decide 为 state / questions）
       prompt: "A sunrise over mountains"
 ```
 
@@ -610,11 +610,11 @@ api:
 `openai.video.generate` 在 `/v1/videos` 上必须 `async`、在 `/v1/videos/sync`
 上必须 `sync`；`openai.audio.speech` 除 `/v1/audio/speech` 外还可声明 `/v1/audio/generate`
 （vllm-omni 给 Stable Audio 这类文生音频模型的路由，请求与响应形状相同，它们的
-`/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model`。
+`/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model` 或本操作的主输入名。`kind` 取 `text`、`number`、`select`、`json`、`audio`、`image`、`file`；媒体类（`audio` / `image` / `file`）必须指定 `encoding`（`data_url` 或 `multipart`），还可选填 `max_bytes`（单文件字节上限）与 `formats`（`[{mime, extensions[]}]`，限制浏览器选择器并将空/别名 MIME 归一到声明的规范 `mime`）。`audio`、`image`、`file`、`select` 可设 `multiple: true` 表示数组字段，并可选配 `max_items`（正整数条数上限）；多值 `select` 还可用 `defaults_by_count`（按条目数 `1..N` 给出每项默认值的二维数组，与 `default` 互斥，如单段默认 `[input]`、双段默认 `[reference, comparison]`）。
 
 `example_input` 给需要特定格式的模型（如 `pfnet/plamo-2-translate` 的标签提示词）提供一个能直接跑通的值：
 模板页「调用方法」的 curl / Python 示例和试验场各页面的初始输入用它代替通用示例，按原样保留（多行、结尾换行都不改）。
-它只影响示例和初始值，从不改写实际请求；键只能是该操作的文本主输入，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。示例同时带上 `request_defaults`。
+它只影响示例和初始值，从不改写实际请求；键只能是该操作的文本主输入，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。`systemone.decide` 接受 `state`（状态字符串）与 `questions`（问题映射的无重复键 JSON 字符串，Choice 候选项保持声明顺序；仅声明 `questions` 未声明 `state` 时，示例的 `state` 置为空字符串，且必填多值 `audio` 输入自动附带合法最小 WAV 占位 Data URL）。示例同时带上 `request_defaults`。
 
 `request_defaults` 在试验场里按页面合并（[ADR 0015](../adr/0015-playground-request-composition.md)）：表单类页面把它固定合并进请求；对话页用它初始化参数面板，面板有的项勾选并填入，其余写进「额外参数」，用户可以改。它不改写直接调用 API 的请求，服务端默认采样写在引擎参数里（vLLM 用 `--override-generation-config`）。
 

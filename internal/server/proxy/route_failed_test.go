@@ -51,7 +51,7 @@ func TestSelectInstanceSaysDeploymentFailedWhenRetriesStopped(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "failed-model", Engine: "vllm", State: "active"})
+			dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "failed-model", Engine: "vllm", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -78,7 +78,7 @@ func TestSelectInstanceSaysDeploymentFailedWhenRetriesStopped(t *testing.T) {
 				t.Fatalf("message=%q, want a pointer at the deployment list", msg)
 			}
 			w := httptest.NewRecorder()
-			key, err := st.CreateAPIKey("refusal-check", 0)
+			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("refusal-check", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

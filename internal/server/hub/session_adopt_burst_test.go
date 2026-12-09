@@ -48,7 +48,7 @@ func adoptBurstFleet(t *testing.T, nodes int) (*store.Store, []*Session, [][]pro
 		if err := st.DB().Create(&node).Error; err != nil {
 			t.Fatal(err)
 		}
-		dep := store.Deployment{Name: fmt.Sprintf("adopt-dep-%d", n), State: store.DeployActive}
+		dep := store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: fmt.Sprintf("adopt-dep-%d", n), State: store.DeployActive}
 		if err := st.DB().Create(&dep).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -60,7 +60,7 @@ func adoptBurstFleet(t *testing.T, nodes int) (*store.Store, []*Session, [][]pro
 			// The row as the instance's running result before the restart
 			// left it.
 			served := false
-			inst := store.Instance{UUID: fmt.Sprintf("adopt-%d-%d", n, i), DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning,
+			inst := store.Instance{TenantID: store.DefaultTenantID, UUID: fmt.Sprintf("adopt-%d-%d", n, i), DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning,
 				ContainerID: fmt.Sprintf("gpuworks-adopt-%d-%d", n, i), Ports: fmt.Sprintf("[%d]", port), DirectAddr: fmt.Sprintf("127.0.0.1:%d", port),
 				TranscriptionServed: &served}
 			if err := st.DB().Create(&inst).Error; err != nil {

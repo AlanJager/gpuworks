@@ -13,8 +13,8 @@ await i18n.init({
   lng: "en",
   fallbackLng: "en",
   resources: {
-    en: { deploy: locale("en"), deployments: locale("en", "deployments"), common: locale("en", "common") },
-    zh: { deploy: locale("zh"), deployments: locale("zh", "deployments"), common: locale("zh", "common") },
+    en: { deploy: locale("en"), deployments: locale("en", "deployments"), common: locale("en", "common"), acceleratorFeature: locale("en", "acceleratorFeature") },
+    zh: { deploy: locale("zh"), deployments: locale("zh", "deployments"), common: locale("zh", "common"), acceleratorFeature: locale("zh", "acceleratorFeature") },
   },
   defaultNS: "deploy",
   interpolation: { escapeValue: false },
@@ -299,7 +299,7 @@ for (const { name, reason, zh, en } of heldCases) {
 test("hardware refusals share feature translations across API and placement", () => {
  for (const lng of ["en", "zh"]) {
   for (const feature of ["pipeline_parallelism", "data_parallelism", "partition", "future_feature"]) {
-   const name = i18n.getFixedT(lng, "common")(`acceleratorFeature.names.${feature}`, { defaultValue: feature });
+   const name = i18n.getFixedT(lng, "acceleratorFeature")(`names.${feature}`, { defaultValue: feature });
    const params = { vendor: "AMD", feature };
    const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "accelerator_feature_unsupported", params });
    const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("ACCELERATOR_FEATURE_UNSUPPORTED", params, "fallback", 400));

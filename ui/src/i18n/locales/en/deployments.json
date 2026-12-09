@@ -45,6 +45,7 @@
     "inferenceTemplateUnverified": "Saved as an unverified inference template because the deployment is not healthy yet",
     "inferenceTemplateFailed": "Failed to save inference template: {{detail}}",
     "curlCopied": "curl copied",
+    "curlFailed": "Could not copy curl: {{detail}}",
     "column": {
       "name": "Name",
       "servedName": "Served name",
@@ -207,7 +208,9 @@
       "confirmOk": "Restart",
       "cancel": "Cancel",
       "started": "Restart requested",
-      "failed": "Failed to restart: {{detail}}"
+      "failed": "Failed to restart: {{detail}}",
+      "outdated_one": "{{count}} instance still runs the configuration from before {{time}}; a restart (replacing every replica) applies it.",
+      "outdated_other": "{{count}} instances still run the configuration from before {{time}}; a restart (replacing every replica) applies it."
     },
     "retry": {
       "exhausted": "A replica stopped being rebuilt after {{attempts}} failed attempts: {{reason}}",
@@ -484,7 +487,9 @@
       "WAKE_WAIT_TIMEOUT": "Stopped waiting for room to wake instance {{instances}} after {{waited}}",
       "SCHEDULE_ACTION_FAILED": "Scheduled {{action}} failed: {{reason}}",
       "SCHEDULE_ACTION_FAILED_preempt": "Failed to {{action}} to give up GPUs: {{reason}}",
+      "SCHEDULE_ACTION_SKIPPED": "Scheduled {{action}} skipped: the server's limit refuses it now; the next occurrence is judged again",
       "YIELDED_FOR_WAKE": "Put to sleep (L{{level}}) to make room for waking {{deployment}}",
+      "YIELDED_FOR_WAKE_other_tenant": "Put to sleep (L{{level}}) to make room for waking a deployment of another tenant",
       "NODE_REPLACED": "Reschedule on node loss: node {{from}} stayed offline for over {{after}}, {{what}} {{target}}",
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
@@ -586,6 +591,7 @@
     },
     "diagnoseButton": "AI Diagnosis",
     "previousAttempt": "Previous attempt",
+    "outdatedConfig": "Earlier configuration",
     "commandMode": {
       "manual": "Manual command"
     },

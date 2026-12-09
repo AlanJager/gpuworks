@@ -9,6 +9,8 @@ import { api, type Deployment } from "../api";
 import { ConfirmOrderModal, UnitRetryAlert } from "./OrderDialogs";
 import { useOrder } from "./useOrder";
 import { attemptFailureText } from "../runtimeFailure";
+import { formatTime } from "../i18n/datetime";
+import DeploymentDetailNotice from "./DeploymentDetailNotice";
 
 interface DeploymentAction {
   key: string;
@@ -16,6 +18,8 @@ interface DeploymentAction {
   icon?: ReactNode;
   hint?: string;
   disabled?: boolean;
+  /** The action is under way (a copy fetching what it copies). */
+  loading?: boolean;
   onClick: () => void;
 }
 
@@ -48,7 +52,7 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
     <div className="deployment-detail-actions">
       {dep.restart_requested_at && <Tag color="processing">{t("detail.restart.rolling")}</Tag>}
       {actions.primary.map(action => <span key={action.key} title={action.hint}>
-        <Button variant="tertiary" size="sm" disabled={action.disabled} onClick={action.onClick}>{action.label}</Button>
+        <Button variant="tertiary" size="sm" disabled={action.disabled} loading={action.loading} onClick={action.onClick}>{action.label}</Button>
       </span>)}
       {dep.desired_state === "stopped" ? (
         <Button variant="primary" size="sm" loading={busy} onClick={() => void order("start")}>{t("detail.start")}</Button>
@@ -122,5 +126,26 @@ export function ReplicaRetryAlert({ dep, onChanged }: { dep: Deployment; onChang
       onDone={onChanged}
       editHref={`/deploy?edit=${dep.id}`}
     />
+  );
+}
+
+// OutdatedConfigAlert says that some instances still run a configuration
+// from before the deployment's last launch change, which a save without a
+// restart left behind, and offers the restart that applies it. The count and
+// the time are the server's (outdated_instances, launch_config_changed_at).
+export function OutdatedConfigAlert({ dep, onChanged }: { dep: Deployment; onChanged: () => void }) {
+  const { t } = useTranslation("deployments");
+  const [open, setOpen] = useState(false);
+  const count = dep.outdated_instances ?? 0;
+  if (count === 0 || dep.desired_state === "deleting") return null;
+  return (
+    <>
+      <DeploymentDetailNotice
+        type="warning"
+        message={t("detail.restart.outdated", { count, time: formatTime(dep.launch_config_changed_at) })}
+        action={<Button variant="tertiary" size="sm" onClick={() => setOpen(true)}>{t("detail.restart.action")}</Button>}
+      />
+      <RestartConfirm open={open} deploymentID={dep.id} onClose={() => setOpen(false)} onChanged={onChanged} />
+    </>
   );
 }

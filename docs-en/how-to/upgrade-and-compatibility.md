@@ -46,7 +46,7 @@ Run commands in the control plane host's **actual installation directory**, usin
 
 To change the update channel, use an internal release site, or constrain the target version, set the [CLI Options](../reference/cli.md#gpuworks-upgrade) and use the same options for both checking and upgrading. To downgrade from a release channel or replace a local build, explicitly use `--force`. Before downgrading, check [Version Compatibility](#版本不一致时会怎样) below.
 
-If an older installer put the control plane directly in `/opt/gpuworks` (the directory owned by the service account, mode `2775`), run the command-line upgrade as root (`sudo ./gpuworks upgrade`): it first makes that directory root-owned and not writable by its group or others, then continues. Without root privileges the command refuses and prints the command to run. See [Installation Layout](../reference/install-layout.md#控制面装在-agent-共享根目录时).
+If an older installer put the control plane directly in `/opt/gpuworks` (the directory owned by the service account, mode `2775`), run the command-line upgrade as root (`sudo ./gpuworks upgrade`): it first makes that directory root-owned and not writable by its group or others, then continues. Without root privileges the command refuses and prints the command to run. Such an install cannot upgrade from the console, whether or not the directory is writable at the moment: the update card in settings shows why and offers a copyable `sudo /opt/gpuworks/gpuworks upgrade`. See [Installation Layout](../reference/install-layout.md#控制面装在-agent-共享根目录时).
 
 ### Upgrade With an Offline Package
 
@@ -133,11 +133,12 @@ With a **new server + old agent**, each feature uses the following conditions. I
 
 - **Web terminal**: The agent must declare host terminal capability; container terminals also require container terminal capability for the relevant runtime. Without the corresponding capability, the terminal cannot open and prompts that it is unsupported or that you must upgrade the agent.
 - **Pull images and load images from URLs**: The agent must support the corresponding operation. Otherwise, pulling or loading fails with a prompt to upgrade the agent.
+- **Register existing node model directories, preview local models, and import models from shared storage**: The agent must support `model.inspect_dir`. Otherwise, the request returns `AGENT_UPGRADE_REQUIRED`; upgrade the relevant node's agent first. Both ordinary and forced registration require this capability. Automatic shared-storage scanning remains available, but importing its results requires the agent upgrade. Deleting the files of a registered or imported model needs the same capability (on a shared storage, one writable node with it is enough); without it the request returns `AGENT_UPGRADE_REQUIRED` and neither the files nor the record change.
 - **Download models from HTTP directories**: A parseable release version must be at least `1.0.0`. Older versions are rejected with `MODEL_SOURCE_REQUIRES_NEWER_AGENT`. Unparseable versions such as `dev` or bare commits are not rejected by this threshold; the actual download result still determines success.
 - **Tokenizer file probing for evaluations**: If the agent does not support file checks, the recorded path is still tried. If loading fails, a tokenizer warning appears, and workloads that permit estimation continue in estimation mode.
 - **dGPU**: The agent must report the required safety capabilities or partition probe results in the current format. Without the required report, dGPU is shown as unavailable with a prompt to upgrade the agent. Even after reporting, it must still pass the corresponding backend capability checks.
 
-With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first.
+With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first. New agents have removed `model.register_path`, so a server that still calls that RPC cannot register node model directories or import shared-storage models. During a rolling control-plane upgrade, finish upgrading all control-plane members before upgrading agents; pause these registration and import operations while versions are mixed, and pause deleting the files of registered or imported models too: an older server does not check again before deleting, and would remove a parent directory registered with force as a whole.
 
 The node list shows **Agent version** by default. Users with a saved layout can enable it in column settings. An offline Agent shows its stored version with a **Last known version** badge. If it has never reported a version, it shows only a **Not reported** badge. Reconnecting updates the classification.
 
@@ -188,7 +189,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: 8cd0f224807fa6819be174b85d72455d526c1394a3c2701f29e2107922d2b2d7 ## Pre-Upgrade Checks -->
 <!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
 <!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
-<!-- translation-source-sha256: 006279c75b0c7cea32c9c904f4ecd0d9626b2ce2978f50c9a381b625703ef5cb ### Upgrade Through the Command Line -->
+<!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 <!-- translation-source-sha256: e90327acb77fca6e3aa7955d4195c7cbd27106f7e0781aa5b0275184eb93df22 ### Upgrade With an Offline Package -->
 <!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
 <!-- translation-source-sha256: 708e4d867256804234fdd7c46dbcc4324b82c0c8045f232206a13a2c65e4b8b3 ### Upgrade Through the Console -->
@@ -196,7 +197,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-source-sha256: 0edcca9f1f69dc90201e8fe0fd9766b1cfe3ebfabd1411daac65883c83463959 ### Nodes of a Slurm Cluster -->
 <!-- translation-source-sha256: 055276d2e625869088ff0f0825c15cbdbb8030295aabe009de531bd40f76917e ### Rerun the Installation Script on the Node -->
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
-<!-- translation-source-sha256: a4aaf97e7e76648751a2b5dc730a0381a61e4fb22d618e74d9dd2e3d64bc7478 ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: fd31523b37041693a516cad18ee34d5874bf0e74b2353559d6bc2b4628467a1e ## What Happens When Versions Differ -->
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 <!-- translation-source-sha256: f81dbe6f6c9b81da1b57d49252215267465be1d163365ceab15564c303d63e66 ### Rollback -->
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

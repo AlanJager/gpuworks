@@ -16,7 +16,7 @@ import (
 // batches. The states are those each deployment's own derivation gives.
 func TestListRowsStatesAreWorkedOutOncePerSnapshot(t *testing.T) {
 	f := newListsFixture(t)
-	if _, err := f.st.CreateDeployment(&store.Deployment{Name: "stopped", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
+	if _, err := createDeployment(f.st, &store.Deployment{Name: "stopped", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployStopped}); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := f.rows(t)
@@ -59,11 +59,11 @@ func TestListRowsStatesFollowThePendingTimeout(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	refused, err := f.st.CreateDeployment(&store.Deployment{Name: "refused", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+	refused, err := createDeployment(f.st, &store.Deployment{Name: "refused", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.st.AddDeploymentEventCode(refused.ID, store.EventKindSchedule, "DEPLOYMENT_UNSCHEDULABLE", map[string]any{"reason": "no_gpu"})
+	f.st.AddDeploymentEventCode(refused.TenantID, refused.ID, store.EventKindSchedule, "DEPLOYMENT_UNSCHEDULABLE", map[string]any{"reason": "no_gpu"})
 	// The refusal was 300 ms short of the timeout, on the lists' clock.
 	if err := f.st.DB().Model(&store.InstanceEvent{}).Where("deployment_id = ?", refused.ID).
 		Update("created_at", f.now.Add(-5*time.Second+300*time.Millisecond)).Error; err != nil {
@@ -144,7 +144,7 @@ func TestListRowsStatesFollowTheControllersPlacement(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Not pinned: only the controller's choice puts it on a node.
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
+	dep, err := createDeployment(f.st, &store.Deployment{Name: "placed", ModelID: model.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -83,7 +83,7 @@ func TestServingReplicaWinsOnEverySurface(t *testing.T) {
 			if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d", Engine: "vllm", NodeID: node.ID, Replicas: tc.replicas, NNodes: max(tc.nnodes, 1), State: store.DeployActive, Sleepable: true})
+			dep, err := createDeployment(st, &store.Deployment{Name: "d", ServedName: "d", Engine: "vllm", NodeID: node.ID, Replicas: tc.replicas, NNodes: max(tc.nnodes, 1), State: store.DeployActive, Sleepable: true})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -107,7 +107,7 @@ func TestServingReplicaWinsOnEverySurface(t *testing.T) {
 			if len(overview.Services) != 1 || overview.Services[0].State != tc.wantMonitor {
 				t.Errorf("monitor services = %+v, want one in state %q", overview.Services, tc.wantMonitor)
 			}
-			entries, err := batchModels{st: st}.List()
+			entries, err := batchModels{st: st}.List(1)
 			if err != nil {
 				t.Fatal(err)
 			}

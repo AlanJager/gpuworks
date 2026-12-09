@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -35,7 +36,7 @@ func (a *apiHandlers) listInstances(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	rows, _, insts, err := a.listRows()
+	rows, _, insts, err := a.listRows(r)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -113,13 +114,14 @@ func instanceMatches(rows deployment.Rows, in *store.Instance, query listQuery) 
 }
 
 func (a *apiHandlers) getInstance(w http.ResponseWriter, r *http.Request) {
-	inst, err := a.d.Store.InstanceByUUID(chi.URLParam(r, "uuid"))
+	tenant := a.inTenant(r)
+	inst, err := tenant.InstanceByUUID(chi.URLParam(r, "uuid"))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
 	out := a.instanceDTO(inst)
-	a.fillNextResources(&out, inst)
+	a.fillNextResources(tenant, &out, inst)
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -158,7 +160,8 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 	// The timeline is addressed by UUID, not by loading the instance first. The
 	// history outlives the instance row, so requiring the row to still exist
 	// would hide exactly the events a deleted deployment is diagnosed from.
-	evs, err := a.d.Store.InstanceTimeline(uuid, before, limit)
+	tenant := a.inTenant(r)
+	evs, err := tenant.InstanceTimeline(uuid, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -167,12 +170,12 @@ func (a *apiHandlers) instanceEvents(w http.ResponseWriter, r *http.Request) {
 		// No events yet is not the same as no such instance. Only an unknown
 		// UUID is a 404. A cursor that has run off the end of a real timeline
 		// is an empty page, not a missing instance.
-		if _, err := a.d.Store.InstanceByUUID(uuid); err != nil && before == 0 {
+		if _, err := tenant.InstanceByUUID(uuid); err != nil && before == 0 {
 			writeErr(w, http.StatusNotFound, err)
 			return
 		}
 	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(tenant, evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -198,12 +201,13 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, code, detail, nil)
 		return
 	}
-	evs, err := a.d.Store.DeploymentTimeline(id, before, limit)
+	tenant := a.inTenant(r)
+	evs, err := tenant.DeploymentTimeline(id, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	items, err := a.instanceEventDTOs(evs)
+	items, err := a.instanceEventDTOs(tenant, evs)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -211,15 +215,24 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, dto.NewCursorPage(items))
 }
 
-func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
+func (a *apiHandlers) instanceEventDTOs(t *store.TenantStore, evs []store.InstanceEvent) ([]dto.InstanceEvent, error) {
 	params := make([]map[string]any, len(evs))
 	for i, e := range evs {
 		if e.Code != "" && e.Data != "" {
 			_ = json.Unmarshal([]byte(e.Data), &params[i])
 		}
 	}
-	limits, err := a.eventMemoryLimits(evs, params)
+	limits, err := a.eventMemoryLimits(t, evs, params)
 	if err != nil {
+		return nil, err
+	}
+	nodes := make([]store.NodeRef, len(evs))
+	if a.d.Store != nil {
+		if nodes, err = a.d.Store.EventNodes(evs); err != nil {
+			return nil, err
+		}
+	}
+	if err := unnameOtherTenantTargets(t, evs, params); err != nil {
 		return nil, err
 	}
 	out := make([]dto.InstanceEvent, 0, len(evs))
@@ -234,10 +247,43 @@ func (a *apiHandlers) instanceEventDTOs(evs []store.InstanceEvent) ([]dto.Instan
 			eventRuntimeFailure(params[i], e.InstanceUUID, limits)
 		}
 		out = append(out, dto.InstanceEvent{
-			ID: e.ID, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
+			ID: e.ID, InstanceUUID: e.InstanceUUID, NodeUUID: nodes[i].UUID, NodeName: nodes[i].Name, Kind: e.Kind, Code: e.Code, Params: params[i], Message: e.Message, Data: raw, CreatedAt: utcTime(e.CreatedAt),
 		})
 	}
 	return out, nil
+}
+
+// unnameOtherTenantTargets drops the deployment an event made room for from
+// its params when that deployment is another tenant's: cards are shared by
+// every tenant, so a yield (YIELDED_FOR_WAKE, a preempting AUTO_SLEEP, the
+// SCHEDULE_ACTION_FAILED of a preempting sleep that failed) can give the
+// cards to another tenant's deployment, which the timeline of t does not
+// name (ADR 0099 decision 7). for_deployment and deployment are removed and
+// for_other_tenant is true; the stored event keeps them for the platform's
+// own views.
+func unnameOtherTenantTargets(t *store.TenantStore, evs []store.InstanceEvent, params []map[string]any) error {
+	var ids []uint
+	for _, e := range evs {
+		if id := store.EventForDeployment(e.Data); id != 0 && !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	others, err := t.EventTargetsOfOtherTenants(ids)
+	if err != nil {
+		return err
+	}
+	for i, e := range evs {
+		if params[i] == nil || !others[store.EventForDeployment(e.Data)] {
+			continue
+		}
+		delete(params[i], "for_deployment")
+		delete(params[i], "deployment")
+		params[i]["for_other_tenant"] = true
+	}
+	return nil
 }
 
 // ---- helpers ----

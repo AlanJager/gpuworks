@@ -190,6 +190,40 @@ func TestUpdatesSaysWhetherTheServerCanUpgradeItself(t *testing.T) {
 	}
 }
 
+// An install in the agent's shared root says so, names its directory and
+// sends the whole command that upgrades it on its host, which the page only
+// shows and copies; the field names and their order are the wire contract.
+func TestUpdatesNamesTheSharedRootAndItsDirectory(t *testing.T) {
+	run := newUpgradeRun(t, &upgradingServer{blocker: "shared_root", installDir: "/opt/gpuworks"}, newTestChannel(t))
+	rec := run.do(http.MethodGet, "/api/v1/updates", "", "")
+	want := `"self_upgrade":false,"self_upgrade_blocker":"shared_root","install_dir":"/opt/gpuworks","upgrade_command":"sudo /opt/gpuworks/gpuworks upgrade"}`
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("updates = %d %s, want the server to end with %s", rec.Code, rec.Body.String(), want)
+	}
+	// Without an online channel the command takes a downloaded archive.
+	offline, _, _ := noChannelRun(t)
+	offline.deps.Server = &upgradingServer{blocker: "shared_root", installDir: "/opt/gpuworks"}
+	offline.router = Router(offline.deps)
+	rec = offline.do(http.MethodGet, "/api/v1/updates", "", "")
+	want = `"self_upgrade":false,"self_upgrade_blocker":"shared_root","install_dir":"/opt/gpuworks","upgrade_command":"sudo /opt/gpuworks/gpuworks upgrade --archive \u003cfile\u003e"}`
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
+		t.Fatalf("updates without a channel = %d %s, want the server to end with %s", rec.Code, rec.Body.String(), want)
+	}
+	// Other blockers carry no command, even with an install directory.
+	for _, blocker := range []string{"not_writable", "no_service_manager", "cluster_member"} {
+		run := newUpgradeRun(t, &upgradingServer{blocker: blocker, installDir: "/opt/gpuworks/server"}, newTestChannel(t))
+		rec := run.do(http.MethodGet, "/api/v1/updates", "", "")
+		want := `"self_upgrade_blocker":"` + blocker + `","install_dir":"/opt/gpuworks/server"}`
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) || strings.Contains(rec.Body.String(), "upgrade_command") {
+			t.Fatalf("%s: updates = %d %s, want the server to end with %s and no upgrade_command", blocker, rec.Code, rec.Body.String(), want)
+		}
+	}
+	rec = run.do(http.MethodPost, "/api/v1/updates/server/upload", "application/gzip", "x")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"SERVER_UPGRADE_UNAVAILABLE"`) || !strings.Contains(rec.Body.String(), `"params":{"reason":"shared_root"}`) {
+		t.Fatalf("upload in the shared root = %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestServerUpgradeRoutesRequireAnAdministrator(t *testing.T) {
 	run := newUpgradeRun(t, &upgradingServer{}, newTestChannel(t))
 	_, user := roleTestToken(t, run.store, "user")

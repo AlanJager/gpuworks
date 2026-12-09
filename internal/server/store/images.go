@@ -140,6 +140,7 @@ func (s *Store) UpsertImage(img *Image) (*Image, error) {
 	if img.Source != "official" {
 		// Only the image catalog declares what an engine build does with
 		// KV offload (ADR 0098).
+		img.RegistryDigest, img.VLLMOmni = "", nil
 		img.KVMemoryTier, img.KVDiskTier, img.KVNeedsHMAOff, img.KVDiskMinKernel = "", "", false, ""
 	}
 	var existingSource Image
@@ -187,7 +188,7 @@ func (s *Store) UpsertImage(img *Image) (*Image, error) {
 		return nil, fmt.Errorf("image %q already belongs to source %q; cannot change it to %q", img.ImageRef, existing.Source, img.Source)
 	}
 	img.ID = existing.ID
-	columns := []any{"series_id", "name", "engine", "engine_version", "framework", "framework_version", "variant", "arch", "source", "deprecated", "deprecated_since", "size_bytes", "notes", "offline_blob_sha256", "registry_sources", "auto_select", "rolling_tag", "upstream_gone", "kv_memory_tier", "kv_disk_tier", "kv_needs_hma_off", "kv_disk_min_kernel", "enabled"}
+	columns := []any{"series_id", "name", "engine", "engine_version", "framework", "framework_version", "variant", "arch", "source", "deprecated", "deprecated_since", "size_bytes", "notes", "offline_blob_sha256", "registry_sources", "auto_select", "rolling_tag", "upstream_gone", "kv_memory_tier", "kv_disk_tier", "kv_needs_hma_off", "kv_disk_min_kernel", "registry_digest", "vllm_omni", "enabled"}
 	if existing.Source == "official" {
 		// The catalog owns a system row's description and registry
 		// references. Two things on it belong to this cluster and survive every
@@ -724,7 +725,7 @@ func (s *Store) ImageNode(imageID, nodeID uint) (*ImageNode, error) {
 
 func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeStatus) error {
 	var current ImageNode
-	err := s.db.Where("image_version_id = ? AND node_id = ?", imageID, nodeID).First(&current).Error
+	err := acrossTenants(s.db).db.Where("image_version_id = ? AND node_id = ?", imageID, nodeID).First(&current).Error
 	if err != nil {
 		return err
 	}
@@ -796,7 +797,7 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	} else if st.TransferID != "" {
 		updates["transfer_id"] = st.TransferID
 	}
-	res := s.db.Model(&ImageNode{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ? AND last_transfer_id = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode, current.LastTransferID).Updates(updates)
+	res := acrossTenants(s.db).db.Model(&ImageNode{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ? AND last_transfer_id = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode, current.LastTransferID).Updates(updates)
 	if res.Error != nil {
 		return res.Error
 	}
@@ -808,12 +809,12 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	// rewriting an existing instance snapshot on later refreshes.
 	if st.ImageID != "" {
 		var image Image
-		if err := s.db.First(&image, imageID).Error; err != nil {
+		if err := acrossTenants(s.db).db.First(&image, imageID).Error; err != nil {
 			return err
 		}
 		// A finished attempt never ran this image; only instances still
 		// on their way up or running take the observation.
-		if err := s.db.Model(&Instance{}).
+		if err := acrossTenants(s.db).db.Model(&Instance{}).
 			Where("node_id = ? AND image = ? AND (image_digest_id IS NULL OR image_digest_id = '')", nodeID, image.ImageRef).
 			Where("state NOT IN ?", append(proto.InstanceFinishedStates(), proto.InstRemoving)).
 			Update("image_digest_id", st.ImageID).Error; err != nil {

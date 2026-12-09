@@ -184,7 +184,7 @@ func newPDHarnessMode(t testing.TB, mode string, prefills int, fallback string) 
 		units[i] = `{"node_uuid":"node-pd"}`
 	}
 	placement := fmt.Sprintf(`{"pd":{"mode":%q%s,"roles":{"prefill":{"units":[%s]},"decode":{"units":[{"node_uuid":"node-pd"}]}}}}`, mode, fb, strings.Join(units, ","))
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "pd", Engine: "vllm", State: "active", Placement: placement})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "pd", Engine: "vllm", State: "active", Placement: placement})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -204,7 +204,7 @@ func newPDHarnessMode(t testing.TB, mode string, prefills int, fallback string) 
 		h.prefills = append(h.prefills, f)
 		serve(f, 32000+i, "prefill", fmt.Sprintf("prefill-%d", i))
 	}
-	key, err := st.CreateAPIKey("pd-harness", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("pd-harness", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

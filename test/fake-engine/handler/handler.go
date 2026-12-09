@@ -139,6 +139,10 @@ type engineStats struct {
 	// this lets one already-running instance be flipped between "answer
 	// normally" and "force this HTTP status" without a redeploy.
 	statusOverride atomic.Int32
+	// healthOverride, when nonzero, is the status /health answers with; set
+	// at runtime through /debug/health-override, so a running instance can
+	// be made unhealthy (and back) the way statusOverride forces chat.
+	healthOverride atomic.Int32
 }
 
 type videoJob struct {
@@ -183,6 +187,10 @@ func New(opts Options) *Engine {
 	registerMetrics(mux, opts, &stats)
 	registerTokenize(mux, opts)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		if code := int(stats.healthOverride.Load()); code != 0 {
+			http.Error(w, "forced health override", code)
+			return
+		}
 		if opts.Health503 {
 			http.Error(w, "unhealthy", http.StatusServiceUnavailable)
 			return
@@ -354,6 +362,28 @@ func New(opts Options) *Engine {
 			writeJSON(w, map[string]int{"status_override": code})
 		case http.MethodGet:
 			writeJSON(w, map[string]int{"status_override": int(stats.statusOverride.Load())})
+		default:
+			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
+			writeAPIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method is not allowed")
+		}
+	})
+	// /debug/health-override does for /health what status-override does
+	// for chat: POST ?code=N makes /health answer N (a status from 400 to
+	// 599; N=0 clears it), GET reports the current value. The agent retires
+	// an engine whose /health keeps failing, so a test can make a running
+	// instance need recovery without killing its process.
+	mux.HandleFunc("/debug/health-override", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			code, err := strconv.Atoi(r.URL.Query().Get("code"))
+			if err != nil || code != 0 && (code < 400 || code > 599) {
+				writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "code must be an HTTP error status from 400 to 599 (0 clears the override)")
+				return
+			}
+			stats.healthOverride.Store(int32(code))
+			writeJSON(w, map[string]int{"health_override": code})
+		case http.MethodGet:
+			writeJSON(w, map[string]int{"health_override": int(stats.healthOverride.Load())})
 		default:
 			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 			writeAPIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method is not allowed")

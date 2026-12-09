@@ -19,11 +19,11 @@ func TestCompleteCatalogPackageReferencesFailsOnAnUnreadableReference(t *testing
 	if err := st.db.Create(&model).Error; err != nil {
 		t.Fatal(err)
 	}
-	deployment := Deployment{Name: "d", CatalogSelectionSnapshot: `{"runtime_assets":[{"package_digest":"` + first + `"},{"package_digest":""}]}`}
+	deployment := Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "d", CatalogSelectionSnapshot: `{"runtime_assets":[{"package_digest":"` + first + `"},{"package_digest":""}]}`}
 	if err := st.db.Create(&deployment).Error; err != nil {
 		t.Fatal(err)
 	}
-	instance := Instance{DeploymentID: deployment.ID, DesiredStateJSON: `{"launch":{"runtime_assets":[{"package_digest":"` + strings.ToUpper(third) + `"}]}}`}
+	instance := Instance{TenantID: DefaultTenantID, DeploymentID: deployment.ID, DesiredStateJSON: `{"launch":{"runtime_assets":[{"package_digest":"` + strings.ToUpper(third) + `"}]}}`}
 	if err := st.db.Create(&instance).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestCompleteCatalogPackageReferencesFailsOnAnUnreadableReference(t *testing
 			if err := damage(tx); err != nil {
 				t.Fatal(err)
 			}
-			got, err := (&Store{db: tx}).CompleteCatalogPackageReferences(t.Context())
+			got, err := (&Store{db: tx, storeState: &storeState{}}).CompleteCatalogPackageReferences(t.Context())
 			if err == nil || got != nil {
 				t.Fatalf("damaged %s returned %v, %v; want an error and no list", name, got, err)
 			}

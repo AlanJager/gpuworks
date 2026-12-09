@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"maps"
 	"strings"
 	"testing"
@@ -42,7 +43,7 @@ func TestLiveReadersByNodeCountsOnlyLiveReadsThroughTheMount(t *testing.T) {
 		t.Fatal(err)
 	}
 	dep := Deployment{Name: "svc", ServedName: "svc", ModelID: model.ID}
-	if err := st.db.Create(&dep).Error; err != nil {
+	if _, err := st.CreateDeployment(&dep); err != nil {
 		t.Fatal(err)
 	}
 	reader := func(uuid string, node Node, state string, file ModelFile) (*Instance, []InstanceModelFile) {
@@ -66,7 +67,7 @@ func TestLiveReadersByNodeCountsOnlyLiveReadsThroughTheMount(t *testing.T) {
 		inst, read := reader(r.uuid, r.node, r.state, r.file)
 		instances, reads = append(instances, inst), append(reads, read)
 	}
-	if err := st.CreateInstances(instances, reads); err != nil {
+	if err := st.CreateInstances(context.Background(), instances, reads); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.LiveReadersByNode(share.ID)

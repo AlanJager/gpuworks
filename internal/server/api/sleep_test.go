@@ -62,7 +62,7 @@ func (f sleepFixture) deployment(t *testing.T, dep *store.Deployment) *store.Dep
 	dep.ModelID = 1
 	dep.NodeID = f.node.ID
 	dep.State = store.DeployActive
-	created, err := f.st.CreateDeployment(dep)
+	created, err := createDeployment(f.st, dep)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -69,7 +69,7 @@ func TestGatewayRetriesBetweenHostReplicasThatAnswerUnderDifferentNames(t *testi
 		setRuntimeDriver(t, st, node.ID, proto.RuntimeDriverHost)
 		nodes = append(nodes, node)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, ServedName: "qwen", Engine: "vllm", State: "active", Replicas: 2})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: nodes[0].ID, ServedName: "qwen", Engine: "vllm", State: "active", Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func TestGatewayRetriesBetweenHostReplicasThatAnswerUnderDifferentNames(t *testi
 			t.Fatal(err)
 		}
 	}
-	key, err := st.CreateAPIKey("host-engine-retry", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("host-engine-retry", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

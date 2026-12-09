@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
@@ -27,6 +28,11 @@ type MaterialFile struct {
 	Class  MaterialClass
 	Path   string
 	SHA256 string
+	// ScanSize and ScanModTime are what the scan saw when it hashed the
+	// file. They are diagnostics only: when the bytes copied later no
+	// longer match SHA256, they show whether the file changed in between.
+	ScanSize    int64
+	ScanModTime time.Time
 }
 
 type MaterialInventory struct {
@@ -204,7 +210,7 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if err != nil {
 			return fmt.Errorf("read %s material: %w", class, err)
 		}
-		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest})
+		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, ScanSize: info.Size(), ScanModTime: info.ModTime()})
 		return nil
 	}
 	addTree := func(class MaterialClass, path string) error {
@@ -412,12 +418,21 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		return MaterialInventory{}, err
 	}
 	for _, point := range points {
-		path, err := contained(MaterialBenchmarkDetail, artifactRoot, reference(point.DetailPath))
+		// A detail file reaches the other members after its reference does,
+		// like a logo: absent here, it is pending replication (ADR 0095
+		// decision 13).
+		detail := reference(point.DetailPath)
+		pending, err := pendingMaterialReference(root, artifactRoot, detail)
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
 		}
-		if path == "" {
+		if pending != "" {
+			result.Pending = append(result.Pending, pending)
 			continue
+		}
+		path, err := containedMaterialPath(artifactRoot, detail)
+		if err != nil {
+			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
 		}
 		if err := add(MaterialBenchmarkDetail, path); err != nil {
 			return MaterialInventory{}, err

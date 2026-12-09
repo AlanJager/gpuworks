@@ -62,12 +62,12 @@ func TestNVIDIAVLLMDGPUStartupBudget(t *testing.T) {
 				req.PartitionBackend = backend
 			}
 
-			resp, err := s.Evaluate(t.Context(), dto.EvaluateRequest{DeployRequest: req})
+			resp, err := s.Evaluate(t.Context(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 			plan, planned := resp.Plan.(scheduler.Result)
 			if err != nil || !planned || resp.OK != tc.fits || plan.OK != tc.fits {
 				t.Fatalf("evaluate: ok=%t plan=%+v errors=%+v err=%v, want fit=%t", resp.OK, resp.Plan, resp.Errors, err, tc.fits)
 			}
-			_, err = s.Create(t.Context(), req)
+			_, err = s.Create(t.Context(), testCaller, req)
 			if tc.fits {
 				if err != nil {
 					t.Fatalf("create refused a fitting request: %v", err)

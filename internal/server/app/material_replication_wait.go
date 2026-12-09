@@ -89,7 +89,7 @@ func (a *App) materialReplicationPassFailed(err error) {
 		a.invalidateCandidateMaterialEligibility(closeMaterialPass)
 		a.materialPending.ended()
 		if a.log != nil {
-			a.log.Warn("cluster material replication pending", "err", err, "closes_member", true)
+			a.log.Warn("cluster material replication pending", append([]any{"err", err, "closes_member", true}, materialLocalDigestMismatchFields(err)...)...)
 		}
 		return
 	}

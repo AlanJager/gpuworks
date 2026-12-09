@@ -37,7 +37,7 @@ const instanceFailureCodes = [
 async function translations(language: string) {
   const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
   const i18n = createInstance();
-  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+  await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
   return i18n;
 }
 
@@ -119,6 +119,25 @@ for (const language of ["en", "zh"]) {
     assert.doesNotMatch(text, /\{\{/);
   });
 
+  test(`a refused argument names the template's image when the server sent it, in ${language}`, async () => {
+    const t = await translator(language);
+    const failure = (params: Record<string, unknown>) => runtimeFailureText(t, {
+      code: "CONTAINER_EXITED",
+      params: { exit_code: 2, evidence: ["vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive"], causes: [{ code: "ENGINE_ARGS_UNRECOGNIZED", params, message: "engine args unrecognized" }] },
+      message: "container exited (code 2): vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive",
+    });
+    const named = failure({ evidence: ["x"], template_image: "vllm-ascend:v0.32.0rc1" });
+    assert.match(named, language === "en"
+      ? /Output shows: Engine does not accept a launch argument \(the template's arguments were validated on vllm-ascend:v0\.32\.0rc1; another image may not accept them and fail to start\)\./
+      : /输出显示：引擎不接受启动参数（模板参数是在 vllm-ascend:v0\.32\.0rc1 上验证的，换用其他镜像可能因参数不被支持而无法启动）。/);
+    assert.match(named, /--long-prefill-token-threshold-adaptive/);
+    // Without the template's image (the deployment runs it, or the server
+    // cannot tell) the cause is its title alone.
+    const plain = failure({ evidence: ["x"] });
+    assert.match(plain, language === "en" ? /Output shows: Engine does not accept a launch argument\./ : /输出显示：引擎不接受启动参数。/);
+    assert.doesNotMatch(plain + named, /template_image|\{\{/);
+  });
+
   test(`a startup timeout shows the newest line it printed as its last output, not as an error, in ${language}`, async () => {
     const t = await translator(language);
     const evidence = ["No module named 'cutlass'", "loading", "[Gloo] Rank 0 is connected to 0 peer ranks."];
@@ -168,7 +187,7 @@ for (const language of ["en", "zh"]) {
   test(`a multi-node failure shows the other ranks' last output in ${language}`, async () => {
     const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${language}/${ns}.json`, import.meta.url), "utf8"));
     const i18n = createInstance();
-    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments") } }, defaultNS: "common", interpolation: { escapeValue: false } });
+    await i18n.init({ lng: language, resources: { [language]: { common: read("common"), ai: read("ai"), deployments: read("deployments"), acceleratorFeature: read("acceleratorFeature") } }, defaultNS: "common", interpolation: { escapeValue: false } });
     const t = i18n.getFixedT(language, "common");
     const params = { ...wireParams, rank: undefined, evidence: ["vLLM is using nccl==2.31.2"],
       peers: [{ rank: 1, node: "gpu-b", evidence: ["world_size=2 rank=1", "SymmMemCommunicator: Device capability 8.6 not supported"] }] };

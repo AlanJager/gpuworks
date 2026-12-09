@@ -167,6 +167,29 @@ func updatedValues(st *gorm.Statement, column string) []any {
 	names := func(k string) bool {
 		return strings.EqualFold(k, column) || (field != nil && strings.EqualFold(k, field.Name))
 	}
+	out := setValues(st, column)
+	rv := reflect.Indirect(reflect.ValueOf(st.Dest))
+	if rv.IsValid() && rv.Kind() == reflect.Struct && field != nil {
+		v, zero := field.ValueOf(st.Context, rv)
+		selected := slices.Contains(st.Selects, "*") || slices.ContainsFunc(st.Selects, names)
+		if !slices.ContainsFunc(st.Omits, names) && (!zero || selected) {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// setValues are the values an update sets column to by name: as a key of
+// its map (Update, UpdateColumn, Updates with a map) or in a SET clause
+// given with Clauses, not as a field of a struct it saves.
+func setValues(st *gorm.Statement, column string) []any {
+	var field *schema.Field
+	if st.Schema != nil {
+		field = st.Schema.LookUpField(column)
+	}
+	names := func(k string) bool {
+		return strings.EqualFold(k, column) || (field != nil && strings.EqualFold(k, field.Name))
+	}
 	var out []any
 	if c, ok := st.Clauses["SET"]; ok {
 		if set, ok := c.Expression.(clause.Set); ok {
@@ -178,22 +201,11 @@ func updatedValues(st *gorm.Statement, column string) []any {
 		}
 	}
 	rv := reflect.Indirect(reflect.ValueOf(st.Dest))
-	switch {
-	case !rv.IsValid():
-	case rv.Kind() == reflect.Map:
-		if rv.Type().Key().Kind() != reflect.String {
-			break
-		}
+	if rv.IsValid() && rv.Kind() == reflect.Map && rv.Type().Key().Kind() == reflect.String {
 		for it := rv.MapRange(); it.Next(); {
 			if names(it.Key().String()) {
 				out = append(out, it.Value().Interface())
 			}
-		}
-	case rv.Kind() == reflect.Struct && field != nil:
-		v, zero := field.ValueOf(st.Context, rv)
-		selected := slices.Contains(st.Selects, "*") || slices.ContainsFunc(st.Selects, names)
-		if !slices.ContainsFunc(st.Omits, names) && (!zero || selected) {
-			out = append(out, v)
 		}
 	}
 	return out
@@ -252,6 +264,114 @@ func upsertReason(st *gorm.Statement, table string, child tenantChildTable, isCh
 			if v, ok := a.Value.(clause.Column); !ok || v.Table != "excluded" || !strings.EqualFold(v.Name, col) {
 				return fmt.Sprintf("an upsert into %s that sets %s on conflict to something other than the inserted row's", table, col)
 			}
+		}
+	}
+	return ""
+}
+
+// rowOwnerReason checks what a new row of a tenant-owned table copies from
+// another row (ADR 0099 decisions 1 and 3), or is empty:
+//
+//   - a deployment names its owner, the account that asked for it: never
+//     0, which only migration 265 writes for the rows from before owners,
+//     and never an account of another tenant;
+//   - an instance is in its deployment's tenant, which it copies;
+//   - an API key is in its owner's tenant, which it copies, and a key
+//     without an owner (the default key) is the default tenant's;
+//   - a benchmark run is in its creator's tenant, which it copies; a run
+//     no account created (created_by 0) is let through;
+//   - a batch or a batch file is in the tenant of its account (user_id)
+//     and of its key (api_key_id), each 0 when it has none.
+//
+// An owner with no account row is let through: accounts are never deleted,
+// and the tests' fixtures name owner 1 without making the account.
+func rowOwnerReason(tx *gorm.DB, table string, row reflect.Value, want TenantID) string {
+	read := func(sql string, id any) (TenantID, bool, error) {
+		var tenants []TenantID
+		err := uncheckedDB(tx.Session(&gorm.Session{NewDB: true})).Raw(sql, id).Scan(&tenants).Error
+		if err != nil || len(tenants) == 0 {
+			return 0, false, err
+		}
+		return tenants[0], true, nil
+	}
+	switch table {
+	case "deployments":
+		owner, _ := rowValue(tx.Statement, row, "OwnerAccountID", "owner_account_id")
+		ids, ok := idValues(owner)
+		if !ok || len(ids) != 1 || ids[0] == 0 {
+			return "an insert into deployments of a row without its owner account (ADR 0099 decision 3)"
+		}
+		tenant, found, err := read("SELECT tenant_id FROM users WHERE id = ?", ids[0])
+		if err != nil {
+			return "reading a new deployment's owner: " + err.Error()
+		}
+		if found && tenant != want {
+			return fmt.Sprintf("an insert into deployments in tenant %d owned by account %d of tenant %d", want, ids[0], tenant)
+		}
+	case "api_keys":
+		owner, _ := rowValue(tx.Statement, row, "UserID", "user_id")
+		ids, ok := idValues(owner)
+		if !ok || len(ids) != 1 {
+			return "an insert into api_keys of a row whose owner cannot be read"
+		}
+		if ids[0] == 0 {
+			if want != DefaultTenantID {
+				return fmt.Sprintf("an insert into api_keys in tenant %d of a key without an owner, which is the default tenant's", want)
+			}
+			return ""
+		}
+		tenant, found, err := read("SELECT tenant_id FROM users WHERE id = ?", ids[0])
+		if err != nil {
+			return "reading a new API key's owner: " + err.Error()
+		}
+		if found && tenant != want {
+			return fmt.Sprintf("an insert into api_keys in tenant %d owned by account %d of tenant %d", want, ids[0], tenant)
+		}
+	case "benchmark_runs":
+		creator, _ := rowValue(tx.Statement, row, "CreatedBy", "created_by")
+		ids, ok := idValues(creator)
+		if !ok || len(ids) != 1 {
+			return "an insert into benchmark_runs of a row whose creator cannot be read"
+		}
+		if ids[0] == 0 {
+			return ""
+		}
+		tenant, found, err := read("SELECT tenant_id FROM users WHERE id = ?", ids[0])
+		if err != nil {
+			return "reading a new benchmark run's creator: " + err.Error()
+		}
+		if found && tenant != want {
+			return fmt.Sprintf("an insert into benchmark_runs in tenant %d created by account %d of tenant %d", want, ids[0], tenant)
+		}
+	case "batches", "batch_files":
+		for _, owner := range []struct{ field, column, table, what string }{
+			{"UserID", "user_id", "users", "account"},
+			{"APIKeyID", "api_key_id", "api_keys", "key"},
+		} {
+			value, _ := rowValue(tx.Statement, row, owner.field, owner.column)
+			ids, ok := idValues(value)
+			if !ok || len(ids) != 1 {
+				return fmt.Sprintf("an insert into %s of a row whose %s cannot be read", table, owner.what)
+			}
+			if ids[0] == 0 {
+				continue
+			}
+			tenant, found, err := read("SELECT tenant_id FROM "+owner.table+" WHERE id = ?", ids[0])
+			if err != nil {
+				return fmt.Sprintf("reading the %s of a new row of %s: %s", owner.what, table, err)
+			}
+			if found && tenant != want {
+				return fmt.Sprintf("an insert into %s in tenant %d by %s %d of tenant %d", table, want, owner.what, ids[0], tenant)
+			}
+		}
+	case "instances":
+		dep, _ := rowValue(tx.Statement, row, "DeploymentID", "deployment_id")
+		tenant, found, err := read("SELECT tenant_id FROM deployments WHERE id = ?", dep)
+		if err != nil {
+			return "reading a new instance's deployment: " + err.Error()
+		}
+		if !found || tenant != want {
+			return fmt.Sprintf("an insert into instances in tenant %d of deployment %v, which is not a deployment of that tenant", want, dep)
 		}
 	}
 	return ""

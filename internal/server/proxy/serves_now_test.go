@@ -28,14 +28,14 @@ func TestServesNowIsARoutedReplicaOnAConnectedNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "serves-now-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}); err != nil {
 		t.Fatal(err)
 	}
-	multi, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "multi", Engine: "vllm", State: store.DeployActive, NNodes: 2})
+	multi, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "multi", Engine: "vllm", State: store.DeployActive, NNodes: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

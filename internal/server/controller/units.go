@@ -92,7 +92,7 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	if moved, err := c.failoverNamedUnits(ctx, deployment, match); moved || err != nil {
 		return err
 	}
-	if moved, err := c.completeDrainSurge(deployment, match); moved || err != nil {
+	if moved, err := c.completeDrainSurge(ctx, deployment, match); moved || err != nil {
 		return err
 	}
 	c.recordOrphanOutput(deployment, insts, match.Orphans)
@@ -487,7 +487,7 @@ func (c *Controller) recordReplicaRebuilt(dep *store.Deployment, unit planning.U
 		params["role"] = unit.Role
 	}
 	if failed.UUID == "" {
-		c.store.AddDeploymentEventCode(dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindLifecycle, store.EventReplicaRebuilt, params)
 		return
 	}
 	failed.DeploymentID = dep.ID

@@ -119,6 +119,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/deployments/{id}":                               routeSessionDisplay,
 	"GET /api/v1/deployments/{id}/candidates":                    routeSessionDisplay,
 	"GET /api/v1/deployments/{id}/draft":                         routeControlPlane,
+	"GET /api/v1/deployments/{id}/example":                       routeControlPlane,
 	"GET /api/v1/deployments/{id}/events":                        routeControlPlane,
 	"GET /api/v1/deployments/{id}/schedule":                      routeControlPlane,
 	"GET /api/v1/dgpus":                                          routeSessionDisplay,

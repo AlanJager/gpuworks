@@ -411,7 +411,7 @@ func TestStorageDeleteDatabaseFailureRollsBackAllRecords(t *testing.T) {
 			if err := f.st.DB().Create(&profiles).Error; err != nil {
 				t.Fatal(err)
 			}
-			dep, err := f.st.CreateDeployment(&store.Deployment{Name: "download-only", ServedName: "download-only",
+			dep, err := createDeployment(f.st, &store.Deployment{Name: "download-only", ServedName: "download-only",
 				ModelID: unrelated.ID, SaveToStorageID: f.target.ID})
 			if err != nil {
 				t.Fatal(err)

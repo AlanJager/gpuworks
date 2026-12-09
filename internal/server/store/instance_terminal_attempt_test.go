@@ -56,7 +56,7 @@ func runningInstance(t *testing.T, st *Store, uuid, container string, shape star
 	if err := st.DB().Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	inst, err := st.CreateInstance(&Instance{UUID: uuid, NodeID: node.ID, State: proto.InstPending, GPUIndexes: "[0,1]"})
+	inst, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: uuid, NodeID: node.ID, State: proto.InstPending, GPUIndexes: "[0,1]"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +202,7 @@ func TestTerminalReportAppliesWhenItCannotBeTold(t *testing.T) {
 			if err := st.DB().Create(&node).Error; err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.CreateInstance(&Instance{UUID: uuid, NodeID: node.ID, State: proto.InstPending}); err != nil {
+			if _, err := st.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: uuid, NodeID: node.ID, State: proto.InstPending}); err != nil {
 				t.Fatal(err)
 			}
 			reports := []proto.InstanceStatus{{UUID: uuid, State: proto.InstRunning, ContainerID: runningContainer}}

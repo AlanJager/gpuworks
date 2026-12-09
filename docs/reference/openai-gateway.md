@@ -19,7 +19,7 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 
 带了 key、但 server 此刻读不到 key 的记录（例如控制面数据库正在换 leader）时，不能判断 key 是否有效，不返回 401，而是返回 503，带 `Retry-After: 2`：网关路由的码是 `SERVICE_UNAVAILABLE`，Files 与 Batches 是 `service_unavailable`。key 不用换，稍后重发即可；原因记在 server 日志里（`proxy could not check the API key`，同一段故障约 10 秒记一行）。
 
-`GET /v1/models` 列出网关此刻能路由的服务名（来自网关按事件更新的路由表，不读数据库）：只含活跃部署，每个服务名一次，按名字排序；带范围的 key 只看到它能调用的部署的服务名。刚创建或刚停止的部署在路由表重建后出现或消失：部署事件后最多约 0.5 秒，没有事件时也每 2 秒刷新一次。
+`GET /v1/models` 列出网关此刻能路由的服务名（来自网关按事件更新的路由表，不读数据库）：只含活跃部署，每个服务名一次，按名字排序；只有 key 所在租户的部署（不带 key 的匿名访问是默认租户），带范围的 key 只看到它能调用的部署的服务名。请求同样只路由到 key 所在租户的部署：别的租户的服务名对这把 key 不存在。刚创建或刚停止的部署在路由表重建后出现或消失：部署事件后最多约 0.5 秒，没有事件时也每 2 秒刷新一次。
 
 ## 支持的操作
 
@@ -34,13 +34,13 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 | image generation | /v1/images/generations | JSON 或 multipart |
 | image editing | /v1/images/edits | multipart；必须以源图作为 `image` 文件字段 |
 | video generation | /v1/videos | JSON 或 multipart；可 async |
-| realtime | /v1/realtime | WebSocket |
+| realtime | /v1/realtime | WebSocket；按查询参数 `model` 选部署，客户端 `session.update` 事件里的同名 `model` 一并改成引擎的模型名；需要改名时（引擎用别名或模型挂载路径应答），网关转发握手时去掉压缩扩展（`Sec-WebSocket-Extensions`），这条连接的帧不压缩 |
 | System One | /v1/systemone | JSON；`state` 加一组带类型的问题（`noul` 是/否、`choice` 单选、`score` 打分；每次的问题数与选项数上限由模型决定，如 Intern-Decision 16 个问题、Laya 64 个），回每个问题的概率分布，不生成文本。线格式同 TypeSafe 的 System One API；用量只记 `usage.input_tokens` |
 | batch（Files 与 Batches） | /v1/files、/v1/batches | JSON；上传文件为 multipart。异步批处理，见[批处理](#批处理files-与-batches) |
 
 每个档位（spec）的 API contract（接口契约）声明该部署可用的操作和 endpoint（接口路径）。两个入口的检查范围不同：
 
-- 控制台试验场（`/api/v1/playground/v1/*`）按 contract 限定，不在其中的路径返回 404。
+- 控制台试验场（`/api/v1/playground/v1/*`）按 contract 限定，不在其中的路径返回 404。例外是[分词](#分词tokenize)的 `/v1/tokenize`、`/v1/detokenize`：它们不属于 contract，试验场与公网 `/v1` 一样提供（server 发压的评测经试验场取引擎的分词器）。
 - 公网 `/v1` 不做 contract 检查，只按 `model` 选副本并转发；引擎不支持的路径由引擎自己返回（通常是 404）。
 
 视频异步任务还提供 `GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` 和 `DELETE /v1/videos/{id}`。
@@ -72,6 +72,8 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 - `/tokenize` 收 `prompt`，或 `messages`（可带 `add_generation_prompt`，缺省 `true`、`chat_template_kwargs`），另有 `add_special_tokens`、`return_token_strs`；回复 `{"count", "max_model_len", "tokens", "token_strs"}`，`token_strs` 不要时为 `null`。
 - `/detokenize` 收 `tokens`（整数数组），回复 `{"prompt": "..."}`。
 - 引擎的校验错误（400）与模型不存在（404，`{"error": {"message", "type": "NotFoundError", "param": "model", "code": 404}}`）原样返回。
+
+控制台试验场的 `/api/v1/playground/v1/tokenize`、`/api/v1/playground/v1/detokenize` 规则相同，另外遵守试验场的实例固定头 `X-GPUWorks-Instance`。
 
 分词不是推理流量：不计入网关的请求数、耗时与在途数，不留请求记录，不更新部署的最近请求时间，也不导出 trace。只接受 POST，其他方法网关回 405（带 `Allow: POST`）。根路径 `/tokenize` 归控制台，网关不接管。
 
@@ -267,7 +269,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|---|---|---|
 | `INVALID_API_KEY` | 401 | `authentication_error` | — | 缺少 API key 或 key 无效 |
 | `USER_DISABLED` | 403 | `permission_error` | — | key 有效，但它所属的账号已停用；管理员重新启用后照常可用 |
-| `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`） |
+| `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`）：key 所在租户的部署提供它，但都在 key 的范围之外 |
 | `MODEL_REQUIRED` | 400 | `invalid_request_error` | `model` | 请求没有指定 `model` |
 | `PRIORITY_CLASS_UNKNOWN` | 400 | `invalid_request_error` | — | 请求头 `params.header`（`X-GPUWorks-Priority-Class`）里的名称不是任何优先级类；令牌的每种策略都拒绝，不转发、不唤醒休眠的部署 |
 | `REQUEST_BODY_INVALID` | 400 | `invalid_request_error` | — | 请求体无法读取（如 multipart 缺 boundary、不是 JSON 对象），`params.detail` 说明原因 |
@@ -275,7 +277,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `METHOD_NOT_ALLOWED` | 405 | `invalid_request_error` | — | 该路由只接受 `params.method`（如 `GET /v1/tokenize`），响应带 `Allow` |
 | `CHAT_INPUT_UNREADABLE` | 400 | `invalid_request_error` | `messages` | 无法校验对话输入的媒体类型 |
 | `MODEL_INPUT_MODALITY_UNSUPPORTED` | 400 | `invalid_request_error` | `messages` | 模型不接受这种输入（`params.modality`、`params.supported`） |
-| `MODEL_NOT_FOUND` | 404 | `not_found_error` | `model` | 没有部署提供该模型名 |
+| `MODEL_NOT_FOUND` | 404 | `not_found_error` | `model` | key 所在租户没有部署提供该模型名（别的租户的部署不算） |
 | `MODEL_ROUTE_NOT_EXPOSED` | 404 | `not_found_error` | — | 部署的 contract 不提供该路由（试验场） |
 | `TOKENIZE_DISABLED` | 404 | `not_found_error` | — | 部署关闭了分词转发 |
 | `ROUTE_NOT_FOUND` | 404 | `not_found_error` | — | 这个监听地址不提供 `/v1`（只开了控制台或 agent 功能） |

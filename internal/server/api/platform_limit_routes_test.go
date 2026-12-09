@@ -58,6 +58,7 @@ read GET /api/v1/deployments/{id}
 read GET /api/v1/deployments/{id}/candidates
 read GET /api/v1/deployments/{id}/draft
 read GET /api/v1/deployments/{id}/events
+read GET /api/v1/deployments/{id}/example
 read GET /api/v1/deployments/{id}/schedule
 read GET /api/v1/dgpus
 read GET /api/v1/engines

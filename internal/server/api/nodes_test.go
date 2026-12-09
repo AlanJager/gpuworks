@@ -754,7 +754,7 @@ func TestDeleteNodeEndpointRejectsBusyNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateInstance(&store.Instance{UUID: "inst-busy", NodeID: n.ID, State: proto.InstRunning}); err != nil {
+	if _, err := st.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "inst-busy", NodeID: n.ID, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st}}

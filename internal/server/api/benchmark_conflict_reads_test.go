@@ -108,7 +108,7 @@ func TestBenchmarkConflictsReadTheTargetInstancesTogether(t *testing.T) {
 		newDeployment, sharedNode := a.managedTarget(t, "shared-node")
 		shared := 0
 		for i := 0; i < others; i++ {
-			dep, err := a.store.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("other-%d", i), ModelID: newDeployment.ModelID, ServedName: fmt.Sprintf("other-%d-served", i), State: "active"})
+			dep, err := createDeployment(a.store, &store.Deployment{Name: fmt.Sprintf("other-%d", i), ModelID: newDeployment.ModelID, ServedName: fmt.Sprintf("other-%d-served", i), State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}

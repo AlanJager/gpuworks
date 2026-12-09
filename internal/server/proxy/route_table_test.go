@@ -63,7 +63,7 @@ func TestRouteTableBuildKeepsOnlyReadyServingCandidates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive, RoutingPolicy: "least_request"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "model", Engine: "vllm", State: store.DeployActive, RoutingPolicy: "least_request"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestRouteTableBuildKeepsOnlyReadyServingCandidates(t *testing.T) {
 	}
 	r := newRouteTable(storeplane.New(st), storeNetworks(st), readinessTestHub{online: map[string]bool{node.UUID: true}}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	defer r.close()
-	rows, ok := r.snapshot("model")
+	rows, ok := r.snapshot(store.DefaultTenantID, "model")
 	if !ok || len(rows) != 1 || len(rows[0].candidates) != 1 || rows[0].candidates[0].instanceUUID != "ready" {
 		t.Fatalf("route snapshot=%+v, want one ready candidate", rows)
 	}
@@ -162,7 +162,7 @@ func TestRouteTableSnapshotRecordsRunningInstances(t *testing.T) {
 	defer st.Close()
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/m", Revision: "main", Name: "m"})
 	node, _ := st.RegisterNode("route-running", store.HashToken("route-running"), "route-running")
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

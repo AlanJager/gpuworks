@@ -26,7 +26,8 @@ import (
 // by the rules a create is judged by and written in one change with the way
 // it reaches the instances. ?dry_run=1 answers the plan and writes nothing.
 func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	tenant := a.inTenant(r)
+	dep, err := tenant.Deployment(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -39,7 +40,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusConflict, ErrorDeploymentDeleting, "the deployment is being deleted", nil)
 		return
 	}
-	reqs, err := a.d.Store.DeploymentRequirements(dep.ID)
+	reqs, err := tenant.DeploymentRequirements(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -72,7 +73,7 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	changes := deploymentChanges(a.d.Store, dep, reqs, next, nextReqs)
-	plan, err := a.deploymentEditPlan(dep, changes, draft.Revision, partitionReshaped(dep, next))
+	plan, err := a.deploymentEditPlan(tenant, dep, next, changes, draft.Revision)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -84,9 +85,17 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	// How the edit asks to reach the instances is judged whether or not it
 	// changes anything: an apply, wake or start the plan does not offer is
 	// refused, not answered as a no-op (GWKS-593).
-	edit, refusal := editApply(plan, body)
+	edit, refusal := deployment.EditApply(plan, body)
 	if refusal != nil {
 		writeErr(w, http.StatusBadRequest, refusal)
+		return
+	}
+	// While the server refuses growth (ADR 0131 decision 3) an edit that
+	// places anything new is refused; one that only writes configuration
+	// is served. The write below happens only while the deployment is
+	// still the one read here (EditDeployment).
+	if growth := platformGrowthRefusal(r.Context()); growth != nil && planning.EditGrows(dep, next, edit.Apply, edit.Start) {
+		writeErr(w, http.StatusForbidden, growth)
 		return
 	}
 	// A start launches the edited configuration on a stopped deployment: it
@@ -97,13 +106,29 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if len(changes) == 0 && !edit.Start {
+	// Nothing changed and nothing to start or replace: there is nothing to
+	// write. With instances on an earlier configuration, an apply of rolling
+	// or all with no change replaces them (ADR 0128).
+	if len(changes) == 0 && !edit.Start && edit.Apply == store.EditApplyNone {
 		writeJSON(w, http.StatusOK, dto.DeploymentEditResult{Plan: plan, Deployment: a.deploymentDTO(dep, true)})
 		return
 	}
 	if edit.Apply != store.EditApplyNone {
-		if err := a.checkRestartStorage(dep); err != nil {
+		if err := a.checkRestartStorage(tenant, dep); err != nil {
 			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
+	// Nothing changed and instances on an earlier configuration are replaced:
+	// that is a restart, recorded as the restart endpoint records it (ADR
+	// 0128). A rolling one records the replicas it replaces, counted before
+	// the write as the endpoint counts them.
+	restartOnly := len(changes) == 0 && edit.Apply != store.EditApplyNone
+	rollingReplicas := 0
+	if restartOnly && edit.Apply == store.EditApplyRolling {
+		var err error
+		if rollingReplicas, err = a.rollingRestartReplicas(tenant, dep); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 	}
@@ -111,7 +136,8 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 	if !sameRequirementSets(reqs, nextReqs) {
 		edit.Requirements = nextReqs
 	}
-	if err := a.d.Store.EditDeployment(dep, reqs, edit); err != nil {
+	retired, err := a.d.Store.EditDeployment(dep, reqs, edit)
+	if err != nil {
 		switch {
 		case errors.Is(err, store.ErrStateChanged):
 			writeProductError(w, http.StatusConflict, ErrorDeploymentChanged, "the deployment changed while the edit was written; read the draft again", nil)
@@ -122,22 +148,28 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
+	switch {
+	case restartOnly && edit.Apply == store.EditApplyAll:
+		a.operatorEvent(r, dep, store.EventDeploymentRestarted, map[string]any{"instances": retired})
+	case restartOnly:
+		a.operatorEvent(r, dep, store.EventDeploymentRollingRestarted, map[string]any{"replicas": rollingReplicas})
+	}
 	if len(changes) > 0 {
 		// A start with nothing changed is no edit to record.
 		fields := make([]string, 0, len(changes))
 		for _, change := range changes {
 			fields = append(fields, change.Field)
 		}
-		a.d.Store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
+		a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule, store.EventDeploymentEdited, map[string]any{
 			"fields": strings.Join(fields, ", "), "count": len(fields), "apply": string(edit.Apply),
 		})
 	}
-	updated, err := a.d.Store.GetDeployment(dep.ID)
+	updated, err := tenant.Deployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if updatedReqs, err := a.d.Store.DeploymentRequirements(dep.ID); err == nil {
+	if updatedReqs, err := tenant.DeploymentRequirements(dep.ID); err == nil {
 		if fresh, err := a.deploymentDraft(updated, updatedReqs); err == nil {
 			plan.Revision = fresh.Revision
 		}
@@ -329,6 +361,11 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	overrides, err := deployment.RequestContainerOverrides(req.ContainerOverrides)
 	if err != nil {
 		return bad(err)
+	}
+	// An edit may keep the host access the deployment states; what it adds
+	// is judged by the security setting (ADR 0129 decision 6).
+	if err := a.deployments().CheckContainerHostAccess(overrides, dep); err != nil {
+		return nil, nil, useCaseStatus(err), err
 	}
 	command, err := deploy.ResolveEffectiveCommand(overrides, snapshot.Entrypoint)
 	if err != nil {
