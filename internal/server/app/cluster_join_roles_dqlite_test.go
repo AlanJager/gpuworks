@@ -212,6 +212,14 @@ func (f *fakeJoinRoles) Remove(_ context.Context, id uint64) error {
 	return nil
 }
 
+// retireInto records each retirement in calls.
+func retireInto(calls *[]string) MemberRetirement {
+	return func(_ context.Context, id uint64) error {
+		*calls = append(*calls, "retire "+string(rune('0'+id)))
+		return nil
+	}
+}
+
 // GWKS-453 (comments 2 and 3): a member whose admission is revoked while it
 // is still in the database membership makes every other member's grant
 // fail. A membership change removes from the database first and revokes
@@ -232,17 +240,18 @@ func TestAMembershipChangeRemovesBeforeItRevokes(t *testing.T) {
 		revoked = append(revoked, key)
 		return nil
 	}
-	change := MembershipChange{db: db, online: online, revoke: revoke}
+	change := MembershipChange{db: db, online: online, revoke: revoke, retire: retireInto(&db.calls)}
 	if err := change.Remove(ctx, 2, "key-2", false); !errors.Is(err, revokeFails) {
 		t.Fatalf("removal with a failing revocation = %v", err)
 	}
-	if want := []string{"remove 2", "revoke key-2"}; !slices.Equal(db.calls, want) {
+	if want := []string{"remove 2", "retire 2", "revoke key-2"}; !slices.Equal(db.calls, want) {
 		t.Fatalf("calls = %v, want %v", db.calls, want)
 	}
-	// The rerun finds the member gone and only revokes; with three members
-	// left a fresh removal would have been refused.
+	// The rerun finds the member gone and only retires it again and
+	// revokes; with three members left a fresh removal would have been
+	// refused.
 	failRevoke, db.calls = false, nil
-	if err := change.Remove(ctx, 2, "key-2", false); err != nil || !slices.Equal(db.calls, []string{"revoke key-2"}) || !slices.Equal(revoked, []string{"key-2"}) {
+	if err := change.Remove(ctx, 2, "key-2", false); err != nil || !slices.Equal(db.calls, []string{"retire 2", "revoke key-2"}) || !slices.Equal(revoked, []string{"key-2"}) {
 		t.Fatalf("rerun: %v, calls %v, revoked %v", err, db.calls, revoked)
 	}
 	// A refused removal changes nothing and revokes nothing.
@@ -253,20 +262,20 @@ func TestAMembershipChangeRemovesBeforeItRevokes(t *testing.T) {
 	// A removal that fails in the database does not revoke.
 	failing := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter", "spare")}}}, removeErr: dqlitedriver.ErrNoAvailableLeader}
 	failing.calls = nil
-	if err := (MembershipChange{db: failing, online: online, revoke: revoke}).Remove(ctx, 4, "key-4", false); !errors.Is(err, dqlitedriver.ErrNoAvailableLeader) || slices.Contains(failing.calls, "revoke key-4") || slices.Contains(revoked, "key-4") {
+	if err := (MembershipChange{db: failing, online: online, revoke: revoke, retire: retireInto(&failing.calls)}).Remove(ctx, 4, "key-4", false); !errors.Is(err, dqlitedriver.ErrNoAvailableLeader) || slices.Contains(failing.calls, "retire 4") || slices.Contains(failing.calls, "revoke key-4") || slices.Contains(revoked, "key-4") {
 		t.Fatalf("failed database removal: %v, calls %v, revoked %v", err, failing.calls, revoked)
 	}
 	// Naming a key without a way to revoke it is refused before anything changes.
 	bare := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter", "spare")}}}}
-	if err := (MembershipChange{db: bare, online: online}).Remove(ctx, 4, "key-4", false); err == nil || len(bare.calls) != 0 {
+	if err := (MembershipChange{db: bare, online: online, retire: retireInto(&bare.calls)}).Remove(ctx, 4, "key-4", false); err == nil || len(bare.calls) != 0 {
 		t.Fatalf("removal with a key but no revocation: %v, calls %v", err, bare.calls)
 	}
-	// A replacement promotes the successor, removes, then revokes.
+	// A replacement promotes the successor, removes, retires, then revokes.
 	replacing := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter", "spare")}}}, leader: 1}
-	if err := (MembershipChange{db: replacing, online: online, revoke: func(_ context.Context, key string) error {
+	if err := (MembershipChange{db: replacing, online: online, retire: retireInto(&replacing.calls), revoke: func(_ context.Context, key string) error {
 		replacing.calls = append(replacing.calls, "revoke "+key)
 		return nil
-	}}).Replace(ctx, 3, 4, "key-3", false); err != nil || !slices.Equal(replacing.calls, []string{"assign 4 voter", "remove 3", "revoke key-3"}) {
+	}}).Replace(ctx, 3, 4, "key-3", false); err != nil || !slices.Equal(replacing.calls, []string{"assign 4 voter", "remove 3", "retire 3", "revoke key-3"}) {
 		t.Fatalf("replacement: %v, calls %v", err, replacing.calls)
 	}
 }
@@ -305,12 +314,12 @@ func TestAnInterruptedRemovalFinishesOnTheNextRun(t *testing.T) {
 	// The removal is applied, then the reply is lost with the connection.
 	lost := &net.OpError{Op: "read", Net: "tcp", Err: io.ErrUnexpectedEOF}
 	appliedThenLost := &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter", "spare")}}}, leader: 1}
-	change := MembershipChange{db: removeThenFail{appliedThenLost, lost}, online: online, revoke: revocations.revoke}
+	change := MembershipChange{db: removeThenFail{appliedThenLost, lost}, online: online, revoke: revocations.revoke, retire: retireInto(&appliedThenLost.calls)}
 	if err := change.Remove(ctx, 2, "key-2", false); !errors.Is(err, io.ErrUnexpectedEOF) {
 		t.Fatalf("interrupted removal = %v", err)
 	}
-	if len(revocations.tombstones) != 0 {
-		t.Fatalf("a removal whose outcome was unknown revoked: %v", revocations.tombstones)
+	if len(revocations.tombstones) != 0 || slices.Contains(appliedThenLost.calls, "retire 2") {
+		t.Fatalf("a removal whose outcome was unknown went on: tombstones %v, calls %v", revocations.tombstones, appliedThenLost.calls)
 	}
 	after, _ := appliedThenLost.Members(ctx)
 	if slices.ContainsFunc(after, func(m cluster.Member) bool { return m.ID == 2 }) {
@@ -318,7 +327,7 @@ func TestAnInterruptedRemovalFinishesOnTheNextRun(t *testing.T) {
 	}
 	// Run again, twice: the first finishes the revocation, the second
 	// finds nothing left to do.
-	rerun := MembershipChange{db: appliedThenLost, online: online, revoke: revocations.revoke}
+	rerun := MembershipChange{db: appliedThenLost, online: online, revoke: revocations.revoke, retire: retireInto(&appliedThenLost.calls)}
 	for run := range 2 {
 		appliedThenLost.calls = nil
 		if err := rerun.Remove(ctx, 2, "key-2", false); err != nil {
@@ -326,6 +335,9 @@ func TestAnInterruptedRemovalFinishesOnTheNextRun(t *testing.T) {
 		}
 		if slices.ContainsFunc(appliedThenLost.calls, func(call string) bool { return strings.HasPrefix(call, "remove") || strings.HasPrefix(call, "assign") }) {
 			t.Fatalf("rerun %d changed the membership again: %v", run, appliedThenLost.calls)
+		}
+		if !slices.Equal(appliedThenLost.calls, []string{"retire 2"}) {
+			t.Fatalf("rerun %d did not retire the removed member: %v", run, appliedThenLost.calls)
 		}
 	}
 	if !slices.Equal(revocations.tombstones, []string{"key-2"}) {
@@ -506,5 +518,86 @@ func TestAJoinProbesPastAMemberThatIsDown(t *testing.T) {
 	cancel()
 	if err := probeJoinMembers(ctx, info, view, func(context.Context, enrollment.ClusterMember) error { return nil }, nil); !errors.Is(err, context.Canceled) {
 		t.Fatalf("canceled probing = %v", err)
+	}
+}
+
+// GWKS-997: every removal entry states how it handles the member it removes
+// (docs/adr/0137, decision 17). A membership change without a retirement
+// does not remove or replace anything, so an entry that offers removal or
+// replacement without one fails here, in the change, before the membership
+// is read. Two replacements in a row retire each removed member once per
+// run, after it has left the membership and before its admission is
+// revoked.
+func TestEveryRemovedMemberIsRetiredBeforeItsAdmissionIsRevoked(t *testing.T) {
+	ctx := t.Context()
+	online := func(context.Context, cluster.Member) bool { return true }
+	revocations := &storeRevocations{admitted: map[string]bool{"key-1": false, "key-2": false}}
+	start := func() *fakeJoinRoles {
+		return &fakeJoinRoles{scriptedMembers: scriptedMembers{views: []scriptedView{{members: joinView("voter", "voter", "voter", "spare", "spare")}}}, leader: 3}
+	}
+
+	// Without a retirement neither operation reads or changes anything.
+	unretired := start()
+	change := MembershipChange{db: unretired, online: online, revoke: revocations.revoke}
+	if err := change.Replace(ctx, 1, 4, "key-1", false); !errors.Is(err, ErrRemovalWithoutRetirement) {
+		t.Fatalf("replacement without a retirement = %v", err)
+	}
+	if err := change.Remove(ctx, 1, "key-1", true); !errors.Is(err, ErrRemovalWithoutRetirement) {
+		t.Fatalf("forced removal without a retirement = %v", err)
+	}
+	if err := NewMembershipChange(nil, online, revocations.revoke, nil).Remove(ctx, 1, "key-1", true); err == nil {
+		t.Fatal("removal without a database or a retirement was accepted")
+	}
+	if len(unretired.calls) != 0 || unretired.reads != 0 || len(revocations.tombstones) != 0 {
+		t.Fatalf("a change without a retirement went on: calls %v, reads %d, tombstones %v", unretired.calls, unretired.reads, revocations.tombstones)
+	}
+
+	// Two replacements in a row: each removed member is retired after it
+	// has left the membership and before its admission is revoked.
+	db := start()
+	change = MembershipChange{db: db, online: online, retire: retireInto(&db.calls), revoke: func(ctx context.Context, key string) error {
+		db.calls = append(db.calls, "revoke "+key)
+		return revocations.revoke(ctx, key)
+	}}
+	if err := change.Replace(ctx, 1, 4, "key-1", false); err != nil {
+		t.Fatal("first replacement", err)
+	}
+	if err := change.Replace(ctx, 2, 5, "key-2", false); err != nil {
+		t.Fatal("second replacement", err)
+	}
+	want := []string{"assign 4 voter", "remove 1", "retire 1", "revoke key-1", "assign 5 voter", "remove 2", "retire 2", "revoke key-2"}
+	if !slices.Equal(db.calls, want) {
+		t.Fatalf("calls = %v, want %v", db.calls, want)
+	}
+	final, _ := db.Members(ctx)
+	if voters := slices.DeleteFunc(slices.Clone(final), func(m cluster.Member) bool { return m.Role != "voter" }); len(final) != 3 || len(voters) != 3 {
+		t.Fatalf("final membership %+v", final)
+	}
+
+	// A retirement that fails stops the removal before the revocation, and
+	// the rerun retires and revokes without removing again.
+	failing := start()
+	retireFails := errors.New("retirement write failed")
+	attempts := 0
+	change = MembershipChange{db: failing, online: online, revoke: func(_ context.Context, key string) error {
+		failing.calls = append(failing.calls, "revoke "+key)
+		return nil
+	}, retire: func(_ context.Context, id uint64) error {
+		attempts++
+		failing.calls = append(failing.calls, "retire "+string(rune('0'+id)))
+		if attempts == 1 {
+			return retireFails
+		}
+		return nil
+	}}
+	if err := change.Replace(ctx, 1, 4, "key-1", false); !errors.Is(err, retireFails) {
+		t.Fatalf("replacement with a failing retirement = %v", err)
+	}
+	if want := []string{"assign 4 voter", "remove 1", "retire 1"}; !slices.Equal(failing.calls, want) {
+		t.Fatalf("calls = %v, want %v", failing.calls, want)
+	}
+	failing.calls = nil
+	if err := change.Replace(ctx, 1, 4, "key-1", false); err != nil || !slices.Equal(failing.calls, []string{"retire 1", "revoke key-1"}) {
+		t.Fatalf("rerun: %v, calls %v", err, failing.calls)
 	}
 }

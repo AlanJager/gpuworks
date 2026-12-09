@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
@@ -15,6 +16,27 @@ var ErrRemovalBreaksQuorum = errors.New("removing this member would leave fewer 
 // A cluster of two cannot lose either member, and the database process keeps
 // a single voter in a cluster under three. The call does not change membership.
 var ErrRemovalLeavesTooFewMembers = errors.New("removing this member would leave fewer than three members")
+
+// ErrRemovalWithoutRetirement means a removal or replacement was asked of a
+// change that does not say what happens to the member it removes. A
+// removed member keeps its data directory. The directory as the member
+// left it cannot serve again by itself: the raft vote rules refuse it,
+// because every removal is one voter at a time through the log, and the
+// members that committed it hold entries the old directory lacks, so it
+// never gathers a majority, alone or with other removed members (GWKS-997).
+// A copy taken earlier, such as a restored VM snapshot, is a rollback that
+// raft does not cover; that is GWKS-1010. The retirement exists so that
+// every removal entry states explicitly how it handles the member it
+// removes (docs/adr/0137, decision 17); a change without one removes
+// nothing. The call does not change membership.
+var ErrRemovalWithoutRetirement = errors.New("this removal does not say how it handles the member it removes")
+
+// MemberRetirement is how a removal entry handles member id once id has
+// left the database membership (docs/adr/0137, decision 17). A removal
+// calls it after the member has left the membership and before its
+// admission is revoked, on every run, so it must succeed again for a
+// member it has already retired, and for one that is already gone.
+type MemberRetirement func(ctx context.Context, id uint64) error
 
 // memberRemovalRefusal decides whether member id may leave the membership the
 // leader reports. online says which members answer now; a member it does not

@@ -46,14 +46,18 @@ type MembershipChange struct {
 	db     membershipDatabase
 	online func(context.Context, cluster.Member) bool
 	revoke func(context.Context, string) error
+	retire MemberRetirement
 }
 
 // NewMembershipChange binds a change to the database. online reports
 // whether a member answers now; removals refuse without it. revoke revokes
 // a member key's admission (the store's RevokeClusterAdmission for this
-// cluster); a removal that names a key requires it.
-func NewMembershipChange(db *cluster.Database, online func(context.Context, cluster.Member) bool, revoke func(context.Context, string) error) MembershipChange {
-	change := MembershipChange{online: online, revoke: revoke}
+// cluster); a removal that names a key requires it. retire retires a
+// removed member; removals and replacements refuse without it
+// (ErrRemovalWithoutRetirement). A join that gives up its voting role
+// needs neither revoke nor retire.
+func NewMembershipChange(db *cluster.Database, online func(context.Context, cluster.Member) bool, revoke func(context.Context, string) error, retire MemberRetirement) MembershipChange {
+	change := MembershipChange{online: online, revoke: revoke, retire: retire}
 	if db != nil {
 		change.db = db
 	}
@@ -61,12 +65,16 @@ func NewMembershipChange(db *cluster.Database, online func(context.Context, clus
 }
 
 // Remove drops member id from the database membership when the removal
-// rules allow it (memberRemovalRefusal), then revokes key's admission when
-// key is given. A member already gone from the membership is not judged
-// again; only its revocation is left to do.
+// rules allow it (memberRemovalRefusal), retires it, then revokes key's
+// admission when key is given. A member already gone from the membership
+// is not judged again; only its retirement and revocation are left to do.
+// It refuses before reading anything when the change cannot retire.
 func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, force bool) error {
 	if c.db == nil {
 		return cluster.ErrUnavailable
+	}
+	if c.retire == nil {
+		return ErrRemovalWithoutRetirement
 	}
 	if key != "" && c.revoke == nil {
 		return errors.New("a removal that revokes an admission requires a revocation")
@@ -83,6 +91,9 @@ func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, for
 			return err
 		}
 	}
+	if err := c.retire(ctx, id); err != nil {
+		return fmt.Errorf("member %d left the database membership, but it was not retired; run the removal again: %w", id, err)
+	}
 	if key == "" {
 		return nil
 	}
@@ -95,10 +106,13 @@ func (c MembershipChange) Remove(ctx context.Context, id uint64, key string, for
 // Replace removes oldID only after newID is already a voter. It promotes a
 // joined spare when the current voter set can accept that promotion, and
 // refuses before promoting when the removal that follows would be refused.
-// oldKey's admission is revoked last, as in Remove.
+// oldID is retired and oldKey's admission revoked last, as in Remove.
 func (c MembershipChange) Replace(ctx context.Context, oldID, newID uint64, oldKey string, force bool) error {
 	if c.db == nil {
 		return cluster.ErrUnavailable
+	}
+	if c.retire == nil {
+		return ErrRemovalWithoutRetirement
 	}
 	members, err := c.db.Members(ctx)
 	if err != nil {
@@ -164,14 +178,14 @@ func (c MembershipChange) GiveUpVotingRole(ctx context.Context, id uint64, log *
 }
 
 // RemoveClusterMember is MembershipChange.Remove without a revocation: the
-// database step alone. It does not open the application or create a
-// cluster.
-func RemoveClusterMember(ctx context.Context, db *cluster.Database, id uint64, online func(context.Context, cluster.Member) bool, force bool) error {
-	return NewMembershipChange(db, online, nil).Remove(ctx, id, "", force)
+// database step and the retirement. It does not open the application or
+// create a cluster.
+func RemoveClusterMember(ctx context.Context, db *cluster.Database, id uint64, online func(context.Context, cluster.Member) bool, retire MemberRetirement, force bool) error {
+	return NewMembershipChange(db, online, nil, retire).Remove(ctx, id, "", force)
 }
 
 // ReplaceClusterMember is MembershipChange.Replace without a revocation. It
 // does not open the application.
-func ReplaceClusterMember(ctx context.Context, db *cluster.Database, oldID, newID uint64, online func(context.Context, cluster.Member) bool, force bool) error {
-	return NewMembershipChange(db, online, nil).Replace(ctx, oldID, newID, "", force)
+func ReplaceClusterMember(ctx context.Context, db *cluster.Database, oldID, newID uint64, online func(context.Context, cluster.Member) bool, retire MemberRetirement, force bool) error {
+	return NewMembershipChange(db, online, nil, retire).Replace(ctx, oldID, newID, "", force)
 }

@@ -35,7 +35,7 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 			// offline voter would count against the majority it was meant to
 			// strengthen (docs/adr/0137, decision 10).
 			leaveCtx, cancel := context.WithTimeout(context.Background(), joinLeaveVotingBound)
-			resultErr = errors.Join(resultErr, NewMembershipChange(session.db, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()))
+			resultErr = errors.Join(resultErr, NewMembershipChange(session.db, nil, nil, nil).GiveUpVotingRole(leaveCtx, session.db.ID, slog.Default()))
 			cancel()
 			resultErr = errors.Join(resultErr, session.Close())
 		}
