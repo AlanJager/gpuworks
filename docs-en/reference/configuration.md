@@ -435,7 +435,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: 4d873de096369605e4a70794a88c0432b9e0506131ca1cff59b0ef1d46ca4b46 ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 16aa55e13357c8ca794a46e32f6c0f066f61898dedddd6ac1c1817c6a449682d ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 
