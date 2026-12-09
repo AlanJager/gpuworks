@@ -57,8 +57,11 @@ var keyScopes = map[string]KeyScope{
 	"storage_denied_paths":            perMember("read at this process's start; not yet a cluster setting"),
 	// metrics_retention seeds the data retention setting on the first start;
 	// the setting decides from then on.
-	"metrics_retention":     replicated("data_retention"),
-	"peer_relay":            perMember("bounds on this process's archive forwarding"),
+	"metrics_retention": replicated("data_retention"),
+	"peer_relay":        perMember("bounds on this process's archive forwarding"),
+	// The session deadlines and auth decide how sign-in behaves, so per
+	// member they make it depend on which member a request reaches; moving
+	// them into the replicated database is GWKS-1017.
 	"session_idle_timeout":  perMember("read at this process's start; not yet a cluster setting"),
 	"session_max_lifetime":  perMember("read at this process's start; not yet a cluster setting"),
 	"udocker_bundle_source": perMember("a file on this host"),
@@ -68,5 +71,6 @@ var keyScopes = map[string]KeyScope{
 	"usage_report":          replicated("usage_report"),
 	"extensions":            perMember("each module's own section, scoped by the module that decodes it"),
 	"plugins":               perMember("read at this process's start; not yet a cluster setting"),
-	"auth":                  perMember("read at this process's start; not yet a cluster setting"),
+	// Per member until GWKS-1017 moves it into the replicated database.
+	"auth": perMember("read at this process's start; not yet a cluster setting"),
 }
