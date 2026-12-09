@@ -374,6 +374,31 @@ When an image build change lands on the protected default branch, the job publis
 - The full-disk L2 case needs a tmpfs of its own: the suite's container cannot create a user namespace, so,
   as on GitLab, `docker run --tmpfs` mounts one and passes it in through `GPUWORKS_TEST_FULL_DISK_TMPFS`.
 
+### Suites a docs-only PR skips (a gate relaxation)
+
+This is a gate relaxation; as the [development rules](../../CLAUDE.md) require, it was committed on its own
+and is recorded here.
+
+- **What is relaxed**: when every file a PR changed since the merge base with its target branch is a
+  Markdown page or an image under `docs/` or `docs-en/`, `ui-test` (4 shards, including the `build/` Python
+  suites the first shard runs) and `docker-suite` (L2 in three shards, L3) do not run. The Go suite, `checks`
+  and the docs site build still run: Go tests read `docs/` (the route table, the support matrix, release
+  notes and more) and cannot be skipped. Any other file, no base, or a failed `changes` job runs everything;
+  the suites skip only on an explicit `code=false`.
+- **Why**: neither suite reads the docs trees. By the merge record of early December 2026, about 12% of PRs
+  changed docs alone; each such PR now holds 8 fewer jobs, about 70 runner-minutes, leaving them to other PRs
+  under the organization's concurrent-job limit.
+- **Guard**: `SkippedSuitesReadNoDocsTests` in `scripts/test_ci_change_scope.py` scans the skipped suites'
+  sources (`ui/src`, `ui/tests`, `test/l2`, `test/l3`, `internal/testenv` and the first shard's `build/`
+  suites) and fails on any path spelled into `docs/` or `docs-en/`; `make check-ci-yaml` runs it. It sees
+  only paths spelled out in the source: a directory name kept in a constant and joined elsewhere escapes
+  it, so reviews still watch for that.
+- **When it is withdrawn**: when that guard fails, remove the skip, not the guard; or when a docs-only merge
+  turns the UI tests or L2/L3 red on master.
+- **Not adopted**: also skipping the Go suite (it would miss the Go tests that read the docs); skipping L2/L3
+  for UI-only changes (L2/L3 embed the UI build); a workflow-level `paths` filter (a required check would
+  wait for a result forever).
+
 ## Cost and Caching
 
 - Regular provider tests verify only machine rental, SSH, agent connectivity, and GPU inventory. API fields, regional constraints, and cleanup behavior for RunPod, CompShare, AutoDL,
@@ -538,6 +563,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 <!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
 <!-- translation-source-sha256: c89370c750fe3b52e5de358ab0f7b805685a573ea39ee7060f7096b48de0c1c5 ## GitHub Actions Mirror Gates -->
+<!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
 <!-- translation-source-sha256: c25b0c9497a51fad3f04b547935b0ff2f420a925369f0e3d35e0623f1e8a3568 ## Evidence -->
