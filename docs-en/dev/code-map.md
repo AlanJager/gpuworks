@@ -147,7 +147,7 @@ For complete definitions of domain terms such as nodes, deployments, and PD disa
 
 - `estimate` (model-side hardware facts for GPU memory estimation; see above),
 - `modelconfig` (HF-layout config.json → normalized structure for KV estimation, without binding to either HF or ModelScope as provider),
-- `topoparse` (NVIDIA/Ascend topology parsing),
+- `topoparse` (NVIDIA/Ascend/PPU/Kunlun/Hygon topology parsing),
 - `enginelog` (engine log dialect parsing and calibration, with built-in vllm/sglang dialects; the former vllmlog has been merged into it),
 - `safetensors` (parses safetensors metadata and calculates model weight size),
 - `modelrepo` (HF/ModelScope repository listing parsers, shared by server+agent, supporting `BaseURL` and authenticated requests),
@@ -205,7 +205,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 <!-- translation-source-sha256: 588f105fae27aee99bc97d2ac52f14f46b799973a21cad8eb22dd0a76d9b9965 # Code Map -->
 <!-- translation-source-sha256: d48fad84a03855763576864da1675ea753787128c2589540ac9749e3899fc4d0 ## Server Side (`internal/server/`) -->
 <!-- translation-source-sha256: 3f4004f8625c5fa819fabcaec61f34834fb9894bad1e26121aaff7cf60ca0e56 ## Agent Side (`internal/agent/`) -->
-<!-- translation-source-sha256: f4bee11227a4742cbead3d88f990c02d348d3bd28da3d155754703899bed799f ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+<!-- translation-source-sha256: 61cd714c8be329302474ea97a85baeccb5add344a05578303bddf1101fdb9784 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 <!-- translation-source-sha256: 6a69d253c94b390216da20de6fcb82292dec8131e2da5a83bb7a118a56dcbb90 ## Test Assets (`test/`) -->
 <!-- translation-source-sha256: 0cf534a1e01ef0258a30dafd393fad03c94f48c7dfd17bd35626668d76f3eecc ## Frontend (`ui/`) -->

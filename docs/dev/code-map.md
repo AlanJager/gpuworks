@@ -149,7 +149,7 @@
 
 - `estimate`（显存估算用的模型侧硬件事实，见上）、
 - `modelconfig`（HF 布局 config.json → KV 估算用归一化结构，不绑定 HF/ModelScope 任一提供方）、
-- `topoparse`（NVIDIA/昇腾拓扑解析）、
+- `topoparse`（NVIDIA/昇腾/PPU/昆仑芯/海光拓扑解析）、
 - `enginelog`（引擎日志方言解析与校准，内置 vllm/sglang dialect；原 vllmlog 已并入）、
 - `safetensors`（解析 safetensors 元数据，计算模型权重大小）、
 - `modelrepo`（HF/ModelScope 仓库列举解析，server+agent 共享，支持 `BaseURL` 与带凭据的请求）、

@@ -85,3 +85,12 @@ test("the graph header says whether the cards cross CPUs, and names the PCIe-swi
 	assert.ok(screen.getByText("No cross-CPU links"));
 	assert.equal(screen.getAllByText("PIX").length, 2, "each switch pair is labelled");
 });
+
+test("a topology without a matrix (only the cards' NUMA nodes) shows no link table", () => {
+	const numaOnly = JSON.parse(JSON.stringify({
+		gpus: gpus([0, 1]), matrix: [], fast_cliques: null, nvlink_cliques: null, numa_groups: { 0: [0], 1: [1] },
+		spread: { numa: [{ numa: 0, gpus: [0] }, { numa: 1, gpus: [1] }], cross_cpu_pairs: [] },
+	})) as Topology;
+	render(wrap(<TopologyMatrix topology={numaOnly} />));
+	assert.equal(screen.queryByRole("table"), null);
+});
