@@ -6,7 +6,7 @@ import { Notice } from "../ui-kit/Notice";
 import { Skeleton } from "../components/ui/skeleton";
 import { Tabs, TabsList, TabItem, TabPanel } from "../components/ui/tabs";
 import { playgroundRoute } from "./playground/route";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactElement } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactElement } from "react";
 import {
   Alert,
   Badge,
@@ -84,9 +84,23 @@ function asleepActionHint(d: DeploymentListItem, t: (key: string) => string): st
   }
 }
 
-function deploymentField(value: string | undefined, fallback: string, className = "block truncate") {
-  const text = <span className={className}>{value || fallback}</span>;
-  return value ? <FieldTooltip content={value} className="max-w-80 break-all">{text}</FieldTooltip> : text;
+function DeploymentField({ value, fallback, className = "block truncate" }: { value?: string; fallback: string; className?: string }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const [clipped, setClipped] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || !value) return;
+    const measure = () => setClipped(element.scrollWidth > element.clientWidth);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [value, clipped]);
+
+  const showTooltip = Boolean(value && clipped);
+  const text = <span ref={ref} className={className} tabIndex={showTooltip ? 0 : undefined}>{value || fallback}</span>;
+  return showTooltip ? <FieldTooltip content={value} className="max-w-80 break-all">{text}</FieldTooltip> : text;
 }
 
 export default function DeploymentsPage() {
@@ -229,7 +243,7 @@ export default function DeploymentsPage() {
       title: t("page.column.model"),
       width: 220,
       serverSort: true,
-      render: (_: unknown, d: DeploymentListItem) => deploymentField(d.model_name, "—"),
+      render: (_: unknown, d: DeploymentListItem) => <DeploymentField value={d.model_name} fallback="—" />,
     },
     {
       key: "runtime",
@@ -237,8 +251,8 @@ export default function DeploymentsPage() {
       width: 220,
       render: (_: unknown, d: DeploymentListItem) => (
         <>
-          {deploymentField(d.engine, "—")}
-          {deploymentField(d.image, t("page.autoImage"), "resource-table-sub")}
+          <DeploymentField value={d.engine} fallback="—" />
+          <DeploymentField value={d.image} fallback={t("page.autoImage")} className="resource-table-sub" />
         </>
       ),
     },

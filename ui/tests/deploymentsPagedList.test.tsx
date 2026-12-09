@@ -8,8 +8,8 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const closeChannels = trackMessageChannels();
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "File", "Blob", "KeyboardEvent", "Document"] as const) {
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "File", "Blob", "KeyboardEvent", "MouseEvent", "PointerEvent", "Document", "requestAnimationFrame", "cancelAnimationFrame"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
@@ -95,6 +95,43 @@ function renderPage(serve: (query: ListQuery) => Promise<DeploymentPage>, path =
 }
 
 const rowNames = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent);
+
+test("only clipped deployment fields reveal their full text on hover and keyboard focus", async (t) => {
+  const model = "org/very-long-model-name-instruct-quantized";
+  const image = "registry.example.com/runner/accelerated-inference:latest";
+  const engine = "vllm";
+  // jsdom has no layout. Give the two clipped fields more content width than visible width.
+  t.mock.getter(dom.window.Element.prototype, "scrollWidth", function (this: Element) {
+    return this.textContent === model || this.textContent === image ? 320 : 160;
+  });
+  t.mock.getter(dom.window.Element.prototype, "clientWidth", () => 160);
+  renderPage(fakeServer([{ ...fleet[0], model_name: model, engine, image }]).serve);
+  const row = within((await screen.findByText("svc-45")).closest("tr")!);
+  const modelField = row.getByText(model);
+  const shortField = row.getByText(engine);
+  const imageField = row.getByText(image);
+  const user = userEvent.setup({ document: dom.window.document });
+
+  await user.hover(modelField);
+  assert.equal((await screen.findByRole("tooltip")).textContent, model);
+  await user.unhover(modelField);
+  await waitFor(() => assert.equal(screen.queryByRole("tooltip")?.textContent ?? null, null));
+
+  row.getByRole("button", { name: "svc-45" }).focus();
+  await user.tab();
+  assert.ok(document.activeElement === modelField, "Tab reaches the clipped model");
+  assert.equal((await screen.findByRole("tooltip")).textContent, model);
+  await user.tab();
+  assert.ok(document.activeElement === imageField, "Tab skips the visible engine and reaches the clipped image");
+  await waitFor(() => assert.equal(screen.getByRole("tooltip").textContent, image));
+
+  await user.tab();
+  await waitFor(() => assert.equal(screen.queryByRole("tooltip")?.textContent ?? null, null));
+  await user.hover(shortField);
+  assert.equal(shortField.tabIndex, -1);
+  await new Promise((resolve) => setTimeout(resolve, 260));
+  assert.equal(screen.queryByRole("tooltip")?.textContent ?? null, null);
+});
 
 test("a legacy empty served name stays empty rather than copying the model name", async () => {
   const server = fakeServer([{ ...fleet[0], served_name: "" }]);
