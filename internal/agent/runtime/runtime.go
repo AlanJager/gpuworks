@@ -537,3 +537,20 @@ type ImageRemover interface {
 type ImagePresenceReporter interface {
 	ImagePresence(context.Context, string) (bool, string, *int64, error)
 }
+
+// ImageBatchPresenceReporter answers ImageExists for many images from one
+// look at the runtime's local images. A runtime implements it when that look
+// is expensive (udocker lists its images through a Python process), so an
+// inventory of the whole catalog pays for it once instead of once per image.
+// The answers are in the order of refs, one per ref. An error is no answer
+// for any of them, never absence.
+type ImageBatchPresenceReporter interface {
+	ImagesPresent(ctx context.Context, refs []string) ([]ImagePresenceAnswer, error)
+}
+
+// ImagePresenceAnswer is one image's answer in a batch: whether it is
+// present, or the error that kept that one image from being answered.
+type ImagePresenceAnswer struct {
+	Present bool
+	Err     error
+}
