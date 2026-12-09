@@ -124,6 +124,12 @@ func TestFileACLWithRefusesAFileChangedWhileRead(t *testing.T) {
 	if got, err := fileACLWith(first, swapped, none); got != ACLUnknown || !errors.Is(err, ErrChanged) || reads != 2 {
 		t.Fatalf("a file swapped between the reads = %v, %v after %d reads", got, err, reads)
 	}
+	// A file swapped between the reads is told as changed even when the
+	// attribute read failed too (the name pointed at nothing for a moment).
+	reads = 0
+	if got, err := fileACLWith(first, swapped, func(string, string) error { return unix.ENOENT }); got != ACLUnknown || !errors.Is(err, ErrChanged) {
+		t.Fatalf("a file swapped while its attribute could not be read = %v, %v", got, err)
+	}
 	if got, err := fileACLWith(first, os.Lstat, none); got != ACLNone || err != nil {
 		t.Fatalf("an unchanged file without an ACL = %v, %v", got, err)
 	}
