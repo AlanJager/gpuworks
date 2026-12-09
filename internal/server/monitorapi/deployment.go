@@ -81,6 +81,7 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		Charts:        chartsDTO(snap.Charts),
 		Replicas:      replicaRowsDTO(snap.Replicas, instanceState),
 		LogInstances:  logInstances,
+		LiveInstances: liveInstanceUUIDs(instances),
 		PD:            s.withPrefillStageP95(ctx, id, now, pdDTO(snap.Window.PD)),
 		Sources:       sourcesDTO(snap.Sources),
 		Health:        s.Health(id, dep.HealthCheck, dep.HealthCheckThresholdSec, &ready),
@@ -138,6 +139,22 @@ func pdDTO(pd monitor.PDWindow) *dto.MonitorPD {
 // package's own doc comment).
 const maxLogInstances = 64
 
+// liveInstanceUUIDs is MonitorDeployment.LiveInstances: the deployment's
+// instances in the inventory now, deduplicated, without the empty UUID of a
+// row that has none; always a list.
+func liveInstanceUUIDs(live []monitor.InstanceRef) []string {
+	seen := make(map[string]bool, len(live))
+	out := make([]string, 0, len(live))
+	for _, inst := range live {
+		if inst.UUID == "" || seen[inst.UUID] {
+			continue
+		}
+		seen[inst.UUID] = true
+		out = append(out, inst.UUID)
+	}
+	return out
+}
+
 // logInstances collects the deployment's live instance UUIDs, then - up to
 // maxLogInstances - any instance UUID that appears in its event timeline
 // within the requested window. store.DeleteInstance removes the Instance
@@ -166,8 +183,11 @@ func (s *Service) logInstances(ctx context.Context, deploymentID uint, live []mo
 	if s.deps.DeploymentEvents == nil {
 		return out, nil
 	}
-	sinceMS := now.Add(-rng).UnixMilli()
-	evs, err := s.deploymentEventsInRange(ctx, deploymentID, sinceMS)
+	read, err := s.deps.DeploymentEvents(ctx, now.Add(-rng).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	evs, err := deploymentEventsInRange(ctx, read, deploymentID)
 	if err != nil {
 		return nil, err
 	}

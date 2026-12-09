@@ -42,7 +42,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, err := a.d.Store.AuthenticateUser(claims.Username, req.CurrentPassword)
-	finish(err == nil, time.Now().UTC())
+	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		var params map[string]any
 		if policyErr != nil {

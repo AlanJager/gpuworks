@@ -294,7 +294,7 @@ The only account is the administrator created at installation by default. Admini
 - A lock's input: a `reason` outside `admin`, `policy` and `security` (an omitted one included) returns `400 STATE_REASON_INVALID{reason}`; an `until` that is not after now returns `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`; the input is checked before the account.
 - While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change. Setting a display name (the administrator's and the account's own) is refused as a change.
 - The last local administrator who can sign in (an administrator whose `local_admin` is true, enabled and not locked now) can be neither disabled nor locked; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from shutting themselves out. A lock with `until` counts until it ends; a local administrator who already cannot sign in is not on this floor. Disabling or locking an ordinary administrator or a member is unrestricted.
-- Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere. Locking deletes the sessions at once too; platform tokens are refused at once in this process and at the latest after 1 minute on other members; a lock leaves the API keys alone. Revoking all keys takes effect at once in this process and on other members at the latest when the API key cache expires.
+- Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds; while a member cannot read the database, within 30 seconds: it answers 503, as temporarily unavailable, for a key it could not re-read successfully for 30 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere. Locking deletes the sessions at once too; platform tokens are refused at once in this process and at the latest after 1 minute on other members; a lock leaves the API keys alone. Revoking all keys takes effect at once in this process and on other members within 5 seconds as well (30 seconds while a member cannot read the database).
 - Whether a lock has ended is judged on read, never written: once `until` has passed, the account reads as not locked, `lock` is `null`, and no event is sent; the expired lock stays on the row until the next lock or unlock.
 - Lock and disable are independent: an account can be locked and disabled at once, and is then refused as disabled; unlocking a disabled account leaves it disabled; enabling a locked account leaves it locked.
 - A password sign-in to a locked account returns `403 ACCOUNT_LOCKED` after the password matched, with the params `reason` and, when set, `until`; a sign-in through an identity source shows the same code on the sign-in page. Its platform tokens return the same `403 ACCOUNT_LOCKED`; its existing sessions read as gone (`401 AUTHENTICATION_REQUIRED`).
@@ -2328,6 +2328,7 @@ Custom time ranges for monitoring charts: `overview`, `deployments/{id}`, `deplo
 - `deployment.placement` (same shape as `placement` on each row of the monitoring center's service table): where the deployment runs, as facts only with no display text; the UI formats them per language. `nodes` are node names in node-rank order (replicas listed one by one, each replica's leader first, every node once); `nnodes` is the node count of the widest replica, 1 for single-node; `gpus_per_node` is the most GPUs any one instance holds; `tensor_parallel` appears only when the engine's launch command states a tensor-parallel degree (`--tensor-parallel-size`, `--tp`, … for vLLM and SGLang). The platform does not know a callable recipe's parallel scheme, and omits the degree when instances state different ones (for example PD roles) rather than deriving it from GPU or node counts. With no instances yet, `nodes` is `[]` and both counts are 0.
 - `deployment.no_ready_replica`: `true` when the deployment should be serving (more than 0 replicas desired, and its list state is neither asleep nor stopped) but no replica is ready; the service monitor page shows its "No replica is ready to serve requests" warning from it.
 - `log_instances`: UUIDs of live replicas and replicas recently stopped within the window, up to 64; usable with `/logs/search?instances=...`.
+- `live_instances`: UUIDs of the deployment's instances that exist now, the ones the deployments page can open; a UUID in `log_instances` but not here is a removed replica that only has logs left, and the UI gives it no instance link. Always a list, possibly empty.
 - `sources`: indicates whether `ttft`, `e2e`, `prompt_tokens`, `generation_tokens`, `running`, `tpot`, `queue_time`, `prefill_time`, `decode_time`, and `kv_hit_rate` (prefix cache hit rate; the gateway value counts only requests that stated a cache hit count, see [Gateway Cache Hit Rate](inference-metrics.md#网关缓存命中率)) come from `engine` or `gateway`; signals without data are omitted. See [Inference Metrics](inference-metrics.md#网关指标) for definitions.
 - `health`: same as the [health check](#健康检查) in deployment details.
 
@@ -3193,7 +3194,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 
-<!-- translation-source-sha256: 4d1df4e553c59c48b577891e99121ef4c2ca1ba830c9a21f11b0e575c9c0e291 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: 3432fd7f56359a52c6f0cb401bed32eceb4b0ab6ce47252df729bb2cc5534449 ## Accounts (Accounts and External Identities) -->
 
 <!-- translation-source-sha256: 3b546dd1d3ee4838dadc68530d51d620249ae99b0e7294f45e09038a3f926078 ### The account's state fields -->
 
@@ -3343,7 +3344,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 869d71a822c3a50ef5de2b523039f5f5b2d3c71e4571065365084cdc874239d8 ### Logs, Metrics, and Event Timelines -->
 
-<!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
+<!-- translation-source-sha256: dc259b416f91cf0e6131fcdfc72b2a0e8561abd1d8cb50a769d59c482dfc0a12 ### Service Monitoring Response -->
 
 <!-- translation-source-sha256: 0bdfd51481530acc6259df936fac9bf77e91b4a08e8621bab5e54dbdce504a5c ### Find Requests Across Deployments -->
 
