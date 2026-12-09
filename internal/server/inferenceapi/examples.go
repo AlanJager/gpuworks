@@ -307,8 +307,11 @@ func exampleAudioFiles(operation Operation) map[string]string {
 }
 
 const exampleAudioEncoding = `for field, filename in audio_files.items():
-    with open(filename, "rb") as audio:
-        payload[field] = "data:audio/wav;base64," + base64.b64encode(audio.read()).decode("ascii")`
+    try:
+        with open(filename, "rb") as audio:
+            payload[field] = "data:audio/wav;base64," + base64.b64encode(audio.read()).decode("ascii")
+    except OSError as error:
+        raise SystemExit(f"Cannot read reference WAV {filename!r}: {error.strerror}")`
 
 func formExample(body json.RawMessage) map[string]string {
 	values := map[string]any{}
@@ -449,7 +452,11 @@ func renderPython(example Example, model string, definition Definition, at examp
 	if len(audioFiles) > 0 {
 		lines = append(lines, "import base64")
 	}
-	lines = append(lines, "import os", "import requests", "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
+	lines = append(lines, "import os")
+	if len(audioFiles) == 0 {
+		lines = append(lines, "import requests")
+	}
+	lines = append(lines, "", "base_url = "+at.pythonHTTP, "headers = {\"Authorization\": f\"Bearer {os.environ['GPUWORKS_API_KEY']}\"}")
 	if audioOutput != "" {
 		lines = append(lines, "output = "+strconv.Quote(audioOutput), "if os.path.lexists(output):",
 			`    raise SystemExit(f"{output} already exists. Choose a different output file.")`)
@@ -461,7 +468,7 @@ func renderPython(example Example, model string, definition Definition, at examp
 		}
 		lines = append(lines, "payload = "+pretty.String())
 		if len(audioFiles) > 0 {
-			lines = append(lines, "audio_files = "+string(audioFiles), exampleAudioEncoding)
+			lines = append(lines, "audio_files = "+string(audioFiles), exampleAudioEncoding, "", "import requests")
 		}
 		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {

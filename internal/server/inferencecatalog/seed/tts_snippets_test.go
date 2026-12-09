@@ -65,6 +65,9 @@ func TestPPUSpeechSnippetFailures(t *testing.T) {
 		if err := exec.Command("python3", "-c", "import requests").Run(); err != nil {
 			speechToolUnavailable(t, "Python requests")
 		}
+		t.Run("missing reference", func(t *testing.T) {
+			checkSpeechSnippet(t, op, "python", "", false, http.StatusUnprocessableEntity, nil)
+		})
 		t.Run("HTTP error", func(t *testing.T) {
 			checkSpeechSnippet(t, badVoice, "python", "", false, http.StatusBadRequest, map[string]string{"voice": "bad"})
 		})
@@ -230,7 +233,14 @@ raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(["/bin/sh", "example.sh"]))
 	}
 
 	wantRequests := int32(1)
-	if existingOutput || (ref == "" && op.ExampleInput["ref_audio"] != "") {
+	missingReference := ref == "" && op.ExampleInput["ref_audio"] != ""
+	if missingReference {
+		filename := strings.TrimPrefix(op.ExampleInput["ref_audio"], "@")
+		if !strings.Contains(message, "Cannot read reference WAV") || !strings.Contains(message, filename) {
+			t.Errorf("missing reference file diagnostic for %q: %s", filename, message)
+		}
+	}
+	if existingOutput || missingReference {
 		wantRequests = 0
 	}
 	wantSuccess := wantRequests == 1 && status == http.StatusOK
