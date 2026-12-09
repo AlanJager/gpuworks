@@ -188,12 +188,11 @@ func (w *Watch) Round(ctx context.Context, peers []Peer, ask Ask) <-chan struct{
 	mine := w.generationLocked()
 	timeout := w.timeout
 	w.mu.Unlock()
-	base := context.WithoutCancel(ctx)
 	go func() {
 		var asked sync.WaitGroup
 		for _, peer := range peers {
 			asked.Go(func() {
-				askCtx, cancel := context.WithTimeout(base, timeout)
+				askCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), timeout)
 				defer cancel()
 				answer, err := ask(askCtx, peer, mine)
 				if err == nil {
