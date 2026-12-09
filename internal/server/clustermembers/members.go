@@ -83,18 +83,75 @@ type Change interface {
 	Replace(ctx context.Context, oldID, newID uint64, oldKey string, force bool) error
 }
 
+// Delivery asks every member of the database membership whether its
+// transport applies the admissions as they are committed now, revocations
+// included, and returns the ids of the members that did not confirm before
+// ctx ended. An error means no member could be asked.
+type Delivery func(ctx context.Context) (undelivered []uint64, err error)
+
+// DeliveryBound is how long a removal waits for the running members to
+// confirm its revocation. Each member refreshes its transport policy from
+// the committed admissions once a second.
+const DeliveryBound = 10 * time.Second
+
+// ConfirmRetry is how often a member that has not applied the committed
+// admissions yet is asked again.
+const ConfirmRetry = 500 * time.Millisecond
+
+// ConfirmEach asks each of ids, in parallel, which committed admissions
+// revision its transport applies, until it answers revision or a later
+// one or ctx ends, and returns the ids that did not confirm. Errors and
+// older revisions are asked again; a member is never counted as confirmed
+// without its answer.
+func ConfirmEach(ctx context.Context, revision uint64, ids []uint64, ask func(ctx context.Context, id uint64) (uint64, error)) []uint64 {
+	confirmed := make([]bool, len(ids))
+	var wg sync.WaitGroup
+	for i, id := range ids {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			confirmed[i] = confirmUntil(ctx, revision, func(ctx context.Context) (uint64, error) { return ask(ctx, id) })
+		}()
+	}
+	wg.Wait()
+	var undelivered []uint64
+	for i, id := range ids {
+		if !confirmed[i] {
+			undelivered = append(undelivered, id)
+		}
+	}
+	return undelivered
+}
+
+func confirmUntil(ctx context.Context, revision uint64, ask func(context.Context) (uint64, error)) bool {
+	for {
+		if applied, err := ask(ctx); err == nil && applied >= revision {
+			return true
+		}
+		timer := time.NewTimer(ConfirmRetry)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+			return false
+		case <-timer.C:
+		}
+	}
+}
+
 // Service answers the management routes.
 type Service struct {
 	clusterID  string
 	node       Node
 	admissions func(context.Context) ([]Admission, error)
 	change     Change
+	deliver    Delivery
 }
 
-// New binds the routes to this member's node, the cluster's admissions and
-// the membership change.
-func New(clusterID string, node Node, admissions func(context.Context) ([]Admission, error), change Change) *Service {
-	return &Service{clusterID: clusterID, node: node, admissions: admissions, change: change}
+// New binds the routes to this member's node, the cluster's admissions,
+// the membership change and the confirmation that the running members
+// refuse a revoked key.
+func New(clusterID string, node Node, admissions func(context.Context) ([]Admission, error), change Change, deliver Delivery) *Service {
+	return &Service{clusterID: clusterID, node: node, admissions: admissions, change: change, deliver: deliver}
 }
 
 // Answers reports whether member's database node answers now, within the
@@ -351,7 +408,37 @@ func (s *Service) finish(ctx context.Context, before state, changed error, key, 
 	if !was.revoked() && now.revoked() {
 		steps = append(steps, StepAdmissionRevoked)
 	}
-	return dto.ClusterMembershipChangeResponse{Steps: steps, Members: s.view(ctx, after)}, nil
+	undelivered := []string{}
+	if now.revoked() {
+		undelivered = s.undelivered(ctx, after.members)
+	}
+	return dto.ClusterMembershipChangeResponse{Steps: steps, RevocationUndelivered: undelivered, Members: s.view(ctx, after)}, nil
+}
+
+// undelivered asks the members whether their transport refuses the revoked
+// key yet, within DeliveryBound, and names those that did not confirm. A
+// member is never counted as confirmed without its answer: when nobody
+// could be asked, every member is named.
+func (s *Service) undelivered(ctx context.Context, members []cluster.Member) []string {
+	var ids []uint64
+	err := errors.New("no delivery confirmation")
+	if s.deliver != nil {
+		bounded, cancel := context.WithTimeout(ctx, DeliveryBound)
+		ids, err = s.deliver(bounded)
+		cancel()
+	}
+	if err != nil {
+		ids = ids[:0]
+		for _, member := range members {
+			ids = append(ids, member.ID)
+		}
+	}
+	slices.Sort(ids)
+	out := make([]string, 0, len(ids))
+	for _, id := range slices.Compact(ids) {
+		out = append(out, strconv.FormatUint(id, 10))
+	}
+	return out
 }
 
 // voters counts the voters of members and those that answer now.

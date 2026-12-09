@@ -14,11 +14,12 @@ import (
 // the enrollment listener (docs/adr/0137 decision 6), through this member's
 // database node and its one membership change. A store without a database
 // node of its own serves none of them.
-func clusterMembershipRoutes(st *store.Store, clusterID string) api.ClusterMembership {
+func clusterMembershipRoutes(st *store.Store, bundle *enrollmentBundle) api.ClusterMembership {
 	node, ok := st.ClusterMembershipNode()
-	if !ok {
+	if !ok || bundle == nil {
 		return nil
 	}
+	clusterID := bundle.info.ClusterID
 	admissions := func(ctx context.Context) ([]clustermembers.Admission, error) {
 		rows, err := st.ClusterTransportAdmissions(ctx, clusterID)
 		if err != nil {
@@ -30,5 +31,5 @@ func clusterMembershipRoutes(st *store.Store, clusterID string) api.ClusterMembe
 		}
 		return out, nil
 	}
-	return clustermembers.New(clusterID, node, admissions, newMembershipChangeOn(node, st, clusterID))
+	return clustermembers.New(clusterID, node, admissions, newMembershipChangeOn(node, st, clusterID), revocationDelivery(st, bundle))
 }

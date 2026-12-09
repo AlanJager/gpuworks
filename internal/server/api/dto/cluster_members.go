@@ -58,6 +58,12 @@ type ClusterMemberReplaceRequest struct {
 type ClusterMembershipChangeResponse struct {
 	// Steps are replacement_promoted, left_membership and
 	// admission_revoked.
-	Steps   []string               `json:"steps"`
-	Members ClusterMembersResponse `json:"members"`
+	Steps []string `json:"steps"`
+	// RevocationUndelivered names, by id, the members whose transport did
+	// not confirm within ten seconds that it refuses the removed member's
+	// key. A member that is down applies the revocation when it starts;
+	// sending the same request again asks the others again. Empty when
+	// every member confirmed.
+	RevocationUndelivered []string               `json:"revocation_undelivered"`
+	Members               ClusterMembersResponse `json:"members"`
 }

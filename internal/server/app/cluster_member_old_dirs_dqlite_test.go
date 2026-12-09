@@ -20,6 +20,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/clustermembers"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
@@ -83,8 +85,8 @@ func keyOf(t *testing.T, list dto.ClusterMembersResponse, other *servedMember) s
 
 // replaceThroughRoute replaces old with a member that joins as name, through
 // the management route on via's enrollment listener, and serves the new
-// member. It returns the new member and the steps the replacement reported.
-func replaceThroughRoute(t *testing.T, via, old *servedMember, name string, ports proto.PortRange) (*servedMember, []string) {
+// member. It returns the new member and the route's answer.
+func replaceThroughRoute(t *testing.T, via, old *servedMember, name string, ports proto.PortRange) (*servedMember, dto.ClusterMembershipChangeResponse) {
 	t.Helper()
 	replacement := newServedMember(t, name, ports)
 	session := replacement.join(t, via)
@@ -95,12 +97,13 @@ func replaceThroughRoute(t *testing.T, via, old *servedMember, name string, port
 	replacement.awaitReady(t)
 	list := via.clusterMembers(t)
 	request := dto.ClusterMemberReplaceRequest{KeyFingerprint: keyOf(t, list, old), ReplacementKeyFingerprint: keyOf(t, list, replacement)}
+	asked := time.Now()
 	status, answer := via.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/replace", request)
 	var result dto.ClusterMembershipChangeResponse
 	if status != http.StatusOK || json.Unmarshal(answer, &result) != nil {
 		t.Fatalf("replace %s with %s: %d %s", old.name, name, status, answer)
 	}
-	t.Logf("replaced %s with %s: steps %v, members %+v", old.name, name, result.Steps, result.Members.Members)
+	t.Logf("replaced %s with %s in %s: steps %v, revocation undelivered %v, members %+v", old.name, name, time.Since(asked).Round(time.Millisecond), result.Steps, result.RevocationUndelivered, result.Members.Members)
 	if slices.ContainsFunc(result.Members.Members, func(m dto.ClusterMember) bool { return m.Address == old.database }) || result.Members.Voters != 3 {
 		t.Fatalf("after replacing %s the membership is %+v", old.name, result.Members)
 	}
@@ -110,13 +113,77 @@ func replaceThroughRoute(t *testing.T, via, old *servedMember, name string, port
 	if status != http.StatusOK || json.Unmarshal(answer, &again) != nil || again.Steps == nil || len(again.Steps) != 0 {
 		t.Fatalf("replacing %s again: %d %s", old.name, status, answer)
 	}
-	return replacement, result.Steps
+	return replacement, result
 }
 
-// GWKS-453: replacing a member that is online, through the management
-// route: the replacement joins as a spare beside three voters, the route
-// promotes it, the old member leaves the database and its admission is
-// revoked, and the three remaining members keep serving.
+// policyOf is the transport policy m's database process reads.
+func policyOf(t *testing.T, m *servedMember) identity.TransportPolicy {
+	t.Helper()
+	path, _, err := app.ClusterTransportPolicyPath(m.cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := identity.LoadTransportPolicy(path)
+	if err != nil {
+		t.Fatalf("%s's transport policy: %v", m.name, err)
+	}
+	return policy
+}
+
+// handshakeAs opens a new connection to m's database listener with old's
+// member certificate and asks who leads; m is expected to present key. On
+// old's side every key old ever knew, and key, are allowed, so a refusal
+// can only be m's.
+func handshakeAs(t *testing.T, old, m *servedMember, key string) error {
+	t.Helper()
+	read := func(name string) []byte {
+		raw, err := os.ReadFile(filepath.Join(old.cfg.DataDir, "cluster-enrollment", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return raw
+	}
+	policy := policyOf(t, old)
+	policy.AllowedKeys = append(append(slices.Clone(policy.AllowedKeys), policy.RevokedKeys...), key)
+	slices.Sort(policy.AllowedKeys)
+	policy.AllowedKeys, policy.RevokedKeys = slices.Compact(policy.AllowedKeys), []string{}
+	trust, err := identity.NewTrust(read("ca.pem"), policy.ClusterID, policy.CAFingerprint, time.Now())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+	defer cancel()
+	return cluster.ProbeMember(ctx, m.database, key, trust, read("server.pem"), read("server.key"), policy)
+}
+
+// refreshFailures counts the refresh failures m logged after offset bytes
+// of its log.
+func refreshFailures(t *testing.T, m *servedMember, offset int64) int {
+	t.Helper()
+	logged, err := os.ReadFile(m.log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return bytes.Count(logged[min(offset, int64(len(logged))):], []byte("transport authorization refresh failed"))
+}
+
+func logSize(m *servedMember) int64 {
+	info, err := os.Stat(m.log)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+// GWKS-453, GWKS-1009: replacing a member that is online, through the
+// management route, while another member is down. The replacement joins
+// as a spare beside three voters, the route promotes it, the old member
+// leaves the database and its admission is revoked. The route answers
+// once every running member confirmed that its transport refuses the old
+// key, and names the member that is down. A new handshake with the old
+// key is then refused by every running member, the member that was down
+// refuses it once it started, no member's refresh fails, a member joins
+// after the revocation, and the remaining members keep serving.
 //
 //	GPUWORKS_DQLITE_BIN=<gpuworks-dqlite> GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 \
 //	  go test -tags dqlite,nosqlite3 -count=1 -timeout 40m -run '^TestAnOnlineMemberIsReplacedThroughTheRoute$' ./internal/server/app
@@ -134,37 +201,86 @@ func TestAnOnlineMemberIsReplacedThroughTheRoute(t *testing.T) {
 	if list.Voters != 3 || list.AnsweringVoters != 3 || len(list.Members) != 3 {
 		t.Fatalf("formed cluster lists %+v", list)
 	}
-	status, answer := first.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/remove", dto.ClusterMemberRemoveRequest{KeyFingerprint: keyOf(t, list, first)})
+	firstKey, secondKey, thirdKey := keyOf(t, list, first), keyOf(t, list, second), keyOf(t, list, third)
+	status, answer := first.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/remove", dto.ClusterMemberRemoveRequest{KeyFingerprint: firstKey})
 	if status != http.StatusConflict || !bytes.Contains(answer, []byte(`"CLUSTER_MEMBER_REMOVAL_SELF"`)) {
 		t.Fatalf("self removal: %d %s", status, answer)
 	}
 	// A removal down to two members is refused without force.
-	status, answer = first.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/remove", dto.ClusterMemberRemoveRequest{KeyFingerprint: keyOf(t, list, third)})
+	status, answer = first.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/remove", dto.ClusterMemberRemoveRequest{KeyFingerprint: thirdKey})
 	if status != http.StatusConflict || !bytes.Contains(answer, []byte(`"CLUSTER_MEMBER_REMOVAL_TOO_FEW_MEMBERS"`)) {
 		t.Fatalf("removal to two members: %d %s", status, answer)
 	}
+	// The old member's key opens a connection before it is revoked.
+	if err := handshakeAs(t, third, first, firstKey); err != nil {
+		t.Fatalf("a handshake with the third member's key before its revocation: %v", err)
+	}
 
-	watch := watchReadiness(first, second)
-	fourth, steps := replaceThroughRoute(t, first, third, "fourth", ports)
-	third.stop(t)
+	second.stop(t)
+	servedEventually(t, "first ready with the second member down", 2*time.Minute, func() bool { return first.ready() == http.StatusOK })
+	offsets := map[*servedMember]int64{first: logSize(first)}
+	watch := watchReadiness(first)
+	fourth, result := replaceThroughRoute(t, first, third, "fourth", ports)
+	answered := time.Now()
 	unready := watch.end()
-	if !slices.Equal(steps, []string{clustermembers.StepReplacementPromoted, clustermembers.StepLeftMembership, clustermembers.StepAdmissionRevoked}) {
-		t.Fatalf("online replacement took steps %v", steps)
+	if !slices.Equal(result.Steps, []string{clustermembers.StepReplacementPromoted, clustermembers.StepLeftMembership, clustermembers.StepAdmissionRevoked}) {
+		t.Fatalf("online replacement took steps %v", result.Steps)
+	}
+	secondID := ""
+	for _, m := range list.Members {
+		if m.KeyFingerprint == secondKey {
+			secondID = m.ID
+		}
+	}
+	if !slices.Equal(result.RevocationUndelivered, []string{secondID}) {
+		t.Fatalf("revocation undelivered on %v, want only the second member's %s", result.RevocationUndelivered, secondID)
 	}
 	for name, spell := range unready {
 		if spell > 10*time.Second {
 			t.Errorf("%s was not ready for %s without a break during the replacement (refusals %v)", name, spell, watch.refusals)
 		}
 	}
+	// Every running member refuses the old key now: the route answered
+	// after each confirmed, within clustermembers.DeliveryBound of the
+	// revocation.
+	fourthKey := keyOf(t, fourth.clusterMembers(t), fourth)
+	for m, key := range map[*servedMember]string{first: firstKey, fourth: fourthKey} {
+		policy := policyOf(t, m)
+		if !slices.Contains(policy.RevokedKeys, thirdKey) || slices.Contains(policy.AllowedKeys, thirdKey) || !slices.Contains(policy.AllowedKeys, fourthKey) {
+			t.Fatalf("%s's transport policy after the replacement: %+v", m.name, policy)
+		}
+		err := handshakeAs(t, third, m, key)
+		if err == nil {
+			t.Fatalf("%s accepted a new handshake with the revoked key", m.name)
+		}
+		t.Logf("%s refused a new handshake with the revoked key %s after the route answered: %v", m.name, time.Since(answered).Round(time.Millisecond), err)
+	}
+	third.stop(t)
+
+	// The member that was down catches up when it starts: it refuses the
+	// old key and confirms, and so the same request no longer names it.
+	offsets[second] = logSize(second)
+	second.start(t)
+	servedEventually(t, "the second member's policy has the revocation", clustermembers.DeliveryBound, func() bool {
+		return slices.Contains(policyOf(t, second).RevokedKeys, thirdKey)
+	})
+	if err := handshakeAs(t, third, second, secondKey); err == nil {
+		t.Fatal("the restarted member accepted a new handshake with the revoked key")
+	} else {
+		t.Logf("second, restarted, refused a new handshake with the revoked key: %v", err)
+	}
+	request := dto.ClusterMemberReplaceRequest{KeyFingerprint: thirdKey, ReplacementKeyFingerprint: fourthKey}
+	status, answer = first.enrollmentCall(t, http.MethodPost, "/api/v1/cluster/members/replace", request)
+	var again dto.ClusterMembershipChangeResponse
+	if status != http.StatusOK || json.Unmarshal(answer, &again) != nil || len(again.Steps) != 0 || again.RevocationUndelivered == nil || len(again.RevocationUndelivered) != 0 {
+		t.Fatalf("replacement asked again after the second member started: %d %s", status, answer)
+	}
 	servedEventually(t, "three voters that answer after the replacement", time.Minute, func() bool {
 		list := fourth.clusterMembers(t)
 		return list.Voters == 3 && list.AnsweringVoters == 3 && len(list.Members) == 3
 	})
 
-	// The remaining members keep working after a revocation that was
-	// made while they ran: one restarts, and another member joins.
-	second.stop(t)
-	second.start(t)
+	// A member joins after the revocation.
 	fifth := newServedMember(t, "fifth", ports)
 	session := fifth.join(t, first)
 	if err := session.Close(); err != nil {
@@ -174,6 +290,14 @@ func TestAnOnlineMemberIsReplacedThroughTheRoute(t *testing.T) {
 	fifth.awaitReady(t)
 	for _, m := range []*servedMember{first, second, fourth} {
 		m.awaitReady(t)
+	}
+	// No refresh failed after the revocation, on any member that ran
+	// through it or started after it.
+	offsets[fourth] = 0
+	for m, offset := range offsets {
+		if n := refreshFailures(t, m, offset); n != 0 {
+			t.Errorf("%s logged %d transport authorization refresh failures after the revocation", m.name, n)
+		}
 	}
 }
 
@@ -235,10 +359,17 @@ func TestTwoReplacedMembersOldDataDoesNotServe(t *testing.T) {
 	// its own demotion and removal.
 	third.stop(t)
 	servedEventually(t, "first ready with the third member down", 2*time.Minute, func() bool { return first.ready() == http.StatusOK })
-	fourth, _ := replaceThroughRoute(t, first, third, "fourth", ports)
+	fourth, result := replaceThroughRoute(t, first, third, "fourth", ports)
+	if len(result.RevocationUndelivered) != 0 {
+		t.Fatalf("the running members did not confirm the third member's revocation: %v", result.RevocationUndelivered)
+	}
 	second.stop(t)
 	servedEventually(t, "first ready with the second member down", 2*time.Minute, func() bool { return first.ready() == http.StatusOK })
-	fifth, _ := replaceThroughRoute(t, first, second, "fifth", ports)
+	// The second replacement joins a member after a revocation.
+	fifth, result := replaceThroughRoute(t, first, second, "fifth", ports)
+	if len(result.RevocationUndelivered) != 0 {
+		t.Fatalf("the running members did not confirm the second member's revocation: %v", result.RevocationUndelivered)
+	}
 
 	first.stop(t)
 	fourth.stop(t)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -28,6 +29,11 @@ type fakeCluster struct {
 	revokeErr  error
 	refuse     error // the removal rules' refusal
 	calls      []string
+	// undelivered are the members whose transport does not confirm a
+	// revocation; deliverErr means none could be asked.
+	undelivered []uint64
+	deliverErr  error
+	delivered   int
 }
 
 func key(n int) string { return strings.Repeat(string(rune('a'+n)), 64) }
@@ -119,7 +125,15 @@ func threeAndASpare() *fakeCluster {
 	return f
 }
 
-func (f *fakeCluster) service() *Service { return New("cluster", f, f.list, f) }
+func (f *fakeCluster) deliver(ctx context.Context) ([]uint64, error) {
+	if deadline, ok := ctx.Deadline(); !ok || time.Until(deadline) > DeliveryBound {
+		return nil, errors.New("a delivery is asked for without its bound")
+	}
+	f.delivered++
+	return slices.Clone(f.undelivered), f.deliverErr
+}
+
+func (f *fakeCluster) service() *Service { return New("cluster", f, f.list, f, f.deliver) }
 
 func codeOf(t *testing.T, err error) (string, map[string]any) {
 	t.Helper()
@@ -174,10 +188,43 @@ func TestARemovalReportsItsStepsAndRunsAgainWithoutAny(t *testing.T) {
 	if !slices.Equal(got.Steps, []string{StepLeftMembership, StepAdmissionRevoked}) || !slices.Equal(f.calls, []string{"remove", "revoke"}) || len(got.Members.Members) != 3 {
 		t.Fatalf("removal: steps %v, calls %v, members %+v", got.Steps, f.calls, got.Members.Members)
 	}
+	if got.RevocationUndelivered == nil || len(got.RevocationUndelivered) != 0 || f.delivered != 1 {
+		t.Fatalf("removal delivered: %#v after %d confirmations", got.RevocationUndelivered, f.delivered)
+	}
 	f.calls = nil
 	again, err := svc.Remove(t.Context(), dto.ClusterMemberRemoveRequest{KeyFingerprint: key(4)})
-	if err != nil || again.Steps == nil || len(again.Steps) != 0 || len(f.calls) != 0 {
-		t.Fatalf("second removal: %v, steps %#v, calls %v", err, again.Steps, f.calls)
+	if err != nil || again.Steps == nil || len(again.Steps) != 0 || len(f.calls) != 0 || f.delivered != 2 {
+		t.Fatalf("second removal: %v, steps %#v, calls %v, confirmations %d", err, again.Steps, f.calls, f.delivered)
+	}
+}
+
+// GWKS-1009: a removal answers only after the running members confirmed
+// that their transport refuses the removed key, or names those that did
+// not; it never counts a member as confirmed without its answer, and a
+// refused removal asks nobody.
+func TestARemovalNamesTheMembersThatDidNotConfirmItsRevocation(t *testing.T) {
+	f := threeAndASpare()
+	f.undelivered = []uint64{3, 2, 3}
+	got, err := f.service().Remove(t.Context(), dto.ClusterMemberRemoveRequest{KeyFingerprint: key(4)})
+	if err != nil || !slices.Equal(got.RevocationUndelivered, []string{"2", "3"}) {
+		t.Fatalf("partly delivered removal: %v, undelivered %v", err, got.RevocationUndelivered)
+	}
+	// Nobody could be asked: every member is named.
+	f.undelivered, f.deliverErr = nil, errors.New("this member's certificate cannot be read")
+	got, err = f.service().Remove(t.Context(), dto.ClusterMemberRemoveRequest{KeyFingerprint: key(4)})
+	if err != nil || !slices.Equal(got.RevocationUndelivered, []string{"1", "2", "3"}) {
+		t.Fatalf("unconfirmed removal: %v, undelivered %v", err, got.RevocationUndelivered)
+	}
+	// Without a way to ask, likewise.
+	got, err = New("cluster", f, f.list, f, nil).Remove(t.Context(), dto.ClusterMemberRemoveRequest{KeyFingerprint: key(4)})
+	if err != nil || !slices.Equal(got.RevocationUndelivered, []string{"1", "2", "3"}) {
+		t.Fatalf("removal without a delivery: %v, undelivered %v", err, got.RevocationUndelivered)
+	}
+	// A refused removal revokes nothing and asks nobody.
+	refused := threeAndASpare()
+	refused.refuse = ErrRemovalLeavesTooFewMembers
+	if _, err := refused.service().Remove(t.Context(), dto.ClusterMemberRemoveRequest{KeyFingerprint: key(3)}); err == nil || refused.delivered != 0 {
+		t.Fatalf("refused removal: %v after %d confirmations", err, refused.delivered)
 	}
 }
 
@@ -322,5 +369,45 @@ func TestAReplacementOfAMemberTheLeaderAlreadyDemotedOnlyRemovesIt(t *testing.T)
 	got, err := f.service().Replace(t.Context(), dto.ClusterMemberReplaceRequest{KeyFingerprint: key(3), ReplacementKeyFingerprint: key(4)})
 	if err != nil || !slices.Equal(got.Steps, []string{StepLeftMembership, StepAdmissionRevoked}) || !slices.Equal(f.calls, []string{"remove", "revoke"}) {
 		t.Fatalf("replacement of a demoted member: %v, steps %v, calls %v", err, got.Steps, f.calls)
+	}
+}
+
+// GWKS-1009: a member counts as confirmed only once it answers with the
+// revision read after the revocation, or a later one; errors and older
+// revisions are asked again until the bound ends, and the members are
+// asked side by side.
+func TestARevocationIsConfirmedOnlyByARevisionThatIncludesIt(t *testing.T) {
+	answers := map[uint64][]struct {
+		revision uint64
+		err      error
+	}{
+		1: {{0, errors.New("connection refused")}, {6, nil}, {0, errors.New("runtime transport has not applied the current authorization snapshot")}, {7, nil}},
+		2: {{8, nil}},
+		3: {{6, nil}},
+	}
+	var mu sync.Mutex
+	asked := map[uint64]int{}
+	ask := func(_ context.Context, id uint64) (uint64, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		list := answers[id]
+		answer := list[min(asked[id], len(list)-1)]
+		asked[id]++
+		return answer.revision, answer.err
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	begun := time.Now()
+	undelivered := ConfirmEach(ctx, 7, []uint64{1, 2, 3}, ask)
+	if !slices.Equal(undelivered, []uint64{3}) || asked[1] != 4 || asked[2] != 1 {
+		t.Fatalf("undelivered %v after %v answers", undelivered, asked)
+	}
+	// The member that never confirms holds the answer only until the
+	// bound, and the others were not waited for one after the other.
+	if waited := time.Since(begun); waited > 3*time.Second+time.Second {
+		t.Fatalf("an unconfirmed member held the answer for %s", waited)
+	}
+	if len(ConfirmEach(ctx, 7, nil, ask)) != 0 {
+		t.Fatal("no members, yet some are undelivered")
 	}
 }

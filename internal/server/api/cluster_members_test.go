@@ -178,7 +178,7 @@ func TestClusterMembershipWireFormat(t *testing.T) {
 			{ID: "7", Address: "10.0.0.7:9001", Role: "spare", Answers: false, KeyFingerprint: "", Admission: "none"},
 		}},
 	}
-	fake.result = dto.ClusterMembershipChangeResponse{Steps: []string{"left_membership", "admission_revoked"}, Members: fake.list}
+	fake.result = dto.ClusterMembershipChangeResponse{Steps: []string{"left_membership", "admission_revoked"}, RevocationUndelivered: []string{"7"}, Members: fake.list}
 	rig := newMembershipRig(t, fake)
 
 	listJSON := `{"cluster_id":"c1","leader":"2","voters":3,"answering_voters":2,"members":[` +
@@ -190,7 +190,7 @@ func TestClusterMembershipWireFormat(t *testing.T) {
 	}
 
 	rec = rig.do(t, http.MethodPost, "/api/v1/cluster/members/remove", rig.session, `{"key_fingerprint":"`+memberKey("a")+`","force":true}`)
-	if want := `{"steps":["left_membership","admission_revoked"],"members":` + listJSON + `}`; rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
+	if want := `{"steps":["left_membership","admission_revoked"],"revocation_undelivered":["7"],"members":` + listJSON + `}`; rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("removal: %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
 	if !slices.Equal(fake.removed, []dto.ClusterMemberRemoveRequest{{KeyFingerprint: memberKey("a"), Force: true}}) {
@@ -208,9 +208,10 @@ func TestClusterMembershipWireFormat(t *testing.T) {
 		t.Fatalf("replacement: %d %s, decoded as %+v", rec.Code, rec.Body, fake.replaced)
 	}
 
-	// An answer without steps still carries the array.
-	empty, err := json.Marshal(dto.ClusterMembershipChangeResponse{Steps: []string{}})
-	if err != nil || !strings.HasPrefix(string(empty), `{"steps":[],`) {
+	// An answer without steps or members to wait for still carries the
+	// arrays.
+	empty, err := json.Marshal(dto.ClusterMembershipChangeResponse{Steps: []string{}, RevocationUndelivered: []string{}})
+	if err != nil || !strings.HasPrefix(string(empty), `{"steps":[],"revocation_undelivered":[],`) {
 		t.Fatalf("no steps encode as %s", empty)
 	}
 

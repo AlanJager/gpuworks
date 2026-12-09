@@ -54,7 +54,7 @@ func prepareEnrollmentServerWithOwner(bundle *enrollmentBundle, st *store.Store,
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	handler, err := api.ClusterEnrollmentRouter(ctx, api.ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: bundle.issuer, PublicURL: bundle.info.PublicURL, StorageTier: bundle.info.StorageTier,
-		Membership: clusterMembershipRoutes(st, bundle.info.ClusterID)})
+		Membership: clusterMembershipRoutes(st, bundle)})
 	if err != nil {
 		return nil, err
 	}
