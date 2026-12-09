@@ -998,7 +998,7 @@ ADR 0100。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当�
 _Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
 
 **登录限流 — Login Throttle**:
-ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。不落库，不是[[账号状态]]，也从不写锁定。
+ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。失败只指凭据被拒（`INVALID_CREDENTIALS`）与账号拒绝（`USER_DISABLED`、`ACCOUNT_LOCKED`）；服务端没能校验凭据（读不到账号、回 503）的尝试只结束，不计失败（ADR 0100 补充 2026-12-09）。不落库，不是[[账号状态]]，也从不写锁定。
 _Avoid_: 锁定、锁定账号
 
 **停用租户 — Disabled Tenant**:

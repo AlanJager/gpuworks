@@ -152,7 +152,7 @@ Switch both ends on together. When the server lists the entry but the entry send
 
 ### The Entry Must Pass the Client Address
 
-The login throttle counts per client address (and separately per account name): after 5 failed logins from one address in all (the count clears only 30 minutes after the last attempt that was not refused), logins from that address get 429 `LOGIN_THROTTLED`, and the backoff doubles with each further failure up to 15 minutes; logins in flight plus uncleared failures reaching 5 also get 429, and past that only one login at a time is let through. A successful login does not clear the address's count, so that a known account cannot cover guesses at other accounts. So when the server is behind an entry that opens its own connection to the server (or source-NATs), so that the server sees the entry's address (a reverse proxy, a load balancer, a VIP that forwards connections; a single server or a control-plane cluster alike), the entry must hand the real client address to the server, in one of two ways:
+The login throttle counts per client address (and separately per account name): after 5 failed logins from one address in all (a wrong username or password, or a disabled or locked account; a login the server answered 503 because of its own error does not count) (the count clears only 30 minutes after the last attempt that was not refused), logins from that address get 429 `LOGIN_THROTTLED`, and the backoff doubles with each further failure up to 15 minutes; logins in flight plus uncleared failures reaching 5 also get 429, and past that only one login at a time is let through. A successful login does not clear the address's count, so that a known account cannot cover guesses at other accounts. So when the server is behind an entry that opens its own connection to the server (or source-NATs), so that the server sees the entry's address (a reverse proxy, a load balancer, a VIP that forwards connections; a single server or a control-plane cluster alike), the entry must hand the real client address to the server, in one of two ways:
 
 - A layer-7 entry (Nginx, a layer-7 load balancer) carries the client in `X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` in the Nginx configuration above), and the source address the entry connects to the server from is listed in `trusted_proxies` (`--trusted-proxies`).
 - A layer-4 entry sends the PROXY protocol header, and the entry's source address is listed in `proxy_protocol_from` (`--proxy-protocol-from`); see the previous section.
@@ -283,7 +283,7 @@ If verification fails, first check the server and reverse proxy logs. Check trus
 
 <!-- translation-source-sha256: 9158a1925942c1f405d56136a523969834a06a0546213ae7011af2aea959eff3 ### Layer-4 Entry (HAProxy TCP Mode) -->
 
-<!-- translation-source-sha256: 786e541014d599980435ffa945e3e64b813dbccd18a30cb5a893b266b2f24471 ### The Entry Must Pass the Client Address -->
+<!-- translation-source-sha256: 23e26ce9686f5072e8a58be309b841834ea6bf671a31206f2d1796af71ab73b9 ### The Entry Must Pass the Client Address -->
 
 <!-- translation-source-sha256: 0a60dc338ef02b0fafac6d0e24ec2489ee2c6c8f95d465c76469798668e9284a ## Gateway Capacity and Host Tuning -->
 
