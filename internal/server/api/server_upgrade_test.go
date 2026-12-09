@@ -218,9 +218,11 @@ func TestUpdatesSendTheUpgradeCommandForEveryBlocker(t *testing.T) {
 		{"no_service_manager", "",
 			`"self_upgrade_blocker":"no_service_manager","upgrade_command":"sudo gpuworks upgrade"}`,
 			`"self_upgrade_blocker":"no_service_manager","upgrade_command":"sudo gpuworks upgrade --archive \u003cfile\u003e"}`},
+		// No upgrade command; the supervise commands that fix it follow
+		// (TestUpdatesSendTheSuperviseCommandsForAnInstalledServerNothingRestarts).
 		{"no_service_manager", "/opt/gpuworks/server",
-			`"self_upgrade_blocker":"no_service_manager","install_dir":"/opt/gpuworks/server"}`,
-			`"self_upgrade_blocker":"no_service_manager","install_dir":"/opt/gpuworks/server"}`},
+			`"self_upgrade_blocker":"no_service_manager","install_dir":"/opt/gpuworks/server","supervise_host_command":`,
+			`"self_upgrade_blocker":"no_service_manager","install_dir":"/opt/gpuworks/server","supervise_host_command":`},
 		{"cluster_member", "/opt/gpuworks/server",
 			`"self_upgrade_blocker":"cluster_member","install_dir":"/opt/gpuworks/server"}`,
 			`"self_upgrade_blocker":"cluster_member","install_dir":"/opt/gpuworks/server"}`},
@@ -248,6 +250,69 @@ func TestUpdatesSendTheUpgradeCommandForEveryBlocker(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An installed server nothing would restart is fixed by putting it behind
+// its supervisor, and the two commands that do it are the server's: on its
+// host `restart --dir` hands it to the supervisor, and in a container the
+// supervised serve becomes the start command. Every other server gets
+// neither, and the page builds none of its own (GWKS-975).
+func TestUpdatesSendTheSuperviseCommandsForAnInstalledServerNothingRestarts(t *testing.T) {
+	cases := []struct {
+		blocker, installDir string
+		tail                string // the expected server object's tail
+	}{
+		{"no_service_manager", "/opt/gpuworks/server",
+			`"self_upgrade_blocker":"no_service_manager","install_dir":"/opt/gpuworks/server",` +
+				`"supervise_host_command":"/opt/gpuworks/server/gpuworks restart --dir /opt/gpuworks/server",` +
+				`"supervise_container_command":"/opt/gpuworks/server/gpuworks serve --supervise --config /opt/gpuworks/server/server.yaml"}`},
+		// Started without an installation: nothing to supervise, the CLI it is.
+		{"no_service_manager", "",
+			`"self_upgrade_blocker":"no_service_manager","upgrade_command":"sudo gpuworks upgrade"}`},
+		{"", "/opt/gpuworks/server",
+			`"self_upgrade":true,"install_dir":"/opt/gpuworks/server"}`},
+		{"not_writable", "/opt/gpuworks/server",
+			`"self_upgrade_blocker":"not_writable","install_dir":"/opt/gpuworks/server","upgrade_command":"sudo gpuworks upgrade"}`},
+		{"cluster_member", "/opt/gpuworks/server",
+			`"self_upgrade_blocker":"cluster_member","install_dir":"/opt/gpuworks/server"}`},
+		{"shared_root", "/opt/gpuworks",
+			`"self_upgrade_blocker":"shared_root","install_dir":"/opt/gpuworks","upgrade_command":"sudo /opt/gpuworks/gpuworks upgrade"}`},
+	}
+	for _, c := range cases {
+		name := c.blocker
+		if name == "" {
+			name = "self_upgrade"
+		}
+		t.Run(name+"_"+map[bool]string{true: "dir", false: "nodir"}[c.installDir != ""], func(t *testing.T) {
+			run := newUpgradeRun(t, &upgradingServer{blocker: c.blocker, installDir: c.installDir}, newTestChannel(t))
+			rec := run.do(http.MethodGet, "/api/v1/updates", "", "")
+			if rec.Code != http.StatusOK || !strings.HasSuffix(serverObject(t, rec.Body.Bytes()), c.tail) {
+				t.Fatalf("updates = %d %s, want the server object to end with %s", rec.Code, rec.Body.String(), c.tail)
+			}
+			// The supervise commands do not depend on the channel.
+			offline, _, _ := noChannelRun(t)
+			offline.deps.Server = &upgradingServer{blocker: c.blocker, installDir: c.installDir}
+			offline.router = Router(offline.deps)
+			rec = offline.do(http.MethodGet, "/api/v1/updates", "", "")
+			got := serverObject(t, rec.Body.Bytes())
+			if want := strings.Contains(c.tail, "supervise_"); strings.Contains(got, "supervise_") != want ||
+				(want && !strings.HasSuffix(got, c.tail)) {
+				t.Fatalf("offline: server = %s, want supervise commands %v as %s", got, want, c.tail)
+			}
+		})
+	}
+}
+
+// serverObject is the literal "server" object of an updates answer, as sent.
+func serverObject(t *testing.T, body []byte) string {
+	t.Helper()
+	var out struct {
+		Server json.RawMessage `json:"server"`
+	}
+	if err := json.Unmarshal(body, &out); err != nil {
+		t.Fatalf("updates body %s: %v", body, err)
+	}
+	return string(out.Server)
 }
 
 // An install in the agent's shared root says so, names its directory and
