@@ -58,7 +58,9 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 			vectors:
 				// 128 covers the Ascend 950PR class, whose profiles ask for
 				// more than any 64 or 96 GiB card can offer.
-				for _, memory := range []float64{64, 96, 128} {
+				// Try 32 last so 32 GiB-only profiles get a preview while
+				// existing profiles keep their first accepted test vector.
+				for _, memory := range []float64{64, 96, 128, 32} {
 					for _, count := range []int{1, 2, 4, 8, 16, 32} {
 						memories := make([]float64, count)
 						names := make([]string, count)
