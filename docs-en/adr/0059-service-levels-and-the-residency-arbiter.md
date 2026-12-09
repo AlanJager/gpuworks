@@ -224,7 +224,7 @@ The original decision only says how a holder yields when a waiter is there, and 
 The senders handle it this way:
 
 - The arbiter leaves such a holder until it serves (decision 3 above), and no longer past the limit.
-- A schedule's sleep is claimed and carried out as usual: the replicas still waking are held back, the others sleep and an `AUTO_SLEEP` is recorded (with `instances`); the ones held back are kept in this term's memory, and every tick orders a sleep of them alone again, so they sleep once the wake lands or the limit passes, with another `AUTO_SLEEP`. When every replica is still waking it waits in memory the same way. Only when it is still not done past the catch-up window (12 hours) is it given up, recorded as `SCHEDULE_ACTION_SKIPPED` (`reason_code: SLEEP_WAKE_IN_FLIGHT`). The memory does not pass to a new term on a leader change: the replicas held back stay awake until the next scheduled sleep.
+- A schedule's sleep is claimed and carried out as usual: the replicas still waking are held back, the others sleep and an `AUTO_SLEEP` is recorded (with `instances`); the ones held back are kept in this term's memory, and every tick orders a sleep of them alone again, so they sleep once the wake lands or the limit passes, with another `AUTO_SLEEP`. When every replica is still waking it waits in memory the same way. Only when it is still not done past the catch-up window (12 hours) is it given up, recorded as `SCHEDULE_ACTION_SKIPPED` (`reason_code: SLEEP_WAKE_IN_FLIGHT`). The memory does not pass to a new term on a leader change: the replicas held back stay awake until the next scheduled sleep (a new term re-deriving them from events is GWKS-1041).
 - An operator's sleep of one replica gets a 409; a sleep of the deployment or of one PD role gets a 200 with the other replicas asleep, and the response's `held_back` lists the ones held back, one entry each; the console uses `waited_sec` and `limit_sec` to say how long it may take.
 - An operator's yielding wake: when an occupant that has to give way is still waking (within the limit), it gets a 409 with the same code, and nothing is put to sleep.
 
@@ -259,4 +259,4 @@ The guard makes up for the agent's report not saying which order it answers. Onc
 
 <!-- translation-source-sha256: 551dec321909593aa3f07ca23f9a6dc15939685638b040c0a6777faa82f47b6a ## Amendment (2026-11-13): After a Server Restart, Read Back the Scheduling State That Can Be Told -->
 
-<!-- translation-source-sha256: 0a6b99182d2009a33da58f8d1c726667ea8bfadbb75fd561c6462869719aa564 ## Amendment (2026-12-09): When What a Card Is Charged Exceeds Its Memory, the Arbiter Corrects It by the Yield Rule -->
+<!-- translation-source-sha256: 5a15a00632d3494891af0460bc85d5fc3bd0026babcef5781101edbb5295e0bb ## Amendment (2026-12-09): When What a Card Is Charged Exceeds Its Memory, the Arbiter Corrects It by the Yield Rule -->
