@@ -1421,6 +1421,7 @@ var migrations = []migration{
 	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 	{Version: 301, Name: "instance_replaces", Apply: addInstanceReplaces},
 	{Version: 303, Name: "batch_file_sha256", Apply: addBatchFileSHA256},
+	{Version: 304, Name: "debug_session_records", Apply: createDebugSessionRecords},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

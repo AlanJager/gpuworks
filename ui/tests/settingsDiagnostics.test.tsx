@@ -111,6 +111,22 @@ test("an open collection shows its nodes and stops", async () => {
   await waitFor(() => assert.equal(api.stops(), 1));
 });
 
+test("a collection that ended with the leader change says so, and a new one can start", async () => {
+  // The record a new leader shows for a session that ran on the member that
+  // led before: no nodes and no bytes of its own.
+  const session = {
+    id: "s0", started_by: "admin", started_at: "2026-11-02T10:00:00Z", until: "2026-11-02T10:10:00Z", max_bytes: 0,
+    deployment_ids: [], open: false, ended: "leader_change", ended_at: "2026-11-02T10:03:00Z",
+    server_log_bytes: 0, request_bytes: 0, requests: 0, nodes: [],
+  };
+  stub({ debug: () => ({ session, limits }) });
+  renderWith(<DebugSessionCard />);
+  assert.ok(await screen.findByText(new RegExp(d.debug.ended.leader_change)));
+  assert.ok(screen.getByText(d.debug.last));
+  assert.equal(screen.queryByRole("button", { name: d.debug.stop }), null);
+  await waitFor(() => assert.equal((screen.getByRole("button", { name: d.debug.start }) as HTMLButtonElement).disabled, false));
+});
+
 test("a member sees the collection but cannot start one; a load failure is said", async () => {
   stub({ role: "member" });
   renderWith(<DebugSessionCard />);

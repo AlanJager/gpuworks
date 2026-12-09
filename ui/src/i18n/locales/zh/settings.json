@@ -578,7 +578,9 @@
       "ended": {
         "deadline": "到时自动结束",
         "size_limit": "写满大小自动结束",
-        "stopped": "手动停止"
+        "stopped": "手动停止",
+        "leader_change": "已随换主结束",
+        "server_stopped": "随服务停止结束"
       },
       "node": "节点",
       "nodeStateTitle": "状态",

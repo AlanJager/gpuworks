@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/server/api"
@@ -28,6 +29,7 @@ func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability,
 		return nil
 	}
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, diagnosticsScope{st}, log)
+	m.SetRecords(debugSessionRecords{st})
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnosticsSources{st: st, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
 	if members := newClusterDiagnostics(cfg); members != nil {
@@ -38,6 +40,30 @@ func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability,
 		m.SetBundlePeers(peers)
 	}
 	return m
+}
+
+// debugSessionRecords keeps the debug sessions' records in the replicated
+// store (store.DebugSessionRecord).
+type debugSessionRecords struct{ st *store.Store }
+
+func (r debugSessionRecords) OpenDebugSession(ctx context.Context, rec diagnostics.SessionRecord) error {
+	return r.st.OpenDebugSession(ctx, store.DebugSessionRecord{ID: rec.ID, StartedBy: rec.StartedBy, StartedAt: rec.StartedAt, Until: rec.Until})
+}
+
+func (r debugSessionRecords) EndDebugSession(ctx context.Context, id string, reason diagnostics.EndReason, at time.Time) error {
+	return r.st.EndDebugSession(ctx, id, string(reason), at)
+}
+
+func (r debugSessionRecords) EndOpenDebugSessions(ctx context.Context, keep string, reason diagnostics.EndReason, at time.Time) ([]string, error) {
+	return r.st.EndOpenDebugSessions(ctx, keep, string(reason), at)
+}
+
+func (r debugSessionRecords) LastDebugSession(ctx context.Context) (diagnostics.SessionRecord, bool, error) {
+	rec, ok, err := r.st.LastDebugSession(ctx)
+	if !ok || err != nil {
+		return diagnostics.SessionRecord{}, ok, err
+	}
+	return diagnostics.SessionRecord{ID: rec.ID, StartedBy: rec.StartedBy, StartedAt: rec.StartedAt, Until: rec.Until, Ended: diagnostics.EndReason(rec.Ended), EndedAt: rec.EndedAt}, true, nil
 }
 
 // installBackupsDir is the upgrade backups directory of the installation

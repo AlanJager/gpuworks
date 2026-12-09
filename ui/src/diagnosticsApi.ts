@@ -30,7 +30,7 @@ export interface DebugSession {
   deployment_ids: number[];
   nodes: DebugSessionNode[];
   open: boolean;
-  // deadline, size_limit or stopped.
+  // deadline, size_limit, stopped, leader_change or server_stopped.
   ended?: string;
   ended_at?: string;
   server_log_bytes: number;

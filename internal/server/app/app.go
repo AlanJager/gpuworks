@@ -35,6 +35,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/expose"
 	"gpuworks.ai/gpuworks/internal/server/healthcheck"
 	"gpuworks.ai/gpuworks/internal/server/hub"
@@ -116,6 +117,9 @@ type App struct {
 	// notices the console's notice bell.
 	usage   *usageReporter
 	notices *noticeService
+	// debugSessions runs the debug sessions; nil when the server has no
+	// debug tee. Its debug_session worker ends a session with the term.
+	debugSessions *diagnostics.Manager
 	// scaleReplicas sets a deployment's replica count as the API does
 	// (planning.Scaling, which the handlers share), for the scheduling
 	// automation's replica schedules.
@@ -301,6 +305,9 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	obs.reachMembers(a)
 	ctrl.SetInstanceViews(px, obs)
 	diag := newDiagnostics(cfg, st, h, obs, px, a.memberBundles(), log)
+	if m, ok := diag.(*diagnostics.Manager); ok {
+		a.debugSessions = m
+	}
 	obs.SetDeploymentResolver(obsingest.WrapDeploymentLookup(func(instanceUUID string) (uint, error) {
 		inst, err := st.InstanceByUUID(instanceUUID)
 		if err != nil {

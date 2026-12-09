@@ -52,6 +52,7 @@ var leaderHandoverCells = map[string]handoverCells{
 	"card_health":                handoverGap("no row raises a card failure across an event"),
 	"usage_report":               handoverGap("O5 checks the trace export only; the daily delivery is not driven"),
 	"notices":                    handoverGap("the matrix publishes no distribution channel"),
+	"debug_session":              handoverGap("no row opens a debug session across an event; TestADebugSessionEndsWithItsTerm ends one with a term on one member"),
 	"batches":                    handoverGap("no row runs a batch across an event"),
 	"usage_rollup":               handoverGap("no row has a finished day to roll up during the run"),
 	"usage_backfill":             handoverGap("no row has a request log to fill from"),

@@ -53,7 +53,7 @@ func (a *apiHandlers) debugSessionState(s diagnostics.DebugSession, ok bool) dto
 	}
 	session := dto.DebugSession{
 		ID: s.ID, StartedBy: s.StartedBy, StartedAt: s.StartedAt.UTC().Format(time.RFC3339), Until: s.Until.UTC().Format(time.RFC3339),
-		MaxBytes: s.MaxBytes, DeploymentIDs: s.DeploymentIDs, Nodes: []dto.DebugSessionNode{}, Open: s.Open, Ended: s.Ended,
+		MaxBytes: s.MaxBytes, DeploymentIDs: s.DeploymentIDs, Nodes: []dto.DebugSessionNode{}, Open: s.Open, Ended: string(s.Ended),
 		ServerLogBytes: s.ServerLogBytes, RequestBytes: s.RequestBytes, Requests: s.Requests,
 	}
 	if session.DeploymentIDs == nil {

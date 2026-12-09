@@ -578,7 +578,9 @@
       "ended": {
         "deadline": "ended at its deadline",
         "size_limit": "ended at its size limit",
-        "stopped": "stopped"
+        "stopped": "stopped",
+        "leader_change": "ended with the leader change",
+        "server_stopped": "ended when the server stopped"
       },
       "node": "Node",
       "nodeStateTitle": "State",

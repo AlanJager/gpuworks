@@ -38,7 +38,8 @@ type DebugSession struct {
 	DeploymentIDs []uint             `json:"deployment_ids"`
 	Nodes         []DebugSessionNode `json:"nodes"`
 	Open          bool               `json:"open"`
-	// Ended is why a closed session ended: deadline, size_limit or stopped.
+	// Ended is why a closed session ended: deadline, size_limit, stopped,
+	// leader_change (its leadership term ended) or server_stopped.
 	Ended          string `json:"ended,omitempty"`
 	EndedAt        string `json:"ended_at,omitempty"`
 	ServerLogBytes int64  `json:"server_log_bytes"`

@@ -5,6 +5,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 )
 
@@ -91,6 +92,11 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		leaderterm.Leader("notices",
 			leaderterm.Forgets("the fetched notices are a cache the next fetch fills again; the read marks are in the store"),
 			a.notices.Run),
+		// A debug session records this member's gateway and raised the
+		// nodes this member reaches, so it ends with the term it ran in.
+		leaderterm.Leader("debug_session",
+			leaderterm.Forgets("a session open when the term ends is ended with it (leader_change, server_stopped on a single server) and not carried on: its files stay on the member that ran it (ADR 0120 decision 3); the next term ends any session still recorded open and shows the record"),
+			a.runDebugSessions),
 		// The batches in progress, resumed from their checkpoints.
 		leaderterm.Leader("batches",
 			leaderterm.Resumes("the unfinished batches from the store, from their checkpoints (batch.Service.Start); the requests in flight are sent again, and a member without the partial results starts the batch over"),
@@ -141,6 +147,16 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 // new evaluator: its idle clocks start with the term.
 func (a *App) runAutomation(ctx context.Context) {
 	runAutomation(ctx, a.termStore, a.proxy, a.proxyAcct, a.obs.hostMemory(), a.scaleReplicas, a.ctrl.PlacementWaits(), a.ctrl.Orders(), a.wake, a.platformLimiter(), a.log)
+}
+
+// runDebugSessions ends the debug session with the term
+// (diagnostics.Manager.RunTerm); without diagnostics it only waits.
+func (a *App) runDebugSessions(ctx context.Context) {
+	if a.debugSessions == nil {
+		<-ctx.Done()
+		return
+	}
+	a.debugSessions.RunTerm(ctx, termFinalWriteFor(cluster.ProcessStorageTier()))
 }
 
 // runBatches executes the batches in progress for one leadership term and

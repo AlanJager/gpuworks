@@ -115,6 +115,7 @@
      | `pd_verifier`：PD KV 交接校验 | 只在 leader 上 | follower 没有隧道，空转；写实例事件 |
      | `usage_report`：用量上报 | 只在 leader 上 | 计数只含本进程；业务请求只在 leader 上 |
      | `health_checks`、`card_health`、`notices` | 只在 leader 上 | 结果写复制库或经网关发请求；卡健康记录靠 leader 的 hub |
+     | `debug_session`：运行中的调试会话 | 只在 leader 上 | 会话记录本成员网关的请求、拉起本成员能联系到的节点；换主后旧 leader 上的会话停不掉，新 leader 也看不到它 |
      | `event_retention`：部署事件保留 | 只在 leader 上 | 每个成员重复删除复制库 |
      | `usage_rollup`：token 用量的日汇总（`RollupUsageDay`、`usage_rolled_days`）与保留（`RetainUsage`） | 只在 leader 上 | 用量行与已汇总标记在复制库里，一个成员写；从 `opsStats` 的统计循环拆出，本成员 stats.db 的汇总与保留留在每个成员 |
      | `usage_backfill`：从请求日志一次性回填用量 | 只在 leader 上 | 回填写复制库的用量与唯一一行进度（`UsageRollupState`），读的是当时 leader 自己的请求日志 |
@@ -143,7 +144,7 @@
      1. **每个只在 leader 上的工作者在注册时声明交接，二选一。** `leaderterm.Resumes("从哪里读回")`：下一个任期开始时（或它的第一轮）从复制库读回上一个任期留下的工作，结清或接着做；`leaderterm.Forgets("为什么可以丢")`：明确接受丢失，写明后果为什么可以接受（只是缓存、晚一轮、客户端会重试）。交接是 `Leader(name, handover, run)` 的必填参数：零值、说明为空都被 `NewPlan` 拒绝，`assembleBusiness` 在任何循环运行之前校验整张表；每个成员上的工作者没有任期，带交接同样被拒绝。扩展模块里放在 `OnLeader` 的 `Service` 还要实现 `LeaderHandover`（`Handover()` 返回 `app.Resumes` 或 `app.Forgets`），否则 `New` 失败。
      2. **`Resumes` 只能从别的成员也读得到的地方读回**：复制库，或 agent 会再次上报的事实；本成员的内存、本成员数据目录里只此一份的文件都不算。读回在任期开始时做，不靠上一个任期在结束时写下什么，因为上一个任期可能是被隔离、被杀掉的。
      3. **会改变共享资源、丢了又有害的在途命令，先写成持久的事实再执行**，下一个任期才能按 `Resumes` 读回（定时的占位、SSH 恢复的占位就是这样做的）；只在内存里的在途命令只能声明 `Forgets`，所以写不出可以接受的理由时，就得先改成持久的。驻留仲裁按这条改为带任期号的持久意图（GWKS-979）。
-     4. **守卫。** 单元测试 `TestEveryLeaderWorkerHasAHandoverCell`（不带标签）要求社区版的每个只在 leader 上的工作者有交接说明，并在 `leaderHandoverCells` 里列出三成员交接矩阵（`TestEveryControllerHandsOverOnEveryWayLeadershipEnds`，`hamatrix` 标签）里带着它的在途工作穿过换主的行，或者登记为缺口并写明原因；列出的行必须是矩阵源码里定义了的。缺口数是预算 `leader_workers_without_handover_cell`（初值 14，只降不升），所以新的只在 leader 上的工作者要带着自己的矩阵行加入，否则就是一次有记录的放宽。API 的处理函数不再起脱离请求与任期的后台工作（预算 `api_detached_contexts`，初值 3）：要在后台做，就登记成声明了交接的工作者。
+     4. **守卫。** 单元测试 `TestEveryLeaderWorkerHasAHandoverCell`（不带标签）要求社区版的每个只在 leader 上的工作者有交接说明，并在 `leaderHandoverCells` 里列出三成员交接矩阵（`TestEveryControllerHandsOverOnEveryWayLeadershipEnds`，`hamatrix` 标签）里带着它的在途工作穿过换主的行，或者登记为缺口并写明原因；列出的行必须是矩阵源码里定义了的。缺口数是预算 `leader_workers_without_handover_cell`（初值 15，只降不升），所以新的只在 leader 上的工作者要带着自己的矩阵行加入，否则就是一次有记录的放宽。API 的处理函数不再起脱离请求与任期的后台工作（预算 `api_detached_contexts`，初值 3）：要在后台做，就登记成声明了交接的工作者。
    - **交接表**（社区版服务器，与上面的归属表对应；`businessWorkerPlan` 里每一行的交接说明是这张表的原文）：
 
      | 工作者 | 交接 | 从哪里读回，或为什么可以丢 | 交接矩阵的行 |
@@ -161,6 +162,7 @@
      | `card_health` | Resumes | 任期开始时从库里读回打开的失败记录（`Tracker.Reload`）；任期结束时在最后写入的期限内写下待写的，agent 会再次上报卡的状态 | 缺口 |
      | `usage_report` | Resumes | 已送达的最后一天（`UsageReportLastDay`）；进程内的计数与没送达的那一天只在内存里，丢失；记下这一天之前被打断的发送会再发一次 | 缺口 |
      | `notices` | Forgets | 取到的通知是缓存，下一次取再填；已读标记在库里 | 缺口 |
+     | `debug_session` | Forgets | 任期结束时会话随之结束，结束原因写进复制库的会话记录（集群上 `leader_change`，单机 `server_stopped`），不在下一个任期接着采集；采集的文件留在运行它的成员上，按 [ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 3 诊断包的规则处理；下一个任期开始时把仍记为打开的会话（旧 leader 没来得及写结束的）记为随换主结束，新 leader 显示这条记录 | 缺口 |
      | `batches` | Resumes | 库里未完成的批次，从检查点接着执行；在途请求重发，没有部分结果文件的成员从头执行 | 缺口 |
      | `usage_rollup` | Resumes | 还没汇总的已结束日（`usage_rolled_days`），每个任期从保留期的起点重新找 | 缺口 |
      | `usage_backfill` | Resumes | 回填进度（`UsageRollupState`）；读的是当时 leader 自己的请求日志 | 缺口 |
