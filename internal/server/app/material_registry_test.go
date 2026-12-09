@@ -19,8 +19,8 @@ func registeredExample(p memberdata.Path) string {
 	elements := strings.Split(strings.TrimSuffix(p.Name, "/"), "/")
 	for i, element := range elements {
 		switch {
-		case element == "*" && elements[0] == "catalog-packages":
-			elements[i] = strings.Repeat("a", 64)
+		case element == "**" && elements[0] == "catalog-packages":
+			elements[i] = strings.Repeat("a", 64) + "/models/qwen"
 		case strings.Contains(element, "*"):
 			elements[i] = strings.Replace(element, "*", "0123456789abcdef", 1)
 			if path.Ext(elements[i]) == "" && elements[0] == "benchmark-artifacts" {

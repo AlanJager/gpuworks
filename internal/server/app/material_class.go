@@ -2,7 +2,6 @@ package app
 
 import (
 	"path"
-	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
@@ -42,33 +41,12 @@ const enrollmentDirectory = "cluster-enrollment"
 // one file per id.
 const batchFileDirectory = "batch-files"
 
+// validMaterialConsumerPath reports whether name is where a consumer of
+// class reads its material, by the class's rule in the member data registry
+// (memberdata.ConsumerPath).
 func validMaterialConsumerPath(class MaterialClass, name string) bool {
 	if name == "" || strings.ContainsAny(name, "\\\x00") || path.IsAbs(name) || path.Clean(name) != name || name == "." || name == ".." || strings.HasPrefix(name, "../") {
 		return false
 	}
-	under := func(root string) bool { return strings.HasPrefix(name, root+"/") && len(name) > len(root)+1 }
-	switch class {
-	case MaterialMasterSecret:
-		return name == "master.key"
-	case MaterialMemberIdentity:
-		return under(enrollmentDirectory) || under("gpuworks.db.join/materials") || under("gpuworks.db.dqlite/.transport") || name == "gpuworks.db.join/member.key" || name == "gpuworks.db.join/config.json" || name == "gpuworks.db.join/materials.commit"
-	case MaterialCatalogPackage:
-		return under("catalog-packages")
-	case MaterialRuntimeAsset:
-		return under("catalog-packages") && strings.Contains(name, "/assets/")
-	case MaterialOfflineImage:
-		return under("images")
-	case MaterialBenchmarkInput, MaterialBenchmarkDetail:
-		return under("benchmark-artifacts")
-	case MaterialModelLogo:
-		return under("model-logos")
-	case MaterialSSHHostKeys:
-		return slices.ContainsFunc(memberdata.ClassPaths(MaterialSSHHostKeys), func(p memberdata.Path) bool { return p.Name == name })
-	case MaterialAgentOverride:
-		return under("dl")
-	case MaterialBatchFile:
-		return under(batchFileDirectory) && !strings.Contains(name[len(batchFileDirectory)+1:], "/")
-	default:
-		return false
-	}
+	return memberdata.ConsumerPath(class, name)
 }

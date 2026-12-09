@@ -16,6 +16,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/benchrun"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -187,28 +188,28 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 		if !validMaterialConsumerPath(file.Class, file.Path) || !validMaterialDigest(file.SHA256) || file.Bytes <= 0 || file.Bytes > maxMaterialReplicaBytes {
 			return errors.New("material installation received an invalid manifest entry")
 		}
-		switch file.Class {
-		case MaterialMasterSecret, MaterialMemberIdentity:
+		receive, _ := memberdata.ReceiveOf(file.Class)
+		switch receive {
+		case memberdata.ReceiveCheckOnly, memberdata.ReceiveOwnIdentity:
 			// The target's master was checked against the manifest already.
 			// Member keys, certificate and listener config belong to this target.
-		case MaterialCatalogPackage:
+		case memberdata.ReceivePackage:
 			parts := strings.SplitN(file.Path, "/", 3)
 			if len(parts) != 3 || !validMaterialDigest(parts[1]) || parts[2] == "" {
 				return errors.New("catalog material path has no package digest")
 			}
 			packagesByDigest[parts[1]] = append(packagesByDigest[parts[1]], file)
 			catalogPaths[file.Path] = file
-		case MaterialRuntimeAsset:
+		case memberdata.ReceiveInPackage:
 			// Runtime assets are already included in the catalog package tree.
-		case MaterialOfflineImage, MaterialBenchmarkInput, MaterialBenchmarkDetail,
-			MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile:
+		case memberdata.ReceiveFile:
 			individual = append(individual, file)
 		default:
 			return fmt.Errorf("unknown material class %q", file.Class)
 		}
 	}
 	for _, file := range manifest.Files {
-		if file.Class != MaterialRuntimeAsset {
+		if receive, _ := memberdata.ReceiveOf(file.Class); receive != memberdata.ReceiveInPackage {
 			continue
 		}
 		catalog, ok := catalogPaths[file.Path]

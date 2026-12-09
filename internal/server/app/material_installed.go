@@ -12,6 +12,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // checkInstalledMaterialManifest is a read-only check of the receiver's
@@ -48,11 +49,12 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 		if !validMaterialConsumerPath(file.Class, file.Path) || !validMaterialDigest(file.SHA256) || file.Bytes <= 0 || file.Bytes > maxMaterialReplicaBytes {
 			return errors.New("installed material check received an invalid manifest entry")
 		}
-		switch file.Class {
-		case MaterialMemberIdentity:
+		receive, _ := memberdata.ReceiveOf(file.Class)
+		switch receive {
+		case memberdata.ReceiveOwnIdentity:
 			// Member identity belongs to this receiver, not to the source.
 			continue
-		case MaterialCatalogPackage, MaterialRuntimeAsset:
+		case memberdata.ReceivePackage, memberdata.ReceiveInPackage:
 			parts := strings.SplitN(file.Path, "/", 3)
 			if len(parts) != 3 || !validMaterialDigest(parts[1]) {
 				return errors.New("installed catalog path has no package digest")
@@ -90,8 +92,7 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 				return err
 			}
 			checkedPackages[parts[1]] = true
-		case MaterialMasterSecret, MaterialOfflineImage, MaterialBenchmarkInput,
-			MaterialBenchmarkDetail, MaterialModelLogo, MaterialSSHHostKeys, MaterialAgentOverride, MaterialBatchFile:
+		case memberdata.ReceiveCheckOnly, memberdata.ReceiveFile:
 			if err := checkMaterialExistingParent(target, file.Path); err != nil {
 				return err
 			}

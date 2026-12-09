@@ -62,18 +62,72 @@ const (
 	ClassBatchFile Class = "batch-file"
 )
 
+// Receive is what a member does with a class's files when another member's
+// material manifest lists them, and what it checks once they are installed.
+type Receive uint8
+
+const (
+	// ReceiveOwnIdentity is never installed or checked: each member keeps
+	// its own keys, certificate and listener configuration.
+	ReceiveOwnIdentity Receive = iota + 1
+	// ReceiveCheckOnly is never installed, only checked against the
+	// receiver's own copy (the master key, which every member already holds
+	// before it receives anything).
+	ReceiveCheckOnly
+	// ReceivePackage is installed as a whole package tree, validated and
+	// published at once under its digest.
+	ReceivePackage
+	// ReceiveInPackage arrives inside a ReceivePackage tree; its entries must
+	// match that tree's.
+	ReceiveInPackage
+	// ReceiveFile is installed file by file at its consumer path.
+	ReceiveFile
+)
+
+// classDef is a material class with how a receiver treats it.
+type classDef struct {
+	class   Class
+	receive Receive
+}
+
 // classes is every material class in the order the material manifest lists
 // them. The manifest carries the list and a receiver compares it with its
 // own element by element, so the order is part of the member protocol: a
-// new class is appended, never inserted.
-var classes = []Class{
-	ClassMasterSecret, ClassMemberIdentity, ClassCatalogPackage, ClassRuntimeAsset,
-	ClassOfflineImage, ClassBenchmarkInput, ClassBenchmarkDetail,
-	ClassModelLogo, ClassSSHHostKeys, ClassAgentOverride, ClassBatchFile,
+// new class is appended, never inserted. A new class registers its paths
+// below; most are ReceiveFile and need nothing else.
+var classes = []classDef{
+	{ClassMasterSecret, ReceiveCheckOnly},
+	{ClassMemberIdentity, ReceiveOwnIdentity},
+	{ClassCatalogPackage, ReceivePackage},
+	{ClassRuntimeAsset, ReceiveInPackage},
+	{ClassOfflineImage, ReceiveFile},
+	{ClassBenchmarkInput, ReceiveFile},
+	{ClassBenchmarkDetail, ReceiveFile},
+	{ClassModelLogo, ReceiveFile},
+	{ClassSSHHostKeys, ReceiveFile},
+	{ClassAgentOverride, ReceiveFile},
+	{ClassBatchFile, ReceiveFile},
 }
 
 // MaterialClasses answers every material class, in manifest order.
-func MaterialClasses() []Class { return slices.Clone(classes) }
+func MaterialClasses() []Class {
+	out := make([]Class, len(classes))
+	for i, c := range classes {
+		out[i] = c.class
+	}
+	return out
+}
+
+// ReceiveOf answers how a receiver treats class, and false for a name that
+// is no material class.
+func ReceiveOf(class Class) (Receive, bool) {
+	for _, c := range classes {
+		if c.class == class {
+			return c.receive, true
+		}
+	}
+	return 0, false
+}
 
 // Backup is how a cluster backup carries a material path and a restore puts
 // it back.
@@ -94,14 +148,23 @@ const (
 // Path is one registered path under the data directory.
 type Path struct {
 	// Name is the path relative to the data directory, with slashes. A name
-	// ending in "/" is a directory and covers everything below it that no
-	// longer name covers; any other name is one file. An element other than
-	// the first may be a path.Match pattern ("*" for any one name).
+	// ending in "/" is a directory and covers every file below it; any other
+	// name is one file. An element other than the first may be a path.Match
+	// pattern ("*" for any one name) or "**" for any number of names, none
+	// included. Where several paths cover a file, the most specific one
+	// classifies it (Lookup).
 	Name string
+	// Flat says a directory's files sit directly in it: a file in a
+	// directory below is not covered.
+	Flat bool
 	Kind Kind
 	// Class is the material class of a KindMaterial path; empty only for the
 	// canonical copies of every class (material-replicas/).
 	Class Class
+	// Received is the consumer-path rule of a material path when it is wider
+	// than Name: a receiver also takes a file this name covers as material
+	// of the class. Empty means Name.
+	Received string
 	// Backup is how a cluster backup carries a KindMaterial path; zero for
 	// every other kind, which a backup leaves out.
 	Backup Backup
@@ -119,9 +182,6 @@ func (p Path) TopLevel() string {
 	first, _, _ := strings.Cut(strings.TrimSuffix(p.Name, "/"), "/")
 	return first
 }
-
-// elements answers the name's elements without the directory slash.
-func (p Path) elements() []string { return strings.Split(strings.TrimSuffix(p.Name, "/"), "/") }
 
 // registry is every path a server writes under its data directory. Business
 // code that writes a new path registers it here first; the architecture
@@ -144,14 +204,15 @@ var registry = []Path{
 		Reason: "the database transport's keys and policy (ADR 0095)"},
 	{Name: "catalog-packages/", Kind: KindMaterial, Class: ClassCatalogPackage, Backup: BackupUnderData,
 		Reason: "installed catalog packages, by digest (ADR 0095)"},
-	{Name: "catalog-packages/*/assets/", Kind: KindMaterial, Class: ClassRuntimeAsset, Backup: BackupUnderData,
-		Reason: "the runtime assets inside a catalog package (ADR 0095)"},
+	{Name: "catalog-packages/**/assets/", Kind: KindMaterial, Class: ClassRuntimeAsset, Backup: BackupUnderData,
+		Reason: "the runtime assets inside a catalog package, at <digest>/models/<model>/assets/ (ADR 0095)"},
 	{Name: "images/", Kind: KindMaterial, Class: ClassOfflineImage, Backup: BackupUnderData,
 		Reason: "imported offline image archives (ADR 0095)"},
 	{Name: "benchmark-artifacts/", Kind: KindMaterial, Class: ClassBenchmarkDetail, Backup: BackupUnderData,
 		Reason: "per-request benchmark detail files (ADR 0095)"},
 	{Name: "benchmark-artifacts/tokenizer-*", Kind: KindMaterial, Class: ClassBenchmarkInput, Backup: BackupUnderData,
-		Reason: "uploaded and fetched benchmark tokenizers, named by content and referenced as artifact://<name> (ADR 0120 decision 2)"},
+		Received: "benchmark-artifacts/",
+		Reason:   "uploaded and fetched benchmark tokenizers, named by content and referenced as artifact://<name> (ADR 0120 decision 2); a receiver takes an input anywhere in the directory, as it did before the registry, so a member that lists one elsewhere is not refused"},
 	{Name: "model-logos/", Kind: KindMaterial, Class: ClassModelLogo, Backup: BackupUnderData,
 		Reason: "uploaded model logos (ADR 0095)"},
 	{Name: "ssh-hostkeys.json", Kind: KindMaterial, Class: ClassSSHHostKeys, Backup: BackupUnderData,
@@ -160,7 +221,7 @@ var registry = []Path{
 		Reason: "the SSH host keys CompShare installs trust on first use: a trust record a new leader must not rebuild silently (ADR 0120 decision 7)"},
 	{Name: "dl/", Kind: KindMaterial, Class: ClassAgentOverride, Backup: BackupUnderData,
 		Reason: "agent binaries an operator put in place of the embedded ones (ADR 0095)"},
-	{Name: "batch-files/", Kind: KindMaterial, Class: ClassBatchFile, Backup: BackupUnderData,
+	{Name: "batch-files/", Flat: true, Kind: KindMaterial, Class: ClassBatchFile, Backup: BackupUnderData,
 		Reason: "batch input, output and error files, held on a majority before their row commits (ADR 0120 decision 1)"},
 	{Name: "material-replicas/", Kind: KindMaterial, Backup: BackupUnderData,
 		Reason: "this member's canonical copies of every class, by digest, which other members fetch from (ADR 0115)"},
@@ -226,41 +287,122 @@ var registry = []Path{
 func Registry() []Path { return slices.Clone(registry) }
 
 // Lookup answers the registered path that covers name, a slash path relative
-// to the data directory: the most specific one, a literal element winning
-// over a pattern at the same depth. False when no path covers it.
+// to the data directory: the most specific one (the most literal elements,
+// then the most elements), and false when no path covers it.
 func Lookup(name string) (Path, bool) {
-	name = strings.TrimSuffix(name, "/")
-	if name == "" || path.IsAbs(name) || path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") {
+	parts, ok := splitName(name)
+	if !ok {
 		return Path{}, false
 	}
-	parts := strings.Split(name, "/")
 	var best Path
-	bestDepth, bestLiterals := 0, -1
+	bestLiterals, bestLength := -1, -1
 	for _, p := range registry {
-		elements := p.elements()
-		if len(elements) > len(parts) || (!p.Dir() && len(elements) != len(parts)) {
+		if !p.covers(p.Name, parts) {
 			continue
 		}
+		elements := strings.Split(strings.TrimSuffix(p.Name, "/"), "/")
 		literals := 0
-		matched := true
-		for i, element := range elements {
-			if element == parts[i] {
+		for _, element := range elements {
+			if !strings.ContainsAny(element, "*?[") {
 				literals++
-				continue
-			}
-			if ok, err := path.Match(element, parts[i]); err != nil || !ok {
-				matched = false
-				break
 			}
 		}
-		if !matched {
-			continue
-		}
-		if len(elements) > bestDepth || (len(elements) == bestDepth && literals > bestLiterals) {
-			best, bestDepth, bestLiterals = p, len(elements), literals
+		if literals > bestLiterals || (literals == bestLiterals && len(elements) > bestLength) {
+			best, bestLiterals, bestLength = p, literals, len(elements)
 		}
 	}
-	return best, bestDepth > 0
+	return best, bestLiterals >= 0
+}
+
+// ConsumerPath reports whether name, a slash path relative to the data
+// directory, is where a consumer of class reads its material: a path of the
+// class (or its wider Received rule) covers it. This is the check a
+// receiver makes of every entry of another member's manifest.
+func ConsumerPath(class Class, name string) bool {
+	parts, ok := splitName(name)
+	if !ok {
+		return false
+	}
+	for _, p := range registry {
+		if p.Kind != KindMaterial || p.Class != class || class == "" {
+			continue
+		}
+		rule := p.Name
+		if p.Received != "" {
+			rule = p.Received
+		}
+		if p.covers(rule, parts) {
+			return true
+		}
+	}
+	return false
+}
+
+// ClassDir answers the one directory a class's files are read from, relative
+// to the data directory, and false when the class has no single directory.
+func ClassDir(class Class) (string, bool) {
+	var dir string
+	for _, p := range ClassPaths(class) {
+		if !p.Dir() || strings.ContainsAny(p.Name, "*?[") {
+			return "", false
+		}
+		if dir != "" {
+			return "", false
+		}
+		dir = strings.TrimSuffix(p.Name, "/")
+	}
+	return dir, dir != ""
+}
+
+// splitName answers the elements of a clean relative slash path.
+func splitName(name string) ([]string, bool) {
+	if name == "" || strings.HasSuffix(name, "/") || path.IsAbs(name) || path.Clean(name) != name || name == ".." || strings.HasPrefix(name, "../") || strings.ContainsAny(name, "\\\x00") {
+		return nil, false
+	}
+	return strings.Split(name, "/"), true
+}
+
+// covers reports whether rule, a name of p's shape, covers the file parts:
+// a file rule matches it whole; a directory rule matches a prefix of it and
+// leaves at least one element below (exactly one when p is Flat).
+func (p Path) covers(rule string, parts []string) bool {
+	dir := strings.HasSuffix(rule, "/")
+	elements := strings.Split(strings.TrimSuffix(rule, "/"), "/")
+	if !dir {
+		return matchElements(elements, parts)
+	}
+	for n := len(parts) - 1; n >= 1; n-- {
+		if p.Flat && n != len(parts)-1 {
+			continue
+		}
+		if matchElements(elements, parts[:n]) {
+			return true
+		}
+	}
+	return false
+}
+
+// matchElements matches pattern elements against parts whole; "**" matches
+// any number of parts, none included.
+func matchElements(elements, parts []string) bool {
+	if len(elements) == 0 {
+		return len(parts) == 0
+	}
+	if elements[0] == "**" {
+		for i := 0; i <= len(parts); i++ {
+			if matchElements(elements[1:], parts[i:]) {
+				return true
+			}
+		}
+		return false
+	}
+	if len(parts) == 0 {
+		return false
+	}
+	if ok, err := path.Match(elements[0], parts[0]); err != nil || !ok {
+		return false
+	}
+	return matchElements(elements[1:], parts[1:])
 }
 
 // Declared reports whether a name directly under the data directory is a

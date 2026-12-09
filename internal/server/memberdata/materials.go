@@ -143,18 +143,10 @@ func (m *Materials) Fetch(ctx context.Context, ref Ref, path string) error {
 }
 
 // putClass reports whether class is a material class whose bytes are named
-// by their content.
+// by their content: one a receiver installs (ReceiveFile).
 func putClass(class Class) bool {
-	switch class {
-	case "", ClassMasterSecret, ClassMemberIdentity:
-		return false
-	}
-	for _, c := range classes {
-		if c == class {
-			return true
-		}
-	}
-	return false
+	receive, ok := ReceiveOf(class)
+	return ok && receive == ReceiveFile
 }
 
 func validDigest(digest string) bool {
