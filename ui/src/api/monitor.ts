@@ -3,6 +3,7 @@ import { rangeParams } from "../monitorRange";
 import type { PdRoleName } from "./engines";
 import type { DeploymentHealth } from "./deployments";
 import type { MetricSeries } from "./metrics";
+import type { MemberCoverage } from "./http";
 
 // --- Monitor (/api/v1/monitor) ---------------------------------------------
 // Shapes mirror the wire contract exactly (all snake_case; points are
@@ -103,7 +104,9 @@ export interface MonitorStateCount {
   count: number;
 }
 
-export interface MonitorOverview {
+// Each monitoring answer names the control-plane members whose samples or
+// request records it lacks (MemberCoverage, ADR 0120 decision 4.2).
+export interface MonitorOverview extends MemberCoverage {
   as_of: number;
   stale: boolean;
   signals: MonitorSignal[];
@@ -228,7 +231,7 @@ export interface MonitorDeploymentCharts {
 // engine or, when the engine has none, the gateway (ADR 0039). A series from
 // the engine carries an `instance` label; one from the gateway does not, as
 // the gateway measures the deployment, not its instances.
-export interface MonitorDeploymentSignals {
+export interface MonitorDeploymentSignals extends MemberCoverage {
   start_ms: number;
   end_ms: number;
   step_ms: number;
@@ -278,7 +281,7 @@ export interface MonitorMetricSeriesInfo {
   description?: string;
 }
 
-export interface MonitorDeployment {
+export interface MonitorDeployment extends MemberCoverage {
   as_of: number;
   stale: boolean;
   deployment: MonitorDeploymentSummary;

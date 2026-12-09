@@ -17,7 +17,7 @@ export interface CursorPage<T> {
 }
 
 // MemberCoverage says which control-plane members a read over member-local
-// data (logs, metric samples) covers: each member keeps what it received
+// data (logs, metric samples, request records) covers: each member keeps what it received
 // and the server asks every member. partial says the answer may lack what
 // some member holds; unavailable_members names those that did not answer
 // (none named: the membership itself was not known). Both are absent on a

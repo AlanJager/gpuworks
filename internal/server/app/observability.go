@@ -19,9 +19,9 @@ import (
 
 // observability is the server's metrics, log and request stores and their
 // ingestion (obsingest), with the reads the API, the automation and the AI
-// assistant make of them in the shapes they take. The API's log and metric
-// reads go through fan, which on a control-plane cluster asks every member
-// for its part (ADR 0120 decision 4.2).
+// assistant make of them in the shapes they take. Every read of them goes
+// through fan, which on a control-plane cluster asks every member for its
+// part (ADR 0120 decision 4.2); the stores themselves are only written here.
 type observability struct {
 	*obsingest.Pipeline
 	fan *obsfan.Reader
@@ -40,7 +40,7 @@ func openObservability(dataDir string) (*observability, error) {
 // newObservability reads p's stores, this member's alone until
 // reachMembers.
 func newObservability(p *obsingest.Pipeline) *observability {
-	return &observability{Pipeline: p, fan: &obsfan.Reader{Logs: p.Logs(), Metrics: p.TSDB()}}
+	return &observability{Pipeline: p, fan: &obsfan.Reader{Logs: p.Logs(), Metrics: p.TSDB(), Requests: p.UX()}}
 }
 
 // proxyMetricsSink adapts an Accountant flush batch to the metrics ingest
@@ -84,26 +84,30 @@ func coverageDTO(c memberdata.Coverage) dto.Coverage {
 	return dto.Coverage{Partial: c.Partial, UnavailableMembers: c.Unavailable}
 }
 
-// hostMemory reads a node's host memory from the metrics store's newest
-// samples by planning.RecentHostMemory, the reader an operator's L1 sleep uses
-// too.
+// hostMemory reads a node's host memory from the members' newest samples
+// by planning.RecentHostMemory, the reader an operator's L1 sleep uses too.
 func (o *observability) hostMemory() planning.HostMemory {
 	return planning.RecentHostMemory(func(metric, node string, sinceMS int64) (float64, bool) {
-		points, err := o.TSDB().QueryLatest(metric, map[string]string{"node": node}, sinceMS)
-		if err != nil || len(points) == 0 {
+		res, err := o.fan.LatestMetrics(context.Background(), metric, map[string]string{"node": node}, sinceMS)
+		if err != nil || len(res.Points) == 0 {
 			return 0, false
 		}
-		return points[0].Value, true
+		return res.Points[0].Value, true
 	}, time.Now)
 }
 
+// latestMetrics is each series' newest sample across the members. Its
+// callers read the last two minutes for a current value, and a value they
+// do not find reads as not known (a dash, a quota pending as unknown, no
+// host memory), never as zero: a member that does not answer leaves out
+// only the newest samples it holds, which the answer does not name.
 func (o *observability) latestMetrics(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]api.MetricLatest, error) {
-	points, err := o.TSDB().QueryLatest(metric, matchers, sinceMS, asOfMS...)
+	res, err := o.fan.LatestMetrics(context.Background(), metric, matchers, sinceMS, asOfMS...)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]api.MetricLatest, 0, len(points))
-	for _, point := range points {
+	out := make([]api.MetricLatest, 0, len(res.Points))
+	for _, point := range res.Points {
 		out = append(out, api.MetricLatest{Labels: point.Labels, Value: point.Value, TimeMS: point.TimeMS})
 	}
 	return out, nil

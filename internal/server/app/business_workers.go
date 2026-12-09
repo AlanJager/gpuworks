@@ -50,7 +50,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		// The independent SSH path after ordinary reconnects exhaust.
 		leaderterm.Leader("ssh_recovery", a.recovery.Run),
 		// Verify each PD prefill instance's KV handoff once.
-		leaderterm.Leader("pd_verifier", func(ctx context.Context) { runPDVerifier(ctx, a.termStore, a.proxy, a.obs.TSDB()) }),
+		leaderterm.Leader("pd_verifier", func(ctx context.Context) { runPDVerifier(ctx, a.termStore, a.proxy, a.obs.fan) }),
 		// Schedules, auto sleep, waiting wakes and the residency arbiter.
 		leaderterm.Leader("automation", a.runAutomation),
 		leaderterm.Leader("health_checks", a.health.Run),

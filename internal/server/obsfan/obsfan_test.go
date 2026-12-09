@@ -21,7 +21,7 @@ import (
 type cluster struct {
 	readers map[uint64]*Reader
 	down    map[uint64]bool
-	mu sync.Mutex
+	mu      sync.Mutex
 	// largest is the largest answer any member gave.
 	largest int
 	asks    int

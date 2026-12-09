@@ -2321,7 +2321,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/metrics/query` | 时序指标查询（`metric`、`range`、`step`、`node`/`gpu`/`gpu_uuid`/`instance`/`benchmark`/`point`/`iface`/`hca`/`role` matcher）。返回 `{"items": [{"labels": {…}, "points": [[unix_ms, value], …]}], "total"}`，每个 label 组合一条序列。控制面集群上每个成员只保存自己接收的样本（ADR 0120 决策 4.2）：查询经成员通道问每个成员后合并，同一 label 组合是一条序列，同一个桶两个成员都有时取较大的值；有成员没有应答时多出 `"partial": true` 与 `"unavailable_members": [成员]`（成员以数据库地址命名；`partial` 而没有成员名表示读不到成员表，只含本成员的样本），它的那一段是缺口而不是零；每个成员都应答时、以及单机上没有这两个字段。没有数据且指标名不在指标目录（`GET /api/v1/monitor/metrics`）里时回 400 `METRIC_UNKNOWN`（有成员没有应答时不回这个码），`params.similar` 给出最接近的已登记名；目录里有但窗口内没有数据时正常返回空 | JWT |
+| GET | `/api/v1/metrics/query` | 时序指标查询（`metric`、`range`、`step`、`node`/`gpu`/`gpu_uuid`/`instance`/`benchmark`/`point`/`iface`/`hca`/`role` matcher）。返回 `{"items": [{"labels": {…}, "points": [[unix_ms, value], …]}], "total"}`，每个 label 组合一条序列。控制面集群上每个成员只保存自己接收的样本（ADR 0120 决策 4.2）：查询经成员通道问每个成员后合并，规则见[控制面集群上的监控读取](#控制面集群上的监控读取)；有成员没有应答时多出 `"partial": true` 与 `"unavailable_members": [成员]`（成员以数据库地址命名；`partial` 而没有成员名表示读不到成员表，只含本成员的样本），它的那一段是缺口而不是零；每个成员都应答时、以及单机上没有这两个字段。没有数据且指标名不在指标目录（`GET /api/v1/monitor/metrics`）里时回 400 `METRIC_UNKNOWN`（有成员没有应答时不回这个码），`params.similar` 给出最接近的已登记名；目录里有但窗口内没有数据时正常返回空 | JWT |
 | GET | `/api/v1/logs/search` | 日志检索/tail（`q`、`instance` 前缀、`instances`（逗号分隔 uuid 精确匹配集合，最多 64 个，与 `instance` 互斥）、`node`、`level`、`source`、`from`/`to`、`cursor`、`cursor_ts`/`cursor_id`、`limit`、`with_total`；按到达序倒序分页；未指定时间边界表示该方向不限制，均未指定时查询所有尚未清理的日志；列表与总数使用同一范围，页面默认显式传最近 24h）。返回 `{"items": [{"id", "instance", "node", "level", "source", "time_ms", "line", "member"}], "total", "total_capped", "truncated", "cursor", "partial", "unavailable_members"}`（`items` 之外按需出现）。下一页传上一页的 `cursor`，没有 `cursor` 表示没有下一页；`cursor_ts`/`cursor_id` 从某一行的时间与行号起读，`cursor` 优先，不是某一页给出的 `cursor` 回 400 `LOGS_CURSOR_INVALID`。控制面集群上每个成员只保存自己接收的日志（ADR 0120 决策 4.2）：检索经成员通道问每个成员，按时间合并，`member` 是保存这一行的成员（以数据库地址命名；`id` 是这一行在该成员上的行号，单机上没有 `member`）；`cursor` 记着每个成员各自读到的位置，一页可能少于 `limit` 行而仍有下一页；有成员没有应答时这一页带 `partial: true` 与 `unavailable_members`，它的位置原样留在 `cursor` 里，恢复后下一页从那里接上；`total` 是应答成员的总和；成员的单次应答受成员通道 64 KiB 的限制，超长的一行截到开头 8 KiB 并以 `…` 结尾 | JWT |
 | GET | `/api/v1/logs/context` | 单条命中的上下文窗口（`instance`、`ts`、`id`、`before`/`after` 取值 0–1000，控制面集群上加 `member`：检索结果里这一行的 `member`），等价 grep -C。返回 `{"items": [日志行], "match_index"}`；窗口从保存这一行的成员读，它没有应答时 `items` 为空、`match_index` 为 `-1` 并带 `partial` 与 `unavailable_members`；`match_index` 是锚点行在 `items` 中的下标，锚点行不在该分区时（已被保留策略清理，或 `ts` 与 `id` 不同天）为 `-1`，此时 `items` 仍是该位置附近真实存在的行，接口仍返回 200。调用方必须判 `match_index >= 0` 再取值，或只用它做比较 | JWT |
 | GET | `/api/v1/logs/histogram` | 时间桶 × 级别计数（同 search 过滤参数，含 `instances`，+ `bucket` 毫秒，1s–24h）。返回 `{"items": [{"start_ms", "counts": {"error": N, …}}], "total"}`；桶按 UTC 对齐。控制面集群上是每个成员计数之和，有成员没有应答时带 `partial` 与 `unavailable_members`，它的计数不在内（不是零） | JWT |
@@ -2336,6 +2336,15 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 | GET | `/api/v1/monitor/series` | 指标浏览器（`metric` 必填，`range` ∈ `15m\|1h\|6h\|24h\|168h`，默认 `1h`，或 `from`+`to`（`step` 默认约 240 个点、取 10 秒整数倍）；`by` ∈ `node\|deployment\|instance\|gpu`，`fn` ∈ `avg\|sum\|max\|rate`，默认 `avg`；`step` 默认按 `range` 推导，且不会低于该推导值；窗口内没有数据点的序列（如已删除或早已停报的部署、实例）不返回，也不计入上限；结果超过序列/点数上限时返回 400；未知指标返回 `[]`）。带 `node` 标签的序列另带只用于显示的 `node_name`，带 `deployment` 标签的另带 `deployment_name`；节点或部署已删除时取删除时的名字，并带 `node_deleted` / `deployment_deleted` 为 `"true"`，两边都不认识的保持原样 | JWT |
 
 监控图表的自选时间段：`overview`、`deployments/{id}`、`deployments/{id}/latency`、`distributions`、`series` 都接受 `from`+`to`（Unix 毫秒，成对给出，与 `range` 互斥），跨度 1 分钟到 30 天、`to` 不能在未来，否则 400 `MONITOR_RANGE_INVALID`（`detail`）。此时图表、分布、延迟拆解与信号按截至 `to` 的这段时间计算，不缓存；服务列表、副本、健康检查等当前状态仍是现在的。
+
+### 控制面集群上的监控读取
+
+控制面集群上每个成员只保存自己接收的指标样本与自己网关结束的请求记录（ADR 0120 决策 4.2），监控接口经成员通道问每个成员后合并，所以换主之后前一个主节点收下的历史照样读得到：
+
+- 覆盖：`overview`、`deployments/{id}`、`deployments/{id}/signals`、`deployments/{id}/requests`（`history`）、`deployments/{id}/latency`、`distributions`、`requests/lookup`、`series` 与 `/metrics/query` 在有成员没有应答时带 `"partial": true` 与 `"unavailable_members": [成员]`（成员以数据库地址命名；`partial` 而没有成员名表示读不到成员表，只含本成员的数据）。缺的那一段是缺口：计数与分布只是应答成员之和，序列在那里没有点，不画成零。每个成员都应答时、以及单机上没有这两个字段。
+- 序列：同一 label 组合是一条序列。同一个时间桶有两个成员都有样本时（agent 换连新主节点的那一步），取其中一个成员的真实样本，不取较大值、不相加：先取持有该序列下一个桶的成员（换过去的那个），没有下一个桶时取不持有上一个桶的成员，再相同时取成员 ID 小的；计数器因此跨换主仍单调，速率与求和在合并之后计算。server 自己的序列（`node` 为 `server`，每个成员的网关各写各的）不合并，按写它的成员加 `member` 标签分开，速率逐个网关计算再相加。
+- 最新值：每条序列取各成员中最新的样本；没有应答的成员上的最新值算未知，不算零。
+- 请求记录：`history` 按接收时间合并各成员的记录，`next_cursor` 记着每个成员各自读到的位置，一页可能少于 `limit` 条而仍有下一页；有成员没有应答时它的位置原样留在游标里，恢复后从那里接上；不是某一页给出的游标回 400。`requests/lookup` 由每个成员按调用方租户在自己的数据库副本里取范围后各自查找，合并后按接收时间倒序取 `limit` 条。`range_total`、`distributions` 的 `coverage` 与 `latency` 是应答成员之和。
 
 ### 服务监控返回值
 

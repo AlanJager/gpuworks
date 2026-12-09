@@ -6,6 +6,8 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/obsfan"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/tenantscope"
 )
 
 // dataMembers lists the members a read over member-local data asks
@@ -31,12 +33,33 @@ func (a *App) askDataMember(ctx context.Context, member memberdata.Member, modul
 func (o *observability) reachMembers(a *App) {
 	o.fan.Members = a.dataMembers
 	o.fan.Ask = a.askDataMember
+	o.fan.Scope = requestScope(a.store)
+}
+
+// requestScope reads a tenant's deployments and keys from the replicated
+// database for a request lookup (ADR 0099 decision 5): a member answering
+// another's lookup reads the scope itself, so only the tenant travels.
+func requestScope(st *store.Store) obsfan.RequestScope {
+	return func(tenant uint) (tenantscope.Deployments, tenantscope.Keys, error) {
+		id := store.TenantID(tenant)
+		if id == 0 {
+			id = store.DefaultTenantID
+		}
+		handle := st.InTenant(id)
+		deployments, err := handle.DeploymentScope()
+		if err != nil {
+			return tenantscope.Deployments{}, tenantscope.Keys{}, err
+		}
+		keys, err := handle.KeyScope()
+		return deployments, keys, err
+	}
 }
 
 // ownObservabilityAnswerer is this member's answer to another member's
-// question about its logs or metrics; nil for any other name.
+// question about its logs, metrics or request records; nil for any other
+// name.
 func (a *App) ownObservabilityAnswerer(name string) MemberAnswerer {
-	if a.obs == nil || (name != obsfan.LogsModule && name != obsfan.MetricsModule) {
+	if a.obs == nil || (name != obsfan.LogsModule && name != obsfan.MetricsModule && name != obsfan.RequestsModule) {
 		return nil
 	}
 	fan := a.obs.fan

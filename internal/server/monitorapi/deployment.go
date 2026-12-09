@@ -68,9 +68,11 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 	}
 
 	ready := monitor.ReadyReplicas(dep, instances)
+	pd, pdCover := s.withPrefillStageP95(ctx, id, now, pdDTO(snap.Window.PD))
 	return dto.MonitorDeployment{
-		AsOf:  timeMillis(snap.AsOf),
-		Stale: snap.Stale,
+		Coverage: pdCover,
+		AsOf:     timeMillis(snap.AsOf),
+		Stale:    snap.Stale,
 		Deployment: dto.MonitorDeploymentSummary{
 			ID: dep.ID, Name: dep.Name, Engine: dep.Engine, Placement: deploymentPlacement(dep, instances, nodeNames),
 			Replicas:       dto.MonitorReplicaCount{Ready: ready, Desired: dep.ReplicasDesired},
@@ -82,7 +84,7 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		Replicas:      replicaRowsDTO(snap.Replicas, instanceState),
 		LogInstances:  logInstances,
 		LiveInstances: liveInstanceUUIDs(instances),
-		PD:            s.withPrefillStageP95(ctx, id, now, pdDTO(snap.Window.PD)),
+		PD:            pd,
 		Sources:       sourcesDTO(snap.Sources),
 		Health:        s.Health(id, dep.HealthCheck, dep.HealthCheckThresholdSec, &ready),
 	}, nil
@@ -449,14 +451,14 @@ func replicaRowsDTO(rows []monitor.ReplicaRow, instanceState map[string]string) 
 // withPrefillStageP95 adds the prefill stage's p95 over the PD window to a PD
 // summary, from the request store's latency histograms (the gateway's own
 // prefill stage counter has a mean only). A store that cannot answer leaves
-// it null.
-func (s *Service) withPrefillStageP95(ctx context.Context, id uint, now time.Time, pd *dto.MonitorPD) *dto.MonitorPD {
+// it null. The coverage is the members whose histograms it lacks.
+func (s *Service) withPrefillStageP95(ctx context.Context, id uint, now time.Time, pd *dto.MonitorPD) (*dto.MonitorPD, dto.Coverage) {
 	if pd == nil || s.deps.Requests == nil {
-		return pd
+		return pd, dto.Coverage{}
 	}
-	cells, err := s.deps.Requests.Grid(ctx, id, uxrecord.GridSegments, now.Add(-monitor.DiagnosisWindow).UnixMilli(), now.UnixMilli())
+	cells, cover, err := s.deps.Requests.Grid(ctx, id, uxrecord.GridSegments, now.Add(-monitor.DiagnosisWindow).UnixMilli(), now.UnixMilli())
 	if err != nil {
-		return pd
+		return pd, dto.Coverage{}
 	}
 	var row []uxrecord.Cell
 	for _, c := range cells {
@@ -468,5 +470,5 @@ func (s *Service) withPrefillStageP95(ctx context.Context, id uint, now time.Tim
 		v := round1(p95)
 		pd.PrefillStageP95Ms = &v
 	}
-	return pd
+	return pd, cover
 }

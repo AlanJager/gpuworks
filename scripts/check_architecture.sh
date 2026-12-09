@@ -834,15 +834,15 @@ measure() {
     # what it received; a read through obsfan asks every member and names
     # the members that did not answer (ADR 0120 decision 4.2), a direct read
     # sees this member's alone. Not counted: comparisons with nil, writes
-    # (WriteBatch, Append, Retain, Checkpoint, SetLimits, Observe, Sync), the
-    # fan-out reader's own construction, and app/diagnostics.go, whose
-    # collection holds this member's own records by design (ADR 0120
-    # decision 3).
+    # (WriteBatch, Append, Retain, Checkpoint, SetLimits, Observe, Sync,
+    # called or handed on as a function), the fan-out reader's own
+    # construction, and app/diagnostics.go, whose collection holds this
+    # member's own records by design (ADR 0120 decision 3).
     grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
       | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
       | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \
-      | grep -vE '\.(TSDB|Logs|UX)\(\)\.(WriteBatch|Append|Retain|Checkpoint|SetLimits|Observe|Sync)\(' | grep -c . || true
+      | grep -vE '\.(TSDB|Logs|UX)\(\)\.(WriteBatch|Append|Retain|Checkpoint|SetLimits|Observe|Sync)([^A-Za-z0-9_]|$)' | grep -c . || true
     ;;
   role_checks_outside_ceiling)
     # Comparisons of an account's role with the administrator's (the literal

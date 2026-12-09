@@ -1826,7 +1826,7 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 初值 22：登记表的 18 条物料路径与 4 条扇出路径，矩阵里还没有一行在换主后读它们（`K1` 跑的是不读分词器文件的估算评测，
 `O4` 只看样本仍在某个成员上写入，不是跨成员的扇出查询）。矩阵用例目前不在任何 CI 里运行，只在 vet 里编译。
 
-### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797）
+### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797）
 
 意图：控制面集群上，日志（`logs.db`）、指标样本（`metrics.db`）与请求记录（`ux.db`）是成员本地数据，留在接收它的成员上；
 读取要经 `internal/server/obsfan` 问每个成员、按时间合并，并带出 `partial` 与 `unavailable_members`
@@ -1840,17 +1840,20 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
   | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
   | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
   | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \
-  | grep -vE '\.(TSDB|Logs|UX)\(\)\.(WriteBatch|Append|Retain|Checkpoint|SetLimits|Observe|Sync)\(' | grep -c .
+  | grep -vE '\.(TSDB|Logs|UX)\(\)\.(WriteBatch|Append|Retain|Checkpoint|SetLimits|Observe|Sync)([^A-Za-z0-9_]|$)' | grep -c .
 ```
 
 排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
-（`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`）；`app/diagnostics.go`
+（`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`，直接调用或作为函数值交出去都算写入）；`app/diagnostics.go`
 （诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）。
-初值 13：改动前 master 上实测 17 处，本改动把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
-剩下的 13 处是还没扇出的读取，只降不升：监控中心与请求记录（`app.go` 把 `TSDB()`、`UX()` 交给监控服务，
-`analytics_api.go`、`opsstats_backfill.go`）、`MetricsLatest` 与主机内存（`observability.go`）、AI 助手的种子日志
-（`aicontext.go`、`aitasks.go`）、体验环境的历史（`experience_history.go`）、PD 校验（`business_workers.go`）与用量统计（`app.go`）。
-其中请求记录分页属于决策 4.2，是 GWKS-797 的后续提交；统计汇总归决策 4.3、4.4。
+初值 13：改动前 master 上实测 17 处，第一个提交把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
+第二个提交把监控中心（指标与请求记录）、`MetricsLatest` 与主机内存、AI 助手的种子日志、体验环境的历史、PD 校验的 RDMA 读数、
+用户体验改进计划的请求计数与数据保留页的最早日期也改经 `obsfan`，并把写入函数当值交出去的 `UX().Observe` 从计数里排除（误报，修模式），收紧到 2。
+剩下的 2 处，逐条：
+- `app/opsstats_backfill.go` 的 `UX().RequestDays()` 与 `UX().ScanDay()`：统计汇总的存量导入，每个成员读自己 `ux.db` 的原始请求、汇总进本成员的 `stats.db`。
+  它归 ADR 0120 决策 4.3、4.4（统计汇总进复制库、只由 leader 写，存量导入三个成员的历史），不是决策 4.2 的读取；GWKS-1031（P1，决策 4.3、4.4，等 ADR 0103 第 1、2 步）。
+  回落条件：决策 4.3、4.4 实施后，导入经复制库或扇出，这两处随之消失，预算降到 0。
+只降不升。
 看不到的：把存储先存进变量或结构体字段再读（`ls := obs.Logs()` 之后的 `ls.Search`），只在取出的那一行计一次；在评审里拦。
 
 ---

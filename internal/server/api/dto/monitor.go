@@ -164,6 +164,9 @@ type MonitorStateCount struct {
 
 // MonitorOverview is the GET /api/v1/monitor/overview response.
 type MonitorOverview struct {
+	// Coverage names the control-plane members whose samples or request
+	// records the answer lacks (ADR 0120 decision 4.2).
+	Coverage
 	AsOf     int64               `json:"as_of"`
 	Stale    bool                `json:"stale"`
 	Signals  []MonitorSignal     `json:"signals"`
@@ -344,6 +347,9 @@ type MonitorReplicaRow struct {
 
 // MonitorDeployment is the GET /api/v1/monitor/deployments/{id} response.
 type MonitorDeployment struct {
+	// Coverage names the control-plane members whose samples or request
+	// records the answer lacks (ADR 0120 decision 4.2).
+	Coverage
 	AsOf          int64                    `json:"as_of"`
 	Stale         bool                     `json:"stale"`
 	Deployment    MonitorDeploymentSummary `json:"deployment"`

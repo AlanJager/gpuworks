@@ -62,6 +62,21 @@ func (c *Coverage) missing(m Member) {
 
 func (c *Coverage) sort() { sort.Strings(c.Unavailable) }
 
+// Join is the coverage of two reads that make one answer together: partial
+// when either is, each member named once.
+func (c Coverage) Join(other Coverage) Coverage {
+	out := Coverage{Partial: c.Partial || other.Partial}
+	seen := map[string]bool{}
+	for _, name := range append(append([]string(nil), c.Unavailable...), other.Unavailable...) {
+		if !seen[name] {
+			seen[name] = true
+			out.Unavailable = append(out.Unavailable, name)
+		}
+	}
+	out.sort()
+	return out
+}
+
 // DefaultWait bounds each other member's answer: a member that is down
 // costs a read this long, not the client's whole request.
 const DefaultWait = 3 * time.Second

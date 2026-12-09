@@ -15,13 +15,21 @@ import (
 // metricsQuestion is a range query to another member's metrics, and where
 // the previous round stopped.
 type metricsQuestion struct {
+	// Op is opLatest for a newest-sample query; empty is a range query.
+	Op       string            `json:"op,omitempty"`
 	Metric   string            `json:"metric"`
 	Matchers map[string]string `json:"matchers,omitempty"`
 	StartMS  int64             `json:"start_ms"`
 	EndMS    int64             `json:"end_ms"`
 	StepMS   int64             `json:"step_ms"`
 	After    *slicePosition    `json:"after,omitempty"`
+	// latest: StartMS is the oldest sample read, AsOfMS the newest, and
+	// AfterKey where the previous round stopped.
+	AsOfMS   *int64          `json:"as_of_ms,omitempty"`
+	AfterKey json.RawMessage `json:"after_key,omitempty"`
 }
+
+const opLatest = "latest"
 
 // slicePosition is where a round of a range answer starts: the time from
 // which it reads (a multiple of the step, so no bucket is split between
@@ -46,10 +54,8 @@ type MetricsResult struct {
 	Series []tsdb.Series
 }
 
-// QueryRange answers a range query from every member's samples. A label
-// set several members hold is one series; a bucket two members both hold
-// (the step in which the agents moved from one to the other) keeps the
-// larger value, the later one for the counters a rate is taken of.
+// QueryRange answers a range query from every member's samples, merged by
+// mergeRange.
 func (r *Reader) QueryRange(ctx context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsResult, error) {
 	collect := memberdata.Collect[[]seriesWire]{
 		Members: r.Members,
@@ -75,43 +81,7 @@ func (r *Reader) QueryRange(ctx context.Context, metric string, matchers map[str
 	if err != nil {
 		return MetricsResult{}, err
 	}
-	merged := map[string]*mergedSeries{}
-	var order []string
-	for _, part := range gathered.Parts {
-		for _, s := range part.Value {
-			key := labelKey(s.Labels)
-			into := merged[key]
-			if into == nil {
-				into = &mergedSeries{labels: s.Labels, points: map[int64]float64{}}
-				merged[key] = into
-				order = append(order, key)
-			}
-			for i, t := range s.Times {
-				if i >= len(s.Values) {
-					break
-				}
-				if v, ok := into.points[t]; !ok || s.Values[i] > v {
-					into.points[t] = s.Values[i]
-				}
-			}
-		}
-	}
-	out := MetricsResult{Coverage: gathered.Coverage, Series: make([]tsdb.Series, 0, len(order))}
-	for _, key := range order {
-		s := merged[key]
-		points := make([]tsdb.Point, 0, len(s.points))
-		for t, v := range s.points {
-			points = append(points, tsdb.Point{TimeMS: t, Value: v})
-		}
-		sort.Slice(points, func(i, j int) bool { return points[i].TimeMS < points[j].TimeMS })
-		out.Series = append(out.Series, tsdb.Series{Labels: s.labels, Points: points})
-	}
-	return out, nil
-}
-
-type mergedSeries struct {
-	labels map[string]string
-	points map[int64]float64
+	return MetricsResult{Coverage: gathered.Coverage, Series: mergeRange(gathered.Parts)}, nil
 }
 
 // labelKey names a label set the same on every member.

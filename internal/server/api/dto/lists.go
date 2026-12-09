@@ -1,6 +1,9 @@
 package dto
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // List is a whole collection: every element, with Total = len(Items). Every
 // unpaged collection answers with it rather than a bare array
@@ -410,3 +413,20 @@ type Coverage struct {
 	Partial            bool     `json:"partial,omitempty"`
 	UnavailableMembers []string `json:"unavailable_members,omitempty"`
 }
+
+// Join is the coverage of two reads that make one answer together: partial
+// when either is, each member named once, sorted.
+func (c Coverage) Join(other Coverage) Coverage {
+	out := Coverage{Partial: c.Partial || other.Partial}
+	for _, name := range append(slices.Clone(c.UnavailableMembers), other.UnavailableMembers...) {
+		if !slices.Contains(out.UnavailableMembers, name) {
+			out.UnavailableMembers = append(out.UnavailableMembers, name)
+		}
+	}
+	slices.Sort(out.UnavailableMembers)
+	return out
+}
+
+// MemberCoverage is Coverage, embedded under this name in an answer that
+// already has a field named Coverage (MonitorDistributions).
+type MemberCoverage = Coverage
