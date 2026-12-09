@@ -75,6 +75,11 @@ type residencyState struct {
 	// awake together on a card charged more than it holds: each is recorded
 	// once while it stays so.
 	overlapping map[overlapPair]bool
+	// overlaps are the cards the last overlap look found, which a look
+	// between ticks looks at again; overlapDue is when the next falls due
+	// (zero: none), which a look at the waiters leaves as it is.
+	overlaps   []Overlap
+	overlapDue time.Time
 }
 
 type yielded struct {
@@ -260,7 +265,7 @@ func (e *Evaluator) pollLanding(now time.Time, landing map[uint]bool) {
 // (yieldLanding); any other is a full look - the waiting wakes, then the
 // arbiter.
 func (e *Evaluator) due(now time.Time) {
-	if r := e.res; r != nil && !r.poll.IsZero() && !now.Before(r.poll) && (r.next.IsZero() || now.Before(r.next)) {
+	if r := e.res; r != nil && !r.poll.IsZero() && !now.Before(r.poll) && notDue(now, r.next) && notDue(now, r.overlapDue) {
 		e.yieldLanding(now)
 		return
 	}
@@ -268,8 +273,11 @@ func (e *Evaluator) due(now time.Time) {
 	// first, as on a nudge, without the nudge's settle.
 	e.waitingWakes(now)
 	e.residency(now)
-	e.settleOverlaps(now)
+	e.settleOverlaps(now, false)
 }
+
+// notDue says a look due at at (zero: none) is not due by now.
+func notDue(now, at time.Time) bool { return at.IsZero() || now.Before(at) }
 
 // yieldLanding looks at the waiting wakes of the deployments yields were
 // ordered for, and only those: on a fleet with many waiting wakes, a look at
@@ -404,14 +412,22 @@ func (e *Evaluator) holderState(now time.Time, h Holder) yieldpolicy.Holder {
 // noteDue moves the next look up to when holder must give way to waiter, or
 // to the next busy poll when it gives way once idle and is busy now.
 func (e *Evaluator) noteDue(now time.Time, holder yieldpolicy.Holder, waiter yieldpolicy.Waiter) {
+	if after, ok := e.dueAfter(holder, waiter); ok {
+		e.res.dueAt(now.Add(after))
+	}
+}
+
+// dueAfter is how long until holder must give way to waiter, or the busy
+// poll when it gives way once idle and is busy now; ok false when neither.
+func (e *Evaluator) dueAfter(holder yieldpolicy.Holder, waiter yieldpolicy.Waiter) (time.Duration, bool) {
 	after, ok := yieldpolicy.Due(holder, waiter)
 	if !ok {
 		if !holder.Busy || holder.Policy.IdleRelease() == 0 {
-			return
+			return 0, false
 		}
 		after = busyPoll
 	}
-	e.res.dueAt(now.Add(after))
+	return after, true
 }
 
 // dueAt moves the next look up to at.
@@ -428,8 +444,10 @@ func (e *Evaluator) residencyDue() (time.Duration, bool) {
 		return 0, false
 	}
 	next := e.res.next
-	if poll := e.res.poll; !poll.IsZero() && (next.IsZero() || poll.Before(next)) {
-		next = poll
+	for _, at := range []time.Time{e.res.poll, e.res.overlapDue} {
+		if !at.IsZero() && (next.IsZero() || at.Before(next)) {
+			next = at
+		}
 	}
 	if next.IsZero() {
 		return 0, false

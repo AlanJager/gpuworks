@@ -167,9 +167,14 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
-  if (error.code === "SLEEP_WAKE_IN_FLIGHT" && typeof params.waited_sec === "number") {
-    // How long the wake has been in flight, when the server could tell.
-    return t("deployments:sleepWakeInFlight.waited", { waited: durationText(t as never, params.waited_sec, "elapsed"), defaultValue: error.fallback || error.code });
+  if (error.code === "SLEEP_WAKE_IN_FLIGHT" && (typeof params.waited_sec === "number" || typeof params.limit_sec === "number")) {
+    // How long the wake has been in flight, when the server could tell, and
+    // how long the server lets a wake take before it no longer holds the
+    // sleep up.
+    const waited = typeof params.waited_sec === "number" ? durationText(t as never, params.waited_sec, "elapsed") : "";
+    const limit = typeof params.limit_sec === "number" ? durationText(t as never, params.limit_sec) : "";
+    const key = waited && limit ? "waitedLimit" : waited ? "waited" : "limit";
+    return t(`deployments:sleepWakeInFlight.${key}`, { waited, limit, defaultValue: error.fallback || error.code });
   }
   const text = t(`apiError.${error.code}`, {
     ...params,

@@ -1,6 +1,8 @@
 package planning
 
 import (
+	"time"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -100,10 +102,11 @@ type YieldTarget struct {
 	// Members are the instances of the replica it leads, leader first
 	// (ReplicaMembers): a sleep order for it is written on every one.
 	Members []store.Instance
-	// Waking says the replica's own wake has not landed (WakeInFlight of
-	// its leader): it holds its cards whole, and a sleep ordered before it
-	// reports awake would read as landed on its report from before the
-	// wake. The residency arbiter puts it to sleep only once it serves.
+	// Waking says the replica's own wake has not landed, within
+	// WakeLandingLimit (WakeHeldBack of its leader): it holds its cards
+	// whole, and a sleep ordered before it reports awake would read as
+	// landed on its report from before the wake. The residency arbiter puts
+	// it to sleep only once it serves.
 	Waking bool
 }
 
@@ -175,9 +178,13 @@ func YieldTargets(st *store.Store, refusals []WakeRefusal) ([]YieldTarget, []Yie
 					blockers = append(blockers, YieldBlocker{Deployment: dep.Name, Code: refusal.Code, DeploymentID: dep.ID, Tenant: dep.TenantID})
 					continue
 				}
+				stillWaking, err := WakeHeldBack(st, dep.ID, insts, &inst, time.Now())
+				if err != nil {
+					return nil, nil, err
+				}
 				// A target has a slot: an instance without one is refused
 				// its sleep (InstanceSleepRefusal) and is a blocker above.
-				targets = append(targets, YieldTarget{Deployment: dep, Instance: inst, Members: ReplicaMembers(slot), Waking: WakeInFlight(insts, &inst)})
+				targets = append(targets, YieldTarget{Deployment: dep, Instance: inst, Members: ReplicaMembers(slot), Waking: stillWaking})
 			}
 		}
 	}

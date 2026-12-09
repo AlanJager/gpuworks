@@ -32,3 +32,14 @@ test("without waited_sec the refusal still says to try again once they are awake
   assert.equal(await textFor("en", { instances: ["a"] }), "The instances to be put to sleep are still waking from sleep. Try again in a moment, once they are awake.");
   assert.equal(await textFor("zh", { instances: ["a"] }), "要休眠的实例还在从休眠中唤醒。请稍后待它们醒来后再试。");
 });
+
+test("with the server's limit the refusal says how long a wake may take before the sleep goes ahead", async () => {
+  assert.equal(
+    await textFor("en", { instances: ["a"], limit_sec: 600, waited_sec: 95 }),
+    "The instances are still waking (ordered 2 min ago). Try again once they are awake; past 10 min the sleep goes ahead anyway.",
+  );
+  assert.equal(
+    await textFor("zh", { occupants: ["qwen"], woken: [], limit_sec: 600 }),
+    "实例还在唤醒。醒来后再试，超过 10 分钟仍未醒就照常休眠。",
+  );
+});

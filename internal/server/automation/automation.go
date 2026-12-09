@@ -64,10 +64,12 @@ type Source interface {
 // each taking the lifecycle order lock.
 type Actions interface {
 	// Sleep puts the deployment's awake instances to sleep at level
-	// (LevelAuto: the platform's choice) and returns the level it ordered. A
-	// held sleep (a schedule's) is not woken by a request; one the platform
-	// chose is.
-	Sleep(deploymentID uint, level int, held bool) (int, error)
+	// (LevelAuto: the platform's choice), or the named ones when instances
+	// is not nil. A held sleep (a schedule's) is not woken by a request; one
+	// the platform chose is. An instance whose wake has not landed is held
+	// back and the others sleep (SleepResult); with every one held back it
+	// is refused with ErrWakeLanding.
+	Sleep(deploymentID uint, level int, held bool, instances []string) (SleepResult, error)
 	// Wake wakes the deployment's sleepers that fit and leaves the rest
 	// waiting for room. A held wake (a schedule's) wakes every sleeper and
 	// lifts their holds; one a request or a resume drives wakes only the
@@ -78,10 +80,6 @@ type Actions interface {
 	WakeWaiting(deploymentID uint, instances []string) ([]string, error)
 	// EndWaiting gives up the named instances' wait.
 	EndWaiting(deploymentID uint, instances []string) error
-	// WakeLanding says a wake ordered for one of the deployment's sleepers
-	// has not landed: a sleep ordered now is refused (ErrWakeLanding), so a
-	// schedule's sleep waits for it.
-	WakeLanding(deploymentID uint) bool
 	// ScaleReplicas sets the deployment's replica count; of a PD deployment,
 	// the count of one role (role is empty for any other).
 	ScaleReplicas(deploymentID uint, role string, replicas int) error
@@ -131,9 +129,9 @@ type Evaluator struct {
 	// limits is the server's limit, nil when nothing limits it
 	// (WithLimits).
 	limits Limits
-	// sleepsAwaiting are the schedules' sleeps claimed and then refused because a
-	// wake had just been ordered (sleepsLanding), by schedule.
-	sleepsAwaiting map[uint]time.Time
+	// sleepsAwaiting are the schedules' sleeps carried out but for the
+	// instances whose wake had not landed (sleepsLanding), by schedule.
+	sleepsAwaiting map[uint]awaitingSleep
 }
 
 // New returns an evaluator. log may be nil.
@@ -226,7 +224,7 @@ func (e *Evaluator) Tick() {
 	}
 	e.waitingWakes(now)
 	e.residency(now)
-	e.settleOverlaps(now)
+	e.settleOverlaps(now, true)
 	e.schedules(now)
 }
 
@@ -292,20 +290,9 @@ func (e *Evaluator) schedules(now time.Time) {
 			continue
 		}
 		if stale {
-			claimed, err := e.actions.ClaimOccurrence(s.ID, at)
-			if err != nil {
+			if _, err := e.actions.ClaimOccurrence(s.ID, at); err != nil {
 				e.log.Warn("automation: mark a stale occurrence", "schedule", s.ID, "err", err)
 			}
-			if claimed && s.Action == "sleep" && e.actions.WakeLanding(s.DeploymentID) {
-				e.wakeOutlasted(s, at)
-			}
-			continue
-		}
-		// A sleep waits for a wake in flight: the occurrence stays due
-		// (unclaimed) and the next tick tries again, until the wake lands or
-		// the occurrence leaves the catch-up window.
-		if s.Action == "sleep" && e.actions.WakeLanding(s.DeploymentID) {
-			e.log.Debug("automation: scheduled sleep waits for a wake to land", "schedule", s.ID, "deployment", s.DeploymentID)
 			continue
 		}
 		run = append(run, due{s, at})
@@ -351,15 +338,7 @@ func (e *Evaluator) carry(s Schedule, at time.Time) {
 	switch s.Action {
 	case "sleep":
 		params["level"] = s.SleepLevel
-		if _, err = e.actions.Sleep(s.DeploymentID, s.SleepLevel, true); err == nil {
-			e.actions.Record(s.DeploymentID, EventAutoSleep, params)
-		}
-		if errors.Is(err, ErrWakeLanding) {
-			// A wake was ordered between the look and the claim: the
-			// claimed occurrence waits for it here (sleepsLanding).
-			e.awaitLanding(s, at)
-			return
-		}
+		err = e.sleepScheduled(s, at, nil, params)
 	case "wake":
 		var result WakeResult
 		if result, err = e.actions.Wake(s.DeploymentID, true); err == nil {
@@ -385,6 +364,12 @@ func (e *Evaluator) carry(s Schedule, at time.Time) {
 	default:
 		return
 	}
+	e.carried(s, params, err)
+}
+
+// carried records a scheduled order that failed; one cut short by a new
+// leadership term is only logged.
+func (e *Evaluator) carried(s Schedule, params map[string]any, err error) {
 	if errors.Is(err, ErrOrderCut) {
 		e.log.Warn("automation: scheduled order cut short by a new leadership term", "schedule", s.ID, "deployment", s.DeploymentID, "action", s.Action, "err", err)
 		return

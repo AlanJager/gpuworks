@@ -59,15 +59,25 @@ test("an overlap on a card names the other deployment and the card, in both lang
   const en = await texts("en");
   assert.equal(
     en("RESIDENCY_OVERLAP", { for_deployment: 7, node_id: 2, gpu: 0, instances: [uuid] }),
-    "Awake on GPU 0 together with deployment #7, which the card cannot hold both of: it gives way by its yield policy",
+    "Awake on GPU 0 together with deployment #7, though the card cannot hold both: it gives way by its yield policy",
   );
   // Another tenant's deployment is not named (the API drops for_deployment).
   assert.equal(
     en("RESIDENCY_OVERLAP", { for_other_tenant: true, node_id: 2, gpu: 1, instances: [uuid] }),
-    "Awake on GPU 1 together with another deployment, which the card cannot hold both of: it gives way by its yield policy",
+    "Awake on GPU 1 together with another deployment, though the card cannot hold both: it gives way by its yield policy",
   );
   const zh = await texts("zh");
   assert.equal(zh("RESIDENCY_OVERLAP", { for_deployment: 7, node_id: 2, gpu: 0, instances: [uuid] }), "与 部署 #7 同时醒在 GPU 0 上，这张卡放不下两者：按出让策略让卡");
+});
+
+test("a wake that did not land within the limit names the instances and the limit, in both languages", async () => {
+  const en = await texts("en");
+  assert.equal(
+    en("WAKE_NOT_LANDED", { instances: [uuid], limit_sec: 600, waited_sec: 660 }),
+    "The wake of instance 01234567 did not finish within 10 min: it counts as failed, and the sleep ordered since went ahead",
+  );
+  const zh = await texts("zh");
+  assert.equal(zh("WAKE_NOT_LANDED", { instances: [uuid], limit_sec: 600 }), "实例 01234567 的唤醒在 10 分钟内没有完成：按失败处理，之后下达的休眠照常执行");
 });
 
 test("the same entries read in Chinese, and a payload without params still renders", async () => {

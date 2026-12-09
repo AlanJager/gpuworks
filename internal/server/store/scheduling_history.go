@@ -79,6 +79,7 @@ var schedulingEventCodes = []SchedulingEventCode{
 	{"NODE_REPLACED", EventKindAutomation, SchedulingFailure},
 	{"NODE_REPLACE_REVERTED", EventKindAutomation, SchedulingFailure},
 	{"NODE_REPLACE_NO_CANDIDATE", EventKindAutomation, SchedulingFailure},
+	{"WAKE_NOT_LANDED", EventKindAutomation, SchedulingFailure},
 	{EventReplicaRebuilt, EventKindLifecycle, SchedulingFailure},
 	{EventUnitRetryExhausted, EventKindSchedule, SchedulingFailure},
 	{EventDeploymentUnschedulable, EventKindSchedule, SchedulingFailure},

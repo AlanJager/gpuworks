@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -178,8 +179,8 @@ func TestYieldTargetsNameWhatCannotSleep(t *testing.T) {
 	}
 }
 
-// An occupant woken whose engine has not reported it yet (WakeInFlight) is a
-// target that is still waking: its report from before the wake stands, and
+// An occupant woken whose engine has not reported it yet (WakeInFlight),
+// within WakeLandingLimit, is a target that is still waking: its report from before the wake stands, and
 // a sleep ordered over it would read as landed. Once it reports awake it is
 // a target like any other; one that never slept is never waking.
 func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
@@ -190,6 +191,11 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 	r.instance(t, pair, "pair-2", "[1]", 0)
 	r.instance(t, big, "big-1", "[0,1]", 1)
 	if err := r.st.OrderInstancesSleep(pair.ID, []string{"pair-1"}, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	ordered := &store.InstanceEvent{DeploymentID: pair.ID, Kind: store.EventKindLifecycle, Code: store.EventWakeOrdered,
+		Data: `{"instances":["pair-1"]}`, CreatedAt: time.Now().UTC().Add(-time.Minute)}
+	if err := r.st.DB().Create(ordered).Error; err != nil {
 		t.Fatal(err)
 	}
 	waking := func() map[string]bool {
@@ -218,6 +224,17 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 	}
 	if got := waking(); len(got) != 2 || !got["pair-1"] || got["pair-2"] {
 		t.Fatalf("waking by target = %v, want pair-1 waking and pair-2 not", got)
+	}
+	// Past WakeLandingLimit its wake has failed: it no longer holds a yield
+	// up.
+	if err := r.st.DB().Model(ordered).Update("created_at", time.Now().UTC().Add(-WakeLandingLimit-time.Minute)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := waking(); len(got) != 2 || got["pair-1"] {
+		t.Fatalf("waking by target past the limit = %v, want pair-1 no longer waking", got)
+	}
+	if err := r.st.DB().Model(ordered).Update("created_at", time.Now().UTC().Add(-time.Minute)).Error; err != nil {
+		t.Fatal(err)
 	}
 	if err := r.st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "pair-1", State: proto.InstRunning, SleepLevel: 0}); err != nil {
 		t.Fatal(err)

@@ -20,9 +20,12 @@ const (
 	// ErrorSleepWakeInFlight: a sleep ordered for {instances} while their
 	// wake has not landed, their engines still reporting the sleep they are
 	// waking from; {waited_sec} is how long ago the wake was ordered, absent
-	// when the timeline does not say. Sent now, the sleep would read as
-	// landed on that report and free cards the engine is taking back
-	// (ADR 0059, 2026-12-09 amendment); try again once the wake lands.
+	// when the timeline does not say, and {limit_sec} how long a wake has to
+	// land before it counts as failed and holds the sleep back no longer.
+	// Sent now, the sleep would read as landed on that report and free cards
+	// the engine is taking back (ADR 0059, 2026-12-09 amendment, decision
+	// 8); try again once the wake lands. An order of several replicas holds
+	// only those back (planning.SleepOrdered.HeldBack).
 	ErrorSleepWakeInFlight = "SLEEP_WAKE_IN_FLIGHT"
 )
 

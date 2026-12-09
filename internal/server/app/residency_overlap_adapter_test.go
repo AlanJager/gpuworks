@@ -61,7 +61,7 @@ func bothAwake(t *testing.T, claim int64) (*residencyAdapter, *recordedCodes, *s
 // waiter.
 func TestAnOverlapOnACardIsCorrectedWithNoOneWaiting(t *testing.T) {
 	res, rec, st, dep, batch := bothAwake(t, 16<<30)
-	overlaps, err := res.Overlaps()
+	overlaps, err := res.Overlaps(nil)
 	if err != nil || len(overlaps) != 1 {
 		t.Fatalf("overlaps = %+v err=%v, want the card", overlaps, err)
 	}
@@ -90,7 +90,7 @@ func TestAnOverlapOnACardIsCorrectedWithNoOneWaiting(t *testing.T) {
 	}
 	// Its sleep is ordered: the card is no longer read as an overlap,
 	// landed or not.
-	if overlaps, err := res.Overlaps(); err != nil || len(overlaps) != 0 {
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 0 {
 		t.Fatalf("overlaps after the order = %+v err=%v", overlaps, err)
 	}
 }
@@ -98,7 +98,7 @@ func TestAnOverlapOnACardIsCorrectedWithNoOneWaiting(t *testing.T) {
 // Two that fit together stay awake: nothing is recorded or put to sleep.
 func TestDeploymentsThatFitOnACardStayAwakeTogether(t *testing.T) {
 	res, rec, st, _, _ := bothAwake(t, 8<<30)
-	if overlaps, err := res.Overlaps(); err != nil || len(overlaps) != 0 {
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 0 {
 		t.Fatalf("overlaps = %+v err=%v, want none", overlaps, err)
 	}
 	e := automation.New(rec, rec, rec.log).WithResidency(res, res)
@@ -108,20 +108,51 @@ func TestDeploymentsThatFitOnACardStayAwakeTogether(t *testing.T) {
 	}
 }
 
-// A replica whose own wake has not landed is told: the arbiter waits for it.
+// A look at the cards known to overlap reads those cards and the deployments
+// then on them alone: one that came onto the card since is not seen until a
+// full look.
+func TestANarrowOverlapLookReadsOnlyTheKnownCardsDeployments(t *testing.T) {
+	res, _, st, dep, batch := bothAwake(t, 16<<30)
+	known, err := res.Overlaps(nil)
+	if err != nil || len(known) != 1 {
+		t.Fatalf("overlaps = %+v err=%v", known, err)
+	}
+	again, err := res.Overlaps(known)
+	if err != nil || len(again) != 1 || len(again[0].Holders) != 2 {
+		t.Fatalf("narrow look = %+v err=%v, want the same card", again, err)
+	}
+	elsewhere := []automation.Overlap{{NodeID: known[0].NodeID, GPU: 1, Holders: known[0].Holders}}
+	if got, err := res.Overlaps(elsewhere); err != nil || len(got) != 0 {
+		t.Fatalf("narrow look at another card = %+v err=%v, want none", got, err)
+	}
+	onlyOne := []automation.Overlap{{NodeID: known[0].NodeID, GPU: 0, Holders: known[0].Holders[:1]}}
+	if got, err := res.Overlaps(onlyOne); err != nil || len(got) != 0 {
+		t.Fatalf("narrow look knowing only %d = %+v err=%v, want none: %d is not read", dep.ID, got, err, batch.ID)
+	}
+	_ = st
+}
+
+// A replica whose own wake has not landed, within planning.WakeLandingLimit,
+// is told: the arbiter waits for it.
 func TestAnOverlapTellsAWakeNotLanded(t *testing.T) {
 	res, _, st, _, batch := bothAwake(t, 16<<30)
 	if err := st.OrderInstancesSleep(batch.ID, []string{"batch-1"}, proto.SleepLevelL1, proto.SleepModeWait); err != nil {
 		t.Fatal(err)
 	}
 	report(t, st, "batch-1", proto.SleepLevelL1)
-	if overlaps, err := res.Overlaps(); err != nil || len(overlaps) != 0 {
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 0 {
 		t.Fatalf("overlaps with batch asleep = %+v err=%v, want none", overlaps, err)
 	}
 	if err := st.OrderInstancesSleep(batch.ID, []string{"batch-1"}, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	overlaps, err := res.Overlaps()
+	// With no wake order on the timeline it is past planning.WakeLandingLimit:
+	// not waking.
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 1 || overlaps[0].Holders[1].Waking {
+		t.Fatalf("overlaps with no wake order recorded = %+v err=%v, want batch not waking", overlaps, err)
+	}
+	st.AddDeploymentEventCode(batch.TenantID, batch.ID, store.EventKindLifecycle, store.EventWakeOrdered, map[string]any{"instances": []string{"batch-1"}})
+	overlaps, err := res.Overlaps(nil)
 	if err != nil || len(overlaps) != 1 || len(overlaps[0].Holders) != 2 || !overlaps[0].Holders[1].Waking || overlaps[0].Holders[0].Waking {
 		t.Fatalf("overlaps with batch's wake in flight = %+v err=%v, want batch waking", overlaps, err)
 	}

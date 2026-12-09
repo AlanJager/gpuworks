@@ -41,11 +41,14 @@ func waitedOf(t *testing.T, body string, from, to int) int {
 }
 
 // An operator's sleep of instances whose wake has not landed (ordered awake,
-// the engines still reporting the sleep) is refused on every sleep route
-// with 409 SLEEP_WAKE_IN_FLIGHT, as literal wire JSON: the instances still
-// waking and how long ago their wake was ordered. Nothing is ordered; once
-// the wake lands the same sleep goes through.
-func TestASleepOfInstancesStillWakingIsRefusedAsWireJSON(t *testing.T) {
+// the engines still reporting the sleep), as literal wire JSON. A sleep of
+// that replica alone is refused with 409 SLEEP_WAKE_IN_FLIGHT: the instances
+// still waking, how long ago their wake was ordered and how long a wake has
+// to land. A sleep of the deployment is a batch of its replicas (ADR 0059
+// decision 8): the others sleep, and the waking one is held back with the
+// same code and params; the deployment as a whole is not under the order.
+// Once the wake lands, or the limit passes, the replica's sleep goes through.
+func TestASleepOfInstancesStillWakingHoldsThemBackAsWireJSON(t *testing.T) {
 	f, dep := replicaSleepFixture(t)
 	if status, body := f.call(t, f.h.sleepDeployment, "/api/v1/deployments/x/sleep", dep.ID); status != http.StatusOK {
 		t.Fatalf("sleep = %d %v", status, body)
@@ -62,26 +65,46 @@ func TestASleepOfInstancesStillWakingIsRefusedAsWireJSON(t *testing.T) {
 	const fallback = "the instances are still waking: their wake has not landed yet; try again once they are awake"
 	rec := instanceRequest(f.h.sleepInstance, "plain-0", "")
 	waited := waitedOf(t, rec.Body.String(), 90, 120)
-	want := fmt.Sprintf(`{"code":"SLEEP_WAKE_IN_FLIGHT","error":%q,"params":{"instances":["plain-0"],"waited_sec":%d}}`+"\n", fallback, waited)
+	want := fmt.Sprintf(`{"code":"SLEEP_WAKE_IN_FLIGHT","error":%q,"params":{"instances":["plain-0"],"limit_sec":600,"waited_sec":%d}}`+"\n", fallback, waited)
 	if rec.Code != http.StatusConflict || rec.Body.String() != want {
 		t.Fatalf("instance sleep = %d %s\nwant 409 %s", rec.Code, rec.Body, want)
-	}
-	status, body := deploymentSleepRaw(t, f, dep.ID, "?level=2")
-	waited = waitedOf(t, body, 90, 120)
-	want = fmt.Sprintf(`{"code":"SLEEP_WAKE_IN_FLIGHT","error":%q,"params":{"instances":["plain-0"],"waited_sec":%d}}`+"\n", fallback, waited)
-	if status != http.StatusConflict || body != want {
-		t.Fatalf("deployment sleep = %d %s\nwant 409 %s", status, body, want)
 	}
 	if a, b := sleepIntent(t, f.st, "plain-0"), sleepIntent(t, f.st, "plain-1"); a != 0 || b != 0 {
 		t.Fatalf("a refused sleep changed intents to %d/%d", a, b)
 	}
+
+	status, body := deploymentSleepRaw(t, f, dep.ID, "?level=2")
+	var got struct {
+		HeldBack []struct {
+			Params struct {
+				WaitedSec int `json:"waited_sec"`
+			} `json:"params"`
+		} `json:"held_back"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil || len(got.HeldBack) != 1 {
+		t.Fatalf("deployment sleep = %d %s", status, body)
+	}
+	waited = got.HeldBack[0].Params.WaitedSec
+	if waited < 90 || waited > 120 {
+		t.Fatalf("held back waited_sec %d", waited)
+	}
+	want = fmt.Sprintf(`{"status":"sleeping","level":2,"mode":"wait","instances":["plain-1"],"wake_on_request":false,`+
+		`"held_back":[{"instance":"plain-0","code":"SLEEP_WAKE_IN_FLIGHT","params":{"instances":["plain-0"],"limit_sec":600,"waited_sec":%d},"message":%q}]}`+"\n", waited, fallback)
+	if status != http.StatusOK || body != want {
+		t.Fatalf("deployment sleep = %d %s\nwant 200 %s", status, body, want)
+	}
+	if a, b := sleepIntent(t, f.st, "plain-0"), sleepIntent(t, f.st, "plain-1"); a != 0 || b != 2 {
+		t.Fatalf("intents after the batch = %d/%d, want plain-0 awake and plain-1 at L2", a, b)
+	}
 	if got, _ := f.st.GetDeployment(dep.ID); got.DesiredSleep != 0 {
-		t.Fatalf("a refused sleep set the deployment level to %d", got.DesiredSleep)
+		t.Fatalf("a sleep that held a replica back set the deployment level to %d", got.DesiredSleep)
 	}
 
-	reportAsleep(t, f.st, "plain-0", 0)
-	if status, body := deploymentSleepRaw(t, f, dep.ID, "?level=2"); status != http.StatusOK {
-		t.Fatalf("after the wake landed: %d %s", status, body)
+	// The limit passes with the wake still not landed: the replica's sleep
+	// goes ahead.
+	wakeOrderedAgo(t, f.st, dep.ID, 11*time.Minute)
+	if rec := instanceRequest(f.h.sleepInstance, "plain-0", ""); rec.Code != http.StatusOK || sleepIntent(t, f.st, "plain-0") == 0 {
+		t.Fatalf("past the limit: %d %s", rec.Code, rec.Body)
 	}
 }
 
@@ -96,7 +119,7 @@ func deploymentSleepRaw(t *testing.T, f sleepFixture, id uint, query string) (in
 
 // A yielding wake whose occupant is itself still waking puts nothing to
 // sleep: 409 SLEEP_WAKE_IN_FLIGHT naming the occupant, with how long its
-// wake has waited, and the woken list as WAKE_YIELD_BLOCKED carries it. The
+// wake has waited and how long a wake has to land, and the woken list as WAKE_YIELD_BLOCKED carries it. The
 // sleeper is not marked waiting. Once the occupant's wake lands, the same
 // call yields.
 func TestAYieldingWakeWaitsForAnOccupantStillWaking(t *testing.T) {
@@ -108,7 +131,7 @@ func TestAYieldingWakeWaitsForAnOccupantStillWaking(t *testing.T) {
 
 	status, body := f.deploymentCall(t, f.sleeper.ID, "?yield=true")
 	waited := waitedOf(t, body, 40, 70)
-	want := fmt.Sprintf(`{"code":"SLEEP_WAKE_IN_FLIGHT","error":"the instances are still waking: their wake has not landed yet; try again once they are awake","params":{"occupants":["newcomer"],"waited_sec":%d,"woken":[]}}`, waited)
+	want := fmt.Sprintf(`{"code":"SLEEP_WAKE_IN_FLIGHT","error":"the instances are still waking: their wake has not landed yet; try again once they are awake","params":{"limit_sec":600,"occupants":["newcomer"],"waited_sec":%d,"woken":[]}}`, waited)
 	if status != http.StatusConflict || body != want {
 		t.Fatalf("yield = %d %s\nwant 409 %s", status, body, want)
 	}

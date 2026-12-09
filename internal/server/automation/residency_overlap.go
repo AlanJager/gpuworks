@@ -34,22 +34,35 @@ func pairOf(a, b uint) overlapPair {
 // settleOverlaps looks at the cards charged more than they hold and makes
 // the holder of each give way once its yield policy says so. It runs after a
 // look at the waiters (residency), which marks what that look judged
-// (residencyState.looked): those cards are the waiters' flow's.
-func (e *Evaluator) settleOverlaps(now time.Time) {
+// (residencyState.looked): those cards are the waiters' flow's. A tick looks
+// at every card (all); a look in between - a yield or a holder falling due,
+// every startingPoll while a member starts - only at the cards the last look
+// found, and at none when it found none: a card that comes to overlap in
+// between waits for the next tick.
+func (e *Evaluator) settleOverlaps(now time.Time, all bool) {
 	r := e.res
 	if r == nil || r.looked == nil {
 		return
 	}
-	overlaps, err := r.source.Overlaps()
+	on := []Overlap(nil)
+	if !all {
+		if len(r.overlaps) == 0 {
+			return
+		}
+		on = r.overlaps
+	}
+	overlaps, err := r.source.Overlaps(on)
 	if err != nil {
 		e.log.Warn("automation: read the cards charged more than they hold", "err", err)
 		return
 	}
+	r.overlapDue = time.Time{}
 	seen := map[overlapPair]bool{}
 	for _, o := range overlaps {
 		e.settleOverlap(now, o, seen)
 	}
 	r.overlapping = seen
+	r.overlaps = overlaps
 }
 
 // settleOverlap corrects one card: the replica whose turn of serving began
@@ -73,10 +86,10 @@ func (e *Evaluator) settleOverlap(now time.Time, o Overlap, seen map[overlapPair
 	}
 	for _, h := range o.Holders {
 		// Not serving yet: it holds the card whole and has served nothing.
-		// Look again once it serves; its turn counts from then.
+		// Look again once it serves; its turn counts from then, as its
+		// instance events say (serveStart).
 		if h.Starting || h.Waking {
-			r.starting[h.DeploymentID] = true
-			r.dueAt(now.Add(startingPoll))
+			r.overlapDueAt(now.Add(startingPoll))
 			return
 		}
 	}
@@ -107,7 +120,9 @@ func (e *Evaluator) settleOverlap(now time.Time, o Overlap, seen map[overlapPair
 		waiter := yieldpolicy.Waiter{Policy: other.Policy}
 		reason, ok := yieldpolicy.Yields(state, waiter)
 		if !ok {
-			e.noteDue(now, state, waiter)
+			if after, due := e.dueAfter(state, waiter); due {
+				r.overlapDueAt(now.Add(after))
+			}
 			continue
 		}
 		r.looked[holder.DeploymentID] = true
@@ -132,4 +147,13 @@ func (e *Evaluator) serveStart(now time.Time, h Holder) time.Time {
 		start = at
 	}
 	return start
+}
+
+// overlapDueAt moves the next overlap look up to at. It is kept apart from
+// the waiters' due time (residencyState.next), which every look at the
+// waiters starts afresh.
+func (r *residencyState) overlapDueAt(at time.Time) {
+	if r.overlapDue.IsZero() || at.Before(r.overlapDue) {
+		r.overlapDue = at
+	}
 }

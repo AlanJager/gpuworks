@@ -11,7 +11,39 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
 
-func (w *residencyWorld) Overlaps() ([]Overlap, error) { return w.overlaps, nil }
+func (w *residencyWorld) Overlaps(on []Overlap) ([]Overlap, error) {
+	w.overlapLooks = append(w.overlapLooks, on != nil)
+	if on == nil {
+		return w.overlaps, nil
+	}
+	// Only those cards, and only the deployments then on them, as the
+	// adapter reads them: one that came onto the card since is not seen.
+	known := map[uint]bool{}
+	for _, k := range on {
+		for _, h := range k.Holders {
+			known[h.DeploymentID] = true
+		}
+	}
+	var out []Overlap
+	for _, o := range w.overlaps {
+		for _, k := range on {
+			if k.NodeID != o.NodeID || k.GPU != o.GPU {
+				continue
+			}
+			seen := Overlap{NodeID: o.NodeID, GPU: o.GPU}
+			for _, h := range o.Holders {
+				if known[h.DeploymentID] {
+					seen.Holders = append(seen.Holders, h)
+				}
+			}
+			if len(seen.Holders) >= 2 {
+				out = append(out, seen)
+			}
+			break
+		}
+	}
+	return out, nil
+}
 
 // overlapOf is card 0 of node 9 with one replica of each deployment awake on
 // it, deployment id d's replica named "d-1".

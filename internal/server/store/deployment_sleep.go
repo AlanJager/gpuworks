@@ -259,8 +259,9 @@ func (s *Store) OrderInstancesSleepHeld(depID uint, uuids []string, level int, m
 // (WAKE_ORDERED) or the automation's (AUTO_WAKE), naming one of uuids or no
 // instance at all (the whole deployment). ok is false when none says so in
 // that time. It reads the deployment's events of those two codes, newest
-// first, a page at most (DeploymentEventsByCode): asked only when a sleep is
-// refused because a wake has not landed (planning.WakeInFlightRefusal).
+// first, a page at most (DeploymentEventsByCode), skipping a row whose data
+// does not parse: asked only for an instance whose wake has not landed
+// (planning.WakesHeldBack).
 func (s *Store) LatestWakeOrderAt(depID uint, uuids []string, since time.Time) (time.Time, bool, error) {
 	rows, err := s.DeploymentEventsByCode(depID, []string{EventWakeOrdered, codeAutoWake}, latestWakeOrderPage)
 	if err != nil {
@@ -278,7 +279,12 @@ func (s *Store) LatestWakeOrderAt(depID uint, uuids []string, since time.Time) (
 		var params struct {
 			Instances []string `json:"instances"`
 		}
-		_ = json.Unmarshal([]byte(row.Data), &params) // historical rows hold free text
+		if json.Unmarshal([]byte(row.Data), &params) != nil {
+			// Historical rows hold free text: they name no instance a
+			// reader can tell, and are not read as a wake of the whole
+			// deployment.
+			continue
+		}
 		if len(params.Instances) == 0 || slices.ContainsFunc(params.Instances, func(uuid string) bool { return named[uuid] }) {
 			return row.CreatedAt.UTC(), true, nil
 		}

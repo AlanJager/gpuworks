@@ -35,7 +35,8 @@ type Holder struct {
 	// deployment starting or waiting to be placed does not.
 	Starting bool
 	// Waking says the replica's own wake has not landed: ordered awake, its
-	// engine has not reported it yet (planning.WakeInFlight). It holds its
+	// engine has not reported it yet (planning.WakeInFlight), within the
+	// limit a wake has to land (planning.WakeHeldBack). It holds its
 	// cards whole, and has served nothing since it slept; a sleep ordered
 	// now would read as landed on its report from before the wake, and let
 	// the waiter wake on the cards it is waking on.
@@ -91,9 +92,10 @@ type ResidencySource interface {
 	// resume list of a server that has just started (Preemption).
 	Preempted() ([]Preemption, error)
 	// Overlaps are the cards charged more than they hold with replicas of
-	// two or more deployments that share cards by yield policy awake on them
-	// (Overlap).
-	Overlaps() ([]Overlap, error)
+	// two or more sleepable deployments that share cards by yield policy
+	// awake on them (Overlap). on nil looks at every card; otherwise only at
+	// the cards of on, and only at the deployments then on them.
+	Overlaps(on []Overlap) ([]Overlap, error)
 }
 
 // Overlap is a card charged more than it holds, with replicas of two or more

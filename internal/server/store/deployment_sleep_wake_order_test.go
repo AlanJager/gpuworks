@@ -56,3 +56,21 @@ func TestLatestWakeOrderAtReadsTheNewestWakeNamingTheInstances(t *testing.T) {
 		t.Fatalf("c: %v %v, want the whole deployment's wake 2 minutes ago", got, ok)
 	}
 }
+
+// A row whose data does not parse (historical free text) names no instance
+// a reader can tell: it is skipped, not read as a wake of the whole
+// deployment, and an older wake naming the instance still answers.
+func TestLatestWakeOrderAtSkipsARowItCannotRead(t *testing.T) {
+	s, _, ids := seedResidency(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	alpha := ids["alpha"]
+	putEvent(t, s, "", alpha, EventKindLifecycle, EventWakeOrdered, now.Add(-20*time.Minute), `{"instances":["a"]}`)
+	putEvent(t, s, "", alpha, EventKindLifecycle, EventWakeOrdered, now.Add(-time.Minute), `woke c by hand`)
+	got, ok, err := s.LatestWakeOrderAt(alpha, []string{"a"}, now.Add(-time.Hour))
+	if err != nil || !ok || !got.Equal(now.Add(-20*time.Minute)) {
+		t.Fatalf("a: %v %v %v, want the wake naming it 20 minutes ago", got, ok, err)
+	}
+	if _, ok, _ := s.LatestWakeOrderAt(alpha, []string{"c"}, now.Add(-time.Hour)); ok {
+		t.Fatal("the unreadable row answered for c as a whole-deployment wake")
+	}
+}

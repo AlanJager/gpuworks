@@ -84,6 +84,7 @@
     "deep": "深度/重载",
     "quickStarted": "已发起休眠（内存/L1）",
     "deepStarted": "已发起深度休眠（L2）",
+    "heldBack": "已休眠 {{slept}} 个副本；{{held}} 个还在唤醒，未休眠。{{reason}}",
     "failed": "休眠失败：{{detail}}",
     "lastFailure": "上次休眠/唤醒失败",
     "wakeStarted": "已发起唤醒",
@@ -493,6 +494,7 @@
       "YIELDED_FOR_WAKE": "已休眠（L{{level}}），为 {{deployment}} 的唤醒让位",
       "YIELDED_FOR_WAKE_other_tenant": "已休眠（L{{level}}），为别的租户的一个部署的唤醒让位",
       "RESIDENCY_OVERLAP": "与 {{other}} 同时醒在 GPU {{gpu}} 上，这张卡放不下两者：按出让策略让卡",
+      "WAKE_NOT_LANDED": "实例 {{instances}} 的唤醒在 {{limit}}内没有完成：按失败处理，之后下达的休眠照常执行",
       "NODE_REPLACED": "节点失联重调度：节点 {{from}} 离线超过 {{after}}，{{what}} {{target}}",
       "NODE_REPLACE_REVERTED": "{{what}} 在 {{from}} 上跑起来前节点 {{to}} 已恢复，重调度已撤回",
       "NODE_REPLACE_NO_CANDIDATE": "节点 {{nodes}} 持续离线，但没有别的节点能接收它们的副本",
@@ -1179,7 +1181,9 @@
     "reload": "重新获取"
   },
   "sleepWakeInFlight": {
-    "waited": "要休眠的实例还在从休眠中唤醒（唤醒已下达 {{waited}}）。请稍后待它们醒来后再试。"
+    "waited": "要休眠的实例还在从休眠中唤醒（唤醒已下达 {{waited}}）。请稍后待它们醒来后再试。",
+    "waitedLimit": "实例还在唤醒（已等 {{waited}}）。醒来后再试，超过 {{limit}}仍未醒就照常休眠。",
+    "limit": "实例还在唤醒。醒来后再试，超过 {{limit}}仍未醒就照常休眠。"
   },
   "wakeRefusalError": {
     "listSeparator": "、",

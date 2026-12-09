@@ -84,6 +84,7 @@
     "deep": "Deep / L2",
     "quickStarted": "Memory sleep (L1) started",
     "deepStarted": "Deep sleep (L2) started",
+    "heldBack": "Put {{slept}} to sleep; {{held}} still waking were held back. {{reason}}",
     "failed": "Failed to sleep: {{detail}}",
     "lastFailure": "Last sleep/wake attempt failed",
     "wakeStarted": "Wake started",
@@ -492,7 +493,8 @@
       "SCHEDULE_ACTION_SKIPPED_wake_in_flight": "Scheduled {{action}} skipped: the deployment was still waking when its time came, and stayed so past the catch-up window",
       "YIELDED_FOR_WAKE": "Put to sleep (L{{level}}) to make room for waking {{deployment}}",
       "YIELDED_FOR_WAKE_other_tenant": "Put to sleep (L{{level}}) to make room for waking a deployment of another tenant",
-      "RESIDENCY_OVERLAP": "Awake on GPU {{gpu}} together with {{other}}, which the card cannot hold both of: it gives way by its yield policy",
+      "RESIDENCY_OVERLAP": "Awake on GPU {{gpu}} together with {{other}}, though the card cannot hold both: it gives way by its yield policy",
+      "WAKE_NOT_LANDED": "The wake of instance {{instances}} did not finish within {{limit}}: it counts as failed, and the sleep ordered since went ahead",
       "NODE_REPLACED": "Reschedule on node loss: node {{from}} stayed offline for over {{after}}, {{what}} {{target}}",
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
@@ -1179,7 +1181,9 @@
     "reload": "Reload"
   },
   "sleepWakeInFlight": {
-    "waited": "The instances to be put to sleep are still waking from sleep (the wake was ordered {{waited}} ago). Try again in a moment, once they are awake."
+    "waited": "The instances to be put to sleep are still waking from sleep (the wake was ordered {{waited}} ago). Try again in a moment, once they are awake.",
+    "waitedLimit": "The instances are still waking (ordered {{waited}} ago). Try again once they are awake; past {{limit}} the sleep goes ahead anyway.",
+    "limit": "The instances are still waking. Try again once they are awake; past {{limit}} the sleep goes ahead anyway."
   },
   "wakeRefusalError": {
     "listSeparator": ", ",

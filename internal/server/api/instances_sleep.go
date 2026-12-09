@@ -39,7 +39,8 @@ func (a *apiHandlers) sleepInstance(w http.ResponseWriter, r *http.Request) {
 	if a.refuseUnsupportedSleepTargets(w, dep.Engine, members) {
 		return
 	}
-	if !a.orderSleep(w, dep, planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: mode, Held: !wakes, Instances: uuidsOf(members)}, writeReplicaOrderErr) {
+	// A replica sleeps whole or not at all: its members are one engine.
+	if _, ok := a.orderSleep(w, dep, planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: mode, Held: !wakes, Instances: uuidsOf(members), Whole: true}, writeReplicaOrderErr); !ok {
 		return
 	}
 	a.sleepOrdered(r, dep, level, mode, "replica", "", uuidsOf(members), wakes)

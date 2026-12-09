@@ -244,13 +244,13 @@ func (a *residencyAdapter) Yield(id uint, instances []string, abort bool) (int, 
 	if err != nil {
 		return 0, err
 	}
-	level, refusal, err := planning.OrderSleep(a.store, dep, planning.SleepOrder{
-		Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, instances...),
+	ordered, refusal, err := planning.OrderSleep(a.store, dep, planning.SleepOrder{
+		Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, instances...), Whole: true,
 	}, a.host)
 	if refusal != nil {
 		return 0, sleepRefusalErr(refusal)
 	}
-	return level, err
+	return ordered.Level, err
 }
 
 // sleepRefusalErr is a refused sleep order as the automation reads it: a

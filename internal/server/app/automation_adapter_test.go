@@ -78,8 +78,8 @@ func intentOf(t *testing.T, st *store.Store, uuid string) int {
 // The adapter's sleep is the platform's unless held, a schedule's.
 func TestAutomationAdapterSleeps(t *testing.T) {
 	adapter, st, dep := automationFixture(t)
-	if level, err := adapter.Sleep(dep.ID, 1, false); err != nil || level != 1 {
-		t.Fatalf("sleep: %d %v", level, err)
+	if result, err := adapter.Sleep(dep.ID, 1, false, nil); err != nil || result.Level != 1 {
+		t.Fatalf("sleep: %+v %v", result, err)
 	}
 	if got := intentOf(t, st, "auto-1"); got != 1 {
 		t.Fatalf("intent after the automation's sleep = %d, want 1", got)
@@ -87,7 +87,7 @@ func TestAutomationAdapterSleeps(t *testing.T) {
 	if mustInstance(t, st, "auto-1").SleepHeld {
 		t.Fatal("a platform sleep is held: a request would not wake it")
 	}
-	if _, err := adapter.Sleep(dep.ID, 2, true); err != nil {
+	if _, err := adapter.Sleep(dep.ID, 2, true, nil); err != nil {
 		t.Fatalf("held sleep: %v", err)
 	}
 	if !mustInstance(t, st, "auto-1").SleepHeld {
@@ -114,7 +114,7 @@ func TestAutomationAdapterRefusesL1WhenTheHostCannotHoldTheWeights(t *testing.T)
 	}
 	// The reader the app wires: the metrics store through planning's host memory.
 	adapter.host = newObservability(obsingest.New(obsingest.Stores{TSDB: metrics})).hostMemory()
-	_, err = adapter.Sleep(dep.ID, 1, true)
+	_, err = adapter.Sleep(dep.ID, 1, true, nil)
 	coded, ok := err.(interface{ Code() string })
 	if !ok || coded.Code() != "SLEEP_HOST_MEMORY_INSUFFICIENT" {
 		t.Fatalf("L1 onto a full host = %v, want SLEEP_HOST_MEMORY_INSUFFICIENT", err)
@@ -122,7 +122,7 @@ func TestAutomationAdapterRefusesL1WhenTheHostCannotHoldTheWeights(t *testing.T)
 	if got := intentOf(t, st, "auto-1"); got != 0 {
 		t.Fatalf("a refused sleep changed the intent to %d", got)
 	}
-	if _, err := adapter.Sleep(dep.ID, 2, true); err != nil || intentOf(t, st, "auto-1") != 2 {
+	if _, err := adapter.Sleep(dep.ID, 2, true, nil); err != nil || intentOf(t, st, "auto-1") != 2 {
 		t.Fatalf("L2 onto a full host: err=%v intent=%d", err, intentOf(t, st, "auto-1"))
 	}
 	// The auto level is L1 where the host holds the weights and L2 where it
@@ -130,15 +130,15 @@ func TestAutomationAdapterRefusesL1WhenTheHostCannotHoldTheWeights(t *testing.T)
 	if err := st.SetDeploymentSleep(dep.ID, 0); err != nil {
 		t.Fatal(err)
 	}
-	if level, err := adapter.Sleep(dep.ID, automation.LevelAuto, false); err != nil || level != proto.SleepLevelL2 || intentOf(t, st, "auto-1") != 2 {
-		t.Fatalf("auto onto a full host = %d err=%v intent=%d, want L2", level, err, intentOf(t, st, "auto-1"))
+	if result, err := adapter.Sleep(dep.ID, automation.LevelAuto, false, nil); err != nil || result.Level != proto.SleepLevelL2 || intentOf(t, st, "auto-1") != 2 {
+		t.Fatalf("auto onto a full host = %d err=%v intent=%d, want L2", result.Level, err, intentOf(t, st, "auto-1"))
 	}
 }
 
 func TestAutomationAdapterAutoLevelSleepsAtL1WhenTheHostHasRoom(t *testing.T) {
 	adapter, st, dep := automationFixture(t)
-	if level, err := adapter.Sleep(dep.ID, automation.LevelAuto, false); err != nil || level != proto.SleepLevelL1 || intentOf(t, st, "auto-1") != 1 {
-		t.Fatalf("auto = %d err=%v intent=%d, want L1", level, err, intentOf(t, st, "auto-1"))
+	if result, err := adapter.Sleep(dep.ID, automation.LevelAuto, false, nil); err != nil || result.Level != proto.SleepLevelL1 || intentOf(t, st, "auto-1") != 1 {
+		t.Fatalf("auto = %d err=%v intent=%d, want L1", result.Level, err, intentOf(t, st, "auto-1"))
 	}
 }
 

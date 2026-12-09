@@ -113,8 +113,8 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 			// up as it would to the platform: a request wakes it again. One
 			// that never yields stays asleep until someone wakes it.
 			wakes := planning.OperatorSleepWakesOnRequest(target.Deployment)
-			level, refusal, err := planning.OrderSleep(a.d.Store, target.Deployment, planning.SleepOrder{
-				Pref: how.yieldPref, Mode: proto.SleepModeWait, Held: !wakes, Instances: uuidsOf(target.Members),
+			ordered, refusal, err := planning.OrderSleep(a.d.Store, target.Deployment, planning.SleepOrder{
+				Pref: how.yieldPref, Mode: proto.SleepModeWait, Held: !wakes, Instances: uuidsOf(target.Members), Whole: true,
 			}, a.hostMemory)
 			if err != nil {
 				writeReplicaOrderErr(w, err)
@@ -125,7 +125,7 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 				return
 			}
 			a.d.Store.AddDeploymentEventCode(target.Deployment.TenantID, target.Deployment.ID, store.EventKindAutomation, automation.EventYieldedForWake, map[string]any{
-				"deployment": dep.Name, "for_deployment": dep.ID, "instances": uuidsOf(target.Members), "level": level, "wake_on_request": wakes,
+				"deployment": dep.Name, "for_deployment": dep.ID, "instances": uuidsOf(target.Members), "level": ordered.Level, "wake_on_request": wakes,
 			})
 			if !planning.SameTenant(target.Deployment.TenantID, dep.TenantID) {
 				elsewhere = appendUniqueIDs(elsewhere, target.Deployment.ID)
@@ -154,22 +154,35 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 // occupant to sleep, when one whose sleep the yield needs is still waking:
 // its sleep would be refused (planning.OrderSleep), as the residency arbiter
 // leaves such a holder until it serves. The operator tries again once it
-// does; waited_sec is how long its wake has been in flight. Occupants of
+// does; waited_sec is how long its wake has been in flight, limit_sec how
+// long a wake has to land (planning.WakeLandingLimit: past it, it no longer
+// holds the yield up). Occupants of
 // another tenant are counted, not named (ADR 0099 decision 7). It writes the
 // response when it refuses.
 func (a *apiHandlers) refuseYieldWhileWaking(w http.ResponseWriter, dep *store.Deployment, targets []planning.YieldTarget, woken []string) bool {
 	params := map[string]any{"woken": woken}
 	var names []string
 	var elsewhere []uint
+	now := time.Now().UTC()
 	for _, target := range targets {
 		if !target.Waking {
 			continue
 		}
-		refusal, err := planning.WakeInFlightRefusal(a.d.Store, target.Deployment, target.Members, time.Now().UTC())
+		insts, err := a.d.Store.InstancesForDeployment(target.Deployment.ID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return true
 		}
+		held, _, err := planning.WakesHeldBack(a.d.Store, target.Deployment.ID, insts, target.Members, now)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return true
+		}
+		if len(held) == 0 {
+			continue
+		}
+		refusal := planning.WakeInFlightRefusal(held)
+		params["limit_sec"] = refusal.Params["limit_sec"]
 		if waited, ok := refusal.Params["waited_sec"].(int); ok {
 			if have, seen := params["waited_sec"].(int); !seen || waited > have {
 				params["waited_sec"] = waited
