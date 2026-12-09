@@ -20,13 +20,22 @@ const { api } = await import("../src/api.ts");
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { default: DeploymentsPage } = await import("../src/pages/DeploymentsPage.tsx");
 
-// 25 deployments, newest first, so the list has a second page.
+// 25 deployments, newest first, so the list has a second page. Most run;
+// 19 to 22 are asleep, being deleted, failed and stopped, with the state
+// fields a server list gives such rows (desired_state, runtime_state, state).
+const states: Record<number, Pick<DeploymentListItem, "desired_state" | "runtime_state" | "state">> = {
+  19: { desired_state: "active", runtime_state: "running", state: "asleep" },
+  20: { desired_state: "deleting", runtime_state: "running", state: "deleting" },
+  21: { desired_state: "active", runtime_state: "failed", state: "failed" },
+  22: { desired_state: "stopped", runtime_state: "stopped", state: "stopped" },
+};
 const fleet: DeploymentListItem[] = Array.from({ length: 25 }, (_, i) => {
   const id = 25 - i;
   return {
     id, name: `svc-${id}`, model_id: 1, model_name: "org/model", served_name: `api-${id}`, runtime_nodes: [],
-    engine: "vllm", node_uuid: "node-1", node_name: "gpu3", desired_state: "active", runtime_state: "running",
+    engine: "vllm", node_uuid: "node-1", node_name: "gpu3", desired_state: "active", runtime_state: "running", state: "running",
     sleepable: false, replicas: 1, ready_replicas: 1, template_deviated: false, created_at: "2026-10-03T00:00:00Z", operations: [],
+    ...states[id],
   };
 });
 
@@ -60,7 +69,7 @@ beforeEach(() => {
     const path = url.pathname + url.search;
     sent.push({ method: init?.method ?? "GET", path, ...(init?.body ? { body: JSON.parse(String(init.body)) } : {}) });
     if (hold) await hold;
-    const answer = answers[`${init?.method} ${path}`] ?? { status: 200, body: { status: "ok" } };
+    const answer = answers[`${init?.method} ${path}`] ?? (init?.method === "DELETE" ? { status: 202, body: { status: "deleting" } } : { status: 200, body: { status: "ok" } });
     return new Response(JSON.stringify(answer.body), { status: answer.status, headers: { "Content-Type": "application/json" } });
   }) as typeof fetch;
 });
@@ -74,6 +83,9 @@ after(() => dom.window.close());
 function renderPage() {
   render(<I18nextProvider i18n={i18n}><FeedbackHost /><MemoryRouter initialEntries={["/deployments"]}><DeploymentsPage /></MemoryRouter></I18nextProvider>);
 }
+
+const targetsOf = (dialog: HTMLElement) => within(within(dialog).getByRole("list", { name: batch.targets })).getAllByRole("listitem");
+const typeToConfirm = tt("deployments:batch.delete.typeToConfirm", { word: "delete" });
 
 const checkbox = (name: string) => screen.getByRole("checkbox", { name: tt("deployments:batch.selectDeployment", { name }) });
 
@@ -108,6 +120,9 @@ test("checked deployments are stopped one by one, and every one that did not sto
   await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
   const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 3 }) });
   within(dialog).getByText(batch.stop.body);
+  // The confirmation names every target with the state the list shows.
+  assert.deepEqual(targetsOf(dialog).map((item) => item.textContent), ["svc-23", "svc-24", "svc-25"].map((name) => name + tt("common:states.running")));
+  assert.ok(targetsOf(dialog).every((item) => !item.hasAttribute("data-in-use")), "only a delete marks the ones in use");
   await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 3 }) }));
 
   const results = await screen.findByRole("dialog", { name: batch.stop.result });
@@ -173,6 +188,7 @@ test("start and delete send the drawer's orders, and a forced delete says so on 
   within(dialog).getByText(tt("deployments:delete.description"));
   await user.click(within(dialog).getByRole("checkbox", { name: tt("deployments:delete.force") }));
   within(dialog).getByText(tt("deployments:delete.forceWarning"));
+  await user.type(within(dialog).getByRole("textbox", { name: typeToConfirm }), "delete");
   await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.delete.forceAction", { count: 2 }) }));
   await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the confirmation closed"));
   assert.deepEqual(sent, [24, 25].map((id) => ({ method: "DELETE", path: `/api/v1/deployments/${id}?force=true` })));
@@ -208,4 +224,56 @@ test("another page clears the selection", async () => {
   await user.click(screen.getByRole("button", { name: tt("common:resourceTable.nextPage") }));
   await screen.findByText("svc-5");
   assert.ok(screen.queryByRole("group", { name: batch.aria }) === null, "the selection is cleared");
+});
+
+test("a delete puts the deployments still in use first, says how many, and waits for the word typed", async () => {
+  renderPage();
+  const user = userEvent.setup();
+  const bar = await select(user, ["svc-25", "svc-22", "svc-21", "svc-20", "svc-19"]);
+  await user.click(within(bar).getByRole("button", { name: batch.delete.button }));
+  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.delete.confirm", { count: 5 }) });
+
+  // Asleep and running are in use; failed, stopped and being deleted serve nothing.
+  within(dialog).getByText(tt("deployments:batch.delete.inUse", { count: 2 }));
+  const items = targetsOf(dialog);
+  assert.deepEqual(items.map((item) => item.textContent), [
+    "svc-19" + tt("common:states.asleep"),
+    "svc-25" + tt("common:states.running"),
+    "svc-20" + tt("common:states.deleting"),
+    "svc-21" + tt("common:states.failed"),
+    "svc-22" + tt("common:states.stopped"),
+  ]);
+  assert.deepEqual(items.map((item) => item.hasAttribute("data-in-use")), [true, true, false, false, false]);
+
+  // Nothing goes until the word is typed as shown.
+  const confirm = within(dialog).getByRole("button", { name: tt("deployments:batch.delete.action", { count: 5 }) });
+  const word = within(dialog).getByRole("textbox", { name: typeToConfirm });
+  assert.ok((confirm as HTMLButtonElement).disabled, "the delete waits for the word");
+  await user.type(word, "Delete{Enter}");
+  assert.ok((confirm as HTMLButtonElement).disabled, "another spelling does not count");
+  assert.equal(sent.length, 0, "Enter sends nothing before the word matches");
+  await user.clear(word);
+  await user.type(word, "delete");
+  assert.ok(!(confirm as HTMLButtonElement).disabled, "the word typed opens the delete");
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the confirmation closed"));
+  // The orders still go in id order, whatever the list shows first.
+  assert.deepEqual(sent, [19, 20, 21, 22, 25].map((id) => ({ method: "DELETE", path: `/api/v1/deployments/${id}` })));
+});
+
+test("a delete opened again asks for the word again", async () => {
+  renderPage();
+  const user = userEvent.setup();
+  const bar = await select(user, ["svc-22"]);
+  await user.click(within(bar).getByRole("button", { name: batch.delete.button }));
+  let dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.delete.confirm", { count: 1 }) });
+  assert.ok(within(dialog).queryByText(tt("deployments:batch.delete.inUse", { count: 1 })) === null, "a stopped deployment is not in use, so no warning");
+  await user.type(within(dialog).getByRole("textbox", { name: typeToConfirm }), "delete");
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the confirmation closed"));
+  await user.click(within(bar).getByRole("button", { name: batch.delete.button }));
+  dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.delete.confirm", { count: 1 }) });
+  assert.equal((within(dialog).getByRole("textbox", { name: typeToConfirm }) as HTMLInputElement).value, "");
+  assert.ok((within(dialog).getByRole("button", { name: tt("deployments:batch.delete.action", { count: 1 }) }) as HTMLButtonElement).disabled);
+  assert.equal(sent.length, 0);
 });

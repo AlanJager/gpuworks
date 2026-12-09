@@ -166,6 +166,7 @@
     "progress": "已处理 {{done}}/{{total}}",
     "summary": "成功 {{done}} 个，已不存在 {{notFound}} 个，失败 {{failed}} 个",
     "failedList": "失败的部署",
+    "targets": "所选部署",
     "start": {
       "button": "启动",
       "confirm": "启动所选的 {{count}} 个部署？",
@@ -191,7 +192,9 @@
       "confirm": "删除所选的 {{count}} 个部署？",
       "action": "删除 {{count}} 个部署",
       "forceAction": "强制删除 {{count}} 个部署",
-      "result": "批量删除结果"
+      "result": "批量删除结果",
+      "inUse": "其中 {{count}} 个部署仍在使用中，删除会中断服务。",
+      "typeToConfirm": "输入 {{word}} 以确认删除"
     }
   },
   "detail": {

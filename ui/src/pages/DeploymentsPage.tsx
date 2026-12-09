@@ -327,7 +327,7 @@ export default function DeploymentsPage() {
           sort={sort}
           onSortChange={setSort}
           onFiltersChange={setFilters}
-          toolbarExtra={<DeploymentBatchActions selected={selected} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
+          toolbarExtra={<DeploymentBatchActions selected={selected} rows={data?.items ?? []} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
           rowSelection={{
             selectedRowKeys: selected.map((d) => d.id),
             onChange: (_keys, rows) => setSelected(rows.map(({ id, name }) => ({ id, name }))),

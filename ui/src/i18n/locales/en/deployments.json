@@ -166,6 +166,7 @@
     "progress": "{{done}} of {{total}} processed",
     "summary": "{{done}} succeeded, {{notFound}} already gone, {{failed}} failed",
     "failedList": "Deployments that failed",
+    "targets": "Selected deployments",
     "start": {
       "button": "Start",
       "confirm": "Start the {{count}} selected deployments?",
@@ -191,7 +192,9 @@
       "confirm": "Delete the {{count}} selected deployments?",
       "action": "Delete {{count}} deployments",
       "forceAction": "Force delete {{count}} deployments",
-      "result": "Batch delete results"
+      "result": "Batch delete results",
+      "inUse": "{{count}} of these deployments are still in use; deleting them interrupts their service.",
+      "typeToConfirm": "Type {{word}} to confirm"
     }
   },
   "detail": {
