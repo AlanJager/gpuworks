@@ -641,9 +641,29 @@ test("the spec drawer lists the template's image sources in declared order, and 
   renderDetail();
   await screen.findAllByText("H100 · FP8 spec");
   await userEvent.setup().click(screen.getByRole("button", { name: "Details" }));
-  await screen.findByText("Weight sources");
+  await screen.findByText("Primary model weight sources");
   assert.equal(screen.queryByText("Image sources") === null, true, "a spec without sources has no such row");
   assert.ok(screen.getByText("NVIDIA · CC 9.0 · H100"), "the GPU row shows the predicate the spec really matches, not its name");
+});
+
+test("runtime configuration keeps declared values in the original two-column layout and preserves argument boundaries", async () => {
+  const env = { MODEL_PATH: "/a b", EMPTY: "" };
+  const preStart = ["prepare", "/a b"];
+  api.inferenceTemplate = (async () => ({ ...upstreamModel, specs: [{
+    ...h100Spec, env, pre_start_argv: preStart, image_sources: ["registry/image"],
+    api: { ...h100Spec.api, health_endpoint: "/health" },
+  }] })) as never;
+  api.evaluate = (async () => ({ ok: true, entrypoint: ["serve"], argv: ["--model", "/a b"] })) as never;
+  renderDetail();
+  await userEvent.setup().click(await screen.findByRole("button", { name: "Details" }));
+  const runtime = within(screen.getByRole("tabpanel", { name: "Launch Configuration" }));
+  const table = within(runtime.getByRole("table", { name: "Launch Configuration" }));
+  assert.deepEqual(table.getAllByRole("rowheader").map(header => header.textContent),
+    ["Spec ID", "Applicable GPU", "Health endpoint", "Image sources", "Primary model weight sources", "env", "pre_start"]);
+  const valueFor = (label: string) => within(table.getByRole("rowheader", { name: label }).closest("tr")!).getByRole("cell").textContent;
+  assert.equal(valueFor("env"), JSON.stringify(env, null, 2));
+  assert.equal(valueFor("pre_start"), JSON.stringify(preStart, null, 2));
+  assert.equal((await runtime.findByLabelText("Server command preview")).textContent, JSON.stringify(["serve", "--model", "/a b"], null, 2));
 });
 
 test("detail previews an explicit spec without an online matching node", async () => {
@@ -703,9 +723,23 @@ test("detail usage opens the declared operation in Playground with template and 
 
   await screen.findByText("H100 · FP8 spec");
   await userEvent.setup().click(screen.getByRole("button", { name: "Details" }));
+  const launch = screen.getByRole("tabpanel", { name: "Launch Configuration" });
+  assert.match(within(launch).getByText("/health").closest("tr")!.textContent!, /Health endpoint/);
   await userEvent.setup().click(await screen.findByText("Usage"));
-  assert.ok(await screen.findByText("/v1/videos"));
-  assert.ok(screen.getByText("curl video"));
+  const usage = await screen.findByRole("region", { name: "Video generation" });
+  assert.ok(within(usage).getByText("/v1/videos"));
+  assert.equal(within(usage).getByTitle("Asynchronous").textContent, "async");
+  assert.ok(within(usage).getByText("curl video"));
+  assert.equal(within(screen.getByRole("tabpanel", { name: "Usage" })).queryByText("/health"), null);
+  await userEvent.setup().click(within(usage).getByRole("tab", { name: "Python" }));
+  assert.ok(within(usage).getByText("requests.post('video')"));
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Monitoring" }));
+  const monitoring = screen.getByRole("tabpanel", { name: "Monitoring" });
+  assert.ok(within(monitoring).getByText("This spec declares no monitoring configuration"));
+  assert.equal(within(monitoring).queryByText("/health"), null);
+  assert.equal(screen.queryByText("/metrics"), null, "a health probe alone does not declare metric collection");
+  assert.equal(screen.queryByRole("button", { name: "About engine metric mappings" }), null);
+  await userEvent.setup().click(screen.getByRole("tab", { name: "Usage" }));
   await userEvent.setup().click(screen.getByRole("button", { name: "Open in Playground" }));
   assert.equal((await screen.findByText("/playground/video?template_id=7&spec_source=upstream&spec=video-diffusion&operation=openai.video.generate")).textContent, "/playground/video?template_id=7&spec_source=upstream&spec=video-diffusion&operation=openai.video.generate");
 });
@@ -823,14 +857,11 @@ test("editor confirms before discarding unsaved changes and reset restores the s
   assert.notEqual(editor.value, baseline);
 
   await user.click(screen.getByRole("button", { name: "Close" }));
-  // antd Modal.confirm renders the title twice (modal title + confirm title)
-  assert.ok((await screen.findAllByText("Discard unsaved changes?")).length >= 1, "closing with edits asks before discarding");
-  // Take the OK path only: canceling a static confirm leaves jsdom without
-  // motion events, and its never-finishing close keeps the process alive.
-  await user.click(screen.getByRole("button", { name: "Discard changes" }));
-  // The dismissed confirm keeps its (doubled) title nodes mounted under
-  // jsdom, so compare against the lingering count instead of zero.
-  const lingering = screen.queryAllByText("Discard unsaved changes?").length;
+  const confirmation = await screen.findByRole("dialog", { name: "Discard unsaved changes?" });
+  await user.click(within(confirmation).getByRole("button", { name: "Keep editing" }));
+  assert.notEqual(editor.value, baseline);
+  await user.click(screen.getByRole("button", { name: "Close" }));
+  await user.click(within(await screen.findByRole("dialog", { name: "Discard unsaved changes?" })).getByRole("button", { name: "Discard changes" }));
 
   await user.click(await screen.findByRole("button", { name: /Edit$/ }));
   const reopened = (await screen.findByRole("textbox", { name: "Edit flat YAML" })) as HTMLTextAreaElement;
@@ -839,8 +870,7 @@ test("editor confirms before discarding unsaved changes and reset restores the s
   await waitFor(() => assert.equal((screen.getByRole("textbox", { name: "Edit flat YAML" }) as HTMLTextAreaElement).value, baseline));
 
   await user.click(screen.getByRole("button", { name: "Close" }));
-  await new Promise((resolve) => setTimeout(resolve, 50));
-  assert.equal(screen.queryAllByText("Discard unsaved changes?").length, lingering, "closing without edits must not ask to discard");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null, "closing without edits returns directly to the model"));
 });
 
 test("editor saves an unchanged model_id without any overwrite confirmation", async () => {
@@ -873,7 +903,7 @@ test("user specs expose an in-place delete that removes the spec or the whole te
     serving = { ...upstreamModel, specs: [h100Spec] };
     return { deleted: true, model_deleted: false };
   }) as never;
-  renderDetail();
+  const firstPage = renderDetail();
   await screen.findAllByText("H100 · FP8 spec");
   await userEvent.setup().click(await screen.findByRole("button", { name: "Delete user spec my-tuned" }));
   await userEvent.setup().click(await screen.findByRole("button", { name: "Delete", exact: true }));
@@ -884,7 +914,7 @@ test("user specs expose an in-place delete that removes the spec or the whole te
   // The first page must be gone before the second renders: left mounted, its
   // "H100 · FP8 spec" text satisfies the wait below while the second page
   // is still loading, and the delete button is looked up before it exists.
-  cleanup();
+  firstPage.unmount();
   let modelOnly = { ...upstreamModel, source: "user", model_id: "custom/model", specs: [userSpec] };
   api.inferenceTemplate = (async () => modelOnly) as never;
   api.deleteInferenceTemplateSpec = (async () => { modelOnly = { ...modelOnly, specs: [] }; return { deleted: true, model_deleted: true }; }) as never;
@@ -1132,4 +1162,157 @@ test("removing the selected hypothetical chip clears its filter, persists remova
   await screen.findByText("DeepSeek Model");
   assert.ok(screen.queryByRole("button", { name: /8060S/ }) === null);
   assert.ok(screen.getByRole("button", { name: "H100", exact: true }));
+});
+
+test("empty detail tabs keep the same compact illustration and explain what each tab lacks", async () => {
+  api.inferenceTemplate = (async () => ({ ...upstreamModel, specs: [ascendSpec] })) as never;
+  api.evaluate = (async () => ({ ok: true, argv: [] })) as never;
+  renderDetail();
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Details" }));
+  const drawer = within(screen.getByRole("dialog", { name: ascendSpec.display_name_en }));
+  for (const [tab, message] of [
+    ["Usage", "This spec has no Playground operation"],
+    ["Monitoring", "This spec declares no monitoring configuration"],
+    ["Model Guide", "This model does not include a localized guide"],
+  ]) {
+    await user.click(drawer.getByRole("tab", { name: tab, exact: true }));
+    const description = within(drawer.getByRole("tabpanel")).getByText(message);
+    const empty = description.closest('[data-slot="empty"][data-density="compact"][data-scope="inline"]');
+    assert.equal(description.getAttribute("data-slot"), "empty-description", tab);
+    assert.ok(empty?.querySelector('[data-slot="empty-illustration"][data-variant="general"]'), tab);
+  }
+});
+
+test("spec details keep declared monitoring, packaged files and component weights with their own spec", async () => {
+  const primary = { name: "main", role: "primary", mount_path: "/model", weight_bytes: 4096, weights: { quantization: "fp8", sources: h100Spec.weight_sources } };
+  const rich = {
+    ...h100Spec,
+    api: {
+      ...h100Spec.api,
+      health_endpoint: "/ready",
+      metrics: { endpoint: "/internal/metrics", port: "separate", inherit: "vllm", map: { "engine:queue": "queue_depth" } },
+      request_stats: { "timings.prefill_ms": { to: "prefill_seconds", scale: 0.001 } },
+    },
+    assets: [
+      { file: "assets/config.yaml", sha256: "ab".repeat(32), unpack_to: "/weights/config.yaml" },
+      { file: "patches/config.yaml", sha256: "cd".repeat(32), size_bytes: 2048 },
+    ],
+    components: [
+      primary,
+      { name: "draft", role: "speculative_draft", model_id: "org/draft", mount_path: "/draft", weight_bytes: 2048, weights: { sources: [{ provider: "local", repo_id: "draft-copy" }] } },
+      ...["encoder", "vocoder"].map(name => ({ name, role: "auxiliary", mount_path: "/" + name, weight_bytes: 1024, weights: { sources: [] } })),
+    ],
+  };
+  const primaryOnly = { ...h100Spec, id: 10, name: "primary-only", display_name_en: "Primary only", components: [primary], api: { ...h100Spec.api, metrics: { format: "json", endpoint: "/stats" } } };
+  api.inferenceTemplate = (async () => ({
+    ...upstreamModel, architecture: "FullArchitectureForCausalLM", parameter_count: "32B (3B active)",
+    release_date: "2026-08-10", specs: [rich, primaryOnly, { ...h100Spec, id: 9, name: "other", display_name_en: "Other spec" }],
+  })) as never;
+  api.evaluate = (async () => ({ ok: true, argv: [] })) as never;
+  renderDetail();
+  await screen.findByText("FullArchitectureForCausalLM");
+  assert.ok(screen.getByText("32B (3B active)"));
+  assert.ok(screen.getByText("2026-08-10"));
+  const user = userEvent.setup();
+  const open = async (name: string) => {
+    const card = screen.getByText(name, { exact: true }).closest("article")!;
+    await user.click(within(card).getByRole("button", { name: "Details" }));
+  };
+  await open("H100 · FP8 spec");
+  assert.ok(within(screen.getByRole("tabpanel", { name: "Launch Configuration" })).getByText("/ready"));
+  await user.click(screen.getByRole("tab", { name: "Usage" }));
+  assert.ok(await screen.findByRole("heading", { name: "Chat", exact: true }));
+  assert.equal(within(screen.getByRole("tabpanel", { name: "Usage" })).queryByText("/ready"), null);
+  const chat = within(screen.getByRole("region", { name: "Chat" }));
+  assert.ok(chat.getByText("sync", { exact: true }));
+  assert.ok(chat.getByText("/v1/chat/completions", { exact: true }));
+  assert.equal(chat.queryByText("JSON", { exact: true }), null, "the usage summary only labels the mode and endpoint");
+  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
+  const endpoints = await screen.findByRole("region", { name: "Metrics endpoint" });
+  assert.ok(within(endpoints).getByText("/internal/metrics"));
+  assert.equal(within(screen.getByRole("tabpanel", { name: "Monitoring" })).queryByText("/ready"), null);
+  assert.ok(within(endpoints).getByText("Separate metrics port"));
+  assert.ok(within(endpoints).getByText("Inherits vllm mappings"));
+  assert.ok(screen.getByText("queue_depth"));
+  const readHint = async (button: HTMLElement) => {
+    await user.hover(button);
+    const text = (await screen.findByRole("tooltip")).textContent!;
+    await user.unhover(button);
+    await waitFor(() => assert.equal(screen.queryByRole("tooltip"), null));
+    return text;
+  };
+  assert.equal(within(endpoints).queryByText("Metrics format"), null);
+  assert.match(await readHint(within(endpoints).getByRole("button", { name: "About the metrics endpoint" })), /Prometheus text/);
+  for (const [tableName, titleHelpLabel, sourceExample, targetExample, scaleExample] of [
+    ["Engine metric mappings", "About engine metric mappings", "tensorfold:requests_waiting", "requests_waiting", "0.01"],
+    ["Per-request statistic mappings", "About per-request statistic mappings", "tensorfold.prefill_s", "prefill_seconds", "0.001"],
+  ]) {
+    const overview = await readHint(screen.getByRole("button", { name: titleHelpLabel }));
+    assert.doesNotMatch(overview, /Scale|Prometheus|JSON|0\.0/);
+    const table = within(screen.getByRole("table", { name: tableName }));
+    for (const [column, example] of [["Source field", sourceExample], ["Platform metric", targetExample], ["Scale", scaleExample]]) {
+      const header = table.getByRole("columnheader", { name: column, exact: true });
+      const hint = await readHint(within(header).getByRole("button", { name: `About ${column} in ${tableName}` }));
+      assert.ok(hint.includes(example), `${tableName} / ${column}`);
+    }
+  }
+  assert.match(screen.getByText("timings.prefill_ms").closest("tr")!.textContent!, /prefill_seconds.*0\.001/);
+  await user.click(screen.getByRole("tab", { name: "Launch Configuration" }));
+  const dependencyToggle = (label: string) => within(screen.getByRole("rowheader", { name: label }).closest("tr")!).getByRole("button");
+  const runtime = within(screen.getByRole("tabpanel", { name: "Launch Configuration" }));
+  const section = runtime.getByRole("region", { name: "Packaged files" });
+  const command = runtime.getByLabelText(i18n.t("flat.commandPreview", { ns: "inferenceTemplates" }), { selector: "pre" });
+  assert.ok(command.compareDocumentPosition(section) & command.DOCUMENT_POSITION_FOLLOWING, "packaged files follow the evaluated command");
+  const file = within(section).getByRole("table", { name: "Packaged files" });
+  const list = within(file);
+  assert.deepEqual(list.getAllByRole("columnheader").map(header => header.textContent), ["File path", "File size", "SHA-256", "Extraction path"]);
+  const rows = list.getAllByRole("row").slice(1);
+  assert.deepEqual(rows.map(row => within(row).getAllByRole("cell").map(cell => cell.textContent)), [
+    ["assets/config.yaml", "—", "ab".repeat(32), "/weights/config.yaml"],
+    ["patches/config.yaml", "2.0 KiB", "cd".repeat(32), "—"],
+  ]);
+  assert.equal(runtime.queryByRole("rowheader", { name: "Primary model", exact: true }), null);
+  const sources = runtime.getByRole("rowheader", { name: "Primary model weight sources" }).closest("tr")!;
+  assert.ok(within(sources).getByText("deepseek-ai/model"));
+  assert.equal(dependencyToggle("Draft model").getAttribute("aria-expanded"), "false");
+  assert.equal(screen.queryByRole("table", { name: "Draft model · draft" }), null);
+  await user.click(dependencyToggle("Draft model"));
+  assert.equal(runtime.getAllByText("draft", { exact: true }).length, 1);
+  assert.equal(runtime.queryByRole("heading", { name: /draft/i }), null);
+  const component = screen.getByRole("table", { name: "Draft model · draft" });
+  assert.equal(within(component).getByRole("rowheader", { name: "Model ID" }).nextElementSibling?.textContent, "org/draft");
+  assert.ok(within(component).getByText("draft-copy"));
+  assert.ok(within(component).getByText("2.0 KiB"));
+  const auxiliary = dependencyToggle("Auxiliary model");
+  assert.equal(auxiliary.getAttribute("aria-expanded"), "false");
+  assert.ok(within(auxiliary.closest("tr")!).getByText("2 models"));
+  await user.click(auxiliary);
+  for (const name of ["encoder", "vocoder"]) {
+    assert.ok(runtime.getByRole("heading", { name, exact: true }));
+    const detail = screen.getByRole("table", { name: `Auxiliary model · ${name}` });
+    assert.ok(within(detail).getByText("/" + name));
+  }
+  await user.click(within(file.closest<HTMLElement>('[role="dialog"]')!).getByRole("button", { name: "Close", exact: true }));
+  await open("Primary only");
+  const only = within(screen.getByRole("tabpanel", { name: "Launch Configuration" }));
+  assert.ok(only.getByRole("rowheader", { name: "Primary model weight sources" }));
+  assert.equal(only.queryByRole("button", { name: "Show details" }), null);
+  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
+  const jsonEndpoint = within(screen.getByRole("region", { name: "Metrics endpoint" }));
+  assert.ok(jsonEndpoint.getByText("/stats"));
+  assert.ok(jsonEndpoint.getByText("Shares inference API port"));
+  assert.equal(jsonEndpoint.queryByText(/^Inherits /), null);
+  assert.match(await readHint(jsonEndpoint.getByRole("button", { name: "About the metrics endpoint" })), /JSON/);
+  await user.click(within(screen.getByRole("dialog", { name: "Primary only" })).getByRole("button", { name: "Close", exact: true }));
+  await open("Other spec");
+  await user.click(screen.getByRole("tab", { name: "Launch Configuration" }));
+  assert.equal(within(screen.getByRole("tabpanel", { name: "Launch Configuration" })).queryByText("Health endpoint"), null);
+  await user.click(screen.getByRole("tab", { name: "Monitoring" }));
+  assert.ok(await screen.findByText("This spec declares no monitoring configuration"));
+  assert.equal(within(screen.getByRole("tabpanel")).queryByText("/ready"), null);
+  assert.equal(within(screen.getByRole("tabpanel")).queryByText("/internal/metrics"), null);
+  await user.click(screen.getByRole("tab", { name: "Launch Configuration" }));
+  assert.equal(screen.queryByRole("region", { name: "Packaged files" }), null);
+  assert.equal(screen.queryByRole("rowheader", { name: "Draft model" }), null);
 });

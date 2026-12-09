@@ -43,6 +43,66 @@
     "CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT": "Spec \"{{spec}}\" of {{model_id}} states performance_tradeoffs. They were checked, but only the built-in templates' reasons are read, so the imported spec does not keep them.",
     "CATALOG_ARG_PASSED_THROUGH": "Spec \"{{spec}}\" of {{model_id}} passes {{flag}} {{value}}, which the platform parameter dictionary cannot read. It goes to the engine verbatim, but the deploy form and the memory estimate do not see it."
   },
+  "runtime": {
+    "copy": "Copy {{field}}",
+    "previewLoading": "Loading startup command…"
+  },
+  "usageGuide": {
+    "mode": {
+      "sync": "Synchronous",
+      "stream": "Streaming",
+      "async": "Asynchronous",
+      "realtime": "Realtime"
+    },
+    "example": "Example request"
+  },
+  "facts": {
+    "parameters": "Parameters",
+    "architecture": "Model architecture",
+    "released": "Release date",
+    "health": "Health endpoint",
+    "monitoring": "Monitoring",
+    "metricsEndpoint": "Metrics endpoint",
+    "metricsEndpointHelpLabel": "About the metrics endpoint",
+    "prometheusEndpointHelp": "This endpoint returns Prometheus text. GPUWorks reads values by metric name.",
+    "jsonEndpointHelp": "This endpoint returns JSON. GPUWorks reads values by field path.",
+    "apiPort": "Shares inference API port",
+    "separatePort": "Separate metrics port",
+    "inherit": "Inherits {{engine}} mappings",
+    "sourceField": "Source field",
+    "platformMetric": "Platform metric",
+    "scale": "Scale",
+    "metricMap": "Engine metric mappings",
+    "metricMapHelpLabel": "About engine metric mappings",
+    "metricMapHelp": "GPUWorks maps metrics from different engines to a common set so you can compare them in monitoring.",
+    "mappingColumnHelpLabel": "About {{column}} in {{table}}",
+    "metricMapColumns": {
+      "sourceFieldHelp": "The Prometheus metric name or JSON field path returned by the engine’s metrics endpoint, such as tensorfold:requests_waiting.",
+      "platformMetricHelp": "The GPUWorks monitoring metric that receives the value. For example, requests_waiting counts requests waiting in the queue.",
+      "scaleHelp": "Scale is the multiplier used to convert units. It defaults to 1. For example, if an engine reports a hit rate of 80 percent, a scale of 0.01 converts it to a ratio of 0.8."
+    },
+    "requestStatsHelpLabel": "About per-request statistic mappings",
+    "requestStatsHelp": "GPUWorks reads statistics from each response to record how long the phases of that request took.",
+    "requestStatsColumns": {
+      "sourceFieldHelp": "The JSON field path in a single response, such as tensorfold.prefill_s. For a streaming response, the value comes from the final event.",
+      "platformMetricHelp": "The statistic GPUWorks records for this request. For example, prefill_seconds is the time spent on prefill, in seconds.",
+      "scaleHelp": "Multiply the original duration by this factor to convert units. The default is 1. For example, a scale of 0.001 converts 250 milliseconds to 0.25 seconds."
+    },
+    "requestStats": "Per-request statistic mappings",
+    "noMonitoring": "This spec declares no monitoring configuration",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "assets": "Packaged files",
+    "file": "File path",
+    "size": "File size",
+    "unpackTo": "Extraction path",
+    "primaryWeightSources": "Primary model weight sources",
+    "modelCount": "{{count}} models",
+    "roles": {"speculative_draft": "Draft model", "verifier": "Verifier model", "auxiliary": "Auxiliary model"},
+    "mountPath": "Mount path",
+    "quantization": "Quantization",
+    "weightSize": "Weight size"
+  },
   "detail": {
     "operations": "Operations", "inputModalities": "Input modalities",
     "sizePending": "Size pending", "loadFailed": "Failed to load inference template details: {{detail}}", "cloneFailed": "Clone failed: {{detail}}", "notFound": "Inference template not found", "back": "Back to List", "clone": "Clone", "deploy": "Deploy", "modelID": "Model ID", "engine": "Engine", "source": "Model metadata source", "vendorGroup": "{{vendor}} · {{count}} specs", "configuration": "Launch Configuration", "usage": "Usage", "instructions": "Model Guide", "noInstructions": "This model does not include a localized guide", "noOperations": "This spec has no Playground operation", "openPlayground": "Open in Playground"
