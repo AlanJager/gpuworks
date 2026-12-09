@@ -108,9 +108,15 @@ Decision 2 says "a failed write's delta is given back to the accumulator and the
 Addendum: the writer row's `last_flush_ms` is updated in the same transaction by every write-out (decision 2: a write-out every minute, even with an empty delta), and is now required to increase strictly: each write-out sets max(now, this process's previous committed value + 1), which holds even when the wall clock steps back. When a write-out fails and is retried, it first reads the process's row: `last_flush_ms` equal to the value this attempt wrote means the previous attempt did commit, and the delta is dropped rather than given back; otherwise it is given back by decision 2 and written next time. No column is added; `last_flush_ms` is therefore no longer a strict wall-clock instant, and judging whether a writer is alive (wrote within 5 minutes) is off by at most the size of a wall-clock step back. [ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.4 has the statistics summaries in the replicated database (service quality, GPU utilization) share this check with token usage. This changes decision 2's failure handling and needs confirmation by this ADR's owner.
 
 <!-- translation-source-sha256: 8707ff35c1b0b7c9ced3f071d41d0977102a74878ddcc90c65d23d6493d08a90 # ADR 0103: Metering Facts: Card Time and Tokens Recorded by Owner, Unchanged Once a Period Closes; Pricing Is Not in the Core -->
+
 <!-- translation-source-sha256: fd91b6ee4e55381d081ae5d202767169678a7e7a9527611fb0b3c26532117669 ## Background -->
+
 <!-- translation-source-sha256: e1009eb7875d644f323caa4058fc04b4e054e1496747f66bcf82c90998b72217 ## Decision -->
+
 <!-- translation-source-sha256: 6679f8d54b232f61781a27d15008834f0f4cf2033bd70c9002cf9f72552d9afa ## Extension level -->
+
 <!-- translation-source-sha256: 80cd344ac982a73f8ad63a8f60e7a97374468aef80833014660a5d7c3e951392 ## Trade-offs -->
+
 <!-- translation-source-sha256: ce459a512361110650c6e5dc574295baf666076a8019c955296165eaa06e7edc ## Implementation status -->
+
 <!-- translation-source-sha256: b2c54c9853986691e3da89f43f396b78a41781d8b7fa4cd0bba4361509aecd5b ## Addendum (2026-12-04, ADR 0120): when a write-out's outcome is unknown, the writer row says whether it committed -->

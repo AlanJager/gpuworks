@@ -105,6 +105,22 @@ runveil/udocker 为每个实例单独绑定整个 `/etc/vdev` 视图，里面只
 
 helper 在宿主锁下创建 vdev，并保存配置快照和归属令牌，阻止旧请求释放后来复用相同 ID 的 gpuworks vdev。容器移除成功后才释放 vdev；清理失败时保留记录，实例维持 `removing`，同一实例不会启动替代容器。agent 重启后不会自动扫描遗留记录，需人工核查；同机其他 vdev 管理工具若绕过 helper 的锁与令牌，不受此归属保护。
 
+## 卡间拓扑
+
+agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 解析成卡间链路矩阵、高速互联分组与 NUMA 分组，在节点详情的「加速卡」页展示；调度多卡实例时先选同一高速互联分组的卡，其次同一 NUMA 的卡。
+
+| 厂商 | 来源 | 得到的拓扑 |
+|---|---|---|
+| NVIDIA | `nvidia-smi topo -m` | 链路矩阵（NV# 为高速互联，另有 PIX/PXB/NODE/PHB/SYS）与 CPU 亲和性 |
+| 昇腾 | `npu-smi info -t topo` | 链路矩阵（HCCS、910C 同卡两芯片间的 SIO 为高速互联） |
+| PPU | `ppu-smi topo -m` | 链路矩阵（ICN# 为高速互联） |
+| 昆仑芯 | `xpu-smi topo -m` | 链路矩阵（XL 即 XPULink 为高速互联）与 CPU 亲和性 |
+| 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
+| AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
+| Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
+
+解析不了的输出不覆盖已存的链路矩阵；从未得到矩阵的节点保存上报的各卡 NUMA 分组。
+
 ## GPU 型号与架构
 
 server 收到节点上报时把型号名规范化后再存（`accelerator.NormalizeGPUName`）：去掉开头的厂商词

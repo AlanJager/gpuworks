@@ -69,7 +69,7 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 			t.Errorf("key owner=%d valid=%v, want %d from login", identity.UserID, resolveErr == nil, row.owner)
 		}
 	}
-	legacy, err := rig.st.CreateAPIKey("legacy", 0)
+	legacy, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("legacy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

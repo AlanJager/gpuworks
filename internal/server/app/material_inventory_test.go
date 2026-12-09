@@ -99,8 +99,8 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 		&store.Image{ImageRef: "inventory:offline", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Image{ImageRef: "inventory:offline-alias", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Model{Source: "local", SourceID: "inventory-logo", LogoPath: "logo.png"},
-		&store.BenchmarkRun{Name: "inventory", TokenizerRef: tokenizer},
-		&store.BenchmarkRun{Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "inventory", TokenizerRef: tokenizer},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
 		&store.BenchmarkPoint{RunID: 1, Seq: 1, DetailPath: detail},
 	} {
 		if err := st.DB().Create(row).Error; err != nil {
@@ -454,6 +454,7 @@ func TestRequiredMaterialInventoryKeepsVerdictsOnManagedTokenizersOnly(t *testin
 		{Name: "unclean upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(root, "benchmark-artifacts") + "//tokenizer-1.json"},
 	}
 	for i := range harmless {
+		harmless[i].TenantID = store.DefaultTenantID
 		if err := st.DB().Create(&harmless[i]).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -475,7 +476,7 @@ func TestRequiredMaterialInventoryKeepsVerdictsOnManagedTokenizersOnly(t *testin
 		{"missing artifact name", "artifact://tokenizer-gone.json", func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			run := store.BenchmarkRun{Name: tc.name, LoadOrigin: "server", TokenizerRef: tc.ref}
+			run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: tc.name, LoadOrigin: "server", TokenizerRef: tc.ref}
 			if err := st.DB().Create(&run).Error; err != nil {
 				t.Fatal(err)
 			}

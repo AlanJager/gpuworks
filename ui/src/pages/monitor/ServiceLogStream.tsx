@@ -134,20 +134,22 @@ export default function ServiceLogStream({ deploymentId, logInstances, range }: 
   }, [key, range, reloadKey]);
 
   // The timeline is secondary to the logs: a failed read leaves the stream
-  // with log lines only, as a failed per-replica read used to.
+  // with log lines only, as a failed per-replica read used to. It is read in
+  // the window the logs were read in, so a past range shows the events of
+  // that range; the server cuts it to the window.
   useEffect(() => {
-    if (!key) {
+    if (!key || !fetchWindow) {
       setTimeline([]);
       return;
     }
     let alive = true;
     // One page at the server's own default size: the page size is the
     // server's rule, not this view's.
-    api.deploymentEvents(deploymentId)
+    api.deploymentEvents(deploymentId, { since: new Date(fetchWindow.from).toISOString(), until: new Date(fetchWindow.to).toISOString() })
       .then((page) => { if (alive) setTimeline(page.items); })
       .catch(() => { if (alive) setTimeline([]); });
     return () => { alive = false; };
-  }, [deploymentId, key, reloadKey]);
+  }, [deploymentId, key, fetchWindow]);
 
   const replicaByShort = useMemo(() => {
     const map = new Map<string, ReplicaInfo>();

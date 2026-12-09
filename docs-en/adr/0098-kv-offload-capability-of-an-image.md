@@ -85,6 +85,9 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 - The endless rebuild when a startup failure cause repeats (the GWKS-592 comment) is not handled. That is general behaviour and is handled separately.
 
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
+
 <!-- translation-source-sha256: dd7a339445365b5d7bce308abccefb8ca5837c8483129a2b1214e0aa57216090 ## Background -->
+
 <!-- translation-source-sha256: 7cd92186d8866a454e9524274871640d6d904c19d87fd461af5aa69ee16ef290 ## Decision -->
+
 <!-- translation-source-sha256: dd701bcce00ce228cb3edd47cdcde64d894f8bafa32bdb2dd21323a3bc8589b7 ## Consequences -->

@@ -27,7 +27,8 @@ func (a *apiHandlers) securityHeaders(next http.Handler) http.Handler {
 		w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 		// Audio Playground records from the microphone; restrict it to this origin.
 		w.Header().Set("Permissions-Policy", "camera=(), microphone=(self), geolocation=(), payment=(), usb=()")
-		if a.managementCookieSecure(r) {
+		// HSTS describes the transport even for requests without a browser Origin.
+		if r.TLS != nil || strings.HasPrefix(a.managementRequestOrigin(r), "https://") {
 			w.Header().Set("Strict-Transport-Security", "max-age=31536000")
 		}
 		next.ServeHTTP(w, r)

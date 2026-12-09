@@ -374,6 +374,31 @@ When an image build change lands on the protected default branch, the job publis
 - The full-disk L2 case needs a tmpfs of its own: the suite's container cannot create a user namespace, so,
   as on GitLab, `docker run --tmpfs` mounts one and passes it in through `GPUWORKS_TEST_FULL_DISK_TMPFS`.
 
+### Suites a docs-only PR skips (a gate relaxation)
+
+This is a gate relaxation; as the [development rules](../../CLAUDE.md) require, it was committed on its own
+and is recorded here.
+
+- **What is relaxed**: when every file a PR changed since the merge base with its target branch is a
+  Markdown page or an image under `docs/` or `docs-en/`, `ui-test` (4 shards, including the `build/` Python
+  suites the first shard runs) and `docker-suite` (L2 in three shards, L3) do not run. The Go suite, `checks`
+  and the docs site build still run: Go tests read `docs/` (the route table, the support matrix, release
+  notes and more) and cannot be skipped. Any other file, no base, or a failed `changes` job runs everything;
+  the suites skip only on an explicit `code=false`.
+- **Why**: neither suite reads the docs trees. By the merge record of early December 2026, about 12% of PRs
+  changed docs alone; each such PR now holds 8 fewer jobs, about 70 runner-minutes, leaving them to other PRs
+  under the organization's concurrent-job limit.
+- **Guard**: `SkippedSuitesReadNoDocsTests` in `scripts/test_ci_change_scope.py` scans the skipped suites'
+  sources (`ui/src`, `ui/tests`, `test/l2`, `test/l3`, `internal/testenv` and the first shard's `build/`
+  suites) and fails on any path spelled into `docs/` or `docs-en/`; `make check-ci-yaml` runs it. It sees
+  only paths spelled out in the source: a directory name kept in a constant and joined elsewhere escapes
+  it, so reviews still watch for that.
+- **When it is withdrawn**: when that guard fails, remove the skip, not the guard; or when a docs-only merge
+  turns the UI tests or L2/L3 red on master.
+- **Not adopted**: also skipping the Go suite (it would miss the Go tests that read the docs); skipping L2/L3
+  for UI-only changes (L2/L3 embed the UI build); a workflow-level `paths` filter (a required check would
+  wait for a result forever).
+
 ## Cost and Caching
 
 - Regular provider tests verify only machine rental, SSH, agent connectivity, and GPU inventory. API fields, regional constraints, and cleanup behavior for RunPod, CompShare, AutoDL,
@@ -525,19 +550,37 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 `artifacts/archive/` when the work is closed out). Current documentation only links to this evidence.
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
+
 <!-- translation-source-sha256: a572ddc1a1f8c6a527179a436644ea702bad6bee064db27f1fea4ee65d3cb804 ## L1–L4 -->
+
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
+
 <!-- translation-source-sha256: e51a7efca10d6542f3ba712e63f0ddee60bb9cf02af942428729ef828901ec18 ## Load Tests (Outside the Default Suite) -->
+
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
+
 <!-- translation-source-sha256: c79d7d79f17001e4b3619e346b8d86284cd5eaef6a1f150cb33a50890d0b4bda ### Disconnects and Reconnects -->
+
 <!-- translation-source-sha256: 2d40e123b208041b994b40e1cee382787be77291c0ab8c8f14c38eb24f432e15 ### Single-Process Teardown -->
+
 <!-- translation-source-sha256: 5c3e60a90cab0e3fbfb98c31b738915fd326f9056c1c12c2f97956fef4febd32 ### List Responses During Onboarding -->
+
 <!-- translation-source-sha256: 86a7d492ecd7cba3c0d779343b3d51cdcd2187b7075ea9457ac6ddb1578ec2c3 ### Scaling and Prerequisites -->
+
 <!-- translation-source-sha256: 79d788f9b325de50911bbacf523a0afcf302fb0dc53149802e23a6235b44e64b ## Public Access (expose) -->
+
 <!-- translation-source-sha256: 0426b0c7a4ab427bc3185f1dc5d7816fb14148afee8b203704dfb8d892842c04 ## HA Matrix: Launches Refused for a Taken Host Port -->
+
 <!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
+
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
+
 <!-- translation-source-sha256: c89370c750fe3b52e5de358ab0f7b805685a573ea39ee7060f7096b48de0c1c5 ## GitHub Actions Mirror Gates -->
+
+<!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
+
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
+
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
+
 <!-- translation-source-sha256: c25b0c9497a51fad3f04b547935b0ff2f420a925369f0e3d35e0623f1e8a3568 ## Evidence -->

@@ -180,12 +180,21 @@ Further reading: [Install and Upgrade the Control Plane](../how-to/install-serve
 Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST API Routes](api.md) for the full route list. For the fields and decision logic behind upgrade-related UI elements (the “Agent” column and “Upgrade available” badge on the node page), see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
+
 <!-- translation-source-sha256: 87efe12f7f9b671894475976658c18e3947f2ffccff5887469b7158f759be866 ## Global Shell -->
+
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
+
 <!-- translation-source-sha256: c8ab7add5fc324741e85b2c819d5ab53e08dfb62527d8e2b6eee70b22c5b7386 ## Monitoring & Analytics -->
+
 <!-- translation-source-sha256: e86a6d0450456e24b0e3197ca929a4de19ad325fd8ade52f7a692a04bff6319f ## Compute -->
+
 <!-- translation-source-sha256: a14a44efbbe6d3e078fbc37136b41c0024ff9ada258ca779e45e0d9e98697178 ## Models -->
+
 <!-- translation-source-sha256: 41b485d91db80cd09c04716b1d78156b3df5578e0f6c4be1ad39c2c30127b838 ## Inference -->
+
 <!-- translation-source-sha256: eddceb7ecf3e155e1388d7fbcb530b0d399f331fccbaa412c3c40024593447f4 ## Administration -->
+
 <!-- translation-source-sha256: 1d09659cfaa03ab4944424332f76619332f2791e36633004af3f5d0b34444441 ### Settings -->
+
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->

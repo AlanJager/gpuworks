@@ -100,6 +100,7 @@ type Service interface {
 | `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查） |
 | `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），见[身份连接器](#身份连接器)；任何时候都可调用 |
 | `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
+| `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
 `Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
@@ -118,19 +119,20 @@ type Service interface {
 2. 用户点登录页的按钮时，浏览器先到核心的 `GET /api/v1/auth/sign-in/start?source=acme`：核心设一次性的浏览器绑定 Cookie，再把浏览器带到起始路由，查询参数 `handle` 是由来源与绑定派生的句柄。起始路由把 `handle` 留在服务端，以一个随机的 state id 为键（例如模块自己的表，随 10 分钟的绑定一起过期），只把这个 id 放进带去身份源的 `state`；`handle` 不放进 URL，也不记日志。原因：`handle` 会经身份源的 URL 进到浏览器历史、身份源与代理的日志里；在受害者的绑定 Cookie 还有效时拿到它的人，可以用自己的身份换一张绑到受害者浏览器的票据，把受害者登进自己的账号（登录 CSRF）。
 
    核心自己这一跳也把 `handle` 放在查询参数里：到起始路由的 302 是同源的，这个 URL 只进入发起登录的那个浏览器的历史和站点自己的反向代理日志，不经过身份源。这可以接受，因为单有 `handle` 换不来登录：用它换到的票据只在带着对应绑定 Cookie 的浏览器里兑换得了，攻击者还得让受害者的浏览器在 10 分钟的绑定有效期内打开自己的兑换链接；在别的浏览器里出示过的票据当场作废。
-3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一结尾，之后不再写响应。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名或邮箱过长；任一项含非法 UTF-8 或控制字符；用户名含零宽、方向标记之类看不见的字符。显示名里的这类字符照常接受：组合 emoji 和一些文字的正常写法要用到它们），登录的人改不了，要修的是连接器。浏览器的回调只能这样结尾：连接器自己跳转无法让登录页显示拒绝。`Accounts().SignIn` 直接返回票据或带码的拒绝，供不经浏览器的场合使用（例如测试）。
+3. 回调路由按 `state` 取回 `handle`，自己校验身份源的结果，然后以 `CompleteSignIn(w, r, "acme", subject, accounts.Profile{Username: …}, handle)` 结尾；身份源拒绝了、或带回的结果校验不过（state 对不上、身份源报错）时以 `RefuseSignIn(w, r, "acme", cause)` 结尾。回调必须以这两者之一（或 `FinishSignIn`）结尾，之后不再写响应；`CompleteSignIn` 把浏览器送到以 `Accounts().Outcome` 的结果调用 `FinishSignIn` 会送到的地方。`CompleteSignIn` 成功时把浏览器 302 到核心的 `/api/v1/auth/complete?ticket=<票据>`，核心只在持有对应绑定的浏览器里兑换它（[API 参考](../reference/api.md#通过身份连接器登录)）；被拒时核心把拒绝写进一次性的拒绝 Cookie，把浏览器送到登录页显示。登录页能显示的拒绝是核心定的一个封闭集合，带参数（例如 `IDENTITY_USERNAME_TAKEN` 的用户名、`IDENTITY_SIGN_IN_FAILED` 的入口名）；其他原因记日志，显示为 `SERVICE_UNAVAILABLE`。`EXTERNAL_IDENTITY_INVALID` 不在集合里：它说明连接器交给核心的资料不合规定（用户名为空、首尾有空格或超过 64 个字符，显示名去掉首尾空白后超过 128 个字符，邮箱过长；任一项含非法 UTF-8 或控制字符；用户名含零宽、方向标记之类看不见的字符。显示名里的这类字符照常接受：组合 emoji 和一些文字的正常写法要用到它们），登录的人改不了，要修的是连接器。浏览器的回调只能这样结尾：连接器自己跳转无法让登录页显示拒绝。`Accounts().SignIn` 直接返回票据或带码的拒绝，供不经浏览器的场合使用（例如测试）。
 
 `*accounts.Accounts` 的每个操作都以来源名为范围，来源不是本模块认领的返回 `IDENTITY_SOURCE_CONFLICT`：
 
 | 方法 | 作用 |
 |---|---|
-| `SignIn(source, subject, profile, handle)` | 按 `(source, subject)` 找链接的账号；没有时按 `server.yaml` 的 `auth.external.provision`：`auto`（默认）建一个角色为 `user`、没有本地密码的账号，`existing` 拒绝（`IDENTITY_NOT_PROVISIONED`）。返回绑定到 `handle` 的一次性票据（60 秒）。从不按用户名或邮箱找账号，也从不改已链接账号的用户名 |
-| `Upsert(source, subject, profile)` | 目录同步一位成员：没有链接时建账号（不看 `provision`，目录是站点自己的），有链接时把用户名改成 `profile.Username` |
+| `SignIn(source, subject, profile, handle)` | 按 `(source, subject)` 找链接的账号；没有时按 `server.yaml` 的 `auth.external.provision`：`auto`（默认）建一个角色为 `user`、没有本地密码的账号，显示名取 `profile.DisplayName`，`existing` 拒绝（`IDENTITY_NOT_PROVISIONED`）。返回绑定到 `handle` 的一次性票据（60 秒）。从不按用户名或邮箱找账号，也从不改已链接账号的用户名与显示名 |
+| `SignInWithoutProvisioning(source, subject, profile, handle)` | 同 `SignIn`，但只接受已链接的身份：没有链接时总是拒绝（`IDENTITY_NOT_PROVISIONED`，参数 `source`），除票据外什么都不写；停用、锁定的账号照常拒绝，管理员照常可以登录。`OutcomeWithoutProvisioning` 是它的结果，交给 `Host.FinishSignIn` |
+| `Upsert(source, subject, profile)` | 目录同步一位成员：没有链接时建账号（不看 `provision`，目录是站点自己的），有链接时把用户名改成 `profile.Username`、显示名改成 `profile.DisplayName`（不同时才写，空就清除）；答复 `accounts.Account` |
 | `Disable` / `Enable(source, subject)` | 停用、恢复链接的账号（停用的效果见[API 参考](../reference/api.md#会话什么时候失效)） |
 | `RevokeSessions(source, subject)` | 结束链接账号的全部管理会话，返回结束了几个；平台令牌与 API key 不受影响 |
-| `List(source, cursor, limit)` | 按链接顺序分页读本来源的账号（`accounts.Account{Subject, UserID, Username, Protected, Disabled}`），`limit` 为 1 到 500，超出返回 `ACCOUNTS_PAGE_LIMIT_INVALID`（`params.limit`、`params.max`）；`next` 为 0 时没有下一页 |
+| `List(source, cursor, limit)` | 按链接顺序分页读本来源的账号（`accounts.Account{Subject, UserID, Username, DisplayName, Protected, Disabled}`），`limit` 为 1 到 500，超出返回 `ACCOUNTS_PAGE_LIMIT_INVALID`（`params.limit`、`params.max`）；`next` 为 0 时没有下一页 |
 
-`profile`（`accounts.Profile`）只有用户名、显示名与邮箱，不带角色：外部身份永远不能让谁成为管理员。管理员（角色为 `admin`，本地管理员也在其中）不受连接器管辖：对他们的 `Disable`、`Enable`、`RevokeSessions` 与会改用户名的 `Upsert` 一律返回 `IDENTITY_PROTECTED_USER`，这项检查在写入的同一事务里读角色，`SignIn` 照常（管理员显式链接过外部身份后可以用它登录）。用户名被占用返回 `IDENTITY_USERNAME_TAKEN`（`params.username`），核心不自动改名，由连接器换一个再试。每次写成功（`SignIn` 建账号、`Upsert` 建账号或改名、`Disable`、`Enable`、`RevokeSessions`），server 记一条 `account changed` 日志：`action`、`actor_module`（模块名）、`source`、`target_user_id`，不记 subject。这些方法读写数据库，不能在钩子里调用。
+`profile`（`accounts.Profile`）只有用户名、显示名与邮箱，不带角色：外部身份永远不能让谁成为管理员。显示名是这个人的称呼，存在账号上（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）：去掉首尾空白后最多 128 个字符、不含控制字符，不唯一，核心从不按它找账号；空表示没有。邮箱只校验，不存。管理员（角色为 `admin`，本地管理员也在其中）不受连接器管辖：对他们的 `Disable`、`Enable`、`RevokeSessions` 与会改用户名的 `Upsert` 一律返回 `IDENTITY_PROTECTED_USER`，这项检查在写入的同一事务里读角色；`Upsert` 不改管理员的显示名，保留现存的值且不报错，`SignIn` 照常（管理员显式链接过外部身份后可以用它登录）。用户名被占用返回 `IDENTITY_USERNAME_TAKEN`（`params.username`），核心不自动改名，由连接器换一个再试。每次写成功（`SignIn` 建账号、`Upsert` 建账号、改名或改显示名、`Disable`、`Enable`、`RevokeSessions`），server 记一条 `account changed` 日志：`action`（`create`、`rename`、`display_name`、`disable`、`enable`、`revoke_sessions` 等）、`actor_module`（模块名）、`source`、`target_user_id`，不记 subject，也不记显示名的值。这些方法读写数据库，不能在钩子里调用。
 
 插件包的连接器（`write:accounts` 权限、`host.accounts` 宿主接口与清单的 `sign_in`）与密码式连接器（LDAP）还没有实现。
 
@@ -594,6 +596,22 @@ func TestConformance(t *testing.T) {
 - **控制台**：`GET /api/v1/console/manifest` 的 `actions` 是调用方现在能做的核心动作（角色上限减去收紧），供控制台隐藏入口而不另写规则；控制台今天还没有读它。
 - **掉线与覆盖**：限制永不失效；模块从不记为掉线，重启后在任何请求之前照常生效。管理员可以按条目（键）删除一行（`State.Override`，只能删除），所有者再推并改了这一行时覆盖被取代；`gpuworks plugin pstate clear <id> actions.restrictions` 离线清掉整张表。卸载预览的 `users_affected` 是卸载后自己那一行会放松的账号数（租户行不按账号计）。
 - **没有行时**：快照为 nil，每条路由的答案与没有这种表时逐字节相同（`internal/server/api/testdata/route_answers.golden`，契约测试 `TestNoActionRestrictionRowChangesNoAnswer`）；只有控制台清单多了调用方的 `actions`。
+
+### 计数上限
+
+`count_limits` 是一种限制类推送表（[ADR 0102](../adr/0102-count-limits-and-resource-scope.md) 决策 1 到 3 与 6），扩展用它给每个租户定下最多能占多少；核心自己数用量并执行，只拒绝新的工作，从不驱逐。今天只有按租户的行与下面三个维度，ADR 里其余部分（按账号的行、其余维度、资源范围）见它的实施状态：
+
+- **谁能推**：只有编译模块，在 `Host.DeclarePushedState` 里声明这个种类后经 `Host.PushState` 推。`pkg/extapi` 定义它的表体 `CountLimitsV1`，与 `actions.restrictions` 一样只在 `extapi.ModuleTableKinds` 里：清单要求 `push:count_limits` 时以 `PLUGIN_WIRE_INVALID` 拒绝，握手不提供 `table.count_limits`，插件包推送以 `PLUGIN_STATE_NOT_PERMITTED` 被拒。线上 schema 等第一个要推它的插件包出现时再冻结。
+- **行**：`{tenant_id, dimension, gpu_model, max, notice}`，按 `(tenant_id, dimension, gpu_model)` 排序、每个键一行（键写作 `<tenant_id>/<dimension>/<gpu_model>`，如 `2/cards/`）。`dimension` 是 `cards`（活着的实例占的卡，一个实例占几张算几张，正在排空、等待移除或移除中的不算；带 `gpu_model` 时只数该卡型，值同系统标签 `gpuworks.ai/gpu-model`）、`gpu_memory_mib`（实例在各卡上占的显存之和，与卡台账同一套算术，按 MiB 向上取整）或 `deployments`（没在删除的部署，含已停止的）。`max` 是 0 到 2^53−1 的整数，0 表示不允许任何新的占用；`notice` 只能用模块声明的码（否则 `PLUGIN_STATE_NOT_OWNER`），随拒绝一起带出。不认识的维度、`cards` 以外的行带 `gpu_model`，整表以 `PLUGIN_WIRE_INVALID` 拒绝（`field` 指到那一行的字段，`rule` 为 `enum`）。一张表至多 20000 行；点名不存在的租户的行什么也不匹配。维度名只在 `internal/server/countlimit` 里定义（预算 `count_limit_dimensions_outside_definition`）。
+- **合并**：多个所有者对同一个键取最小的 `max`（`mergeMin`），相同时取所有者 id 在前的那一行（连同它的 `notice`）；装一个扩展放不松另一个扩展的上限。
+- **持久化**：`pstate_count_limit`，每行一条带类型的记录（所有者、租户、维度、卡型、`max`、通知码），通知参数是 `pstate_notice_param` 的行；推送只写变了的条目。迁移 300 给已有的库建表。
+- **用量**：`countlimit.Counter` 在内存里数，不持久化。只有在有行时才读：一次读活着的实例计数要用的列（`Store.LiveInstanceCharges`）与它们的节点，一次读没记下占用的显存切片所属部署的启动配置（`Store.LaunchConfigsAcrossTenants`），加上按租户的部署数（`planning.CountLimitUsage`，`Store.DeploymentCountsAcrossTenants`），发布成不可变快照；之后只在实例或部署主题的代数变了时再读（只改进度的事件不推进代数），至多每秒一次，并且快照满一分钟也重读一次（总线是进程内的，控制面集群里别的成员的写入不推进本成员的代数），从不随某次启动或某个请求读。每个成员各自计数；准入的判断用 leader 的计数（持有写连接、运行调度），业务请求（`GET /api/v1/limits` 在内）都由 follower 转给 leader、由它的计数回答；follower 自己的计数只回答在它上面运行的模块不经请求的 Host 读（`Host.LimitsAcrossTenants`），可能落后至多一分钟。启动时在扩展启动那一步的末尾先读一次，早于 server 接请求与控制器放置。两次读之间，控制器放行的启动记成待定用量，直到某次读看到它们的行；判断与记入在计数器的锁里一步完成。
+- **意图**：创建、克隆、扩容（`PUT /deployments/{id}/replicas` 与多机部署的单元）、启动已停止的部署，以及随编辑（`PUT /deployments/{id}`）启动或加副本，在写入之前按快照加待定用量查，超出时回 409 `LIMIT_EXCEEDED{dimension, gpu_model, level, limit, used, asked, notice}`（`level` 今天总是 `tenant`，`gpu_model` 与 `notice` 没有时省略），什么都不写。`cards` 与 `gpu_memory_mib` 按本次至少要的数查：每个新副本至少的卡数，有显存上限时每卡按上限计；副本用哪些卡由启动从部署的候选池里定，所以卡型与整卡显存只在操作员把卡钉在部署节点上时计入（钉住的卡同型时按该卡型，显存按其中最小的一张，按显存共卡的卡不计整卡显存），跨节点的副本只计卡数与显存上限。还没读过用量时不拒绝。已停止的部署改副本数不查，启动时再查；编辑按编辑后的配置与节点要求查，只原地替换副本的编辑不在意图处查。`deployments` 另在插入的那个事务里按租户的索引数一次（`TenantStore.WithDeploymentCap`），两个并发的创建不会一起越过上限。缩容、停止、删除从不查上限。
+- **启动**：`persistGeneration` 在预留外部资源与写实例之前，用这一代与卡台账相同的卡数与显存问 `Counter.Admit`；超出时记下调度原因 `count_limit_reached{dimension, gpu_model, level, limit, used, asked}`，副本等待，平台什么都没预留、库里什么都没写。还没读过用量时，有卡数、卡型或显存上限的租户的启动等这次读；只限部署数的租户的启动不查。调低上限使它低于当前用量时，运行中的实例照常运行，只是不再启动新的；调高之后等待的副本照常启动。失联节点上的副本转为移除中后不再计入，补它的副本照常启动；排空节点先起后停：新副本点名它接替的、还在计数的实例，只按比它们多占的部分判断（池放置时抵扣绑在被接替的副本上，只给它写下的一个替换，替换的实例行记下它接替的实例（`Instance.ReplacesInstance`），换任期照样读得到；替换运行之后部署仍缺副本时，只有计数上限挡住补缺才先放下旧副本，否则先补缺；不给之后加的副本；租户在启动之前已超出的上限按全量判断，所以上限调低到用量以下时排空等待），所以用满上限的租户照样能排空节点，新副本起来、旧副本排空之前两者都计入（`over_by` 短暂大于 0，其间别的启动等待）；只按副本数增加的启动没有这份抵扣。正在排空、等待移除或移除中的实例不计入，而它们停下之前仍占着卡（排空至多 5 分钟），所以这段时间里租户实际占的可以比上限多出这些实例。
+- **读**：`GET /api/v1/limits`（动作 `limits.read`，成员级）给出调用方租户每个受限维度的 `limit`、`used`、`available`、`over_by` 与 `notice`，没有行时列表为空，上限刚生效、还没读过用量时回 503 `COUNT_LIMITS_NOT_READ`（带 `Retry-After: 1`）。编译模块经 `Host.Limits(ctx)` 读同样的条目，范围以 `ctx` 所服务的请求的调用方为界，不带调用方时回 `HOST_READ_CALLER_REQUIRED{read}`；`Host.LimitsAcrossTenants(ctx, after, limit)` 按租户 id 翻页读每个有行的租户，一页至多 500 个，从不一次返回全量。
+- **热路径**：`State.CountLimits()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`）；没有行的租户在意图与启动处只多一次原子读加一次 map 查找，不分配。
+- **掉线与覆盖**：上限永不失效。管理员可以按条目删除一行或调高它（`State.Override`，调低或不变被拒）；`gpuworks plugin pstate clear <id> count_limits` 离线清掉整张表。
+- **没有行时**：计数器什么都不读，没有任何写入或启动被拒，答案与没有这种表时相同。
 
 ## 开源代码不做的事
 

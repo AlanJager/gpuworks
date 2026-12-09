@@ -6,12 +6,15 @@ import "time"
 // decision 1). The password hash is never part of any DTO. Everything about
 // the account's state is the server's: the console shows it as it is.
 type User struct {
-	ID         uint       `json:"id"`
-	Username   string     `json:"username"`
-	Role       string     `json:"role"`        // admin | user
-	LocalAdmin bool       `json:"local_admin"` // the floor of ADR 0071 decision 11
-	Disabled   bool       `json:"disabled"`
-	DisabledAt *time.Time `json:"disabled_at"`
+	ID       uint   `json:"id"`
+	Username string `json:"username"`
+	// DisplayName is what the person is called (ADR 0135), "" for none. It
+	// is not unique: the console shows the username beside it.
+	DisplayName string     `json:"display_name"`
+	Role        string     `json:"role"`        // admin | user
+	LocalAdmin  bool       `json:"local_admin"` // the floor of ADR 0071 decision 11
+	Disabled    bool       `json:"disabled"`
+	DisabledAt  *time.Time `json:"disabled_at"`
 	// State is enabled, locked or disabled; a disabled account that is also
 	// locked is disabled.
 	State string `json:"state"`
@@ -27,6 +30,34 @@ type User struct {
 	Actions   UserActions `json:"actions"`
 	CreatedAt time.Time   `json:"created_at"`
 	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+// DisplayNameRequest is PUT /api/v1/users/{id}/display-name and PUT
+// /api/v1/auth/display-name (ADR 0135 decision 3): display_name is
+// required; surrounding white space is trimmed and "" clears it.
+type DisplayNameRequest struct {
+	DisplayName *string `json:"display_name"`
+}
+
+// Me is GET /api/v1/auth/me and the answer of PUT /api/v1/auth/display-name:
+// the caller's own account. LocalAdmin is the effective floor of ADR 0071
+// decision 11, for display only. CanSetDisplayName says whether the caller
+// may set its own display name now: a login session of an account linked to
+// no external identity (ADR 0135 decision 3).
+type Me struct {
+	ID                uint           `json:"id"`
+	Username          string         `json:"username"`
+	DisplayName       string         `json:"display_name"`
+	Role              string         `json:"role"`
+	LocalAdmin        bool           `json:"local_admin"`
+	CanSetDisplayName bool           `json:"can_set_display_name"`
+	PasswordPolicy    PasswordPolicy `json:"password_policy"`
+}
+
+// PasswordPolicy is the length a new password must have, in characters.
+type PasswordPolicy struct {
+	MinLength int `json:"min_length"`
+	MaxLength int `json:"max_length"`
 }
 
 // UserLock is an account's lock in force (ADR 0100 decision 2).

@@ -354,6 +354,25 @@ Slurm 接入脚本在两个 CI 中都跑 `scripts/test_slurmboot_shellcheck.sh`�
 - 满盘 L2 用例需要一个专门的 tmpfs：suite 所在容器不能建 user namespace，所以和 GitLab 一样由 `docker run
   --tmpfs` 挂好并经 `GPUWORKS_TEST_FULL_DISK_TMPFS` 传入。
 
+### 只改文档的 PR 跳过的套件（门禁放宽）
+
+这是一项门禁放宽，按[开发规约](../../CLAUDE.md)单独提交并记录在这里。
+
+- **放宽了什么**：PR 相对目标分支合并基点的改动全部是 `docs/`、`docs-en/` 下的 Markdown 页面
+  或图片时，不跑 `ui-test`（4 片，含第 1 片顺带跑的 `build/` 下 Python 套件）与 `docker-suite`（L2 三片、L3）。
+  Go 套件、`checks` 与文档站构建照跑：Go 测试读 `docs/`（路由表、支持矩阵、发布说明等），不能跳。改动里有
+  任何其他文件、拿不到基点或 `changes` 作业失败时全部运行，套件只在明确得到 `code=false` 时跳过。
+- **为什么**：这两组套件不读文档目录；按 2026 年 12 月初的合入记录，约 12% 的 PR 只改文档，每个这样的
+  PR 少占 8 个作业、约 70 runner 分钟，在组织的并发作业上限下留给其他 PR。
+- **守护**：`scripts/test_ci_change_scope.py` 的 `SkippedSuitesReadNoDocsTests` 扫描被跳过套件的源码
+  （`ui/src`、`ui/tests`、`test/l2`、`test/l3`、`internal/testenv` 与第 1 片的 `build/` 套件），出现指向
+  `docs/`、`docs-en/` 的路径写法就失败，由 `make check-ci-yaml` 运行。它只认源码里直接写出的路径，
+  把目录名存进常量、在别处拼接的写法查不出来，评审时仍要留意。
+- **什么时候收回**：这个守护测试失败时，删掉跳过，不改守护；或者某次只改文档的合入让 master 上的 UI 测试
+  或 L2/L3 变红。
+- **没有采用**：同时跳过 Go 套件（会漏掉读文档的 Go 测试）；只改 UI 时跳过 L2/L3（L2/L3 嵌入 UI 构建产物）；
+  用 workflow 级 `paths` 过滤（必需检查会一直等不到结果）。
+
 ## 成本和缓存
 
 - provider 常规用例只验证租机、SSH、agent 上线与 GPU inventory。RunPod、CompShare、AutoDL、

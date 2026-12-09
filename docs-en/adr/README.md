@@ -1050,140 +1050,282 @@ A database's schema is the set of migration markers (version and name): a databa
 
 **Status** Proposed
 
+## ADR 0135
+
+Accounts have an optional display name `users.display_name`: not unique and never part of any judgement of identity; administrators, identity connectors (`accounts.Profile.DisplayName`, written on creation and by `Upsert`, administrators protected) and an account linked to no external identity itself can write it, and `dto.User` and `/auth/me` carry it; a connector can complete a sign-in only for a linked identity with `Accounts().OutcomeWithoutProvisioning` and `Host.FinishSignIn`, which refuses an unlinked one with `IDENTITY_NOT_PROVISIONED` and creates no account, for use while its availability is read-only
+
+[Decision record](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
+
+**Status** Proposed
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
 
 <!-- translation-source-sha256: 4412f0026b3cc15bfa61b0a6ad4a4f47136e4e351518796f557452e18bad6914 # Architecture Decision Records (ADRs) -->
+
 <!-- translation-source-sha256: bf15e8daaa4ca63eaf8ad8b741410425d5ddd3227a6fa5f0724597529101ad55 ## ADR 0001 -->
+
 <!-- translation-source-sha256: 61b316b4554c3d9a8a626923d6d684601e7cc8b4c69c4e28e2f3eeed124e1bc0 ## ADR 0002 -->
+
 <!-- translation-source-sha256: 58ef91cf2499f9326bf318248728f9bd9e33b91ffe50fe873bb3a9a9010a2200 ## ADR 0003 -->
+
 <!-- translation-source-sha256: 7af062e655d4319dc188946f194d372a2f6acaaa4ff81afea4add953c3bb6e6e ## ADR 0004 -->
+
 <!-- translation-source-sha256: 209cefc03d1bd6b6d6d2f0f294a38c4b8a1169ed102312e0ba7c0d307d286c71 ## ADR 0005 -->
+
 <!-- translation-source-sha256: 5ee0ab09884d5e5345871100d935e056693638faf570dc5f9314e0da3d88cea9 ## ADR 0006 -->
+
 <!-- translation-source-sha256: 663fbfcb15b5235d236673be135e00e0bad8710f2b177b898439b54b1d33bf88 ## ADR 0007 -->
+
 <!-- translation-source-sha256: 0314e2babccbef769cb78ba1c389b56e58da2cdb3452f1a4ae52e719aebf6c67 ## ADR 0008 -->
+
 <!-- translation-source-sha256: 8b3697d13b59f9409492cf46dd8c893b67775b68c576c37267fd7bfaa415362e ## ADR 0009 -->
+
 <!-- translation-source-sha256: b8be029f7e54a0a0b3603e37423c65cabecab0e09d6fe92f14cc38115d85f4b2 ## ADR 0010 -->
+
 <!-- translation-source-sha256: e1f24cc4a87d36d1941897039b63f9121b739466cb97c1099da70f974b8f6cca ## ADR 0011 -->
+
 <!-- translation-source-sha256: b73ac5fb0c2b0ef4e42cb109058ef4e0f01a5520508e270fd8b62105b2929e99 ## ADR 0012 -->
+
 <!-- translation-source-sha256: e7c620de980adda0598d7d3fa31847b2ee60a704a7d55e4ed4face520b263da4 ## ADR 0013 -->
+
 <!-- translation-source-sha256: d08acb7c790df3d68a41b886a836a3e40fd895a8a286fcc3c17cffed1c8cb8ae ## ADR 0014 -->
+
 <!-- translation-source-sha256: 1c7f4c750e9316a863c0246db47c4b62fa6d7ca18c7230d6d6dce95cbd2854bd ## ADR 0015 -->
+
 <!-- translation-source-sha256: e8ea7710f4cc9d3b0a687c3afd35c2dc2682cef39f1ce08a81e85b0b937baf51 ## ADR 0016 -->
+
 <!-- translation-source-sha256: 51b729ef7237cfb95de33462a95cc6442dd474ef4e225028f93ad5d26b66093f ## ADR 0017 -->
+
 <!-- translation-source-sha256: 14280fe7241adb77fe3f4bf14454be6e2b7d256abd12cb501c8e45d796a2d4b9 ## ADR 0018 -->
+
 <!-- translation-source-sha256: cb6bedb0c8f7e0a0f036e9d703ee5b768125d54fe7a88a751ce4815479cd5099 ## ADR 0019 -->
+
 <!-- translation-source-sha256: 41c01ab2037aaaa13c5770c81139d25dc83a26b5f552528f39186119dcf890cb ## ADR 0020 -->
+
 <!-- translation-source-sha256: b26cba7cf7a19a18213ca13741efa1dbd13e96608082660b97971e2f82aaeada ## ADR 0021 -->
+
 <!-- translation-source-sha256: 9de030f484d8fd05ef17ffa0975524576b43f31ba27fe210dc07df39ccb7f312 ## ADR 0022 -->
+
 <!-- translation-source-sha256: 150f44fbdaeecdf112819a2fc9a1bba6f9411d70661b8db3c3347b8ec7fb4a49 ## ADR 0023 -->
+
 <!-- translation-source-sha256: 640260761f86dc468ae5de6d731f73e1abc7aaff4bcfc3259e6ab240132a4bc4 ## ADR 0024 -->
+
 <!-- translation-source-sha256: e205aee59720ba8fd6774c1e0741b75438e4461353b7f9a7941721fd993d7ac5 ## ADR 0025 -->
+
 <!-- translation-source-sha256: 57fdb291555580b46b4545effde873df0c2a1bc9da583636722ff58bc9f4f1e0 ## ADR 0026 -->
+
 <!-- translation-source-sha256: a9b5ab35c76ee95cbca7ba81baae7c2ed18ea2fa064aa97493e70ad6e7c2ad75 ## ADR 0027 -->
+
 <!-- translation-source-sha256: 15bfe5c0ac48131baf550c7e6b78705a44884b2c94341a4d419a94f76d32146b ## ADR 0028 -->
+
 <!-- translation-source-sha256: fee82e83b3646ca0b34b416bd40fb8b595bea5e580dca6ae64ed8c88ba48453a ## ADR 0029 -->
+
 <!-- translation-source-sha256: 0842222e501e3caf7bbb21305987cd8864a88bd473008526c37c8bd0d5d2be05 ## ADR 0030 -->
+
 <!-- translation-source-sha256: 925f219c192d31cb44d7ac1ed62085dbd2a2acceeabb00d17e0e480bd931def9 ## ADR 0031 -->
+
 <!-- translation-source-sha256: 1342fe488075a793113e0d8dd94427059b665e76bab997b8e4bf4135341cda17 ## ADR 0032 -->
+
 <!-- translation-source-sha256: f3ddfa86892bafc922e92975a52a07c8eaa9262dbc17307deee0e172278fa910 ## ADR 0033 -->
+
 <!-- translation-source-sha256: bf222babbd173722529a74baff1ce960de26bce204bf0cf03f82ffabec2fc565 ## ADR 0034 -->
+
 <!-- translation-source-sha256: 54a0bdf697a6354eed5b8e820e6481e0f308551d08534d987232d855ea49d501 ## ADR 0035 -->
+
 <!-- translation-source-sha256: cc93b180c77865d186f0e1edd8ff918945a51d066df59066a681722ee1f0cdd4 ## ADR 0036 -->
+
 <!-- translation-source-sha256: d0b40ee248031ef74132003359044133693e72b75020f66a6c98dec059f0f323 ## ADR 0037 -->
+
 <!-- translation-source-sha256: 08e94e6d2e1c838571826545ea09fd4fc7ed959470a3fe3ccd3314d4d2b097eb ## ADR 0038 -->
+
 <!-- translation-source-sha256: 85c725ceeea22aef3dcafceb769b609adee44131d94caa9fb0700736edf92a95 ## ADR 0039 -->
+
 <!-- translation-source-sha256: ba0b6a9a84ea596d8230954f6886e6ebfc455e4e97c8f218a30318c7fdfab571 ## ADR 0040 -->
+
 <!-- translation-source-sha256: f6b04a6c69a36bf81c8e0c345104b2c7144ae4b340f7047a18558f3b9966333f ## ADR 0041 -->
+
 <!-- translation-source-sha256: 01a0c4008d4502e2cc7d9babb18b288d985929b63e38e879537eadbf934f90d8 ## ADR 0042 -->
+
 <!-- translation-source-sha256: 4d6189cc50d1bfaeaf2ef98b96ab36dd281fe464251de82ab4075a0a497e7bbc ## ADR 0043 -->
+
 <!-- translation-source-sha256: 9665c93ea609a7f288b60572b8d3c22674cadbf7220f239cf9d55c1473f42eec ## ADR 0044 -->
+
 <!-- translation-source-sha256: ce786df49a0ff8c3cff3b625e4ca74a0e4073c65d4c085b55a1feed11b81cb45 ## ADR 0045 -->
+
 <!-- translation-source-sha256: bb03fcdd9ad85409f2bde96a8f7277d448089e07c846601729d8c3e3f54544ae ## ADR 0046 -->
+
 <!-- translation-source-sha256: 228b11b11d5ef741dd5b74c36bfee23a18d4a9e5e468bd496f8b8133f2dd63b7 ## ADR 0047 -->
+
 <!-- translation-source-sha256: 9d7a4cab818ffe7a615c3bd5e1bd34f79c36f0e29ef918a56042c9cb94682df0 ## ADR 0048 -->
+
 <!-- translation-source-sha256: d1d2e59cf419e559ed40a51b28e752659a3782355e867f5b0cb912cfb04ff669 ## ADR 0049 -->
+
 <!-- translation-source-sha256: f54d2bed265f906a5ceb8fa52ab19016e3738468bd40b47e91396969fe5d4881 ## ADR 0050 -->
+
 <!-- translation-source-sha256: 014677027678b40aeff8e347e49f31f4b744a9916660c3f8dd185267ed653455 ## ADR 0051 -->
+
 <!-- translation-source-sha256: b8c91c4d0dccbcd73d6d5d73bd047d5923d5419b4342884eb32086b72be00c97 ## ADR 0052 -->
+
 <!-- translation-source-sha256: 0239d2629a9938644aa7e2cf5fb4b1047ee0883aa55074c6e13ce937e4c171d5 ## ADR 0053 -->
+
 <!-- translation-source-sha256: b23127d283c2e3bbaff07d2220a66dd5f83a1d9363a21831c5c60bb222a0675e ## ADR 0054 -->
+
 <!-- translation-source-sha256: 883e34a18979cd7311fd8f41564d7e01535f68313844307e9ec3d3a7292b82ee ## ADR 0055 -->
+
 <!-- translation-source-sha256: fa513b844c24d20613f73e68bea948e6f344973ad2e671ce2d03a7caf22f3e00 ## ADR 0056 -->
+
 <!-- translation-source-sha256: 637b92949ca73d5ee5b16f6ad31d09610f9ff3751387aee280b2ed55555841c5 ## ADR 0057 -->
+
 <!-- translation-source-sha256: b494c1a485e9ce7c2ce44f8e8c752fdf171d15cbe290062beac906f09adfd2f6 ## ADR 0058 -->
+
 <!-- translation-source-sha256: 3fbe307cff2c5ea4a3983d39b7e700899ff95fd31bbba7654c82603dc4f77b41 ## ADR 0059 -->
+
 <!-- translation-source-sha256: 4682861965ca7a51364ee7811f4252c145d79b5048a7aa6a51e21138377ba656 ## ADR 0060 -->
+
 <!-- translation-source-sha256: f540bdc52c59a0fb1dcad490f6f80fb7cae828b8c83f7d26e73d7dfed3c3c783 ## ADR 0061 -->
+
 <!-- translation-source-sha256: eb6096067f6444d5e9eb08c23f613ff68e113ab4761896f06ebc296c40ab6d90 ## ADR 0062 -->
+
 <!-- translation-source-sha256: f78297a159ca93613f74818bb1bb9af229094acafa6fe3e898e5b93c5a07b949 ## ADR 0063 -->
+
 <!-- translation-source-sha256: f710710a4344219c38852a9715bf9f0636593c5f577645ef5edbaadc691f01ba ## ADR 0064 -->
+
 <!-- translation-source-sha256: 46ed4fe40b572c80511662aa7d4e9d2d280d7b888fcf6891a4d87619563e011d ## ADR 0065 -->
+
 <!-- translation-source-sha256: 5fd2340e2bc635a12884fa431ef7e2000e23754eccbe0fef6cbbdd292c6687e8 ## ADR 0066 -->
+
 <!-- translation-source-sha256: 845a9e81be3b00a0c279718523d83c1c4d523f2cb1f62a58589dba0540a9d2e8 ## ADR 0067 -->
+
 <!-- translation-source-sha256: eed06bf47b3fdc4765060a2174fe094ecf011872465633852acf4cc0a01087af ## ADR 0068 -->
+
 <!-- translation-source-sha256: e31155d00dc8ba2cdce9ac31c7c2e897c62dd38ae27053190ac2874d0dd80606 ## ADR 0069 -->
+
 <!-- translation-source-sha256: 7042a9663130bdbabe8a6e51de7e9090034fe3bd4a2e2a5c6aa4d9fac734ddd8 ## ADR 0070 -->
+
 <!-- translation-source-sha256: 9466cf430bc5aa745379e722d53f9b0dcbba08205469b30cb3e47ffe5534f06e ## ADR 0071 -->
+
 <!-- translation-source-sha256: 54cb8bb9a2053699020d1e5d66f500c1af6e07012013c92e327dc0d846263c30 ## ADR 0072 -->
+
 <!-- translation-source-sha256: a2c9b8d1bc21796599bc8563abe6d9f89b9772ba047f5875b9e22b2f487ad00e ## ADR 0073 -->
+
 <!-- translation-source-sha256: 62e6460d4d03466f2074c20c9bae0f826b2bbd2ba7fe14399311720e51133911 ## ADR 0074 -->
+
 <!-- translation-source-sha256: 8d613fc7718963f9f7c678ae7c18ad4fa7dde6c8343d5d41eaf2309799c814ea ## ADR 0075 -->
+
 <!-- translation-source-sha256: e8ffab03cb85b5c7e0c114c7ce1210131053354eb6f49119dddd15cd270c0437 ## ADR 0076 -->
+
 <!-- translation-source-sha256: 8e82fb049db750e4448841b17930b41d029cdabc03cc63c9d169f8e424715210 ## ADR 0077 -->
+
 <!-- translation-source-sha256: 9bdff96544f446a9a0079851bf7fadc25045d1b45a0c3ca1992b888d8fd1a95f ## ADR 0078 -->
+
 <!-- translation-source-sha256: 47dbfe17382c511f912b96ea1f513356cc3ab00f8f045d2a782d4e3e09826008 ## ADR 0079 -->
+
 <!-- translation-source-sha256: 33088d0696239593101ce7ad0e6c23ad1b945c9676868d5468a7139ae2d55a44 ## ADR 0080 -->
+
 <!-- translation-source-sha256: e43aeb639679966b8a62c1d945f6bfc4962580d88ddc63bb7379ee55eb4b1302 ## ADR 0081 -->
+
 <!-- translation-source-sha256: be7232f842aef1ec8afd1b55d237b27086b8b66ca9dec468de2af2ae4f930992 ## ADR 0082 -->
+
 <!-- translation-source-sha256: 41162c73e99e1e40d2fa2af5d9ca934111a34c5bbe762678359a35a5558b887d ## ADR 0083 -->
+
 <!-- translation-source-sha256: 6ebc306cdea8da5bff603e412877880c71ca5e80350902fabc7e2edcf73886e4 ## ADR 0084 -->
+
 <!-- translation-source-sha256: 83ef014bc9f512721b2b727ce656a6d948e2549395753f10421f29a01249cdee ## ADR 0085 -->
+
 <!-- translation-source-sha256: 40ca704e615b79b7d93d1b414f685de7b2516d8d1340a19601b76e36057bea1b ## ADR 0086 -->
+
 <!-- translation-source-sha256: f65c1adb826218884ed5364626df74fec2ef310b12aa807670ccda736ec74045 ## ADR 0088 -->
+
 <!-- translation-source-sha256: b57c6e7b5a048baf791a82165b6f979b3f477df06e85911eef31520a32b79d8e ## ADR 0090 -->
+
 <!-- translation-source-sha256: 37e010ea68a9802136c1d65e2ffe63f8a3fa1a582cc77a9d38ad45aac5b34703 ## ADR 0091 -->
+
 <!-- translation-source-sha256: 8b763859d073bdf9c06bb76af4770f419ea9220440e474c21df6b65285c67c6d ## ADR 0092 -->
+
 <!-- translation-source-sha256: a602f79d335872be6d3daa5643a7dc2abd3e4dd0f44a1a2ab09a74cbe5ea060e ## ADR 0093 -->
+
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
+
 <!-- translation-source-sha256: 25cb70edb792b3ec6b65523495d50e4196051e82ee6d2e045f940446ad90afb3 ## ADR 0095 -->
+
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
+
 <!-- translation-source-sha256: 61234234484b3408c373d89f0ea4b40844f5ea1da53e1c5c101bd85b43b5b8cb ## ADR 0097 -->
+
 <!-- translation-source-sha256: f897229924018c0f377449f12ebc00fc9d06753371aeb1078dc7895881a07a4e ## ADR 0098 -->
+
 <!-- translation-source-sha256: 6b7af35bac1bfe4f3e86ca64ca185c3feecde8b156794fa18febc0045f11fab8 ## ADR 0099 -->
+
 <!-- translation-source-sha256: 1653dc43384f6e49ca8757a0280eae45a358f00a88c524a4dc9400a40eea920f ## ADR 0100 -->
+
 <!-- translation-source-sha256: e883859c6bb128dba9c6d4ddd16795b6bab52aa9e72d34c104c70c32e81ed0e9 ## ADR 0101 -->
+
 <!-- translation-source-sha256: 19ad09b08ac0c5f2eb62940cdf178cc2c0b8271e38dcbcfa9a915e6cc9c3d16b ## ADR 0102 -->
+
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
+
 <!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
+
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
+
 <!-- translation-source-sha256: a1851648b4893fbec00bd2a05ccf9fa6877842bc3d82253c3425433388013838 ## ADR 0106 -->
+
 <!-- translation-source-sha256: de0063f3a598c9789a4e061e5afc45b5ad9b94eb3790e098c7fa8106205405d6 ## ADR 0107 -->
+
 <!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
+
 <!-- translation-source-sha256: 90f2eed790c603d9eee53c3f2e426b95ccd36de674997ab0acefb3f5a61634f9 ## ADR 0109 -->
+
 <!-- translation-source-sha256: e75023aa0d0644ca91b9477845cdd081370784e7536db742a8746d029199efab ## ADR 0110 -->
+
 <!-- translation-source-sha256: 4bc19b3e6d28e1a737b5040804f4e0be57fc2d79ff035594bd04b629401f547c ## ADR 0112 -->
+
 <!-- translation-source-sha256: e31e476283d4a313ba9b611bc87f2aaa093f903c69bba966286af57baff4850a ## ADR 0113 -->
+
 <!-- translation-source-sha256: e6d82da11ce3e6aed16e03d0adbd21a4b26b02782c1c041158e3e987a4cc9c49 ## ADR 0114 -->
+
 <!-- translation-source-sha256: 56d9667d04f643906be7a793831e30be0f755860d168a3e976142ead0253728a ## ADR 0115 -->
+
 <!-- translation-source-sha256: dcef3413e3283e4e60f2a94a0008c7f7014907ccfbc62dfcdbd8d2473afb87c8 ## ADR 0116 -->
+
 <!-- translation-source-sha256: 098daccc60626fe379b72cfb6f35128a892acba54bd66e2bb51f3a211584fcc6 ## ADR 0117 -->
+
 <!-- translation-source-sha256: f946d713cc39468296f10ecb146d5cfd7732c5f398a1a2ab0a3d0d9cdf9b9898 ## ADR 0118 -->
+
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
+
 <!-- translation-source-sha256: e08be3ddd0a97cc6a9a77a2ac36e45bb161c2967773abdbf64fe86661e2a39bd ## ADR 0120 -->
+
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
+
 <!-- translation-source-sha256: dc8c74637132e4b7f34da876e838aae369d13f767faa97e9d55d4d070fb71a42 ## ADR 0122 -->
+
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
+
 <!-- translation-source-sha256: 68cc96b10fb6b70c64f5fc4977eaba57b31f4fd50b9c0c8f8ddb870c0e42ab9b ## ADR 0124 -->
+
 <!-- translation-source-sha256: 3cc4d60b93f1c3eb09024e27a335a32d7586fa99086559dbefb6bd5558b2010b ## ADR 0125 -->
+
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
+
 <!-- translation-source-sha256: b16ab27d08fd3e9264f07a3c1d5780ad40b9ef03abc828f27b9ef2bc06c588cf ## ADR 0127 -->
+
 <!-- translation-source-sha256: fc486e3166b227cda21fbb8c61352af9153f966daed39bc7f9a00fef6c2efedb ## ADR 0128 -->
+
 <!-- translation-source-sha256: fb0d3f19e73909bb5c8112dadcd831ab725f9cfc982c5bb8ae89a3da00e1474e ## ADR 0129 -->
+
 <!-- translation-source-sha256: f84c77f8160996085e8293f4f97578e42eac0c3f4f279db4ec22a0d9486a6ead ## ADR 0130 -->
+
 <!-- translation-source-sha256: e7063a7601cf275653dc83e6d4129dac61cfaab86a62170900f1d26e9f1b8fea ## ADR 0131 -->
+
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
+
 <!-- translation-source-sha256: 6642ee8a28fca34ff1c9369cec6cd2f7973e722f0f987261d018a295976f8b14 ## ADR 0133 -->
+
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
+
+<!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

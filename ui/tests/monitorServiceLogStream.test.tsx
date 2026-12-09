@@ -37,6 +37,7 @@ const { default: ServiceLogStream } = await import("../src/pages/monitor/Service
 const { logReplicaColors } = await import("../src/theme/terminalTheme.ts");
 import type { InstanceEvent, LogEntry, LogsPage } from "../src/api";
 import { cursorPage } from "./helpers/listPage.ts";
+import { customRange, type MonitorRange } from "../src/monitorRange.ts";
 
 // Real instance uuids are auth.NewUUID() - 32 lowercase hex characters, no
 // dashes (internal/server/auth/token.go). The fixtures here mirror that
@@ -271,6 +272,50 @@ test("the timeline is read once for the deployment, whatever the number of repli
   // The page size is the server's rule: the stream asks for its default page.
   assert.equal(page?.limit, undefined);
   assert.equal(page?.before, undefined);
+});
+
+// The events follow the time range the logs are read in (GWKS-948): the
+// stream asks the server for the window it reads the logs of, and the server
+// answers only the entries written in it - the stub filters as the server
+// does, both ends included - so an entry outside the range is not shown, and
+// a new range reads its own events.
+test("the events are read in the time range the logs are read in, and an entry outside it is not shown", async () => {
+  const from = Date.UTC(2026, 9, 1, 8, 0, 0);
+  const to = Date.UTC(2026, 9, 1, 9, 0, 0);
+  const logWindows: Array<{ from?: number; to?: number }> = [];
+  api.logsSearch = (async (params: { from?: number; to?: number }) => { logWindows.push({ from: params.from, to: params.to }); return { items: [] }; }) as typeof api.logsSearch;
+  const timeline: InstanceEvent[] = [
+    { id: 3, instance_uuid: REPLICA_A, kind: "state", code: "INSTANCE_STATE_CHANGED", params: { state: "failed" }, created_at: new Date(to + 60_000).toISOString() },
+    { id: 2, instance_uuid: REPLICA_A, kind: "state", code: "INSTANCE_STATE_CHANGED", params: { state: "running" }, created_at: new Date(to).toISOString() },
+    { id: 1, instance_uuid: REPLICA_A, kind: "state", code: "INSTANCE_STATE_CHANGED", params: { state: "starting" }, created_at: new Date(from - 60_000).toISOString() },
+  ];
+  const asked: Array<{ since?: string; until?: string }> = [];
+  api.instanceEvents = async () => { throw new Error("the stream must not read per-instance timelines"); };
+  api.deploymentEvents = async (id: number, requested?: { limit?: number; before?: number; since?: string; until?: string }) => {
+    assert.equal(id, DEPLOYMENT_ID);
+    asked.push({ since: requested?.since, until: requested?.until });
+    const since = requested?.since ? Date.parse(requested.since) : -Infinity;
+    const until = requested?.until ? Date.parse(requested.until) : Infinity;
+    return cursorPage(timeline.filter((event) => Date.parse(event.created_at) >= since && Date.parse(event.created_at) <= until));
+  };
+  const view = (range: MonitorRange) => (
+    <I18nextProvider i18n={i18n}>
+      <MemoryRouter><ServiceLogStream deploymentId={DEPLOYMENT_ID} logInstances={[REPLICA_A]} range={range} /></MemoryRouter>
+    </I18nextProvider>
+  );
+  const { container, rerender } = render(view(customRange(from, to)));
+  await waitFor(() => assert.ok(screen.getByText(/State changed to Running/)));
+  // Booleans, not the elements: a failing assertion would print a whole DOM node.
+  assert.ok(!screen.queryByText(/State changed to Failed/), "an entry after the range is not shown");
+  assert.ok(!screen.queryByText(/State changed to Starting/), "an entry before the range is not shown");
+  assert.equal(preText(container).split("\n").length, 1);
+  assert.deepEqual(asked, [{ since: new Date(from).toISOString(), until: new Date(to).toISOString() }]);
+  assert.deepEqual(logWindows, [{ from, to }], "the logs and the events are read in the same window");
+
+  rerender(view(customRange(from - 120_000, to)));
+  await waitFor(() => assert.ok(screen.getByText(/State changed to Starting/)));
+  assert.ok(!screen.queryByText(/State changed to Failed/), "an entry after the new range is not shown either");
+  assert.deepEqual(asked[1], { since: new Date(from - 120_000).toISOString(), until: new Date(to).toISOString() }, "a new range reads its own events");
 });
 
 test("an instance entry names its instance and node and opens the instance; a deployment entry stands unlabelled", async () => {

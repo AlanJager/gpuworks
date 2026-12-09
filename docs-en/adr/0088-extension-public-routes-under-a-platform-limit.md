@@ -41,9 +41,15 @@ A plugin package's public routes (callable without signing in, `access: public`)
 Implemented: `api.AccessPublic`, `RouteSpec.SignIn`, the mount-time checks, the route inventory markers, the classification and the immediate refusal in `platformGuard`, with tests and a contract test. Sign-in routes for plugin packages come with step 3 of ADR 0085.
 
 <!-- translation-source-sha256: 14709db69bc4d609625cf55190c69a8c5d4fe3a1711910ec742dda64b2a74245 # ADR 0088: Extension Routes That Need No Sign-in Follow Their Method While the Whole Server Is Limited; Only Routes Declared Part of Signing In Are Served Under Any Limit -->
+
 <!-- translation-source-sha256: 4fda9a7f800f500599c2a709b892ca953a4c4c2fb5fa659ac64980833af6ea04 ## Background -->
+
 <!-- translation-source-sha256: fd395d392c6c57317bd46eca37ac0b864fe7694f49d0c08755fffa13637c282c ## Decision -->
+
 <!-- translation-source-sha256: 0f8d8d3042b02a5252342703452b17a470de574c313e0bd76da663214c5aa148 ## Extension level -->
+
 <!-- translation-source-sha256: e7ca6fa6225b3cfc4c99bc84786998b3219e180998af4dd6650882fac3a40fb7 ## Trade-offs -->
+
 <!-- translation-source-sha256: 1f52ceccca6199d9dfb71d1a6c890b07f6c327a503546183cfb98f869b44257c ## Consequences -->
+
 <!-- translation-source-sha256: b27a8ec0313beda07a6dddfe8c0b725ee5307d9578769a9b63ba2170c6ccff57 ## Implementation status -->

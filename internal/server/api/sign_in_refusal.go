@@ -136,7 +136,7 @@ var signInRefusalFallback = map[string]string{
 	messages.ErrorIdentitySourceUnavailable: "signing in through this identity source is not available now",
 	messages.ErrorUserDisabled:              "this account is disabled",
 	messages.ErrorAccountLocked:             "this account is locked",
-	messages.ErrorIdentityNotProvisioned:    "no account is linked to this identity, and this server creates none",
+	messages.ErrorIdentityNotProvisioned:    "no account is linked to this identity, and none is created for it now",
 	messages.ErrorIdentityUsernameTaken:     "another account already has this username",
 	messages.ErrorIdentitySignInFailed:      "the identity source did not confirm this sign-in",
 }

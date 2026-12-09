@@ -163,15 +163,27 @@ Every step needs tests that fail on master, the three-member ones with the dqlit
 - New material classes `batch-file` and `plugin-package`; new codes `BATCH_FILE_NOT_REPLICATED`, `BATCH_FILE_LOST`, `MATERIAL_RECEIVER_FULL`, `BENCHMARK_TOKENIZER_NOT_ON_NODE`, `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE` and `SERVER_SETTING_PER_MEMBER`; a batch status reason `results_replication_lagging`; each with en/zh text.
 
 <!-- translation-source-sha256: 5dc6c52173dfd1089bbcbad5aab362e8d2c4ec3c012f26dd50408227c5a9a0ba # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
+
 <!-- translation-source-sha256: 6ee506584c9bf8da9ce917a07829830fb27ecea2cdf754bce8d0de81c29b8d89 ## Background -->
+
 <!-- translation-source-sha256: 137b6c95ad44b3b541e8d897a7a1236c0304f281c6197dae6ae5e642971cd1b4 ## Decision -->
+
 <!-- translation-source-sha256: 11af43d0ffd26063297a200131c584a770c80d6c34359a9281dae9fdc73c91c7 ### 1. Batch files are replicated by ADR 0095's material model, and any leader can get them -->
+
 <!-- translation-source-sha256: 3314dd70deac5ca49e73e7eeedafa971c764ad86089e965d3f537862189c744d ### 2. Benchmark tokenizers and benchmark files: the replication rule belongs to ADR 0095 step 2, and the reference becomes location-independent -->
+
 <!-- translation-source-sha256: 83255cc6038a02a0d269f5f24dbc3001946e3787c838cc1b7a6199fc72f4da59 ### 3. Diagnostic bundles stay on the member that built them; the list is read from every member and the download is forwarded to that member -->
+
 <!-- translation-source-sha256: d30fe69adcb086c053caf1cd59fdaff470816bc7a6d9f45e2c8ccd73fac79ab3 ### 4. Logs, metrics and request records: one copy of raw data per member, read from every member and merged; statistics summaries move into the replicated database and only the leader writes them -->
+
 <!-- translation-source-sha256: 6cb0d07bd51bc958864b90f7e3ab09f4a1b3590daad5bb97ac8d4f9ea7128e6c ### 5. Plugin packages are replicated as material; running plugin processes on the leader is provided by GWKS-705 -->
+
 <!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
+
 <!-- translation-source-sha256: ec5af8992c5f51d5e090659e63f4257a4c89476308cb1fbc25257e63bae37eb9 ## Rejected alternatives -->
+
 <!-- translation-source-sha256: 68db08b113f2cab587e6689b1fe95b70031b5a61f96160144a4c61a783714450 ## Product owner's decisions (2026-12-05) -->
+
 <!-- translation-source-sha256: 6be2a8422cf7a881a0396085368a7bab907fba744d6658264fa3bb4f2103c664 ## Implementation steps -->
+
 <!-- translation-source-sha256: 8ce771044ed178b5ec596c4b657c940b077df494bdbc858db1ff7b0ce233c665 ## Consequences -->

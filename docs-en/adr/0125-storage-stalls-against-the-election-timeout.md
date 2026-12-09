@@ -200,12 +200,21 @@ Material: the role records of the soak cluster's three members (`slow-storage`, 
 - The enterprise repository needs three follow-up changes: the helper lowers its write threshold for log writes, `clustercli` calls `storagetier.ForLongestStall`, and the console shows the check and the cluster-wide suggestion. The last two come after the open-source pin is bumped.
 
 <!-- translation-source-sha256: d67661fc7c0726127e353aec272f4a34ffd5bcddf8516f939f086615c4f05130 # ADR 0125: A Member Compares the Stalls of Its Own Log Writes and Database Main Loop with What Its Tier Allows and Warns with a Code; the Tier Recommendation Rule Lives in `storagetier` -->
+
 <!-- translation-source-sha256: 996e37beb61994f26b56aff6eacaacfa690272a2b536b5fd3468b620ee5ac37f ## Background -->
+
 <!-- translation-source-sha256: 693421e2fe37b96858cf623d2f7f15e9e777106606737b6ed03a33e18b14e9b7 ## Decision -->
+
 <!-- translation-source-sha256: dbfdd9306b34c3bbb801e2fe311dd2a07396ea16a642c27c586b9c8020c9b1e5 ## Options Not Taken -->
+
 <!-- translation-source-sha256: 88ba4b8150b901adb74e2eef6bc1f24e781df05ed06b03dd05bf251f2c2f7747 ## Trade-offs -->
+
 <!-- translation-source-sha256: 49a832665246f6696d6f0267f20455379645e5c58d7e384731f28dee09a0cb6b ## Cost (at 1000 Nodes / 3000 Instances) -->
+
 <!-- translation-source-sha256: 278fb431e3ad0d9943bd8b3d3fdd42260aa142b5fb557ac22d0b782529fba882 ## Verification -->
+
 <!-- translation-source-sha256: 5a4b44c0a6d02207f21e1e786f62a50c013f2bed97a368f799cf209568d3508d ## Decision Record (2026-12-05) -->
+
 <!-- translation-source-sha256: 94e12b303bc4712a9e972de95f0aa43ebddbc46e52927ce32bc6c3adb5be1b16 ## The Three Elections, Reconciled -->
+
 <!-- translation-source-sha256: f0ebdae0e2bf5b455f92df79a3ce233a51c908346399c6f03d28f3eb7cd048fa ## Consequences -->

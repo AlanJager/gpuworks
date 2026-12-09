@@ -500,15 +500,33 @@ func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"channel": channel})
 }
 
-// hostUpgradeCommand is the command the settings page offers for a server in
-// the agent's shared root, which upgrades only as root from its host: the
-// binary there, from the channel or, without one, from a downloaded archive.
-// Other blockers have no command of their own here.
+// hostUpgradeCommand is the command the settings page offers for a server
+// that cannot upgrade itself, run as root on its host: from the channel or,
+// without one, from a downloaded archive. The page shows it as sent and
+// offers none when it is empty, so whether a command applies is decided here
+// (GWKS-944):
+//
+//   - a server that upgrades itself needs none;
+//   - a cluster member has none: the single-server upgrade refuses there too,
+//     and the cluster is upgraded as a whole;
+//   - an installed server nothing would restart has none: putting it behind
+//     its supervisor is the fix, not the CLI;
+//   - an install in the agent's shared root names its own binary, since
+//     that root is root's and the installation is not on the PATH's usual
+//     place (GWKS-919);
+//   - every other blocker gets the CLI on the PATH.
 func hostUpgradeCommand(blocker, installDir string, hasChannel bool) string {
-	if blocker != "shared_root" || installDir == "" {
+	var command string
+	switch {
+	case blocker == "", blocker == "cluster_member":
 		return ""
+	case blocker == "no_service_manager" && installDir != "":
+		return ""
+	case blocker == "shared_root" && installDir != "":
+		command = "sudo " + filepath.Join(installDir, "gpuworks") + " upgrade"
+	default:
+		command = "sudo gpuworks upgrade"
 	}
-	command := "sudo " + filepath.Join(installDir, "gpuworks") + " upgrade"
 	if !hasChannel {
 		command += " --archive <file>"
 	}

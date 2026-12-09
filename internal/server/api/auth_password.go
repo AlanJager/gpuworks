@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -19,8 +20,7 @@ type changePasswordRequest struct {
 // be used to guess it faster than the sign-in page allows. Every session of
 // the user ends, this one included; API keys and platform tokens stay.
 func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	claims, ok := a.claimsFromRequest(r)
@@ -86,8 +86,8 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 
 // passwordPolicy is the rule a new password must meet, for the change form
 // to state before the server is asked.
-func passwordPolicy() map[string]int {
-	return map[string]int{"min_length": auth.MinPasswordRunes, "max_length": auth.MaxPasswordRunes}
+func passwordPolicy() dto.PasswordPolicy {
+	return dto.PasswordPolicy{MinLength: auth.MinPasswordRunes, MaxLength: auth.MaxPasswordRunes}
 }
 
 // passwordPolicyErrors names each policy reason's product error.

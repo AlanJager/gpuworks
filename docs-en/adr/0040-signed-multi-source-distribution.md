@@ -84,11 +84,19 @@ Decision (a design change):
 Consequences: the community edition is unchanged (its profile is the zero value). A separately built edition that wants an online channel must name its sources and keys in its own profile; naming only the edition declares "updated from files only".
 
 <!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
+
 <!-- translation-source-sha256: 4c311a14c6fc75216b276b75d161202938f8b6d5fc2244f1d8d200f272d6c489 ## Context -->
+
 <!-- translation-source-sha256: e5fdb1e3f43031c942bc4789077ba7d425d1b39c467d2b8f6177e3fa01282ae3 ## Decision -->
+
 <!-- translation-source-sha256: dd2e3386a69bb799385fbeb2366f7d37ae20266755ee6c09209865916b099ba4 ## Tradeoffs -->
+
 <!-- translation-source-sha256: 109c4c50595cb2c42fb23a77e7d94859ae7e7a17abcec73ae125ff5e7216f80f ## Consequences -->
+
 <!-- translation-source-sha256: 72fd7194e6f8d2f8848da6e3eacf8c46c97afc9d18141e1800fe80fc33ed2e78 ## Addendum (2026-10-17): Update Checks Report Installation Scale With the Request -->
+
 <!-- translation-source-sha256: 651d60d8d41636ef266d4e573fb83654e84770a66170a435f922137da492ef1b ## Supplement (2026-10-28): Version Tags Order by Version Number, and the Image Catalog's Fixed Address Moves into the Channel -->
+
 <!-- translation-source-sha256: f4060a5e1c646d76d49d757e6074469b237423214f2c879e52d70ebdcced04c5 ## Supplement (2026-11-16): Indexes Are Scoped to an Edition -->
+
 <!-- translation-source-sha256: 1d0f6de83cb44e852650d33b976ba530eac12aa3902b6e235b7e54a6856b8ad4 ## Supplement (2026-12-02): A Profile Without Sources Has No Online Channel -->

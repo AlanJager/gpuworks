@@ -93,6 +93,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		a.pluginRoutes(r)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/activity", a.activity)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/password", a.changePassword)
+		r.With(a.managementAuth, sessionOnly).Put("/auth/display-name", a.setOwnDisplayName)
 		// Accounts and external identities (ADR 0085): users.read and
 		// users.manage, an administrator's, from a login session, like
 		// platform tokens.
@@ -104,6 +105,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/users/{id}/lock", a.lockUser)
 			r.Post("/users/{id}/unlock", a.unlockUser)
 			r.Post("/users/{id}/revoke-api-keys", a.revokeUserAPIKeys)
+			r.Put("/users/{id}/display-name", a.setUserDisplayName)
 			r.Get("/users/{id}/identities", a.listUserIdentities)
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
@@ -466,6 +468,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/analytics/gpus", analyticsRoute(a, Analytics.GPUs))
 			r.Get("/analytics/gpu-time", analyticsRoute(a, Analytics.GPUTime))
 			r.Get("/analytics/key-usage", a.getKeyUsage)
+			r.Get("/limits", a.getLimits)
 			r.Get("/updates", a.getUpdates)
 			r.Put("/updates/channel", a.putUpdateChannel)
 			r.Put("/updates/auto-check", a.putUpdateAutoCheck)

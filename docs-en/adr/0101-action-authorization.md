@@ -162,8 +162,13 @@ Steps 1 and 2 are implemented (2026-12-03) and step 4 (2026-12-04); the rest are
 6. Plugin packages pushing `actions.restrictions`: when the first plugin package needs it. The wire schema and the action vocabulary go into `pkg/extapi`, with a wire golden file and contract tests against a fake plugin process (the same items as step 4).
 
 <!-- translation-source-sha256: 096edff81fc7f54d34af0da3d7496c020d1604d5da42a7408e437adc2d73f792 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
+
 <!-- translation-source-sha256: d0be018b6d7e8719ea64e7bb3c8dd73a85ce873386374687fa603e8d193a8f00 ## Background -->
+
 <!-- translation-source-sha256: 87ff182516b16a85f943610f6eb9c978779670b4669401d5cfc8a91467b84a39 ## Decision -->
+
 <!-- translation-source-sha256: 0fc98f0218fa09232054ea9b7a33d4287a399b6277ad9468b2e4a7379133b001 ## Extension level -->
+
 <!-- translation-source-sha256: 7e29b514c33f9316ce93069f3640307a7b48b40476ac90582ce5f9e42d8aa439 ## Trade-offs -->
+
 <!-- translation-source-sha256: 28fbe767cce084b1862e1b915fab69d497f86184cc6a6bd68edcd45e2c76c021 ## Implementation status -->

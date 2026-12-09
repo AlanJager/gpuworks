@@ -102,7 +102,7 @@ function row(name: string): HTMLElement {
 }
 
 test("shows each item against the channel without naming the sources", async () => {
-  const s = stub([statusFixture()]);
+  const s = stub([statusFixture({ server: { ...statusFixture().server, self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade" } })]);
   try {
     const { container } = renderCard();
     await waitFor(() => assert.ok(screen.getByText("f90e474e")));
@@ -633,7 +633,7 @@ test("a cluster member sends the package to the settings tab that upgrades the c
 });
 
 test("a server that cannot upgrade itself shows the command and why", async () => {
-  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "not_writable" } })]);
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade" } })]);
   try {
     renderCard();
     await waitFor(() => assert.ok(within(row(u.server)).getByText("sudo gpuworks upgrade")));
@@ -641,6 +641,36 @@ test("a server that cannot upgrade itself shows the command and why", async () =
     assert.equal(within(row(u.server)).queryByRole("button", { name: u.upgrade }), null);
   } finally {
     s.restore();
+  }
+});
+
+// Whether a command is offered, and which, is the server's (GWKS-944): the
+// page shows upgrade_command as sent, for any blocker, and offers none when
+// the server sends none - it neither builds one from the channel nor decides
+// from the blocker that one applies.
+test("the upgrade command is the server's: shown as sent for any blocker, and none when the server sends none", async () => {
+  const fromServer = "sudo /usr/local/gpuworks/gpuworks upgrade --from-server-fixture";
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: fromServer } })]);
+  try {
+    const user = userEvent.setup();
+    renderCard();
+    await waitFor(() => assert.ok(within(row(u.server)).getByText(fromServer)));
+    assert.equal(within(row(u.server)).queryByText("sudo gpuworks upgrade"), null, "the page builds no command of its own");
+    await user.click(within(row(u.server)).getByRole("button", { name: commonLocale.gpuHealth.copyCommand }));
+    assert.equal(await navigator.clipboard.readText(), fromServer);
+    await navigator.clipboard.writeText("");
+  } finally {
+    s.restore();
+  }
+  cleanup();
+  const none = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "not_writable" } })]);
+  try {
+    renderCard();
+    await waitFor(() => assert.ok(within(row(u.server)).getByText(u.blocker.not_writable)));
+    assert.equal(within(row(u.server)).queryByText(/gpuworks upgrade/), null, "no command when the server sends none");
+    assert.equal(within(row(u.server)).queryByRole("button", { name: commonLocale.gpuHealth.copyCommand }), null);
+  } finally {
+    none.restore();
   }
 });
 
@@ -721,7 +751,7 @@ test("an install in the shared root reads in Chinese and still shows only the se
 });
 
 test("a server started without an installation keeps the CLI command", async () => {
-  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager" } })]);
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager", upgrade_command: "sudo gpuworks upgrade" } })]);
   try {
     renderCard();
     await waitFor(() => assert.ok(within(row(u.server)).getByText("sudo gpuworks upgrade")));
@@ -855,7 +885,7 @@ test("a server without an online channel names the files that update it and offe
 });
 
 test("a server without an online channel that cannot upgrade itself shows the archive command", async () => {
-  const s = stub([noChannelFixture({ self_upgrade: false, self_upgrade_blocker: "not_writable" })]);
+  const s = stub([noChannelFixture({ self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade --archive <file>" })]);
   try {
     renderCard();
     await waitFor(() => assert.ok(screen.getByText(u.noChannel)));

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
 	"time"
 
@@ -33,8 +32,7 @@ type loginRequest struct {
 }
 
 func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.AuthSigner == nil || a.d.Store == nil {
@@ -107,8 +105,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
-	if !a.managementOriginAllowed(r) {
-		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+	if !a.requireManagementOrigin(w, r) {
 		return
 	}
 	if a.d.Store == nil {
@@ -147,9 +144,13 @@ func (a *apiHandlers) me(w http.ResponseWriter, r *http.Request) {
 		a.writeManagementAuthError(w, err)
 		return
 	}
-	claims := id.claims
+	me, err := a.meOf(r, id.claims, id.token == nil)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"id": claims.UserID, "username": claims.Username, "role": claims.Role, "local_admin": claims.LocalAdmin, "password_policy": passwordPolicy()})
+	writeJSON(w, http.StatusOK, me)
 }
 
 // activity reports browser interaction. Passive GET polling and connection
@@ -201,7 +202,7 @@ func (a *apiHandlers) authenticateManagement(r *http.Request) (auth.Claims, *sto
 			return auth.Claims{}, nil, auth.ErrInvalidToken
 		}
 	}
-	return auth.Claims{UserID: u.ID, Username: u.Username, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
+	return auth.Claims{UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, SessionID: hash, LocalAdmin: u.IsLocalAdmin(), TenantID: uint(u.TenantID)}, session, nil
 }
 
 func (a *apiHandlers) claimsFromRequest(r *http.Request) (auth.Claims, bool) {
@@ -319,8 +320,7 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 		}
 		noteCredential(w, id.credentialRef(), false)
 		if id.token == nil && r.Method != http.MethodGet && r.Method != http.MethodHead && r.Method != http.MethodOptions {
-			if !a.managementOriginAllowed(r) {
-				writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
+			if !a.requireManagementOrigin(w, r) {
 				return
 			}
 			session, err := a.d.Store.RenewManagementSession(id.claims.SessionID, a.sessionPolicy.Normalized().IdleTimeout)
@@ -337,23 +337,19 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 	})
 }
 
-func (a *apiHandlers) managementOriginAllowed(r *http.Request) bool {
-	if r.Header.Get("Sec-Fetch-Site") == "cross-site" {
-		return false
+func (a *apiHandlers) requireManagementOrigin(w http.ResponseWriter, r *http.Request) bool {
+	decision := a.sessionPolicy.CheckManagementOrigin(r)
+	if !decision.Allowed {
+		if a.d.Log != nil {
+			a.d.Log.Warn("management request origin rejected", "browser_origin", decision.Browser, "observed_origin", decision.Observed)
+		}
+		writeProductError(w, http.StatusForbidden, ErrorManagementOriginRejected, "cross-origin management request rejected", nil)
 	}
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	} // Non-browser clients do not send Origin.
-	u, err := url.Parse(origin)
-	base, baseErr := url.Parse(a.managementRequestOrigin(r))
-	return err == nil && baseErr == nil && u.Scheme == base.Scheme && strings.EqualFold(u.Host, base.Host) &&
-		u.User == nil && u.RawQuery == "" && u.Fragment == "" && (u.Path == "" || u.Path == "/")
+	return decision.Allowed
 }
 
 func (a *apiHandlers) managementCookieSecure(r *http.Request) bool {
-	base, err := url.Parse(a.managementRequestOrigin(r))
-	return r.TLS != nil || (err == nil && base.Scheme == "https")
+	return a.sessionPolicy.CheckManagementOrigin(r).Secure
 }
 
 func (a *apiHandlers) setManagementCookie(w http.ResponseWriter, r *http.Request, value string, expires time.Time) {
@@ -415,7 +411,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			// well be valid. Never an identity either.
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
-		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, TenantID: uint(user.TenantID),
+		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, TenantID: uint(user.TenantID),
 			Restrictions: a.actionRestrictions()}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)

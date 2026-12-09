@@ -258,13 +258,23 @@ Current limits:
 - What replaces the programs member by member and calls these steps in order is `gpuworks cluster upgrade` of the edition that provides the cluster; a build of this repository has no such command. A console entry and progress at the entry layer do not exist yet.
 
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
+
 <!-- translation-source-sha256: 759f9f888c6cdaa0e610709be4e93ac8423ae04edf6c39dc34a64a1eae8fa022 ## Composition -->
+
 <!-- translation-source-sha256: ec1f4ef689a3be1bfa9aa4e44d04a1eb65fbef121a42ecb4446b63a0f9f43b7c ## Behaviour on Failure -->
+
 <!-- translation-source-sha256: 2a5ce1789085a3f3393ec8b9f21d42e3e84a6d9fed54a1c8050f63d9aadcd2be ## Limits -->
+
 <!-- translation-source-sha256: e90b093dfec32216358ed78dca1e61b56c5fe717a4d4f15ce5cdd01541d2186e ## Member Certificates -->
+
 <!-- translation-source-sha256: 5a8a1084c08fe3c2d39b4083e3be3271d4b2d93b7740b64b595d46001cadb9be ## Storage Tiers -->
+
 <!-- translation-source-sha256: c2352b0b1e00b7605de683dc724c53631a00512997c70968dd83fcece19acfcc ## Why the Database Leader Changed: Role Records -->
+
 <!-- translation-source-sha256: c7cbf0d0e33ffc0fa66d8931894de4d677c5adb55f682124ab248590c88fcdd4 ## Storage Stall Warning -->
+
 <!-- translation-source-sha256: 10f3474db74a7f3807c7e38dfc2d98e707e3c568c15e163ddb49cf21e7ca4c60 ## Has a Member Caught Up: Raft Progress -->
+
 <!-- translation-source-sha256: 9e43c0c183ddde7536680b24e833318d34570d6454ff3ff113e9b57909d89f7b ## Protocol Version of the Database Helper -->
+
 <!-- translation-source-sha256: 738e8f6b79e8a7bdb3922b5f1b440ad164c4557d9ff69ed4ddd0ea91e36881ef ## Upgrading the Cluster's Schema -->

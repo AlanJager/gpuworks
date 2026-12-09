@@ -62,6 +62,7 @@ auth:
 | `log.level` | info | Log level: `debug` / `info` / `warn` / `error`; other values use info | `--log-level` |
 | `log.stall_report_after` | 3s | When a log write or a store operation waits longer than this, every goroutine's stack is recorded as a stall report (`<data>/diagnostics/stalls/`); `0` turns the reports off. See [Troubleshooting](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | Empty (install writes `127.0.0.1/32, ::1/128`) | Proxies allowed to supply `X-Forwarded-For` / `-Host` / `-Proto` / `-Port`; while exposure (`gpuworks expose`) is enabled, connections from the local host are also trusted and need not be listed ([ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)) | `--trusted-proxies` |
+| `trusted_origins` | Empty | Exact browser origins for management requests arriving through a trusted HTTP proxy when the browser sends no Fetch Metadata. Each entry includes the protocol, host and optional port, for example `https://console.example.com:18800`. Restart after editing. | — |
 | `proxy_protocol_from` | Empty | Source addresses that layer-4 entries (HAProxy `mode tcp` with `send-proxy-v2`, cloud network load balancers) connect to the server from, a list of IPs or CIDRs. A connection from these addresses must begin with a PROXY protocol v1/v2 header, and the server records the client as the header's source (login throttle, access log, node source address); a connection without the header is closed. A header from any other address is also closed, with a warning. Loopback, the unspecified address and the all-addresses range cannot be listed; this host's own commands reach the server over loopback and need no header. Independent of `trusted_proxies`; an unusable list keeps the server from starting, and changes take effect after a restart. See [Deploy in Production](../how-to/deploy-production.md#四层入口haproxy-tcp-模式) and [ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) | `--proxy-protocol-from` |
 | `tls_cert_file` / `tls_key_file` | Empty | Paths to the PEM certificate chain and private key for native HTTPS; both must be set. Non-maintenance listeners use TLS 1.2 or later and require explicit listen IPs; wildcard addresses are unsupported. The local `127.0.0.1` / `::1` maintenance endpoints retain HTTP. See [Production Deployment](../how-to/deploy-production.md#原生-https) | — |
 | `outbound_restrict_private_hosts` | `false` | Strict mode for the management node's outbound HTTP access to private destinations. Disabled by default: ordinary private and local loopback destinations need no allowlist. When `true`, private targets require `outbound_allow_private_hosts` authorization. Changes apply to the next request after saving; special metadata, link-local, and reserved addresses remain denied | — |
@@ -90,7 +91,7 @@ The management web interface uses server-persisted sessions and HttpOnly cookies
 - Changes to the two settings above take effect after restart; the new maximum lifetime is calculated from a new login.
 - Changing or resetting a password revokes all login sessions for that user; logging out revokes only the submitted login credential. Platform API tokens and inference API keys follow their own lifecycles.
 
-When a reverse proxy terminates HTTPS, configure its actual address in `trusted_proxies` and have it forward Host and Proto correctly. If the reverse proxy listens on a non-default port, also forward Host with the port (use `$http_host` in Nginx) or `X-Forwarded-Port`; see [Production Deployment](../how-to/deploy-production.md#反代配置要点控制台). Management write requests from the browser check Origin; trusted HTTPS forwarding headers also determine whether to set Secure cookies, while untrusted forwarding headers are ignored. An entry that passes TCP through without touching HTTP has no forwarding headers to offer; list its source address in `proxy_protocol_from` instead and have it send a PROXY protocol header.
+For HTTPS behind a reverse proxy, list the proxy's source address in `trusted_proxies`. Forwarding the external protocol and host (including a non-default port) lets GPUWorks compare the browser's `Origin` directly. Port 80 for HTTP and port 443 for HTTPS can be omitted. Other ports must match. If the addresses differ, a trusted HTTP proxy may pass the browser's `Sec-Fetch-Site: same-origin` unchanged. An older browser that omits this header can use an exact entry in `trusted_origins`. A successful HTTPS sign-in sets a Secure cookie. See [Production Deployment](../how-to/deploy-production.md#反代配置要点控制台). An entry that passes TCP through without touching HTTP has no forwarding headers to offer; list its source address in `proxy_protocol_from` instead and have it send a PROXY protocol header.
 
 Login is rate-limited separately by client address and account: after 5 failures are recorded, it returns 429 `LOGIN_THROTTLED`, with `Retry-After` indicating the number of seconds before the next attempt is allowed. Subsequent failures use exponential backoff from 1 second to 15 minutes; failure records expire after 30 minutes of inactivity. A successful login clears only that account's records, not failures for other accounts sharing the client address. Unknown accounts receive the same treatment, and forged untrusted forwarding headers cannot change the source address. Both the number of records and concurrent password checks are capped. State is kept in the current server process; endpoints with multiple replicas should also configure shared rate limiting at the reverse proxy.
 
@@ -428,23 +429,43 @@ The following names appear in the code but are not user-configurable settings. D
 - `__GPUWORKS_AGENT_PROCESS_OK__`, `__GPUWORKS_AGENT_PROCESS_WARN__`: Marker strings in the output of verification commands after SSH installation on a cloud provider; they are not environment variables.
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
-<!-- translation-source-sha256: bb06340d8e5e9030b82bce2423fa94deda1d555b7897bd1ba02028796a256692 ## Server Configuration File server.yaml -->
-<!-- translation-source-sha256: 64cd34d2a99b76606a52f12c1fa8fa9543c3df04c71c15c1253e4254941bdd6a ### Management Sessions -->
+
+<!-- translation-source-sha256: ec3854cc95c2750b6460b00aa4eeed6ac22b7d1cae42d4cf20f9673d11a13894 ## Server Configuration File server.yaml -->
+
+<!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
+
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
+
 <!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
+
 <!-- translation-source-sha256: cfd33528d96b4be5a0ad0895c30ab1f980c106fd779c64a46a84f6ef1a8aa68c ### Change Listen Addresses in the Console -->
+
 <!-- translation-source-sha256: 38f2a3eb63ce4f3d0029359496132cf591f711703a30563e7c76a9921613b690 ### Command-Line-Only Tuning Arguments -->
+
 <!-- translation-source-sha256: f8e933bddbacb1864e73c7bd90ecc1da1229c953a296baddf8d4863003201dcf ### Initial Administrator and Keys -->
+
 <!-- translation-source-sha256: 8395807f1cadf9e74b9ed36e0dd6a06dadf66f3436029ccb338b7615a9c4d127 ### Plugin Trust and Site Policy -->
+
 <!-- translation-source-sha256: b42ea9a8f10360bca1babf453ffc4c366a45fb89d67e8b04f3870749a6e3b0c1 ## Pull Proxies and Outbound Access -->
+
 <!-- translation-source-sha256: 1290325d6e81db318ea2c530721200a00935ff53cb7e96f7389d775c5b4d5f8c ### Outbound HTTP Proxy Policy -->
+
 <!-- translation-source-sha256: 211f27db95ac706484c7a7e5c28ddbbd60014773881d2ff1d10ff0e1b7457389 ## Image Catalog and Image Pulls -->
+
 <!-- translation-source-sha256: 4700eefb151c9a99fec158543dee215422bdfcc3888626c4bf4ddf25b9b1fbdc ## Deployment Policy -->
+
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
+
 <!-- translation-source-sha256: dc0e19553fae3ed8665f11f3ad1c9e8cc98f2fcfd27d721f9e64741dcc36b834 ### Variables Read by the Server -->
+
 <!-- translation-source-sha256: 4f2f126bbf1cb3b480ad22f8383f9c389cb71bd49839b4d77d338b2ae1208a76 ### Agent Environment Variables -->
+
 <!-- translation-source-sha256: e83b889545bc781db014647c1a2ef31619ef878e35a88640148bcdad938b8807 ### Other General-Purpose Variables Read -->
+
 <!-- translation-source-sha256: eb148b0c641c2132abcda95d460feb5369ebeaf448231429ca82ef7abf4cfef1 ### Variables for Testing and Development Only -->
+
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
+
 <!-- translation-localized-code-block: 16f32ca36dcdf43dabc0be776f4af0a738b9625b46aa9375c7d4458d2e71c879 7d285066e7bde1e16973225f5a188341cb62b1b1e9224d6a380efb934e67dd0c Reviewed the auth example comments (local_password, external.provision); keys and values unchanged. -->
+
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

@@ -66,9 +66,13 @@ type ServerBuildInfo struct {
 // is the way. InstallDir is the installation the server runs from (the
 // directory of its server.yaml), for the commands the page offers; empty when
 // it was started without one. UpgradeCommand is the command that upgrades
-// this server on its host when the server knows it for this blocker (only
-// shared_root: `sudo <InstallDir>/gpuworks upgrade`, with `--archive <file>`
-// when there is no online channel); the page shows and copies it as is.
+// this server on its host, for a server that cannot upgrade itself but can
+// with the CLI: `sudo gpuworks upgrade`, or `sudo <InstallDir>/gpuworks
+// upgrade` in the agent's shared root, with `--archive <file>` when there is
+// no online channel. It is empty for a server that upgrades itself, a cluster
+// member, and an installed server with no service manager (supervising it is
+// the fix); the page shows and copies it as is and offers no command without
+// it.
 type ServerUpdate struct {
 	CurrentBuild    ServerBuildInfo `json:"current_build"`
 	Current         string          `json:"current"`

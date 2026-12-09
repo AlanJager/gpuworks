@@ -32,7 +32,7 @@ func (a *apiHandlers) logAccountChange(r *http.Request, action string, target ui
 // userDTO is u as an administrator sees it, with its view (store.AccountViews).
 func userDTO(u store.User, v store.AccountView) dto.User {
 	out := dto.User{
-		ID: u.ID, Username: u.Username, Role: u.Role, LocalAdmin: u.IsLocalAdmin(),
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, LocalAdmin: u.IsLocalAdmin(),
 		Disabled: v.State == store.AccountDisabled, DisabledAt: v.DisabledSince,
 		State: string(v.State), APIKeysActive: v.APIKeysActive, APIKeysUsable: v.APIKeysUsable,
 		Actions: dto.UserActions{CanLock: v.Actions.Lock, CanUnlock: v.Actions.Unlock, CanDisable: v.Actions.Disable,

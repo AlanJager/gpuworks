@@ -259,6 +259,14 @@ type Instance struct {
 	// (pdmode.Role*); empty for every other deployment. It is independent of
 	// DistRole, which ranks a multi-node group.
 	Role string `gorm:"size:32;index"`
+	// ReplacesInstance is the UUID of the instance on a draining node this
+	// one was started to take over from (a drain starts the new replica
+	// before it stops the old), written with the row; empty for every
+	// other instance. A pool deployment's replicas are interchangeable, so
+	// this is the only record of which one replaces which: the count limits
+	// credit one replacement per replica and release the replica once it
+	// runs (ADR 0102, 实施状态 item 8).
+	ReplacesInstance string `gorm:"size:64;not null;default:''"`
 
 	CreatedAt time.Time
 	UpdatedAt time.Time

@@ -373,27 +373,66 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 	}
 }
 
+// ascendChipTarget addresses one Ascend chip for `npu-smi <verb> -t <type>`
+// calls. Devices such as Ascend 950DT reject `-c` (exit 215); once a chip 0
+// call is rejected that way, omitChip stays set for the remaining calls on
+// that target so follow-up commands omit `-c` directly.
+type ascendChipTarget struct {
+	npu      int
+	chip     int
+	omitChip bool
+}
+
+func (t ascendChipTarget) args(verb, queryType string, extra ...string) []string {
+	args := []string{verb, "-t", queryType, "-i", strconv.Itoa(t.npu)}
+	if !t.omitChip {
+		args = append(args, "-c", strconv.Itoa(t.chip))
+	}
+	return append(args, extra...)
+}
+
+func (t *ascendChipTarget) run(ctx context.Context, runner ascendCommandRunner, verb, queryType string, extra ...string) (string, error) {
+	out, err := runner(ctx, t.args(verb, queryType, extra...)...)
+	if t.chip == 0 && !t.omitChip && npuRejectsChipFlag(out, err) {
+		t.omitChip = true
+		out, err = runner(ctx, t.args(verb, queryType, extra...)...)
+	}
+	return out, err
+}
+
+func (t ascendChipTarget) manualSetDeviceShare() string {
+	return "npu-smi " + strings.Join(t.args("set", "device-share", "-d", "1"), " ")
+}
+
 // EnsureDeviceShare makes the host driver state required for more than one
 // logical container on a chip explicit and idempotent. Query and set address
 // the chip the device index names (-i <npu> -c <chip>): chip 0 of the card on
-// one-chip cards, the chip itself on multi-chip ones.
+// one-chip cards, the chip itself on multi-chip ones. Newer single-chip
+// devices such as Ascend 950DT reject -c (exit 215) and are retried with -i
+// alone.
 func (p *AscendProber) EnsureDeviceShare(ctx context.Context, index int) (bool, error) {
 	npu, chip := p.chipAddress(ctx, index)
-	target := []string{"-t", "device-share", "-i", strconv.Itoa(npu), "-c", strconv.Itoa(chip)}
-	manual := fmt.Sprintf("npu-smi set -t device-share -i %d -c %d -d 1", npu, chip)
-	out, err := runNPU(ctx, append([]string{"info"}, target...)...)
+	target := ascendChipTarget{npu: npu, chip: chip}
+	out, err := target.run(ctx, runNPU, "info", "device-share")
 	if err == nil && strings.Contains(strings.ToLower(out), "true") {
 		return false, nil
 	}
-	setOut, setErr := runNPU(ctx, append(append([]string{"set"}, target...), "-d", "1")...)
+	setOut, setErr := target.run(ctx, runNPU, "set", "device-share", "-d", "1")
 	if setErr != nil {
-		return false, fmt.Errorf("enable Ascend device-share for card %d: %w%s; run: %s", index, setErr, npuOutputDetail(setOut), manual)
+		return false, fmt.Errorf("enable Ascend device-share for card %d: %w%s; run: %s", index, setErr, npuOutputDetail(setOut), target.manualSetDeviceShare())
 	}
-	verified, verifyErr := runNPU(ctx, append([]string{"info"}, target...)...)
+	verified, verifyErr := target.run(ctx, runNPU, "info", "device-share")
 	if verifyErr != nil || !strings.Contains(strings.ToLower(verified), "true") {
-		return false, fmt.Errorf("Ascend device-share for card %d did not become enabled; run: %s", index, manual)
+		return false, fmt.Errorf("Ascend device-share for card %d did not become enabled; run: %s", index, target.manualSetDeviceShare())
 	}
 	return true, nil
+}
+
+func npuRejectsChipFlag(out string, err error) bool {
+	if err == nil {
+		return false
+	}
+	return strings.Contains(strings.ToLower(out), "does not support input parameter of -c")
 }
 
 func npuOutputDetail(out string) string {
@@ -408,21 +447,24 @@ func npuOutputDetail(out string) string {
 	return ": " + strings.Join(strings.Fields(out), " ")
 }
 
-// PartitionHardwareID returns the VDie ID format required by vcann-rt's
+// PartitionHardwareID returns the VDie/DDie ID format required by vcann-rt's
 // shared-memory ledger. Some driver-only 910B4 hosts reject the board query;
 // callers deliberately fall back to a stable physical-card identifier there.
 // The query addresses the chip the device index names, whose VDie differs
-// from its sibling's on a multi-chip card.
+// from its sibling's on a multi-chip card; Ascend 950DT rejects -c and reports
+// a DDie ID when queried with -i alone.
 func (p *AscendProber) PartitionHardwareID(ctx context.Context, index int) string {
 	npu, chip := p.chipAddress(ctx, index)
-	out, err := runNPUQuiet(ctx, "info", "-t", "board", "-i", strconv.Itoa(npu), "-c", strconv.Itoa(chip))
+	target := ascendChipTarget{npu: npu, chip: chip}
+	out, err := target.run(ctx, runNPUQuiet, "info", "board")
 	if err != nil {
 		return ""
 	}
 	for _, raw := range strings.Split(out, "\n") {
 		line := strings.TrimSpace(strings.Trim(raw, "|"))
 		key, value, ok := strings.Cut(line, ":")
-		if !ok || !strings.Contains(strings.ToLower(key), "vdie") {
+		lowerKey := strings.ToLower(key)
+		if !ok || (!strings.Contains(lowerKey, "vdie") && !strings.Contains(lowerKey, "ddie")) {
 			continue
 		}
 		return strings.Join(strings.Fields(strings.TrimSpace(value)), "-")

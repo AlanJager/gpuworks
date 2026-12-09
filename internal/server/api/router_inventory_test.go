@@ -203,6 +203,7 @@ GET /api/v1/kube/clusters [action=clusters.read]
 GET /api/v1/kube/clusters/{uuid}/manifest [action=clusters.manage]
 GET /api/v1/kube/clusters/{uuid}/rollout [action=clusters.manage]
 GET /api/v1/kube/defaults [action=clusters.read]
+GET /api/v1/limits [action=limits.read]
 GET /api/v1/logs/context [action=logs.read]
 GET /api/v1/logs/histogram [action=logs.read]
 GET /api/v1/logs/search [action=logs.read]
@@ -486,6 +487,7 @@ POST /v1/*
 PUT /*
 PUT /api/v1/apikeys/{prefix}/priority [action=priority_classes.assign]
 PUT /api/v1/apikeys/{prefix}/scope [action=apikeys.manage]
+PUT /api/v1/auth/display-name
 PUT /api/v1/data-retention [action=settings.manage]
 PUT /api/v1/deployments/{id} [action=deployments.update]
 PUT /api/v1/deployments/{id}/dgpu [action=deployments.update]
@@ -535,6 +537,7 @@ PUT /api/v1/telemetry/export [action=settings.manage]
 PUT /api/v1/updates/auto-check [action=server.upgrade]
 PUT /api/v1/updates/channel [action=server.upgrade]
 PUT /api/v1/usage-report/enabled [action=server.configure]
+PUT /api/v1/users/{id}/display-name [action=users.manage]
 PUT /v1/*
 QUERY /*
 QUERY /api/v1/playground/v1/* [action=playground.use]

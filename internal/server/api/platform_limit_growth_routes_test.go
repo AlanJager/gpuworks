@@ -246,6 +246,7 @@ served POST /v1/*
 served PUT /*
 served PUT /api/v1/apikeys/{prefix}/priority
 served PUT /api/v1/apikeys/{prefix}/scope
+served PUT /api/v1/auth/display-name
 served PUT /api/v1/data-retention
 served PUT /api/v1/deployments/{id}/dgpu
 served PUT /api/v1/deployments/{id}/health-check
@@ -290,6 +291,7 @@ served PUT /api/v1/telemetry/export
 served PUT /api/v1/updates/auto-check
 served PUT /api/v1/updates/channel
 served PUT /api/v1/usage-report/enabled
+served PUT /api/v1/users/{id}/display-name
 served PUT /v1/*
 served QUERY /*
 served QUERY /api/v1/playground/v1/*
