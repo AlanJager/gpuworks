@@ -29,6 +29,7 @@ func TestManagementOriginFallbackBoundaries(t *testing.T) {
 		{name: "opaque origin", origin: "null", site: "same-origin"},
 		{name: "malformed origin", origin: "https://console.example/a", site: "same-origin"},
 		{name: "direct unchanged", origin: "http://backend:8800", untrusted: true, allow: true},
+		{name: "direct same-site despite matching origin", origin: "http://backend:8800", site: "same-site", untrusted: true},
 		{name: "command line unchanged", untrusted: true, allow: true},
 		{name: "cross site without origin", site: "cross-site"},
 	} {
@@ -49,6 +50,27 @@ func TestManagementOriginFallbackBoundaries(t *testing.T) {
 				t.Fatalf("allowed = %t, secure = %t", d.Allowed, d.Secure)
 			}
 		})
+	}
+}
+
+// The expose connector can reach the server on loopback while the browser
+// addresses the public HTTPS entry. No forwarded authority or configured
+// origin is available in this case.
+func TestManagementOriginFallbackForSameHostConnector(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8800/api/v1/auth/login", nil)
+	r.RemoteAddr = "127.0.0.1:51000"
+	r.Header.Set("Origin", "https://console.example:18800")
+	r.Header.Set("Sec-Fetch-Site", "same-origin")
+
+	enabled := false
+	proxies, _ := NewProxyTrust("", func() bool { return enabled })
+	policy := SessionPolicy{Proxies: proxies}
+	if policy.CheckManagementOrigin(r).Allowed {
+		t.Fatal("disabled connector trusted the loopback request")
+	}
+	enabled = true
+	if got := policy.CheckManagementOrigin(r); !got.Allowed || !got.Secure {
+		t.Fatalf("enabled connector: allowed = %t, secure = %t", got.Allowed, got.Secure)
 	}
 }
 
