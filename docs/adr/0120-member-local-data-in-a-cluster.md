@@ -130,7 +130,7 @@
    - `cluster-backups/`：备份留在执行命令的成员上，由运维人员拷离主机。
    - `expose/`：公网入口按主机配置，由该主机的连接器服务使用；集群统一入口是另一个产品问题，不在本 ADR。
    - `initial-credentials`：本主机安装时打印的首个管理员密码，在别的主机上没有意义。
-   - `plugins/`（含其下的索引）：集群上拒绝插件（决策 5 的过渡做法），完整设计见 GWKS-1019。
+   - `plugins/`（含其下的索引）：集群上先不支持插件，安装与升级回 409 `PLUGIN_CLUSTER_UNSUPPORTED`，装有插件的数据目录不能建集群或加入（`CLUSTER_PLUGINS_INSTALLED`），见文末修订（2026-12-09）；完整设计见 GWKS-1019。
    - `experience/`：体验环境只随单机运行，集群上回 409 `EXPERIENCE_CLUSTER_MEMBER`（决策 6.5，GWKS-804）。
 
 ## 不采用的方案

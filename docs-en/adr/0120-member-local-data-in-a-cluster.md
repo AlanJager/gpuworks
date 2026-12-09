@@ -130,7 +130,7 @@ Decisions 1–6 added replication, forwarding and fan-out reads class by class, 
    - `cluster-backups/`: a backup stays on the member that ran the command, and the operator copies it off the host.
    - `expose/`: the public entry point is configured per host, and that host's connector service uses it; a single entry point for the cluster is a separate product question, outside this ADR.
    - `initial-credentials`: the first administrator's password as the installation on this host printed it; it means nothing on another host.
-   - `plugins/` (with the index below it): plugins are refused on a cluster (decision 5's interim measure); the full design is GWKS-1019.
+   - `plugins/` (with the index below it): no plugins on a cluster for now: install and upgrade answer 409 `PLUGIN_CLUSTER_UNSUPPORTED`, and a data directory with plugins installed cannot create or join a cluster (`CLUSTER_PLUGINS_INSTALLED`); see the amendment (2026-12-09) at the end; the full design is GWKS-1019.
    - `experience/`: the experience environment runs beside a single server only, and a cluster answers 409 `EXPERIENCE_CLUSTER_MEMBER` (decision 6.5, GWKS-804).
 
 ## Rejected alternatives
@@ -250,7 +250,7 @@ The full design is redone in GWKS-1019. This release takes the interim the produ
 
 <!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
 
-<!-- translation-source-sha256: 963ac0fff18572664bc5052b2ec38ed286b36a0d0e29c10ba1859abc4ffe6ce5 ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
+<!-- translation-source-sha256: 85e815bc994ba3846fbe5c67e8d8efa86779185fd06f57cc055e336a22f28fd1 ### 7. Every path in the data directory is registered as one class, and material is written through a typed handle -->
 
 <!-- translation-source-sha256: ec5af8992c5f51d5e090659e63f4257a4c89476308cb1fbc25257e63bae37eb9 ## Rejected alternatives -->
 
