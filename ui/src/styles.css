@@ -181,6 +181,8 @@ button, input, textarea, select { letter-spacing: 0; }
 .app-header-start { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; }
 .app-header-actions { display: flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
 .app-header-user { color: var(--fg-muted); }
+/* A display name can be long; the full name is in the button's label and title. */
+.app-header-name { display: inline-block; max-width: 18em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* The side menu (Zeron Sidebar, AppSidebar.tsx) and the page share this row. */
 .app-body { display: flex; min-width: 0; }
 .app-brand {

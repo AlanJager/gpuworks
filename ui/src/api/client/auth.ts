@@ -8,4 +8,6 @@ export const authApi = {
   /** Replaces the signed-in user's password and ends all of their sessions. */
   changePassword: (currentPassword: string, newPassword: string) =>
     sendJSON<{ status: string }>("POST", "/api/v1/auth/password", { current_password: currentPassword, new_password: newPassword }),
+  /** Sets the signed-in account's own display name ("" clears it); answers what /auth/me answers. */
+  setDisplayName: (displayName: string) => sendJSON<AuthUser>("PUT", "/api/v1/auth/display-name", { display_name: displayName }),
 };

@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -85,8 +86,8 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 
 // passwordPolicy is the rule a new password must meet, for the change form
 // to state before the server is asked.
-func passwordPolicy() map[string]int {
-	return map[string]int{"min_length": auth.MinPasswordRunes, "max_length": auth.MaxPasswordRunes}
+func passwordPolicy() dto.PasswordPolicy {
+	return dto.PasswordPolicy{MinLength: auth.MinPasswordRunes, MaxLength: auth.MaxPasswordRunes}
 }
 
 // passwordPolicyErrors names each policy reason's product error.
