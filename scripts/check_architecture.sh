@@ -781,6 +781,17 @@ measure() {
     grep -rnE '\.(SetModelSyncDownloadRequired|FailImageSyncIfActive)\(' internal pkg cmd --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -c . || true
     ;;
+  download_status_classifiers_outside_download)
+    # Whether a failed HTTP request is worth asking again is decided once,
+    # in internal/agent/download (Retryable, AnswerOf, Answer.Transient):
+    # every fetch path of the agent asks it. Counts every reference, outside
+    # that package, to the status error types (*download.StatusError,
+    # *modelrepo.StatusError) and to the status behind the interface they
+    # share (download.StatusAnswer, HTTPStatus()), the handles a caller
+    # would take to read a code and decide for itself.
+    grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HTTPStatus\(\)' internal/agent --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/agent/download/' | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares
@@ -820,7 +831,7 @@ error_text_classification_hits() {
   grep -rnE 'strings\.(Contains|HasPrefix|HasSuffix|EqualFold|Index|LastIndex|Cut|CutPrefix)\((strings\.(ToLower|TrimSpace)\()?[A-Za-z_.]*([Ee]rr[A-Za-z]*|[Mm]sg|[Mm]essage|[Dd]etail|[Rr]eason|[Ss]tderr|[Oo]utput)\b|strings\.ToLower\([A-Za-z_.]*\.Error\(\)\)|\.Error\(\) *(==|!=)|switch [A-Za-z_.]*\.Error\(\)|MatchString\([^)]*\.Error\(\)' \
     internal pkg cmd --include='*.go' 2>/dev/null \
     | grep -v '_test\.go:' \
-    | grep -vE '^(internal/agent/modelfetch/retry\.go|internal/agent/slurm/node_state\.go|internal/agent/runtime/docker/cli_answers\.go|internal/server/logstore/query\.go|internal/server/uxstore/query\.go|internal/server/provider/compshare/api_error\.go|internal/server/provider/vast/vast\.go|internal/testenv/cloudprovider/aliyun_api\.go|internal/testenv/cloudprovider/aliyun_infra\.go|internal/integrationtest/fleet/gateway\.go|internal/server/hub/benchmark_failure_code\.go|internal/server/store/instance_runtime_failure\.go|internal/server/provision/ssh_failure\.go|internal/server/provision/install_command\.go|internal/server/provision/probe\.go|internal/server/inferencecatalog/package_tolerant\.go):' || true
+    | grep -vE '^(internal/agent/download/classify\.go|internal/agent/slurm/node_state\.go|internal/agent/runtime/docker/cli_answers\.go|internal/server/logstore/query\.go|internal/server/uxstore/query\.go|internal/server/provider/compshare/api_error\.go|internal/server/provider/vast/vast\.go|internal/testenv/cloudprovider/aliyun_api\.go|internal/testenv/cloudprovider/aliyun_infra\.go|internal/integrationtest/fleet/gateway\.go|internal/server/hub/benchmark_failure_code\.go|internal/server/store/instance_runtime_failure\.go|internal/server/provision/ssh_failure\.go|internal/server/provision/install_command\.go|internal/server/provision/probe\.go|internal/server/inferencecatalog/package_tolerant\.go):' || true
 }
 instance_failed_without_reason_hits() {
   grep -rnE 'State: *proto\.InstFailed|SetInstanceState\([^)]*proto\.InstFailed|reportState(Progress)?\([^)]*proto\.InstFailed|"state": *proto\.InstFailed|Update(Column)?\("state", *proto\.InstFailed|IsEnginePortRefusal|HasPrefix\([^)]*EnginePort|EnginePort(Refused|InUse)\+":"' \

@@ -12,26 +12,16 @@ import (
 // the address.
 func (e *StatusError) Throttled() bool { return Throttles(e.Code) }
 
+// HTTPStatus is the status the hub answered (an agent's fetch classifies
+// it with every other HTTP answer, internal/agent/download.Retryable).
+func (e *StatusError) HTTPStatus() int { return e.Code }
+
+// NamedWait is the wait a throttled answer named.
+func (e *StatusError) NamedWait() time.Duration { return e.RetryAfter }
+
 // Throttles reports whether an HTTP status asks the client to slow down.
 func Throttles(code int) bool {
 	return code == http.StatusTooManyRequests || code == http.StatusServiceUnavailable
-}
-
-// TransientStatus reports whether an HTTP status says the server cannot
-// answer now but may shortly, so asking the same address again can help: a
-// request timeout, throttling (every status Throttles reports), or a
-// server or gateway error (500, 502, 503, 504). Every other status is the
-// server's word on the request (no login, no such file, a bad range) and
-// asking again cannot change it. It is the one rule for listings and file
-// transfers alike, whichever error type carries the status.
-func TransientStatus(code int) bool {
-	switch code {
-	case http.StatusRequestTimeout, http.StatusTooManyRequests,
-		http.StatusInternalServerError, http.StatusBadGateway,
-		http.StatusServiceUnavailable, http.StatusGatewayTimeout:
-		return true
-	}
-	return false
 }
 
 // ThrottleWait is how long a throttled answer asks the client to wait: its

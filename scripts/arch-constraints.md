@@ -1688,6 +1688,26 @@ GWKS-1016 给余下 13 处各定了码（决策 5 同时修订为「用别的码
 返回 `store.ErrTransferErrorCodeRequired`、不改行。限额降到 0。键保留：重新加回同名的不带码写法会让计数离开 0。
 每处结局写出的码由 `internal/server/hub` 的 `TestEveryPeerTransferEndingRecordsItsCode` 逐条列出。
 
+### download_status_classifiers_outside_download（初值 4，2026-12-09 降到 0）
+
+意图：agent 里一次 HTTP 请求失败之后值不值得对同一地址再问一次，只在 `internal/agent/download` 判定一次
+（`Retryable`、`AnswerOf`、`Answer.Transient`）：模型列文件、模型文件下载、镜像归档下载都问它。各路径各写一份状态码表时，
+同一个 502 在镜像下载里重试、在模型分片里直接放弃（GWKS-762）。新的下载或代理路径，其错误若带 HTTP 状态，就实现
+`download.StatusAnswer`，自动按同一规则分类，不再另写一张码表。计数对象是 `download` 包之外对两种状态错误类型
+（`*download.StatusError`、`*modelrepo.StatusError`）的引用，以及对它们共用的接口（`download.StatusAnswer`、`HTTPStatus()`）的引用，
+单位是**行**。
+
+```sh
+grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HTTPStatus\(\)' internal/agent --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/agent/download/' | grep -c .
+```
+
+排除：测试文件（测试要构造各种应答）；`download` 包本身。初值 4 是 master 上的实测：`app/image_load_url.go`、
+`modelfetch/list_failure.go`、`modelfetch/modelfetch.go`、`modelfetch/retry.go` 各一处；改走 `download` 的判定后为 0。
+`modelfetch/list_failure.go` 把列文件的最终失败映射成产品码，仍读 `Answer.Code`，但「是否暂时性」用 `Answer.Transient`。
+范围只在 `internal/agent`：server 侧 `internal/server/modelmeta` 读 `modelrepo.StatusError` 的码作展示，不判定重试。
+看不到的：先把错误断言成别的自定义接口再读码，这种写法在评审里拦。
+
 ---
 
 ## 依赖方向检查
@@ -1750,7 +1770,7 @@ error 一律用 `errors.Is/As`。排除的是**调用外部系统的适配器**�
 
 | 文件 | 包装的外部系统 |
 |---|---|
-| `internal/agent/modelfetch/retry.go` | Go net/http 的 HTTP/2、TLS 错误（类型未导出） |
+| `internal/agent/download/classify.go` | Go net/http 的 HTTP/2、TLS 错误（类型未导出） |
 | `internal/agent/runtime/docker/cli_answers.go` | docker CLI 的输出 |
 | `internal/agent/slurm/node_state.go` | `scontrol show node` 的 Reason 文本（Slurm 没有给「GPU 数少于配置」的结构化码），当场转成 `proto.SlurmNode*` |
 | `internal/server/logstore/query.go` | glebarez SQLite 驱动的 FTS5 语法错误（只给通用 SQLITE_ERROR） |

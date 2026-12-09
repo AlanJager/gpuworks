@@ -17,7 +17,6 @@ import (
 	"testing"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/agent/download"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
@@ -479,24 +478,6 @@ func TestIsCommit(t *testing.T) {
 		if isCommit(revision) != want {
 			t.Errorf("isCommit(%q) = %v", revision, !want)
 		}
-	}
-}
-
-// A status means the same on a file transfer as on a listing: the two error
-// types a fetch sees one in are classified by one rule (GWKS-762, where a
-// transfer's 502 ended the download that a listing's 502 would have
-// retried).
-func TestATransferStatusIsClassifiedLikeAListingStatus(t *testing.T) {
-	for code := 100; code < 600; code++ {
-		transfer := fmt.Errorf("download config.json: %w", &download.StatusError{Code: code, Detail: fmt.Sprintf("download: chunk 0 expected 206, got %d", code)})
-		listing := &modelrepo.StatusError{URL: "u", Code: code, Detail: "d"}
-		want := modelrepo.TransientStatus(code)
-		if IsTransient(transfer) != want || IsTransient(listing) != want {
-			t.Errorf("%d: transfer transient %v, listing transient %v, want %v", code, IsTransient(transfer), IsTransient(listing), want)
-		}
-	}
-	if !IsTransient(fmt.Errorf("read: %w", context.DeadlineExceeded)) {
-		t.Fatal("a client timeout is transient")
 	}
 }
 

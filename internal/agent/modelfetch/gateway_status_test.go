@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/download"
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // gateway is a file entry that forwards to the member holding the files, the
@@ -25,8 +26,10 @@ import (
 //
 //   - rangesBy[n] is how the ranges of attempt n+1 are answered: "drop"
 //     delivers perAttempt bytes of the range and ends the body (the holder
-//     went away mid-stream), or an HTTP status for all of them; attempts past
-//     the script are served whole. The probe is always served.
+//     went away mid-stream), "503r" the refusal a member gives while it
+//     cannot serve (503, proto.RefusalHeader, Retry-After: 2), or an HTTP
+//     status for all of them; attempts past the script are served whole. The
+//     probe is always served.
 type gateway struct {
 	*hub
 	rangesBy   []string
@@ -79,6 +82,11 @@ func (g *gateway) serve(w http.ResponseWriter, r *http.Request) {
 		g.dropping.content(w, r, name)
 	case "502":
 		http.Error(w, "the member holding the package did not answer", http.StatusBadGateway)
+	case "503r":
+		// A member's business refusal: come back after Retry-After.
+		w.Header().Set(proto.RefusalHeader, "no_business_generation")
+		w.Header().Set("Retry-After", "2")
+		w.WriteHeader(http.StatusServiceUnavailable)
 	case "403":
 		http.Error(w, "forbidden", http.StatusForbidden)
 	case "404":
@@ -123,6 +131,27 @@ func TestABadGatewayOnARangeIsRetriedAtTheSameAddress(t *testing.T) {
 	}
 	if len(r.switches) != 0 {
 		t.Fatalf("switches = %+v with a single address", r.switches)
+	}
+}
+
+// A member that cannot pass the range on refuses it the way every member
+// refuses business it cannot serve now: 503 with the refusal header and
+// Retry-After. The download waits what it named and asks the same address
+// again.
+func TestARefusedRangeIsWaitedOutAtTheSameAddress(t *testing.T) {
+	waits := sleeps(t)
+	files := modelFiles()
+	g := newGateway(t, files, 0, "503r")
+	r, dir := &run{}, t.TempDir()
+	if err := fetchPinnedWeights(t, newFetcher(t, &cooler{}, r, g.URL), dir); err != nil {
+		t.Fatalf("a refused range ended the download: %v", err)
+	}
+	assertFiles(t, dir, map[string][]byte{"model.safetensors": files["model.safetensors"]})
+	if probes, refused := g.counts(); probes != 2 || refused == 0 {
+		t.Fatalf("probes = %d, refusals = %d; want a second attempt after at least one refusal", probes, refused)
+	}
+	if len(*waits) != 1 || (*waits)[0] != 2*time.Second || len(r.switches) != 0 {
+		t.Fatalf("waits = %v, switches = %+v; want one wait of the 2s the refusal named, at the same address", *waits, r.switches)
 	}
 }
 
