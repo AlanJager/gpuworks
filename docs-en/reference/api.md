@@ -3158,113 +3158,223 @@ Node GPU and `/api/v1/gpus` physical-card DTOs both return the boolean `memory_c
 An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command features cannot be determined and the target declares launch-feature restrictions, evaluation/creation returns `LAUNCH_FEATURES_UNKNOWN` with parameter `vendor`; the scheduler uses `launch_features_unknown`. Re-evaluate with a recognized engine entrypoint and structured parameters.
 
 <!-- translation-source-sha256: 6afe2639959adce6d0cd8a2ac72970e0be68444f550c7aed620d08806b5021cd # Complete REST API Routes -->
+
 <!-- translation-source-sha256: e051ec0ecf8fc5027d13fd4f167a593d9a49317c02dccee13f4f188d483ff72e ## Authentication Model -->
+
 <!-- translation-source-sha256: 27715e542090e35f7a58c1ac958b5f745de687a01d3406ed5c1d61e4b48f8e3d ### Distinguish Credential Purposes First -->
+
 <!-- translation-source-sha256: 9b66bd3077814c3e6833d753b4069e12eff90a27ee4080980ac40d4fea1a91d3 ### The Authentication Column in Route Tables -->
+
 <!-- translation-source-sha256: 5b83004ef73fb3f13d2f7a5784c4bd01494ee71e4627715f7a8f61c04b108ff3 ### Additional Restrictions on Platform API Tokens -->
+
 <!-- translation-source-sha256: 4de591bd514d5217e84278a38396f09c4b265fa40e4dafc8ee48c380d4294284 ### Public Installation and Health Check Endpoints -->
+
 <!-- translation-source-sha256: 941e8b0121ee9545d578500b430d51dede7c87a5c885722a1d588102d1d5a8bb ## Error and Response Conventions -->
+
 <!-- translation-source-sha256: b800a03ab8d388ff374983e970c96499cbd1d6ba26bfd5a3a1f34890aed3d738 ### JSON Fields and List Structure -->
+
 <!-- translation-source-sha256: a5858d91e1c4eba669657ee25d54358c070f8aff5f6e7048230e5a553564cfca ### Reading Error Responses -->
+
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
+
 <!-- translation-source-sha256: 3a990cb6219fe5d15c8f631f81f18a31ff63f7285c6fc31f992cf4bdd9907095 ### Real-Time Event Streams and Response Compression -->
+
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
+
 <!-- translation-source-sha256: cb73c4ecb9ba1ffef8c69ff979dce6281481b2d2111c4448bd796ff162e7cabf ## Auth -->
+
 <!-- translation-source-sha256: aac88678af4e0d831bfd8b6ce8d330bb45e337384b9bb828fe2584f1aee96b5a ### Login Request and Response -->
+
 <!-- translation-source-sha256: 038a391d376087aad076888e95560fd1346a443b6e88bf3d0204596e37fe2b6d ### Signing In Through an Identity Connector -->
+
 <!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
+
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
+
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
+
 <!-- translation-source-sha256: 4d1df4e553c59c48b577891e99121ef4c2ca1ba830c9a21f11b0e575c9c0e291 ## Accounts (Accounts and External Identities) -->
+
 <!-- translation-source-sha256: 3b546dd1d3ee4838dadc68530d51d620249ae99b0e7294f45e09038a3f926078 ### The account's state fields -->
+
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
+
 <!-- translation-source-sha256: 667ad26e77dabe61700d13ca8dd75133de3fd37133fd0e0a88a53fd27dcd1da4 ## Nodes (Node Connection) -->
+
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
+
 <!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
+
 <!-- translation-source-sha256: 5cbc41e3db2b2140cf4de6083271d425ace9f2101f59ec95a7daf1ed758eb953 ### Dashboard Summary Response Fields -->
+
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
+
 <!-- translation-source-sha256: 53df696a7779573e4d238d09736ace75d8504acc51646d2fdf88f93f273ee14c ### Node Connection Diagnostics -->
+
 <!-- translation-source-sha256: 0e91626c9bbddd83c53c3302196572740ef93407e91db8579d75eaf158bb2979 ### Connection Parameters for Node Creation -->
+
 <!-- translation-source-sha256: 7e0e5ac2a4d5d4d48a7a029e0d2800a700aa47c593c4d6abaf43f8e2b30a13a9 ### Change the Management Node Address -->
+
 <!-- translation-source-sha256: 96787df8c0b929736a27c091821dc3f9357db3edc9c8205d82fb5faf2b93db61 ### Change the Address of a Server-Dialed Node -->
+
 <!-- translation-source-sha256: fce169a4cb7bee2f56727bb980cfdae24b94c38dfa145e356f59cd220e7c594a ### SSH Checks and Installation -->
+
 <!-- translation-source-sha256: 768587b9e56e4ee5ce4b0d2a61012ec3ddd9a1052572c009e1285bfad86645f1 ### Node Scheduling and Accelerator Switching -->
+
 <!-- translation-source-sha256: b4e11dbe33d4099c767c7382b562dcb10ba534decc2f13323aff9b76eaaa6000 ### Node Labels: Written and Generated -->
+
 <!-- translation-source-sha256: 7cdac56e049a71eb8aaeca29ff709ced9e40da396c1e16f04f9f260f98721572 ## Kubernetes (Cluster Connection) -->
+
 <!-- translation-source-sha256: 70d9c3006ab91c6b7fc598609be183d111ba99dd0126a644de5d12c0ec8d1338 ## Slurm (Cluster Connection) -->
+
 <!-- translation-source-sha256: 2fa15499a020f47800c15991308a343a05ae1d8e1fabac536e004cbd95069808 ## Models -->
+
 <!-- translation-source-sha256: 03d6ca2dfb163e761628ea87dd54aa33c6095320907a8c4474ba399c25c63fee ### List Filtering and Presence Summary -->
+
 <!-- translation-source-sha256: 588de8c72c06e6d74f2a31fdb76a7a20026d8460111e38944d20d8b948e68df9 ### Register an Existing Node Path -->
+
 <!-- translation-source-sha256: 3285bd02fbfe109001c0d27e1d4023f06b37e1910ec7340e45e9d10b4aebd789 ## Images / Storages (Image Catalog and Storage Policies) -->
+
 <!-- translation-source-sha256: 5a937a0329b1aabd619bac36afbe45ff963584a7031b8588b3c6d1c9ebabdbe0 ### Register an image already on a node -->
+
 <!-- translation-source-sha256: 04f403145369bea2e0886af6fd3a84add59d07299152c9a53cc09ef3d598fdf0 ### Storage Configuration and Cache Status -->
+
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->
+
 <!-- translation-source-sha256: c05005af3c7902068bb2df5d665958350f55e3e791107d7aaf45a3b2af4343d7 ### Catalog Import Results -->
+
 <!-- translation-source-sha256: e58f4ad106b9c4720a82c1f652f311458ff9535f00df7c8653f9b9c873b3399c ## Inference Templates (Inference Catalog/Templates) -->
+
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
+
 <!-- translation-source-sha256: e4ce33b3dee7d4f7645310112087aa3f697ade296c1fe2dce0997e0b7c5939a4 ## Deployments / Instances (Deployments and Instances) -->
+
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
+
 <!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
+
 <!-- translation-source-sha256: 0528462fb26fc069257a81ed3c4d822503638d3565d284b30133b6c5dd3b94ed ### Query Deployment Details -->
+
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
+
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
+
 <!-- translation-source-sha256: e73edb44ecf97091412f45f48c11bcf9e733eb82a06a928d325751317287ffef ### Edit a Deployment -->
+
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
+
 <!-- translation-source-sha256: 4d84620768f7334d6cfd9a5bdc9ed1360dff841208da5342b4162bdd5424339e ### Adjust the GPU Memory Limit -->
+
 <!-- translation-source-sha256: 7b3f7296ca76c39ca77a286b7fcaa02b91d889acf33dd181f7a0d3b6d664487b ### Suggest Nodes for a Multi-Node Replica -->
+
 <!-- translation-source-sha256: 96aee6f77e4fb26d3190164eb2988180be2d354154ca6bd5931d5600c2f817b7 ### Restart Strategies -->
+
 <!-- translation-source-sha256: 1461059a2e90eb8012771e81449a2597db07088d07a92132e48a5a9449dc7185 ### Waiting Wakes and Yielding Wakes -->
+
 <!-- translation-source-sha256: 7a3dfe510f4ff3ca5455bc809ea1d2a6857034c74ad1471f2879ec324a424a5a ### Yield Policy -->
+
 <!-- translation-source-sha256: c4ccfcdf9aba569f30fef80195fedf6bfea949ac0e85c172a65179834a222914 ### Schedules -->
+
 <!-- translation-source-sha256: c4a7172711a0b5be1e0554d9f7cebcdbf63b233978824fec033008301170d4f9 ### Scheduling Board -->
+
 <!-- translation-source-sha256: f41bc12a0e1a8256a187bf5ea66d0701060de0861a75853414ca52bd6a0ea72b ### Scheduling Overview -->
+
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
+
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
+
 <!-- translation-source-sha256: ccda25fd2dc01927cedc13fa2a39d685e8bb8441019315b772950532080ebe57 ### 调度记录 -->
+
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
+
 <!-- translation-source-sha256: 141d317aedee139b8bdc90a9276b560b991962938f405aebc34dd45d74bfd59b ### Configuration Fields for Evaluation and Creation -->
+
 <!-- translation-source-sha256: 754688eaec0708b65df7088bbacd3e1138034173cfc66f266aa46e1b00b1b5f7 ### Health Checks -->
+
 <!-- translation-source-sha256: fd579e56a957aaffc7a43af7349548043546c9178bddc1067d6725c22c784ef3 ### Automatically Placed Multi-Node and PD Deployments -->
+
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
+
 <!-- translation-source-sha256: 9b29326660544fe69f9b222fed369bd8450de62e25117493da73a03e54d767c3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
+
 <!-- translation-source-sha256: fea3006648218c4b6cd579dc624dbe639c4ddb31c71a9370012f60ef53d057ef ## Benchmarks -->
+
 <!-- translation-source-sha256: b3c98d77daeca57eb95ae9e3231a1d5b8c49004e2a8ea175a7e1ba494235e3d1 ### Benchmark conflicts and the queue -->
+
 <!-- translation-source-sha256: ecb6a1c6841684be7b5314d1fce4a0d700ecba4806a10f86a4bdc041fac42253 ## Profiles / GPUs (Estimation Calibration and GPU Inventory) -->
+
 <!-- translation-source-sha256: 8b6ffd2276631c3b7fd5394a404f9e78f11a9def77a00e19cf643435700e77c5 ### GPU Filters and Allocation States -->
+
 <!-- translation-source-sha256: b4dc52b015553f925e0f7f1675b1373ebdad131f022a17361e56f2bc72978e9b ## API Keys (Gateway Keys) -->
+
 <!-- translation-source-sha256: 76e34784e2bc78ac53f7cfec6138ae0da78f55035ac27592c8a6ab471b8e30e7 ## Priority Classes (Request Priority) -->
+
 <!-- translation-source-sha256: 9ee6bf8e8a1fc6fd4385e90f89aba100776098d3886a833c987518ec59782e4d ## Count limits -->
+
 <!-- translation-source-sha256: 875231f0b31e14a8fa3ca31092f6e917460cfecdc7bfdb9a8b61008f48b0462b ## Platform Tokens (Platform API Tokens) -->
+
 <!-- translation-source-sha256: b5db8cf5bc957f862713388e0b3b5a447a3a6ef992dfd4526f4ac73e2176f851 ## Plugins -->
+
 <!-- translation-source-sha256: 27e7237d7d4898fe1d91b63f5541e270fcfe0753ea4b49747532acd75d0c5729 ## Providers (Cloud Instance Rental) -->
+
 <!-- translation-source-sha256: 943c135b4dd17cb7a5163ff1ef96f31bfe4cc8daf3b1332d2dae254d1ff3a973 ### Provider Connection Test -->
+
 <!-- translation-source-sha256: 4a41e54a2a7691fc464f2c3bff6c62ff401cee25b2e8ede1d1511164ab86791e ### Cloud Instance Installation and Restart Confirmation -->
+
 <!-- translation-source-sha256: d7ae42e9210cab6bfb3d338d77407f18c84672c72a95506d8fea6edb7e7d0831 ## Web Terminal -->
+
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
+
 <!-- translation-source-sha256: d047f13870234aef3f476cdad4768279226a7e190d7f9f93875317d51bc55fb7 ## Settings / Network Presets -->
+
 <!-- translation-source-sha256: cad3975672dc0778bb869dab3960dd818496cc15a1db0dda480f1dabef53ce32 ### Update Check Results -->
+
 <!-- translation-source-sha256: 3a16c1c4f1c526f369fb1f1a0cdfcb3f8c1b0c16fa5971f7b968cf0aa78debbe ### Server Upgrade Restrictions -->
+
 <!-- translation-source-sha256: 407e22173bef80c6affe537b15efce4491e1e75938bc45fc92a2c73d4679d528 ### Trace Export Settings and Status -->
+
 <!-- translation-source-sha256: 63ec2229bea726b68dd009f914f6f8e306163df675d1f05e3c10b6615073a778 ### Source Rule Connectivity Test -->
+
 <!-- translation-source-sha256: 56f04dff8dd311893b721ecd43218c92e9c3c7678bd8f1200d8507f7a051c5ec ### Removed Settings Endpoints -->
+
 <!-- translation-source-sha256: d8f9488df6a35ad975dcfc452f0f163de4cc794f6dc8a9c618024a5cb892edcc ## Metrics / Logs -->
+
 <!-- translation-source-sha256: 869d71a822c3a50ef5de2b523039f5f5b2d3c71e4571065365084cdc874239d8 ### Logs, Metrics, and Event Timelines -->
+
 <!-- translation-source-sha256: 3db40817f5b25190b8140b96a63ea27ff044ebcca0183f06a5fafce1322069af ### Service Monitoring Response -->
+
 <!-- translation-source-sha256: 0bdfd51481530acc6259df936fac9bf77e91b4a08e8621bab5e54dbdce504a5c ### Find Requests Across Deployments -->
+
 <!-- translation-source-sha256: 909217ceee4a6d4598149501677e551fbd3af0eb6decb1dec4de54d97aabda4e ### Per-Request Queries -->
+
 <!-- translation-source-sha256: 9f324281249cb8d28d339dc165940ef0bcf0f1c535ce67068975be3f128d50b4 ### Latency Aggregation Rules -->
+
 <!-- translation-source-sha256: 8102fb9618ccf7fe682b7e78ddaf9a0ff199f3be46e5f0a056bfc05317ed3988 ## Analytics (Usage Analysis) -->
+
 <!-- translation-source-sha256: 3106033257c7a0fb62d6324d11aa9b27a2a24df47a9a76fee4f0125c1fe430b6 ## AI Helper (AI Assistant) -->
+
 <!-- translation-source-sha256: cc96478af8cba8876b10d8d992d3b2a84827297cbc405f43f3c1a2305033c425 ### Model Fit Results -->
+
 <!-- translation-source-sha256: 6cf7cf65fcb78f7b4dc5fcd99f1d53ef7d4170216c6c46068fb40f1e16ce79e6 ### AI Ask Request and Response -->
+
 <!-- translation-source-sha256: b2e5f0670c9a4caed02c24b8d1cdcc588ffba84c7e37ef5da460c9e5ae14d72c ### MCP -->
+
 <!-- translation-source-sha256: 8c9f7cff863992af234e27888ecb43b46f4a1937ccfc8bedc8d44ddca11d8aad ## Playground -->
+
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
+
 <!-- translation-source-sha256: 8a1b0e13181e654ec8984d8ae90e98530bb1a0b64ca4de1d882899bb9fd32010 ### Console Endpoints `/api/v1/batches` -->
+
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
+
 <!-- translation-source-sha256: eec7d03dc18f811e41c1cfee893a8835864e0a102eb61b25c786419e5276d1b1 ## Route Actions -->
+
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
+
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
+
 <!-- translation-source-sha256: b6ae6798392a75e038328c749697e8273e0bae62d4962c4b50044c6dff9ce297 ### Console manifest and extension routes -->
+
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->

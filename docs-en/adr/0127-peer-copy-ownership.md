@@ -68,9 +68,15 @@ One more fact shapes the takeover: agents handle RPCs on `context.Background()`,
 - New kinds of peer transfer follow the same rule: liveness is whether a coordinator in this process or term holds it, the server holding the target's session takes it over, and it keeps the original receiver and watches its progress.
 
 <!-- translation-source-sha256: e4f44847a4ff3e75a430ff99a1771d3edb2ddf8db25a5045074d8bbb8445809b # ADR 0127: A Peer Copy Is Held by the Process That Coordinates It; When the Coordinator Is Gone, the Server Holding the Target Node's Session Takes It Over, Keeps the Original Transfer, and Judges It Alive by the Receiver's Progress -->
+
 <!-- translation-source-sha256: 22224950db2352068186ff9c5dc9a15dc36a37f626c8e2ac60bb78dd20aa3661 ## Background -->
+
 <!-- translation-source-sha256: 83bc03f924c1669fc7d7dfaf42eaab8974b0b927ae4ba5a6f6e60bb0c82130ab ## Decision -->
+
 <!-- translation-source-sha256: cbd004cdd87a898c3f53ba583853926e410c0c8f5643ff96091520aa1cb4fe2f ## Options Not Taken -->
+
 <!-- translation-source-sha256: b74d1b3f228c5f02e4129da07ac5a5556cd7d4db5a3fd69ec561def46dad4468 ## Cost (at 1000 Nodes / 3000 Instances) -->
+
 <!-- translation-source-sha256: 036f94d36eacbff1603411708bf48ad24982193a265e7709363fa8efb2a7ce89 ## Verification -->
+
 <!-- translation-source-sha256: 9a06e36f7a4870255b99c53cee3909784cc684c50ad5a5ff99da0d2601c61df8 ## Consequences -->

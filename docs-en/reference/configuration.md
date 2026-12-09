@@ -429,23 +429,43 @@ The following names appear in the code but are not user-configurable settings. D
 - `__GPUWORKS_AGENT_PROCESS_OK__`, `__GPUWORKS_AGENT_PROCESS_WARN__`: Marker strings in the output of verification commands after SSH installation on a cloud provider; they are not environment variables.
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
+
 <!-- translation-source-sha256: ec3854cc95c2750b6460b00aa4eeed6ac22b7d1cae42d4cf20f9673d11a13894 ## Server Configuration File server.yaml -->
+
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
+
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
+
 <!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
+
 <!-- translation-source-sha256: cfd33528d96b4be5a0ad0895c30ab1f980c106fd779c64a46a84f6ef1a8aa68c ### Change Listen Addresses in the Console -->
+
 <!-- translation-source-sha256: 38f2a3eb63ce4f3d0029359496132cf591f711703a30563e7c76a9921613b690 ### Command-Line-Only Tuning Arguments -->
+
 <!-- translation-source-sha256: f8e933bddbacb1864e73c7bd90ecc1da1229c953a296baddf8d4863003201dcf ### Initial Administrator and Keys -->
+
 <!-- translation-source-sha256: 8395807f1cadf9e74b9ed36e0dd6a06dadf66f3436029ccb338b7615a9c4d127 ### Plugin Trust and Site Policy -->
+
 <!-- translation-source-sha256: b42ea9a8f10360bca1babf453ffc4c366a45fb89d67e8b04f3870749a6e3b0c1 ## Pull Proxies and Outbound Access -->
+
 <!-- translation-source-sha256: 1290325d6e81db318ea2c530721200a00935ff53cb7e96f7389d775c5b4d5f8c ### Outbound HTTP Proxy Policy -->
+
 <!-- translation-source-sha256: 211f27db95ac706484c7a7e5c28ddbbd60014773881d2ff1d10ff0e1b7457389 ## Image Catalog and Image Pulls -->
+
 <!-- translation-source-sha256: 4700eefb151c9a99fec158543dee215422bdfcc3888626c4bf4ddf25b9b1fbdc ## Deployment Policy -->
+
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
+
 <!-- translation-source-sha256: dc0e19553fae3ed8665f11f3ad1c9e8cc98f2fcfd27d721f9e64741dcc36b834 ### Variables Read by the Server -->
+
 <!-- translation-source-sha256: 4f2f126bbf1cb3b480ad22f8383f9c389cb71bd49839b4d77d338b2ae1208a76 ### Agent Environment Variables -->
+
 <!-- translation-source-sha256: e83b889545bc781db014647c1a2ef31619ef878e35a88640148bcdad938b8807 ### Other General-Purpose Variables Read -->
+
 <!-- translation-source-sha256: eb148b0c641c2132abcda95d460feb5369ebeaf448231429ca82ef7abf4cfef1 ### Variables for Testing and Development Only -->
+
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
+
 <!-- translation-localized-code-block: 16f32ca36dcdf43dabc0be776f4af0a738b9625b46aa9375c7d4458d2e71c879 7d285066e7bde1e16973225f5a188341cb62b1b1e9224d6a380efb934e67dd0c Reviewed the auth example comments (local_password, external.provision); keys and values unchanged. -->
+
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

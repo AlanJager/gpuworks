@@ -74,8 +74,13 @@ A new declaration needs evidence from real hardware: the item's `note` states th
 - A rendering cannot carry mounts or `/dev/shm` needs yet; the first backend that needs them adds the fields.
 
 <!-- translation-source-sha256: ae122e25f6fbc24143739cc9c7fb1fbf8c37dfaeaaca33252774d1fa27bd2a9f # Adding a KV offload backend -->
+
 <!-- translation-source-sha256: 1e303586638afa7c6565697fdbc25a7851de81c064cf2a0100a003df4d076624 ## Backend model -->
+
 <!-- translation-source-sha256: e9442f7d6c36882599e79b7b00aad83cdf035647d00b347348bff75197c2de1f ## Where each part lives -->
+
 <!-- translation-source-sha256: de80b3c267b09c07ee75229f7df39601e8a6923cdd4b1c42311dc93f6d9432dc ## What an image declares about the native tiers -->
+
 <!-- translation-source-sha256: 689c687cf253e1c603096cb12b8fba44c9f011f358f64c44d34b5825d767b056 ## Adding a backend -->
+
 <!-- translation-source-sha256: 2d262c2c25a3463c389b80a5e5ca391a6c3c60a86b6e6edfde51fc5a5e9199ab ## Known limits -->

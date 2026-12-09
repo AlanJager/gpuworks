@@ -227,12 +227,21 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 - The agent runs privileged with hostNetwork and hostPID (required for probing and for running nerdctl and mount through the node's mount namespace).
 
 <!-- translation-source-sha256: c107c9747310435f7034ddb2b3d00d1996c7517337d7cddcaca80a26d1fc7cd1 # Connect a Kubernetes Cluster -->
+
 <!-- translation-source-sha256: 11e9890c7d7304cdf9f689086fd1be86f5a1001add2d4d1821c457ee33afd050 ## How It Works -->
+
 <!-- translation-source-sha256: c3dac868c063bf015effc769d973ca3fbe8a0315b8bdb143f4f466dbc88891c2 ## Coexisting with Other Workloads in the Cluster -->
+
 <!-- translation-source-sha256: d1c772d60d54cab145763c6464f7e7666a10676b3be6d75c241e5244c9f5f255 ## Accelerator Vendor: Detected Automatically -->
+
 <!-- translation-source-sha256: ee5ae6f24d432ac574c798552019a95644537fcf4671396768e1b21ceab9347e ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits -->
+
 <!-- translation-source-sha256: d20d4c0f8c2e78319ae50701aa6d97613735563741ce32fe46b1b986dae880ed ## Connect -->
+
 <!-- translation-source-sha256: 2cd82a06ab10cbcdbf13958d7e2f92b75b15ca98c8018657e47c1af757310e38 ## Edit a Cluster Entry -->
+
 <!-- translation-source-sha256: 59a9c21dc813c1598734993676ca61a02fba23151864bf705b6c1b4b2c08927d ## Uninstall -->
+
 <!-- translation-source-sha256: 19553e4acd988f22407a83aa797aa8c672d0a8ebc7974ed4b653c6c426ff23ab ## Day-to-Day Operations -->
+
 <!-- translation-source-sha256: 1f4eb435d659b31009373d29f14146f7923ad4aadb2e8102b102933db8df9e77 ## Limitations -->

@@ -112,8 +112,13 @@ Failed peer sync operations can be retried, and ongoing sync operations can be c
 `DELETE /api/v1/models/{id}/nodes/{uuid}`; a model used by an active deployment returns 409.
 
 <!-- translation-source-sha256: be802f17d54419589d946b41d34d6f6efa28dbd46629ab0618951e517f53ab15 # Download, Cache, and Sync Models Between Nodes -->
+
 <!-- translation-source-sha256: f6500a50657d341031eabb29c44591c46418c53ecbecd2ac40409edfefff5787 ## Register and Download a Model -->
+
 <!-- translation-source-sha256: ed207e5b6a6e9ec040193f014322d1a1ed635bd6030a850ecf53bad4593db757 ## Register an Existing Directory on a Node -->
+
 <!-- translation-source-sha256: f907ef817c4fb326584a7856409be8bd45c64661e1251c865d511f6377094e59 ### How a Local Directory's Model ID Is Derived -->
+
 <!-- translation-source-sha256: 28b1888ec62c94266959f5c23d9e648b5668be41b23905e7a30f134f55ad20af ## How Deployments Obtain Models and Images -->
+
 <!-- translation-source-sha256: 660859b5dcc2384df47e115e52fb5c8d9dafd666fd7506738302da05c7603fe3 ## Peer Sync -->

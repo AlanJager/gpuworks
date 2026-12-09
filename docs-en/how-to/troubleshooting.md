@@ -1653,73 +1653,143 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
    Remove API keys, node tokens, and other credentials before sharing.
 
 <!-- translation-source-sha256: 2895f1673de6940c226c5e3e97f1bd1bffeae4dc49ccbda79318e190fe52bfc4 # Troubleshooting Guide: Find the Cause by Symptom -->
+
 <!-- translation-source-sha256: e673f3c85ebb95ed3a4ec1c45e9fb0a117dc501e1434a26193e0c87921759701 ## Where to Look First -->
+
 <!-- translation-source-sha256: 347b155035030c722ba005d39115f2ff028b24180aa06ebfa0b27f17976dcf65 ## Scope and Evidence of Connectivity Checks -->
+
 <!-- translation-source-sha256: 9114e24eb31580f67f9cf94305e5bbe6ac5d71322a090b3819a9e9ad46ebbc7e ### Node Address and Session -->
+
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
+
 <!-- translation-source-sha256: 768dfac252f537e57e02ade8c46c06c04b09046e0aeae8d1abe3750a16399ecd ## Node Stays Connecting or Does Not Come Online -->
+
 <!-- translation-source-sha256: 1dded79df2d71dff55191d9e41fb145adb36659c89c27895775e2ac8e797bb1d ## Kubernetes Node Does Not Join or Does Not Come Online -->
+
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
+
 <!-- translation-source-sha256: 824f18757e22f14fa2eae4718604b9d9ff8a45756845fd5e5085f8c7d21dcf19 ## A Control-Plane Cluster Member Refuses Requests -->
+
 <!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
+
 <!-- translation-source-sha256: f5d0d9e846c70e500b3966eb47977458ce0749b0d0b7373d0f73edb28941459f ### Check Recovery Progress -->
+
 <!-- translation-source-sha256: eff0f8cdc1fc6886c10dc53cd6c1f66d5c3447d6318015a3a7fa450ff2a50ed1 ### Reconnect Manually -->
+
 <!-- translation-source-sha256: 64e3842de1709fe48ffaf23670317d1da0b979ce090588bb8acef71a5e0de5b2 ### Resolve the Last Error -->
+
 <!-- translation-source-sha256: 108381a2d432f34b03b95ee5b8f83943512a95ae31ab0880187e387eee3f2e4e ### The Cloud Platform Changed the Connection Address -->
+
 <!-- translation-source-sha256: b993d4028da035a596397246a4cabb21732b9b5cdcfe47b75bec434ddc893414 ## GPU Not Detected or Vendor Tool Did Not Answer -->
+
 <!-- translation-source-sha256: 7c0cbae4bad413115d729d80091059b5efd0bbc0e0312f0dc914d6dcfc084bc2 ### GPU Count Is 0: Check Tools and Drivers First -->
+
 <!-- translation-source-sha256: a53303c45629885919cc151f74fd4bb036c0e159c65ca4ef4d3aadff3c10def4 ### Vendor Tool Did Not Answer or Readings Are Stale -->
+
 <!-- translation-source-sha256: da7a6e8eb97d9f08321f8f288b0ec7a45565fdf3f78935fef17ca97deb3abfd5 ### A Card Is Unusable by the Runtime or Fails Driver Initialization -->
+
 <!-- translation-source-sha256: 7ed424a7dc0e75e182ae301342d5f0624b2fd22eefbbb31f4fd7f98887631df7 ### Host Sees the Card but Container Does Not -->
+
 <!-- translation-source-sha256: c82ecdd35a71817d12d7d211f000826eb7579542a79020dc17542ddaf09e7e33 ### Card Is Passed Through, Has an Unavailable Vendor Driver, or Is Held by Another Driver -->
+
 <!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
+
 <!-- translation-source-sha256: f21b0e1066763e69c4b7a21b31d457963df4ad672a72d602f692c25d3260ec54 ### Enabling or Disabling Scheduling on a Card by Hand -->
+
 <!-- translation-source-sha256: ea953d23612e21c2dd6138b94e0c8e87f6b306c392842579fed602afacdcca64 ### Card Is in Use by Processes Outside the Platform -->
+
 <!-- translation-source-sha256: 13f5bcd92b822ca98eee304c3b8abb770dc00adaaf99922bfd175f416305b74f ### Diagnosis Finds an Unrecognized Accelerator -->
+
 <!-- translation-source-sha256: ee757364d9f6ab51582b1385bf254d5a47bdb91fc5149888e0d78288ab0d7c4d ### Read the Diagnostic Report -->
+
 <!-- translation-source-sha256: c8865a67f6678d369e606c49ca98e560181cea85028a99000935765e7f41b88e ## Accelerator Health States Such as “Reset Pending” and “Memory Fault” -->
+
 <!-- translation-source-sha256: ae1e7ae65061f59b3ccd96ad07ff82746825c0323d39a19b7259a60f1bb9a0dd ## Runtime Initialization Failures and Filesystems on Container Nodes -->
+
 <!-- translation-source-sha256: c39f990bfae3446ae07db51c1aa7e253e2cc65d35133caafa6bb63b3626f571a ### Identify the Affected Path First -->
+
 <!-- translation-source-sha256: 0ccb8c8d028b71eee54152777e38affca320afe31e9df7f88a7295123f3d6d28 ### Resolve the Specific Error -->
+
 <!-- translation-source-sha256: e48c7898544c0d6ac9049c3e73987c9e14f0830c6fd56ca8c96357d7acfe396e ### Confirm Recovery -->
+
 <!-- translation-source-sha256: 35bbc5f4ee73682d7f772232b69a2767a83330aadafc36ed9041c4c1314a54ce ## Nodes Without Docker (runveil) -->
+
 <!-- translation-source-sha256: 00fc38d618e1a69522bbd7408e10c3b46e5e7a4b20bcf5fbe9918a4eb0fd0efb ## Containers from Several gpuworks Installations on One Machine -->
+
 <!-- translation-source-sha256: 42fed8d49a7803ff38e5219e59e18fbd01e2d979874ce46b0f29cd76d6b78913 ## Model Downloads Stall, Fail, or Leave Incomplete Directories -->
+
 <!-- translation-source-sha256: 178536686b1efd8668c7e8d46049e9e86b9e70f96c29fb441228f7b2442ca5ff ### Check Completeness First -->
+
 <!-- translation-source-sha256: 013d23a93b7ad4aa7bca003a2fcbbfb97c6e17c6571ac8fa8df03ea0144fda27 ### Choose a Resolution Based on the Error -->
+
 <!-- translation-source-sha256: 94368dfd351ab7b7d77506dc1f74de9909e7769e9de5680d4c09e6fa4303814d ### A placed replica does not start -->
+
 <!-- translation-source-sha256: 5a7b086b91b907b2bfa866cb337a4c68fcc148c423d0ff3c9885d0f957d15aa1 ### Long Downloads: Check Source Switching and Resume Progress -->
+
 <!-- translation-source-sha256: 15199cdc0f07486d121b220a634cb7cbd7198b8935c85f1396a0eca8440eb136 ### Retry After the Fix and Confirm the Result -->
+
 <!-- translation-source-sha256: e0dfe8a8bfbb8a0f359c56d406e3618b4b7ea94111dbc7526470cc3e9f9a6848 ## Image Pull Failures -->
+
 <!-- translation-source-sha256: 99d6b5bf92e4ecb66476e5edc57763af51fdd33cdc42dca43de41335436208ad ### Identify the Failed Source First -->
+
 <!-- translation-source-sha256: 245924bb2ff899d48beaaf702668354fb4f077efeb4f3b231a540766744fb44f ### Sources Are Forbidden, or Retry After Changing Settings -->
+
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
+
 <!-- translation-source-sha256: 1032ac3a3086dc0bdfab0834acfa339935693f6e5b97faef8234bf02748ec5f1 ### Registry Rate Limits or Refused Connections -->
+
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
+
 <!-- translation-source-sha256: eb356a83f5b28b338ff540e3f1a8e9bbd0838ebc03c47565d54df8dbed46ccbb ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
+
 <!-- translation-source-sha256: 71da95ca5ab9db8518ad2524787a82835f8ca14f9d5ce4d4724e240444103463 ### Find the Cause of This Failure -->
+
 <!-- translation-source-sha256: e1d5d8802656ff8ba1315b1c00583c96ddad43bc3cc3b74b55dc91d2379525db ### Insufficient GPU Memory or an Incorrect Startup Command -->
+
 <!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
+
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
+
 <!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
+
 <!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
+
 <!-- translation-source-sha256: 47217fc2724181924cb3f2b10bc637f8222a5512c81e00d6f347ac22e221f005 ## Gateway Returns 401, 404, or 503 -->
+
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
+
 <!-- translation-source-sha256: 4fa4e5b7681d64a68fd49a0f9ce81c1d52562e205bb3e232db5598c99dd90b5a ## Sleep / Wake Failure -->
+
 <!-- translation-source-sha256: 3744e0e0bfaf681e799275c1d176093508fd4481cb33896471938eb20438db24 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
+
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
+
 <!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+
 <!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
+
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
+
 <!-- translation-source-sha256: 81e18958b5bcfae45dda667e516faaf018d2cb221db969636794a3ff6ac384e8 ## An Operation Reports "The Server Host's Disk Is Full" -->
+
 <!-- translation-source-sha256: b0834e1bb1b00d344ab133dd87553f7399555d48589d4f1005833f1b338f7d74 ## Forgotten Admin Password -->
+
 <!-- translation-source-sha256: 9666d90fa163370158e0f17f81f95d815c9d6cfc3f8d193d81cd91e32dcdeda0 ## When the Server Hangs or Is Slow Now and Then: Stall Reports and Live Stacks -->
+
 <!-- translation-source-sha256: a2e6617ef4ac80efceb4203cc78644c71e21c9a9e19c2fa1d9073ab3cd2e864f ## When You Cannot Log In On Site: Debug Collection and Collecting Diagnostics -->
+
 <!-- translation-source-sha256: c24b12595d071321e4d63957afc1eb6e75a126732efcafdf9dbedb5136fb6686 ### Control-Plane Cluster: the Archive Holds All Three Members' Records -->
+
 <!-- translation-source-sha256: 605807699e1df242796ffd90468d7ccafed97d5bbb9878b0d8c3a1dd4224570d ### Reading a Leader Change in Three Members' Logs -->
+
 <!-- translation-source-sha256: 702e2f608eecf6ecf6d04476d009d11a8cce41793fea5d7fcf3d4f71c14ee034 ## Still Unresolved? -->
+
 <!-- translation-localized-code-block: 5a54acf993d1267a588edaed6adb42fabe4eaa22a37d698098643916823bb39b 63b848b372a289196a7de991833e1e2e7e410a903f69538cc9e20e3119d7859f -->
+
 <!-- translation-localized-code-block: d383eda0730826d3b7660b307742a2629bc299ddf17052b3a12ca3f2358f47be fe0a439b8f0aa7b27bd972caa05b4ff538ca3852b599385b66339dd84b84cb6f Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
 <!-- translation-localized-code-block: d7bedf2c39d1189b0b6bb93c618159d59d4e9db4f959892452d1c1dfdc925b9c 41cbdf89196804621a51df585f2a864cf675566f5c55b422bcfe55a4622cc6a1 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
 <!-- translation-localized-code-block: b8441e6b174b9aeb6dfdb8db43681e6c0644b5ccf2f59e87da139fa51efc6409 75c73e46c9ec11a61cc5b60380e696889d8c46bbec36d8e0f24857dcf039ec4f -->

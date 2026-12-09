@@ -254,13 +254,23 @@ SGLANG_SKIP_SGL_KERNEL_VERSION_CHECK. These variables address only library disco
 runtime explanation.
 
 <!-- translation-source-sha256: 944e270e98865b1047cbbcb276aff7ed438c1f9b2d6d26eaf18ccf34920e3fb9 # Image Catalog and Inference Image Families -->
+
 <!-- translation-source-sha256: 883ab9f8b2d790c67dcf7570053662a81dc49f9ffb70f511ff169cbee4275bd2 ## Node Image Identity and Periodic Inventory -->
+
 <!-- translation-source-sha256: e2b838cefca66793fc982b53cee60799b35fbb3f686107db9c5ee6d098b8afed ## System Images -->
+
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
+
 <!-- translation-source-sha256: 44da4d03f0fdf2954910dad439ef763ecf153d02c4f3ef541aa61922e0c03c57 ### Updating the Catalog -->
+
 <!-- translation-source-sha256: 88aa1ffe6ec6e32882b855e890c4e36935d390bb633a275d8c2307a5c8e83d7c ### Manifest Format -->
+
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
+
 <!-- translation-source-sha256: 77522a45a9d473abc1fd18744cbf1bd083213fe1c1c54f96fe725d892d366f57 ## Custom Images -->
+
 <!-- translation-source-sha256: 805025bcb72e52bd5d6cb9496e9072b968df6e5021ac6078fd9fad2a474dd203 ## Rolling Tags -->
+
 <!-- translation-source-sha256: a15c0ddaa5387d525bbc91790e2e9d6c42811cc7cd7189ac0028c94a4999fcc6 ## Automatic Image Selection, Pull Addresses, and Command Modes -->
+
 <!-- translation-localized-code-block: a351734c281f9dcde5fddb57132ce85e9a9e475014643ca2d9fe78c349e52815 f510b00bcbaabe2ede267e4d42625adc143facc4f13978fb02bc631cd6623df7 -->

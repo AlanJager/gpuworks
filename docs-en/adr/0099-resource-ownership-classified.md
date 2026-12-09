@@ -186,8 +186,13 @@ Order:
 7. `CONTEXT.md`: "租户数据", "平台数据" and the new "租户子表" are updated together with step 1 of this order.
 
 <!-- translation-source-sha256: 958019248b0213e93df13d85d17ab04a34a64f8e8009518063cc338d189998e5 # ADR 0099: Step 2: Ownership Classification of the Resource Tables, with Child Tables Taking Their Tenant from the Parent Row -->
+
 <!-- translation-source-sha256: 51b25fed247b169a9a2a8a8a77dbd7a3ddbe897f9b2f6b439708602e62d81274 ## Background -->
+
 <!-- translation-source-sha256: bee810c88e56019b69f7af6e64197a9dbdd022e3e6a0659c0179260c89a73282 ## Decision -->
+
 <!-- translation-source-sha256: 6cc2add327fcf658ad1ab4dbaef8d8500298737468f2fee2c88096cd658141fb ## Extension level -->
+
 <!-- translation-source-sha256: 20a6296580dd979968faa96094266c04e46a0d8ac47e18d4e28b7a97d8bd494a ## Trade-offs -->
+
 <!-- translation-source-sha256: f20d57a7038e8ee8070fc93ad807443d824772dae6bb10372dbf13b14bac2ef3 ## Implementation status -->

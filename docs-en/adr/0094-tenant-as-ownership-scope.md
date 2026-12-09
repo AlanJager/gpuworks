@@ -130,8 +130,13 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 - Steps 2 and 3 are not yet implemented.
 
 <!-- translation-source-sha256: 317c76fc848cc9b114cf818ceaa6af0586fde9a89f65ce85b24fcc04027f56d7 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
+
 <!-- translation-source-sha256: abc562c298137af16e8907f07dcf3a0719249bf52d78b729852a30b0a4a3fa5a ## Decision -->
+
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
+
 <!-- translation-source-sha256: 2c034a754ca957ed3cb8868d44fc72b2b8860ffaeee106ed7a102a3a846c965f ## Trade-offs -->
+
 <!-- translation-source-sha256: 6dead191ab812ebc266aa7836786df4df5f51af2ea76bc4fda373516d822d4c9 ## Implementation status -->

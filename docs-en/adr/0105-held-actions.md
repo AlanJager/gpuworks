@@ -124,8 +124,13 @@ Not implemented. The rule and verdict tables wait for steps 1 and 2 of ADR 0084 
 8. **Docs and codes.** The [API reference](../reference/api.md) (run `make api-docs`; including the 202 with the batch error envelope when `POST /v1/batches` is stopped), the two table kinds and the read interface in [extension points](../dev/extensions.md), the terms in `CONTEXT.md`; en/zh text for the codes `ACTION_HELD`, `HELD_ACTION_NOT_FOUND`, `HELD_ACTION_STATE_CONFLICT`, `HELD_ACTION_SELF_DECISION`, `HELD_ACTIONS_TOO_MANY`, `HELD_ACTION_INTERRUPTED`, `HELD_ACTION_REJECTED`.
 
 <!-- translation-source-sha256: 05afc037d0ea32451e52873002fbe81fff691297e0121e6d1cee680d7080bfd9 # ADR 0105: Holdable Actions: a Core Write Can First Be Recorded as a Held Action, and After Another Party Approves It the Core Checks It Again and Runs It -->
+
 <!-- translation-source-sha256: 157ecf53e8dd64c3ae74996080f6b6098f8ec97d393bba731d0039d47e530e5c ## Background -->
+
 <!-- translation-source-sha256: f4a66bba4c8400d649898ffdbb3c474d2ca79af6112c7dc9c0ca0e4997e8f0d8 ## Decision -->
+
 <!-- translation-source-sha256: 15fd8a22421d980768a3155ecab6e108be688f9de4c8e56ef694dc39269ed61c ## Extension level -->
+
 <!-- translation-source-sha256: 55debf4d4de9bc2a71a7d585687fd3c4153cd0654a137b5a9e8e8147d621751d ## Trade-offs -->
+
 <!-- translation-source-sha256: 3f1d28e435fffd6bd937f84e8d2e867b1ca3df88741342e8b1c11fee02c86476 ## Implementation status -->

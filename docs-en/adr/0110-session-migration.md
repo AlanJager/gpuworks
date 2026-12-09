@@ -623,11 +623,19 @@ Decision 12 (2026-12-05 amendment, GWKS-786) is one PR of its own after the ADR 
 - Decision 12 (2026-12-05 amendment, GWKS-786) carries out decision 3.5's pending record (`offlineGrace`, replacing `pendingOffline` under `h.mu`) and moves "an observation started after the end" to after the deadline; it revises "joined through the leader is written offline at once" in decisions 11.3, 11.5 and 11.8: in a cluster, when an agent joined directly to the leader really vanishes, offline is written one grace later; an agent moving between members no longer flashes offline.
 
 <!-- translation-source-sha256: 692d5d7897aa7eafba23d0807d7f30fe0797139ebec3ff7a4e6e8b31097507d8 # ADR 0110: Session Migration: One `End(reason)`, Sub-Resources Decided by Reason, a Leader Change That Does Not Depend on Order -->
+
 <!-- translation-source-sha256: 84da73ca0c3329bed7427f7fd881f9dae34575c57d04b7f66593ac1cf7f090a1 ## Background -->
+
 <!-- translation-source-sha256: fa6c01588e6ec22462173d5026efc5becf9a9ae4aae52dd319beb1bda5b1febd ## Decision -->
+
 <!-- translation-source-sha256: 36855b916026bde032106004f5861e6a259010756218b19dad9fcb146ca18655 ## Not in scope -->
+
 <!-- translation-source-sha256: af9cdd60059f0b2f46908d53e72c5661772dd7577afc4bae7ae6e6ec604fc217 ## Rejected alternatives -->
+
 <!-- translation-source-sha256: b3b70c9d64fd505820d09192f7e0217f9d521a3bd0b31ead412e84b0b7151f81 ## Trade-offs -->
+
 <!-- translation-source-sha256: 08208654a2cffa2bf007c2eb230d37ba9fc89cce22ba770d7392813dd548118d ## Verification -->
+
 <!-- translation-source-sha256: bb78e59152ed0517f3dd62195ec6eb48521ade1a29e8b75adbc8d28c2d0d778f ## Implementation -->
+
 <!-- translation-source-sha256: 43ce52f54cb0830f9b662b4dff4016cc4cf1d7411e9baec7c5b598ab98c76c39 ## Consequences -->
