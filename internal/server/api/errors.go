@@ -597,3 +597,8 @@ const WarningBatchModelWaits = "BATCH_MODEL_WAITS"
 // ErrorServerStorageFull answers any request whose write failed because the
 // server's disk is full (store.IsStorageFull), whichever handler it reached.
 const ErrorServerStorageFull = "SERVER_STORAGE_FULL"
+
+// ErrorLogStreamEnded: an instance's live log ended without the agent saying
+// why (an agent older than proto.CapLogtailEnd, or the stream was cut); the
+// console follows again.
+const ErrorLogStreamEnded = "LOG_STREAM_ENDED"

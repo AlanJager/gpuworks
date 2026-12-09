@@ -625,7 +625,9 @@
       "retry": "重试",
       "earlierEventsHidden": "更早的事件未显示",
       "streamFailed": "实时日志已中断：服务端拒绝了日志流",
-      "streamRetrying": "正在重新连接实时日志"
+      "streamRetrying": "正在重新连接实时日志",
+      "streamEnded": "实时日志已停止：{{reason}}",
+      "streamRetryingBecause": "正在重新连接实时日志：{{reason}}"
     },
     "noLogs": "实例未运行，无日志流",
     "noMetrics": "实例未运行，无推理指标",
