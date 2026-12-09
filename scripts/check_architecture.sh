@@ -670,11 +670,15 @@ measure() {
       | grep -v '_test\.go' | grep -c . || true
     ;;
   files_over_600)
-    go_prod_files | while IFS= read -r f; do wc -l < "$f"; done \
-      | awk '$1 > 600 {n++} END {print n+0}'
+    # One wc per batch of files, not per file; its per-batch "total" lines
+    # are dropped (LC_ALL=C: GNU wc translates the word).
+    go_prod_files | tr '\n' '\0' | LC_ALL=C xargs -0 wc -l \
+      | awk '$2 != "total" && $1 > 600 {n++} END {print n+0}'
     ;;
   milestone_named_files)
-    go_prod_files | while IFS= read -r f; do
+    # A name can only match if its path holds a letter of [msgp] followed by
+    # a digit; the per-file test below runs on those alone.
+    go_prod_files | grep -E '[msgp][0-9]' | while IFS= read -r f; do
       b=$(basename "$f")
       if echo "$b" | grep -qE '(^|[^0-9a-z])[msgp][0-9]{1,2}([^0-9a-z]|$)'; then
         echo "$f"
@@ -895,12 +899,18 @@ neutralize_known_tokens() {
 }
 
 process_name_hits() {
-  { go_prod_files; ui_prod_files; } | while IFS= read -r f; do
+  # The neutralizer only replaces matches with text that cannot match (no
+  # digit, or a digit right after "_" as in TESLA_P40), so a file with no raw
+  # match has no hit after it either: one grep -l picks the
+  # files worth the per-file pass, in the same order.
+  { go_prod_files; ui_prod_files; } | tr '\n' '\0' \
+    | xargs -0 grep -lE '(^|[^0-9A-Za-z_])[MSGP][0-9]{1,2}(\.[0-9])?([^0-9A-Za-z_]|$)' 2>/dev/null \
+    | while IFS= read -r f; do
     neutralize_known_tokens "$f" < "$f" \
       | grep -nE '(^|[^0-9A-Za-z_])[MSGP][0-9]{1,2}(\.[0-9])?([^0-9A-Za-z_]|$)' 2>/dev/null \
       | sed "s|^|$f:|"
   done
-  go_prod_files | while IFS= read -r f; do
+  go_prod_files | grep -E '[msgp][0-9]' | while IFS= read -r f; do
     b=$(basename "$f")
     if echo "$b" | grep -qE '(^|[^0-9a-z])[msgp][0-9]{1,2}([^0-9a-z]|$)'; then
       echo "$f:0:filename carries a process label"
