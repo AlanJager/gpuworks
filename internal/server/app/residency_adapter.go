@@ -214,6 +214,7 @@ func (a *residencyAdapter) Blocking(id uint) (automation.Blocking, error) {
 		// Whether the holder is starting is its replica's own: another
 		// replica of its deployment starting does not hold this one back.
 		out.Holders[index].Starting = out.Holders[index].Starting || anyStarting(target.Members)
+		out.Holders[index].Waking = out.Holders[index].Waking || target.Waking
 	}
 	return out, nil
 }

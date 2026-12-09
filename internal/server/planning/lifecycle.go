@@ -100,6 +100,11 @@ type YieldTarget struct {
 	// Members are the instances of the replica it leads, leader first
 	// (ReplicaMembers): a sleep order for it is written on every one.
 	Members []store.Instance
+	// Waking says the replica's own wake has not landed (WakeInFlight of
+	// its leader): it holds its cards whole, and a sleep ordered before it
+	// reports awake would read as landed on its report from before the
+	// wake. The residency arbiter puts it to sleep only once it serves.
+	Waking bool
 }
 
 // YieldBlocker is an occupant a yielding wake cannot put to sleep, and why:
@@ -172,7 +177,7 @@ func YieldTargets(st *store.Store, refusals []WakeRefusal) ([]YieldTarget, []Yie
 				}
 				// A target has a slot: an instance without one is refused
 				// its sleep (InstanceSleepRefusal) and is a blocker above.
-				targets = append(targets, YieldTarget{Deployment: dep, Instance: inst, Members: ReplicaMembers(slot)})
+				targets = append(targets, YieldTarget{Deployment: dep, Instance: inst, Members: ReplicaMembers(slot), Waking: WakeInFlight(insts, &inst)})
 			}
 		}
 	}

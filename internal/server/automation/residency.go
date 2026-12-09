@@ -58,8 +58,8 @@ type residencyState struct {
 	// none is landing (yieldPoll): that look is at the waiting wakes the
 	// yields made room for alone (Evaluator.yieldLanding).
 	poll time.Time
-	// starting are holders last seen still starting: once one serves, its
-	// turn and idle time count from then.
+	// starting are holders last seen still starting, or still waking:
+	// once one serves, its turn and idle time count from then.
 	starting map[uint]bool
 	// restored says the resume list was read back from the event log, which
 	// the first look does (restorePreempted); a failed read is tried again
@@ -327,9 +327,10 @@ func (e *Evaluator) makeRoom(now time.Time, w waiting, yielding map[uint]bool) {
 		if y, ok := r.yieldedFor[h.DeploymentID]; ok && now.Sub(y.at) < yieldGuard {
 			return
 		}
-		// A holder still starting has served nothing and is asked nothing:
-		// look again once it may have started.
-		if h.Starting {
+		// A holder still starting, or whose own wake has not landed, has
+		// served nothing (since it slept) and is asked nothing: look again
+		// once it may serve. Its turn and idle time count from then.
+		if h.Starting || h.Waking {
 			r.starting[h.DeploymentID] = true
 			r.dueAt(now.Add(startingPoll))
 			return

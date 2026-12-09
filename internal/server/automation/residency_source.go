@@ -34,6 +34,12 @@ type Holder struct {
 	// yet. Only the replica's own instances say so; another replica of its
 	// deployment starting or waiting to be placed does not.
 	Starting bool
+	// Waking says the replica's own wake has not landed: ordered awake, its
+	// engine has not reported it yet (planning.WakeInFlight). It holds its
+	// cards whole, and has served nothing since it slept; a sleep ordered
+	// now would read as landed on its report from before the wake, and let
+	// the waiter wake on the cards it is waking on.
+	Waking bool
 }
 
 // Blocking is what keeps a waiting deployment's sleepers from waking: the

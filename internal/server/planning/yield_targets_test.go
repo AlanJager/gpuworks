@@ -177,3 +177,52 @@ func TestYieldTargetsNameWhatCannotSleep(t *testing.T) {
 		t.Fatalf("targets %v blockers %v, want fixed blocking once", got, blocked)
 	}
 }
+
+// An occupant woken whose engine has not reported it yet (WakeInFlight) is a
+// target that is still waking: its report from before the wake stands, and
+// a sleep ordered over it would read as landed. Once it reports awake it is
+// a target like any other; one that never slept is never waking.
+func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
+	r := newTargetsRig(t)
+	pair := r.deployment(t, "pair", 2, true)
+	big := r.deployment(t, "big", 1, true)
+	r.instance(t, pair, "pair-1", "[0]", 1)
+	r.instance(t, pair, "pair-2", "[1]", 0)
+	r.instance(t, big, "big-1", "[0,1]", 1)
+	if err := r.st.OrderInstancesSleep(pair.ID, []string{"pair-1"}, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	waking := func() map[string]bool {
+		t.Helper()
+		insts, err := r.st.InstancesForDeployment(big.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		match, err := DeploymentMatch(r.st, big, insts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, refused, err := AdmitWake(r.st, WakeGroups(match, Sleepers(insts)), false)
+		if err != nil || len(refused) == 0 {
+			t.Fatalf("refused %v err=%v, want the wake refused", refused, err)
+		}
+		targets, _, err := YieldTargets(r.st, refused)
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]bool{}
+		for _, target := range targets {
+			out[target.Instance.UUID] = target.Waking
+		}
+		return out
+	}
+	if got := waking(); len(got) != 2 || !got["pair-1"] || got["pair-2"] {
+		t.Fatalf("waking by target = %v, want pair-1 waking and pair-2 not", got)
+	}
+	if err := r.st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "pair-1", State: proto.InstRunning, SleepLevel: 0}); err != nil {
+		t.Fatal(err)
+	}
+	if got := waking(); len(got) != 2 || got["pair-1"] || got["pair-2"] {
+		t.Fatalf("waking by target once pair-1 reported awake = %v, want neither", got)
+	}
+}
