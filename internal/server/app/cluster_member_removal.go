@@ -37,6 +37,25 @@ var ErrRemovalWithoutRetirement = errors.New("this removal does not say how it h
 // member it has already retired, and for one that is already gone.
 type MemberRetirement func(ctx context.Context, id uint64) error
 
+// RetiredByVoteRule is the retirement of a removal whose removed member
+// keeps its data directory as it left it. It does nothing, by design: the
+// raft vote rules already refuse that directory a majority, alone or with
+// other removed members, under three preconditions (docs/adr/0137,
+// decision 17):
+//   - each committed configuration differs from the one before by at most
+//     one voter;
+//   - every membership change goes through the raft log;
+//   - no member's persistent state goes back.
+//
+// The members that committed the removal hold entries the old directory
+// lacks and refuse its votes; a member stopped before its replacement holds
+// nothing later either. Starting a member from a copy or a VM snapshot
+// breaks the third precondition and is a forbidden operator action
+// (docs/explanation/control-plane-cluster.md); the cluster restore is the
+// way back (GWKS-1010 tracks refusing such copies). The first precondition
+// also leans on the database's configuration-change gate (GWKS-1011).
+func RetiredByVoteRule(context.Context, uint64) error { return nil }
+
 // memberRemovalRefusal decides whether member id may leave the membership the
 // leader reports. online says which members answer now; a member it does not
 // confirm counts as offline, and without it nothing is removed.

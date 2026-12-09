@@ -214,7 +214,9 @@ func startOnOldData(t *testing.T, m *servedMember) (started bool, stop func()) {
 // the data from before the replacements. The member replaced second saw
 // the first one leave: it does not count the first one as a voter, and its
 // log is newer, so it does not vote for the first one either
-// (docs/adr/0137 decision 18). Neither old member may open business.
+// (app.RetiredByVoteRule, docs/adr/0137, decision 17). Neither old member
+// may open business. The directories are the members' own, as they left
+// them; a copy or a VM snapshot is outside this guarantee (GWKS-1010).
 //
 //	GPUWORKS_DQLITE_BIN=<gpuworks-dqlite> GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 \
 //	  go test -tags dqlite,nosqlite3 -count=1 -timeout 40m -run '^TestTwoReplacedMembersOldDataDoesNotServe$' ./internal/server/app

@@ -253,10 +253,12 @@ type admissionRevoker interface {
 // newMembershipChangeOn binds a change to this member's database node, as
 // the management routes use it: a member answers when its database node
 // answers within the bound the member list uses (clustermembers.Answers),
-// and a removal revokes the admission in cluster clusterID.
+// a removal revokes the admission in cluster clusterID, and the removed
+// member is retired by the vote rule (RetiredByVoteRule).
 func newMembershipChangeOn(node cluster.MembershipNode, admissions admissionRevoker, clusterID string) MembershipChange {
 	return MembershipChange{
-		db: node,
+		db:     node,
+		retire: RetiredByVoteRule,
 		online: func(ctx context.Context, member cluster.Member) bool {
 			return clustermembers.Answers(ctx, node, member)
 		},
