@@ -244,7 +244,8 @@
     "accelerator_feature_unsupported": "{{vendor}} 不支持{{feature}}。请调整启动选项或选择其他加速卡。",
     "accelerator_device_selection_required": "{{vendor}} 启动前必须明确分配 GPU。",
     "launch_features_unknown": "无法检查 {{vendor}} 的启动命令功能，请提供可识别的引擎入口或结构化启动参数。",
-    "image_driver_too_old": "节点的 NVIDIA 驱动 {{driver}} 低于 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}。请把驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。"
+    "image_driver_too_old": "节点的 NVIDIA 驱动 {{driver}} 低于 {{framework}} {{framework_version}} 镜像 {{image}} 要求的 {{minimum_driver}}。请把驱动升级到 {{minimum_driver}} 或更高版本，或更换节点。",
+    "count_limit_reached": "等待中：已达到租户上限，{{dimension}}最多 {{limit}}（已占用 {{used}}，还需 {{asked}}）。用量下降或上限提高后副本才会启动；运行中的不会被停止。"
   },
   "placementReason": {
     "node_cordoned": "该节点已停止调度。请恢复它的调度或选择其他节点。",
@@ -1278,5 +1279,11 @@
     "template": "推理模板",
     "pd": "含循环层模型的 PD 部署",
     "command": "启动命令"
+  },
+  "countLimitDimension": {
+    "cards": "GPU 卡数",
+    "cards_model": "{{gpu_model}} 卡数",
+    "gpu_memory_mib": "显存（MiB）",
+    "deployments": "部署数"
   }
 }

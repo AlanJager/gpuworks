@@ -10,6 +10,9 @@ import "gorm.io/gorm"
 type TenantStore struct {
 	s  *Store
 	id TenantID
+	// deploymentCap is the most deployments the tenant may hold, counted
+	// in the transaction that inserts one (WithDeploymentCap); nil for none.
+	deploymentCap *int64
 }
 
 // InTenant is the store's handle on one tenant's accounts and external

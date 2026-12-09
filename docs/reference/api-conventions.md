@@ -209,6 +209,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 | `403` | `MANAGEMENT_ORIGIN_REJECTED` | 管理请求的来源校验失败，检查浏览器入口与反向代理配置 |
 | `404` / `405` | 具体码，或通用码 `NOT_FOUND` / `METHOD_NOT_ALLOWED` | 资源或路由不存在 / HTTP 方法不支持，核对地址、资源 ID 和方法 |
 | `409` | 由具体操作决定 | 资源当前状态或并发变化使操作不能执行，先读错误详情并重新查询资源状态 |
+| `409` | `LIMIT_EXCEEDED` | 创建、克隆、扩容或启动部署会超出扩展给调用方租户推的计数上限；`params` 有 `dimension`、`level`、`limit`、`used`、`asked`，按卡型的上限另有 `gpu_model`，推送方带了通知时另有 `notice`。什么都没写；先缩容或删除别的部署，或请推送上限的一方调高，见[计数上限](api.md#计数上限)。没有上限时不会出现 |
 | `413` | 使用通用 JSON 解码的接口返回 `FIELD_INVALID` | 请求体超过接口限制；通用管理 JSON 请求体上限为 1 MiB，上传等接口以各自约定为准 |
 | `429` | `LOGIN_THROTTLED` | 登录尝试过于频繁，按响应头 `Retry-After` 指定的秒数等待后重试 |
 | `500` / `503` | 由失败原因决定，没有具体原因时为 `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` | 服务内部出错 / 当前无法提供服务，保留错误内容并检查控制面日志；`AUTH_NOT_CONFIGURED` 表示管理鉴权未配置（`503`） |

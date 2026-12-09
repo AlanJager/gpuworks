@@ -324,7 +324,7 @@ ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignI
 ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,APIKeyDeployment,NoticeRead"
 ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession"
 ownership_cloud="CloudHost,CloudResourceLease"
-ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,NoticeParam,Down,Override,Clock,Marker"
+ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,NoticeParam,Down,Override,Clock,Marker"
 
 measure() {
   key="$1"
@@ -746,6 +746,16 @@ measure() {
     # case, a type switch, a map key, an argument).
     grep -rnoE 'extapi\.(Kind[A-Z][A-Za-z0-9]*|[A-Z][A-Za-z0-9]*V[0-9]+)\b' internal/server/pushstate --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -vE '^internal/server/pushstate/kind_[a-z0-9_]+\.go:' | grep -c . || true
+    ;;
+  count_limit_dimensions_outside_definition)
+    # The dimensions a count limit counts are defined once, with how each
+    # is counted, in internal/server/countlimit (ADR 0102, 扩展等级 1):
+    # elsewhere a dimension is parsed from its name or read from a limit,
+    # never named. Counts every reference to a dimension constant, and
+    # every comparison or composite field that names a dimension by its
+    # string, outside that package.
+    grep -rnoE 'countlimit\.(Cards|GPUMemoryMiB|Deployments)\b|\bDimension(:| ==| !=) *"[a-z_]+"' internal pkg cmd --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/countlimit/' | grep -c . || true
     ;;
   role_checks_outside_ceiling)
     # Comparisons of an account's role with the administrator's (the literal

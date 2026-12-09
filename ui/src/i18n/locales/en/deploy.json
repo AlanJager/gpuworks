@@ -244,7 +244,8 @@
     "accelerator_feature_unsupported": "{{vendor}} does not support {{feature}}. Change the launch options or select another accelerator.",
     "accelerator_device_selection_required": "{{vendor}} requires an explicit GPU assignment before launch.",
     "launch_features_unknown": "The launch command could not be inspected for {{vendor}}. Use a recognized engine entrypoint or structured launch parameters.",
-    "image_driver_too_old": "The node's NVIDIA driver {{driver}} is older than {{minimum_driver}}, which the {{framework}} {{framework_version}} image {{image}} needs. Upgrade the driver to {{minimum_driver}} or newer, or choose another node."
+    "image_driver_too_old": "The node's NVIDIA driver {{driver}} is older than {{minimum_driver}}, which the {{framework}} {{framework_version}} image {{image}} needs. Upgrade the driver to {{minimum_driver}} or newer, or choose another node.",
+    "count_limit_reached": "Waiting: the tenant's limit of {{limit}} {{dimension}} is reached ({{used}} held, {{asked}} more needed). Replicas start once the usage drops or the limit is raised; nothing running is stopped."
   },
   "placementReason": {
     "node_cordoned": "The node is cordoned. Resume scheduling on it or choose another node.",
@@ -1278,5 +1279,11 @@
     "template": "the inference template",
     "pd": "PD for this model with recurrent layers",
     "command": "the launch command"
+  },
+  "countLimitDimension": {
+    "cards": "GPU cards",
+    "cards_model": "{{gpu_model}} GPU cards",
+    "gpu_memory_mib": "MiB of GPU memory",
+    "deployments": "deployments"
   }
 }

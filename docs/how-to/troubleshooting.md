@@ -1143,6 +1143,7 @@ runveil（udocker）节点拉取镜像时，agent 日志（`<state>/agent.log`�
 | `insufficient_managed_dir_disk` | 节点存放托管目录的磁盘放不下模板 `dirs` 声明的上限加磁盘保留空间（同盘时含权重与镜像）；参数给出需要、可用、目录、保留与路径，见[托管的可写目录](../reference/inference-catalog-spec.md#dirs托管的可写目录) |
 | `RUNTIME_UNAVAILABLE` / `serving_unavailable` | 节点没有容器运行时 / 没有可承担服务流量的网络 |
 | `image_driver_too_old` | 节点的 NVIDIA 驱动（`driver`）低于部署所用 CUDA 镜像的下限（`minimum_driver`，参数另有 `image`、`framework_version`、`node`）。平台自家镜像不会放到这样的节点上，固定在它上面的副本（单机副本、多机与 PD 已指定节点的 rank、原地恢复）带这个原因等待，不再拉镜像后反复失败；升级驱动后自动继续。用户登记的镜像只在没有任何满足下限的节点时才放上去（满足下限的节点忙时等它） |
+| `count_limit_reached` | 再启动一个副本会超出扩展给部署所在租户推的计数上限（参数 `dimension`、`limit`、`used`、`asked`，按卡型的上限另有 `gpu_model`）；副本等待，平台什么都不预留、不写。运行中的实例不受影响；租户的用量下降（缩容、删除别的部署）或上限调高后自动继续。`GET /api/v1/limits` 给出租户每个上限的已用与超出量 |
 | `image_source_forbidden` | 节点适用的拉取来源规则让镜像无处可拉（参数 `node`、`image`），见[镜像拉取失败](#镜像拉取失败) |
 | `partition_unavailable` | 需要 dGPU 后端但节点没有就绪的，见 dGPU 一节 |
 

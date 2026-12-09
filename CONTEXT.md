@@ -1026,7 +1026,7 @@ ADR 0101（编译模块推送已实施，`internal/server/pushstate/kind_action_
 _Avoid_: 禁用动作、拒绝列表、权限授予
 
 **计数上限 — Count Limit**:
-ADR 0102（尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。
+ADR 0102（按租户的 `cards`、`gpu_memory_mib`、`deployments` 三个维度已实施，编译模块推送，`internal/server/countlimit` 与 `internal/server/pushstate/kind_count_limits.go`；按账号的行、其余维度与网关尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。超出时写入回 `409 LIMIT_EXCEEDED`，启动以调度原因 `count_limit_reached` 等待。
 _Avoid_: 配额（易与可用性的 limits 混淆）、限流（只指网关的两个维度）
 
 **资源范围 — Resource Scope**:
@@ -1034,8 +1034,12 @@ ADR 0102（尚未实施）。限制类推送表 `resource_scope`：一个租户�
 _Avoid_: 资源池、可见范围（它不决定谁看得见什么）
 
 **归属方 — Owning Party**:
-ADR 0102（尚未实施）。被[[计数上限]]限住的一方：租户，或（租户、账号）；部署按它的 `owner_account_id` 计入。与推送方（推表的扩展，`pushstate` 代码里叫 owner）区分。
+ADR 0102（今天只有租户这一级）。被[[计数上限]]限住的一方：租户，或（租户、账号）；部署按它的 `owner_account_id` 计入。与推送方（推表的扩展，`pushstate` 代码里叫 owner）区分。
 _Avoid_: 所有者（在 pushstate 里指推送方）、主体（ADR 0081 指登录主体）
+
+**待定用量 — Pending Usage**:
+ADR 0102（`internal/server/countlimit`）。控制器已放行、但用量的上一次读还没看到其行的启动所占的卡与显存；判断与记入在计数器的锁里一步完成，某次读看到这些行（或启动放弃）之后不再计入，所以两次读之间同一份额度不会被两个启动都用掉。
+_Avoid_: 预留（指平台为实例预留的外部资源）、占位
 
 **计量事实 — Metering Fact**:
 ADR 0103（尚未实施）。核心在主库里按使用时的归属记下的用量：token（`usage_hourly`、`usage_daily`）与[[卡时]]（`card_time_hourly`、`card_time_daily`）；口径由核心定义，扩展只读关闭的[[计量周期]]，定价不在核心。

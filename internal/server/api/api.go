@@ -466,6 +466,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/analytics/gpus", analyticsRoute(a, Analytics.GPUs))
 			r.Get("/analytics/gpu-time", analyticsRoute(a, Analytics.GPUTime))
 			r.Get("/analytics/key-usage", a.getKeyUsage)
+			r.Get("/limits", a.getLimits)
 			r.Get("/updates", a.getUpdates)
 			r.Put("/updates/channel", a.putUpdateChannel)
 			r.Put("/updates/auto-check", a.putUpdateAutoCheck)

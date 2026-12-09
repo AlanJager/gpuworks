@@ -125,6 +125,7 @@ The cross-ticket analysis traces GWKS-633, 637, 641, 645, 652 and part of ADR 00
      | `ops_scheduling_replay`, `self_logs` | every member | this member's in-memory scheduling activity and its own server log, which no other member holds |
      | `telemetry_follow`: the telemetry export following its setting | every member | the setting is replicated, but the exporter is this member's own and exports the requests this member served |
      | `extension_node_work` | every member | only reads the replicated database and tells this process's modules, which may run on any member |
+     | `count_limits` | every member | only reads the replicated database; the deployment writes this member serves (and, on the leader, launches) are judged against the tenants' count limits with it (ADR 0102) |
      | log and metrics ingest and proxy accounting (own stop order, not in the list) | every member | this member's own data |
      | an extension module's `Service` | declared by the module | the enterprise license, offline and entitlement modules each declare theirs |
 
@@ -662,7 +663,7 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 
 <!-- translation-source-sha256: 61aabbe1075ddeff28e6ff28fa6aa42a632fbbd3333c387808878f5e174931ee # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
-<!-- translation-source-sha256: afa592ae8e7c66cf98244f376677c50543eaf3cb380f260098134737d92af043 ## Decision -->
+<!-- translation-source-sha256: 99df2cb13d22ce06447c8484cbd38a6c81fdfdd2ce0bc9b1347217898563c8a9 ## Decision -->
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 <!-- translation-source-sha256: f9590f4ef7850b6cc14736f8a02a3550758c8be014956e25ae907e3ea651a414 ## Trade-offs -->
 <!-- translation-source-sha256: 82997a325ee4100b2aa05f6cdae63f2438dc7671a30b8648c36a41c2745f2184 ## Cost (at 1000 nodes / 3000 instances) -->

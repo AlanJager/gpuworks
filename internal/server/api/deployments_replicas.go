@@ -138,6 +138,12 @@ func (a *apiHandlers) scaleReplicas(w http.ResponseWriter, r *http.Request) {
 		writeUseCaseErr(w, err)
 		return
 	}
+	// More replicas than the tenant's count limits leave room for are
+	// refused here (ADR 0102 decision 3.1); fewer never are.
+	if err := a.deployments().CheckReplicaCounts(dep, current, replicas); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	// This records desired state, including for stopped deployments. Capacity
 	// is checked by the controller for each launch: pinned cards remain pinned,
 	// and a replica waiting for them is explained by placement_status/events.
@@ -180,6 +186,10 @@ func replicasShrink(dep *store.Deployment, req replicasRequest) bool {
 // setReplicaUnits writes a multi-node deployment's listed replicas and
 // answers with the deployment.
 func (a *apiHandlers) setReplicaUnits(w http.ResponseWriter, r *http.Request, dep *store.Deployment, units []planning.PDUnit) {
+	if err := a.deployments().CheckReplicaCounts(dep, max(dep.Replicas, 1), len(units)); err != nil {
+		writeUseCaseErr(w, err)
+		return
+	}
 	if err := a.scaling().ApplyReplicaUnits(dep, units); err != nil {
 		writeScaleErr(w, err)
 		return

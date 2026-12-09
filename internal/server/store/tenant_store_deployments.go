@@ -248,6 +248,9 @@ func (t *TenantStore) createDeployment(d *Deployment, reqs nodelabel.Requirement
 		if err := t.servedNameFree(t.mark(tx), d.ServedName); err != nil {
 			return err
 		}
+		if err := t.deploymentRoom(t.mark(tx)); err != nil {
+			return err
+		}
 		if config != nil && d.TemplateID != 0 {
 			var count int64
 			err := tx.Model(&InferenceSpecRow{}).
