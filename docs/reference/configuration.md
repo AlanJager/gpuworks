@@ -7,14 +7,15 @@ nohup 命令只有 `gpuworks serve --config <dir>/server.yaml`）。放在安装
 是为了数据库恢复到另一台机器时不会带着旧机器的地址。
 
 **正常安装不通过环境变量配置 server。** 面向运维的例外有
-`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）；旧安装另有下述兼容例外。
+`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）。
 
-例外是
-`server.yaml` 之前的老安装：那时的单元用 `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、
-`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传配置，新版本在命令行与 `server.yaml` 都没有提供
-对应值时仍读这三个变量作桥接，让老版本 `upgrade` 换上来的新二进制照常启动；此后新二进制的
-`upgrade`、`install` 或 `restart` 会把 `install.json` 里的设置转写成 `server.yaml`、重写单元
-并删除 `install.json`，重写后的单元不再携带这些变量。
+v26.11.0 之前的版本安装的 server 没有 `server.yaml`：设置在安装目录的 `install.json` 里，单元用
+`GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传给 `serve`。
+当前版本不再转换这种安装：目录里有 `install.json`、没有 `server.yaml` 时，`install`、`upgrade`、
+`restart`、`stop`、`uninstall` 都以 `INSTALLATION_PREDATES_SERVER_YAML` 报错；不带 `--config` 的
+`serve` 在这三个变量有值（且没有对应的命令行参数）时同样报错、不启动。报错不改、不删任何文件。
+先用 v26.11 或 v26.12 的版本升级一次（它会把设置转写成 `server.yaml`、重写单元并删除
+`install.json`），再升级到当前版本。
 
 命令行参数可以临时覆盖文件里的对应值（开发、救援用），被覆盖的监听
 地址在控制台里只读并注明原因。
@@ -357,7 +358,7 @@ Server 只读取下表列出的环境变量，常规配置通过 `server.yaml` �
 |---|---|---|---|
 | `GPUWORKS_ADMIN_PASSWORD` | 无 | 首次创建 admin 账户时的初始密码；`gpuworks install` 也按 `--password` > 该变量 > 交互 > 随机 的顺序使用它。只在创建账户时读取 | `gpuworks serve`、`gpuworks install` |
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | 应急启动开关。默认在数据库迁移前因 Agent 准备失败退出。将 Server 进程环境变量设为 `true` 后，可用平台继续提供服务。错误日志给出失败平台、原因、恢复路径和预期 SHA256。将同一构建的完整 Agent 原子重命名为 `<data>/dl/<agent-name>`，下一次下载或升级读取即可恢复，无需重启。如果发布清单本身不可读，升级校验还需要配套的覆盖清单。修复后移除变量并重启。 | `gpuworks serve` |
-| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 仅为 `server.yaml` 之前的老单元保留：命令行与 `server.yaml` 都没提供对应值时才生效，`install` 接管后不再使用 | `gpuworks serve` |
+| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 不再读取。v26.11.0 之前的单元用它们传配置；不带 `--config` 的 `serve` 遇到其中有值（且没有对应的命令行参数）时以 `INSTALLATION_PREDATES_SERVER_YAML` 拒绝启动 | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | server 可执行文件旁边的 `gpuworks-dqlite` | 只在带 `dqlite` 标签的 Linux 构建里读取：数据库辅助程序的路径。集群安装把辅助程序放在 server 旁边，不需要设置。集群的存储档位不是环境变量或 `server.yaml` 的键：它在安装时确定并记录在成员的 `cluster-enrollment/config.json` 里，见[存储档位](../explanation/control-plane-cluster.md#存储档位) | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
 
 ### Agent 环境变量
