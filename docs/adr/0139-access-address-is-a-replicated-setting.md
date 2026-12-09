@@ -30,7 +30,7 @@
    - `PUT` 在同一个请求里重新核对，不信任客户端带来的「已核对」；不通过回 409 和逐项结果（决策 3），什么都不保存。
    - 已经保存的地址之后变坏（例如 VIP 没人持有了）时，设置页显示核对失败，地址不自动清除；核对不通过期间不向 agent 下发（决策 8）。
    - **明文 `http` 的访问地址：只迁移本来就走明文的 agent，`https` 永不降为 `http`（2026-12-09 产品决定，评审后）。** 可以保存，控制台照常预填。当前地址本来就是 `http` 的 agent 按决策 8 迁移：没有 TLS 可钉，入口证明照样经当前已认证会话由 server 校验，令牌最后发。当前地址是 `https` 的 agent **永不**迁到 `http`：server 不向它下发，agent 自己也拒绝（决策 8「永不降级」）。Kubernetes 与 Slurm 条目同理，地址本来是 `http` 的才改写（决策 9）。
-     - **唯一的例外：确认期内退回原地址。** agent 从 `http` 迁到 `https` 之后，按决策 8 退回迁移前在用的 `http` 地址不算降级，三个条件同时成立才行：目标与迁移记录里的 `previous` 逐字节相同（不做规范化，不接受同一主机的另一种写法）；切换发生在 10 分钟确认期内；退回写审计（agent 下次接入报 `AGENT_ACCESS_ADDRESS_REVERTED`，server 据此写一条 [ADR 0104](0104-audit-events.md) 的审计事件，带节点、从哪个地址退回到哪个地址、原因与第几次）。确认期过后，或者目标不是原地址，都按降级拒绝，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`。
+     - **唯一的例外：退回期限内退回原地址。** agent 从 `http` 迁到 `https` 之后，按决策 8 退回迁移前在用的 `http` 地址不算降级，三个条件同时成立才行：目标与迁移记录里的 `previous` 逐字节相同（不做规范化，不接受同一主机的另一种写法）；旧地址的试拨在退回期限（`switched_at` 之后 20 分钟，决策 8 第 4 步）之前成功；退回写审计（agent 下次接入报 `AGENT_ACCESS_ADDRESS_REVERTED`，server 据此写一条 [ADR 0104](0104-audit-events.md) 的审计事件，带节点、从哪个地址退回到哪个地址、原因与第几次）。过了退回期限不退回，agent 留在新地址上（`stranded`，决策 8 第 4 步）；目标不是原地址时按降级拒绝，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`。
 
      保存结果与设置页列出因此不迁移的节点数与条目数，出路是改用 `https`。暴露面的边界见「威胁模型」。不采用「拒绝保存 `http`」：今天大量单机与成员 VIP 入口走明文 HTTP，拒绝保存会让它们连预填与迁移都用不上。
    - **成员 VIP 入口今天只有明文。** 企业版 ADR 0046 决策 8：成员 VIP 入口转发成员自己的 HTTP 端口，集群安装不配置 TLS，原生 TLS 也不接受通配监听，所以这种入口的访问地址只能是 `http`。按上一条，这样的集群里经 `http` 接入的 agent 照常迁移，产品决定 4、7 在这种入口上成立。成员入口支持原生 TLS（开源 server 绑定浮动地址）是后续，另立开源 ADR（GWKS-1000）；那之后访问地址改为 `https`，agent 从 `http` 迁到 `https` 按决策 8 照常进行（升级方向不受限制）。
@@ -93,7 +93,7 @@
    - 没有设置时三个都下发空值，控制台保持今天的行为。API 照旧以调用方传入的地址为准（决策 1）。
    - 控制台「设置」里新增「访问地址」卡片：当前地址、逐项核对结果、持有者、agent 收敛进度（按状态计数，可展开节点与码）、条目状态、「检查」「保存」「清除」，对退回的节点有「重试」（决策 8）。文案写问题、修法与操作，不堆灰色说明。
 
-8. **agent 收敛到访问地址：期望状态，保存即自动迁移，钉扎与证明通过之后才发令牌，只在确认期内退回（产品决定 4、5、6；修订 ADR 0051 决策 2 与 ADR 0025「后果」第 2 条）。**
+8. **agent 收敛到访问地址：期望状态，保存即自动迁移，钉扎与证明通过之后才发令牌，确认期内登记不上才退回（产品决定 4、5、6；修订 ADR 0051 决策 2 与 ADR 0025「后果」第 2 条）。**
    - **下发。** 期望状态是 `proto.AccessAddress{State, URL, Pins}`，`State` 是 `internal/proto` 里带类型的三个值，区分「清除」与「还不知道」：
      - `set`：访问地址是 `URL`，`Pins` 是 leader 当前的钉扎集合（决策 3 第 5 步，SPKI 的 SHA-256；`http` 时为空）。只在 leader 手上有一次通过的核对时给出。
      - `pending`：leader 还不能给出结论：新 leader 上任后还没有核对通过，或者已保存的地址此刻核对不通过（决策 2）。agent 收到它什么都不改：迁移记录、确认期、退避与退回次数原样保留。
@@ -103,13 +103,17 @@
    - **谁处理。** agent 侧由连接的所有者（`internal/agent/conn`）处理，新类型 `accessAddressMigration` 持有迁移的全部状态与它自己的锁；`internal/agent/app/owners_test.go` 的所有者表加一行；不往 `NodeRuntime` 加字段、方法或 `OnRPC` 的 case（[ADR 0066](0066-agent-state-by-owner-and-lifetime.md) 决策 8）。
    - **能力协商。** agent 的 hello 在 `Caps` 里宣告 `access_address`。不宣告的旧 agent 不下发，状态记为「需要升级 agent」，升级后自动收敛。
    - **配置文件的第二个写入方（修订 ADR 0051 决策 2）。** 切换由 agent 自己改写 `gpuworks-agent.conf` 的 `SERVER`，与 `configure` 一样经 `agentconf.Write` 整份写临时文件再改名；`agentconf` 仍是字段与读写的唯一定义处，不增加键。地址实际来自命令行参数或环境变量（0051 决策 4、5：没有配置文件的旧安装、临时覆盖、Kubernetes 的 DaemonSet）时，改文件不会生效，agent 只做下面的步骤 1（试拨），不切换，报告 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE`（`reason`：`no_config_file`、`flag_override`、`env_override`）连同试拨结果。
-   - **永不降级。** 当前地址是 `https`、期望地址是 `http` 时，agent 什么都不做（不试拨、不改配置），报告 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`，状态 `downgrade_refused`。server 本来就不向这样的节点下发（上面「下发」），agent 这一条是第二道防线：拨号地址可能已经过时，或期望状态来自换主前。唯一的例外是退回，条件见决策 2「唯一的例外」：目标与迁移记录的 `previous` 逐字节相同、在 10 分钟确认期内、退回写审计；不满足就按降级拒绝。
-   - **迁移记录**：同一次迁移的状态放一条记录，存在 agent 状态目录的 `access-address.json`（`accessAddressMigration` 是唯一的读写方，整份写临时文件再改名）：`{target, previous, switched_at, reverts, next_try_at}`。只在收到 `set` 且地址与 `target` 不同时整条丢弃重来（见上面「下发」）；确认之后删除文件。agent 重启后读回它，确认期从 `switched_at` 接着算，不重新计时。
+   - **永不降级。** 当前地址是 `https`、期望地址是 `http` 时，agent 什么都不做（不试拨、不改配置），报告 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`，状态 `downgrade_refused`。server 本来就不向这样的节点下发（上面「下发」），agent 这一条是第二道防线：拨号地址可能已经过时，或期望状态来自换主前。唯一的例外是退回，条件见决策 2「唯一的例外」：目标与迁移记录的 `previous` 逐字节相同、在退回期限之前、退回写审计；不满足就按降级拒绝。
+   - **迁移记录**：同一次迁移的状态放一条记录，存在 agent 状态目录的 `access-address.json`（`accessAddressMigration` 是唯一的读写方，整份写临时文件再改名）：`{target, previous, switched_at, reverts, next_try_at}`。只在收到 `set` 且地址与 `target` 不同时整条丢弃重来（见上面「下发」）；确认之后删除文件；agent 启动时发现配置的 `SERVER` 不是它自己最后写进去的值（切换之后是 `target`，退回之后是 `previous`），说明运维执行了 `configure`，丢弃记录。agent 重启后读回它，确认期从 `switched_at` 接着算，不重新计时。
    - **步骤**（agent 的当前地址已等于期望地址时什么都不做）：
      1. **试拨，令牌最后发**：新地址是 `https` 时，对它的每个连接都钉扎：TLS 先按系统信任根校验，再要求叶子证书的 SPKI 在 `Pins` 里，不在就断开（`pin_mismatch`）；新地址是 `http` 时没有 TLS 可钉（只会发生在当前地址也是 `http` 的节点上），其余步骤相同。在这个连接上请求 `entry-proof`（带 agent 自己的随机数），把回答经**当前已认证的控制会话**交给 server 校验（`access.address.verify`，见下面「核验请求」）；server 用决策 4 的规则校验（成员签名或单机 HMAC），不成立回原因。两步都通过之后，才在同一个连接上以 `Hello.Smoke` 做一次完整握手（WebSocket、yamux、带令牌的 hello），不登记会话，与 `gpuworks-agent smoke` 同一路径。失败时不切换，报告 `AGENT_ACCESS_ADDRESS_PROBE_FAILED`（`reason`：`dns`、`connect`、`timeout`、`tls`、`pin_mismatch`、`proof_rejected`、`rejected`、`other`），按 1、2、4……至多 30 分钟退避重试，期望状态变了立即重试。另有两种不算试拨失败、不进入长退避的情形：入口证明被限速（429，`rate_limited`，等 `Retry-After` 再试）；核验请求等到一半当前会话没了（`session_lost`，在下一个会话上立即重试）。
      2. **写记录与配置**：先写迁移记录（`switched_at`、`previous`），再把 `SERVER` 换成新地址。
      3. **改拨**：随机等待 0–5 s（打散同时收到消息的节点）后结束当前控制连接、拨新地址。这是一次普通重连：数据通道退役，上面的推理流跑到结束（[ADR 0096](0096-inference-streams-survive-a-session-move.md)），新会话替换旧会话（[ADR 0110](0110-session-migration.md)）。切换之后 agent 与今天一样按系统信任根信任这个地址，不再钉扎（见「威胁模型」）。
-     4. **确认或退回**：经新地址收到 `Registered` 即确认，删除迁移记录。切换后 10 分钟内一次也没有经新地址登记成功、并且旧地址试拨成功（同样不带令牌先确认可达，旧地址是 agent 之前登记成功过的地址），才改回旧地址，下次接入时报告 `AGENT_ACCESS_ADDRESS_REVERTED`（`reason` 是最后一次失败的类别，`reverts` 是第几次）。确认之后不再退回：那之后新地址不通是入口故障，退回成员地址会把故障藏起来，也违反「成员地址不是受支持的入口」。
+     4. **确认或退回**（时刻都从迁移记录的 `switched_at` 算，agent 重启后接着算）：
+        - **确认期，切换后 0–10 分钟**：经新地址收到 `Registered` 即确认，删除迁移记录。期间 agent 按普通重连退避拨新地址，不碰旧地址。
+        - **退回试拨期，切换后 10–20 分钟**：确认期内一次也没有经新地址登记成功时开始。agent 继续拨新地址（登记成功仍算确认），同时每 30 s（加 0–5 s 随机）试拨一次旧地址（同样不带令牌先确认可达；旧地址是 agent 之前登记成功过的地址）。旧地址试拨成功就改回旧地址，下次接入时报告 `AGENT_ACCESS_ADDRESS_REVERTED`（`reason` 是新地址最后一次失败的类别，`reverts` 是第几次）。确认期结束那一刻旧地址恰好也不通的情形由这一段覆盖：旧地址在这 10 分钟内恢复，照样退回。
+        - **切换后 20 分钟仍没有确认、也没有退回**：不再退回。agent 留在新地址上，按普通重连退避继续拨，状态 `stranded`。这时它哪里都登记不上，server 上只显示离线，所以原因写在本机：agent 日志与 `gpuworks-agent doctor` 给出 `AGENT_ACCESS_ADDRESS_STRANDED`（带 `target`、`previous` 与新地址最后一次失败的类别）和修法（修好入口，或执行 `gpuworks-agent configure` 改回地址）。新地址恢复后登记成功即确认；运维执行 `configure` 之后按「迁移记录」丢弃记录。
+        - 这把产品决定 5 的「只在切换后 10 分钟的确认期内退回」落成 agent 能判定的规则：要不要退回由 10 分钟确认期决定；还能不能退回由其后 10 分钟的退回试拨期决定，它只为覆盖旧地址暂时不通。确认之后、或过了 20 分钟都不退回：那之后新地址不通是入口故障，退回成员地址会把故障藏起来，也违反「成员地址不是受支持的入口」。
    - **核验请求 `access.address.verify`：控制通道上第一个由 agent 发起的请求与应答。** 今天控制通道上的请求都是 server 发起的（hub 发 `rpc.req`），这是一种新的协议形态，单独写定：
      - **方向与配对**：agent 发 `{"t":"access.address.verify","id":<agent 在本会话内递增的编号>,"d":{"url","nonce","proof"}}`，server 回 `{"t":"access.address.verify.result","id":<同一编号>,"d":{"ok","reason"}}`。编号只在 agent 一侧用于配对，server 原样带回。
      - **并发与超时**：每个会话同时至多一个；第二个在第一个回答之前到达时，server 直接回 `busy`，不排队。agent 等 10 s，超时按 `timeout` 计一次试拨失败。
@@ -148,7 +152,7 @@
 - **信任什么**：
   - 管理员；
   - server 一端的当前控制会话（agent 已经用令牌在上面登记）；
-  - agent 迁移前所连的地址（它已在那里登记成功，确认期内的退回也只回到它）；
+  - agent 迁移前所连的地址（它已在那里登记成功，退回期限内的退回也只回到它）；
   - **leader 在每一次核对时到访问地址的网络路径，加上系统信任根。** 钉扎集合来自核对时看到的公钥，而通过的核对不只发生在管理员保存的那一刻：收敛期间每 10 分钟一次、新 leader 上任后第一次，都不需要管理员参与。能在其中任意一次位于 leader 的路径上、持有系统根信任的证书、并把请求转发到本平台的中继，可以通过核对，它的公钥会并入钉扎集合。这与「切换之后按系统根信任」的残余风险同级；集合的每次变化都写审计并在卡片上显示（决策 3 第 5 步），不静默发生。
 - **攻击者可能做到**：
   1. 控制部分 agent 看到的 DNS（分区解析、保存之后改记录），让同一个主机名在 agent 那里解析到别处；
@@ -214,7 +218,7 @@
 - **成员监听的来源**：`/_member/entry-addresses` 的回答带本成员 agent 功能的监听（通配地址展开为成员地址）；访问地址正好是某成员的监听时 `ACCESS_ADDRESS_IS_MEMBER`，地址相同端口不同时通过。
 - **readyz**：四种情形（后台读取失败、本代际第一次读取未完成、读取者没在运行、单机 `Store` 或 `AuthSigner` 为空）各一例，503 都带 `X-Gpuworks-Refusal: business_reads_unavailable` 与 `Retry-After`；`businessRefusalCodes` 含这个值；持久拒绝仍不带 `Retry-After`。
 - **API 契约**：四条路由进路由清单，覆盖鉴权、成功、校验、409 的逐项结果、404/405；DTO 用字面 JSON 比对；字典接口的三个默认地址在「未设置」「同一监听器」「按功能分端口」三种配置下的值；`http` 访问地址保存成功，结果列出因「永不降级」而不迁移的节点数与条目数。
-- **agent（`internal/agent/conn`）**：钉扎不符时不发 hello（夹具断言服务端一次 hello 也没收到）；证明被 server 拒绝时不发 hello；都通过后切换并改写配置；试拨失败不切换、退避、期望状态变化时立即重试；切换后 10 分钟没有登记且旧地址可用时退回，旧地址也不可用时不退回；agent 在确认期内重启后窗口接着算；确认后删除迁移记录、不再退回；三次退回后停止、`Retry` 后重新开始；重复的期望状态不产生动作；`pending` 不改迁移记录、确认期、退避与退回次数（模拟换主：确认期中、退避中各一例，换主后接着算，三次的上限不被绕过）；`unset` 不开始新的迁移，确认期内的切换照常走完；只有地址不同的 `set` 丢弃记录；`Registered` 不带这个字段（旧 server）按 `pending`；入口证明 429 时等 `Retry-After` 重试、不计失败；`access.address.verify` 超时计 `timeout`，会话在回答前结束计 `session_lost` 并在新会话上立即重试，迟到的回答被丢弃，同一会话第二个并发请求得到 `busy`；地址来自参数或环境变量、没有配置文件时报 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE` 并带试拨结果；旧 agent 不宣告能力时 server 不下发。期望地址是 `http` 时：当前地址是 `http` 的 agent 不钉扎，证明经会话校验通过后才发 hello 并迁移，证明不成立时不发 hello；当前地址是 `https` 的 agent 收到 `http` 期望地址（模拟 server 误发）时不试拨、不建连接、不改配置，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`；从 `http` 迁到 `https` 后在确认期内退回与 `previous` 逐字节相同的 `http` 地址仍然允许；确认期过后再收到这个 `http` 地址，或确认期内的目标与 `previous` 不同（同一主机换一种写法也算不同），都拒绝并报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`，不试拨、不改配置。配置与记录写入的失败、部分写入与原子替换。夹具经生产的拨号路径，不绕开 `Hello.Smoke`。
+- **agent（`internal/agent/conn`）**：钉扎不符时不发 hello（夹具断言服务端一次 hello 也没收到）；证明被 server 拒绝时不发 hello；都通过后切换并改写配置；试拨失败不切换、退避、期望状态变化时立即重试；确认期内没有登记、退回试拨期内旧地址可用时退回；确认期结束时旧地址不通、试拨期内恢复，仍退回；过了 20 分钟不退回，状态 `stranded`，`doctor` 给出 `AGENT_ACCESS_ADDRESS_STRANDED`，新地址恢复后登记即确认；`configure` 改了 `SERVER` 之后启动时丢弃记录；agent 在确认期内重启后窗口接着算；确认后删除迁移记录、不再退回；三次退回后停止、`Retry` 后重新开始；重复的期望状态不产生动作；`pending` 不改迁移记录、确认期、退避与退回次数（模拟换主：确认期中、退避中各一例，换主后接着算，三次的上限不被绕过）；`unset` 不开始新的迁移，确认期内的切换照常走完；只有地址不同的 `set` 丢弃记录；`Registered` 不带这个字段（旧 server）按 `pending`；入口证明 429 时等 `Retry-After` 重试、不计失败；`access.address.verify` 超时计 `timeout`，会话在回答前结束计 `session_lost` 并在新会话上立即重试，迟到的回答被丢弃，同一会话第二个并发请求得到 `busy`；地址来自参数或环境变量、没有配置文件时报 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE` 并带试拨结果；旧 agent 不宣告能力时 server 不下发。期望地址是 `http` 时：当前地址是 `http` 的 agent 不钉扎，证明经会话校验通过后才发 hello 并迁移，证明不成立时不发 hello；当前地址是 `https` 的 agent 收到 `http` 期望地址（模拟 server 误发）时不试拨、不建连接、不改配置，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`；从 `http` 迁到 `https` 后在退回期限内退回与 `previous` 逐字节相同的 `http` 地址仍然允许；过了退回期限再收到这个 `http` 地址，或期限内的目标与 `previous` 不同（同一主机换一种写法也算不同），都拒绝并报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`，不试拨、不改配置。配置与记录写入的失败、部分写入与原子替换。夹具经生产的拨号路径，不绕开 `Hello.Smoke`。
 - **hub 与收敛工作者**：节流上限、分页遍历、增量计数在节点上下线与状态变化时正确；换主后计数从 hello 恢复、`known` 与 `total` 正确；新 leader 核对通过之前下发 `pending`，已保存地址核对失败期间也下发 `pending`，清除后下发 `unset`；`http` 访问地址只向拨号地址为 `http` 的节点下发，拨号地址为 `https` 的节点状态为 `downgrade_refused`；确认写入并入登记事务；agent 报 `AGENT_ACCESS_ADDRESS_REVERTED` 时恰好写一条审计事件（带节点、两个地址、原因与次数），同一次退回重复报告不重复写；`Forget` 之后不留该节点的任何状态。
 - **Kubernetes 与 Slurm**：产品管理的条目在全部试拨成功后经 server-side apply 重新应用（kube API 夹具断言 DaemonSet 的 `--server` 已换），有试拨失败时不应用；手工条目给出命令；「需要重新应用」按拨号地址推出；云账户的 Slurm 条目在全部试拨成功后经 `RunSlurmSetup` 重新运行 setup（夹具断言请求里的 `ServerURL` 已换），有试拨失败时不运行；手工 Slurm 条目列出 setup 命令；`http` 访问地址只改写地址为 `http` 的条目、不改 `https` 条目；清除不改条目。
 - **成员之间的源地址**（`-tags=multiproc` 或 L3）：在持有 VIP 的成员上，到对等方 9001、9002、9443 的连接的本端地址是成员地址；这三个监听器都不在 VIP 上。
@@ -228,7 +232,7 @@
 1. **反向代理后的单机**：`https` 反向代理后保存访问地址；全部 agent 迁移、节点地址更新；控制台三个默认地址按监听配置取值。
 2. **已有负载均衡的三成员集群**（HAProxy 2.2 及以上，backup 写法；`https` 前端，至少两个负载均衡节点各用一把不同的密钥，经 DNS 轮询到达）：保存时得到 `ACCESS_ADDRESS_SEVERAL_KEYS` 提示；几次核对之后钉扎集合覆盖两把密钥，全部 agent 迁移，钉扎集合的变化各有一条审计；带迁移的集群升级期间经入口只看到 200 或带码 503。
 3. **主机名访问地址**：核对通过后，把一部分 agent 主机的解析指向另一台出示不同证书的 `https` 服务：这些 agent 报 `pin_mismatch`，那台服务的访问日志里没有 `/api/v1/agent/connect`。
-4. **退回**：保存后 10 分钟内让新地址只能握手、不能登记：agent 退回并报告，退避按 30 分钟、2 小时，第 3 次后停止；「重试」后重新开始。确认之后再让新地址不可达：不退回。
+4. **退回**：保存后让新地址只能握手、不能登记：agent 在切换后 10–20 分钟之间退回并报告，退避按 30 分钟、2 小时，第 3 次后停止；「重试」后重新开始。确认之后再让新地址不可达：不退回。
 5. **确认期内重启 agent**：窗口接着算，不重新计时。
 6. **Kubernetes**：产品管理的条目自动重新应用、pod 以新地址启动；手工条目显示命令，执行后收敛。
 7. **Slurm**：云账户的条目在试拨通过后自动重新运行 setup，控制节点上的地址已换；手工条目列出命令；agent 自己迁移；不在控制节点重新运行 setup 时，删掉一个节点的 agent，`check.sh` 重装后先连旧地址再迁移。
@@ -236,6 +240,7 @@
 9. **旧 agent**：显示需要升级；升级后自动收敛。
 10. **明文 `http` 访问地址**：能保存、控制台预填；经 `http` 接入的 agent 迁移；经 `https` 接入的 agent 一个都不迁（`downgrade_refused`），`https` 条目不改写。
 11. **换主**：收敛进行中停掉 leader，此时至少一个 agent 在确认期内、一个在退回后的退避中：新 leader 核对通过之前它们收到 `pending`、状态不变；之后确认期与退避接着算，退回次数不清零；计数恢复、遍历继续。
+12. **退回期限**：从 `http` 迁到 `https` 后让新地址只能握手、不能登记。一组节点在切换后第 9–12 分钟让旧地址也不通：旧地址恢复后（20 分钟内）它们退回原 `http` 地址，每次退回恰好一条审计。另一组让旧地址一直不通到切换后 20 分钟之后：不退回，`gpuworks-agent doctor` 报 `AGENT_ACCESS_ADDRESS_STRANDED`；修好新地址后它们登记并确认。
 
 ## 实施
 
