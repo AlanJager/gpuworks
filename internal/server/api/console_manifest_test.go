@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // actionsJSON is the manifest's "actions" array of the vocabulary's
@@ -25,17 +26,33 @@ func actionsJSON(level auth.ActionLevel) string {
 	return "[" + strings.Join(names, ",") + "]"
 }
 
+// readTokenActionsJSON is the manifest's "actions" array of a platform
+// administrator's read token: the actions whose routes its scope reaches
+// (tokenMayTake), in ordinal order.
+func readTokenActionsJSON() string {
+	read := &store.PlatformToken{Scope: store.PlatformTokenRead}
+	var names []string
+	for _, a := range auth.AllActions() {
+		if tokenMayTake(read, a) {
+			names = append(names, `"`+a.Name()+`"`)
+		}
+	}
+	return "[" + strings.Join(names, ",") + "]"
+}
+
 // A community server's manifest names no feature, menu entry or banner;
-// its actions are the viewer's role ceiling: every action for the platform
-// administrator (by session or platform token), a member's for a member.
+// its actions are what the viewer is offered: every action for the
+// platform administrator's session and write token, the reads for a read
+// token (GWKS-1004: the scope narrows the offer as it narrows the routes),
+// a member's for a member.
 func TestConsoleManifestOfACommunityServer(t *testing.T) {
 	rig := newTokenRig(t)
-	read := rig.mint("read")
+	read, write := rig.mint("read"), rig.mint("write")
 	if rec := rig.do("", "GET", "/api/v1/console/manifest", ""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d %s", rec.Code, rec.Body)
 	}
 	member := sessionFor(t, rig, "user")
-	for bearer, actions := range map[string]string{rig.session: actionsJSON(0), read: actionsJSON(0), member: actionsJSON(auth.LevelMember)} {
+	for bearer, actions := range map[string]string{rig.session: actionsJSON(0), write: actionsJSON(0), read: readTokenActionsJSON(), member: actionsJSON(auth.LevelMember)} {
 		rec := rig.do(bearer, "GET", "/api/v1/console/manifest", "")
 		if rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"edition":"community","features":[],"nav":[],"banners":[],"actions":`+actions+`}` {
 			t.Fatalf("community manifest = %d %s", rec.Code, rec.Body)

@@ -591,9 +591,10 @@ func TestConformance(t *testing.T) {
 - **合并**：一个账号在一个命名空间的有效动作是上限 ∩ 该租户 `user_id` 为 0 的行 ∩ 该账号的行；没有行就是上限。多个所有者对同一个键各推一行时取交集（合并规则「全体放行」，`mergeIntersect`）。核心以后新增的动作对已有行的命名空间默认不放行。
 - **持久化**：`pstate_action_restriction`，每行一条带类型的记录（所有者、租户、账号、命名空间），允许集合是整体读写的 JSON 数组（Go 类型 `pstate.ActionSet`）；每次推送整表写入。版本标记 `pstate.actions.restrictions`。
 - **执行**：合并后的行编成不可变的 `auth.ActionRestrictions` 随快照发布（核心动作按序号的位集，扩展动作按名字的集合）。`managementAuth` 认证时把这个指针（一次原子读）放进调用方的 `auth.Claims.Restrictions`，此后同一个请求的每次检查都问 `Claims.Decide`：先是角色上限，缺级别仍回 `ADMINISTRATOR_REQUIRED`，再查至多两次 map；被限制时回 403 `ACTION_NOT_ALLOWED{action}`，拒绝对象随路由预先建好。核心路由的检查站在 `managementAdmin` 原来的位置，处理器里的第二个动作（`requireAction`）、DTO 的动作字段（`canRequest`）、长连接的重新认证与 `Claims.May` 的其余调用方同样经过它；编译扩展与插件路由在功能门之后查自己命名空间的动作（`ACTION_NOT_ALLOWED{action, extension}`）。放行路径零分配（`auth` 的 `TestDecideAllocatesNothing`、`api` 的 `TestTheRouteChecksAllocateNothing`、`pushstate` 的 `TestHooksDoNotAllocate`）。
+- **提供给调用方的动作**：DTO 的动作字段与控制台的动作集合问 `Claims.Offers`（扩展问 `Claims.OffersExtension`），它在 `Decide` 放行之后再按凭据的范围收窄：用平台令牌认证、范围窄于 `write` 时，`managementAuth` 在 `Claims.Reach` 里放进这个令牌能走到的范围，一个动作的每条路由都在令牌范围之内才算提供（核心动作按 `actionEffect`，扩展动作按它挂载的路由，非 GET 的扩展路由一律算不可逆，没挂载过的动作同样如此）。所以只读令牌只会看到读动作。编译扩展的处理器经 `auth.ClaimsFrom` 拿到同一份 Claims，算自己 DTO 的动作字段时用 `OffersExtension`。这只决定显示什么，路由本身仍按请求所走路由的作用由令牌规则检查（预览类写路由对只读令牌照常开放）；`api` 的 `TestExtensionOffersAgreeWithTheTokenRuleRouteByRoute` 与 `TestCoreOffersNeverExceedTheTokenRule` 钉住提供的动作与令牌规则一致。
 - **`/v1` 批处理路由**：按 key 所属账号的角色、租户与同一个快照检查每条路由的动作（`batch.V1RouteActions`：读为 `batches.read`，写为 `batches.submit`），被限制时以 OpenAI 的错误形状回 403，`code` 为 `ACTION_NOT_ALLOWED`、`params.action` 为动作；没有行时答案不变。
 - **豁免**：平台管理员（默认租户里 `role` 为 `admin`）与本地管理员不受任何行约束，点名他们的行也不约束他们；租户管理员与成员（包括默认租户的成员）受约束。
-- **控制台**：`GET /api/v1/console/manifest` 的 `actions` 是调用方现在能做的核心动作（角色上限减去收紧），供控制台隐藏入口而不另写规则；控制台今天还没有读它。
+- **控制台**：`GET /api/v1/console/manifest` 的 `actions` 是提供给调用方的核心动作（角色上限减去收紧，再按平台令牌的范围收窄，即 `Claims.Offers`），供控制台隐藏入口而不另写规则；控制台今天还没有读它。
 - **掉线与覆盖**：限制永不失效；模块从不记为掉线，重启后在任何请求之前照常生效。管理员可以按条目（键）删除一行（`State.Override`，只能删除），所有者再推并改了这一行时覆盖被取代；`gpuworks plugin pstate clear <id> actions.restrictions` 离线清掉整张表。卸载预览的 `users_affected` 是卸载后自己那一行会放松的账号数（租户行不按账号计）。
 - **没有行时**：快照为 nil，每条路由的答案与没有这种表时逐字节相同（`internal/server/api/testdata/route_answers.golden`，契约测试 `TestNoActionRestrictionRowChangesNoAnswer`）；只有控制台清单多了调用方的 `actions`。
 
