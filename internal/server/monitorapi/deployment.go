@@ -166,8 +166,11 @@ func (s *Service) logInstances(ctx context.Context, deploymentID uint, live []mo
 	if s.deps.DeploymentEvents == nil {
 		return out, nil
 	}
-	sinceMS := now.Add(-rng).UnixMilli()
-	evs, err := s.deploymentEventsInRange(ctx, deploymentID, sinceMS)
+	read, err := s.deps.DeploymentEvents(ctx, now.Add(-rng).UnixMilli())
+	if err != nil {
+		return nil, err
+	}
+	evs, err := deploymentEventsInRange(ctx, read, deploymentID)
 	if err != nil {
 		return nil, err
 	}

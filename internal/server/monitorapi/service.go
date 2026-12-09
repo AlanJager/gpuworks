@@ -43,6 +43,14 @@ type EventRef struct {
 	CreatedAtMS  int64
 }
 
+// DeploymentEventsReader pages one deployment's folded event timeline in
+// the window Deps.DeploymentEvents opened, newest first - the contract of
+// store.DeploymentTimelineIn: before is an exclusive id cursor within the
+// window (0 starts at the newest entry) and limit bounds the page. The read
+// is a bounded range of the timeline, so it costs the window's entries, not
+// the deployment's history.
+type DeploymentEventsReader func(ctx context.Context, deploymentID uint, before uint, limit int) ([]EventRef, error)
+
 // Deps are the collaborators Service needs. The app layer builds all of
 // these by adapting the store; this package never reaches into store
 // itself.
@@ -52,11 +60,13 @@ type Deps struct {
 	// Inventory returns the current deployments/instances/nodes/GPUs.
 	Inventory func(ctx context.Context) (monitor.Inventory, error)
 
-	// DeploymentEvents pages one deployment's folded event timeline,
-	// newest first - the same contract as store.DeploymentTimeline: before
-	// is an exclusive id cursor (0 starts at the newest entry), limit
-	// bounds the page.
-	DeploymentEvents func(ctx context.Context, deploymentID uint, before uint, limit int) ([]EventRef, error)
+	// DeploymentEvents opens the deployments' folded event timelines in
+	// the window of entries written at or after sinceMS (Unix
+	// milliseconds) and returns the read of one deployment's page in it.
+	// Opening the window looks up the ids it can hold, which depend on the
+	// window alone, so a request opens it once and reads every deployment
+	// it needs through the same reader.
+	DeploymentEvents func(ctx context.Context, sinceMS int64) (DeploymentEventsReader, error)
 
 	// Now returns the current time; overridable so tests get a fixed
 	// clock. A nil Now means time.Now().

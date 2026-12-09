@@ -461,16 +461,11 @@ func TestLogInstancesAddsRecentlyStoppedFromEventsWithinWindow(t *testing.T) {
 	live := []monitor.InstanceRef{{UUID: "i1"}}
 	svc := New(Deps{
 		Now: func() time.Time { return baseTime },
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			if before != 0 {
-				return nil, nil
-			}
-			return []EventRef{
-				{ID: 3, InstanceUUID: "i1", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()},            // already live - must not duplicate
-				{ID: 2, InstanceUUID: "i-stopped", CreatedAtMS: baseTime.Add(-2 * time.Minute).UnixMilli()}, // recently stopped, inside window
-				{ID: 1, InstanceUUID: "i-ancient", CreatedAtMS: baseTime.Add(-2 * time.Hour).UnixMilli()},   // outside the 1h window
-			}, nil
-		},
+		DeploymentEvents: timelineFake([]EventRef{
+			{ID: 3, InstanceUUID: "i1", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()},            // already live - must not duplicate
+			{ID: 2, InstanceUUID: "i-stopped", CreatedAtMS: baseTime.Add(-2 * time.Minute).UnixMilli()}, // recently stopped, inside window
+			{ID: 1, InstanceUUID: "i-ancient", CreatedAtMS: baseTime.Add(-2 * time.Hour).UnixMilli()},   // outside the 1h window
+		}, new([]string)),
 	})
 	out, err := svc.logInstances(context.Background(), 1, live, baseTime, time.Hour)
 	if err != nil {
@@ -481,6 +476,15 @@ func TestLogInstancesAddsRecentlyStoppedFromEventsWithinWindow(t *testing.T) {
 	}
 }
 
+// stoppedEvents are n entries of distinct stopped instances, all at baseTime.
+func stoppedEvents(n int) []EventRef {
+	evs := make([]EventRef, n)
+	for i := range evs {
+		evs[i] = EventRef{ID: uint(n - i), InstanceUUID: fmt.Sprintf("stopped-%d", i), CreatedAtMS: baseTime.UnixMilli()}
+	}
+	return evs
+}
+
 // TestLogInstancesCapsAtMax proves the list never grows past maxLogInstances
 // even when live instances plus event history would otherwise exceed it.
 func TestLogInstancesCapsAtMax(t *testing.T) {
@@ -489,17 +493,8 @@ func TestLogInstancesCapsAtMax(t *testing.T) {
 		live[i] = monitor.InstanceRef{UUID: fmt.Sprintf("live-%d", i)}
 	}
 	svc := New(Deps{
-		Now: func() time.Time { return baseTime },
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			if before != 0 {
-				return nil, nil
-			}
-			evs := make([]EventRef, 10)
-			for i := range evs {
-				evs[i] = EventRef{ID: uint(10 - i), InstanceUUID: fmt.Sprintf("stopped-%d", i), CreatedAtMS: baseTime.UnixMilli()}
-			}
-			return evs, nil
-		},
+		Now:              func() time.Time { return baseTime },
+		DeploymentEvents: timelineFake(stoppedEvents(10), new([]string)),
 	})
 	out, err := svc.logInstances(context.Background(), 1, live, baseTime, time.Hour)
 	if err != nil {
@@ -522,12 +517,7 @@ func TestBuildDeploymentPopulatesLogInstances(t *testing.T) {
 	}
 	svc := New(Deps{
 		TSDB: store, Inventory: inventoryFunc(inv), Now: func() time.Time { return baseTime },
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			if before != 0 {
-				return nil, nil
-			}
-			return []EventRef{{ID: 1, InstanceUUID: "i-stopped", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()}}, nil
-		},
+		DeploymentEvents: timelineFake([]EventRef{{ID: 1, InstanceUUID: "i-stopped", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()}}, new([]string)),
 	})
 	out, err := svc.Deployment(context.Background(), 7, time.Hour)
 	if err != nil {
