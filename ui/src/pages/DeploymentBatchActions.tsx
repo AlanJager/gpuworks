@@ -10,7 +10,7 @@ import { Input } from "../components/ui/input";
 import { RadioGroup, RadioItem } from "../components/ui/radio-group";
 import { Notice } from "../ui-kit/Notice";
 import { message } from "../ui-kit/feedback";
-import { detailBadgeTone, effectiveDeploymentState, stateLabel } from "./state";
+import { detailBadgeTone, effectiveDeploymentState, lifecycleOrders, stateLabel } from "./state";
 
 export type DeploymentBatchTarget = Pick<DeploymentListItem, "id" | "name">;
 
@@ -18,7 +18,7 @@ type BatchAction = "start" | "stop" | "restart" | "delete";
 type RestartStrategy = "rolling" | "all";
 
 interface BatchItem extends DeploymentBatchTarget {
-  status: "done" | "not_found" | "failed";
+  status: "done" | "skipped" | "not_found" | "failed";
   error?: unknown;
 }
 
@@ -37,13 +37,13 @@ const IDLE_STATES = new Set(["stopped", "failed", "deleting"]);
 const DELETE_WORD = "delete";
 
 /**
- * The deployment list's batch actions on the checked rows of this page. Each
- * deployment goes through the same order the drawer sends for one (start,
- * stop, restart, delete), one after another in id order, so the server judges
- * every deployment as it does a single one and its refusal is shown in the
- * page's language. A deployment that is gone by then counts as already gone,
- * not as a failure. Nothing is judged here first: the server's answer for
- * each deployment is the result.
+ * The deployment list's batch actions on the checked rows of this page. A
+ * deployment is sent an order only when the drawer would offer it that order
+ * (lifecycleOrders); the rest are skipped, and the confirmation says which
+ * and why. Each order is the one the drawer sends for one deployment, sent
+ * one after another in id order, so the server judges every deployment as it
+ * does a single one and its refusal is shown in the page's language. A
+ * deployment that is gone by then counts as already gone, not as a failure.
  */
 export default function DeploymentBatchActions({ selected, rows, onClear, onDone }: {
   /** The checked rows of this page. */
@@ -78,26 +78,45 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
   const close = () => { if (!busy) setAction(null); };
   const summary = (items: BatchItem[]) => t("batch.summary", {
     done: items.filter((item) => item.status === "done").length,
+    skipped: items.filter((item) => item.status === "skipped").length,
     notFound: items.filter((item) => item.status === "not_found").length,
     failed: items.filter((item) => item.status === "failed").length,
   });
 
-  const confirmed = action !== "delete" || typed.trim() === DELETE_WORD;
+  // The targets in id order, each with the state the list shows for it now
+  // and whether it takes the order; one the list no longer shows is sent it,
+  // for the server to answer.
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const targets = [...selected].sort((a, b) => a.id - b.id).map((target) => {
+    const row = current.get(target.id);
+    const state = row ? effectiveDeploymentState(row) : undefined;
+    const takes = !action || action === "delete" || !row || lifecycleOrders(row)[action];
+    const skipReason = row?.desired_state === "deleting" ? "deleting" : row?.desired_state === "stopped" ? "stopped" : "notStopped";
+    return { ...target, state, takes, skipReason, inUse: action === "delete" && state !== undefined && !IDLE_STATES.has(state) };
+  });
+  const sendable = targets.filter((target) => target.takes);
+  const skipped = targets.filter((target) => !target.takes);
+  // A delete puts the ones still in use first.
+  const inUse = sendable.filter((target) => target.inUse);
+  const listed = [...inUse, ...sendable.filter((target) => !target.inUse)];
+
+  const confirmed = sendable.length > 0 && (action !== "delete" || typed.trim() === DELETE_WORD);
   const run = async () => {
     if (!action || busy || !confirmed) return;
     const kind = action;
-    const targets = [...selected].sort((a, b) => a.id - b.id);
-    const items: BatchItem[] = [];
+    const items: BatchItem[] = skipped.map(({ id, name }) => ({ id, name, status: "skipped" }));
     setProgress(0);
-    for (const target of targets) {
+    for (const { id, name } of sendable) {
+      const target = { id, name };
       try {
         await send(kind, target.id);
         items.push({ ...target, status: "done" });
       } catch (error) {
         items.push({ ...target, status: error instanceof APIError && error.status === 404 ? "not_found" : "failed", error });
       }
-      setProgress(items.length);
+      setProgress(items.length - skipped.length);
     }
+    items.sort((a, b) => a.id - b.id);
     setProgress(null);
     setAction(null);
     onDone();
@@ -111,16 +130,6 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
   const description = action === "restart" ? t(strategy === "rolling" ? "detail.restart.rollingDescription" : "detail.restart.confirmDescription")
     : action === "delete" ? t("delete.description")
     : action === "stop" ? t("batch.stop.body") : "";
-  // The targets in id order, each with the state the list shows for it now;
-  // a delete puts the ones still in use first.
-  const current = new Map(rows.map((row) => [row.id, row]));
-  const targets = [...selected].sort((a, b) => a.id - b.id).map((target) => {
-    const row = current.get(target.id);
-    const state = row ? effectiveDeploymentState(row) : undefined;
-    return { ...target, state, inUse: action === "delete" && state !== undefined && !IDLE_STATES.has(state) };
-  });
-  const inUse = targets.filter((target) => target.inUse);
-  const listed = [...inUse, ...targets.filter((target) => !target.inUse)];
 
   return <>
     {count > 0 && <div className="flex flex-wrap items-center gap-2" role="group" aria-label={t("batch.aria")}>
@@ -132,23 +141,34 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
     </div>}
     <Dialog open={action !== null} onOpenChange={(next) => { if (!next) close(); }}>
       {action && <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(560px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
-        <DialogHeader><DialogTitle>{t(`batch.${action}.confirm`, { count })}</DialogTitle></DialogHeader>
-        {action === "restart" && <RadioGroup aria-label={t("batch.restart.strategy")} value={strategy} disabled={busy}
-          onValueChange={(value) => setStrategy(value as RestartStrategy)}>
-          <RadioItem index={0} value="rolling" label={t("detail.restart.strategyRolling")} />
-          <RadioItem index={1} value="all" label={t("detail.restart.strategyAll")} />
-        </RadioGroup>}
-        {description && <p className="m-0 text-body text-fg-default">{description}</p>}
-        {inUse.length > 0 && <Notice tone="warning" title={t("batch.delete.inUse", { count: inUse.length })} />}
-        <ul className="m-0 flex max-h-60 list-none flex-col gap-1 overflow-y-auto rounded-lg border border-border-subtle p-2" aria-label={t("batch.targets")}>
-          {listed.map((target) => {
-            const label = target.state ? stateLabel(target.state, tCommon) : null;
-            return <li key={target.id} className="flex items-center justify-between gap-3" data-in-use={target.inUse || undefined}>
-              <span className={target.inUse ? "font-semibold text-fg-default" : "text-fg-default"}>{target.name || `#${target.id}`}</span>
-              {label ? <Badge variant={target.inUse ? "solid" : "dot"} status={detailBadgeTone[label.status]}>{label.text}</Badge> : <span className="text-fg-muted">—</span>}
-            </li>;
-          })}
-        </ul>
+        <DialogHeader><DialogTitle>{sendable.length ? t(`batch.${action}.confirm`, { count: sendable.length }) : t("batch.none")}</DialogTitle></DialogHeader>
+        {sendable.length > 0 && <>
+          {action === "restart" && <RadioGroup aria-label={t("batch.restart.strategy")} value={strategy} disabled={busy}
+            onValueChange={(value) => setStrategy(value as RestartStrategy)}>
+            <RadioItem index={0} value="rolling" label={t("detail.restart.strategyRolling")} />
+            <RadioItem index={1} value="all" label={t("detail.restart.strategyAll")} />
+          </RadioGroup>}
+          {description && <p className="m-0 text-body text-fg-default">{description}</p>}
+          {inUse.length > 0 && <Notice tone="warning" title={t("batch.delete.inUse", { count: inUse.length })} />}
+          <ul className="m-0 flex max-h-60 list-none flex-col gap-1 overflow-y-auto rounded-lg border border-border-subtle p-2" aria-label={t("batch.targets")}>
+            {listed.map((target) => {
+              const label = target.state ? stateLabel(target.state, tCommon) : null;
+              return <li key={target.id} className="flex items-center justify-between gap-3" data-in-use={target.inUse || undefined}>
+                <span className={target.inUse ? "font-semibold text-fg-default" : "text-fg-default"}>{target.name || `#${target.id}`}</span>
+                {label ? <Badge variant={target.inUse ? "solid" : "dot"} status={detailBadgeTone[label.status]}>{label.text}</Badge> : <span className="text-fg-muted">—</span>}
+              </li>;
+            })}
+          </ul>
+        </>}
+        {skipped.length > 0 && <div className="flex flex-col gap-1.5">
+          <span className="text-body text-fg-muted">{t("batch.skipped", { count: skipped.length })}</span>
+          <ul className="m-0 flex max-h-40 list-none flex-col gap-1 overflow-y-auto rounded-lg border border-border-subtle p-2" aria-label={t("batch.skipped", { count: skipped.length })}>
+            {skipped.map((target) => <li key={target.id} className="flex items-center justify-between gap-3 text-fg-muted">
+              <span>{target.name || `#${target.id}`}</span>
+              <span>{t(`batch.skip.${target.skipReason}`)}</span>
+            </li>)}
+          </ul>
+        </div>}
         {action === "delete" && <label className="flex items-center gap-2">
           <Checkbox checked={force} onCheckedChange={setForce} disabled={busy} />
           {t("delete.force")}
@@ -160,11 +180,11 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
             onChange={(event) => setTyped(event.target.value)}
             onKeyDown={(event) => { if (event.key === "Enter") void run(); }} />
         </label>}
-        {busy && <p className="m-0 text-label text-fg-muted" role="status">{t("batch.progress", { done: progress, total: count })}</p>}
+        {busy && <p className="m-0 text-label text-fg-muted" role="status">{t("batch.progress", { done: progress, total: sendable.length })}</p>}
         <DialogFooter>
           <Button variant="secondary" disabled={busy} onClick={close}>{t("delete.cancel")}</Button>
           <Button variant={danger ? "destructive" : "primary"} loading={busy} disabled={!confirmed} onClick={() => void run()}>
-            {t(action === "delete" && force ? "batch.delete.forceAction" : `batch.${action}.action`, { count })}
+            {t(action === "delete" && force ? "batch.delete.forceAction" : `batch.${action}.action`, { count: sendable.length })}
           </Button>
         </DialogFooter>
       </DialogContent>}

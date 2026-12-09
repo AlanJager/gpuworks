@@ -164,18 +164,25 @@
     "selected": "{{count}} selected",
     "clear": "Clear selection",
     "progress": "{{done}} of {{total}} processed",
-    "summary": "{{done}} succeeded, {{notFound}} already gone, {{failed}} failed",
+    "summary": "{{done}} succeeded, {{skipped}} skipped, {{notFound}} already gone, {{failed}} failed",
     "failedList": "Deployments that failed",
-    "targets": "Selected deployments",
+    "targets": "Deployments to act on",
+    "none": "None of the selected deployments can take this action",
+    "skipped": "{{count}} skipped",
+    "skip": {
+      "notStopped": "Not stopped",
+      "stopped": "Already stopped",
+      "deleting": "Being deleted"
+    },
     "start": {
       "button": "Start",
-      "confirm": "Start the {{count}} selected deployments?",
+      "confirm": "Start {{count}} deployments?",
       "action": "Start {{count}} deployments",
       "result": "Batch start results"
     },
     "stop": {
       "button": "Stop",
-      "confirm": "Stop the {{count}} selected deployments?",
+      "confirm": "Stop {{count}} deployments?",
       "body": "They stop serving and release their GPUs.",
       "action": "Stop {{count}} deployments",
       "result": "Batch stop results"
@@ -183,13 +190,13 @@
     "restart": {
       "button": "Restart",
       "strategy": "Restart strategy",
-      "confirm": "Restart the {{count}} selected deployments?",
+      "confirm": "Restart {{count}} deployments?",
       "action": "Restart {{count}} deployments",
       "result": "Batch restart results"
     },
     "delete": {
       "button": "Delete",
-      "confirm": "Delete the {{count}} selected deployments?",
+      "confirm": "Delete {{count}} deployments?",
       "action": "Delete {{count}} deployments",
       "forceAction": "Force delete {{count}} deployments",
       "result": "Batch delete results",
