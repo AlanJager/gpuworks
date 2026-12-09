@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -426,73 +427,86 @@ func TestServiceRowDTORoundsAllNumericFields(t *testing.T) {
 	}
 }
 
-// TestDeploymentEventsInRangePagesUntilOutOfRange proves the pagination
-// logic: it must keep paging while pages are full and still inside range,
-// and stop as soon as it sees an entry older than sinceMS - without relying
-// on a single flat page-size cap to happen to be big enough.
-func TestDeploymentEventsInRangePagesUntilOutOfRange(t *testing.T) {
-	// Three pages of eventPageSize+1 total entries, IDs descending
-	// (newest first, matching store.DeploymentTimeline's own order), all
-	// within range except the very last (oldest) one.
-	total := eventPageSize*2 + 5
-	all := make([]EventRef, total)
-	for i := 0; i < total; i++ {
-		all[i] = EventRef{ID: uint(total - i), Kind: "state", Data: `{"state":"running"}`, CreatedAtMS: int64(total - i)}
-	}
-	all[total-1].CreatedAtMS = -1 // the oldest entry falls before sinceMS=0
-
-	var calls int
-	svc := New(Deps{
-		Now: func() time.Time { return baseTime },
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			calls++
-			start := 0
-			if before != 0 {
-				for i, e := range all {
-					if e.ID == before {
-						start = i + 1
-						break
-					}
-				}
+// timelineFake answers Deps.DeploymentEvents the way the store does: the
+// entries written at or after sinceMS (all is newest first), then the page
+// below the before cursor, at most limit long - and at most the timeline's
+// own largest page (500), as store.NormalizeEventTimelineLimit clamps.
+func timelineFake(all []EventRef, calls *[]string) func(context.Context, uint, int64, uint, int) ([]EventRef, error) {
+	return func(_ context.Context, _ uint, sinceMS int64, before uint, limit int) ([]EventRef, error) {
+		*calls = append(*calls, fmt.Sprintf("since=%d before=%d limit=%d", sinceMS, before, limit))
+		if limit <= 0 || limit > 500 {
+			limit = 500
+		}
+		var page []EventRef
+		for _, e := range all {
+			if e.CreatedAtMS < sinceMS || before != 0 && e.ID >= before {
+				continue
 			}
-			end := start + limit
-			if end > len(all) {
-				end = len(all)
+			if len(page) == limit {
+				break
 			}
-			if start >= len(all) {
-				return nil, nil
-			}
-			return all[start:end], nil
-		},
-	})
-
-	got, err := svc.deploymentEventsInRange(context.Background(), 1, 0)
-	if err != nil {
-		t.Fatalf("deploymentEventsInRange: %v", err)
-	}
-	if len(got) != total-1 {
-		t.Fatalf("got %d events, want %d (every entry at/after sinceMS=0, excluding the one before it)", len(got), total-1)
-	}
-	if calls < 2 {
-		t.Fatalf("calls = %d, want at least 2 pages read", calls)
+			page = append(page, e)
+		}
+		return page, nil
 	}
 }
 
-func TestDeploymentEventsInRangeStopsOnFirstPageWhenAllInRange(t *testing.T) {
+// deploymentEventsInRange reads the range as the timeline's time window: it
+// passes the range's start to every read, and pages that window only while
+// pages come back full (GWKS-986). It no longer pages the timeline back from
+// its newest entry looking for the start of the range.
+func TestDeploymentEventsInRangeReadsTheWindow(t *testing.T) {
+	// 1,100 entries in the range, then older history the window leaves out.
+	inRange := 1100
+	var all []EventRef
+	for i := 0; i < inRange+3000; i++ {
+		all = append(all, EventRef{ID: uint(5000 - i), Kind: "state", Data: `{"state":"running"}`, CreatedAtMS: int64(5000 - i)})
+	}
+	sinceMS := int64(5000 - inRange + 1)
+	var calls []string
+	svc := New(Deps{DeploymentEvents: timelineFake(all, &calls)})
+	got, err := svc.deploymentEventsInRange(context.Background(), 1, sinceMS)
+	if err != nil {
+		t.Fatalf("deploymentEventsInRange: %v", err)
+	}
+	if len(got) != inRange || got[0].ID != 5000 || got[len(got)-1].CreatedAtMS != sinceMS {
+		t.Fatalf("got %d entries (%v .. %v), want the %d in the range, newest first", len(got), got[0], got[len(got)-1], inRange)
+	}
+	want := []string{"since=3901 before=0 limit=500", "since=3901 before=4501 limit=500", "since=3901 before=4001 limit=500"}
+	if strings.Join(calls, "; ") != strings.Join(want, "; ") {
+		t.Fatalf("reads = %v, want %v", calls, want)
+	}
+}
+
+// A range with few entries is one read, however long the history before it.
+func TestDeploymentEventsInRangeIsOneReadForAQuietRange(t *testing.T) {
 	all := []EventRef{{ID: 3, CreatedAtMS: 300}, {ID: 2, CreatedAtMS: 200}, {ID: 1, CreatedAtMS: 100}}
-	var calls int
-	svc := New(Deps{
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			calls++
-			return all, nil
-		},
-	})
+	var calls []string
+	svc := New(Deps{DeploymentEvents: timelineFake(all, &calls)})
+	got, err := svc.deploymentEventsInRange(context.Background(), 1, 150)
+	if err != nil {
+		t.Fatalf("deploymentEventsInRange: %v", err)
+	}
+	if len(got) != 2 || len(calls) != 1 || calls[0] != "since=150 before=0 limit=500" {
+		t.Fatalf("got %d entries in reads %v, want the 2 in the range in one read from 150", len(got), calls)
+	}
+}
+
+// The bound on one request: a range with more folded entries than
+// eventMaxPages pages keeps the newest eventMaxPages*eventPageSize.
+func TestDeploymentEventsInRangeStopsAtItsBound(t *testing.T) {
+	var all []EventRef
+	for i := 0; i < 2600; i++ {
+		all = append(all, EventRef{ID: uint(3000 - i), CreatedAtMS: int64(3000 - i)})
+	}
+	var calls []string
+	svc := New(Deps{DeploymentEvents: timelineFake(all, &calls)})
 	got, err := svc.deploymentEventsInRange(context.Background(), 1, 0)
 	if err != nil {
 		t.Fatalf("deploymentEventsInRange: %v", err)
 	}
-	if len(got) != 3 || calls != 1 {
-		t.Fatalf("got %d events in %d calls, want 3 events in 1 call (page smaller than eventPageSize stops the loop)", len(got), calls)
+	if len(got) != eventMaxPages*eventPageSize || got[0].ID != 3000 || len(calls) != eventMaxPages {
+		t.Fatalf("got %d entries from %d reads, want the newest %d from %d", len(got), len(calls), eventMaxPages*eventPageSize, eventMaxPages)
 	}
 }
 

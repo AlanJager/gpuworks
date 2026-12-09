@@ -269,3 +269,28 @@ func TestDeploymentTimelineSmallWindowReadsBoundedRows(t *testing.T) {
 		t.Fatalf("the index range the window reads spans %d rows, want the 3 in it", spanned)
 	}
 }
+
+// The monitor's read across tenants is the same window: a bounded range of
+// the deployment's index, the window's rows only, whatever the history.
+func TestStoreDeploymentTimelineReadsOnlyTheWindow(t *testing.T) {
+	st, _, dep, at := windowTimeline(t)
+	sec := func(n int) time.Time { return at(time.Duration(n) * time.Second) }
+	got, err := st.DeploymentTimelineIn(dep, EventWindow{Since: sec(201)}, 0, 0)
+	if err != nil || timelineCodes(got) != "E400,D300,B202" {
+		t.Fatalf("the window from 201 s across tenants = %q (%v), want E400,D300,B202", timelineCodes(got), err)
+	}
+	if got, err := st.DeploymentTimelineIn(dep, EventWindow{Since: sec(500)}, 0, 0); err != nil || len(got) != 0 {
+		t.Fatalf("a window after every entry = %d entries (%v), want none", len(got), err)
+	}
+	whole, err := st.DeploymentTimeline(dep, 0, 0)
+	if err != nil || timelineCodes(whole) != "E400,D300,C200,B202,A100" {
+		t.Fatalf("without a window = %q (%v)", timelineCodes(whole), err)
+	}
+	scope, args, empty, err := st.deploymentTimelineScope(dep, EventWindow{Since: sec(201)})
+	if err != nil || empty {
+		t.Fatalf("scope = %v %v", empty, err)
+	}
+	if joined := timelinePlan(t, st, scope, args); !strings.Contains(joined, "idx_instance_events_deployment_id_id (deployment_id=? AND id>?)") || strings.Contains(joined, "TEMP B-TREE") {
+		t.Errorf("the window since 201 s is not a bounded range of the deployment's index: %s", joined)
+	}
+}

@@ -52,11 +52,14 @@ type Deps struct {
 	// Inventory returns the current deployments/instances/nodes/GPUs.
 	Inventory func(ctx context.Context) (monitor.Inventory, error)
 
-	// DeploymentEvents pages one deployment's folded event timeline,
-	// newest first - the same contract as store.DeploymentTimeline: before
-	// is an exclusive id cursor (0 starts at the newest entry), limit
-	// bounds the page.
-	DeploymentEvents func(ctx context.Context, deploymentID uint, before uint, limit int) ([]EventRef, error)
+	// DeploymentEvents pages one deployment's folded event timeline in a
+	// time window, newest first - the same contract as
+	// store.DeploymentTimelineIn: only entries written at or after sinceMS
+	// (Unix milliseconds), before is an exclusive id cursor within them (0
+	// starts at the newest entry), limit bounds the page. The window is
+	// read as a bounded range of the timeline, so a request costs the
+	// window's entries, not the deployment's history.
+	DeploymentEvents func(ctx context.Context, deploymentID uint, sinceMS int64, before uint, limit int) ([]EventRef, error)
 
 	// Now returns the current time; overridable so tests get a fixed
 	// clock. A nil Now means time.Now().

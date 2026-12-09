@@ -152,16 +152,29 @@ func (t *TenantStore) DeploymentTimelineIn(deploymentID uint, window EventWindow
 	if err != nil || !ok {
 		return nil, err
 	}
-	scope, args := timelineDeploymentScope, []any{deploymentID}
-	if !window.open() {
-		ids, empty, err := t.s.historyIDRange(window.Since, window.Until)
-		if err != nil || empty {
-			return nil, err
-		}
-		scope, args = windowedScope(scope, args, ids, window)
+	scope, args, empty, err := t.s.deploymentTimelineScope(deploymentID, window)
+	if err != nil || empty {
+		return nil, err
 	}
 	db := markParentIDs(t.reader(), "instance_events", timelineDeploymentScope, deploymentID)
 	return eventTimeline(db, scope, args, before, limit)
+}
+
+// deploymentTimelineScope is the predicate, and its arguments, of a
+// deployment's timeline in window: the deployment alone for an open window,
+// and otherwise also the id range the window's entries can hold and the
+// times themselves. empty is a window no entry lies in.
+func (s *Store) deploymentTimelineScope(deploymentID uint, window EventWindow) (scope string, args []any, empty bool, err error) {
+	scope, args = timelineDeploymentScope, []any{deploymentID}
+	if window.open() {
+		return scope, args, false, nil
+	}
+	ids, empty, err := s.historyIDRange(window.Since, window.Until)
+	if err != nil || empty {
+		return "", nil, empty, err
+	}
+	scope, args = windowedScope(scope, args, ids, window)
+	return scope, args, false, nil
 }
 
 // timelineDeploymentScope is the predicate of a deployment's timeline; the
@@ -215,13 +228,23 @@ func (s *Store) InstanceTimeline(uuid string, before uint, limit int) ([]Instanc
 	return eventTimeline(acrossTenants(s.reader()).db, "instance_uuid = ?", []any{uuid}, before, limit)
 }
 
-// DeploymentTimeline is TenantStore.DeploymentTimeline across tenants, for
-// the monitor's reads of a deployment by id.
+// DeploymentTimeline is TenantStore.DeploymentTimeline across tenants.
 func (s *Store) DeploymentTimeline(deploymentID uint, before uint, limit int) ([]InstanceEvent, error) {
+	return s.DeploymentTimelineIn(deploymentID, EventWindow{}, before, limit)
+}
+
+// DeploymentTimelineIn is TenantStore.DeploymentTimelineIn across tenants,
+// for the monitor's reads of a deployment by id in its time range: a bounded
+// range of the (deployment_id, id) index, however long the history.
+func (s *Store) DeploymentTimelineIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, error) {
 	if deploymentID == 0 {
 		return nil, nil
 	}
-	return eventTimeline(acrossTenants(s.reader()).db, "deployment_id = ?", []any{deploymentID}, before, limit)
+	scope, args, empty, err := s.deploymentTimelineScope(deploymentID, window)
+	if err != nil || empty {
+		return nil, err
+	}
+	return eventTimeline(acrossTenants(s.reader()).db, scope, args, before, limit)
 }
 
 // eventTimeline runs the timeline query over db, a handle's read pool, with

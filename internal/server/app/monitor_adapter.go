@@ -154,12 +154,12 @@ func (a *monitorInventoryAdapter) rows() (*deployment.ListRows, error) {
 	return deployment.ReadListRowsWithConnections(a.store, a.preparation, a.online)
 }
 
-// deploymentEvents adapts store.DeploymentTimeline's page (newest-first,
-// folded, cursor-paginated by exclusive id) into monitorapi's plain EventRef
-// shape, so monitorapi never has to import store for the concrete
-// InstanceEvent type.
-func (a *monitorInventoryAdapter) deploymentEvents(_ context.Context, deploymentID uint, before uint, limit int) ([]monitorapi.EventRef, error) {
-	evs, err := a.store.DeploymentTimeline(deploymentID, before, limit)
+// deploymentEvents adapts store.DeploymentTimelineIn's page (newest-first,
+// folded, cut to the entries written at or after sinceMS, cursor-paginated
+// by exclusive id within them) into monitorapi's plain EventRef shape, so
+// monitorapi never has to import store for the concrete InstanceEvent type.
+func (a *monitorInventoryAdapter) deploymentEvents(_ context.Context, deploymentID uint, sinceMS int64, before uint, limit int) ([]monitorapi.EventRef, error) {
+	evs, err := a.store.DeploymentTimelineIn(deploymentID, store.EventWindow{Since: time.UnixMilli(sinceMS)}, before, limit)
 	if err != nil {
 		return nil, err
 	}
