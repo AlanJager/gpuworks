@@ -207,6 +207,9 @@ jobs:
       - run: ./scripts/check_architecture.sh
       - run: make check-ci-yaml
       - run: CGO_ENABLED=0 go run ./scripts/artifactsindex
+      # make test runs these two; CI ran neither, so a broken doc link or an
+      # API field outside the conventions reached master through CI alone.
+      - run: make check-doc-links check-api-conventions
       - run: make test-e2e-coverage-check
       - run: CGO_ENABLED=0 go vet ./...
       - run: make lint
