@@ -13,15 +13,24 @@ import (
 	"testing"
 )
 
-// handoverCells are the rows of the three-member handover matrix
-// (internal/server/cli, hamatrix tag) that read a registered path's data
-// after a leadership change, or a gap: no row does yet, and why.
+// handoverCells are what reads a registered path's data after a leadership
+// change: rows of the three-member handover matrix (internal/server/cli,
+// hamatrix tag), dqlite-tagged tests with real members elsewhere, or a gap:
+// nothing does yet, and why.
 type handoverCells struct {
-	rows []string
-	gap  string
+	rows  []string
+	tests []string // "<package under internal/server>.<test function>"
+	gap   string
 }
 
 func handoverRows(rows ...string) handoverCells { return handoverCells{rows: rows} }
+
+// handoverTest is a dqlite-tagged test of internal/server/<pkg> that moves the
+// leadership between real members and reads the path's data on the new
+// leader.
+func handoverTest(pkg, fn string) handoverCells {
+	return handoverCells{tests: []string{pkg + "." + fn}}
+}
 
 // handoverGap is a path no row of the matrix reads across an event yet. The
 // count of these is the budget member_data_paths_without_handover_cell
@@ -107,11 +116,58 @@ func matrixRows(t *testing.T) []string {
 	return slices.Sorted(maps.Keys(seen))
 }
 
+// dqliteTestDeclared reports whether test, "<pkg>.<function>", is a function
+// declared in a dqlite-tagged test file (*_dqlite_test.go) of
+// internal/server/<pkg>. The files carry tags this test does not build, so
+// it reads their source.
+func dqliteTestDeclared(t *testing.T, test string) bool {
+	t.Helper()
+	pkg, fn, ok := strings.Cut(test, ".")
+	if !ok || pkg == "" || strings.ContainsAny(pkg, `/\.`) || !strings.HasPrefix(fn, "Test") {
+		return false
+	}
+	files, err := filepath.Glob(filepath.Join("..", pkg, "*_dqlite_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		file, err := parser.ParseFile(fset, name, nil, parser.SkipObjectResolution)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, decl := range file.Decls {
+			if f, ok := decl.(*ast.FuncDecl); ok && f.Recv == nil && f.Name.Name == fn {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// A cell can name a tagged test outside the matrix, and a renamed or removed
+// one is noticed.
+func TestDqliteTestDeclaredReadsTheTaggedSources(t *testing.T) {
+	for test, want := range map[string]bool{
+		"app.TestNativeABatchFileIsHeldByAMajorityBeforeItIsCommitted":           true,
+		"app.TestNativeABatchFileThatNoTestDeclares":                             false,
+		"app.newBatchFileFixture":                                                false,
+		"nosuchpackage.TestNativeABatchFileIsHeldByAMajorityBeforeItIsCommitted": false,
+		"../app.TestNativeABatchFileIsHeldByAMajorityBeforeItIsCommitted":        false,
+		"TestNativeABatchFileIsHeldByAMajorityBeforeItIsCommitted":               false,
+	} {
+		if got := dqliteTestDeclared(t, test); got != want {
+			t.Errorf("dqliteTestDeclared(%q) = %v, want %v", test, got, want)
+		}
+	}
+}
+
 // Every path whose data a leader change must not lose (a material path) or
 // split (a fan-out path) names the rows of the three-member handover matrix
 // that read it after an event, or is a recorded gap (ADR 0120). A new such
 // path fails here until it has an entry; an entry naming a row the matrix
-// does not define fails too, so a renamed or removed row is noticed.
+// does not define, or a tagged test no file declares, fails too, so a
+// renamed or removed row or test is noticed.
 func TestEveryReplicatedPathHasAHandoverCell(t *testing.T) {
 	rows := matrixRows(t)
 	if len(rows) == 0 {
@@ -127,10 +183,15 @@ func TestEveryReplicatedPathHasAHandoverCell(t *testing.T) {
 		switch {
 		case !ok:
 			t.Errorf("%s path %s has no entry in pathHandoverCells: name the handover matrix rows that read it after an event, or record it as a gap", p.Kind, p.Name)
-		case len(cells.rows) > 0 && cells.gap != "":
-			t.Errorf("%s has rows and a gap", p.Name)
-		case len(cells.rows) == 0 && strings.TrimSpace(cells.gap) == "":
-			t.Errorf("%s has neither rows nor a gap", p.Name)
+		case len(cells.rows)+len(cells.tests) > 0 && cells.gap != "":
+			t.Errorf("%s has rows or tests and a gap", p.Name)
+		case len(cells.rows)+len(cells.tests) == 0 && strings.TrimSpace(cells.gap) == "":
+			t.Errorf("%s has neither rows, tests nor a gap", p.Name)
+		}
+		for _, test := range cells.tests {
+			if !dqliteTestDeclared(t, test) {
+				t.Errorf("%s names test %q, which no *_dqlite_test.go file under internal/server declares", p.Name, test)
+			}
 		}
 		for _, row := range cells.rows {
 			if !slices.Contains(rows, row) {

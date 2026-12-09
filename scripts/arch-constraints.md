@@ -1791,9 +1791,11 @@ grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath)\(' internal/server --i
 ### member_data_paths_without_handover_cell（初值 22，2026-12-09）
 
 意图：登记表里换主后不能丢（物料）或不能断开（扇出）的路径，都要有三成员交接矩阵（`internal/server/cli`，`hamatrix` 标签）
-里换主后读这份数据的行；还没有的记为缺口并写明原因。`TestEveryReplicatedPathHasAHandoverCell`
+里换主后读这份数据的行，或矩阵之外一个带 dqlite 标签、用真实成员换主后在新 leader 上读它的测试（`handoverTest`）；
+还没有的记为缺口并写明原因。`TestEveryReplicatedPathHasAHandoverCell`
 （`internal/server/memberdata/handover_cells_test.go`）要求每条物料与扇出路径在 `pathHandoverCells` 里有一项，
-项里的行名必须是矩阵定义的行；本预算数其中的缺口项，只降不升，新增路径要带上它的行，或者写放宽记录。
+项里的行名必须是矩阵定义的行，测试名必须在 `internal/server/<包>/*_dqlite_test.go` 里有同名函数；
+本预算数其中的缺口项，只降不升，新增路径要带上它的行或测试，或者写放宽记录。
 
 ```sh
 grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/handover_cells_test.go
