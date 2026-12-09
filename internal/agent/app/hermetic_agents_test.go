@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -25,7 +26,69 @@ const agentEntryPoint = "cmd/gpuworks-agent/main.go"
 // machine past load 400. The Config must be written in the New call so this
 // guard can read it.
 func TestEveryAgentOutsideTheEntryPointSaysWhereItsNodeLogsComeFrom(t *testing.T) {
-	root := repoRoot(t)
+	checked, err := checkAgentConstructions(repoRoot(t), t.Errorf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The harnesses known when this guard was written: testenv (2), the
+	// fleet host, the integration and dqlite fixtures. Fewer means the walk
+	// stopped finding them.
+	if checked < 10 {
+		t.Fatalf("checked %d agent constructions, want the harnesses' 10 or more", checked)
+	}
+}
+
+// A directory with its own go.mod is another module, not this repository's
+// code: go build ./... does not compile it, and a copy of the repository left
+// inside a checkout must not decide whether the checkout's tests pass.
+func TestAgentConstructionGuardReadsOnlyThisModule(t *testing.T) {
+	root := t.TempDir()
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(root, rel)
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const bare = "package x\n\nimport \"gpuworks.ai/gpuworks/internal/agent/app\"\n\nvar _ = app.New(app.Config{ServerURL: \"x\"})\n"
+	write("go.mod", "module gpuworks.ai/gpuworks\n")
+	write("internal/x/x.go", "package x\n\nimport \"gpuworks.ai/gpuworks/internal/agent/app\"\n\nvar _ = app.New(app.Config{NodeLogs: app.NoNodeLogs})\n")
+	write("copy/go.mod", "module gpuworks.ai/gpuworks\n")
+	write("copy/internal/x/x.go", bare)
+	write("copy/deeper/x.go", bare)
+
+	var errs []string
+	checked, err := checkAgentConstructions(root, func(format string, args ...any) {
+		errs = append(errs, fmt.Sprintf(format, args...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked != 1 || len(errs) != 0 {
+		t.Fatalf("checked %d constructions with errors %q; want only internal/x/x.go, read and accepted", checked, errs)
+	}
+
+	// The same file outside the nested module is this module's code and fails.
+	write("internal/y/y.go", bare)
+	errs = nil
+	checked, err = checkAgentConstructions(root, func(format string, args ...any) {
+		errs = append(errs, fmt.Sprintf(format, args...))
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if checked != 2 || len(errs) != 1 || !strings.HasPrefix(errs[0], filepath.Join("internal", "y", "y.go")+":5:") {
+		t.Fatalf("checked %d constructions with errors %q; want internal/y/y.go:5 reported", checked, errs)
+	}
+}
+
+// checkAgentConstructions reads every Go file of the module rooted at root and
+// reports each agent built outside the entry point that does not say where
+// its node logs come from. It returns how many constructions it read.
+func checkAgentConstructions(root string, errorf func(format string, args ...any)) (int, error) {
 	const pkg = "gpuworks.ai/gpuworks/internal/agent/app"
 	checked := 0
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -36,6 +99,11 @@ func TestEveryAgentOutsideTheEntryPointSaysWhereItsNodeLogsComeFrom(t *testing.T
 			switch d.Name() {
 			case ".git", "node_modules", "artifacts", "vendor", "testdata":
 				return filepath.SkipDir
+			}
+			if path != root {
+				if _, err := os.Stat(filepath.Join(path, "go.mod")); err == nil {
+					return filepath.SkipDir
+				}
 			}
 			return nil
 		}
@@ -79,7 +147,7 @@ func TestEveryAgentOutsideTheEntryPointSaysWhereItsNodeLogsComeFrom(t *testing.T
 			pos := fset.Position(call.Pos())
 			lit, ok := call.Args[0].(*ast.CompositeLit)
 			if !ok || !isSelector(lit.Type, alias, "Config") {
-				t.Errorf("%s:%d: %s.New builds an agent from a Config this guard cannot read; write the Config literal in the call", rel, pos.Line, alias)
+				errorf("%s:%d: %s.New builds an agent from a Config this guard cannot read; write the Config literal in the call", rel, pos.Line, alias)
 				return true
 			}
 			for _, elt := range lit.Elts {
@@ -89,20 +157,12 @@ func TestEveryAgentOutsideTheEntryPointSaysWhereItsNodeLogsComeFrom(t *testing.T
 					}
 				}
 			}
-			t.Errorf("%s:%d: an agent outside %s without NodeLogs (or SimulatedHost) follows the test machine's journal; set NodeLogs: %s.NoNodeLogs or a fake", rel, pos.Line, agentEntryPoint, alias)
+			errorf("%s:%d: an agent outside %s without NodeLogs (or SimulatedHost) follows the test machine's journal; set NodeLogs: %s.NoNodeLogs or a fake", rel, pos.Line, agentEntryPoint, alias)
 			return true
 		})
 		return nil
 	})
-	if err != nil {
-		t.Fatal(err)
-	}
-	// The harnesses known when this guard was written: testenv (2), the
-	// fleet host, the integration and dqlite fixtures. Fewer means the walk
-	// stopped finding them.
-	if checked < 10 {
-		t.Fatalf("checked %d agent constructions, want the harnesses' 10 or more", checked)
-	}
+	return checked, err
 }
 
 func isSelector(expr ast.Expr, pkg, name string) bool {
