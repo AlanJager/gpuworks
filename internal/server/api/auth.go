@@ -49,7 +49,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := a.d.Store.AuthenticateUser(strings.TrimSpace(req.Username), req.Password)
-	finish(err == nil, time.Now().UTC())
+	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
