@@ -773,6 +773,14 @@ measure() {
     grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)\b)|("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *(==|!=) *[A-Za-z_.]*[Rr]ole\b|\bcase +("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))( *,[^:]*)? *:|EqualFold\([^)]*[Rr]ole[^)]*, *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin))\)|EqualFold\( *("admin"|[A-Za-z_.]*([Aa]dminRole|RoleAdmin)) *,[^)]*[Rr]ole[^)]*\)' internal/server --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/server/auth/action_ceiling\.go:' | grep -c . || true
     ;;
+  peer_transfer_codeless_failure_writes)
+    # Calls that end a peer copy (a model row parked at download_required, an
+    # image row failed) through the store writers that take no
+    # transfer_error_code (ADR 0067): a new ending passes its outcome code
+    # through SetModelSyncDownloadRequiredCode or FailImageSyncIfActiveCode.
+    grep -rnE '\.(SetModelSyncDownloadRequired|FailImageSyncIfActive)\(' internal pkg cmd --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares
