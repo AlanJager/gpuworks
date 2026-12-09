@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -241,6 +242,30 @@ func TestADrainThatRunsOverCutsTheRestOff(t *testing.T) {
 	e.residency(c.t)
 	if !slices.Equal(w.yields, []string{"1 abort=true"}) {
 		t.Fatalf("an overrun drain was not cut off: %v", w.yields)
+	}
+}
+
+// A drain the term started ends with the term: the gateway that drains is
+// this member's, and the next term (on any member) knows nothing of it.
+func TestADrainEndsWithTheTermThatStartedIt(t *testing.T) {
+	w := newResidencyWorld()
+	const a, b = 1, 2
+	w.levels[a], w.levels[b] = pol(yieldpolicy.TimeSlice), pol(yieldpolicy.Idle)
+	w.asleep[b] = true
+	w.activity[a] = Activity{InFlight: 1, LastRequest: t0}
+	w.inFlight["a-1"] = 1
+	w.blocking[b] = Blocking{Holders: []Holder{{DeploymentID: a, Policy: pol(yieldpolicy.TimeSlice), Instances: []string{"a-1"}}}}
+	w.waiters = []Waiter{{DeploymentID: b, Policy: pol(yieldpolicy.Idle), Since: t0}}
+	e, _ := newResidencyEvaluator(w, t0)
+	ctx, cancel := context.WithCancel(context.Background())
+	// The term ends right after its first look, mid-drain.
+	cancel()
+	e.Run(ctx)
+	if !slices.Equal(w.drains, []string{"1 a-1 true", "1 a-1 false"}) {
+		t.Fatalf("drains = %v, want the term's drain undone when it ended", w.drains)
+	}
+	if len(w.yields) != 0 {
+		t.Fatalf("the holder was put to sleep as the term ended: %v", w.yields)
 	}
 }
 

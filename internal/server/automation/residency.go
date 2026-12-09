@@ -486,6 +486,26 @@ func (e *Evaluator) finishDrains(now time.Time) {
 	}
 }
 
+// endTerm undoes what the arbiter set on this member's gateway when its
+// leadership term ends: the drains it started. A drain lives in the gateway
+// of the member that started it, and only the term that started it ends it
+// (finishDrains). The next term, on whichever member, starts with none and
+// knows nothing of this one's: a drain left on would keep this gateway
+// routing nothing to a replica that is awake, holding its requests as if
+// it slept, for as long as this member serves. The holder was not put to
+// sleep yet, so it serves on; the next term makes it give way again if it
+// still must.
+func (e *Evaluator) endTerm() {
+	r := e.res
+	if r == nil {
+		return
+	}
+	for id, d := range r.draining {
+		r.actions.Drain(id, d.instances, false)
+		delete(r.draining, id)
+	}
+}
+
 // stillWakingFor says the deployment gave its cards to one that has not woken
 // yet: it leaves them alone until that one is awake, or for yieldGuard.
 func (e *Evaluator) stillWakingFor(now time.Time, id uint) bool {

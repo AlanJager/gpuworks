@@ -147,8 +147,10 @@ func (e *Evaluator) Nudge() {
 }
 
 // Run evaluates on every tick, and looks at the waiting wakes once per
-// settle period while nudges arrive, until ctx ends.
+// settle period while nudges arrive, until ctx ends. What the term set on
+// this member's gateway and no one else can undo ends with it (endTerm).
 func (e *Evaluator) Run(ctx context.Context) {
+	defer e.endTerm()
 	e.started = e.now()
 	ticker := time.NewTicker(e.interval)
 	defer ticker.Stop()
