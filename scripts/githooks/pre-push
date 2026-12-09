@@ -1,0 +1,56 @@
+#!/bin/sh
+# Run scripts/precheck.sh on each branch commit a push sends: the static CI
+# gates for what the branch changed, in one to three minutes. A failed check
+# stops the push. When the pushed commit is HEAD and the working tree has
+# no change and no untracked file (the architecture check lists files from
+# disk) it checks this checkout; otherwise it checks the pushed commit in a
+# temporary detached worktree, so local edits neither fail nor pass a push. A precheck that could check nothing (exit 2: no master ref) lets the
+# push through with a note; CI still runs every check.
+# GPUWORKS_PRECHECK_WRAPPER prefixes the precheck command (split on blanks),
+# for a build machine shared by many sessions that queues heavy work through
+# one command of its own. `git push --no-verify` or GPUWORKS_SKIP_PRECHECK=1
+# skips it. Deleting a branch or pushing tags runs nothing. Installed by
+# `make githooks`.
+
+[ -n "${GPUWORKS_SKIP_PRECHECK:-}" ] && exit 0
+top=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+[ -x "$top/scripts/precheck.sh" ] || exit 0
+
+zero=0000000000000000000000000000000000000000
+shas=""
+while read -r local_ref local_sha remote_ref remote_sha; do
+  [ "$local_sha" = "$zero" ] && continue
+  case "$local_ref" in refs/heads/*) shas="$shas $local_sha" ;; esac
+done
+[ -n "$shas" ] || exit 0
+
+head=$(git rev-parse -q --verify HEAD 2>/dev/null)
+status=0
+for sha in $shas; do
+  if [ "$sha" = "$head" ] && [ -z "$(git -C "$top" status --porcelain 2>/dev/null)" ]; then
+    (cd "$top" && ${GPUWORKS_PRECHECK_WRAPPER:-} ./scripts/precheck.sh)
+    rc=$?
+  else
+    wt=$(mktemp -d "${TMPDIR:-/tmp}/precheck.XXXXXX")
+    # No hooks for this checkout: post-checkout would add a plans worktree.
+    if git -c core.hooksPath=/dev/null -C "$top" worktree add -q --detach "$wt" "$sha" >/dev/null 2>&1; then
+      (cd "$wt" && ${GPUWORKS_PRECHECK_WRAPPER:-} ./scripts/precheck.sh)
+      rc=$?
+      git -C "$top" worktree remove --force "$wt" >/dev/null 2>&1
+    else
+      echo "pre-push: could not check out $sha to check it; not checked" >&2
+      rc=2
+    fi
+    rm -rf "$wt"
+  fi
+  case "$rc" in
+    0) ;;
+    2) echo "pre-push: precheck checked nothing for $sha; pushing, CI runs the checks" >&2 ;;
+    *) status=1 ;;
+  esac
+done
+
+if [ "$status" -ne 0 ]; then
+  echo "pre-push: precheck failed; fix it, or push with --no-verify to skip" >&2
+fi
+exit "$status"
