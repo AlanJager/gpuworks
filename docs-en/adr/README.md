@@ -568,7 +568,7 @@ Installable extensions: a general core plus signed plugin packages. Code decides
 
 [Decision record](0071-installable-extensions.md) · 2026-11-17
 
-**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet
+**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet; amended (2026-12-09): decision 18's replication of plugin storage (`storage.ha: shipped`) was never implemented, and the cluster approach is in 0120
 
 ## ADR 0072
 
@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files and step 5 implemented (GWKS-797), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files and step 5 implemented (GWKS-797), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
 
 ## ADR 0121
 
@@ -1204,7 +1204,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 7042a9663130bdbabe8a6e51de7e9090034fe3bd4a2e2a5c6aa4d9fac734ddd8 ## ADR 0070 -->
 
-<!-- translation-source-sha256: 9466cf430bc5aa745379e722d53f9b0dcbba08205469b30cb3e47ffe5534f06e ## ADR 0071 -->
+<!-- translation-source-sha256: 582733e20835aeb9b5f5234bc0c83e3fd8c8ceaebb9c0100da387aeb612536e6 ## ADR 0071 -->
 
 <!-- translation-source-sha256: 54cb8bb9a2053699020d1e5d66f500c1af6e07012013c92e327dc0d846263c30 ## ADR 0072 -->
 
@@ -1296,7 +1296,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
 
-<!-- translation-source-sha256: 19573fc8aa3f310987e48448a0caadd89cfeefd9ad988320d2d72fb8d7868cd3 ## ADR 0120 -->
+<!-- translation-source-sha256: 20c526973e434e33371257b3b1752b65028742b3c70a800cf111600be00e916f ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 

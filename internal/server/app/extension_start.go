@@ -116,7 +116,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	set.services = append(set.services, leaderterm.Every("extension_node_work",
 		"announces node work to the modules of this process, which may run on any member; it only reads the store", set.work.Run))
 	section := serverconfig.File{Extensions: cfg.Sections}
-	plugins := &pluginsModule{cfg: cfg, st: a.store}
+	plugins := &pluginsModule{cfg: cfg, st: a.store, clusterMember: a.ha != nil && a.ha.clusterMember()}
 	for _, m := range append(slices.Clip(cfg.Extensions.Modules), Module(plugins)) {
 		name := m.Name()
 		if svc, ok := m.(Service); ok {

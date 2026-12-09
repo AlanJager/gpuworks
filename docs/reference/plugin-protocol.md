@@ -97,7 +97,7 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 | `ui` | 控制台界面包：`mode` 为 `module`（同源 ES 模块，需证书授予）或 `iframe`；`entry` 是 `ui/` 下的成员；`sdk` 是控制台 SDK 主版本范围；`nav` 是菜单项 |
 | `node` | 节点部分：`app` 是 `node/` 下的应用描述，`images` 是 `node/images/` 下供离线站点用的镜像包 |
 | `runtime` | 服务端部分：`lifecycle` 为 `resident`（随 server 启动）或 `on_demand`（用时启动、空闲停止；server 的策略不许它持有 `push:` 权限或声明功能，见 [server 的安装策略](#server-的安装策略)）；`mem_mib`、`cpu_milli`、`max_concurrency`（≤1024）为 0 时取默认；`devices` 是 `/dev` 下的设备节点，已排序 |
-| `storage` | 数据目录：`kind` 为 `sqlite` 或 `files`；`ha` 为 `shipped`（随 server 数据库复制）或 `leader_local`（可重建的缓存）；`state_version` 是本构建写的数据格式版本（≥1）；`cold_copy_safe` 表示插件停止时可以直接复制 |
+| `storage` | 数据目录：`kind` 为 `sqlite` 或 `files`；`ha` 为 `shipped` 或 `leader_local`（可重建的缓存）：`shipped` 声明数据要随 server 数据库复制，这一点尚未实现，今天单机上数据目录只在本机；控制面集群暂不支持插件，成员上的安装与升级以 `PLUGIN_CLUSTER_UNSUPPORTED` 拒绝（[ADR 0071](../adr/0071-installable-extensions.md) 的修订（2026-12-09）、[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 的修订（2026-12-09））；`state_version` 是本构建写的数据格式版本（≥1）；`cold_copy_safe` 表示插件停止时可以直接复制 |
 | `settings` | 管理员为包配置的值，见[设置](#设置) |
 | `host_setup` | 封闭词汇里的主机步骤，从不是脚本；目前只有 `usb_device`（`vendor_id`、`product_id` 各 4 位小写十六进制） |
 | `codes` | 包可能产生的全部码，已排序；每个码在包的 locale 里有 en/zh 文案 |

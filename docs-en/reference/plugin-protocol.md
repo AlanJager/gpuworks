@@ -97,7 +97,7 @@ An example that uses every field is `manifest/v1/valid/full.json` in the corpus.
 | `ui` | The console bundle: `mode` is `module` (a same-origin ES module, which needs the certificate grant) or `iframe`; `entry` is a member under `ui/`; `sdk` is the range of console SDK majors; `nav` are menu entries |
 | `node` | The node part: `app` is the application description under `node/`, `images` are image archives for offline sites under `node/images/` |
 | `runtime` | The server part: `lifecycle` is `resident` (started with the server) or `on_demand` (started on use, stopped when idle; the server's policy lets it hold no `push:` permission and declare no feature, see [The server's install policy](#server-的安装策略)); `mem_mib`, `cpu_milli` and `max_concurrency` (≤1024) take defaults at 0; `devices` are device nodes under `/dev`, sorted |
-| `storage` | The data directory: `kind` is `sqlite` or `files`; `ha` is `shipped` (replicated with the server database) or `leader_local` (a rebuildable cache); `state_version` is the data format version this build writes (≥1); `cold_copy_safe` means the directory may be copied while the plugin is stopped |
+| `storage` | The data directory: `kind` is `sqlite` or `files`; `ha` is `shipped` or `leader_local` (a rebuildable cache): `shipped` declares that the data is to be replicated with the server database, which is not implemented yet; today the data directory stays on the local machine of a single server; control-plane clusters do not support plugins yet, and installs and upgrades on a member are refused with `PLUGIN_CLUSTER_UNSUPPORTED` ([ADR 0071](../adr/0071-installable-extensions.md)'s amendment (2026-12-09), [ADR 0120](../adr/0120-member-local-data-in-a-cluster.md)'s amendment (2026-12-09)); `state_version` is the data format version this build writes (≥1); `cold_copy_safe` means the directory may be copied while the plugin is stopped |
 | `settings` | Values an administrator configures for the package, see [Settings](#设置) |
 | `host_setup` | Host steps from a closed vocabulary, never a script; today only `usb_device` (`vendor_id` and `product_id`, four lowercase hex digits each) |
 | `codes` | Every code the package can emit, sorted; each has en and zh text in the package's locales |
@@ -743,7 +743,7 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 
 <!-- translation-source-sha256: 6a1c40c3d1a7c4be25ea4270c3dad3578f8bd3151b9c3f039ae98e76756b9799 ## Signature envelope -->
 
-<!-- translation-source-sha256: dfa574d853e0a9108c680b9b77a6de3b9c14ac34fd7ffbda54f21c0e0472c2f4 ## Package manifest -->
+<!-- translation-source-sha256: 9d9fca6e9b28a713419243e893801c2486fbde993c248838abf93fef6249385c ## Package manifest -->
 
 <!-- translation-source-sha256: b4623ce7398e720066aaeedddf5b810e745b126eb11943f5c7ef791d44027b4d ### Permissions -->
 

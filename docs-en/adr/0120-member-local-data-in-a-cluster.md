@@ -1,6 +1,6 @@
 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class
 
-Date: 2026-12-04 · Status: accepted (2026-12-05, GWKS-712; the decisions on the eight product questions are under "Product owner's decisions (2026-12-05)"); implementation steps 1 and 2 are implemented (GWKS-796; benchmark tokenizers and batch files share the fetch path), step 3 and decision 1.6's output and error files are implemented (GWKS-797), step 5 is implemented (GWKS-797); the other steps are not yet implemented. Supplements [ADR 0095](0095-material-references-bind-through-publication.md) decision 5: `batch-file` and `plugin-package` are pending classes from the start (see the addendum at the end of 0095). Aligned with [ADR 0103](0103-metering-facts.md): card time, its write-out, periods and watermarks belong to 0103 and are not redefined here; supplements 0103 decision 2: when a write-out's outcome is unknown, whether it committed is judged by the writer row's `last_flush_ms` (see the addendum at the end of 0103, pending confirmation by 0103's owner)
+Date: 2026-12-04 · Status: accepted (2026-12-05, GWKS-712; the decisions on the eight product questions are under "Product owner's decisions (2026-12-05)"); implementation steps 1 and 2 are implemented (GWKS-796; benchmark tokenizers and batch files share the fetch path), step 3 and decision 1.6's output and error files are implemented (GWKS-797), step 5 is implemented (GWKS-797); decision 5 and step 7 are replaced by an interim in this release, which refuses plugin installs and upgrades on a cluster (GWKS-804, see the amendment (2026-12-09) at the end), with the full design in GWKS-1019; the other steps are not yet implemented. Supplements [ADR 0095](0095-material-references-bind-through-publication.md) decision 5: `batch-file` and `plugin-package` are pending classes from the start (see the addendum at the end of 0095). Aligned with [ADR 0103](0103-metering-facts.md): card time, its write-out, periods and watermarks belong to 0103 and are not redefined here; supplements 0103 decision 2: when a write-out's outcome is unknown, whether it committed is judged by the writer row's `last_flush_ms` (see the addendum at the end of 0103, pending confirmation by 0103's owner)
 
 ## Background
 
@@ -142,7 +142,7 @@ Each step can merge on its own, in order. Steps 3, 4, 6 and 7 require GWKS-705 t
 4. Batch result segments (decisions 1.4, 1.5, 1.6). Tests: move the leader mid-run; the new leader resumes from the sum of the segment lengths and the results match a single-member run line by line; a restart of the same member still resumes from `checkpoint_offset` (as on a single server, redoing at most one checkpoint); a single server seals no segments; with replication stalled the executor stops at the bound with `results_replication_lagging`; after the end the segments are replaced by the output file and unreferenced bytes are cleaned up after 24 hours.
 5. Diagnostic bundles read from every member and forwarded (decision 3). Tests: with a bundle on each of three members, the list on any member shows all three with `member`; with one member stopped, the list carries `unavailable_members` and downloading its bundle answers 503 `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE` with the member's name; the other two members' bundles download through forwarding with the same bytes as the original.
 6. Statistics summaries in the replicated database (decisions 4.3, 4.4 and the import of existing data) and observation reads across members (decision 4.2), requiring ADR 0103 steps 1 and 2 (the writer row and its `last_flush_ms`). Tests: requests of one hour received by two members before and after a leader change give that hour a count equal to the number of requests in the replicated database (none twice, none missing); a retry after an injected "COMMIT reported an error but committed" does not double the count (`last_flush_ms`); `last_flush_ms` still increases strictly when the wall clock steps back; scheduling activity is written by the leader only and rewriting an hour leaves it unchanged; with one leader change within an hour, that hour's scheduling activity in the replicated database matches a single member's; after importing a history all three members ran, the statistics match a single member's, with service quality added up, scheduling activity within retention recomputed from the events (no member's local copy taken) and card time not imported, and a restart does not import again; after a leader change the analysis card time on the statistics pages does not break; in a log search with one member not answering, the response is `partial: true` with that member in `unavailable_members`, the chart shows a gap there instead of zero, and the cursor picks up from the old position once it is back.
-7. Plugin package replication (decision 5). Tests: install a plugin through A, move the leader to B, and the plugin works on B with the installed package's digest; the plugin process on the old leader has stopped (GWKS-705's term end); a third member lacking the package is not closed.
+7. Plugin package replication (decision 5). Replaced by an interim in this release, see the amendment (2026-12-09) at the end; the full design is redone in GWKS-1019. Tests: install a plugin through A, move the leader to B, and the plugin works on B with the installed package's digest; the plugin process on the old leader has stopped (GWKS-705's term end); a third member lacking the package is not closed.
 8. `server.yaml` settings in the replicated database and the refusal of per-member settings (decision 6). Tests: change the outbound policy through A, move the leader to B, and B allows and refuses by the new policy; the update channel likewise; automatic checks on a cluster only announce and never upgrade; `PUT /server/listen` and `POST /server/restart` answer 409 `SERVER_SETTING_PER_MEMBER`; on a single server both endpoints are unchanged.
 
 Every step needs tests that fail on master, the three-member ones with the dqlite tag and the real helper. The real-host regression case "member-local data after a leader change" asserts by this ADR's definitions: the batch resumes, the tokenizer is usable, the diagnostic bundle can be downloaded or names its member, observation history is continuous or marks its gaps, the plugin works on the new leader, and settings do not revert.
@@ -162,7 +162,49 @@ Every step needs tests that fail on master, the three-member ones with the dqlit
   - The "imported" marker in a member's own `stats.db`: on that member only, preventing a second import after a restart.
 - New material classes `batch-file` and `plugin-package`; new codes `BATCH_FILE_NOT_REPLICATED`, `BATCH_FILE_LOST`, `BATCH_FILE_MEMBER_UNAVAILABLE` (every member holding the bytes is silent, a retryable 503, told apart from `BATCH_FILE_LOST`, which no member holds), `MATERIAL_RECEIVER_FULL`, `BENCHMARK_TOKENIZER_NOT_ON_NODE`, `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE` and `SERVER_SETTING_PER_MEMBER`; a batch status reason `results_replication_lagging`; each with en/zh text.
 
-<!-- translation-source-sha256: f3325a2d044b6b874e739d5cc766ade0ae135f28b5ce1ba011339beb50bb2d78 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
+## Amendment (2026-12-09): no plugins on a cluster for now; decision 5's replication design is redone separately
+
+Decision 5 only settles that "plugin packages are replicated as material and the process runs on the leader". The design that filled it in (an install record in the replicated database, the plugins directory derived from it on a cluster, how each action follows) was reviewed independently. The review found five defects that would produce wrong behaviour:
+
+- a rollback swaps the current and the previous version, unlike a single server;
+- detecting changes by `max(revision)` misses changes, and it is no term fence;
+- a new leader without the package locally stops enforcing what that package pushed;
+- the description of a leader change during an upgrade does not match the existing code;
+- the data marker is one global value while each member has its own data directory.
+
+The full design is redone in GWKS-1019. This release takes the interim the product owner already accepted in decision 3 ("if it does not fit this release, use it as a stopgap"):
+
+1. **Installs and upgrades are refused on a cluster member.** They return 409 `PLUGIN_CLUSTER_UNSUPPORTED{action, id}` before the package is read, and nothing changes; `action` is `install` or `upgrade`, and `id` is the package id in the path of an upgrade through the API, empty otherwise. Two entrances refuse:
+   - the management API: `POST /api/v1/plugins/install` and `POST /api/v1/plugins/{id}/upgrade`;
+   - the offline commands: `gpuworks plugin install` and `gpuworks plugin upgrade`, which refuse when the database has a cluster identity.
+
+   The server decides what is installable and sends it with the data: on a cluster member, the `actions` of an installed package leave out `upgrade`, and every entry of the package catalog (`GET /api/v1/plugins/catalog`) has `installable` `false` with this code as its `reason`. Clients show what this data says and make no judgement of their own.
+
+   A single server is unchanged.
+2. **A data directory with plugins installed cannot become a cluster or prepare a join.** Creating a cluster (`cluster-init`) and preparing a join return `CLUSTER_PLUGINS_INSTALLED{plugins}` when the data directory has plugins installed, `plugins` being the comma-separated plugin ids, before anything is written.
+   - The check sits where those two entrances already validate: cluster creation after confirming the single-member database, and joining before checking that the data directory is unused.
+   - A join already requires an unused data directory; this only turns the case of installed plugins into a refusal with a code.
+   - Uninstalling them (`gpuworks plugin uninstall`) and running the command again is enough; uninstall keeps the plugin's data directory, which the check ignores.
+3. **Other actions on installed plugins are unchanged.** Enable, disable, restart, rollback and uninstall still act only on the member that handles the request on a cluster.
+   - This only concerns plugins a cluster built by an older version may still hold; this version no longer lets a cluster gain plugins.
+   - After they are uninstalled, the cluster carries no plugins.
+4. **Why.** Without replication, a plugin package with its enablement, approval and current version is on one member only. After a leader change the new leader does not have the plugin, what it pushed is no longer enforced there, and the system cannot recover by itself. Refusing the install keeps a cluster from reaching that state. No real plugin package is used on a cluster today, so the interim costs close to nothing.
+5. **The full design is in GWKS-1019.** Package replication, the install record and following are redesigned together, as the review recommends:
+   - one data marker per member;
+   - material per file of the signed manifest, without a separate canonical package;
+   - no material on a single server;
+   - existing installs adopted by the leader at the start of its term, by a deterministic rule;
+   - a rollback that does not swap the current and the previous version.
+
+   Three more questions are decided with GWKS-1019:
+   - how to detect drift when the `plugins` policy in `server.yaml` differs between members;
+   - which members to check when a package with host setup is installed or upgraded on a cluster;
+   - whether imported package indexes `.index/` stay per member or become material.
+
+   Until then, items 1–3 of decision 5 and implementation step 7 are not implemented.
+6. **`storage.ha: shipped` was never implemented.** The manifest field is only checked for its syntax; "replicated with the server's database" is implemented neither on a single server nor on a cluster. [ADR 0071](0071-installable-extensions.md) decision 18 and [Plugin protocol and wire formats](../reference/plugin-protocol.md) are corrected accordingly: `shipped` is a declaration and is not replicated today. Its meaning on a cluster is settled with GWKS-1019.
+
+<!-- translation-source-sha256: 7c247a2b912ccfc6cbfeeb6e286282e354ee5e03ee96c0024b5fde8b1b490217 # ADR 0120: Data Written on Only One Member of a Control-Plane Cluster Is Replicated, Forwarded or Read from Every Member, by Class -->
 <!-- translation-source-sha256: 6ee506584c9bf8da9ce917a07829830fb27ecea2cdf754bce8d0de81c29b8d89 ## Background -->
 <!-- translation-source-sha256: 137b6c95ad44b3b541e8d897a7a1236c0304f281c6197dae6ae5e642971cd1b4 ## Decision -->
 <!-- translation-source-sha256: 11af43d0ffd26063297a200131c584a770c80d6c34359a9281dae9fdc73c91c7 ### 1. Batch files are replicated by ADR 0095's material model, and any leader can get them -->
@@ -173,5 +215,6 @@ Every step needs tests that fail on master, the three-member ones with the dqlit
 <!-- translation-source-sha256: e11a1bd65c484c341c6876a9e1f4fb609e9444f97c521373f161043c9476d081 ### 6. Business settings in `server.yaml` move into the replicated database on a cluster; per-member settings are refused on a cluster -->
 <!-- translation-source-sha256: ec5af8992c5f51d5e090659e63f4257a4c89476308cb1fbc25257e63bae37eb9 ## Rejected alternatives -->
 <!-- translation-source-sha256: 68db08b113f2cab587e6689b1fe95b70031b5a61f96160144a4c61a783714450 ## Product owner's decisions (2026-12-05) -->
-<!-- translation-source-sha256: 6be2a8422cf7a881a0396085368a7bab907fba744d6658264fa3bb4f2103c664 ## Implementation steps -->
-<!-- translation-source-sha256: 4bf18d6329cd03c6118140726173e1ac035952a8d115bbe61d41a1ffc2883cc4 ## Consequences -->
+<!-- translation-source-sha256: dd2bde67bd2eef3ad43d84dbb02947b9a2fbd7d7957a8b94d6a2e21daefc3a2a ## Implementation steps -->
+<!-- translation-source-sha256: a23904a462e73c855139bfa758da4f8892c2cb11f63c7f5ab15a327d5fe36dcd ## Consequences -->
+<!-- translation-source-sha256: e68e703e75ffeca379119fd71d4ca1084f59aebda124380929d5d5a250140fe5 ## Amendment (2026-12-09): no plugins on a cluster for now; decision 5's replication design is redone separately -->

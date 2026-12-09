@@ -81,6 +81,10 @@ type Config struct {
 	// server: their routes live under /api/v1/x/<name>/, so no package
 	// may have one as its id (PLUGIN_ID_TAKEN).
 	CompiledModules []string
+	// ClusterMember is set on a member of a control-plane cluster, where
+	// Install and Upgrade are refused (RefuseOnCluster) until plugin
+	// packages and their install record are replicated.
+	ClusterMember bool
 	// UpgradeGate is how long a new version must stay up after an
 	// upgrade; zero is DefaultUpgradeGate.
 	UpgradeGate time.Duration

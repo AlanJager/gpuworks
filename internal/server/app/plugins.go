@@ -60,9 +60,12 @@ const pluginsModuleName = "plugins"
 // the identities their declarations build; its service starts the plugins. It runs after every compiled module, so the static
 // feature keys are all declared when it makes the dynamic set.
 type pluginsModule struct {
-	cfg    Config
-	st     *store.Store
-	bridge *pluginbridge.Bridge
+	cfg Config
+	st  *store.Store
+	// clusterMember is set on a member of a control-plane cluster, where
+	// the bridge refuses installs and upgrades.
+	clusterMember bool
+	bridge        *pluginbridge.Bridge
 }
 
 func (m *pluginsModule) Name() string { return pluginsModuleName }
@@ -113,6 +116,7 @@ func (m *pluginsModule) Init(ctx context.Context, h *Host) error {
 		StaticFeatures:   maps.Clone(h.reg.featureBy),
 		HealthChanged:    func() { bus.PublishChange(pluginbridge.FeatureTopic, "", "changed") },
 		CompiledModules:  compiledNames(m.cfg.Extensions.Modules, h.reg.apis),
+		ClusterMember:    m.clusterMember,
 		UpgradeGate:      rt.UpgradeGate,
 		Log:              h.Log(),
 	})

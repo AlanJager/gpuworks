@@ -332,6 +332,7 @@ In a build with the cluster runtime, the main database of a single server is a s
 - **No database is created.** A missing replicated database is refused. When a `gpuworks.db` is still beside it, convert it with the new release's `install`, as the refusal explains. Cluster members (enrolled, joining, with a second member, or with a transport identity) are maintained by the cluster commands; these commands refuse them.
 - **"Read-only" means no business data is written.** `plugin compat` and the uninstall checklist neither migrate nor check the schema version, but the database process still writes its own Raft records when it starts.
 - **A build without the cluster runtime** refuses a replicated database directory instead of creating a SQLite file beside it, and `plugin compat` refuses too instead of reporting "compatible". Older binaries treat a replicated database as no database, and their `compat` reports "compatible": before downgrading a replicated installation, run `compat` with a release that includes this change.
+- **No plugins on a database that became a cluster.** When the database has a cluster identity, `plugin install` and `plugin upgrade` refuse with `PLUGIN_CLUSTER_UNSUPPORTED` before reading the package, and change nothing ([ADR 0120](../adr/0120-member-local-data-in-a-cluster.md)'s amendment (2026-12-09)).
 - The host setup step of `install` and `upgrade` runs while the service is still running. When it cannot read the replicated database, it keeps the applied host setup as it is and prints a warning; run `sudo gpuworks plugin host-setup` once the server is stopped.
 
 ### Maintenance journal
@@ -713,7 +714,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
 
-<!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
+<!-- translation-source-sha256: 7a23a1428c7c79f1645435aa352b7ff08437f18750aa32400d77e6b108251105 ### Maintenance commands on a replicated database -->
 
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 

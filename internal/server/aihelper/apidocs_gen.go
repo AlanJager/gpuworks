@@ -259,9 +259,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/playground/openapi.json": "Playground 代理的 OpenAPI 描述",
 
-	"/api/v1/plugins": "已安装的包：`{items:[{id, version, publisher, trust, enabled, state, message?, since?, restarts, parts, isolation, roles, permissions, approve_hash, previous?, on_demand, pending?, features, actions}], check}`，按 `id` 排序；`check` 是诊断检查 `plugins`：`{id, status, message:{code, params, message}}`，什么都没装时缺省；`permissions` 是 `[{name, risk}]`，按 `name` 排序，`risk` 为 server 给出的 `low`、`elevated` 或 `high`（[权限](plugin-protocol.md#权限)）",
+	"/api/v1/plugins": "已安装的包：`{items:[{id, version, publisher, trust, enabled, state, message?, since?, restarts, parts, isolation, roles, permissions, approve_hash, previous?, on_demand, pending?, features, actions}], check}`，按 `id` 排序；`actions` 是 server 判定的可用操作，控制面集群的成员上不含 `upgrade`；`check` 是诊断检查 `plugins`：`{id, status, message:{code, params, message}}`，什么都没装时缺省；`permissions` 是 `[{name, risk}]`，按 `name` 排序，`risk` 为 server 给出的 `low`、`elevated` 或 `high`（[权限](plugin-protocol.md#权限)）",
 
-	"/api/v1/plugins/catalog": "已导入的包索引与已安装的包合并：`{items:[{id, publisher?, installed?, best_version?, min_core_hint?, installable, reason?, refused:[{version, min_core_hint?, message}]}], errors:[{publisher, message}]}`，按 `id` 排序。`best_version` 是本 server 能装的最新构建；`installable` 表示它还没装上；`refused` 是比它新但本 server 不装的构建（如 `PLUGIN_NEEDS_NEWER_CORE`、`PLUGIN_PACKAGE_REVOKED`、`PLUGIN_BELOW_FLOOR`），由新到旧；没有可装的更新时 `reason` 是其中最新一个的拒绝原因；`errors` 是不再通过校验、被略过的索引",
+	"/api/v1/plugins/catalog": "已导入的包索引与已安装的包合并：`{items:[{id, publisher?, installed?, best_version?, min_core_hint?, installable, reason?, refused:[{version, min_core_hint?, message}]}], errors:[{publisher, message}]}`，按 `id` 排序。`best_version` 是本 server 能装的最新构建；`installable` 表示它还没装上；`refused` 是比它新但本 server 不装的构建（如 `PLUGIN_NEEDS_NEWER_CORE`、`PLUGIN_PACKAGE_REVOKED`、`PLUGIN_BELOW_FLOOR`），由新到旧；没有可装的更新时 `reason` 是其中最新一个的拒绝原因；控制面集群的成员上 `installable` 一律为 `false`，`reason` 是 `PLUGIN_CLUSTER_UNSUPPORTED`（`action` 为 `install`，已安装的为 `upgrade` 并带 `id`）；`errors` 是不再通过校验、被略过的索引",
 
 	"/api/v1/plugins/overrides": "生效中的覆盖：`{items:[{id, owner, kind, entry, generation, action, value?, by_user, at, reason}]}`，按 `id` 排序",
 
