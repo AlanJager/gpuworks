@@ -672,6 +672,7 @@
     "BENCHMARK_PARAMETER_INVALID": "基准测试参数 {{field}} 无效。",
     "BENCHMARK_LOAD_VALUE_INVALID": "发压参数 {{field}} 超出范围（{{min}}–{{max}}）。",
     "BENCHMARK_OPEN_LOOP_MODE": "按到达率发压只支持参数扫描模式。",
+    "BENCHMARK_LOAD_FIELD_NOT_APPLICABLE": "发压参数 {{field}} 只适用于按到达率发压；按并发发压的点跑完请求数就结束。请去掉它，或改为按到达率发压。",
     "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED": "发压节点的 agent 版本过旧，不支持按到达率发压，请先升级 agent。",
     "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED": "发压节点的 agent 不支持会话完成率约束，请先升级 agent。",
     "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED": "发压节点的 agent 版本过旧，不支持「单用户输出速度」约束，请先升级 agent。",

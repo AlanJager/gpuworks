@@ -349,6 +349,7 @@ const (
 	ErrorBenchmarkParameterInvalid              = "BENCHMARK_PARAMETER_INVALID"
 	ErrorBenchmarkLoadValueInvalid              = "BENCHMARK_LOAD_VALUE_INVALID"
 	ErrorBenchmarkOpenLoopMode                  = "BENCHMARK_OPEN_LOOP_MODE"
+	ErrorBenchmarkLoadFieldNotApplicable        = "BENCHMARK_LOAD_FIELD_NOT_APPLICABLE"
 	ErrorBenchmarkAgentArrivalUnsupported       = "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED"
 	ErrorBenchmarkAgentInteractivityUnsupported = "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED"
 	ErrorBenchmarkAgentEvidenceUnsupported      = "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED"
