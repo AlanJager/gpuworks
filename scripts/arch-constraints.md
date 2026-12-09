@@ -1718,6 +1718,7 @@ grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HT
 （形状、摘要不是摘要、名字不是纯文件名）在每个成员上都一样，记为 `MaterialRowFault`，略去并告警，不是错误，不关闭任何成员；
 其余的行交给清单、接收方与资格确认，与本成员的字节、数据目录或某个来源的已发布清单对照，仍是否定结论（决策 3）。
 新类别在这个文件里加读取函数，并写明它的哪些检查只看行本身；物料代码拿到的只有通过这些检查的行，没有办法因为它们关闭成员。
+不改成给每个结论标来源（只看行本身或对照了本成员）、再数没标来源的结论：那样数的是写出来的错误，漏标的检查照样能关闭成员；数行的读取入口时，一行要进物料代码只能经过这个文件，漏不掉。
 计数对象是 `internal/server` 生产代码（store 之外）里对这些 store 读取方法的调用：`store/material_consumer_reads.go` 里名字以
 `Rows` 结尾的 `*Store` 方法（从文件里读出名单，新增的读取方法自动算进来），加上 `CompleteCatalogPackageReferences` 与
 `BatchFileDigestsAcrossTenants`，单位是行。
