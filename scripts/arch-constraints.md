@@ -1300,8 +1300,8 @@ grep -rn 'time\.Now()' internal/server/controller internal/server/hub --include=
 意图：CLAUDE.md 规定单文件 > 600 行触发拆分（计划 D1）。目标 0。
 
 ```sh
-find internal pkg cmd -type f -name '*.go' ! -name '*_test.go' \
-  | while read -r f; do wc -l < "$f"; done | awk '$1 > 600 {n++} END {print n+0}'
+find internal pkg cmd -type f -name '*.go' ! -name '*_test.go' | tr '\n' '\0' \
+  | LC_ALL=C xargs -0 wc -l | awk '$2 != "total" && $1 > 600 {n++} END {print n+0}'
 ```
 
 排除：`*_test.go`。计划 §4 声明 `internal/testenv` 与 `templateprobe` 的超长文件另行安排，
