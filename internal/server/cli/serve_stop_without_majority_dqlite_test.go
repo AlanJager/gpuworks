@@ -120,6 +120,28 @@ func (m *clusterServeMember) dump(t *testing.T) {
 	t.Logf("%s server log:\n%s\n%s output:\n%s", m.name, logged, m.name, output)
 }
 
+// setupLogLines is how much of each member's server log and output a
+// failed cluster setup shows.
+const setupLogLines = 200
+
+// dumpTail logs the last lines of m's server log and process output, or
+// says that it has none yet.
+func (m *clusterServeMember) dumpTail(t *testing.T, lines int) {
+	t.Helper()
+	for _, f := range []struct{ what, path string }{{"server log", m.log}, {"output", m.log + ".out"}} {
+		raw, err := os.ReadFile(f.path)
+		if err != nil {
+			t.Logf("%s %s: %v", m.name, f.what, err)
+			continue
+		}
+		tail := strings.Split(strings.TrimRight(string(raw), "\n"), "\n")
+		if len(tail) > lines {
+			tail = tail[len(tail)-lines:]
+		}
+		t.Logf("%s %s, last %d lines:\n%s", m.name, f.what, len(tail), strings.Join(tail, "\n"))
+	}
+}
+
 func (m *clusterServeMember) get(path string) (int, error) {
 	client := &http.Client{Timeout: 3 * time.Second}
 	response, err := client.Get("http://" + m.http + path)
@@ -275,6 +297,16 @@ func newThreeMemberServeClusterOnTier(t *testing.T, tier storagetier.Tier) []*cl
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	members := []*clusterServeMember{newClusterServeMember(t, "seed"), newClusterServeMember(t, "second"), newClusterServeMember(t, "third")}
+	// A setup that fails, at whichever step, shows what every member logged:
+	// a join refused by the seed, or a member that never answers, is
+	// explained by the other members' logs as often as by its own.
+	defer func() {
+		if t.Failed() {
+			for _, m := range members {
+				m.dumpTail(t, setupLogLines)
+			}
+		}
+	}()
 	seed := members[0]
 	seed.start(t)
 	seed.awaitStatus(t, "/healthz", http.StatusOK, 2*time.Minute)
