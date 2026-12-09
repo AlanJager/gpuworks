@@ -14,8 +14,12 @@ through three Environment entries, `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GP
 This release no longer converts such an installation: when the directory holds `install.json` and no `server.yaml`, `install`, `upgrade`,
 `restart`, `stop`, and `uninstall` all fail with `INSTALLATION_PREDATES_SERVER_YAML`; `serve` without `--config` fails the same way, without starting,
 when one of the three variables is set (and its command-line flag is not given). The refusal changes and removes no file.
-Upgrade once with a v26.11 or v26.12 release first (it moves the settings into `server.yaml`, rewrites the unit and deletes
-`install.json`), then upgrade to this release.
+To fix it, download a v26.11 or v26.12 release package and adopt the installation with the `gpuworks` binary in it:
+`gpuworks install --dir <installation directory>` (it moves the settings into `server.yaml`, rewrites the unit and deletes
+`install.json`; the data stays as it is). Then upgrade to this release. Use the binary from the package: in those releases `upgrade`
+accepts only the installed binary, while `install` accepts any. If the installation's own old binary already ran `upgrade` to this release,
+the new version cannot start because of the refusal above; the data was not touched, and the same steps adopt it, then upgrade.
+`serve` with `--config` does not read the three variables; when one is set it logs a warning at start.
 
 Command-line arguments can temporarily override corresponding file values for development or recovery. Overridden listen
 addresses appear as read-only in the console, with the reason shown.
@@ -431,7 +435,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: 36c138b9ac430a26f05e4f870aa060179299ebcd7ca8550d9791ae6ebc80bca6 ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 09c5d789d2ebd0c0b76e8427e9f9adc00d05640ad0631250c601582402b13c6c ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 

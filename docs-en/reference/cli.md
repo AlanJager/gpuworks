@@ -162,7 +162,7 @@ Fetch the current version from a [release channel](../adr/0040-signed-multi-sour
 
 Key behavior:
 
-- If `--dir` has no `server.yaml` but contains an `install.json` left by a release before v26.11.0, exit with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file (`--check` too); upgrade once with a v26.11 or v26.12 release first, then upgrade to this release. `install`, `restart`, `stop`, and `uninstall` fail the same way on such an installation. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
+- If `--dir` has no `server.yaml` but contains an `install.json` left by a release before v26.11.0, exit with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file (`--check` too); first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package, then upgrade to this release. `install`, `restart`, `stop`, and `uninstall` fail the same way on such an installation. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
 - Without `--dir`, operate on the installation containing the binary being executed: `/opt/gpuworks1/gpuworks upgrade` upgrades `/opt/gpuworks1` without touching another installation in the default directory. A binary downloaded elsewhere still operates on the default installation directory. At startup, print `upgrading the installation at <dir> (<current-version>, <service-mode>)`.
 - After stopping the service, first confirm that the listen address in `server.yaml` has been released. If it is still occupied (for example, another installation on the same machine listens on the same port), fail immediately without backing up or replacing anything, and restart the stopped service unchanged. On Linux, report the occupying process's PID and command line; if it is another gpuworks installation, suggest `--dir <its-install-dir>`. If the process cannot be found, report the version returned by `/healthz` at that address.
 - Local builds (`dev` or `-dirty`) are rejected unless `--force` is supplied.
@@ -185,7 +185,7 @@ Key behavior:
 
 - systemd installations use `systemctl stop` + `systemctl restart`. nohup installations first terminate the old supervisor (the server exits with it), then run `serve --supervise --config <dir>/server.yaml` in the background. The command is refused when the supervisor is PID 1 (the container startup command), because stopping it stops the container. `upgrade` and repeated `install` are also refused in this case.
 - Both modes first stop the service and confirm that the listen address has been released (if still occupied, report the occupant and fail as with `upgrade`, without restarting), then start the service and wait for `/healthz` to report the installed binary's version. A response from another server at that address does not count as recovery. Use this command after editing `server.yaml` to apply the configuration.
-- An installation from before v26.11.0 (with only `install.json`) fails with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file; upgrade it once with a v26.11 or v26.12 release first.
+- An installation from before v26.11.0 (with only `install.json`) fails with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file; first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package.
 - launchd installations (macOS) use `launchctl bootout`, then `bootstrap` the plist again, applying plist changes.
 
 ## gpuworks uninstall
@@ -697,9 +697,9 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
 
-<!-- translation-source-sha256: 1fc1be5d3dd6a5c3202a63d778821333baedbafefe470ed6b6f7e2787046a84c ## gpuworks upgrade -->
+<!-- translation-source-sha256: ba9720c0ce3f2cc84f4ff7e2efdd44a37ffd0ae553d8f5004cbb0f28281b1e11 ## gpuworks upgrade -->
 
-<!-- translation-source-sha256: b0f56dfd81f5f5102b759a95a7fbc45eb1193b740cbb5b87d3286deaf7b87009 ## gpuworks restart -->
+<!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
 <!-- translation-source-sha256: f59aea9ba0fb73d5c7aa3e7b0ec67c9c183cbaee100b9ad0a4e6a776cdefa42b ## gpuworks uninstall -->
 

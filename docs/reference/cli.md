@@ -162,7 +162,7 @@ gpuworks restarted (systemd)
 
 行为要点：
 
-- `--dir` 下没有 `server.yaml`、但有 v26.11.0 之前的版本留下的 `install.json` 时，以 `INSTALLATION_PREDATES_SERVER_YAML` 报错退出，不改、不删任何文件（`--check` 同样）；先用 v26.11 或 v26.12 的版本升级一次，再升级到当前版本。`install`、`restart`、`stop`、`uninstall` 遇到这种安装同样报错。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版时打印提示并以 0 退出。
+- `--dir` 下没有 `server.yaml`、但有 v26.11.0 之前的版本留下的 `install.json` 时，以 `INSTALLATION_PREDATES_SERVER_YAML` 报错退出，不改、不删任何文件（`--check` 同样）；先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <dir>` 接管，再升级到当前版本。`install`、`restart`、`stop`、`uninstall` 遇到这种安装同样报错。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版时打印提示并以 0 退出。
 - 不给 `--dir` 时操作执行的这个二进制所属的安装：`/opt/gpuworks1/gpuworks upgrade` 升级 `/opt/gpuworks1`，不会去动默认目录里的另一套安装；下载到别处的二进制仍操作默认安装目录。开始时打印 `upgrading the installation at <dir> (<当前版本>, <服务方式>)`。
 - 停服后先确认 `server.yaml` 里的监听地址已经释放；仍被占用（例如同机另一套安装监听同一端口）时直接失败，不备份、不替换，停掉的服务原样拉起。Linux 上报出占用进程的 pid 与命令行，占用者是另一套 gpuworks 安装时提示用 `--dir <它的目录>`；查不到进程时报出该地址 `/healthz` 应答的版本。
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。
@@ -185,7 +185,7 @@ gpuworks restarted (systemd)
 
 - systemd 安装走 `systemctl stop` + `systemctl restart`；nohup 安装先结束旧的守护进程（server 随之退出），再在后台执行 `serve --supervise --config <dir>/server.yaml`。守护进程是 1 号进程（容器的启动命令）时拒绝执行，因为停掉它就是停掉容器；`upgrade` 与重复 `install` 同样拒绝。
 - 两种方式都先停服并确认监听地址已释放（仍被占用时像 `upgrade` 一样报出占用者并失败，不再启动），再启动并等待 `/healthz` 报出已安装二进制的版本，别的服务器在该地址上的应答不算恢复；编辑 `server.yaml` 后用它使配置生效。
-- v26.11.0 之前的安装（只有 `install.json`）以 `INSTALLATION_PREDATES_SERVER_YAML` 报错，不改、不删任何文件；先用 v26.11 或 v26.12 的版本升级一次。
+- v26.11.0 之前的安装（只有 `install.json`）以 `INSTALLATION_PREDATES_SERVER_YAML` 报错，不改、不删任何文件；先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <dir>` 接管。
 - launchd 安装（macOS）是 `launchctl bootout` 后重新 `bootstrap` plist，plist 改动随之生效。
 
 ## gpuworks uninstall
