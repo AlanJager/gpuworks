@@ -2,7 +2,10 @@ package imagecatalog
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -13,52 +16,134 @@ import (
 )
 
 // TestEmbeddedSeedIsTheStampedOneWhenBuiltThroughTheScript checks the seed
-// this test binary embeds, either way it was built:
-//
-//   - through scripts/seed_catalog.sh (make test-seed-catalog-build), which
-//     exports SEED_IMAGE_CATALOG: the embedded seed is that stamped file byte
-//     for byte, which is what the release binaries and gpuworks-dist embed;
-//   - with plain go test: the embedded seed is the checked-in, unstamped one,
-//     and Seed names it with a development version.
+// this test binary embeds, however it was built (see checkEmbeddedSeed).
 func TestEmbeddedSeedIsTheStampedOneWhenBuiltThroughTheScript(t *testing.T) {
-	if path := os.Getenv("SEED_IMAGE_CATALOG"); path != "" {
-		want, err := os.ReadFile(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(SeedJSON(), want) {
-			t.Fatalf("the embedded seed is not %s", path)
-		}
-		m, err := Seed()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if m.IsUnstamped() || strings.HasPrefix(m.CatalogVersion, "dev.") || m.SHA256 == "" {
-			t.Fatalf("a script build embeds an unstamped seed: %q", m.CatalogVersion)
-		}
-		return
-	}
 	checkedIn, err := os.ReadFile("catalog-seed.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(SeedJSON(), checkedIn) {
-		t.Fatal("plain go test embeds something other than the checked-in seed")
+	_, statErr := os.Stat(filepath.Join("..", "..", "..", ".git"))
+	build := seedBuild{
+		scriptSeed:  os.Getenv("SEED_IMAGE_CATALOG"),
+		history:     statErr == nil,
+		publishedAt: os.Getenv("SEED_IMAGE_CATALOG_PUBLISHED_AT"),
 	}
-	m, err := Seed()
+	if err := checkEmbeddedSeed(SeedJSON(), checkedIn, build); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Seed(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// seedBuild is what a test binary knows about how it was built.
+type seedBuild struct {
+	// scriptSeed is $SEED_IMAGE_CATALOG: scripts/seed_catalog.sh exports
+	// the file it embedded; empty for plain go test.
+	scriptSeed string
+	// history: the module root is a Git checkout, so the script stamps the
+	// seed for its last change (or stops when it cannot read that change).
+	history bool
+	// publishedAt is $SEED_IMAGE_CATALOG_PUBLISHED_AT, which the script
+	// stamps with when it is set, history or not.
+	publishedAt string
+}
+
+// checkEmbeddedSeed holds the embedded seed against how it was built:
+//
+//   - through scripts/seed_catalog.sh it is the file the script exported,
+//     byte for byte, the same file release binaries and gpuworks-dist embed;
+//     stamped whenever the script had a date to stamp with, and in a source
+//     archive without Git history the checked-in seed, unstamped;
+//   - with plain go test it is the checked-in, unstamped seed.
+//
+// An unstamped embedded seed is named with its development version.
+func checkEmbeddedSeed(embedded, checkedIn []byte, build seedBuild) error {
+	want, source := checkedIn, "the checked-in seed"
+	if build.scriptSeed != "" {
+		file, err := os.ReadFile(build.scriptSeed)
+		if err != nil {
+			return err
+		}
+		want, source = file, build.scriptSeed
+	}
+	if !bytes.Equal(embedded, want) {
+		return fmt.Errorf("the embedded seed is not %s", source)
+	}
+	m, err := manifest.Parse(embedded)
+	if err != nil {
+		return err
+	}
+	if build.scriptSeed != "" && (build.history || build.publishedAt != "") {
+		if m.IsUnstamped() || m.SHA256 == "" {
+			return fmt.Errorf("a script build with a date to stamp with embeds an unstamped seed: %q", m.CatalogVersion)
+		}
+		return nil
+	}
+	if !m.IsUnstamped() {
+		// A source archive build given a stamped catalog by hand.
+		return nil
+	}
+	if !bytes.Equal(embedded, checkedIn) {
+		return errors.New("an unstamped embedded seed differs from the checked-in one")
+	}
+	named, err := named(m)
+	if err != nil {
+		return err
+	}
+	dev, err := manifest.DevelopmentCatalogVersion(m)
+	if err != nil {
+		return err
+	}
+	if named.CatalogVersion != dev || !strings.HasPrefix(dev, "dev.") {
+		return fmt.Errorf("unstamped seed is named %q, want %q", named.CatalogVersion, dev)
+	}
+	return nil
+}
+
+func TestCheckEmbeddedSeedForEachKindOfBuild(t *testing.T) {
+	checkedIn, err := os.ReadFile("catalog-seed.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw, err := manifest.Parse(checkedIn)
+	stamped, err := manifest.Stamp(checkedIn, "2026-12-07")
 	if err != nil {
 		t.Fatal(err)
 	}
-	want, err := manifest.DevelopmentCatalogVersion(raw)
-	if err != nil {
-		t.Fatal(err)
+	dir := t.TempDir()
+	file := func(name string, body []byte) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, body, 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return path
 	}
-	if m.CatalogVersion != want || !strings.HasPrefix(want, "dev.") {
-		t.Fatalf("unstamped seed is named %q, want %q", m.CatalogVersion, want)
+	stampedFile, unstampedFile := file("stamped.json", stamped), file("unstamped.json", checkedIn)
+	cases := []struct {
+		name     string
+		embedded []byte
+		build    seedBuild
+		fails    string
+	}{
+		{name: "plain go test", embedded: checkedIn, build: seedBuild{history: true}},
+		{name: "script build from a checkout", embedded: stamped, build: seedBuild{scriptSeed: stampedFile, history: true}},
+		{name: "script build from a checkout that forgot to stamp", embedded: checkedIn, build: seedBuild{scriptSeed: unstampedFile, history: true}, fails: "embeds an unstamped seed"},
+		{name: "script build with an explicit date that forgot to stamp", embedded: checkedIn, build: seedBuild{scriptSeed: unstampedFile, publishedAt: "2026-12-07"}, fails: "embeds an unstamped seed"},
+		{name: "script build in a source archive without history", embedded: checkedIn, build: seedBuild{scriptSeed: unstampedFile}},
+		{name: "script build in a source archive with an explicit date", embedded: stamped, build: seedBuild{scriptSeed: stampedFile, publishedAt: "2026-12-07"}},
+		{name: "script build that embedded something else", embedded: checkedIn, build: seedBuild{scriptSeed: stampedFile, history: true}, fails: "the embedded seed is not"},
+		{name: "plain go test that embedded something else", embedded: stamped, build: seedBuild{}, fails: "the embedded seed is not the checked-in seed"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			err := checkEmbeddedSeed(tc.embedded, checkedIn, tc.build)
+			switch {
+			case tc.fails == "" && err != nil:
+				t.Fatal(err)
+			case tc.fails != "" && (err == nil || !strings.Contains(err.Error(), tc.fails)):
+				t.Fatalf("got %v, want an error containing %q", err, tc.fails)
+			}
+		})
 	}
 }
 
