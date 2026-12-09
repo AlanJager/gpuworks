@@ -15,9 +15,13 @@ package accelerator
 // 1ed5:0327, also class 0x0300 on mtgpu; upstream pci.ids names 0323, 0327
 // and 0328 all "MTT S4000", so there is no pciModels entry to add.
 //
-// Its cards are given out whole: there is no dGPU backend, and the features
-// beyond plain inference are not declared because none has been run on real
-// hardware yet.
+// Its cards are given out whole (no dGPU backend). Features declared below
+// were verified on MTT S4000 (mp_22, driver 5.2.0-server, custom S4000 vLLM
+// 0.28.1 runner image): engine sleep/wake with MUSA Graph (reused MemPool),
+// pipeline parallelism (Gloo CPU broadcast), MooncakeConnector PD
+// disaggregation (1P+1D SynthesizedHandoff), and two-node mp headless
+// inference (PP=2 and TP=2 over TCP with GLOO_SOCKET_IFNAME and
+// MCCL_SOCKET_IFNAME).
 var mthreadsVendor = vendorSpec{
 	id:         VendorMooreThreads,
 	brand:      "Moore Threads",
@@ -41,6 +45,12 @@ var mthreadsVendor = vendorSpec{
 	hostOS:          "linux",
 	hostArch:        "amd64",
 	explicitDevices: true,
+	supports: []Feature{
+		FeatureEngineSleep,
+		FeatureMultiNode,
+		FeaturePD,
+		FeaturePipelineParallel,
+	},
 	ownCatalogImage: true,
 
 	cardChecks: true,

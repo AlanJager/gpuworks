@@ -36,6 +36,20 @@ downloads and installs the released 1Cat-vLLM wheel at build time, unmodified:
 The image carries the license at `/opt/gpuworks/licenses/1Cat-vLLM.Apache-2.0.txt`
 (a copy of licenses/Apache-2.0.txt).
 
+The image built from `musa/Dockerfile.vllm-s4000` (`musa5.1.0-s4000-vllm0.28.1.dev29`)
+installs `mooncake-transfer-engine-musa` from PyPI and includes MUSA adaptations of
+upstream vLLM components (`musa/s4000/cumem_allocator.cpp` and `musa/s4000/qwen4_backport/`):
+
+    vLLM
+    https://github.com/vllm-project/vllm
+    Licensed under the Apache License, Version 2.0
+
+    Mooncake
+    https://github.com/kvcache-ai/Mooncake
+    Licensed under the Apache License, Version 2.0
+
+The image carries the license at `/opt/gpuworks/licenses/Apache-2.0.txt`.
+
 Image labels and user-visible strings
 -------------------------------------
 

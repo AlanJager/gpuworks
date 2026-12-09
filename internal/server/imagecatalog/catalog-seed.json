@@ -1,7 +1,7 @@
 {
   "schema_version": 6,
-  "catalog_version": "2026-12-09.a6b7fb32",
-  "sha256": "7f1a13c07e6b08ce5a7d85116861eddb7d1ec7cc03552c69bd99f4be0518f2db",
+  "catalog_version": "2026-12-09.2cd65320",
+  "sha256": "4c9ad524ff31aa3cdf7a9311e4f13b466792207388b55790c368c114c2f088b2",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -826,6 +826,27 @@
           "framework_version": "13.0",
           "arch": "amd64",
           "registry_digest": "sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f"
+        }
+      ]
+    },
+    {
+      "name": "vLLM · MUSA",
+      "engine": "vllm",
+      "purpose": "inference",
+      "framework": "musa",
+      "versions": [
+        {
+          "name": "musa5.1.0-s4000-vllm0.28.1.dev29-r1",
+          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1",
+          "engine_version": "0.28.1.dev29",
+          "framework_version": "5.1.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1"
+          ],
+          "notes": "vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4, Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3-Embedding-8B, and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph), vllm-mooncake PD disaggregation, and 2-node distributed mp inference. Carries native mp_22 cumem_allocator and _musa_fast_quant extensions, mooncake-transfer-engine-musa 0.3.14, and Qwen4Exp architecture support.\nrequires: engine, mooncake\nmodel: s4000",
+          "vllm_omni": false
         }
       ]
     },

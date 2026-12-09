@@ -301,6 +301,31 @@ items:
       the vendor's 4.3.6 image, see musa/README.md). Not hardware-validated: no S5000 host
       has been available.
 
+  - id: musa5.1.0-s4000-vllm0.28.1.dev29
+    revision: r1
+    vllm_omni: false
+    backend: musa
+    engine: vllm-s4000
+    platforms: [linux/amd64]
+    base: registry.mthreads.com/presale/devtech/vllm_s4000@sha256:c9d5f2e19545cdb33563bf0cd9de209929febda1d3bef153a34b6920243e64f6
+    args:
+      ENGINE_VERSION: "0.28.1.dev29"
+      FRAMEWORK_VERSION: "5.1.0"
+      MOONCAKE_VERSION: "0.3.14"
+    requires: [engine, mooncake]
+    base_note: >-
+      Vendor S4000 (arch mp_22, MUSA 5.1.0, vLLM 0.28.1.dev29) image from
+      registry.mthreads.com/presale/devtech/vllm_s4000:v0.28.0827, pinned by amd64
+      manifest digest.
+    note: >-
+      vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64.
+      Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4,
+      Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3-Embedding-8B,
+      and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph),
+      vllm-mooncake PD disaggregation, and 2-node distributed mp inference. Carries native
+      mp_22 cumem_allocator and _musa_fast_quant extensions, mooncake-transfer-engine-musa
+      0.3.14, and Qwen4Exp architecture support.
+
   # =======================================================================
   # NVIDIA CUDA
   # =======================================================================
