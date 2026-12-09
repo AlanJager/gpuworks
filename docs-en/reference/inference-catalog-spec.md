@@ -619,7 +619,7 @@ It only affects examples and initial values and never rewrites actual requests. 
 For `data_url` audio, supply a local WAV filename such as `"@reference.wav"` and prepare a few seconds of clear speech in WAV format before running the example. Use this field with a model and runner that support reference audio. The curl snippet uses `python3` to encode the file, and the Python snippet performs the same conversion before sending the request.
 
 Local WAV filenames apply to single-valued audio inputs. Both snippets save synthesized audio to `speech.wav` by default. An explicit supported `response_format` selects the matching extension, such as `speech.pcm`. Other formats use `speech.audio`. If that name matches a reference file, the snippets use a numbered filename. If the output file already exists, change the `output` path in the snippet before running it.
-These field values appear in the usage examples. Playground inputs and API request defaults are controlled by their own contract fields.
+These field values appear in the usage examples. Playground inputs and API request defaults are controlled by their own contract fields. Deployment and Playground speech examples can fill in a missing example voice from the selected template. Model-level examples and defaults take precedence.
 
 Playground merges `request_defaults` per page ([ADR 0015](../adr/0015-playground-request-composition.md)): form pages merge it into the request as fixed values; the chat page uses it to initialize the parameter panel, checking and filling the fields the panel has and putting the rest into "Extra parameters", where the user can change them. It does not rewrite requests that call the API directly; server-side default sampling belongs in the engine arguments (`--override-generation-config` for vLLM).
 
@@ -874,7 +874,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: cb98dec344064c257aaf84b6c93df2d9329bb8760be072aea372759f1f3d666f ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 12d472ae46153a026694fb8ffb7089512ec1a83a13843591517586bcb0d95cf3 ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 1e72298d021e805bb637a9104c27c7e5a3088de47cfc538580f0a748a073d93b ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 
