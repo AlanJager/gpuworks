@@ -24,12 +24,16 @@ import (
 // sessions' requests, and collections read the stores and the log file. A
 // server built without a debug tee (tests, embedding) runs without them: the
 // result is then a nil interface, which the API reads as "off".
-func newDiagnostics(cfg Config, st *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
+//
+// term is the leadership term's view of st (App.termStore): the sessions'
+// records, which the debug_session worker of the leader's terms ends and
+// shows, follow the term that wrote them.
+func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, obs *observability, px *proxy.Proxy, peers *memberBundles, log *slog.Logger) api.Diagnostics {
 	if cfg.DebugLog == nil {
 		return nil
 	}
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, diagnosticsScope{st}, log)
-	m.SetRecords(debugSessionRecords{st})
+	m.SetRecords(debugSessionRecords{term})
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnosticsSources{st: st, hub: h, logs: obs.Logs(), ux: obs.UX(), logFile: cfg.LogFile, dataDir: cfg.DataDir, backupsDir: installBackupsDir(cfg)})
 	if members := newClusterDiagnostics(cfg); members != nil {

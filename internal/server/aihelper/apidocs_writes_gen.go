@@ -43,7 +43,7 @@ var writeRouteDocs = map[string]string{
 
 	"DELETE /api/v1/platform-tokens/{}": "吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404",
 
-	"DELETE /api/v1/plugins/overrides/{}": "撤回覆盖，所有者最后推送的限制重新生效，返回 204；不存在回 404 `PLUGIN_OVERRIDE_NOT_FOUND`",
+	"DELETE /api/v1/plugins/overrides/{}": "撤回覆盖，所有者最后推送的限制重新生效，返回 204；不存在回 404 `PLUGIN_OVERRIDE_NOT_FOUND`；本服务器的 leader 任期在提交前结束时回 503 `PLUGIN_STATE_TERM_ENDED`，覆盖仍生效",
 
 	"DELETE /api/v1/plugins/{}": "停止并卸载，删掉它推送的全部内容并重新应用保持，返回 204；`purge=true` 连数据目录（含快照）一起移到 `.trash/`，并删掉数据标记。`confirm` 必须是此刻卸载影响（`GET …/impact`）的 `confirm`：没带、带错，或预览之后影响变了（插件又推送了、换了版本），都回 409 `PLUGIN_UNINSTALL_CONFIRM_REQUIRED`，`params` 为 `{id, confirm, held_nodes, users_affected, caps_lifted, features_locked, banners, overrides}`（除 `id`、`confirm` 外都是计数），应答体另带 `impact`（与 `GET …/impact` 相同），什么都不删。不带 purge 卸载后包目录与数据仍在，此时再带 `purge=true` 卸载即清除它们",
 
@@ -289,7 +289,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/plugins/install": "请求体是 `.gwpkg` 本身（`application/octet-stream`）。没带或带错 `approve` 时回 409 `PLUGIN_APPROVAL_REQUIRED`，`params` 给出 `id`、`version`、`approve_hash` 以及它涵盖的 `permissions`、`roles`（逗号分隔），另有它与当前已装版本相比的差异（首次安装时相对于空）：`from_version`，`permissions_added`/`permissions_removed`（`权限=风险等级`），`roles_*`、`capabilities_*`（`名称@版本`）、`features_*`、`routes_*`（`方法 路径 访问级别`）、`host_setup_*`（`类型 vendor_id:product_id`）、`devices_*` 各一对 `_added`/`_removed`，以及 `ui_mode`、`isolation`（变了才是 `旧->新`），每个键都在、没有内容时为空串；什么都不装；带对了返回 `{plugin, previous?, unchanged}`。`enable` 缺省为 `false`；装在已启用的版本之上时保持启用。控制面集群上回 409 `PLUGIN_CLUSTER_UNSUPPORTED`（`params` 为 `{action:\"install\", id:\"\"}`），不读请求体、什么都不装（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 的修订（2026-12-09））",
 
-	"POST /api/v1/plugins/overrides": "请求体 `{owner, kind, entry, action, value?, reason}`：放松插件 `owner` 推送的一条限制，返回 201 与覆盖本身。`kind` 为 `node_holds`（`entry` 是十进制节点 id，`action` 只能是 `delete`）或 `fleet_capacity`（`entry` 是 `max_nodes_with_cards` 或 `max_cards`，`action` 为 `delete`，或带调高后上限 `value` 的 `loosen`）；`reason` 必填，最多 1024 字节。字段缺失或格式不对回 400 `FIELD_INVALID`；不满足覆盖规则回 422 `PLUGIN_OVERRIDE_REJECTED`（`params.rule`：`not_restrict`、`no_entry`、`action`、`not_looser`，`reason` 超过 1024 字节为 `reason`，提交前插件又推送改了这一条为 `superseded`）",
+	"POST /api/v1/plugins/overrides": "请求体 `{owner, kind, entry, action, value?, reason}`：放松插件 `owner` 推送的一条限制，返回 201 与覆盖本身。`kind` 为 `node_holds`（`entry` 是十进制节点 id，`action` 只能是 `delete`）或 `fleet_capacity`（`entry` 是 `max_nodes_with_cards` 或 `max_cards`，`action` 为 `delete`，或带调高后上限 `value` 的 `loosen`）；`reason` 必填，最多 1024 字节。字段缺失或格式不对回 400 `FIELD_INVALID`；不满足覆盖规则回 422 `PLUGIN_OVERRIDE_REJECTED`（`params.rule`：`not_restrict`、`no_entry`、`action`、`not_looser`，`reason` 超过 1024 字节为 `reason`，提交前插件又推送改了这一条为 `superseded`）；本服务器的 leader 任期在提交前结束时回 503 `PLUGIN_STATE_TERM_ENDED`，什么都没写，向当前的 leader 重新提交",
 
 	"POST /api/v1/plugins/{}/disable": "停止并不再启动，返回该包；它推送的表照常执行，并按掉线计算宽限",
 

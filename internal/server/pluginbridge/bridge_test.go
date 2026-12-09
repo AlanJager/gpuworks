@@ -121,6 +121,25 @@ func (w *world) open() *Bridge {
 
 func (w *world) openRunning() (*Bridge, *refusingSpawner) {
 	w.t.Helper()
+	sp := &refusingSpawner{}
+	b := w.openStopped(sp)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- b.Run(ctx) }()
+	w.t.Cleanup(func() {
+		cancel()
+		if err := <-done; err != nil {
+			w.t.Errorf("run: %v", err)
+		}
+	})
+	waitBridgeRunning(w.t, b)
+	return b, sp
+}
+
+// openStopped opens a bridge over the world whose plugin host starts processes
+// with sp, and does not run it.
+func (w *world) openStopped(sp pluginhost.Spawner) *Bridge {
+	w.t.Helper()
 	// The refusing spawner starts no process. Permit only these fixture
 	// packages when Landlock is unavailable, retaining their signed grants.
 	pkgs, err := extpkg.NewHost(extpkg.Setup{
@@ -133,7 +152,6 @@ func (w *world) openRunning() (*Bridge, *refusingSpawner) {
 	if w.offered != nil {
 		pkgs.Verifier.Offered = w.offered
 	}
-	sp := &refusingSpawner{}
 	dyn := featuregate.NewDynamicSet(w.static)
 	owners := map[featuregate.Key]string{}
 	for _, f := range w.static {
@@ -153,17 +171,7 @@ func (w *world) openRunning() (*Bridge, *refusingSpawner) {
 	if err != nil {
 		w.t.Fatal(err)
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() { done <- b.Run(ctx) }()
-	w.t.Cleanup(func() {
-		cancel()
-		if err := <-done; err != nil {
-			w.t.Errorf("run: %v", err)
-		}
-	})
-	waitBridgeRunning(w.t, b)
-	return b, sp
+	return b
 }
 
 // Fixtures that promise a running bridge must wait until Run is active before

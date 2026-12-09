@@ -1178,6 +1178,7 @@
     "PLUGIN_STATE_CONNECTION_REPLACED": "插件 {{id}} 通过已被服务器替换的进程或包版本的连接推送了 {{kind}} 状态。",
     "PLUGIN_STATE_STALE": "该插件推送的 {{kind}} 状态版本为 {{generation}}，但服务器已持有版本 {{held}}。",
     "PLUGIN_STATE_NOT_SAVED": "服务器未能保存该插件的 {{kind}} 状态，因此没有生效，插件会重新推送。",
+    "PLUGIN_STATE_TERM_ENDED": "变更保存之前本服务器已不再是集群的 leader，因此没有任何部分生效。请重新提交，由当前的 leader 处理。",
     "PLUGIN_DOWN": "插件 {{plugin}} 自 {{since}} 起掉线，它设定的内容继续生效。",
     "PLUGIN_CLOCK_CORRECTED": "插件时钟已由 {{by}} 从 {{from}} 校正为 {{to}}。",
     "PLUGIN_CLOCK_CORRECTION_TOO_LARGE": "一次时钟校正最多只能调整 {{max_days}} 天。",

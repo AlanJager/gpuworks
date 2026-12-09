@@ -63,7 +63,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		leaderterm.Leader("server_dial_redial",
 			leaderterm.Forgets("the redial backoff is memory; a new term dials every stored server_dial node at once from zero backoff, and a dial the term cut is made again"),
 			func(ctx context.Context) {
-				a.hub.RunServerDialReconnect(ctx, a.cfg.ServerDialReconnectInterval)
+				a.hub.RunServerDialReconnect(ctx, a.cfg.ServerDialReconnectInterval, a.termStore.ServerDialNodesContext)
 			}),
 		// The independent SSH path after ordinary reconnects exhaust.
 		leaderterm.Leader("ssh_recovery",

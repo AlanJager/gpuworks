@@ -264,6 +264,10 @@ func pluginErrorStatus(err error) int {
 		return http.StatusRequestEntityTooLarge
 	case messages.ErrorPluginSnapshotFailed:
 		return http.StatusInternalServerError
+	case messages.ErrorPluginStateTermEnded:
+		// Nothing was written and the leader takes it: sent again, it
+		// commits there.
+		return http.StatusServiceUnavailable
 	}
 	return http.StatusUnprocessableEntity
 }
