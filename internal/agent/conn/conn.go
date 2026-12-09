@@ -98,7 +98,11 @@ type Handlers interface {
 	OnRPC(ctx context.Context, method string, params json.RawMessage) (any, error)
 	RuntimeDriverName() string
 	// StreamLogs writes a container's logs (identified by ref = instance uuid)
-	// into w until ctx is cancelled or the container ends.
+	// into w, one line each. A follow runs until ctx is cancelled (its error)
+	// or ends with a reason, returned as a *proto.LogtailEnd (the container
+	// stopped, the runtime's log reader keeps ending, no reader opens), which
+	// handleLogtail sends to a server that accepts it as the stream's end
+	// frame.
 	StreamLogs(ctx context.Context, ref string, follow bool, w io.Writer) error
 	StreamModelArchive(ctx context.Context, path string, w io.Writer) error
 	ReceiveModelArchive(ctx context.Context, path string, r io.Reader) error
