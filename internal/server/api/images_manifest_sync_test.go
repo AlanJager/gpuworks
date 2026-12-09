@@ -414,7 +414,13 @@ func TestSyncImageForceReachesThePullUnsourced(t *testing.T) {
 func TestChannelUsesSelectionAwareCatalogForStatusAndSync(t *testing.T) {
 	run := newImageManifestRun(t)
 	c := newTestChannel(t)
-	c.publishImageCatalog(imagecatalog.SeedJSON())
+	// A channel publishes the seed a release build stamped (ADR 0040); this
+	// test binary embeds the checked-in, unstamped one.
+	stamped, err := manifest.Stamp(imagecatalog.SeedJSON(), "2026-12-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.publishImageCatalog(stamped)
 	c.index.ImageCatalogV4 = c.index.ImageCatalog
 	want := c.imagePath
 	c.publishImageCatalog([]byte(upstreamManifest))

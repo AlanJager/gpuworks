@@ -36,9 +36,21 @@ var ErrConflict = manifest.ErrConflict
 // whose version always differs (ADR 0040, amendment 2026-12-09).
 func Seed() (manifest.Manifest, error) {
 	m, err := manifest.Parse(seedJSON)
-	if err != nil || !m.IsUnstamped() {
+	if err != nil {
 		return m, err
 	}
+	return named(m)
+}
+
+// named gives an unstamped catalog its development version, wherever it comes
+// from: the embedded seed of a build outside the script, or the checked-in
+// file uploaded by hand. Two different unstamped catalogs so get different
+// versions, and "unstamped" is never recorded or written to deprecated_since.
+func named(m manifest.Manifest) (manifest.Manifest, error) {
+	if !m.IsUnstamped() {
+		return m, nil
+	}
+	var err error
 	m.CatalogVersion, err = manifest.DevelopmentCatalogVersion(m)
 	return m, err
 }
@@ -74,6 +86,9 @@ func ImportManifest(st *store.Store, body []byte) (manifest.Result, error) {
 	}
 	if m.IsLegacyProjection() {
 		return manifest.Result{}, ErrLegacyProjection
+	}
+	if m, err = named(m); err != nil {
+		return manifest.Result{}, fmt.Errorf("%w: %v", ErrManifestInvalid, err)
 	}
 	return manifest.ImportOfficial(m, manifestSink{store: st}, manifest.ImportOptions{})
 }

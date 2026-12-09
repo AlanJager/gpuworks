@@ -6,7 +6,10 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // TestEmbeddedSeedIsTheStampedOneWhenBuiltThroughTheScript checks the seed
@@ -56,5 +59,41 @@ func TestEmbeddedSeedIsTheStampedOneWhenBuiltThroughTheScript(t *testing.T) {
 	}
 	if m.CatalogVersion != want || !strings.HasPrefix(want, "dev.") {
 		t.Fatalf("unstamped seed is named %q, want %q", m.CatalogVersion, want)
+	}
+}
+
+// An upload of the checked-in, unstamped seed is named like a development
+// build's embedded seed: it never records "unstamped" as the catalog version.
+func TestImportingAnUnstampedCatalogRecordsItsDevelopmentVersion(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "catalog_unstamped"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	checkedIn, err := os.ReadFile("catalog-seed.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := manifest.Parse(checkedIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want, err := manifest.DevelopmentCatalogVersion(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := ImportManifest(st, checkedIn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.CatalogVersion != want {
+		t.Fatalf("imported version %q, want %q", result.CatalogVersion, want)
+	}
+	stamped, err := manifest.Stamp(checkedIn, "2026-12-07")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result, err := ImportManifest(st, stamped); err != nil || !strings.HasPrefix(result.CatalogVersion, "2026-12-07.") {
+		t.Fatalf("stamped import: %q, %v", result.CatalogVersion, err)
 	}
 }

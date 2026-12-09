@@ -137,7 +137,7 @@ Omni declarations from the system catalog are stored with the image rows in the 
 ### Manifest Format
 
 The embedded seed uses schema 6 and the server also imports schemas 2 through 5. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
-`IMAGE_MANIFEST_INVALID`. `catalog_version` is required, takes the form `<date>.<first-8-content-hash-characters>` with the date as `YYYY-MM-DD` (the generator refuses any other format), and is used for display, logging and equality checks. The optional `sha256` is a content integrity hash (calculated over canonical JSON with the `sha256` field set to an empty value); if present, a mismatch causes rejection.
+`IMAGE_MANIFEST_INVALID`. `catalog_version` is required. A published catalog has the form `<date>.<first-8-content-hash-characters>` with the date as `YYYY-MM-DD`; the seed in the repository is unstamped and reads `unstamped`, which an import records as `dev.<first-8-content-hash-characters>`, as a server built without `scripts/seed_catalog.sh` does ([ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)). It is used for display, logging and equality checks. The optional `sha256` is a content integrity hash (calculated over canonical JSON with the `sha256` field set to an empty value); if present, a mismatch causes rejection.
 
 ```json
 {
@@ -263,7 +263,7 @@ runtime explanation.
 
 <!-- translation-source-sha256: 44da4d03f0fdf2954910dad439ef763ecf153d02c4f3ef541aa61922e0c03c57 ### Updating the Catalog -->
 
-<!-- translation-source-sha256: 88aa1ffe6ec6e32882b855e890c4e36935d390bb633a275d8c2307a5c8e83d7c ### Manifest Format -->
+<!-- translation-source-sha256: 842990e9054547cfa22dae1370badc38e7c07c271f25af881b72031815b4e954 ### Manifest Format -->
 
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 

@@ -137,7 +137,7 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
 ### manifest 格式
 
 内嵌种子使用 schema 6，兼容导入 schema 2 至 5。schema 6 的 `vllm_omni` 声明成品是否包含 vLLM-Omni，省略表示未知。schema 4 加入自动选用约束（`auto_select`、`registry_digest`），schema 5 加入每个版本的 KV 卸载声明 `kv_offload`（[ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)）。渠道同时发布去掉新字段的 schema 5、4、3 投影供旧版服务读取：旧版服务按它认识的字段重算 `sha256`，新字段会让校验失败。遇到不支持的 schema 返回 HTTP 400
-`IMAGE_MANIFEST_INVALID`。`catalog_version` 必填，形如 `<日期>.<内容 hash 前 8 位>`，日期为 `YYYY-MM-DD`（生成器拒绝其他格式），用于展示、日志与更新时的等值比较；可选的 `sha256` 是正文完整性哈希（按 `sha256` 字段置空后的规范 JSON 计算），存在时不匹配即拒绝。
+`IMAGE_MANIFEST_INVALID`。`catalog_version` 必填，发布的目录形如 `<日期>.<内容 hash 前 8 位>`，日期为 `YYYY-MM-DD`；仓库里的种子未盖章，写作 `unstamped`，导入时与不经 `scripts/seed_catalog.sh` 构建的 server 一样记为 `dev.<内容 hash 前 8 位>`（[ADR 0040](../adr/0040-signed-multi-source-distribution.md#补充2026-12-09内嵌镜像目录在构建时盖章)）。它用于展示、日志与更新时的等值比较；可选的 `sha256` 是正文完整性哈希（按 `sha256` 字段置空后的规范 JSON 计算），存在时不匹配即拒绝。
 
 ```json
 {
