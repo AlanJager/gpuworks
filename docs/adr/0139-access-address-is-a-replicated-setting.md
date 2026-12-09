@@ -1,6 +1,6 @@
 # ADR 0139: 访问地址是一条复制的平台设置，核对通过才保存，agent 与控制台收敛到它；入口健康检查按三类回答
 
-日期：2026-12-09 · 状态：提议中（产品决定已于 2026-12-09 定：问题 1–8 全部采纳推荐，见「产品决定」）。修订 [ADR 0025](0025-server-holds-no-external-address.md) 决策 1、2 与「后果」第 2 条，修订 [ADR 0051](0051-agent-launch-configuration-file.md) 决策 2；补充 [ADR 0109](0109-member-serving-state.md) 决策 10、13、14。企业版的入口工具（keepalived 的生成与下发、控制台扩容）见企业版 ADR 0046 的 2026-12-09 修订。
+日期：2026-12-09，同日按评审修订 · 状态：提议中（产品决定已于 2026-12-09 定：问题 1–8 全部采纳推荐，见「产品决定」）。修订 [ADR 0025](0025-server-holds-no-external-address.md) 决策 1、2 与「后果」第 2 条，修订 [ADR 0051](0051-agent-launch-configuration-file.md) 决策 2，修订 [ADR 0109](0109-member-serving-state.md) 决策 4（路径表加一行）、决策 10（参考入口的健康检查）与决策 14（业务库读取失败时的 503 带拒绝代码）。企业版的入口工具（keepalived 的生成与下发、控制台扩容）见企业版 ADR 0046 的 2026-12-09 修订。
 
 ## 背景
 
@@ -8,7 +8,7 @@
 
 - **没有地方存它。** [ADR 0025](0025-server-holds-no-external-address.md) 删掉了设置页的「访问入口」，规定 server 不存储、不推断自己的对外地址，地址由拿到它的一方给出。当时要解决的是四个互相冲突的隐式来源与推断（请求 `Host`、`public_url`、出口网卡兜底）。企业版控制台扩容的「扩容后的访问地址（选填）」只做一次连通性检查：请求该地址的 `/healthz`，任何 200 都算「可访问」，不入库、不改 agent；所以别的服务的 `/healthz` 也会被判为本平台。
 - **agent 只认安装时写下的地址。** `gpuworks-agent.conf` 的 `SERVER` 由 `gpuworks-agent configure` 写一次，它是唯一的写入方（[ADR 0051](0051-agent-launch-configuration-file.md) 决策 2）。server 记录的节点 `server_url` 只用于显示、SSH 恢复和重装命令，改它不改节点。agent 在 hello 里报告自己拨的地址，server 只在节点详情里提示管理员采用，不自己采用：任何持有节点令牌的人都能报告任意地址。ADR 0025「后果」第 2 条写明换入口后已装节点不会自动跟着变。
-- **控制台用浏览器地址预填。** 添加节点、云实例安装、API 密钥页的网关地址与部署示例都用 `window.location.origin`（ADR 0025 决策 2）。管理员经成员 1 的地址打开控制台，生成的安装命令和网关示例就指向成员 1。
+- **控制台用浏览器地址预填。** 添加节点、云实例安装、Kubernetes 与 Slurm 条目表单、API 密钥页的网关地址、部署示例、MCP 都用 `window.location.origin`（ADR 0025 决策 2）。管理员经成员 1 的地址打开控制台，生成的安装命令和网关示例就指向成员 1。
 - **单机扩成三成员之后入口仍是成员 1**（企业版 ADR 0044 决策 11）：数据已三副本，但成员 1 停机时 agent 与控制台连不上，扩容前接入的 agent 只能逐台重装或手改配置文件。
 
 另外，带迁移的集群升级里，[ADR 0109](0109-member-serving-state.md) 决策 13 让业务从停止到重新开放这一段在每个成员上都回 503 `CLUSTER_UPGRADE_IN_PROGRESS`，readyz 同样回 503。按参考形态只认 readyz 200 的入口在这段时间把所有成员摘掉：参考 HAProxy 入口实测约 24 s 没有可用后端，客户端拿到不带码的断连（GWKS-987）；只认 200 的 keepalived 检查同样会让 VIP 找不到可去的成员。
@@ -20,127 +20,201 @@
 1. **访问地址是一条复制的平台设置，放在开源核心（产品决定 1）。** 新设置键 `access_address`，值是唯一的具名类型 `store.AccessAddress{URL string}`（整体读写的不透明快照，键常量的注释写明类型；不存任何能推导的事实）。没有这一项表示「未设置」，行为与今天相同。
    - 它是集群范围的事实，所有成员必须看到同一个值，按 [ADR 0120](0120-member-local-data-in-a-cluster.md) 的规则不放在成员本地：`server.yaml`、企业版的 `cluster.yaml` 都不是它的存放处（`cluster.yaml` 只是集群工具的输入）。
    - `// Ownership: platform.`（[ADR 0094](0094-tenant-as-ownership-scope.md) 决策 9）：它描述的是控制面本身，不属于任何租户。
-   - URL 的格式与节点 `server_url` 相同（`normalizeInstallServerURL`：`http` 或 `https`、有主机、可带反向代理的路径前缀、去掉末尾的 `/`）。
-   - 核对结果、持有者、收敛进度都不入库：它们是此刻的观察，读取时算出（带短缓存，见决策 7）。
+   - 保存的值用节点 `server_url` 的同一个函数规整（`internal/server/api/nodes_core.go` 的 `normalizeInstallServerURL`：`http` 或 `https`、有主机、可带反向代理的路径前缀、去掉末尾的 `/`）。与 agent 报告的拨号地址比较时，两边都经 `proto.NormalizeServerURL`（hub 保存 hello 的 `server_url` 时用的就是它）。
+   - 访问地址指向 agent 接入的那个监听功能（`serverconfig.FunctionAgent`）：它的主要用途是 agent 收敛。控制台与网关是否也用它，见决策 7。
+   - 核对结果、持有者、钉扎集合、收敛进度都不入库：它们是此刻的观察，由 leader 在内存里维护（决策 3、8）。
    - 单机同样可以设置：放在反向代理或四层负载均衡后面的单机、换了地址的单机，同样需要 agent 收敛到新地址。
-   - **与 ADR 0025 的关系（修订其决策 1）。** 0025 删掉的是会互相覆盖的隐式来源与推断。这里只有一个来源，由管理员显式给出，并且保存前由 server 核对它确实回到本平台（决策 3）；server 仍不推断地址，没有设置时一切照旧。API 上收 `server_url` 的地方（创建节点、SSH 纳管、云厂商安装）仍然必填、仍以调用方给的为准，server 不拿访问地址替换调用方给的值。
+   - **与 ADR 0025 的关系（修订其决策 1）。** 0025 删掉的是会互相覆盖的隐式来源与推断。这里只有一个来源，由管理员显式给出，并且保存前由 server 核对它确实回到本平台（决策 3）；server 仍不推断地址，没有设置时一切照旧。API 上收 `server_url` 的地方（创建节点、SSH 纳管、云厂商安装）仍然必填、仍以调用方给的为准。唯一的例外是 Kubernetes 与 Slurm 条目记录的 `server_url`：保存访问地址时由 server 改写（决策 9，产品决定 6）。
 
-2. **只有管理员能改；核对不通过不保存（产品决定 2）。** 路由 `GET /api/v1/access-address`、`POST /api/v1/access-address/check`（只核对、不保存）、`PUT /api/v1/access-address`（核对通过才保存）、`DELETE /api/v1/access-address`（清除，agent 保留各自当前的地址）。全部 `JWT(admin)`；写操作记审计事件（[ADR 0104](0104-audit-events.md)）；新路由进路由清单。
+2. **只有管理员能改；核对不通过不保存（产品决定 2）。** 路由 `GET /api/v1/access-address`、`POST /api/v1/access-address/check`（只核对、不保存）、`PUT /api/v1/access-address`（核对通过才保存）、`DELETE /api/v1/access-address`（清除，agent 与条目保留各自当前的地址）。全部 `JWT(admin)`；写操作记审计事件（[ADR 0104](0104-audit-events.md)）；新路由进路由清单。
    - `PUT` 在同一个请求里重新核对，不信任客户端带来的「已核对」；不通过回 409 和逐项结果（决策 3），什么都不保存。
-   - 已经保存的地址之后变坏（例如 VIP 没人持有了）时，设置页显示核对失败，地址不自动清除。
+   - 已经保存的地址之后变坏（例如 VIP 没人持有了）时，设置页显示核对失败，地址不自动清除；核对不通过期间不向 agent 下发（决策 8）。
+   - **明文 `http` 的访问地址可以保存，只用于控制台预填，不迁移任何 agent，也不改写 Kubernetes 与 Slurm 条目。** 没有 TLS，agent 无法在发出令牌之前确认对端（见「威胁模型」）。保存结果与设置页写明这一点，并给出两条出路：改用 `https`，或在各节点上执行 `gpuworks-agent configure`。不采用「拒绝保存 `http`」：今天大量单机走明文 HTTP，拒绝保存会让它们连控制台预填也用不上。
+   - **待决：成员 VIP 入口今天只有明文。** 企业版 ADR 0046 决策 8：成员 VIP 入口转发成员自己的 HTTP 端口，集群安装不配置 TLS，原生 TLS 也不接受通配监听，所以这种入口的访问地址只能是 `http`，按上一条，它的 agent 不会自动迁移，产品决定 4 在这种入口上落空。出路（成员入口支持原生 TLS；或允许「当前地址本来就是 `http` 的 agent」迁到经当前会话校验过入口证明的 `http` 地址）待产品决定，定下后修订本条。
    - 企业版集群工具（安装、扩容）在入口建好之后用同一个 `PUT` 写入，用的是它本来就持有的管理员凭据；不另开写入路径。
 
 3. **核对：经这个地址到达的是本平台的一个就绪成员，并且答案稳定。** 由处理请求的进程执行（集群里业务请求本来就转给 leader），总时限 10 s：
    1. **格式**：不合格回 `ACCESS_ADDRESS_INVALID`（`field`、`reason`）。
    2. **解析**：主机名在执行核对的进程上解析，得到一组 IPv4/IPv6 地址；解析失败回 `ACCESS_ADDRESS_LOOKUP_FAILED`（`host`）。
-   3. **不是成员自己的地址**：集群里，解析出的任一地址等于成员关系里某个成员的地址时拒绝，`ACCESS_ADDRESS_IS_MEMBER`（`member`）：成员 1 停机正是要避免的情形。单机不做这一项。
-   4. **入口证明**：经这个地址请求三次决策 4 的 `GET /api/v1/entry-proof?nonce=<随机 128 位>`，每次新开连接、间隔 0.5 s。TLS 校验与 agent 拨号相同（同一份信任配置）。连不上、超时、TLS 不通过、不是证明格式的回答回 `ACCESS_ADDRESS_UNREACHABLE`（`reason`：`connect`、`timeout`、`tls`、`http`，`http` 时带 `status`）。证明不成立回 `ACCESS_ADDRESS_NOT_THIS_PLATFORM`（`reason`：`not_gpuworks`、`other_platform`、`proof_invalid`、`superseded_generation`）。
-   5. **答者就绪**：每个回答里的成员都报告自己就绪，并且在成员关系里是在线的投票成员；否则 `ACCESS_ADDRESS_HOLDER_NOT_READY`（`member`、`refusal`，后者是该成员此刻的拒绝代码）。
-   6. **落在成员上的地址恰好一个持有者**：经成员通道问每个成员「这些地址里有没有配在你的网卡上」（决策 5）。有成员持有时就是「VIP 落在成员上」：持有者必须恰好一个（0 个回 `ACCESS_ADDRESS_VIP_NOT_HELD`；多于 1 个回 `ACCESS_ADDRESS_VIP_HELD_BY_SEVERAL`，带 `members`），并且三次证明都来自它（否则 `ACCESS_ADDRESS_HOLDER_UNSTABLE`，带 `members`）。没有成员持有时按外部入口（负载均衡、域名）处理，三次证明可以来自不同的就绪成员。有成员问不到时结论是「未知」（`ACCESS_ADDRESS_CHECK_INCOMPLETE`，带 `members`），不算通过。
+   3. **不是成员自己的监听**：集群里，解析出的某个地址与端口正好是成员关系里某个成员的 HTTP 监听（成员地址加该成员 agent 功能的端口）时拒绝，`ACCESS_ADDRESS_IS_MEMBER`（`member`）：成员 1 停机正是要避免的情形。只比地址不比端口会误拒落在成员主机上、换了端口的负载均衡；那种入口虽然随主机一起停，但它是管理员的选择，不在这里拦。单机不做这一项。
+   4. **成员版本一致**：经成员通道向每个成员调用决策 5 的 `/_member/entry-addresses`（第 7 步本来就要调用）。有成员回 404（还在跑没有这条调用的旧版本，集群升级进行中）时拒绝，`ACCESS_ADDRESS_MEMBERS_MIXED`（`members`）：旧成员也不回答入口证明，核对结论没有意义。升级完成后重新核对即可。
+   5. **入口证明**：经这个地址请求三次决策 4 的 `GET /api/v1/entry-proof?nonce=<随机 128 位>`，每次新开连接、间隔 0.5 s。TLS 用执行核对的 server 进程自己的信任根（系统根）校验，并记下每次看到的叶子证书公钥（SPKI）的 SHA-256，组成本次核对的钉扎集合（决策 8 下发给 agent）。连不上、超时、TLS 不通过、不是证明格式的回答回 `ACCESS_ADDRESS_UNREACHABLE`（`reason`：`connect`、`timeout`、`tls`、`http`，`http` 时带 `status`）。证明不成立回 `ACCESS_ADDRESS_NOT_THIS_PLATFORM`（`reason`：`not_gpuworks`、`other_platform`、`proof_invalid`、`superseded_generation`）。
+   6. **答者就绪**：每个回答里的成员都报告自己就绪，并且在成员关系里是在线的投票成员；否则 `ACCESS_ADDRESS_HOLDER_NOT_READY`（`member`、`refusal`，后者是该成员此刻的拒绝代码）。单机的证明不带就绪（决策 4），由执行核对的进程自己做一次与 readyz 相同的业务库读取来判断。
+   7. **落在成员上的地址恰好一个持有者**：用第 4 步的回答（决策 5）。有成员持有时就是「VIP 落在成员上」：持有者必须恰好一个（0 个回 `ACCESS_ADDRESS_VIP_NOT_HELD`；多于 1 个回 `ACCESS_ADDRESS_VIP_HELD_BY_SEVERAL`，带 `members`），并且三次证明都来自它（否则 `ACCESS_ADDRESS_HOLDER_UNSTABLE`，带 `members`）。没有成员持有时按外部入口（负载均衡、域名）处理，三次证明可以来自不同的就绪成员。有成员问不到（超时、连不上，不是 404）时结论是「未知」（`ACCESS_ADDRESS_CHECK_INCOMPLETE`，带 `members`），不算通过。
    - 结果是逐项的列表（每项 `id`、`status`（只用 `proto.Check*`）、码与参数），由 server 下发，控制台只展示（[ADR 0067](0067-runtime-outcomes-as-codes.md)）。每个码在同一改动里补 en/zh 文案与错误码参考的一行。
+   - 码定义在 `internal/server/messages`（只在 server 内使用）；参数用带类型的字段。
 
-4. **入口证明端点 `GET /api/v1/entry-proof`。** 由收到请求的进程自己回答，不转发、不读库、不鉴权，与 readyz 同一路径类（ADR 0109 决策 4 的路径表加一行，契约测试由同一张表驱动），成员业务关闭时照样回答。
+4. **入口证明端点 `GET /api/v1/entry-proof`：只回指纹与签名。** 由收到请求的进程自己回答，不转发、不鉴权、成员业务关闭时照样回答，每个监听器都回答（与 `/healthz` 一样不属于某个监听功能）。
    - 请求带 `nonce`（16–64 个十六进制字符，否则 400）。回答 200，`Cache-Control: no-store`，正文：
-     - 集群成员：`{"kind":"member","member":<成员密钥指纹>,"generation":<集群代际>,"ready":<bool>,"refusal":<此刻的拒绝代码或空>,"certificate":<成员证书 PEM>,"signature":<成员私钥对 "gpuworks-entry-proof\n" 与 nonce、member、generation、ready、refusal 的签名>}`。核对方用本集群的 CA 校验证书链与签名，证书里的集群身份不是本集群就是 `other_platform`。`ready` 与 `refusal` 取自与 readyz 相同的判断（`memberstate.Ready`），不另做判断。
-     - `generation` 是集群代际（ADR 0138，尚未合入；以它合入时的字段为准）：低于执行核对的进程所知的代际时回 `superseded_generation`。恢复之后用旧数据目录起来的成员同属一个集群 ID、证书也有效，只看证书分不出它。0138 合入之前没有这个字段，核对跳过这一项。
-     - 单机：`{"kind":"single","ready":true,"proof":<HMAC>}`，HMAC 的键是本进程启动时随机生成、只在内存里的 32 字节；核对方就是同一个进程，用同一个键验证。经地址回到的若是别的进程，验证不过，回 `other_platform`。
-   - 回答里没有可读的配置与名字，集群身份只在证书里（成员之间的 TLS 今天已经出示同一张证书）。每个来源地址限速（每秒 5 次）。
-   - readyz 不带身份：它的约定是「响应不含任何配置、身份或计数」，并且外部探针每 2 秒调用一次；证明只在核对时调用。
+     - 集群成员：`{"kind":"member","member":<成员密钥指纹>,"generation":<集群代际>,"ready":<bool>,"refusal":<此刻的拒绝代码或空>,"signature":<成员私钥对 "gpuworks-entry-proof\n" 与 nonce、member、generation、ready、refusal 的签名>}`。不回证书：证书的 SAN 里有成员的地址、主机名与集群 ID，成员证书今天只在 9001、9002、9443 上出示，这些端口可以对客户端网络关闭，HTTP 端口不能。核对方按指纹在本地的成员关系里找到该成员的证书，用它校验签名；指纹不在成员关系里就是 `other_platform`。
+     - `ready` 与 `refusal` 取自与 readyz 相同的判断，不另做判断：今天它分在 `memberForward.serveReadiness`（`internal/server/app/member_readiness_dqlite.go`）与业务闸门的准入判断（`internal/server/app/business_handler_gate.go`）两处，实施时抽成一个返回（就绪、拒绝代码）的函数，readyz 与证明都调用它；ADR 0109 决策 1 的 `memberstate` 落地后改为它的 `Ready`。
+     - `generation` 是集群代际（成员关系与集群代际的 ADR，尚未合入；以它合入时的字段为准）：低于执行核对的进程所知的代际时回 `superseded_generation`。恢复之后用旧数据目录起来的成员同属一个集群 ID、密钥也有效，只看签名分不出它。那份 ADR 合入之前没有这个字段，核对跳过这一项。
+     - 单机：`{"kind":"single","proof":<HMAC>}`，HMAC 的键是本进程启动时随机生成、只在内存里的 32 字节；核对方就是同一个进程，用同一个键验证。经地址回到的若是别的进程，验证不过，回 `other_platform`。单机的证明不读库、不带就绪（决策 3 第 6 步）。
+   - **今天要改的路径**（0109 决策 1 的路径表还没有落地，探针路径分散在几处）：成员上，在 `memberForward` 里与 `serveReadiness` 同处回答，并加进 `memberProbe`（`internal/server/app/member_forward.go`，不转发、拒绝不计数）；业务闸门对它与对 readyz 一样不等待、不经准入（`business_handler_gate.go`）；加进 `platformRecoveryRoutes`（`internal/server/api/platform_limit.go`）、`route_actions.go` 的不鉴权表（`notManagementAuthenticated`）与 `route_sessions.go` 的 `routeControlPlane`；`serverconfig.FunctionOf` 对它返回空（每个监听器都回答）。单机由 api 的路由直接回答。路径表落地后，这些合并为表里的一行（修订 0109 决策 4：新增路径类 `probe_entry`，「本成员回答，业务开放与否都答」）。
+   - 每个来源地址每秒 5 次；计数放在固定上限的表里（4096 个来源，满了淘汰最久未用的），内存有界。
+   - readyz 不带身份：它的约定是「响应不含任何配置、身份或计数」，并且外部探针每 2 秒调用一次；证明只在核对与 agent 迁移时调用。
 
-5. **成员报告自己持有哪些入口地址。** 成员通道加一条成员自己的调用 `/_member/entry-addresses`（ADR 0109 决策 5：只有被接纳的成员能调用），请求是一组 IP，回答是其中配在本机网卡上的那些（读 `net.InterfaceAddrs()`，不执行外部命令）。只在核对与状态读取时按需调用（决策 7 的缓存），不做周期性上报。
+5. **成员报告自己持有哪些入口地址。** 成员通道加一条成员自己的调用 `/_member/entry-addresses`（`/_member/` 前缀，ADR 0109 决策 5：只有被接纳的成员能调用，公开监听上一律 404），请求是一组 IP，回答是其中配在本机网卡上的那些（读 `net.InterfaceAddrs()`，不执行外部命令）。只在核对与状态读取时按需调用（决策 7 的缓存），不做周期性上报。
    - 同一个事实给企业版的「管理服务」页签显示 VIP 持有者，也给 GWKS-980、GWKS-855 的修复一个可靠的输入：本成员何时失去入口地址。
 
-6. **入口健康检查按 readyz 的回答分三类；参考入口据此配置（GWKS-987）。** readyz 本身不变。`docs/explanation/control-plane-cluster.md`「入口的健康检查」一节增加这张表，参考入口与企业版生成的 keepalived 都按它配置：
+6. **入口健康检查按 readyz 的回答分三类；参考入口据此配置（GWKS-987）；读取失败的 503 也带拒绝代码（修订 0109 决策 10、14）。** `docs/explanation/control-plane-cluster.md`「入口的健康检查」一节增加这张表，参考入口与企业版生成的 keepalived 都按它配置：
 
    | 类 | readyz 的回答 | 入口应当 |
    |---|---|---|
    | 就绪 | 200，正文 `{"status":"ready"}` | 正常转发 |
-   | 应答 | 503 且带 `X-Gpuworks-Refusal`（成员自己的闸门给出的拒绝，包括升级窗口的 `cluster_upgrade`），并且代码不是要运维处理的持久拒绝（`proto.RefusalPersists` 为真的那些，如 `member_revoked`、`identity_conflict`，以及 ADR 0138 的 `cluster_data_superseded`） | 没有就绪成员时仍转给它，让客户端拿到带码、带 `Retry-After` 的 503 |
+   | 应答 | 503 且带 `X-Gpuworks-Refusal`（成员自己的闸门给出的拒绝，包括升级窗口的 `cluster_upgrade` 与下面的 `business_reads_failed`），并且代码不是要运维处理的持久拒绝（`proto.RefusalPersists` 为真的四个：`member_revoked`、`cluster_identity_conflict`、`target_not_current`、`forward_peer_not_admitted`；成员关系与集群代际的 ADR 合入后还有它的 `cluster_data_superseded`） | 没有就绪成员时仍转给它，让客户端拿到带码、带 `Retry-After` 的 503 |
    | 无应答 | 连接被拒绝、超时（检查超时 2 s）、其他任何状态，503 不带该头，或带的是持久拒绝 | 不转发 |
 
-   - 今天每个 readyz 的 503 都带这个头（`businessRefusals.mark` 总是写它，不认识的代码写成 `other`），持久拒绝不带 `Retry-After`（`answerNotReady`），所以三类只凭状态码与头就能区分。
+   - **今天有一条 503 不带这个头**：`api.WriteReadiness(w, false)`（`internal/server/api/readiness.go`）。成员在后台业务库读取失败时用它（`member_readiness_dqlite.go` 的 `businessReadsFailed`），单机每次不就绪都用它（`api.ready`）。按这张表，这样的成员会落到「无应答」，与死掉的成员同档；但它进程活着、能回答带码的 503。所以给这条路径加上拒绝头，代码是新的非持久拒绝 `business_reads_failed`（定义在 `internal/proto`，与其余拒绝代码一起；不带 `Retry-After` 改为带 `proto.ConnectRetryAfterSeconds`）。这修订 0109 决策 14「读取失败时 503 不带拒绝代码」那一条，`docs/explanation/control-plane-cluster.md` 同步。正文仍是不带配置与身份的固定文本。
+   - 加上之后，readyz 的每个 503 都带这个头（`businessRefusals.mark` 总是写它，不认识的代码写成 `other`），持久拒绝不带 `Retry-After`（`answerNotReady`），所以三类只凭状态码与头就能区分。旧版本的成员读取失败时仍不带头，在入口看来是「无应答」，升级之后自动改善。
    - 「应答」类不区分其余的拒绝代码：没有就绪成员时，一个回 `no_known_leader` 的少数派成员也比一个连不上的成员好，客户端拿到可重试的回答而不是复位。只有没有就绪成员时才轮到它，不会把流量从就绪成员引走。
-   - 参考 HAProxy：三个成员各写两行，主服务器检查只认 200，`backup` 服务器检查「200，或 503 并带 `X-Gpuworks-Refusal` 头且不是持久拒绝」。主服务器全部 DOWN 时 HAProxy 才用 backup，升级窗口里客户端拿到成员的 `CLUSTER_UPGRADE_IN_PROGRESS`，而不是 `<NOSRV>` 断连。`http-check expect` 的具体写法在实施时用参考版本的 HAProxy 在 L3 核对；参考版本不支持按头判断时，文档写明退化为今天的行为。GWKS-987 按这一条修文档与验收。
+   - 参考 HAProxy（修订 0109 决策 10 的参考入口）：三个成员各写两行，主服务器检查只认 200，`backup` 服务器检查「200，或 503 并带 `X-Gpuworks-Refusal` 头且不是持久拒绝」。主服务器全部 DOWN 时 HAProxy 才用 backup，升级窗口里客户端拿到成员的 `CLUSTER_UPGRADE_IN_PROGRESS`，而不是 `<NOSRV>` 断连。按状态码加头判断要用多条 `http-check expect`，参考版本定为 HAProxy 2.2 及以上，写法在实施时用该版本在 L3 核对；低于 2.2 的站点只能按今天的形态配置，文档写明它在升级窗口里的表现，这样的站点不在 GWKS-987 的修复范围内。GWKS-987 按这一条修文档与验收。
    - keepalived：企业版用两个检查脚本给出三档优先级（企业版 ADR 0046 的 2026-12-09 修订）。
    - 检查的间隔、`fall`、`rise`、超时仍是 ADR 0109 决策 10、14 给出的值（`standard`：`interval 2`、`fall 2`、`rise 2`、`timeout 2`；`slow-storage` 含带延迟的写法：`fall 3`，其余相同）。
 
-7. **读取面与控制台的预填（修订 ADR 0025 决策 2）。**
-   - `GET /api/v1/access-address` 返回 `{url, check, holder?, convergence}`：`check` 是决策 3 的逐项结果（同一进程上缓存 5 s，页面打开期间每 10 s 读一次）；`holder` 是持有者成员（VIP 落在成员上时）；`convergence` 是决策 8 的各状态计数，每个状态最多带 20 个节点样例。计数由收敛工作者增量维护（节点状态变化时加减），读取不扫全部节点。
-   - 设置了访问地址时，server 随字典接口下发 `default_server_url`；控制台凡是用 `window.location.origin` 预填 server 地址的地方（添加节点、云实例安装、API 密钥页的网关地址、部署示例、MCP、Kubernetes 与 Slurm 条目表单）改用它预填，用户仍可以改。没有设置时下发空值，控制台保持今天的行为。API 照旧以调用方传入的地址为准（决策 1）。
-   - 控制台「设置」里新增「访问地址」卡片：当前地址、逐项核对结果、持有者、agent 收敛进度（按状态计数，可展开节点与码）、「检查」「保存」「清除」。文案写问题、修法与操作，不堆灰色说明。
+7. **读取面与控制台的预填，按监听功能分开（修订 ADR 0025 决策 2）。**
+   - `GET /api/v1/access-address` 返回 `{url, check, holder?, convergence, entries}`：`check` 是决策 3 的逐项结果（同一进程上缓存 5 s，页面打开期间每 10 s 读一次）；`holder` 是持有者成员（VIP 落在成员上时）；`convergence` 是决策 8 的各状态计数（带 `known` 与 `total`，见决策 8「server 侧」），每个状态最多带 20 个节点样例；`entries` 是决策 9 的 Kubernetes 与 Slurm 条目状态。计数由收敛工作者增量维护，读取不扫全部节点。
+   - 设置了访问地址时，server 随字典接口下发三个默认地址，控制台凡是用 `window.location.origin` 预填的地方按功能取用，用户仍可以改：
+     - `agent`：总是访问地址。用于添加节点、云实例安装、Kubernetes 与 Slurm 条目表单。
+     - `console`：控制台功能与 agent 功能由同一个监听器提供时是访问地址，否则为空。用于 MCP 端点、平台令牌页的 `curl` 示例。
+     - `gateway`：网关功能与 agent 功能由同一个监听器提供时是访问地址，否则为空。用于 API 密钥页的网关地址、部署示例、Playground 的代码示例、批处理 API 用法。
+     - 为空的照旧用浏览器地址。监听器按功能分到不同端口（`serverconfig.FunctionOf`）时，一个访问地址不可能同时是三者，所以不替它们猜。
+   - 没有设置时三个都下发空值，控制台保持今天的行为。API 照旧以调用方传入的地址为准（决策 1）。
+   - 控制台「设置」里新增「访问地址」卡片：当前地址、逐项核对结果、持有者、agent 收敛进度（按状态计数，可展开节点与码）、条目状态、「检查」「保存」「清除」，对退回的节点有「重试」（决策 8）。文案写问题、修法与操作，不堆灰色说明。
 
-8. **agent 收敛到访问地址：期望状态，保存即自动迁移，先试拨再切换，只在确认期内退回（产品决定 4、5、6；修订 ADR 0051 决策 2 与 ADR 0025「后果」第 2 条）。**
-   - **下发。** `Registered` 增加 `access_url`（可省略）；访问地址变化时，server 经控制通道发一条新的控制消息 `access.address`（`{url}`）。这是期望状态：每次接入都随 `Registered` 再给一次，离线的节点下次接入时收到，重复下发无副作用。
-   - **谁处理。** agent 侧由连接的所有者（`internal/agent/conn`）处理，`internal/agent/app/owners_test.go` 的所有者表加一行；不往 `NodeRuntime` 加字段、方法或 `OnRPC` 的 case（[ADR 0066](0066-agent-state-by-owner-and-lifetime.md) 决策 8）。
+8. **agent 收敛到访问地址：期望状态，保存即自动迁移，钉扎与证明通过之后才发令牌，只在确认期内退回（产品决定 4、5、6；修订 ADR 0051 决策 2 与 ADR 0025「后果」第 2 条）。**
+   - **下发。** 期望状态是 `proto.AccessAddress{URL, Pins}`：`Pins` 是 leader 最近一次通过的核对得到的钉扎集合（决策 3 第 5 步，SPKI 的 SHA-256）。`Registered` 增加可省略的 `access_address`；访问地址或钉扎集合变化时，server 经控制通道发控制消息 `access.address`（同一个类型，另带 `Retry`，见「退回」）。每次接入都随 `Registered` 再给一次，离线的节点下次接入时收到，重复下发无副作用。只在访问地址是 `https`、并且 leader 手上有一次通过的核对时下发；钉扎集合只在 leader 内存里（新 leader 先核对一次再下发），不入库。
+   - **谁处理。** agent 侧由连接的所有者（`internal/agent/conn`）处理，新类型 `accessAddressMigration` 持有迁移的全部状态与它自己的锁；`internal/agent/app/owners_test.go` 的所有者表加一行；不往 `NodeRuntime` 加字段、方法或 `OnRPC` 的 case（[ADR 0066](0066-agent-state-by-owner-and-lifetime.md) 决策 8）。
    - **能力协商。** agent 的 hello 在 `Caps` 里宣告 `access_address`。不宣告的旧 agent 不下发，状态记为「需要升级 agent」，升级后自动收敛。
-   - **配置文件的第二个写入方（修订 ADR 0051 决策 2）。** 切换由 agent 自己改写 `gpuworks-agent.conf`，与 `configure` 一样经 `agentconf.Write` 整份写临时文件再改名；`agentconf` 仍是字段与读写的唯一定义处。新增键 `FALLBACK_SERVER`，只在确认期内存在；旧版本的 agent 按 0051 决策 1 忽略不认识的键。地址实际来自命令行 flag 或环境变量（0051 决策 4、5：没有配置文件的旧安装，或临时覆盖）时，改文件不会生效，agent 不切换，报告 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE`（`reason`：`no_config_file`、`flag_override`、`env_override`），状态显示为「需要重装 agent」。
-   - **步骤**（agent 的当前地址已等于 `access_url` 时什么都不做）：
-     1. **试拨**：以 `Hello.Smoke` 经新地址做一次完整的握手（WebSocket、yamux、hello，用本节点的令牌），不登记会话，与 `gpuworks-agent smoke` 同一路径。令牌只在本平台的库里，握手成功同时证明新地址回到的是本平台。失败时不切换，报告 `AGENT_ACCESS_ADDRESS_PROBE_FAILED`（`reason`：`dns`、`connect`、`timeout`、`tls`、`rejected`、`other`），按 1、2、4……至多 30 分钟退避重试，期望状态变了立即重试。
-     2. **写配置**：`SERVER` 换成新地址，`FALLBACK_SERVER` 记旧地址。
-     3. **改拨**：随机等待 0–5 s（打散同时收到消息的节点）后结束当前控制连接、拨新地址。这是一次普通重连：数据通道退役，上面的推理流跑到结束（[ADR 0096](0096-inference-streams-survive-a-session-move.md)），新会话替换旧会话（[ADR 0110](0110-session-migration.md)）。
-     4. **确认或退回**：经新地址收到 `Registered` 即确认，删除 `FALLBACK_SERVER`。切换后 10 分钟内一次也没有经新地址登记成功，并且旧地址试拨成功，才改回旧地址，下次接入时报告 `AGENT_ACCESS_ADDRESS_REVERTED`（`reason` 是最后一次失败的类别）。确认之后不再退回：那之后新地址不通是入口故障，退回成员地址会把故障藏起来，也违反「成员地址不是受支持的入口」。
-   - **server 侧。** 节点经新地址登记、hello 报告的 `server_url` 等于访问地址时，把节点的 `server_url` 写成访问地址，并入登记本来就有的那次写入，不另开事务。这是 server 自己下发的值经 agent 用令牌确认，不违反「server 不采用 agent 报告的任意地址」。
+   - **配置文件的第二个写入方（修订 ADR 0051 决策 2）。** 切换由 agent 自己改写 `gpuworks-agent.conf` 的 `SERVER`，与 `configure` 一样经 `agentconf.Write` 整份写临时文件再改名；`agentconf` 仍是字段与读写的唯一定义处，不增加键。地址实际来自命令行参数或环境变量（0051 决策 4、5：没有配置文件的旧安装、临时覆盖、Kubernetes 的 DaemonSet）时，改文件不会生效，agent 只做下面的步骤 1（试拨），不切换，报告 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE`（`reason`：`no_config_file`、`flag_override`、`env_override`）连同试拨结果。
+   - **迁移记录**：同一次迁移的状态放一条记录，存在 agent 状态目录的 `access-address.json`（`accessAddressMigration` 是唯一的读写方，整份写临时文件再改名）：`{target, previous, switched_at, reverts, next_try_at}`。期望地址变了，整条丢弃重来；确认之后删除文件。agent 重启后读回它，确认期从 `switched_at` 接着算，不重新计时。
+   - **步骤**（agent 的当前地址已等于期望地址时什么都不做）：
+     1. **试拨，令牌最后发**：对新地址的每个连接都钉扎：TLS 先按系统信任根校验，再要求叶子证书的 SPKI 在 `Pins` 里，不在就断开（`pin_mismatch`）。在钉住的连接上请求 `entry-proof`（带 agent 自己的随机数），把回答经**当前已认证的控制会话**交给 server 校验（控制通道上由 agent 发起的请求 `access.address.verify`）；server 用决策 4 的规则校验（成员签名或单机 HMAC），不成立回原因。两步都通过之后，才在钉住的连接上以 `Hello.Smoke` 做一次完整握手（WebSocket、yamux、带令牌的 hello），不登记会话，与 `gpuworks-agent smoke` 同一路径。失败时不切换，报告 `AGENT_ACCESS_ADDRESS_PROBE_FAILED`（`reason`：`dns`、`connect`、`timeout`、`tls`、`pin_mismatch`、`proof_rejected`、`rejected`、`other`），按 1、2、4……至多 30 分钟退避重试，期望状态变了立即重试。
+     2. **写记录与配置**：先写迁移记录（`switched_at`、`previous`），再把 `SERVER` 换成新地址。
+     3. **改拨**：随机等待 0–5 s（打散同时收到消息的节点）后结束当前控制连接、拨新地址。这是一次普通重连：数据通道退役，上面的推理流跑到结束（[ADR 0096](0096-inference-streams-survive-a-session-move.md)），新会话替换旧会话（[ADR 0110](0110-session-migration.md)）。切换之后 agent 与今天一样按系统信任根信任这个地址，不再钉扎（见「威胁模型」）。
+     4. **确认或退回**：经新地址收到 `Registered` 即确认，删除迁移记录。切换后 10 分钟内一次也没有经新地址登记成功、并且旧地址试拨成功（同样不带令牌先确认可达，旧地址是 agent 之前登记成功过的地址），才改回旧地址，下次接入时报告 `AGENT_ACCESS_ADDRESS_REVERTED`（`reason` 是最后一次失败的类别，`reverts` 是第几次）。确认之后不再退回：那之后新地址不通是入口故障，退回成员地址会把故障藏起来，也违反「成员地址不是受支持的入口」。
+   - **退回之后：有上限、有退避。** 退回后 `Registered` 仍会下发同一个期望地址；agent 按记录里的 `next_try_at` 等待再试：第 1 次退回后 30 分钟，第 2 次后 2 小时，第 3 次退回后不再自动尝试这个地址，状态停在 `reverted`。期望地址变了，或管理员在设置页对这些节点点「重试」（`access.address` 带 `Retry`，清掉记录里的退回次数），才重新开始。「重试」按[批量操作的实现规则](../dev/batch-operations.md)做：范围是所选节点或「全部已退回」的当前筛选结果，逐条返回码。
+   - **回报**：agent→server 的状态是 `proto.AccessAddressStatus{URL, State, Code, Reason, Reverts, ProbeOK}`，`State` 与 `Reason` 是 `internal/proto` 里带类型的常量，码 `AGENT_ACCESS_ADDRESS_*` 也定义在 `internal/proto`（agent 与 server 共用，[ADR 0067](0067-runtime-outcomes-as-codes.md)）。状态变化时经控制消息 `access.address.status` 上报，并且每次 hello 都带上当前状态（`Hello.AccessAddress`）。
+   - **server 侧。** 节点的状态放在 hub 的会话记录里，与 `runtimeProxy` 一样不入库；收敛工作者（新包 `internal/server/accessaddress` 的 `Converger`，自带锁，按节点的计数，节点删除时纯内存的 `Forget`）只在 leader 上运行（agent 的会话都在 leader 上）。换主或 server 重启后，新 leader 上计数从空开始，agent 随会话迁移重新 hello 时带回自己的状态，计数随之恢复；读取面给出 `known` 与 `total`，没有恢复完时控制台显示「统计中」。分页遍历在新 leader 上从头再走一次，期望状态幂等。`app` 只做构造与适配，不往 `Run` 里加协程。
+   - 节点经新地址登记、hello 报告的 `server_url` 等于访问地址时，把节点的 `server_url` 写成访问地址，并入登记本来就有的那次写入，不另开事务。这是 server 自己下发的值经 agent 用令牌确认，不违反「server 不采用 agent 报告的任意地址」。
    - **节流。** 访问地址保存后，收敛工作者按节点分页遍历一次，对在线节点每秒至多下发 20 个（1000 节点约 50 s，加上 agent 的随机等待）；不按事件全量扫描，进度计数增量维护。
-   - **状态**（每个节点一个，由 server 推出，不入库）：`converged`、`switching`、`probe_failed`（带码）、`reverted`（带码）、`not_persistable`（带码）、`offline`（下次接入时收敛）、`agent_upgrade_needed`、`not_applicable`（`server_dial` 节点：server 拨它，没有 server 地址，[ADR 0051](0051-agent-launch-configuration-file.md) 决策 6）。
-   - **Kubernetes 与 Slurm 接入的节点一起迁。** 访问地址保存时，同时把这些集群条目记录的 `server_url` 改成访问地址，之后生成的清单与 setup 脚本用它；节点上的 agent 照样按期望状态收敛。Pod 重建或节点重新接入时 agent 的配置回到清单里原来的地址，下次接入时再收敛一次（旧地址仍要可达）。条目在它的节点还有没收敛的时提示重新应用，这个提示由节点的收敛状态推出，不新增持久化事实。
-   - **回滚**：把访问地址改回旧值或清除就是回滚，走同一条路径。agent 只在试拨成功后才切换，填错的地址带不走 agent。
+   - **状态**（每个节点一个，由 server 推出，不入库）：`converged`、`switching`、`probe_failed`（带码）、`reverted`（带码与次数）、`not_persistable`（带码）、`entry_reapply`（Kubernetes 节点，等条目重新应用，决策 9）、`offline`（下次接入时收敛）、`agent_upgrade_needed`、`insecure_address`（访问地址是 `http`，不迁移）、`not_applicable`（`server_dial` 节点：server 拨它，没有 server 地址，[ADR 0051](0051-agent-launch-configuration-file.md) 决策 6）。
+   - **回滚**：把访问地址改回旧值或清除就是回滚。改回旧值走同一条路径；清除时 agent 保留各自当前的地址。在「威胁模型」的前提下，填错的地址带不走 agent：试拨的钉扎、证明与握手任何一步不通过都不切换。
 
-9. **成员之间的连接永不经访问地址。** 数据库（9001）、成员会话（9002）、加入与证书（9443）只用成员关系里的成员地址与双向 TLS：成员通道、数据库连接、加入令牌里的地址都来自成员关系，不读访问地址。VIP 以 `/32` 加在网卡上，不是网段路由的首选源地址，所以成员发往对等方的连接的源地址仍是成员地址（对等方按成员地址核对接纳）。这一点由测试守住（「验证」）。
+9. **Kubernetes 与 Slurm 条目随访问地址改写，Kubernetes 条目重新应用清单（产品决定 6；决策 1 的例外）。**
+   - **为什么 agent 自己迁不过去。** Kubernetes 的 DaemonSet 以 `--server=<条目地址>` 启动 agent（`internal/server/kubemanifest/kubemanifest.go` 的清单模板），命令行参数优先于配置文件（`cmd/gpuworks-agent/launch.go` 的 `resolve`），所以这些 agent 按决策 8 只能报 `flag_override`，永远不切换。不采用「让配置文件优先于参数」：那会改变所有 agent 的优先级规则（0051 决策 4、5），牵涉太广。Slurm 的 agent 经 `install.sh` 安装，地址在配置文件里，按决策 8 自己迁移；但 Slurm 控制节点上 setup 写下的 `SERVER_URL`（`internal/server/slurmboot`）在 `check.sh` 重装 agent 与查询令牌状态时仍会使用。
+   - **改写。** 保存 `https` 访问地址时，server 在同一个事务里把每个 Kubernetes 与 Slurm 条目的 `server_url` 改写为访问地址（`store/kube_cluster.go`、`store/slurm_cluster.go` 上「ADR 0025：由调用方给出」的注释改为「由调用方给出，或保存访问地址时改写为它（ADR 0139）」）。清除访问地址不改条目；改回旧值走同一条路径；明文 `http` 的访问地址不改写条目。条目之后仍可单独编辑；需要与访问地址不同的地址（例如另一网络里的 Kubernetes 集群经别的地址到达）时，管理员把它改回，下一次保存访问地址会再次改写它。按条目排除的开关不做，等有现场需要再定。
+   - **Kubernetes 条目的 agent 先试拨。** 它们收到期望状态后只做决策 8 的步骤 1（同样的钉扎与证明），报告 `flag_override` 连同试拨结果，状态 `entry_reapply`。
+   - **产品管理的条目自动重新应用**（`ProviderID` 非空：server 用云厂商为这次操作签发的 kubeconfig 做 server-side apply，与 `POST /api/v1/kube/clusters/{uuid}/apply` 同一路径）：条目的在线 agent 全部试拨成功后，server 重新生成清单并应用，DaemonSet 滚动更新，pod 以新地址启动；条目之间串行，一次一个；结果写审计。有 agent 试拨失败时不应用，条目显示失败的码与节点，管理员可在条目页手动应用。条目没有在线 agent 时直接应用（没有 agent 会因此离线）。
+   - **手工条目**：server 到不了那个集群。条目显示「需要重新应用」，给出与编辑条目时相同的那一行命令（`dto.KubeClusterEdit.Commands`：先删 PriorityClass，再 `kubectl apply`）。
+   - **「需要重新应用」不入库**，由 server 推出：条目在线 agent 的拨号地址（hub 会话里已有的 hello `server_url`）有与条目地址不同的，就是需要。
+   - **Slurm 条目**：server 无从知道控制节点上的配置是否已更新，所以不显示状态，只在保存结果与访问地址卡片里列出 Slurm 条目与在控制节点上重新运行 setup 的命令。没有重新运行时，`check.sh` 重装的 agent 先连旧地址，再按决策 8 迁移（旧地址仍要可达）。
 
-10. **不做的事。**
+10. **成员之间的连接永不经访问地址。** 数据库（9001）、成员会话（9002）、加入与证书（9443）只用成员关系里的成员地址与双向 TLS：成员通道、数据库连接、加入令牌里的地址都来自成员关系，不读访问地址。VIP 以 `/32` 加在网卡上，不是网段路由的首选源地址，所以成员发往对等方的连接的源地址仍是成员地址（对等方按成员地址核对接纳）。这一点由测试守住（「验证」）。
+
+11. **不做的事。**
     - 生成、下发 keepalived 或任何负载均衡的配置（企业版 ADR 0046）。
     - 给 agent 下发多个地址，或在入口不通时退回成员地址。
     - VIP 漂移时在途连接的处理（GWKS-855、980、915）：VIP 离开一台仍在运行的成员时，终止在它上面的连接既收不到字节也收不到复位，内核已不能以 VIP 为源地址发包。决策 5 给这些单的修复提供输入，修复本身不在本 ADR。
+
+## 威胁模型
+
+- **保护什么**：节点令牌。持有它就能以该节点登记，拿到下发给节点的任务与凭据。
+- **信任什么**：管理员；server 一端的当前控制会话（agent 已经用令牌在上面登记）；agent 迁移前所连的地址（它已在那里登记成功，确认期内的退回也只回到它）。
+- **攻击者可能做到**：
+  1. 控制部分 agent 看到的 DNS（分区解析、保存之后改记录），让同一个主机名在 agent 那里解析到别处；
+  2. 位于 agent 与入口之间，终止 TLS 后再转发到真正的入口（中继）；或只转发 TCP；
+  3. 在访问地址上运行别的服务，或让访问地址回到另一个集群；
+  4. 恢复之后，用旧数据目录起来一个成员。
+- **保证**（前提：访问地址是 `https`，并且 server 有一次通过的核对）：agent 只在新地址出示的证书公钥在 server 核对时观察到的集合里、并且 server 经当前已认证会话确认入口证明成立之后，才把令牌发往新地址。
+  - 情形 1 与终止 TLS 的中继（情形 2）拿不出钉住证书的私钥，连接在发令牌之前断开。
+  - 只转发 TCP 的中继读不到令牌，与今天任何一段网络路径相同。
+  - 情形 3 拿不出本集群成员的签名或本进程的 HMAC。
+  - 情形 4：集群代际低于所知代际时证明不成立（成员关系与集群代际的 ADR 合入后）。
+- **不保证**：
+  - 明文 `http` 的访问地址：无法在发令牌之前确认对端，所以不迁移任何 agent（决策 2）。
+  - 钉住证书的私钥泄露，或同一张证书被别的服务共用：钉扎挡不住，入口证明仍要求本集群的签名，但转发到本平台的中继可以拿到证明；这时只剩证书私钥的保管。
+  - 切换之后：agent 与今天一样按系统信任根信任这个地址；钉扎只在切换那一刻用，所以证书轮换不影响已经迁移的 agent。
+  - 证书轮换期间尚未迁移的 agent 报 `pin_mismatch`；leader 每次核对通过都刷新钉扎集合（保存、页面打开期间的定期核对、新 leader 上任后的第一次核对），这些 agent 随之重试。
+  - 管理员填了自己控制、确实转发到本平台的地址：管理员是被信任方。
 
 ## 不采用的方案
 
 - **访问地址放在 `server.yaml` 或 `cluster.yaml`。** 成员本地，三台可能不一致，改了要重启；违反「必须复制的事实不放在成员本地」（ADR 0120）。`cluster.yaml` 是集群工具的输入，server 不读它。
 - **放在企业版。** 单机放在反向代理后面、单机换地址时同样需要；agent 与协议在开源，企业版不能单独改，最后两边都要改。
 - **恢复 ADR 0025 之前的推断（请求 `Host`、出口网卡）。** 0025 的理由仍然成立；这里只接受管理员显式给出、核对过的一个地址。
-- **readyz 带上集群身份。** readyz 被外部探针高频调用，约定是不含身份；身份校验只在核对时需要。
-- **只比对一个不签名的集群 ID。** 任何服务都能照抄一个字符串；签名由成员证书背书，伪造不了。
+- **readyz 带上集群身份。** readyz 被外部探针高频调用，约定是不含身份；身份校验只在核对与迁移时需要。
+- **只比对一个不签名的集群 ID。** 任何服务都能照抄一个字符串；签名由成员密钥背书，伪造不了。
+- **入口证明附上成员证书。** 证书暴露成员的地址、主机名与集群 ID；核对方从成员关系里本来就有证书。
+- **把成员证书指纹或集群 CA 当作新地址的 TLS 钉扎。** HTTP 端口出示的是站点的证书（或负载均衡的证书），不是成员证书；成员证书只用在成员之间的端口上。所以 TLS 层钉的是核对时观察到的证书公钥，成员身份另由入口证明的签名确认。
+- **把成员公钥下发给 agent，让 agent 自己校验证明。** 单机的 HMAC 无法由 agent 校验，两种形态要两条路径；交给当前会话上的 server 校验只有一条，agent 不需要任何密钥。
+- **试拨时先发令牌（今天的 `Hello.Smoke`）再判断。** 令牌在确认对端之前就离开了 agent。
+- **拒绝保存明文 `http` 的访问地址。** 走明文的单机会连控制台预填也用不上；不迁移 agent 已经守住了令牌。
+- **让 Kubernetes 的 agent 以配置文件优先。** 改变所有 agent 的优先级规则（0051 决策 4、5）；重新应用清单是 Kubernetes 本来的方式。
 - **server 采用 agent 报告的地址。** 持有令牌就能报告任意地址；今天的规则保留，server 只确认自己下发的值。
-- **试拨用 `/healthz` 或普通 HTTP。** 证明不了地址回到本平台；令牌握手能证明。
+- **试拨用 `/healthz` 或普通 HTTP。** 证明不了地址回到本平台。
 - **核对不通过也允许保存（带确认）。** agent 本来就不会切到试拨不通的地址，保存它只会让每个节点都试拨失败。
 - **永不自动退回，或永远保留旧地址作后备。** 前者让入口刚坏的那几分钟里节点等管理员；后者等于给 agent 两个入口，与「只访问一个入口」的约定冲突。
+- **退回之后立即按期望状态再试、不设上限。** 入口反复「能握手、不能登记」时，节点每 10 分钟切换一次。
 - **存量 agent 由管理员按批选中后迁移。** 这正是要消除的手工步骤；1000 个节点要分多页操作。
 - **入口健康检查只认 200（今天的参考形态）。** 升级窗口与全体不就绪时入口把所有成员摘掉，客户端拿到断连而不是带码 503（GWKS-987）。
 - **让 readyz 在升级窗口回 200。** 入口会在真实不可用时继续送流量，而且分不出「升级」与「就绪」；三类回答保留了 503 的语义。
+- **业务库读取失败的成员留在「无应答」。** 它进程活着、能给客户端带码的 503，与死掉的成员同档会在全体读取变慢时把入口清空。
 
 ## 代价（按 1000 节点 / 3000 实例）
 
-- 保存一次访问地址：一次分页遍历、每秒至多 20 条控制消息，之后每个节点一次重连。与一次滚动升级里 agent 的重连量相当，被节流打散。
+- 保存一次访问地址：一次核对、一次分页遍历、每秒至多 20 条控制消息，之后每个节点一次试拨（三个短连接）与一次重连。与一次滚动升级里 agent 的重连量相当，被节流打散。
+- 每个节点试拨时 server 多处理一次 `access.address.verify`（一次签名校验或 HMAC）。
 - 每个节点确认时多更新一列，并入登记写入。
-- 核对时三次 HTTP 请求与每个成员一次成员通道调用；页面读取有 5 s 缓存。
-- agent 配置文件多一个只在确认期存在的键。
+- 核对时三次 HTTP 请求与每个成员一次成员通道调用；页面读取有 5 s 缓存；收敛未完成期间 leader 每 10 分钟核对一次以刷新钉扎集合。
+- agent 状态目录在迁移期间多一个小文件。
+- 产品管理的 Kubernetes 条目各重新应用一次清单，DaemonSet 按它的滚动策略重启 pod。
 
 ## 验证
 
-- **store**：设置键的读写、没有该键的旧数据、类型变更的读时兼容；所有权注释与实体清单的检查。
-- **核对**（不开库的部分先写）：每个码各一例，忠实的夹具：解析失败、连接被拒绝、超时、TLS 不受信任、对方回 200 但不是证明（今天扩容检查会误判为「可访问」的情形）、另一个集群的成员签发的证明、代际更低的成员签发的证明、证明里成员未就绪、三次证明来自不同成员（VIP 来回切换）、两个成员都持有地址、没有成员持有（外部入口，三次来自不同成员也通过）、一个成员问不到（结论未知）、地址是成员地址。
-- **入口证明端点**：路径表契约测试（不转发、不鉴权、不读库，成员业务关闭时照样回答）；签名的字面 wire JSON；随机数格式的 400；限速。
-- **API 契约**：四条路由进路由清单，覆盖鉴权、成功、校验、409 的逐项结果、404/405；DTO 用字面 JSON 比对，字典接口的 `default_server_url` 有与无两种。
-- **agent（`internal/agent/conn`）**：试拨成功后切换并改写配置；试拨失败不切换、退避、期望状态变化时立即重试；切换后 10 分钟没有登记且旧地址可用时退回，旧地址也不可用时不退回；确认后删除 `FALLBACK_SERVER`、不再退回；重复的期望状态不产生动作；地址来自 flag 或环境变量、没有配置文件时报 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE`；旧 agent 不宣告能力时 server 不下发。配置写入的失败、部分写入与原子替换。夹具经生产的拨号路径，不绕开 `Hello.Smoke`。
-- **hub 与收敛工作者**：节流上限、分页遍历、增量计数在节点上下线与状态变化时正确；确认写入并入登记事务；Kubernetes 与 Slurm 条目地址随保存更新。
+- **store**：设置键的读写、没有该键的旧数据、类型变更的读时兼容；所有权注释与实体清单的检查；保存时 Kubernetes 与 Slurm 条目改写与设置写入在同一事务，中途失败一起回滚。
+- **核对**（不开库的部分先写）：每个码各一例，忠实的夹具：解析失败、连接被拒绝、超时、TLS 不受信任、对方回 200 但不是证明（今天扩容检查会误判为「可访问」的情形）、指纹不在成员关系里的证明、代际更低的成员签发的证明、证明里成员未就绪、三次证明来自不同成员（VIP 来回切换）、两个成员都持有地址、没有成员持有（外部入口，三次来自不同成员也通过）、一个成员问不到（结论未知）、一个成员回 404（版本不一）、地址与端口是成员的监听、地址是成员地址但端口不同（通过）。规整：带末尾 `/`、大小写不同的主机名与 hello 报告的地址比较相等。
+- **入口证明端点**：成员上不转发、不鉴权、业务关闭时照样回答、拒绝不计数，`platformRecoveryRoutes`、路由清单与会话分类各一例；字面 wire JSON 里没有证书；随机数格式的 400；限速与来源表满时的淘汰。
+- **readyz**：成员后台读取失败、单机读取失败时 503 带 `X-Gpuworks-Refusal: business_reads_failed` 与 `Retry-After`；持久拒绝仍不带 `Retry-After`。
+- **API 契约**：四条路由进路由清单，覆盖鉴权、成功、校验、409 的逐项结果、404/405；DTO 用字面 JSON 比对；字典接口的三个默认地址在「未设置」「同一监听器」「按功能分端口」三种配置下的值；`http` 访问地址保存成功并标明不迁移。
+- **agent（`internal/agent/conn`）**：钉扎不符时不发 hello（夹具断言服务端一次 hello 也没收到）；证明被 server 拒绝时不发 hello；都通过后切换并改写配置；试拨失败不切换、退避、期望状态变化时立即重试；切换后 10 分钟没有登记且旧地址可用时退回，旧地址也不可用时不退回；agent 在确认期内重启后窗口接着算；确认后删除迁移记录、不再退回；三次退回后停止、`Retry` 后重新开始；重复的期望状态不产生动作；地址来自参数或环境变量、没有配置文件时报 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE` 并带试拨结果；旧 agent 不宣告能力时 server 不下发。配置与记录写入的失败、部分写入与原子替换。夹具经生产的拨号路径，不绕开 `Hello.Smoke`。
+- **hub 与收敛工作者**：节流上限、分页遍历、增量计数在节点上下线与状态变化时正确；换主后计数从 hello 恢复、`known` 与 `total` 正确；确认写入并入登记事务；`Forget` 之后不留该节点的任何状态。
+- **Kubernetes 与 Slurm**：产品管理的条目在全部试拨成功后经 server-side apply 重新应用（kube API 夹具断言 DaemonSet 的 `--server` 已换），有试拨失败时不应用；手工条目给出命令；「需要重新应用」按拨号地址推出；Slurm 条目列出 setup 命令；`http` 访问地址不改写条目；清除不改条目。
 - **成员之间的源地址**（`-tags=multiproc` 或 L3）：在持有 VIP 的成员上，到对等方 9001、9002、9443 的连接的本端地址是成员地址；这三个监听器都不在 VIP 上。
-- **控制台（RTL）**：访问地址卡片的加载、空、错误、成功与各核对项；安装抽屉与 API 密钥页在有无 `default_server_url` 时的预填。
-- **规模**：`GPUWORKS_FLEET_NODES=200` 的 churn 用例下保存一次访问地址，server CPU 秒数与改动前对比；增加一个 1000 节点的收敛用例（全部收敛的时长、server RSS 与 CPU 预算）。
-- **真机**：企业版 ADR 0046 的 2026-12-09 修订列出的真机验证计划。
+- **控制台（RTL）**：访问地址卡片的加载、空、错误、成功、各核对项、「统计中」、退回节点的「重试」；三个默认地址各自的预填页在有值与空值时的表现。
+- **规模**：`GPUWORKS_FLEET_NODES=200` 的 churn 用例下保存一次访问地址，server CPU 秒数与改动前对比；新增 1000 节点的收敛用例，预算初值：全部收敛不超过 120 s，server RSS 增量不超过 64 MiB，收敛期间 server CPU 秒数不超过同一用例不做迁移时的 1.2 倍。初值由实施的 PR 实测后定稿，之后只收不放。
+
+## 真机验证
+
+开源路径（单机与已有负载均衡）自己的门禁；VIP 落在成员上的部分见企业版 ADR 0046 的真机验证计划。列出，ADR 合入、实现完成后执行：
+
+1. **反向代理后的单机**：`https` 反向代理后保存访问地址；全部 agent 迁移、节点地址更新；控制台三个默认地址按监听配置取值。
+2. **已有负载均衡的三成员集群**（HAProxy 2.2 及以上，backup 写法）：保存；带迁移的集群升级期间经入口只看到 200 或带码 503。
+3. **主机名访问地址**：核对通过后，把一部分 agent 主机的解析指向另一台出示不同证书的 `https` 服务：这些 agent 报 `pin_mismatch`，那台服务的访问日志里没有 `/api/v1/agent/connect`。
+4. **退回**：保存后 10 分钟内让新地址只能握手、不能登记：agent 退回并报告，退避按 30 分钟、2 小时，第 3 次后停止；「重试」后重新开始。确认之后再让新地址不可达：不退回。
+5. **确认期内重启 agent**：窗口接着算，不重新计时。
+6. **Kubernetes**：产品管理的条目自动重新应用、pod 以新地址启动；手工条目显示命令，执行后收敛。
+7. **Slurm**：agent 自己迁移；不在控制节点重新运行 setup 时，删掉一个节点的 agent，`check.sh` 重装后先连旧地址再迁移。
+8. **`server_dial` 节点**：显示不适用，不受影响。
+9. **旧 agent**：显示需要升级；升级后自动收敛。
+10. **明文 `http` 访问地址**：能保存、控制台预填，agent 一个都不迁移，条目不改写。
+11. **换主**：收敛进行中停掉 leader，新 leader 上计数恢复、遍历继续。
 
 ## 实施
 
-1. （GWKS-993）设置键、核对、入口证明端点、成员持有地址的成员调用、读写路由；文档：`docs/reference/api.md`、`docs/explanation/control-plane-cluster.md` 的三类回答与参考 HAProxy、错误码与 en/zh 文案、`CONTEXT.md` 的「访问地址」，`docs-en` 同步。
-2. （GWKS-994）agent 的期望状态、试拨、切换与退回；收敛工作者与状态；Kubernetes 与 Slurm 条目地址的联动。
-3. （GWKS-993；收敛进度的展示随 GWKS-994）控制台：访问地址卡片、`default_server_url` 预填。
-4. （GWKS-993）ADR 0138 合入后：证明带 `generation`，核对比较代际。
+1. （GWKS-993）设置键、核对、入口证明端点（含今天的探针路径各处）、成员持有地址的成员调用、读写路由；readyz 读取失败时的拒绝头；文档：`docs/reference/api.md`、`docs/explanation/control-plane-cluster.md` 的三类回答与参考 HAProxy（2.2 及以上）、错误码与 en/zh 文案、`CONTEXT.md` 的「访问地址」，`docs-en` 同步。
+2. （GWKS-994）agent 的期望状态、钉扎与证明、试拨、切换、迁移记录与退回；`internal/proto` 的消息与码；收敛工作者与状态；Kubernetes 与 Slurm 条目的改写与重新应用。
+3. （GWKS-993；收敛进度与条目状态的展示随 GWKS-994）控制台：访问地址卡片、按功能的默认地址预填。
+4. （GWKS-993）成员关系与集群代际的 ADR 合入后：证明带 `generation`，核对比较代际。
 
 ## 后果
 
 - 扩容后的集群第一次有了「agent 不再指向成员 1」的产品路径（企业版 ADR 0044 决策 11 的缺口由此关闭）。
-- ADR 0025 的「server 不存自己的对外地址」改为「server 至多存一个由管理员给出并核对过的访问地址，只用于预填与 agent 收敛，不推断、不替换调用方给的地址」；「已装节点不会自动跟着变」不再成立。
-- ADR 0051 的「只有一个写入方」改为两个：`configure` 与访问地址的切换，都经 `agentconf.Write`。
+- ADR 0025 的「server 不存自己的对外地址」改为「server 至多存一个由管理员给出并核对过的访问地址，只用于预填与 agent 收敛，不推断；除 Kubernetes 与 Slurm 条目外不替换调用方给的地址」；「已装节点不会自动跟着变」在 `https` 访问地址下不再成立。
+- ADR 0051 的「只有一个写入方」改为两个：`configure` 与访问地址的切换，都经 `agentconf.Write`；迁移的过程状态在单独的 `access-address.json` 里，配置文件不增加键。
+- ADR 0109：路径表多一个 `probe_entry`；参考入口改为两档检查；业务库读取失败的 503 带 `business_reads_failed`。
 - 节点的 `server_url` 由 server 在 agent 确认后改写；管理员手工改节点地址的路由保留。
-- 参考 HAProxy 配置变长（主、备各三行）；文档写明旧形态在升级窗口里的表现（GWKS-987）。
+- 参考 HAProxy 配置变长（主、备各三行），要求 2.2 及以上；文档写明旧形态在升级窗口里的表现（GWKS-987）。
 
 ## 产品决定（2026-12-09）
 
@@ -151,6 +225,6 @@
 3. 入口健康检查三类、keepalived 三档（决策 6；企业版 ADR 0046 修订 2026-12-04 的第 1 个决定）。
 4. 保存即自动迁移存量 agent，在线节点每秒至多 20 个（决策 8）。
 5. 只在切换后 10 分钟的确认期内、且旧地址可用时自动退回（决策 8）。
-6. 经 Kubernetes、Slurm 接入的节点一起迁移（决策 8）。
+6. 经 Kubernetes、Slurm 接入的节点一起迁移（决策 9：Kubernetes 经重新应用清单）。
 7. 控制台扩容抽屉的访问地址三选一（企业版 ADR 0046 修订）。
 8. 本次不随产品打包 keepalived，离线交付另建跟踪单 GWKS-996，等现场需要（企业版 ADR 0046 修订）。
