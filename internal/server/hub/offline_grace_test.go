@@ -93,7 +93,7 @@ func newGraceMember(t *testing.T, grace time.Duration) *graceMember {
 	// The grace and the gateway's wait read the same clock: the end recorded
 	// as last-seen is measured against it (Reconnecting).
 	h.now = m.clock.Now
-	h.SetReconnectGrace(ReconnectGraceConfig{Grace: grace, ObserveWithin: 3 * time.Second, Observations: m.obs})
+	h.SetReconnectGrace(ReconnectGraceConfig{Grace: grace, Observations: m.obs})
 	m.uuid, m.token = newTestNode(t, h.store)
 	attach := func(_ context.Context, lane, sessionID, remote string) (net.Conn, uint64, bool, error) {
 		return h.RelayInProcess(lane, sessionID, remote), 1, true, nil
@@ -242,28 +242,95 @@ func TestAnAgentGoneIsWrittenOfflineAfterTheReconnectGrace(t *testing.T) {
 //
 //	go test ./internal/server/hub -count=1 -run '^TestAnOfflineWriteIsDroppedWhenThisMemberNoLongerLeads$'
 func TestAnOfflineWriteIsDroppedWhenThisMemberNoLongerLeads(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		observe func(o *fakeObservations)
-	}{
-		{"another member leads", func(o *fakeObservations) { o.observe(false) }},
-		{"no observation", func(*fakeObservations) {}},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			m := newGraceMember(t, 20*time.Second)
-			writes := watchNodeOffline(t, m.h.store, m.uuid)
-			drop := m.connect(t)
-			drop()
-			m.clock.advance(20 * time.Second)
-			m.h.writeDueOffline()
-			tc.observe(m.obs)
-			m.clock.advance(3 * time.Second)
-			m.h.writeDueOffline()
-			writes.none(t)
-			if m.pending() {
-				t.Fatal("the record outlived the observation that dropped it")
-			}
-		})
+	m := newGraceMember(t, 20*time.Second)
+	writes := watchNodeOffline(t, m.h.store, m.uuid)
+	drop := m.connect(t)
+	drop()
+	m.clock.advance(20 * time.Second)
+	m.h.writeDueOffline()
+	m.obs.observe(false)
+	m.h.writeDueOffline()
+	writes.none(t)
+	if m.pending() {
+		t.Fatal("the record outlived the observation of another member leading")
+	}
+}
+
+// With no observation answered since the deadline the member does not know
+// who leads, which is not the same as knowing that another member does: the
+// record waits, however long, and the node is written offline once an
+// observation started after the deadline sees this member leading. Before
+// GWKS-981 the record was dropped Stretch(3 s) past the deadline as if this
+// member no longer led, and an agent gone for good stayed online until the
+// stale sweep.
+//
+//	go test ./internal/server/hub -count=1 -run '^TestAnOfflineWriteWaitsForAnObservationThatAnswers$'
+func TestAnOfflineWriteWaitsForAnObservationThatAnswers(t *testing.T) {
+	m := newGraceMember(t, 20*time.Second)
+	writes := watchNodeOffline(t, m.h.store, m.uuid)
+	drop := m.connect(t)
+	ended := m.clock.Now()
+	drop()
+	m.clock.advance(20 * time.Second)
+	m.h.writeDueOffline() // due: notes the observations started so far
+	for range 5 {
+		m.obs.start() // attempts that fail: never answered
+		m.clock.advance(time.Minute)
+		m.h.writeDueOffline()
+	}
+	writes.none(t)
+	if !m.pending() {
+		t.Fatal("the record was dropped with no observation answered since the deadline")
+	}
+	m.obs.observe(true)
+	m.h.writeDueOffline()
+	n := m.node(t)
+	if n.State != store.NodeStateOffline {
+		t.Fatalf("the node is %s after an observation of this member leading", n.State)
+	}
+	if n.LastSeenAt == nil || !n.LastSeenAt.Equal(ended) {
+		t.Fatalf("the offline node's last-seen time is %v, want the end %v", n.LastSeenAt, ended)
+	}
+	if m.pending() {
+		t.Fatal("a record is left after the write")
+	}
+
+	// The same long wait ending in an observation of another member leading
+	// drops the record unwritten.
+	other := newGraceMember(t, 20*time.Second)
+	otherWrites := watchNodeOffline(t, other.h.store, other.uuid)
+	otherDrop := other.connect(t)
+	otherDrop()
+	other.clock.advance(20 * time.Second)
+	other.h.writeDueOffline()
+	for range 5 {
+		other.obs.start()
+		other.clock.advance(time.Minute)
+		other.h.writeDueOffline()
+	}
+	if !other.pending() {
+		t.Fatal("the record was dropped before any observation answered")
+	}
+	other.obs.observe(false)
+	other.h.writeDueOffline()
+	otherWrites.none(t)
+	if other.pending() {
+		t.Fatal("the record outlived the observation of another member leading")
+	}
+}
+
+// Only a hub given the grace defers offline writes: a single server, and a
+// cluster member that never serves the member route, write at the end.
+//
+//	go test ./internal/server/hub -count=1 -run '^TestOnlyAHubGivenTheGraceDefersOfflineWrites$'
+func TestOnlyAHubGivenTheGraceDefersOfflineWrites(t *testing.T) {
+	h := newTestHub(t)
+	if h.DefersOfflineWrites() {
+		t.Fatal("a hub never given the grace defers offline writes")
+	}
+	h.SetReconnectGrace(ReconnectGraceConfig{Grace: 20 * time.Second, Observations: &fakeObservations{}})
+	if !h.DefersOfflineWrites() {
+		t.Fatal("a hub given the grace does not say so")
 	}
 }
 
@@ -359,7 +426,7 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 	obs := &fakeObservations{}
 	clock := &graceClock{now: time.Unix(1000, 0)}
 	h.now = clock.Now
-	h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Second, ObserveWithin: time.Second, Observations: obs})
+	h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Second, Observations: obs})
 	// Each write is one SetNodesOfflineAt call, one transaction.
 	var writes []int
 	h.offline.write = func(lastSeen map[string]time.Time) error {
@@ -419,7 +486,7 @@ func TestDueOfflineWritesAreBatched(t *testing.T) {
 //	go test ./internal/server/hub -count=1 -run '^TestTheScanWaitsForTheOwnerToFenceItsReports$'
 func TestTheScanWaitsForTheOwnerToFenceItsReports(t *testing.T) {
 	obs := &fakeObservations{}
-	g := offlineGrace{cfg: ReconnectGraceConfig{Grace: time.Second, ObserveWithin: time.Minute, Observations: obs}}
+	g := offlineGrace{cfg: ReconnectGraceConfig{Grace: time.Second, Observations: obs}}
 	at := time.Unix(100, 0)
 	rec := g.placeLocked(&Session{NodeUUID: "n1"}, at, 0)
 	none := func(string) bool { return false }
@@ -445,7 +512,7 @@ func TestTheScanWaitsForTheOwnerToFenceItsReports(t *testing.T) {
 //	go test ./internal/server/hub -count=1 -run '^TestOnlyAnObservationStartedAfterTheDeadlineCounts$'
 func TestOnlyAnObservationStartedAfterTheDeadlineCounts(t *testing.T) {
 	obs := &fakeObservations{}
-	g := offlineGrace{cfg: ReconnectGraceConfig{Grace: time.Second, ObserveWithin: 3 * time.Second, Observations: obs}}
+	g := offlineGrace{cfg: ReconnectGraceConfig{Grace: time.Second, Observations: obs}}
 	at := time.Unix(100, 0)
 	none := func(string) bool { return false }
 	rec := g.placeLocked(&Session{NodeUUID: "n1"}, at, time.Second)
@@ -519,7 +586,7 @@ func TestARegistrationDropsTheQueuedEndTime(t *testing.T) {
 	h := newTestHub(t)
 	clock := &graceClock{now: time.Now()}
 	h.now = clock.Now
-	h.SetReconnectGrace(ReconnectGraceConfig{Grace: 20 * time.Second, ObserveWithin: 3 * time.Second, Observations: &fakeObservations{}})
+	h.SetReconnectGrace(ReconnectGraceConfig{Grace: 20 * time.Second, Observations: &fakeObservations{}})
 	uuid, _ := newTestNode(t, h.store)
 	ended := clock.Now()
 	old := ctrlSessionWithID(t, h, uuid, "old")

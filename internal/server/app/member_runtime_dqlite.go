@@ -194,7 +194,8 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// starts that route, so it has no reader; its readyz answers as a
 		// server that is no member does, rather than 503 with no code forever
 		// (ADR 0109 decision 14).
-		if _, routed := a.store.ClusterSessionRoute(); routed && r.bundle != nil {
+		routed := r.routesMemberSessions(a.store)
+		if routed {
 			r.forward.readiness = newMemberReadiness(a.store, a.log)
 		}
 		// Routes follow the membership the material proof keeps
@@ -210,7 +211,13 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		// a single member has none (nil).
 		r.forward.admitted = r.admitted
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
-		a.hub.SetReconnectGrace(memberReconnectGrace(r.forward))
+		// The grace reads the leader observation, which runs with the
+		// member route as the reader does. A server that never starts the
+		// route writes an ended session's node offline at the end, as a
+		// server that is no member does (ADR 0110 decision 12.1, GWKS-981).
+		if routed {
+			a.hub.SetReconnectGrace(memberReconnectGrace(r.forward))
+		}
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
 		if r.route != nil {
@@ -221,6 +228,16 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)
+}
+
+// routesMemberSessions reports whether this runtime serves the member route
+// (routeClusterMemberSessions, memberSessions): it needs a noted route
+// identity and the enrollment bundle. The route's server is what runs the
+// leader observation (ServeMemberSessions), so what reads that observation
+// is set up only when this holds.
+func (r *memberRuntime) routesMemberSessions(st *store.Store) bool {
+	_, noted := st.ClusterSessionRoute()
+	return noted && r.bundle != nil
 }
 
 // lendMemberState hands a forwarder what the member process owns rather than
