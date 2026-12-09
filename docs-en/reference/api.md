@@ -1104,7 +1104,7 @@ Do not uniformly treat absent optional fields as `0` or empty arrays. Use the fo
   Reason parameters include counts by category, up to 3 closest candidates, and rejection reasons; at most one event is recorded per waiting timeout window.
 - `placement_mode` appears only on multi-node and PD deployments: `auto` means the platform picks the nodes (at creation from free cards, and again when a unit starts and no longer fits), `manual` means the operator wrote them; deployments that existed before the upgrade are all `manual`. Single-node deployments do not carry this field; their placement is in the node requirements (`placement_mode` and `node_uuid` in `GET /deployments/{id}/draft`).
 - `max_replicas` is the upper limit when adjusting replica counts; `restart_requested_at` appears only while a rolling restart is in progress.
-- `launch_config_changed_at` is when the latest `restart`-layer edit wrote the configuration, omitted when there has been none. `outdated_instances` is the number of instances still running a configuration from before it (created earlier and not being retired; sleeping instances and failed ones not yet removed count), omitted at 0; such instances in `instances[]` carry `launch_config_outdated: true`, otherwise it is omitted. A configuration saved with `apply: "none"` takes effect only when the instances are replaced; see [Edit a Deployment](#编辑部署) and [Restart Strategies](#重启策略).
+- `launch_config_changed_at` is when the latest `restart`-layer edit wrote the configuration, omitted when there has been none. `outdated_instances` is the number of instances still running a configuration from before it (created earlier and not being retired, a retired row that has stopped and waits for deletion not counted either; sleeping instances and failed ones not yet removed count), omitted at 0; such instances in `instances[]` carry `launch_config_outdated: true`, otherwise it is omitted. A configuration saved with `apply: "none"` takes effect only when the instances are replaced; see [Edit a Deployment](#编辑部署) and [Restart Strategies](#重启策略).
 - For regular deployments, `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` identifies replicas that have exhausted their retries; use `units/retry` to retry them. `last_runtime_failure` is the newest failed attempt's structured reason (the shape of an instance's `runtime_failure`; the console words it from its code), and `last_failure` is its English fallback; an older row without a structured reason has `last_failure` only. For multi-node deployments, `units[]` gives each replica's leader and `followers[]`. See [Adjust Replicas for Regular Deployments](#普通部署的副本调整) for adjustment methods.
 
 For a request example, see [Query Details of One Deployment](api-conventions.md#3-查询一个部署的详情).
@@ -3254,7 +3254,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
 
-<!-- translation-source-sha256: 0528462fb26fc069257a81ed3c4d822503638d3565d284b30133b6c5dd3b94ed ### Query Deployment Details -->
+<!-- translation-source-sha256: 0406b6ab266ff13da3bd998aba1371e5128b427a5253b314054cc95ae9579fa2 ### Query Deployment Details -->
 
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 

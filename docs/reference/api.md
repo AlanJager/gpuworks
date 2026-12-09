@@ -1114,7 +1114,7 @@ const importBody = {
   原因参数包含各类计数、最多 3 台最接近的候选及拒绝原因；每个等待超时窗口最多记录一次。
 - `placement_mode` 只在多机与 PD 部署出现：`auto` 表示节点由平台挑选（创建时按空闲卡挑，单元启动时放不下再换），`manual` 表示节点是运维写的；升级前已有的部署都是 `manual`。单机部署不带这个字段，它的放置写在节点条件里（`GET /deployments/{id}/draft` 的 `placement_mode` 与 `node_uuid`）。
 - `max_replicas` 是调整副本数的上限；`restart_requested_at` 只在滚动重启进行中出现。
-- `launch_config_changed_at` 是最近一次 `restart` 层编辑写入配置的时间，从未有过时省略。`outdated_instances` 是仍在运行这之前配置的实例数（创建早于它且不在退役中，睡眠中与失败未移除的实例都算），0 时省略；`instances[]` 里这样的实例带 `launch_config_outdated: true`，否则省略。用 `apply: "none"` 保存的配置要等实例被替换才生效，替换方式见[编辑部署](#编辑部署)与[重启策略](#重启策略)。
+- `launch_config_changed_at` 是最近一次 `restart` 层编辑写入配置的时间，从未有过时省略。`outdated_instances` 是仍在运行这之前配置的实例数（创建早于它且不在退役中，已停止、等待删除的退役行也不算；睡眠中与失败未移除的实例都算），0 时省略；`instances[]` 里这样的实例带 `launch_config_outdated: true`，否则省略。用 `apply: "none"` 保存的配置要等实例被替换才生效，替换方式见[编辑部署](#编辑部署)与[重启策略](#重启策略)。
 - 普通部署的 `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` 指出耗尽重试次数的副本，可用 `units/retry` 重试；`last_runtime_failure` 是最新一次失败尝试的结构化原因（形状同实例的 `runtime_failure`，界面按它的码显示），`last_failure` 是它的英文 fallback，旧行没有结构化原因时只有 `last_failure`；多机部署的 `units[]` 给出各副本 leader 与 `followers[]`。调整方式见[普通部署的副本调整](#普通部署的副本调整)。
 
 请求示例见[查询一个部署的详情](api-conventions.md#3-查询一个部署的详情)。
