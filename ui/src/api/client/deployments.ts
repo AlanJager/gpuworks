@@ -8,6 +8,15 @@ import type { DGPUQuotaResult } from "../dgpus";
 import type { OperationExample } from "../../inferenceApi";
 import { eventPageQuery } from "./transport";
 
+// deploymentEventQuery is a deployment timeline's page and time window.
+function deploymentEventQuery(page?: { limit?: number; before?: number; since?: string; until?: string }): string {
+  const query = new URLSearchParams(eventPageQuery(page).slice(1));
+  if (page?.since) query.set("since", page.since);
+  if (page?.until) query.set("until", page.until);
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
+
 // wakeOnRequestQuery is a sleep order's wake_on_request parameter; none
 // leaves the choice to the server's default.
 export function wakeOnRequestQuery(wakeOnRequest?: boolean): string {
@@ -166,8 +175,10 @@ export const deploymentsApi = {
       "/api/v1/deployments/preflight",
       body,
     ),
-  deploymentEvents: (id: number, page?: { limit?: number; before?: number }) =>
+  // since and until (RFC 3339, both ends included) cut the timeline to the
+  // entries written in that window; the server pages within it.
+  deploymentEvents: (id: number, page?: { limit?: number; before?: number; since?: string; until?: string }) =>
     getJSON<CursorPage<InstanceEvent>>(
-      `/api/v1/deployments/${id}/events${eventPageQuery(page)}`,
+      `/api/v1/deployments/${id}/events${deploymentEventQuery(page)}`,
     ),
 };
