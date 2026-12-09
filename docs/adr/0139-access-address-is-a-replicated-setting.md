@@ -33,6 +33,10 @@
      - **唯一的例外：退回期限内退回原地址。** agent 从 `http` 迁到 `https` 之后，按决策 8 退回迁移前在用的 `http` 地址不算降级，三个条件同时成立才行：目标与迁移记录里的 `previous` 逐字节相同（不做规范化，不接受同一主机的另一种写法）；旧地址的试拨在退回期限（`switched_at` 之后 20 分钟，决策 8 第 4 步）之前成功；退回写审计（agent 下次接入报 `AGENT_ACCESS_ADDRESS_REVERTED`，server 据此写一条 [ADR 0104](0104-audit-events.md) 的审计事件，带节点、从哪个地址退回到哪个地址、原因与第几次）。过了退回期限不退回，agent 留在新地址上（`stranded`，决策 8 第 4 步）；目标不是原地址时按降级拒绝，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`。
 
      保存结果与设置页列出因此不迁移的节点数与条目数，出路是改用 `https`。暴露面的边界见「威胁模型」。不采用「拒绝保存 `http`」：今天大量单机与成员 VIP 入口走明文 HTTP，拒绝保存会让它们连预填与迁移都用不上。
+   - **从 `https` 改回 `http` 不是回滚，保存前提示（评审后）。** 已经确认迁到 `https` 的节点按「永不降级」留在 `https` 上，状态 `downgrade_refused`；要让它们回到 `http`，只能在节点上逐台执行 `gpuworks-agent configure`，`https` 地址之后撤掉时它们会离线。所以要保存的地址是 `http`、并且有节点的拨号地址是 `https` 时，核对结果多一个提示项 `ACCESS_ADDRESS_HTTPS_NODES_STAY`（`status` 为 `warn`，带 `count`：拨号地址是 `https` 的节点数，在线节点取 hub 会话里 hello 的 `server_url`，离线节点取节点记录的 `server_url`），不算失败，可以保存。计数与能否保存都由 server 给出，控制台只展示，码的 en/zh 文案同一改动补。设置页在「保存」上方按问题、修法、操作写一条提示：
+     - 问题：「N 个节点经 https 接入，改为 http 后它们不会迁回；https 地址撤掉后它们会离线。」
+     - 修法：「保留 https 访问地址；确实要改，就在这些节点上执行 configure。」
+     - 操作：「查看这些节点」，打开按 `downgrade_refused` 筛选的节点列表。
    - **成员 VIP 入口今天只有明文。** 企业版 ADR 0046 决策 8：成员 VIP 入口转发成员自己的 HTTP 端口，集群安装不配置 TLS，原生 TLS 也不接受通配监听，所以这种入口的访问地址只能是 `http`。按上一条，这样的集群里经 `http` 接入的 agent 照常迁移，产品决定 4、7 在这种入口上成立。成员入口支持原生 TLS（开源 server 绑定浮动地址）是后续，另立开源 ADR（GWKS-1000）；那之后访问地址改为 `https`，agent 从 `http` 迁到 `https` 按决策 8 照常进行（升级方向不受限制）。
    - 企业版集群工具（安装、扩容）在入口建好之后用同一个 `PUT` 写入，用的是它本来就持有的管理员凭据；不另开写入路径。
 
@@ -125,7 +129,7 @@
    - 节点经新地址登记、hello 报告的 `server_url` 等于访问地址时，把节点的 `server_url` 写成访问地址，并入登记本来就有的那次写入，不另开事务。这是 server 自己下发的值经 agent 用令牌确认，不违反「server 不采用 agent 报告的任意地址」。
    - **节流。** 访问地址保存后，收敛工作者按节点分页遍历一次，对在线节点每秒至多下发 20 个（1000 节点约 50 s，加上 agent 的随机等待）；不按事件全量扫描，进度计数增量维护。
    - **状态**（每个节点一个，由 server 推出，不入库）：`converged`、`switching`、`probe_failed`（带码）、`reverted`（带码与次数）、`not_persistable`（带码）、`entry_reapply`（Kubernetes 节点，等条目重新应用，决策 9）、`offline`（下次接入时收敛）、`agent_upgrade_needed`、`downgrade_refused`（访问地址是 `http`、节点当前地址是 `https`，永不迁移）、`not_applicable`（`server_dial` 节点：server 拨它，没有 server 地址，[ADR 0051](0051-agent-launch-configuration-file.md) 决策 6）。
-   - **回滚**：把访问地址改回旧值或清除就是回滚。改回旧值走同一条路径；清除时 agent 保留各自当前的地址。在「威胁模型」的前提下，填错的地址带不走 agent：试拨的钉扎、证明与握手任何一步不通过都不切换。
+   - **回滚**：同方向改回旧值（新旧都是 `https`，或都是 `http`）走同一条路径，就是回滚；清除时 agent 保留各自当前的地址。从 `https` 改回 `http` 不是回滚：已经确认迁到 `https` 的节点按「永不降级」不动（`downgrade_refused`），只能逐台 `configure`；还没确认的节点不受这次保存影响，照第 4 步走完。保存前设置页给出提示（决策 2「从 `https` 改回 `http` 不是回滚」）。在「威胁模型」的前提下，填错的地址带不走 agent：试拨的钉扎、证明与握手任何一步不通过都不切换。
 
 9. **Kubernetes 与 Slurm 条目随访问地址改写，云账户来的条目自动重新应用（产品决定 6；决策 1 的例外）。**
    - **为什么 agent 自己迁不过去。** Kubernetes 的 DaemonSet 以 `--server=<条目地址>` 启动 agent（`internal/server/kubemanifest/kubemanifest.go` 的清单模板），命令行参数优先于配置文件（`cmd/gpuworks-agent/launch.go` 的 `resolve`），所以这些 agent 按决策 8 只能报 `flag_override`，永远不切换。不采用「让配置文件优先于参数」：那会改变所有 agent 的优先级规则（0051 决策 4、5），牵涉太广。Slurm 的 agent 经 `install.sh` 安装，地址在配置文件里，按决策 8 自己迁移；但 Slurm 控制节点上 setup 写下的 `SERVER_URL`（`internal/server/slurmboot`）在 `check.sh` 重装 agent 与查询令牌状态时仍会使用。
@@ -219,7 +223,7 @@
 - **readyz**：四种情形（后台读取失败、本代际第一次读取未完成、读取者没在运行、单机 `Store` 或 `AuthSigner` 为空）各一例，503 都带 `X-Gpuworks-Refusal: business_reads_unavailable` 与 `Retry-After`；`businessRefusalCodes` 含这个值；持久拒绝仍不带 `Retry-After`。
 - **API 契约**：四条路由进路由清单，覆盖鉴权、成功、校验、409 的逐项结果、404/405；DTO 用字面 JSON 比对；字典接口的三个默认地址在「未设置」「同一监听器」「按功能分端口」三种配置下的值；`http` 访问地址保存成功，结果列出因「永不降级」而不迁移的节点数与条目数。
 - **agent（`internal/agent/conn`）**：钉扎不符时不发 hello（夹具断言服务端一次 hello 也没收到）；证明被 server 拒绝时不发 hello；都通过后切换并改写配置；试拨失败不切换、退避、期望状态变化时立即重试；确认期内没有登记、退回试拨期内旧地址可用时退回；确认期结束时旧地址不通、试拨期内恢复，仍退回；过了 20 分钟不退回，状态 `stranded`，`doctor` 给出 `AGENT_ACCESS_ADDRESS_STRANDED`，新地址恢复后登记即确认；`configure` 改了 `SERVER` 之后启动时丢弃记录；agent 在确认期内重启后窗口接着算；确认后删除迁移记录、不再退回；三次退回后停止、`Retry` 后重新开始；重复的期望状态不产生动作；`pending` 不改迁移记录、确认期、退避与退回次数（模拟换主：确认期中、退避中各一例，换主后接着算，三次的上限不被绕过）；`unset` 不开始新的迁移，确认期内的切换照常走完；只有地址不同的 `set` 丢弃记录；`Registered` 不带这个字段（旧 server）按 `pending`；入口证明 429 时等 `Retry-After` 重试、不计失败；`access.address.verify` 超时计 `timeout`，会话在回答前结束计 `session_lost` 并在新会话上立即重试，迟到的回答被丢弃，同一会话第二个并发请求得到 `busy`；地址来自参数或环境变量、没有配置文件时报 `AGENT_ACCESS_ADDRESS_NOT_PERSISTABLE` 并带试拨结果；旧 agent 不宣告能力时 server 不下发。期望地址是 `http` 时：当前地址是 `http` 的 agent 不钉扎，证明经会话校验通过后才发 hello 并迁移，证明不成立时不发 hello；当前地址是 `https` 的 agent 收到 `http` 期望地址（模拟 server 误发）时不试拨、不建连接、不改配置，报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`；从 `http` 迁到 `https` 后在退回期限内退回与 `previous` 逐字节相同的 `http` 地址仍然允许；过了退回期限再收到这个 `http` 地址，或期限内的目标与 `previous` 不同（同一主机换一种写法也算不同），都拒绝并报 `AGENT_ACCESS_ADDRESS_DOWNGRADE_REFUSED`，不试拨、不改配置。配置与记录写入的失败、部分写入与原子替换。夹具经生产的拨号路径，不绕开 `Hello.Smoke`。
-- **hub 与收敛工作者**：节流上限、分页遍历、增量计数在节点上下线与状态变化时正确；换主后计数从 hello 恢复、`known` 与 `total` 正确；新 leader 核对通过之前下发 `pending`，已保存地址核对失败期间也下发 `pending`，清除后下发 `unset`；`http` 访问地址只向拨号地址为 `http` 的节点下发，拨号地址为 `https` 的节点状态为 `downgrade_refused`；确认写入并入登记事务；agent 报 `AGENT_ACCESS_ADDRESS_REVERTED` 时恰好写一条审计事件（带节点、两个地址、原因与次数），同一次退回重复报告不重复写；`Forget` 之后不留该节点的任何状态。
+- **hub 与收敛工作者**：节流上限、分页遍历、增量计数在节点上下线与状态变化时正确；换主后计数从 hello 恢复、`known` 与 `total` 正确；新 leader 核对通过之前下发 `pending`，已保存地址核对失败期间也下发 `pending`，清除后下发 `unset`；`http` 访问地址只向拨号地址为 `http` 的节点下发，拨号地址为 `https` 的节点状态为 `downgrade_refused`；确认写入并入登记事务；agent 报 `AGENT_ACCESS_ADDRESS_REVERTED` 时恰好写一条审计事件（带节点、两个地址、原因与次数），同一次退回重复报告不重复写；要保存的地址是 `http`、有节点拨号地址是 `https` 时，核对结果有 `ACCESS_ADDRESS_HTTPS_NODES_STAY` 提示，计数含在线与离线节点，没有这样的节点时不出现；`Forget` 之后不留该节点的任何状态。
 - **Kubernetes 与 Slurm**：产品管理的条目在全部试拨成功后经 server-side apply 重新应用（kube API 夹具断言 DaemonSet 的 `--server` 已换），有试拨失败时不应用；手工条目给出命令；「需要重新应用」按拨号地址推出；云账户的 Slurm 条目在全部试拨成功后经 `RunSlurmSetup` 重新运行 setup（夹具断言请求里的 `ServerURL` 已换），有试拨失败时不运行；手工 Slurm 条目列出 setup 命令；`http` 访问地址只改写地址为 `http` 的条目、不改 `https` 条目；清除不改条目。
 - **成员之间的源地址**（`-tags=multiproc` 或 L3）：在持有 VIP 的成员上，到对等方 9001、9002、9443 的连接的本端地址是成员地址；这三个监听器都不在 VIP 上。
 - **控制台（RTL）**：访问地址卡片的加载、空、错误、成功、各核对项、「统计中」、退回节点的「重试」；三个默认地址各自的预填页在有值与空值时的表现。
@@ -241,6 +245,7 @@
 10. **明文 `http` 访问地址**：能保存、控制台预填；经 `http` 接入的 agent 迁移；经 `https` 接入的 agent 一个都不迁（`downgrade_refused`），`https` 条目不改写。
 11. **换主**：收敛进行中停掉 leader，此时至少一个 agent 在确认期内、一个在退回后的退避中：新 leader 核对通过之前它们收到 `pending`、状态不变；之后确认期与退避接着算，退回次数不清零；计数恢复、遍历继续。
 12. **退回期限**：从 `http` 迁到 `https` 后让新地址只能握手、不能登记。一组节点在切换后第 9–12 分钟让旧地址也不通：旧地址恢复后（20 分钟内）它们退回原 `http` 地址，每次退回恰好一条审计。另一组让旧地址一直不通到切换后 20 分钟之后：不退回，`gpuworks-agent doctor` 报 `AGENT_ACCESS_ADDRESS_STRANDED`；修好新地址后它们登记并确认。
+13. **从 `https` 改回 `http`**：`http` 到 `https` 全部确认之后，把访问地址改回原来的 `http`：保存前得到 `ACCESS_ADDRESS_HTTPS_NODES_STAY` 提示与节点数，设置页显示问题、修法与「查看这些节点」；保存后已迁的节点一个都不动，状态 `downgrade_refused`；在其中一台执行 `configure` 后它回到 `http`。
 
 ## 实施
 
