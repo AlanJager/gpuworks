@@ -117,6 +117,7 @@ The agent reports the vendor tool's topology output with each node status (every
 | PPU | `ppu-smi topo -m` | Link matrix (ICN# is high-speed) |
 | Kunlun | `xpu-smi topo -m` | Link matrix (XL, XPULink, is high-speed) and CPU affinity |
 | Hygon | The Link Type table and per-card NUMA lines of `hy-smi --showtopo` | Link matrix: XGMI and HSW (through the HSL switches, as on 8-card BW hosts) are high-speed; `PCIE` does not say the path, so it is classed by the two cards' NUMA nodes as within one NUMA node (NODE) or across CPUs (SYS). An hy-smi without `--showtopo` gives NUMA groups only |
+| Moore Threads | `mthreads-gmi topo -m` | Link matrix (MT# and intra-card INT are high-speed; also SPB/MPB/HPB/NODE/SYS) and CPU affinity; falls back to NUMA groups when `topo -m` is unavailable |
 | AMD | No link matrix | The cards' NUMA groups only |
 | Apple | Not collected | One unified-memory card, no inter-card topology |
 
@@ -172,6 +173,6 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
 
-<!-- translation-source-sha256: 460b173805f2b3ece3cd2dbc00190aaf231bdb5e1c73c1c4279b24634807c696 ## Inter-card Topology -->
+<!-- translation-source-sha256: 0a4a398a893c180a841693c891af27453693c78f056a7bd867dc44fd78563a69 ## Inter-card Topology -->
 
 <!-- translation-source-sha256: d00c2a58e70ba70b69cf9e58cacffd44dda830a3706a993446f26e49935a1520 ## GPU Models and Architectures -->

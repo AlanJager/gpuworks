@@ -260,12 +260,15 @@ func (p *MooreThreadsProber) Framework(context.Context) (string, string) {
 	return "musa", strings.TrimSpace(marker.Toolkits.Version)
 }
 
-// Topology reports each card's address and NUMA node. MTLink is not read:
-// `mthreads-gmi mtlink -s` answers "the requested operation is not available
-// on target device" on the eight-card S4000 host measured 2026-12-02, so
-// there is no link topology to report there and a tool error must not be
-// published as one.
+// Topology prefers `mthreads-gmi topo -m`, which reports the inter-card link
+// matrix (MT#, INT, SPB, MPB, HPB, NODE, SYS) plus CPU and NUMA affinity.
+// When `topo -m` fails or returns nothing (for example on an older driver),
+// it falls back to each card's PCI address and NUMA node so the server still
+// keeps NUMA groups without replacing any previously stored matrix.
 func (p *MooreThreadsProber) Topology(ctx context.Context) string {
+	if out, err := p.run(ctx, "topo", "-m"); err == nil && strings.TrimSpace(out) != "" {
+		return out
+	}
 	inv, err := p.inventory(ctx)
 	if err != nil {
 		return ""

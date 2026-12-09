@@ -50,6 +50,9 @@ type mthreadsHost struct {
 	// answer is what the tool returns; err replaces it when set.
 	answer string
 	err    error
+	// topoAnswer is what `mthreads-gmi topo -m` returns; topoErr replaces it when set.
+	topoAnswer string
+	topoErr    error
 	// missingNode, when set, is a /dev path that does not exist.
 	missingNode string
 	// regularNode, when set, is a /dev path that is a regular file.
@@ -134,13 +137,23 @@ func mthreadsFixture(t *testing.T) (*MooreThreadsProber, *mthreadsHost) {
 			if _, ok := ctx.Deadline(); !ok {
 				t.Fatal("the vendor CLI was called without a deadline")
 			}
-			if got := strings.Join(args, " "); got != "-q --json" {
+			switch strings.Join(args, " ") {
+			case "-q --json":
+				if host.err != nil {
+					return "", host.err
+				}
+				return host.answer, nil
+			case "topo -m":
+				if host.topoErr != nil {
+					return "", host.topoErr
+				}
+				if host.topoAnswer != "" {
+					return host.topoAnswer, nil
+				}
+				return "", errors.New("topo unsupported in fixture")
+			default:
 				return "", fmt.Errorf("unexpected mthreads-gmi arguments: %v", args)
 			}
-			if host.err != nil {
-				return "", host.err
-			}
-			return host.answer, nil
 		},
 	}
 	p.readFile = func(path string) ([]byte, error) {
@@ -658,6 +671,17 @@ func TestMooreThreadsGrantRefusesAnAmbiguousRenderNode(t *testing.T) {
 	injection := p.RuntimeInjectionForDriver([]int{3}, agentruntime.TargetNamed("docker"))
 	if !strings.Contains(injection.UnsupportedReason, "render node is not uniquely mapped") {
 		t.Fatalf("refusal = %q", injection.UnsupportedReason)
+	}
+}
+
+func TestMooreThreadsTopologyPrefersTopoMatrix(t *testing.T) {
+	p, host := mthreadsFixture(t)
+	host.topoAnswer = "         GPU0     GPU1     CPU Affinity   NUMA Affinity\n" +
+		"GPU0     X        MPB      0-31,64-95     0\n" +
+		"GPU1     MPB      X        0-31,64-95     0\n"
+	topology := p.Topology(t.Context())
+	if topology != host.topoAnswer {
+		t.Fatalf("topology = %q, want topo -m matrix", topology)
 	}
 }
 
