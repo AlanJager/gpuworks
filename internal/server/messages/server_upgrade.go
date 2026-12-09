@@ -5,8 +5,8 @@ package messages
 const (
 	// ErrorServerEditionMismatch: the archive holds {release} of the
 	// {release_edition} edition, and this server runs the {edition} edition.
-	// The console never switches editions; `gpuworks upgrade --archive
-	// <file> --allow-edition-change` on the server host does.
+	// The console never switches editions; the release package's own
+	// `gpuworks install --dir` on the server host does (ADR 0093).
 	ErrorServerEditionMismatch = "SERVER_EDITION_MISMATCH"
 	// ErrorServerUpgradeConsoleProtocolTooOld: {release} does not speak
 	// console upgrade protocol {required}, which this database needs (1 to

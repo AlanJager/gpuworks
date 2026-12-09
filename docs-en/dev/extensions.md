@@ -291,7 +291,7 @@ Banners: a banner whose link opens the current page (query and fragment aside) i
 
 A banner source can give a banner an `AckKey` so that the people who see it can acknowledge it: the console shows "Acknowledge" on that banner and, once it is used, no longer shows that user a banner with the same key. The source decides which banners can be acknowledged and what the key is; when the same matter should be raised again (a new stage, a new deadline), the source gives a new key and the banner shows again. A key must match `api.BannerAckKeyPattern`: 1 to 128 characters of letters, digits and `._:-`, starting with a letter or digit; a time in a key is written in UTC ending in `Z` (such as `2027-01-01T00:00:00Z`), since the `+` of a zone offset is outside the set. A key that does not match is dropped by the manifest without an error: the banner shows as usual but cannot be acknowledged. Acknowledgements are kept only in the browser (per user) and never stored by the server, so another browser, or clearing site data, shows the banner once more. Until the console knows who is signed in (right after a sign-in, before `/auth/me` answers) it shows no banner that has a key and records no acknowledgement. Overlay pages read and write the same record through the SDK's `useBannerAck` (which offers no acknowledgement while `ready` is false), so acknowledging the matter on a page also removes the banner above every page. Banners pushed by plugins (`table.banners@1`) carry no acknowledge key.
 
-The console reads the manifest once, when something first needs it, and the whole page shares that answer; it does not poll. After an overlay page does something that changes availability (for example, the limiting module's own page lifts the limit), it calls the SDK's `refreshConsoleManifest` to read it again: the menus, locked pages, banners and the notice above every page in that tab follow the new answer without a page reload, while other tabs of the same browser and other users' consoles keep the old answer until they reload. The promise it returns resolves to `true` once the new answer is shown, and to `false` when the read failed (the last answer stays) or a newer read replaced it; it never rejects, and a read sent earlier that answers later never overwrites a newer one. Call it once the manifest has answered, as it always has while an overlay page shows: a call made while the first read is still out replaces that read, and if the call then fails the console has no answer and hides every feature-keyed entry.
+The console reads the manifest when something first needs it, and the whole page shares that answer. From then on a visible page reads it again every 60 seconds, and once more when it goes from hidden to visible; a hidden page reads nothing. So when another browser or another user changes availability, or a limit begins or ends with time, an open page follows within a minute. After an overlay page does something that changes availability (for example, the limiting module's own page lifts the limit), it calls the SDK's `refreshConsoleManifest` to read it again: the menus, locked pages, banners and the notice above every page in that tab follow the new answer without a page reload; once the new answer shows, it tells the other tabs of the same browser through a `BroadcastChannel`, and a visible tab reads again at once while a hidden one reads when it shows again. The promise it returns resolves to `true` once the new answer is shown, and to `false` when the read failed (the last answer stays) or a newer read replaced it; it never rejects, and a read sent earlier that answers later never overwrites a newer one. Call it once the manifest has answered, as it always has while an overlay page shows: a call made while the first read is still out replaces that read, and if the call then fails the console has no answer and hides every feature-keyed entry.
 
 To pick one of a set of values (a few hundred options the server sends, for example), use the console's own searchable drop-down that the SDK re-exports: `Combobox` and its parts `ComboboxInput`, `ComboboxTrigger`, `ComboboxContent`, `ComboboxList`, `ComboboxItem` and `ComboboxEmpty`, rather than writing another one in the UI module.
 
@@ -315,6 +315,17 @@ The edition checks below matter only to forks: official builds name no edition, 
 - `upgrade` compares `gpuworks edition` of the installed binary and the staged one and refuses a different edition unless given `--allow-edition-change`; a console upgrade to another edition answers 409 `SERVER_EDITION_MISMATCH`.
 - `upgrade` runs the install hooks of the binary doing the upgrade; after a cross-grade, run `install` with the new binary as prompted.
 - Going back from an extended build to the community edition, the `extensions:` section of `server.yaml` only logs a warning, the extension tables are left as they are, and extension-held cordons are released at startup.
+
+## Path trust checks: `pkg/pathtrust`
+
+Before a step runs as root (install, upgrade, an extension's own host steps), it confirms that only trusted parties can change the paths it relies on. `pkg/pathtrust` is the public implementation of these checks, shared by the core and by modules built outside this repository instead of each writing its own:
+
+- `Trust{Owners, Groups}` is where the caller names the trusted owner uids and the gids that may write. The core installer runs as root or as the installing account, so it trusts root and the current uid, and allows group write for root's group and the service group; a module running as a service account that checks paths on root's behalf trusts uid 0 and gid 0 only.
+- `Trust.Directory` checks one directory, and `Trust.Chain` checks a directory and every directory above it up to the root, returning the first one not trusted with a typed `Kind` (`symlink`, `not_directory`, `not_owned`, `group_writable`, `other_writable`, `unknown`). A directory everyone can write is trusted only above the first one and only with the sticky bit.
+- `DirectoryACL`, `DirectoryACLAt`, `AccessACL` and `FileACL` read Linux POSIX ACLs and answer `ACLNone`, `ACLPresent` or `ACLUnknown`. Only whether the extended attribute exists counts, never what it grants; a path that cannot be read or is the wrong kind of file is `ACLUnknown`, and `ErrNotDirectory`, `ErrNotRegular`, `ErrChanged` or `*ReadError` says why, without parsing error text. On other platforms no ACL is read and the answer is `ACLNone`.
+- `LinkCount` is the hard link count: a file with more than one link can be changed through a name the caller never checked.
+
+The package only judges: repair commands, wording and failure codes belong to the caller.
 
 ## Installable extensions
 
@@ -650,11 +661,13 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: c7557a766fc722bac4b8591dfcbcf792b9fb38220c9234a104862b432ad67a3c ### Availability of the whole server -->
 
-<!-- translation-source-sha256: f307aa1e91459afc483f1d45ce64c52675f2d205317eb54338aa3f15d765324d ## Console overlay -->
+<!-- translation-source-sha256: 1c569272b495e0e3e542d739e4116a3da36e49b6c4da98c80e13401b12571b7a ## Console overlay -->
 
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 
 <!-- translation-source-sha256: 6fa8885393d900cd0bd114408d5214c5a1e5d017fd8793abcb7c51e96cdf5e7c ## Upgrades and installation -->
+
+<!-- translation-source-sha256: f3baea0f938099a2d81c57db41d3404e46547820ca5a65d8b12766a4f6e7aa96 ## Path trust checks: `pkg/pathtrust` -->
 
 <!-- translation-source-sha256: 2f477a9aaaaec4ed58b18dac635e88c1238e37faa62845c0718220b02d485332 ## Installable extensions -->
 

@@ -543,15 +543,10 @@ func TestBuildDeploymentListsOnlyExistingInstancesAsLive(t *testing.T) {
 	}
 	svc := New(Deps{
 		TSDB: store, Inventory: inventoryFunc(inv), Now: func() time.Time { return baseTime },
-		DeploymentEvents: func(_ context.Context, _ uint, before uint, limit int) ([]EventRef, error) {
-			if before != 0 {
-				return nil, nil
-			}
-			return []EventRef{
-				{ID: 2, InstanceUUID: "i-removed", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()},
-				{ID: 1, InstanceUUID: "i1", CreatedAtMS: baseTime.Add(-2 * time.Minute).UnixMilli()},
-			}, nil
-		},
+		DeploymentEvents: timelineFake([]EventRef{
+			{ID: 2, InstanceUUID: "i-removed", CreatedAtMS: baseTime.Add(-time.Minute).UnixMilli()},
+			{ID: 1, InstanceUUID: "i1", CreatedAtMS: baseTime.Add(-2 * time.Minute).UnixMilli()},
+		}, new([]string)),
 	})
 	out, err := svc.Deployment(context.Background(), 7, time.Hour)
 	if err != nil {
