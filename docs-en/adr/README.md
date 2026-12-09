@@ -1000,7 +1000,7 @@ Deployments gain the typed column `launch_config_changed_at`, written by edits w
 
 [Decision record](0128-unapplied-launch-configuration.md) · 2026-12-07
 
-**Status** Accepted, implemented
+**Status** Accepted, implemented; 2026-12-09 amendment: a stopped retired row does not lag
 
 ## ADR 0129
 
@@ -1312,7 +1312,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b16ab27d08fd3e9264f07a3c1d5780ad40b9ef03abc828f27b9ef2bc06c588cf ## ADR 0127 -->
 
-<!-- translation-source-sha256: fc486e3166b227cda21fbb8c61352af9153f966daed39bc7f9a00fef6c2efedb ## ADR 0128 -->
+<!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 
 <!-- translation-source-sha256: fb0d3f19e73909bb5c8112dadcd831ab725f9cfc982c5bb8ae89a3da00e1474e ## ADR 0129 -->
 

@@ -1000,7 +1000,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0128-unapplied-launch-configuration.md) · 2026-12-07
 
-**状态** 已接受，已实施
+**状态** 已接受，已实施；2026-12-09 修订：已停止的退役行不算落后
 
 ## ADR 0129
 
