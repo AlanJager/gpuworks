@@ -92,6 +92,25 @@ func requireSpeechTools(t *testing.T, names ...string) {
 	}
 }
 
+func TestSpeechSnippetsSaveExplicitPCM(t *testing.T) {
+	op := ppuSpeechOperation(t, "bosonai/higgs-audio-v3-tts-4b")
+	op.Inputs = append(op.Inputs, inferenceapi.InputField{Name: "response_format", Kind: "select", Options: []string{"wav", "pcm"}})
+	op.ExampleInput = map[string]string{"response_format": "pcm"}
+	want := map[string]string{"response_format": "pcm"}
+	for _, language := range []string{"curl", "python"} {
+		t.Run(language, func(t *testing.T) {
+			requireSpeechTools(t, "python3")
+			if language == "curl" {
+				requireSpeechTools(t, "curl")
+			} else if err := exec.Command("python3", "-c", "import requests").Run(); err != nil {
+				speechToolUnavailable(t, "Python requests")
+			}
+			checkSpeechSnippet(t, op, language, "", false, http.StatusOK, want)
+			checkSpeechSnippet(t, op, language, "", true, http.StatusOK, want)
+		})
+	}
+}
+
 func speechToolUnavailable(t *testing.T, name string) {
 	t.Helper()
 	if os.Getenv("GPUWORKS_TEST_STRICT") == "1" {
@@ -131,6 +150,10 @@ func checkSpeechSnippet(t *testing.T, op inferenceapi.Operation, language, ref s
 	if err != nil {
 		t.Fatal(err)
 	}
+	response, contentType := responseWAV, "audio/wav"
+	if want["response_format"] == "pcm" {
+		response, contentType = "\x00\x80\xff\x7f", "audio/pcm"
+	}
 	var requests atomic.Int32
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		requests.Add(1)
@@ -148,14 +171,14 @@ func checkSpeechSnippet(t *testing.T, op inferenceapi.Operation, language, ref s
 				}
 			}
 		}
-		w.Header().Set("Content-Type", "audio/wav")
+		w.Header().Set("Content-Type", contentType)
 		if status != http.StatusOK {
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(status)
 			_, _ = w.Write([]byte(engineError))
 			return
 		}
-		_, _ = w.Write([]byte(responseWAV))
+		_, _ = w.Write([]byte(response))
 	}))
 	defer server.Close()
 
@@ -163,6 +186,9 @@ func checkSpeechSnippet(t *testing.T, op inferenceapi.Operation, language, ref s
 	output := "speech.wav"
 	if ref == "@speech.wav" {
 		output = "speech-2.wav"
+	}
+	if want["response_format"] == "pcm" {
+		output = "speech.pcm"
 	}
 	write := func(name, data string) {
 		t.Helper()
@@ -214,7 +240,7 @@ raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(["/bin/sh", "example.sh"]))
 	if got := requests.Load(); got != wantRequests {
 		t.Errorf("requests = %d, want %d", got, wantRequests)
 	}
-	assertWAV := func(name, contents string) {
+	assertFile := func(name, contents string) {
 		t.Helper()
 		got, err := os.ReadFile(filepath.Join(dir, name))
 		if err != nil || !bytes.Equal(got, []byte(contents)) {
@@ -222,16 +248,16 @@ raise SystemExit(os.waitstatus_to_exitcode(pty.spawn(["/bin/sh", "example.sh"]))
 		}
 	}
 	if ref != "" {
-		assertWAV(strings.TrimPrefix(ref, "@"), referenceWAV)
+		assertFile(strings.TrimPrefix(ref, "@"), referenceWAV)
 	}
 	switch {
 	case wantSuccess:
 		if strings.TrimSpace(message) != "Saved "+output {
 			t.Errorf("unexpected success output: %q", message)
 		}
-		assertWAV(output, responseWAV)
+		assertFile(output, response)
 	case existingOutput:
-		assertWAV(output, referenceWAV)
+		assertFile(output, referenceWAV)
 		if !strings.Contains(message, "already exists") {
 			t.Errorf("missing output conflict message: %s", message)
 		}

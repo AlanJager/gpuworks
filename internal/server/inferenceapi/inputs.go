@@ -267,6 +267,9 @@ func validateDeclaredExample(operation Operation, name, value string) error {
 		if field.Name != name {
 			continue
 		}
+		if field.Multiple {
+			return fmt.Errorf("must name a single-valued input")
+		}
 		switch field.Kind {
 		case "text", "select":
 			return validateInputValue(field, value)

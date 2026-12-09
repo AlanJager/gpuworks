@@ -54,3 +54,14 @@ func TestSpeechExampleRejectsInvalidDeclaredValues(t *testing.T) {
 		}
 	}
 }
+
+func TestNormalizeSpeechExampleRejectsMultipleReferenceAudio(t *testing.T) {
+	_, err := NormalizeContract(Contract{Operations: []Operation{{
+		Type:         OperationAudioSpeech,
+		Inputs:       []InputField{{Name: "ref_audio", Kind: "audio", Encoding: "data_url", Multiple: true}},
+		ExampleInput: map[string]string{"ref_audio": "@reference.wav"},
+	}}})
+	if err == nil || !strings.Contains(err.Error(), "example_input.ref_audio: must name a single-valued input") {
+		t.Fatalf("expected a field-specific catalog validation error, got %v", err)
+	}
+}

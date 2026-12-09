@@ -208,7 +208,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	files := exampleAudioFiles(operation)
 	var audioOutput string
 	if definition.Response == ResponseAudio {
-		audioOutput = speechOutputFilename(files)
+		audioOutput = speechOutputFilename(request.Body, files)
 	}
 	var audioFiles json.RawMessage
 	if len(files) > 0 {
@@ -328,8 +328,20 @@ func expandLifecycleEndpoint(template, endpoint string) string {
 	return strings.ReplaceAll(strings.ReplaceAll(template, "{endpoint}", endpoint), "{id}", "{id}")
 }
 
-func speechOutputFilename(audioFiles map[string]string) string {
-	candidate := "speech.wav"
+func speechOutputFilename(body json.RawMessage, audioFiles map[string]string) string {
+	var request struct {
+		Format string `json:"response_format"`
+	}
+	extension := "audio"
+	if json.Unmarshal(body, &request) == nil {
+		switch format := strings.ToLower(request.Format); format {
+		case "":
+			extension = "wav"
+		case "wav", "pcm", "mp3", "opus", "aac", "flac":
+			extension = format
+		}
+	}
+	candidate := "speech." + extension
 	for i := 2; ; i++ {
 		var conflicts bool
 		for _, filename := range audioFiles {
@@ -341,7 +353,7 @@ func speechOutputFilename(audioFiles map[string]string) string {
 		if !conflicts {
 			return candidate
 		}
-		candidate = fmt.Sprintf("speech-%d.wav", i)
+		candidate = fmt.Sprintf("speech-%d.%s", i, extension)
 	}
 }
 
@@ -377,7 +389,7 @@ func renderCurl(example Example, model string, at exampleAddress, uploads map[st
 		}
 	}
 	if audioOutput != "" {
-		lines = append(lines, "  -sS --write-out '%{http_code}'", "  --output \"$work/response.wav\"")
+		lines = append(lines, "  -sS --write-out '%{http_code}'", "  --output \"$work/response.audio\"")
 		return renderSpeechCurl(strings.Join(lines, " \\\n"), request.Body, audioFiles, audioOutput)
 	}
 	result := strings.Join(lines, " \\\n")
@@ -403,7 +415,7 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles json.RawM
 		"  exit 1",
 		"fi",
 		"work=$(mktemp -d) || exit",
-		`trap 'rm -f "$work/request.json" "$work/response.wav"; rmdir "$work"' 0`,
+		`trap 'rm -f "$work/request.json" "$work/response.audio"; rmdir "$work"' 0`,
 	}
 	if len(audioFiles) > 0 {
 		program := "import base64, json, sys\npayload = json.loads(sys.argv[1])\naudio_files = json.loads(sys.argv[2])\n" + exampleAudioEncoding + "\nprint(json.dumps(payload))"
@@ -416,8 +428,8 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles json.RawM
 	return strings.Join(append(lines, "http_code=$("+command+") || exit",
 		`if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then`,
 		`  printf 'HTTP %s\n' "$http_code" >&2`,
-		`  cat "$work/response.wav" >&2`, "  exit 22", "fi", "set -C",
-		`cat "$work/response.wav" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
+		`  cat "$work/response.audio" >&2`, "  exit 22", "fi", "set -C",
+		`cat "$work/response.audio" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
 }
 
 func renderPython(example Example, model string, definition Definition, at exampleAddress, audioFiles json.RawMessage, audioOutput string) string {

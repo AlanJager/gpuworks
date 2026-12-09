@@ -619,7 +619,7 @@ api:
 `openai.audio.speech` 还可为 `inputs` 中声明的 `text`、`select` 或 `audio` 字段指定示例值，例如 `voice: casual_female`。
 `data_url` 音频用 `"@reference.wav"` 这样的本地 WAV 文件名，执行示例前准备一段几秒长的清晰人声 WAV。仅在所用模型和 runner 支持参考音频时使用此字段。curl 示例用 `python3` 编码文件，Python 示例在发送前完成同一转换。
 
-两个示例都将合成音频保存到 `speech.wav`。如果这个名字与参考文件冲突，示例会使用带数字后缀的文件名。若输出文件已存在，请先修改示例中的 `output` 路径。
+本地 WAV 文件名仅适用于单值音频输入。两个示例默认将合成音频保存到 `speech.wav`。显式指定受支持的 `response_format` 时，文件扩展名与格式一致，例如 `speech.pcm`。其他格式使用 `speech.audio`。如果这个名字与参考文件冲突，示例会使用带数字后缀的文件名。若输出文件已存在，请先修改示例中的 `output` 路径。
 这些字段的示例值只写入调用示例，试验场输入与 API 请求默认值由各自的契约字段决定。
 
 `request_defaults` 在试验场里按页面合并（[ADR 0015](../adr/0015-playground-request-composition.md)）：表单类页面把它固定合并进请求；对话页用它初始化参数面板，面板有的项勾选并填入，其余写进「额外参数」，用户可以改。它不改写直接调用 API 的请求，服务端默认采样写在引擎参数里（vLLM 用 `--override-generation-config`）。
