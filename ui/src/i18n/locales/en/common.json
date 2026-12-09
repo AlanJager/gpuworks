@@ -672,6 +672,7 @@
     "BENCHMARK_PARAMETER_INVALID": "Invalid benchmark parameter: {{field}}.",
     "BENCHMARK_LOAD_VALUE_INVALID": "Load setting {{field}} is out of range ({{min}}–{{max}}).",
     "BENCHMARK_OPEN_LOOP_MODE": "Arrival-rate load is only available in the parameter-scan mode.",
+    "BENCHMARK_LOAD_FIELD_NOT_APPLICABLE": "Load setting {{field}} applies only to arrival-rate load; points at a concurrency end after their request count. Remove it, or switch the run to arrival-rate load.",
     "BENCHMARK_AGENT_ARRIVAL_UNSUPPORTED": "The load-origin agent is too old for arrival-rate load. Upgrade the agent first.",
     "BENCHMARK_AGENT_EVIDENCE_UNSUPPORTED": "The load-origin agent cannot enforce the session completion constraint. Upgrade the agent first.",
     "BENCHMARK_AGENT_INTERACTIVITY_UNSUPPORTED": "The load-origin agent is too old for the Interactivity constraint. Upgrade the agent first.",
