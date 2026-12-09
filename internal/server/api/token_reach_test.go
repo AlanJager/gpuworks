@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -158,6 +159,33 @@ func TestCoreOffersNeverExceedTheTokenRule(t *testing.T) {
 			if e := routeEffect(method, pattern, nil); !tokenAllows(token, e) {
 				t.Errorf("%s token is offered %s, but %s is %s", scope, act.Name(), key, e)
 			}
+		}
+	}
+}
+
+// An extension action no mounted route takes (a dynamic plugin's, or a
+// misspelled name) is irreversible to the reach, as an unlisted route is to
+// the token rule: a read or recoverable token is never offered it, a write
+// token and a login session are - even when the map knows the extension's
+// other actions as reads.
+func TestAnExtensionActionNoRouteTakesIsNotOfferedToANarrowToken(t *testing.T) {
+	known := map[string]aihelper.Effect{extensionActionKey("acme", "acme.read"): effectRead}
+	for _, tc := range []struct {
+		caller string
+		reach  auth.ActionReach
+		want   bool
+	}{
+		{"read token", newTokenReach(&store.PlatformToken{Scope: store.PlatformTokenRead}, known), false},
+		{"recoverable token", newTokenReach(&store.PlatformToken{Scope: store.PlatformTokenRecoverable}, known), false},
+		{"write token", newTokenReach(&store.PlatformToken{Scope: store.PlatformTokenWrite}, known), true},
+		{"session", nil, true},
+	} {
+		claims := auth.Claims{Role: auth.RoleAdmin, Reach: tc.reach}
+		if got := claims.OffersExtension("acme", "acme.unmounted"); got != tc.want {
+			t.Errorf("%s: an action no route takes offered=%t, want %t", tc.caller, got, tc.want)
+		}
+		if !claims.OffersExtension("acme", "acme.read") {
+			t.Errorf("%s: a mounted read is not offered", tc.caller)
 		}
 	}
 }
