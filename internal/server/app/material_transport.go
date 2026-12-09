@@ -509,6 +509,9 @@ func verifyRemoteMaterialReplica(ctx context.Context, client *http.Client, endpo
 	if response.TLS == nil || len(response.TLS.PeerCertificates) == 0 || (len(response.TLS.VerifiedChains) == 0 && !transport.TLSClientConfig.InsecureSkipVerify) {
 		return errors.New("remote material peer identity was not verified")
 	}
+	if response.StatusCode == http.StatusNotFound {
+		return materialNotFound(response)
+	}
 	if response.StatusCode != http.StatusOK {
 		// As in the HEAD probe: a refusal the receiver labels as made before
 		// reading any byte is an unavailable peer, not a replica that differs.

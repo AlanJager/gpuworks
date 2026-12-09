@@ -210,7 +210,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		if err != nil {
 			log.DebugContext(workCtx, "candidate remote material verification failed",
 				"stage", "remote_material_set", "peer_id", peer.ID, "peer_address", peer.Address,
-				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err),
+				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err), "unanswered", peerUnansweredReasonOf(err),
 				"caller_context_class", closedMemberErrorClass(workCtx.Err()), "error", err)
 		}
 		return materialPeerVote(err)
@@ -307,14 +307,17 @@ func joinedMaterialPointers(ctx context.Context, st *store.Store, expected store
 	return pointers, nil
 }
 
-// materialPeerVote counts one remote member. A reset, a 503, or a database
-// connection loss does not vote and does not cancel the other member. A
-// metadata or digest mismatch remains fatal for this proof.
+// materialPeerVote counts one remote member. A reset, a 503, a database
+// connection loss, or a peer's answer that is no verdict (a 404: a member
+// that has just joined holds no copy until it has received every file, and
+// a member of another release may not serve the route) does not vote and
+// does not cancel the other member. A metadata or digest
+// mismatch remains fatal for this proof (docs/adr/0137, decision 7).
 func materialPeerVote(err error) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if peerUnreachable(err) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
+	if peerUnreachable(err) || errors.Is(err, errMaterialPeerUnanswered) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
 		return false, nil
 	}
 	return false, err

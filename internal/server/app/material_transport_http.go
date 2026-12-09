@@ -162,7 +162,7 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		name := filepath.Join(receiver.root, digest[:2], digest)
 		size, err := probeMaterialFile(r.Context(), name, digest)
 		if err != nil {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -180,12 +180,12 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		path := filepath.Join(receiver.root, digest[:2], digest)
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxMaterialReplicaBytes {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		file, err := os.Open(path)
 		if err != nil {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		defer file.Close()
