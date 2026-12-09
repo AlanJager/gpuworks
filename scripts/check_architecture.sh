@@ -761,6 +761,20 @@ measure() {
     grep -rnoE 'countlimit\.(Cards|GPUMemoryMiB|Deployments)\b|\bDimension(:| ==| !=) *"[a-z_]+"' internal pkg cmd --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -v '^internal/server/countlimit/' | grep -c . || true
     ;;
+  material_row_reads_outside_rows)
+    # Calls of the store readers that list the replicated rows naming
+    # cluster material (the Rows methods of store/material_consumer_reads.go,
+    # CompleteCatalogPackageReferences, BatchFileDigestsAcrossTenants) in
+    # server production code outside internal/server/app/material_rows.go.
+    # The rows enter the material code there, split into rows to check
+    # against this member and faults of the row alone, which close no
+    # member (ADR 0095 decision 12). The reader list is read from the store
+    # file, so a new reader there is counted without editing this case.
+    readers=$( { grep -oE '^func \(s \*Store\) [A-Za-z]+Rows\(' internal/server/store/material_consumer_reads.go 2>/dev/null \
+      | sed -E 's/^func \(s \*Store\) ([A-Za-z]+)\($/\1/'; echo CompleteCatalogPackageReferences; echo BatchFileDigestsAcrossTenants; } | paste -sd'|' -)
+    grep -rnE "\.(${readers})\(" internal/server --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/store/' | grep -v '^internal/server/app/material_rows\.go:' | grep -c . || true
+    ;;
   role_checks_outside_ceiling)
     # Comparisons of an account's role with the administrator's (the literal
     # or a constant named for it, such as auth.RoleAdmin or a local

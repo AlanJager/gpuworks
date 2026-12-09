@@ -48,6 +48,10 @@ type MaterialInventory struct {
 	// data the create endpoint now refuses. They are not material and not a
 	// verdict, only reported (ADR 0095, addendum of 2026-12-05).
 	UnmanagedTokenizerRuns []uint
+	// RowFaults lists the replicated rows left out for what the row alone
+	// says (material_rows.go). They are not a verdict on this member, only
+	// reported (ADR 0095 decision 12).
+	RowFaults []MaterialRowFault
 }
 
 // CheckCoverage rejects a transfer or archive plan that omitted a required
@@ -277,10 +281,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	if err := ctx.Err(); err != nil {
 		return MaterialInventory{}, err
 	}
-	digests, err := st.CompleteCatalogPackageReferences(ctx)
+	digests, faults, err := catalogPackageMaterialDigests(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
+	result.RowFaults = append(result.RowFaults, faults...)
 	packageRoot := filepath.Join(root, "catalog-packages")
 	var cache *packages.Store
 	if len(digests) != 0 {
@@ -330,18 +335,16 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, err
 		}
 	}
-	images, err := st.OfflineImageBlobRows(ctx)
+	images, faults, err := offlineImageMaterialRows(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
+	result.RowFaults = append(result.RowFaults, faults...)
 	seenImages := make(map[string]MaterialFile, len(images))
 	for _, image := range images {
 		path, err := contained(MaterialOfflineImage, filepath.Join(root, "images"), reference(image.OfflineBlobPath))
 		if err != nil {
 			return MaterialInventory{}, fmt.Errorf("%s material: %w", MaterialOfflineImage, err)
-		}
-		if !validMaterialDigest(image.OfflineBlobSHA256) || image.OfflineBlobBytes <= 0 {
-			return MaterialInventory{}, errors.New("offline image material has no valid catalog digest and size")
 		}
 		if path == "" {
 			continue
@@ -363,7 +366,7 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, errors.New("offline image material differs from the current catalog record")
 		}
 	}
-	runs, err := st.BenchmarkTokenizerRows(ctx)
+	runs, err := benchmarkTokenizerMaterialRows(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
@@ -414,10 +417,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return MaterialInventory{}, err
 	}
-	points, err := st.BenchmarkDetailRows(ctx)
+	points, faults, err := benchmarkDetailMaterialRows(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
+	result.RowFaults = append(result.RowFaults, faults...)
 	for _, point := range points {
 		// A detail file reaches the other members after its reference does,
 		// like a logo: absent here, it is pending replication (ADR 0095
@@ -439,10 +443,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			return MaterialInventory{}, err
 		}
 	}
-	models, err := st.ModelLogoRows(ctx)
+	models, faults, err := modelLogoMaterialRows(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
+	result.RowFaults = append(result.RowFaults, faults...)
 	for _, model := range models {
 		logo := reference(model.LogoPath)
 		pending, err := pendingMaterialReference(root, filepath.Join(root, "model-logos"), logo)
@@ -464,10 +469,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	// A batch file this member has not received is pending, as a logo is: its
 	// row was committed once a majority held its bytes, and this member may
 	// be outside that majority (ADR 0120 decision 1.2).
-	batchFiles, err := st.BatchFileDigestsAcrossTenants(ctx)
+	batchFiles, faults, err := batchFileMaterialDigests(ctx, st)
 	if err != nil {
 		return MaterialInventory{}, err
 	}
+	result.RowFaults = append(result.RowFaults, faults...)
 	batchRoot := filepath.Join(root, batchFileDirectory)
 	for _, file := range batchFiles {
 		pending, err := pendingMaterialReference(root, batchRoot, file.ID)

@@ -50,7 +50,10 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	digests, err := st.CompleteCatalogPackageReferences(ctx)
+	// A row the material code leaves out for what it alone says is no verdict
+	// on this source's publication either (ADR 0095 decision 12); the
+	// source's inventory reports it.
+	digests, _, err := catalogPackageMaterialDigests(ctx, st)
 	if err != nil {
 		return err
 	}
@@ -59,17 +62,13 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 			return errors.New("current catalog package reference is absent from the material manifest")
 		}
 	}
-	images, err := st.OfflineImageBlobRows(ctx)
+	images, _, err := offlineImageMaterialRows(ctx, st)
 	if err != nil {
 		return err
 	}
 	referencedImages := make(map[string]bool, len(images))
 	for _, image := range images {
-		name := image.OfflineBlobPath
-		if filepath.Base(name) != name || name == "." || name == ".." || !validMaterialDigest(image.OfflineBlobSHA256) || image.OfflineBlobBytes <= 0 {
-			return errors.New("offline image catalog reference is invalid")
-		}
-		path := "images/" + name
+		path := "images/" + image.OfflineBlobPath
 		file, ok := offlineFiles[path]
 		if !ok || file.SHA256 != image.OfflineBlobSHA256 || file.Bytes != image.OfflineBlobBytes {
 			return errors.New("offline image catalog reference differs from the current material manifest")
@@ -82,18 +81,14 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 	// pending says a reference this manifest does not list binds only once
 	// its source publishes it (ADR 0095 decision 14): it is no verdict on this
 	// source's publication. What the manifest does list keeps every check.
+	// ref has the shape a writer stores: a managed tokenizer reference by
+	// benchrun.ManagedTokenizerRef, a detail by benchmarkDetailMaterialRows.
 	check := func(ref string, class MaterialClass, pending bool) error {
-		if ref == "" || filepath.Clean(ref) != ref {
-			return errors.New("benchmark material reference is not canonical")
-		}
 		if filepath.IsAbs(ref) {
 			if filepath.Dir(ref) != root {
 				return errors.New("benchmark material reference still names another member's path")
 			}
 			ref = filepath.Base(ref)
-		}
-		if ref == "." || ref == ".." || filepath.Base(ref) != ref || strings.ContainsAny(ref, "/\\\x00") {
-			return errors.New("benchmark material reference is not a plain file name")
 		}
 		listed, ok := paths["benchmark-artifacts/"+ref]
 		if !ok && pending {
@@ -104,7 +99,7 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 		}
 		return nil
 	}
-	runs, err := st.BenchmarkTokenizerRows(ctx)
+	runs, err := benchmarkTokenizerMaterialRows(ctx, st)
 	if err != nil {
 		return err
 	}
@@ -124,7 +119,7 @@ func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, recei
 			return err
 		}
 	}
-	points, err := st.BenchmarkDetailRows(ctx)
+	points, _, err := benchmarkDetailMaterialRows(ctx, st)
 	if err != nil {
 		return err
 	}

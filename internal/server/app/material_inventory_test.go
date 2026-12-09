@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -389,11 +390,16 @@ func TestRequiredMaterialInventoryRejectsEscapingReferencesAndMissingIdentity(t 
 	if err := os.WriteFile(filepath.Join(root, "master.key"), []byte("master"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Image{ImageRef: "inventory:escape", OfflineBlobPath: "../outside.tar"}).Error; err != nil {
+	image := store.Image{ImageRef: "inventory:escape", OfflineBlobPath: "../outside.tar", OfflineBlobSHA256: strings.Repeat("a", 64), OfflineBlobBytes: 7}
+	if err := st.DB().Create(&image).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Fatalf("escaped image reference accepted: %v", err)
+	// A name that leaves the image directory is a fault of the row alone,
+	// the same on every member: left out and reported, no verdict (ADR 0095
+	// decision 12, GWKS-792). The link below is this member's and stays one.
+	inventory, err := InspectRequiredMaterials(t.Context(), root, st)
+	if want := []MaterialRowFault{{Class: MaterialOfflineImage, Row: fmt.Sprintf("image %d", image.ID), Reason: "offline_blob_path is not a plain file name"}}; err != nil || !slices.Equal(inventory.RowFaults, want) {
+		t.Fatalf("escaping image reference: %+v %v, want the row fault %+v", inventory.RowFaults, err, want)
 	}
 	if err := st.DB().Model(&store.Image{}).Where("image_ref = ?", "inventory:escape").Update("offline_blob_path", "").Error; err != nil {
 		t.Fatal(err)

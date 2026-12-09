@@ -42,6 +42,9 @@ type memberState struct {
 	// unmanagedTokenizerRuns says since when full passes have found
 	// server-origin benchmark runs whose tokenizer no member keeps.
 	unmanagedTokenizerRuns materialReferencePendingNotice
+	// materialRowFaults says since when full passes have left out
+	// replicated rows for what the row alone says (ADR 0095 decision 12).
+	materialRowFaults materialReferencePendingNotice
 	// batchFilesTakenOver says this process has given every batch file on
 	// its disk written before digests were recorded its digest (ADR 0120
 	// decision 1, existing rows).

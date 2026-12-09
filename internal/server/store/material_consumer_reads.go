@@ -14,7 +14,7 @@ import (
 // OfflineImageBlobRows returns images that carry an offline blob.
 func (s *Store) OfflineImageBlobRows(ctx context.Context) ([]Image, error) {
 	var rows []Image
-	err := s.db.WithContext(ctx).Model(&Image{}).Select("offline_blob_path", "offline_blob_sha256", "offline_blob_bytes").Where("offline_blob_path <> ''").Find(&rows).Error
+	err := s.db.WithContext(ctx).Model(&Image{}).Select("id", "offline_blob_path", "offline_blob_sha256", "offline_blob_bytes").Where("offline_blob_path <> ''").Find(&rows).Error
 	return rows, err
 }
 
@@ -32,14 +32,14 @@ func (s *Store) BenchmarkTokenizerRows(ctx context.Context) ([]BenchmarkRun, err
 // detail file.
 func (s *Store) BenchmarkDetailRows(ctx context.Context) ([]BenchmarkPoint, error) {
 	var rows []BenchmarkPoint
-	err := acrossTenants(s.db.WithContext(ctx)).db.Model(&BenchmarkPoint{}).Select("detail_path").Where("detail_path <> ''").Find(&rows).Error
+	err := acrossTenants(s.db.WithContext(ctx)).db.Model(&BenchmarkPoint{}).Select("id", "run_id", "detail_path").Where("detail_path <> ''").Find(&rows).Error
 	return rows, err
 }
 
 // ModelLogoRows returns models that name a logo file.
 func (s *Store) ModelLogoRows(ctx context.Context) ([]Model, error) {
 	var rows []Model
-	err := s.db.WithContext(ctx).Model(&Model{}).Select("logo_path").Where("logo_path <> ''").Find(&rows).Error
+	err := s.db.WithContext(ctx).Model(&Model{}).Select("id", "logo_path").Where("logo_path <> ''").Find(&rows).Error
 	return rows, err
 }
 

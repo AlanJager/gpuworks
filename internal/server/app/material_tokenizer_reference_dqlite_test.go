@@ -64,15 +64,15 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 		t.Fatal(err)
 	}
 	runs := []store.BenchmarkRun{
-		{Name: "typed server path", LoadOrigin: "server", TokenizerRef: outside, State: "pending"},
-		{Name: "typed server path behind the engine", LoadOrigin: "server", TokenizerRef: "engine:" + outside, State: "pending"},
-		{Name: "engine alone", LoadOrigin: "server", TokenizerRef: "engine:", State: "pending"},
-		{Name: "engine before a repository", LoadOrigin: "server", TokenizerRef: "engine:hf://org/model", State: "pending"},
-		{Name: "node path", LoadOrigin: "node-uuid", TokenizerRef: "/models/m/tokenizer.json", State: "pending"},
-		{Name: "engine before a node path", LoadOrigin: "node-uuid", TokenizerRef: "engine:/models/m/tokenizer.json", State: "pending"},
-		{Name: "malformed artifact name", LoadOrigin: "server", TokenizerRef: "artifact://../tokenizer-x.json", State: "pending"},
-		{Name: "node path shaped like a server upload", LoadOrigin: "node-uuid", TokenizerRef: "/srv/benchmark-artifacts/tokenizer-x.json", State: "pending"},
-		{Name: "unclean server upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts") + "/./tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "typed server path", LoadOrigin: "server", TokenizerRef: outside, State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "typed server path behind the engine", LoadOrigin: "server", TokenizerRef: "engine:" + outside, State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine alone", LoadOrigin: "server", TokenizerRef: "engine:", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine before a repository", LoadOrigin: "server", TokenizerRef: "engine:hf://org/model", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "node path", LoadOrigin: "node-uuid", TokenizerRef: "/models/m/tokenizer.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine before a node path", LoadOrigin: "node-uuid", TokenizerRef: "engine:/models/m/tokenizer.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "malformed artifact name", LoadOrigin: "server", TokenizerRef: "artifact://../tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "node path shaped like a server upload", LoadOrigin: "node-uuid", TokenizerRef: "/srv/benchmark-artifacts/tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "unclean server upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts") + "/./tokenizer-x.json", State: "pending"},
 	}
 	for i := range runs {
 		if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&runs[i], store.BenchmarkConflictStart); err != nil {

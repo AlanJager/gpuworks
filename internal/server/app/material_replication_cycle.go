@@ -63,6 +63,7 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 			now := time.Now()
 			a.materialReferencesPendingObserved(now, inventory.Pending)
 			a.unmanagedTokenizerRunsObserved(now, inventory.UnmanagedTokenizerRuns)
+			a.materialRowFaultsObserved(now, inventory.RowFaults)
 			// The periodic check judges this member's own material against
 			// its publication; a pass it skipped judges the scan instead, so
 			// such a difference is a verdict on every pass, enforced when

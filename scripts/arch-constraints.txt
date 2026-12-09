@@ -101,3 +101,4 @@ count_limit_dimensions_outside_definition	0	max
 role_checks_outside_ceiling	2	max
 peer_transfer_codeless_failure_writes	0	max
 download_status_classifiers_outside_download	0	max
+material_row_reads_outside_rows	0	max

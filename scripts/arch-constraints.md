@@ -1711,6 +1711,29 @@ grep -rnE '\*(download|modelrepo)\.StatusError\b|\bdownload\.StatusAnswer\b|\.HT
 范围只在 `internal/agent`：server 侧 `internal/server/modelmeta` 读 `modelrepo.StatusError` 的码作展示，不判定重试。
 看不到的：先把错误断言成别的自定义接口再读码，这种写法在评审里拦。
 
+### material_row_reads_outside_rows（初值 0，2026-12-09，GWKS-792）
+
+意图：复制库里点名集群物料的行只经 `internal/server/app/material_rows.go` 进入物料代码。那里按
+[ADR 0095](../docs/adr/0095-material-references-bind-through-publication.md) 决策 12 先把行分成两种：只看这一行就能得出的结论
+（形状、摘要不是摘要、名字不是纯文件名）在每个成员上都一样，记为 `MaterialRowFault`，略去并告警，不是错误，不关闭任何成员；
+其余的行交给清单、接收方与资格确认，与本成员的字节、数据目录或某个来源的已发布清单对照，仍是否定结论（决策 3）。
+新类别在这个文件里加读取函数，并写明它的哪些检查只看行本身；物料代码拿到的只有通过这些检查的行，没有办法因为它们关闭成员。
+计数对象是 `internal/server` 生产代码（store 之外）里对这些 store 读取方法的调用：`store/material_consumer_reads.go` 里名字以
+`Rows` 结尾的 `*Store` 方法（从文件里读出名单，新增的读取方法自动算进来），加上 `CompleteCatalogPackageReferences` 与
+`BatchFileDigestsAcrossTenants`，单位是行。
+
+```sh
+readers=$( { grep -oE '^func \(s \*Store\) [A-Za-z]+Rows\(' internal/server/store/material_consumer_reads.go \
+  | sed -E 's/^func \(s \*Store\) ([A-Za-z]+)\($/\1/'; echo CompleteCatalogPackageReferences; echo BatchFileDigestsAcrossTenants; } | paste -sd'|' -)
+grep -rnE "\.(${readers})\(" internal/server --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/store/' | grep -v '^internal/server/app/material_rows\.go:' | grep -c .
+```
+
+排除：测试文件；store 包自己；`material_rows.go`。初值 0：改动前 master 上实测 12 处（`material_inventory.go` 5 处、`material_install.go` 4 处、
+`enrollment_catalog.go` 2 处、`joined_classification.go` 1 处；批处理文件的读取在 master 上还没有），本改动全部改经 `material_rows.go`。
+看不到的：经别名或方法值间接调用（`read := st.OfflineImageBlobRows`），或在 store 里新增不以 `Rows` 结尾的物料读取方法，这两种在评审里拦。
+目录包回收（`store/catalog_package_gc.go`）不在计数内：删除包的一方必须在读不出的引用上失败，不能略去。
+
 ---
 
 ## 依赖方向检查
