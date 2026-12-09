@@ -1989,6 +1989,42 @@ grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|S
 分支基线 `d10c45f540` 与当时最新的 master `f0f20f659e` 上各测一次，都是 0：调用只在 `planning/lifecycle.go`（唤醒）与 `planning/sleep_level.go`（`OrderSleep`）。看不到的：
 经接口或函数值间接调用这些方法，这种写法在评审里拦。上报带上所回答命令的代际之后（GWKS-999），守卫可以收窄，这条预算仍然守住唯一写入口。
 
+### delete_routes_pending（初值 33，2026-12-07）
+
+意图：每个删除路由（`fullRouteInventory` 里的每个 `DELETE` 和每个 `POST .../batch-delete`）删的是删除登记表
+（`internal/server/store/deleters.go`）里的一种资源、经它的集合函数删，或者在写明原因的封闭清单
+`deleteRoutesNotResources` 上（[ADR 0138](../docs/adr/0138-one-set-delete-per-resource.md) 决策 7）。还没迁到这条规则上的路由
+列在 `internal/server/api/delete_rule_routes_test.go` 的 `deleteRoutesPending` 里；`TestEveryDeleteRouteIsOnTheRule` 要求每个路由恰好在一份清单上、
+清单不点名清单外的路由。计数对象是 `deleteRoutesPending` 的条目，单位是**路由**；迁移结束时为 0。
+
+```sh
+awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
+     inside && /^\}/ {exit}
+     inside && /^\t"/ {n++}
+     END {print n+0}' internal/server/api/delete_rule_routes_test.go
+```
+
+初值 33：40 个删除路由里，节点与部署的删除路由在登记表上，5 个不删资源（控制台兜底路由、推理网关、playground 网关、
+停止调试会话、撤回等待中的唤醒）。看不到的：路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住，所以新路由不会漏数。
+
+### delete_tables_pending（初值 69，2026-12-08）
+
+意图：每张迁移建出的表在删除登记表（`internal/server/store/deleters.go`）里有去向：属于某种资源（删、置空、保留或拒绝），
+或写明原因永不由删除动它（[ADR 0138](../docs/adr/0138-one-set-delete-per-resource.md) 决策 7）。资源还没登记的表列在
+`internal/server/store/deleters_test.go` 的 `deleteRegistryPending` 里；`TestDeleteRegistryCoversEveryTable` 要求每张表恰好有一种去向、清单不点名不存在的表。
+计数对象是 `deleteRegistryPending` 的条目，单位是**表**；迁移结束时为 0。新表不写去向测试就失败，写进待迁移清单则本预算超限，
+所以新表只能进登记表。
+
+```sh
+awk '/^var deleteRegistryPending = \[\]string\{/ {inside=1; next}
+     inside && /^\}/ {exit}
+     inside && /^\t"/ {n++}
+     END {print n+0}' internal/server/store/deleters_test.go
+```
+
+初值 69：store 迁移出的表里，节点、部署、实例三种资源的表与 `tablesNoDeletionOwns`（两张迁移记录表、只由推送状态写入与删除的计数上限：推送替换或清空、属主卸载时删除，租户从不删除；调试会话记录：不指向节点、部署或实例，只由写入方 `OpenDebugSession` 删去最旧的）之外的全部。看不到的：扩展经 `store.MigrationSet`
+在自己的命名空间里建的表不在测试用的 store 里，不在本测试的范围内。
+
 ---
 
 ## 依赖方向检查

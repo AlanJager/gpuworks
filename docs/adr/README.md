@@ -1080,7 +1080,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0138-one-set-delete-per-resource.md) · 2026-12-08
 
-**状态** 已接受，尚未实施
+**状态** 已接受，第 0–4 步已实施，第 9 步部分实施
 
 ## 编号沿革
 

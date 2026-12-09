@@ -1080,7 +1080,7 @@ One delete function per resource written over a set, `deleteXsTx(tx, ids, opt)`:
 
 [Decision record](0138-one-set-delete-per-resource.md) · 2026-12-08
 
-**Status** Accepted, not yet implemented
+**Status** Accepted, steps 0–4 implemented, step 9 in part
 
 ## Numbering history
 
@@ -1356,6 +1356,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
 
-<!-- translation-source-sha256: a42c93465e9ad4b3a330b786ff07148d007a4205bf0657a73d35135d032b7f02 ## ADR 0138 -->
+<!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

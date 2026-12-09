@@ -89,7 +89,7 @@ ADR 0104 decision 2 requires each object a request names to record one `ok` even
 
 ## Implementation status
 
-Not implemented. In the following steps, each of which can merge on its own and leaves the behaviour of routes it does not name unchanged:
+Steps 0–4 are implemented; step 9 has landed for nodes, deployments and instances (their three registry rows, the three tests and `delete_routes_pending`), and the tables and routes of the other kinds are on the two pending lists. The other steps are not implemented yet. In the following steps, each of which can merge on its own and leaves the behaviour of routes it does not name unchanged:
 
 0. Measure: the statement count, full table scans and time of node deletion at 1, 100 and 1000 nodes; set the first value of `reapChunk` and the indexes to add.
 1. Indexes (decision 9).
@@ -103,6 +103,12 @@ Not implemented. In the following steps, each of which can merge on its own and 
 9. The registry, the three tests and `delete_routes_pending` (this may move up to step 1 and land with a larger starting count).
 10. Revise `docs/dev/batch-operations.md`; api.md and error-codes are updated with each step.
 
+The two indexes of decision 9 are partial: `model_files(node_id) WHERE node_id > 0` and `image_nodes(node_id) WHERE node_id > 0` (migrations 314 and 315). SQLite uses a partial index only when a statement states `node_id > 0` itself. The node deletion states it when it selects rows by node (`nodeRowsOf`), and no other statement's query plan changes; the statements that skip shared storage's rows say `node_id <> 0`, which does not match. An index over every row changed other plans: the count of a shared storage's live readers (`model_files.node_id = 0`) moved from `idx_mf_shared_path` to the node index, with a temporary B-tree for its GROUP BY.
+
+The node `reapChunk` (`store.NodeReapChunk`) is 16. It is really a budget of rows, counted in nodes: a transaction costs about 35 ms whatever its size (reading the nodes, scanning `deployments`, counting instances), plus 1.6–3.7 ms a node, almost all of it index upkeep for that node's `model_files` and `image_nodes` rows. It was calibrated on a fixture of 1000 nodes with about 20 model copies and 30 image versions a node: 16 nodes take about 61–94 ms, while 25 nodes already averaged 113 ms. A fleet with many more copies a node exceeds the budget at the same node count. Follow-up: chunk by rows rather than by nodes.
+
+Differences from decision 6: the Slurm entry's list memory does not subscribe to `NodeDeleted`, and `slurm.ListChanged` is removed. `Ingest` already compares the stored row count with the one it remembers, so a deleted node's missing row brings the whole list back on the next report, and no subscriber is needed. Nodes that never registered (pending nodes deleted by a creation rollback) leaving no tombstone is not implemented yet: every deleted node still writes a `deleted_nodes` row. The handler's check before uninstalling the agent reads deployment references on the read pool and reads instances and model copies on the writer connection, as before the change; the write transaction's decision is the one that counts.
+
 <!-- translation-source-sha256: f850d927ef649f9a63382f6fcfb3e95afc045fd2f92f49e890eda85c3608988e # ADR 0138: Each resource has one delete function written over a set; deletion takes two forms, immediate and marked, chosen by the route and not by the amount of data; each transaction holds the write lock for no more than 100 ms -->
 
 <!-- translation-source-sha256: 1e8a280e2c2e57cc4e72f1f7ba38c9cb669aa50b50c6776eacc5745768350b86 ## Background -->
@@ -113,4 +119,4 @@ Not implemented. In the following steps, each of which can merge on its own and 
 
 <!-- translation-source-sha256: 7f219aef340f61b6d90076a929bae7977797870d853f622e98a5a83c1d376101 ## Rejected alternatives -->
 
-<!-- translation-source-sha256: d614a74efdb8880b6759c5ef44b8e2ca52686a87c0a6c44dcf6fa2012863e20b ## Implementation status -->
+<!-- translation-source-sha256: ecc0925d8e78dfbedc7d94a6888de089738b0900c2d31201b091e3d1becef86b ## Implementation status -->
