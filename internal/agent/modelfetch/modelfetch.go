@@ -195,12 +195,8 @@ func (f *Fetcher) attempts() int {
 // 429 or 503 on a listing or a file), and how long it asked for (zero when
 // it did not say).
 func ThrottleWait(err error) (time.Duration, bool) {
-	if wait, ok := download.IsThrottled(err); ok {
+	if code, wait, ok := statusOf(err); ok && modelrepo.Throttles(code) {
 		return wait, true
-	}
-	var status *modelrepo.StatusError
-	if errors.As(err, &status) && status.Throttled() {
-		return status.RetryAfter, true
 	}
 	return 0, false
 }

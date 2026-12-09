@@ -11,6 +11,7 @@ import (
 	"syscall"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/download"
 	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
@@ -37,21 +38,17 @@ type RetryPolicy struct {
 var DefaultRetry = RetryPolicy{MaxAttempts: 6, LastAttempts: 16, InitialBackoff: time.Second, MaxBackoff: 15 * time.Second}
 
 // IsTransient reports a failure that clearly came from the HTTP transport
-// and may pass on its own: worth another try at the same address. HTTP
-// temporary server statuses are retryable too; authentication, missing
-// repositories/revisions, validation and filesystem errors are not.
+// and may pass on its own: worth another try at the same address. A source
+// answering with a temporary status (modelrepo.TransientStatus: a gateway
+// whose upstream is briefly down answers 502) is too, whether the status
+// came on a listing or on a file transfer; authentication, missing
+// repositories/revisions/files, validation and filesystem errors are not.
 func IsTransient(err error) bool {
 	if err == nil || errors.Is(err, context.Canceled) {
 		return false
 	}
-	var status *modelrepo.StatusError
-	if errors.As(err, &status) {
-		switch status.Code {
-		case 408, 429, 500, 502, 503, 504:
-			return true
-		default:
-			return false
-		}
+	if code, _, ok := statusOf(err); ok {
+		return modelrepo.TransientStatus(code)
 	}
 	// The caller checks its own context first, so a deadline here is an
 	// HTTP-client or stall timeout, not the end of the task.
@@ -88,6 +85,23 @@ func IsTransient(err error) bool {
 		}
 	}
 	return false
+}
+
+// statusOf is the HTTP status a source answered with, and the wait it
+// named when it throttled, from either error a fetch sees one in: a
+// listing's (modelrepo.StatusError) or a file transfer's
+// (download.StatusError). Classifying both through here keeps a status
+// meaning the same thing wherever it arrives.
+func statusOf(err error) (code int, retryAfter time.Duration, ok bool) {
+	var transfer *download.StatusError
+	if errors.As(err, &transfer) {
+		return transfer.Code, transfer.RetryAfter, true
+	}
+	var listing *modelrepo.StatusError
+	if errors.As(err, &listing) {
+		return listing.Code, listing.RetryAfter, true
+	}
+	return 0, 0, false
 }
 
 // isLocal reports a failure of this node's own disk: no address can fix it.

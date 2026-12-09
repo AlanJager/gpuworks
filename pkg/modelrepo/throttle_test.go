@@ -46,6 +46,21 @@ func TestThrottles(t *testing.T) {
 	}
 }
 
+func TestTransientStatus(t *testing.T) {
+	for code, want := range map[int]bool{408: true, 429: true, 500: true, 502: true, 503: true, 504: true,
+		200: false, 206: false, 400: false, 401: false, 403: false, 404: false, 416: false, 501: false, 505: false} {
+		if TransientStatus(code) != want {
+			t.Errorf("%d: want %v", code, want)
+		}
+	}
+	// A server asking for time is asking to be asked again.
+	for code := 100; code < 600; code++ {
+		if Throttles(code) && !TransientStatus(code) {
+			t.Errorf("%d throttles but is not transient", code)
+		}
+	}
+}
+
 // Only a throttled answer carries a wait: a Retry-After on a 500 or a 404
 // is not a reason to wait and ask the same address again.
 func TestOnlyAThrottledListingAnswerCarriesItsWait(t *testing.T) {
