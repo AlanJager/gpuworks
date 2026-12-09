@@ -1562,7 +1562,7 @@ The server decides in one place which event codes belong to the history and in w
 
 | Category | Event codes |
 |---|---|
-| `auto` | `AUTO_SLEEP`, `AUTO_WAKE`, `AUTO_SCALE`, `WAKE_WAITING`, `WAKE_WAIT_TIMEOUT`, `SCHEDULE_ACTION_FAILED`, `SCHEDULE_ACTION_SKIPPED`, `YIELDED_FOR_WAKE`, `UNIT_PLACED`, `NODE_DRAIN_MOVED` |
+| `auto` | `AUTO_SLEEP`, `AUTO_WAKE`, `AUTO_SCALE`, `WAKE_WAITING`, `WAKE_WAIT_TIMEOUT`, `SCHEDULE_ACTION_FAILED`, `SCHEDULE_ACTION_SKIPPED`, `YIELDED_FOR_WAKE`, `RESIDENCY_OVERLAP`, `UNIT_PLACED`, `NODE_DRAIN_MOVED` |
 | `failure` | `NODE_REPLACED`, `NODE_REPLACE_REVERTED`, `NODE_REPLACE_NO_CANDIDATE`, `REPLICA_REBUILT`, `UNIT_RETRY_EXHAUSTED`, `DEPLOYMENT_UNSCHEDULABLE`, `DEPLOYMENT_ROLLING_STALLED` |
 | `manual` | `REPLICAS_CHANGED`, `REPLICA_RESTARTED`, `UNIT_RETRIED`, `DEPLOYMENT_RESTARTED`, `DEPLOYMENT_ROLLING_RESTARTED`, `SLEEP_ORDERED`, `WAKE_ORDERED` |
 
@@ -3299,7 +3299,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 04729495d747796f472236e8964dd72e448a89c00a2e32c948412b87b4516e63 ### Scheduling Activity -->
 
-<!-- translation-source-sha256: ccda25fd2dc01927cedc13fa2a39d685e8bb8441019315b772950532080ebe57 ### 调度记录 -->
+<!-- translation-source-sha256: 56afb8ebddbfaf161b6dc92742fe05dfe998941a76e4eb5f73050ca1af3aff10 ### 调度记录 -->
 
 <!-- translation-source-sha256: 1b8a1d11bf3a8befff73eb9bf32b7fc1f55acd1831414e05383716569f1f4bac ### Adjust Replicas for Regular Deployments -->
 

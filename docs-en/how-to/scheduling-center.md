@@ -433,6 +433,7 @@ Automatic actions are written to the deployment timeline (event kind `automation
 | `WAKE_WAIT_TIMEOUT` | The wait ended after 30 minutes | `trigger`, `instances`, `waited_sec` |
 | `SCHEDULE_ACTION_FAILED` | An automatic action did not succeed and is not retried | `trigger`, `action`, `reason`, `reason_code`, `schedule_id`, `level`, `replicas`, `role` (PD); a failed yielding sleep also has `for_deployment` (replaced by `for_other_tenant` for another tenant's deployment, as in `AUTO_SLEEP`) |
 | `YIELDED_FOR_WAKE` | Recorded on the deployment put to sleep to make room: for whom, and to which level; the scheduling history links the deployment named by `for_deployment`; when it gave way to another tenant's deployment, the tenant's timeline does not name that deployment (no `deployment` or `for_deployment`, and `for_other_tenant` instead) | `deployment`, `for_deployment`, `for_other_tenant`, `instances`, `level` |
+| `RESIDENCY_OVERLAP` | The residency arbiter found two sharing deployments awake together on a card that cannot hold both (no one waiting for the card); recorded on the one whose turn of serving began earlier, which gives way by its yield policy, once while the overlap lasts, and again if it ends and comes back or the term changes. The yield that follows is recorded as an `AUTO_SLEEP` (`trigger: preempt`, with `overlap: true`) and sleeps with `mode=wait`, cutting off no request in flight (the 2026-12-09 amendment of [ADR 0059](../adr/0059-service-levels-and-the-residency-arbiter.md)) | `for_deployment` (the other one on the card; another tenant's deployment is not named, `for_other_tenant` instead), `node_id`, `gpu`, `instances` |
 
 An order an operator gives through the API is also written to the deployment timeline (event kind `schedule`) with `actor` (the user name):
 
@@ -488,6 +489,6 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 89794a190b6707e9fd247eb1e3ee454da99606670f835d5f928be8d781915b15 ## First Placement Nodes -->
 
-<!-- translation-source-sha256: c334383d31049e50cdda49b61d51a0b28d26009e068e5944b33c92c7f51e3f93 ## Timeline Events -->
+<!-- translation-source-sha256: 8c36974b7bfb34565028159717858dbaf86abe58c385a3da7a195658beccc8c5 ## Timeline Events -->
 
 <!-- translation-source-sha256: e9bedbade3cb1769c2334b50d2ed49e70fd308e179c74a5715f105fbcda1fef5 ## Limitations -->

@@ -65,6 +65,15 @@ type residencyState struct {
 	// the first look does (restorePreempted); a failed read is tried again
 	// on the next.
 	restored bool
+	// looked are the deployments the last look at the waiters judged or
+	// acted on: the cards they hold are that look's, not the overlap
+	// correction's (residency_overlap.go). nil when that look could not
+	// read the waiters.
+	looked map[uint]bool
+	// overlapping are the pairs of deployments the last overlap look found
+	// awake together on a card charged more than it holds: each is recorded
+	// once while it stays so.
+	overlapping map[overlapPair]bool
 }
 
 type yielded struct {
@@ -115,6 +124,7 @@ func (e *Evaluator) WithResidency(source ResidencySource, actions ResidencyActio
 		source: source, actions: actions, demand: make(chan struct{}, 1),
 		awakeAt: map[uint]time.Time{}, preempted: map[uint]time.Time{}, draining: map[uint]drain{}, wokeAt: map[uint]time.Time{},
 		yieldedFor: map[uint]yielded{}, wakeTrigger: map[uint]string{}, starting: map[uint]bool{}, awakeSeen: map[uint]seenAwake{},
+		looked: map[uint]bool{}, overlapping: map[overlapPair]bool{},
 	}
 	return e
 }
@@ -147,17 +157,22 @@ func (e *Evaluator) residency(now time.Time) {
 		return
 	}
 	r.next = time.Time{}
+	r.looked = map[uint]bool{}
 	e.restorePreempted()
 	e.finishDrains(now)
 	waiters, err := r.source.Waiters()
 	if err != nil {
 		e.log.Warn("automation: read waiting requests", "err", err)
+		// Which cards the waiters want is unknown: the overlap correction
+		// waits for a look that knows.
+		r.looked = nil
 		return
 	}
 	var queue []waiting
 	listed := map[uint]bool{}
 	for _, w := range waiters {
 		listed[w.DeploymentID] = true
+		r.looked[w.DeploymentID] = true
 		queue = append(queue, waiting{id: w.DeploymentID, policy: w.Policy, since: w.Since, place: w.Place})
 	}
 	for id, since := range r.preempted {
@@ -252,6 +267,7 @@ func (e *Evaluator) due(now time.Time) {
 	// first, as on a nudge, without the nudge's settle.
 	e.waitingWakes(now)
 	e.residency(now)
+	e.settleOverlaps(now)
 }
 
 // yieldLanding looks at the waiting wakes of the deployments yields were
@@ -312,6 +328,10 @@ func (e *Evaluator) makeRoom(now time.Time, w waiting, yielding map[uint]bool) {
 	if err != nil {
 		e.log.Warn("automation: read what keeps a deployment asleep", "deployment", w.id, "err", err)
 		return
+	}
+	r.looked[w.id] = true
+	for _, h := range blocking.Holders {
+		r.looked[h.DeploymentID] = true
 	}
 	if blocking.Blocked || len(blocking.Holders) == 0 {
 		return

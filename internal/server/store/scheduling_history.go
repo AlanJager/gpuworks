@@ -72,6 +72,7 @@ var schedulingEventCodes = []SchedulingEventCode{
 	{"SCHEDULE_ACTION_FAILED", EventKindAutomation, SchedulingAuto},
 	{"SCHEDULE_ACTION_SKIPPED", EventKindAutomation, SchedulingAuto},
 	{codeYieldedForWake, EventKindAutomation, SchedulingAuto},
+	{"RESIDENCY_OVERLAP", EventKindAutomation, SchedulingAuto},
 	{codeUnitPlaced, EventKindAutomation, SchedulingAuto},
 	{codeNodeDrainMoved, EventKindAutomation, SchedulingAuto},
 

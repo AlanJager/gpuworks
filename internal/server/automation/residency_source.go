@@ -90,6 +90,22 @@ type ResidencySource interface {
 	// sleep for it, a request waking them, as the event log leaves them: the
 	// resume list of a server that has just started (Preemption).
 	Preempted() ([]Preemption, error)
+	// Overlaps are the cards charged more than they hold with replicas of
+	// two or more deployments that share cards by yield policy awake on them
+	// (Overlap).
+	Overlaps() ([]Overlap, error)
+}
+
+// Overlap is a card charged more than it holds, with replicas of two or more
+// deployments that share cards by yield policy awake on it and no sleep
+// ordered for them: placement and wake admission keep that from happening,
+// so the arbiter corrects it by the yield rule (residency_overlap.go).
+type Overlap struct {
+	NodeID uint
+	GPU    int
+	// Holders are the awake replicas on the card, one per deployment, by
+	// deployment id: each with only its instances on the card.
+	Holders []Holder
 }
 
 // Preemption is a deployment whose latest sleep was a yield to another

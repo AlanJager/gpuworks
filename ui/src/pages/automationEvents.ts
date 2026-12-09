@@ -20,6 +20,7 @@ export const automationEventCodes = [
   "SCHEDULE_ACTION_FAILED",
   "SCHEDULE_ACTION_SKIPPED",
   "YIELDED_FOR_WAKE",
+  "RESIDENCY_OVERLAP",
 ] as const;
 
 const known = new Set<string>(automationEventCodes);
@@ -75,6 +76,9 @@ export function automationEventText(t: TFunction<"deployments">, event: Instance
       : code === "YIELDED_FOR_WAKE" && event.params?.for_other_tenant === true
         ? `${code}_other_tenant`
         : code;
+  // An overlap names the other deployment awake on the card, as a yield
+  // names whom it was for.
+  const other = num(event, "for_deployment");
   const rendered = t(`instance.event.${key}`, {
     cause,
     level,
@@ -86,6 +90,8 @@ export function automationEventText(t: TFunction<"deployments">, event: Instance
     action: action ? t(`automation.action.${action}`, { defaultValue: action }) : "",
     reason: text(event, "reason"),
     deployment: text(event, "deployment"),
+    other: other == null ? t("automation.preempt.someone") : name ? name(other) : t("automation.preempt.who", { id: other }),
+    gpu: num(event, "gpu") ?? "",
     defaultValue: "",
   });
   return rendered.trim() || event.message?.trim() || code;

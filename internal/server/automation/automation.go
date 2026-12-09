@@ -21,6 +21,11 @@ const (
 	// EventYieldedForWake is on the deployment an operator's yielding wake
 	// put to sleep: params name the deployment woken and the level.
 	EventYieldedForWake = "YIELDED_FOR_WAKE"
+	// EventResidencyOverlap is on the holder of a card found charged more
+	// than it holds with another sharing deployment awake on it: params name
+	// the other (for_deployment), the node (node_id), the card (gpu) and
+	// the holder's instances there.
+	EventResidencyOverlap = "RESIDENCY_OVERLAP"
 )
 
 // Triggers say why the automation acted; TriggerOperator is a wait an
@@ -214,6 +219,7 @@ func (e *Evaluator) Tick() {
 	}
 	e.waitingWakes(now)
 	e.residency(now)
+	e.settleOverlaps(now)
 	e.schedules(now)
 }
 
