@@ -151,6 +151,7 @@ Details of yielding:
 
 - Occupants sleep at L1 by default; when the host memory of their node cannot hold L1, the platform switches to L2 automatically. Use `yield_level=2` to ask for L2 directly. `yield_level=1` is the yield policy's `auto`: L1 first, falling back to L2, and the yielding wake is not refused because L1 does not fit; a yield and a yielding wake follow the same rule.
 - If any occupant cannot sleep (a deployment that is not sleep-capable, the last awake role of a PD deployment, or a card held by a process outside the platform), the whole request is refused with 409 `WAKE_YIELD_BLOCKED` (`occupants` lists the names) and nothing changes.
+- If an occupant that has to give way was itself just woken and its wake has not landed, the request is refused with 409 as well, code `SLEEP_WAKE_IN_FLIGHT` (its `waited_sec` parameter is how many seconds its wake has waited), and nothing is put to sleep; wait for it to wake and try again. Putting a deployment or replica to sleep by hand while it is still waking gets the same code.
 - A deployment put to sleep follows its own yield policy: one whose policy is not never yields is woken by a request and takes its cards back by the rules (as with the platform's own yield, one yielding wake does not drop it out of the turn-taking); one that never yields stays in held sleep and, unless a schedule says otherwise or someone wakes it, does not wake up by itself. The timeline records `YIELDED_FOR_WAKE`, whose `wake_on_request` parameter says which of the two it is; the result message in the UI lists them separately too.
 
 Once waiting starts, the waiting instances' hold is cleared: they are meant to be awake, so a request that arrives while they wait is held by the gateway for that wake, and the residency arbiter may make room for it under the yield policies, instead of getting a 503 (before, the hold stayed until the wake landed). Instances not in this wake keep their holds.
@@ -205,6 +206,6 @@ When one instance fails to sleep, only its own desired state and any still-activ
 
 <!-- translation-source-sha256: 429e30b3456894eaaa49950c7f2247b237aeff858d8b490f82b263077d603105 ## Wake -->
 
-<!-- translation-source-sha256: e43452f23297cd87ce66ba2d6952f265c267943b3aa767277380afb1e7dd74ed ### Wait or Yield When It Does Not Fit -->
+<!-- translation-source-sha256: 7f7e85f1ff9bf356b7feed3937e8bcb36dfe8b28ae5ae1fa6961f4ab5b6cdced ### Wait or Yield When It Does Not Fit -->
 
 <!-- translation-source-sha256: 3a1a8bf02970cc5000540d3a63c8a591f8a264eb111301e9e8ff3134170521ce ## Limitations -->

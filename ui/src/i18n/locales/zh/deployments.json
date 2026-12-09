@@ -489,6 +489,7 @@
       "SCHEDULE_ACTION_FAILED": "定时{{action}}失败：{{reason}}",
       "SCHEDULE_ACTION_FAILED_preempt": "让出 GPU 时{{action}}失败：{{reason}}",
       "SCHEDULE_ACTION_SKIPPED": "定时{{action}}已跳过：平台当前的限制不允许，下一次到点时再判断",
+      "SCHEDULE_ACTION_SKIPPED_wake_in_flight": "定时{{action}}已跳过：到点时部署还在唤醒，直到超出补执行的时间窗口仍未醒来",
       "YIELDED_FOR_WAKE": "已休眠（L{{level}}），为 {{deployment}} 的唤醒让位",
       "YIELDED_FOR_WAKE_other_tenant": "已休眠（L{{level}}），为别的租户的一个部署的唤醒让位",
       "RESIDENCY_OVERLAP": "与 {{other}} 同时醒在 GPU {{gpu}} 上，这张卡放不下两者：按出让策略让卡",
@@ -1176,6 +1177,9 @@
     "unavailable": "暂时无法获取进度",
     "transferred": "已传输 {{size}}",
     "reload": "重新获取"
+  },
+  "sleepWakeInFlight": {
+    "waited": "要休眠的实例还在从休眠中唤醒（唤醒已下达 {{waited}}）。请稍后待它们醒来后再试。"
   },
   "wakeRefusalError": {
     "listSeparator": "、",

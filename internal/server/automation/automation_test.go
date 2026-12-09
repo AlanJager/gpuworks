@@ -33,6 +33,8 @@ type fakeWorld struct {
 	raced map[uint]time.Time
 	ended [][]string
 	held  []bool
+	// landing are the deployments with a wake ordered that has not landed.
+	landing map[uint]bool
 }
 
 func newFakeWorld() *fakeWorld {
@@ -78,6 +80,7 @@ func (w *fakeWorld) EndWaiting(id uint, instances []string) error {
 	w.ended = append(w.ended, instances)
 	return nil
 }
+func (w *fakeWorld) WakeLanding(id uint) bool { return w.landing[id] }
 func (w *fakeWorld) ScaleReplicas(id uint, role string, n int) error {
 	if role != "" {
 		w.orders = append(w.orders, fmt.Sprintf("replicas %d %s=%d", id, role, n))

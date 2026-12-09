@@ -113,3 +113,4 @@ api_detached_contexts	3	max
 leader_workers_without_handover_cell	15	max
 leader_workers_on_member_store	0	max
 server_unbounded_detached_contexts	13	max
+sleep_order_writes_outside_planning	0	max

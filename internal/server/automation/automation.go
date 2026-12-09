@@ -78,6 +78,10 @@ type Actions interface {
 	WakeWaiting(deploymentID uint, instances []string) ([]string, error)
 	// EndWaiting gives up the named instances' wait.
 	EndWaiting(deploymentID uint, instances []string) error
+	// WakeLanding says a wake ordered for one of the deployment's sleepers
+	// has not landed: a sleep ordered now is refused (ErrWakeLanding), so a
+	// schedule's sleep waits for it.
+	WakeLanding(deploymentID uint) bool
 	// ScaleReplicas sets the deployment's replica count; of a PD deployment,
 	// the count of one role (role is empty for any other).
 	ScaleReplicas(deploymentID uint, role string, replicas int) error
@@ -127,6 +131,9 @@ type Evaluator struct {
 	// limits is the server's limit, nil when nothing limits it
 	// (WithLimits).
 	limits Limits
+	// sleepsAwaiting are the schedules' sleeps claimed and then refused because a
+	// wake had just been ordered (sleepsLanding), by schedule.
+	sleepsAwaiting map[uint]time.Time
 }
 
 // New returns an evaluator. log may be nil.
@@ -278,15 +285,27 @@ func (e *Evaluator) schedules(now time.Time) {
 		at       time.Time
 	}
 	var run []due
+	e.sleepsLanding(now, schedules)
 	for _, s := range schedules {
 		at, ok, stale := s.due(now, e.catchUp)
 		if !ok {
 			continue
 		}
 		if stale {
-			if _, err := e.actions.ClaimOccurrence(s.ID, at); err != nil {
+			claimed, err := e.actions.ClaimOccurrence(s.ID, at)
+			if err != nil {
 				e.log.Warn("automation: mark a stale occurrence", "schedule", s.ID, "err", err)
 			}
+			if claimed && s.Action == "sleep" && e.actions.WakeLanding(s.DeploymentID) {
+				e.wakeOutlasted(s, at)
+			}
+			continue
+		}
+		// A sleep waits for a wake in flight: the occurrence stays due
+		// (unclaimed) and the next tick tries again, until the wake lands or
+		// the occurrence leaves the catch-up window.
+		if s.Action == "sleep" && e.actions.WakeLanding(s.DeploymentID) {
+			e.log.Debug("automation: scheduled sleep waits for a wake to land", "schedule", s.ID, "deployment", s.DeploymentID)
 			continue
 		}
 		run = append(run, due{s, at})
@@ -315,6 +334,12 @@ func (e *Evaluator) fire(s Schedule, at time.Time) {
 	if !claimed {
 		return
 	}
+	e.carry(s, at)
+}
+
+// carry carries out a claimed occurrence and records what it did.
+func (e *Evaluator) carry(s Schedule, at time.Time) {
+	var err error
 	params := map[string]any{"trigger": TriggerSchedule, "schedule_id": s.ID, "scheduled_at": at.UTC().Format(time.RFC3339)}
 	if code, skip := e.skipped(s); skip {
 		skipped := copyParams(params)
@@ -328,6 +353,12 @@ func (e *Evaluator) fire(s Schedule, at time.Time) {
 		params["level"] = s.SleepLevel
 		if _, err = e.actions.Sleep(s.DeploymentID, s.SleepLevel, true); err == nil {
 			e.actions.Record(s.DeploymentID, EventAutoSleep, params)
+		}
+		if errors.Is(err, ErrWakeLanding) {
+			// A wake was ordered between the look and the claim: the
+			// claimed occurrence waits for it here (sleepsLanding).
+			e.awaitLanding(s, at)
+			return
 		}
 	case "wake":
 		var result WakeResult
@@ -385,6 +416,11 @@ func copyParams(in map[string]any) map[string]any {
 // again: the occurrence was claimed, and the member that leads now places
 // what the deployment then asks for.
 var ErrOrderCut = errors.New("the order was cut short: another member's leadership term has begun")
+
+// ErrWakeLanding is the error of a sleep refused because a wake ordered for
+// the instances has not landed (SLEEP_WAKE_IN_FLIGHT): not a failure, the
+// sender tries again once the wake lands.
+var ErrWakeLanding = errors.New("a wake ordered for the instances has not landed")
 
 // coded is an error with a stable product code (messages.ProductError).
 type coded interface{ Code() string }

@@ -1389,6 +1389,7 @@ See [Sleep / Wake](sleep-wake.md).
 | `WAKE_YIELD_BLOCKED` | 409 | A yielding wake cannot be done and nothing changed: `params.occupants` includes a deployment that cannot sleep, the last awake role of a PD deployment, or a process outside the platform. Wait for room instead, or deal with the occupants by hand |
 | `SLEEP_HOST_MEMORY_INSUFFICIENT` | 409 | An L1 sleep moves the weights into host memory, and the available memory minus the headroom (the larger of 5% of total memory and 4 GiB) cannot hold them. `params` contains `node`, `need_gib`, and `available_gib`; use L2 |
 | `SLEEP_MEMORY_LIMIT_INSUFFICIENT` | 409 | The instance runs under a container memory limit, and the share of the weights an L1 sleep moves into its engine plus the CPU KV tier it already holds and the engine process's own memory (no engine states it yet, so it counts as 0) exceeds the limit, so the container would be killed for memory. `params` contains `node`, `limit_gib`, and `need_gib`; use L2 or raise the deployment's memory limit |
+| `SLEEP_WAKE_IN_FLIGHT` | 409 | The instances to be put to sleep are still waking: ordered awake, their engines still reporting a sleep level. A sleep ordered now would read as landed on the report from before the wake, so the cards would read as free and another deployment would be woken onto them while the engines take them back; the whole order is refused and nothing changed. `params.instances` lists those instances and `waited_sec` how many seconds ago their wake was ordered (absent when it cannot tell); in a yielding wake it carries `occupants`. Try again once they are awake; a schedule's sleep waits on its own, and the residency arbiter waits until the instance serves before judging it |
 | `SCHEDULE_INVALID` | 400 | A field of the schedule is invalid: `params.field` and `params.reason` say which (weekdays, the `HH:MM` time format, sleep level, replica count 1–32, action) |
 | `SCHEDULE_TIMEZONE_UNKNOWN` | 400 | The server does not know the time zone name; use an IANA name (such as `Asia/Shanghai`), or leave it empty for the server's time zone |
 | `SCHEDULE_REPLICAS_MANUAL_PLACEMENT` | 400 | A multi-node or PD deployment placed by hand cannot have its replica count scheduled; switch it to automatic placement first with `PUT /deployments/{id}/placement-mode`. For an entry written before the deployment was switched to manual placement, the entry fails when due and records `SCHEDULE_ACTION_FAILED` |
@@ -1418,7 +1419,7 @@ See [Sleep / Wake](sleep-wake.md).
 | Event | Meaning and handling |
 |---|---|
 | `SCHEDULE_ACTION_FAILED` | The automatic action was refused. `params.reason` is the cause and `reason_code` the matching error code (see the table above); the failed occurrence is not retried, so fix the cause and wait for the next one, or run it by hand |
-| `SCHEDULE_ACTION_SKIPPED` | The whole server is limited and the due action did not run: an action that adds replicas is skipped while read-only, locked or growth refused, and a wake while locked; `reason_code` is the limit's code. The next occurrence is judged again |
+| `SCHEDULE_ACTION_SKIPPED` | The whole server is limited and the due action did not run: an action that adds replicas is skipped while read-only, locked or growth refused, and a wake while locked; `reason_code` is the limit's code. The next occurrence is judged again. A `reason_code` of `SLEEP_WAKE_IN_FLIGHT` is a different case: the due sleep waited for a wake of the deployment to land and gave up only past the catch-up window (12 hours); the wake never landed, so check why the instance's engine did not wake |
 | `WAKE_WAITING` | A scheduled wake did not fit and now waits for room; look at the scheduling board to see who holds the cards |
 | `WAKE_WAIT_TIMEOUT` | The wait ended after 30 minutes with no room; free the cards and wake again |
 | `AUTO_SLEEP` (`trigger` is `preempt`) | The deployment yielded its cards to another one; `reason` is `idle` (idle for the idle time), `rank` (the other ranks higher), or `turn` (it was the other yield-on-a-turn deployment's turn, and it had served the longest serving time), and `for_deployment` is the one it yielded for. Set the yield policy to never yield automatically if the deployment must not be preempted (health checks and other requests the platform makes itself are not user requests and do not reset the idle clock). A deployment does not sleep on its own while nobody waits for its cards; one that used to sleep through “auto sleep when not preempted” should use a schedule instead |
@@ -1761,9 +1762,9 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 
-<!-- translation-source-sha256: 4fa4e5b7681d64a68fd49a0f9ce81c1d52562e205bb3e232db5598c99dd90b5a ## Sleep / Wake Failure -->
+<!-- translation-source-sha256: d0060c23f54d38075cffe065808ee63ddabaa3e338bfaf952cafa0419d57ba96 ## Sleep / Wake Failure -->
 
-<!-- translation-source-sha256: 3744e0e0bfaf681e799275c1d176093508fd4481cb33896471938eb20438db24 ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
+<!-- translation-source-sha256: 14fec92341f6e14a0c9fd67135c3f830f6269acf67be8d6dccfdc05deebbf21b ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 

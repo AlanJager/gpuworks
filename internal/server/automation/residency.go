@@ -1,6 +1,7 @@
 package automation
 
 import (
+	"errors"
 	"sort"
 	"time"
 
@@ -466,6 +467,12 @@ func (e *Evaluator) sleepHolder(id uint, instances []string, abort bool, params 
 	r := e.res
 	params["abort"] = abort
 	level, err := r.actions.Yield(id, instances, abort)
+	if errors.Is(err, ErrWakeLanding) {
+		// Its wake had not landed after all (ordered since the look): no
+		// failure; the next look, once it serves, judges it again.
+		r.dueAt(e.now().Add(startingPoll))
+		return
+	}
 	if err != nil {
 		failed := copyParams(params)
 		failed["action"] = "sleep"

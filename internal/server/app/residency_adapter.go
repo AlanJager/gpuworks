@@ -1,11 +1,13 @@
 package app
 
 import (
+	"fmt"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/automation"
 	"gpuworks.ai/gpuworks/internal/server/lifecycle"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placewait"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
@@ -246,9 +248,21 @@ func (a *residencyAdapter) Yield(id uint, instances []string, abort bool) (int, 
 		Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, instances...),
 	}, a.host)
 	if refusal != nil {
-		return 0, refusal.Err()
+		return 0, sleepRefusalErr(refusal)
 	}
 	return level, err
+}
+
+// sleepRefusalErr is a refused sleep order as the automation reads it: a
+// refusal because a wake has not landed is automation.ErrWakeLanding (and
+// keeps its code), which its sender waits out rather than records as a
+// failure.
+func sleepRefusalErr(refusal *planning.SleepRefusal) error {
+	err := refusal.Err()
+	if refusal.Code == messages.ErrorSleepWakeInFlight {
+		return fmt.Errorf("%w: %w", automation.ErrWakeLanding, err)
+	}
+	return err
 }
 
 // Drain stops (on) or resumes the gateway routing new requests to the

@@ -489,6 +489,7 @@
       "SCHEDULE_ACTION_FAILED": "Scheduled {{action}} failed: {{reason}}",
       "SCHEDULE_ACTION_FAILED_preempt": "Failed to {{action}} to give up GPUs: {{reason}}",
       "SCHEDULE_ACTION_SKIPPED": "Scheduled {{action}} skipped: the server's limit refuses it now; the next occurrence is judged again",
+      "SCHEDULE_ACTION_SKIPPED_wake_in_flight": "Scheduled {{action}} skipped: the deployment was still waking when its time came, and stayed so past the catch-up window",
       "YIELDED_FOR_WAKE": "Put to sleep (L{{level}}) to make room for waking {{deployment}}",
       "YIELDED_FOR_WAKE_other_tenant": "Put to sleep (L{{level}}) to make room for waking a deployment of another tenant",
       "RESIDENCY_OVERLAP": "Awake on GPU {{gpu}} together with {{other}}, which the card cannot hold both of: it gives way by its yield policy",
@@ -1176,6 +1177,9 @@
     "unavailable": "Progress unavailable",
     "transferred": "Transferred {{size}}",
     "reload": "Reload"
+  },
+  "sleepWakeInFlight": {
+    "waited": "The instances to be put to sleep are still waking from sleep (the wake was ordered {{waited}} ago). Try again in a moment, once they are awake."
   },
   "wakeRefusalError": {
     "listSeparator": ", ",

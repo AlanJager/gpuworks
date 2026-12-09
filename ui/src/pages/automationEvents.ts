@@ -75,7 +75,9 @@ export function automationEventText(t: TFunction<"deployments">, event: Instance
       ? `${code}_preempt`
       : code === "YIELDED_FOR_WAKE" && event.params?.for_other_tenant === true
         ? `${code}_other_tenant`
-        : code;
+        : code === "SCHEDULE_ACTION_SKIPPED" && event.params?.reason_code === "SLEEP_WAKE_IN_FLIGHT"
+          ? `${code}_wake_in_flight`
+          : code;
   // An overlap names the other deployment awake on the card, as a yield
   // names whom it was for.
   const other = num(event, "for_deployment");

@@ -140,9 +140,20 @@ func (a *automationAdapter) Sleep(deploymentID uint, level int, held bool) (int,
 		Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held,
 	}, a.host)
 	if refusal != nil {
-		return 0, refusal.Err()
+		return 0, sleepRefusalErr(refusal)
 	}
 	return ordered, err
+}
+
+// WakeLanding says a wake ordered for one of the deployment's sleepers has
+// not landed (planning.WakesInFlight): a sleep ordered now would be refused.
+// A failed read says no, and the sleep's own guard answers.
+func (a *automationAdapter) WakeLanding(deploymentID uint) bool {
+	insts, err := a.store.InstancesForDeployment(deploymentID)
+	if err != nil {
+		return false
+	}
+	return len(planning.WakesInFlight(insts, planning.Sleepers(insts))) > 0
 }
 
 // Wake wakes the deployment's sleepers that fit and leaves the rest waiting

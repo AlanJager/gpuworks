@@ -227,6 +227,7 @@ curl --fail-with-body -sS -X POST \
 - **时区 server 不认识的计划不会执行，也没有下一次执行时间**：新建和修改时 server 不认识的时区会被拒绝（`SCHEDULE_TIMEZONE_UNKNOWN`），所以只会发生在 server 之后丢了这个时区数据的情况；这样的计划接口里不给 `next_at`，评估器也不执行，两边一致，不会悄悄改按 server 时区跑。
 - 动作失败（部署不可休眠、放不下等）时，时间线记 `SCHEDULE_ACTION_FAILED`，该时间点也算已处理，不会每个 tick 重复尝试。
 - **定时唤醒放不下**时，放得下的先醒，其余进入唤醒等位（时间线 `WAKE_WAITING`），不会直接失败。
+- **定时休眠遇上一次还没落地的唤醒**（部署的实例已下令醒来、引擎还没醒）时也不算失败：这时下的休眠会按唤醒之前的上报被当作已落地（`SLEEP_WAKE_IN_FLIGHT`），所以这个时间点先不执行，之后每个 tick 再看，唤醒一落地就按这个时间点休眠。等过了补执行窗口（12 小时）唤醒还没落地才放弃，时间线记 `SCHEDULE_ACTION_SKIPPED`（`reason_code` 为 `SLEEP_WAKE_IN_FLIGHT`）。
 
 ### 创建时的校验
 

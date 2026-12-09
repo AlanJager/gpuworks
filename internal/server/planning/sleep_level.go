@@ -1,6 +1,8 @@
 package planning
 
 import (
+	"time"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -76,34 +78,39 @@ type SleepOrder struct {
 
 // OrderSleep writes a sleep order for dep at the level its preference
 // resolves to (ResolveSleepLevel) and returns that level. A refusal - the
-// deployment cannot sleep (SleepEligibility), or an L1 preference the hosts
-// cannot hold - writes nothing. err is a store failure; an instance named
-// that is no longer the deployment's is store.ErrNotFound. The caller holds
-// the server's order lock (lifecycle.Orders.Lock).
+// deployment cannot sleep (SleepEligibility), an instance it names is still
+// waking (WakeInFlightRefusal), or an L1 preference the hosts cannot hold -
+// writes nothing. err is a store failure; an instance named that is no
+// longer the deployment's is store.ErrNotFound. The caller holds the
+// server's order lock (lifecycle.Orders.Lock).
+//
+// It is the one writer of sleep orders: no caller outside planning writes
+// them to the store (the budget sleep_order_writes_outside_planning), so
+// every sleep passes the guard against a wake in flight.
 func OrderSleep(st *store.Store, dep *store.Deployment, order SleepOrder, host HostMemory) (int, *SleepRefusal, error) {
 	if code := SleepEligibility(dep); code != "" {
 		return 0, &SleepRefusal{Code: code, Params: map[string]any{"engine": dep.Engine}}, nil
 	}
 	level := proto.SleepLevelL2
+	insts, err := st.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return 0, nil, err
+	}
 	if order.Instances == nil && !order.Held {
-		insts, err := st.InstancesForDeployment(dep.ID)
-		if err != nil {
-			return 0, nil, err
-		}
 		order.Instances = instanceUUIDs(Sleepers(insts))
 		if len(order.Instances) == 0 {
 			return 0, nil, nil
 		}
 	}
+	named := Sleepers(insts)
+	if order.Instances != nil {
+		named = instancesNamed(insts, order.Instances)
+	}
+	if waking := WakesInFlight(insts, named); len(waking) > 0 {
+		refusal, err := WakeInFlightRefusal(st, dep, waking, time.Now())
+		return 0, refusal, err
+	}
 	if order.Pref != yieldpolicy.LevelL2 {
-		insts, err := st.InstancesForDeployment(dep.ID)
-		if err != nil {
-			return 0, nil, err
-		}
-		named := Sleepers(insts)
-		if order.Instances != nil {
-			named = instancesNamed(insts, order.Instances)
-		}
 		var refusal *SleepRefusal
 		if level, refusal = ResolveSleepLevel(st, dep, named, order.Pref, host); refusal != nil {
 			return 0, refusal, nil
@@ -122,7 +129,7 @@ func (r *SleepRefusal) Err() error {
 	switch r.Code {
 	case sleep.CodeHostMemoryInsufficient:
 		fallback = "the host memory cannot hold the weights an L1 sleep moves there"
-	case messages.ErrorSleepMemoryLimitInsufficient:
+	case messages.ErrorSleepMemoryLimitInsufficient, messages.ErrorSleepWakeInFlight:
 		fallback = messages.SleepRefusalFallback(r.Code)
 	case sleep.CodeNotEnabled, sleep.CodeEngineUnsupported:
 		fallback = "the deployment cannot sleep"

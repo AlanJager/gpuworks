@@ -3,6 +3,8 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -251,3 +253,38 @@ func (s *Store) OrderInstancesSleepHeld(depID uint, uuids []string, level int, m
 	}
 	return err
 }
+
+// LatestWakeOrderAt is when the newest wake order among the deployment's
+// events since since was given for one of the instances: an operator's
+// (WAKE_ORDERED) or the automation's (AUTO_WAKE), naming one of uuids or no
+// instance at all (the whole deployment). ok is false when none says so in
+// that time. It reads the deployment's events of those two codes, newest
+// first, a page at most (DeploymentEventsByCode): asked only when a sleep is
+// refused because a wake has not landed (planning.WakeInFlightRefusal).
+func (s *Store) LatestWakeOrderAt(depID uint, uuids []string, since time.Time) (time.Time, bool, error) {
+	rows, err := s.DeploymentEventsByCode(depID, []string{EventWakeOrdered, codeAutoWake}, latestWakeOrderPage)
+	if err != nil {
+		return time.Time{}, false, err
+	}
+	named := make(map[string]bool, len(uuids))
+	for _, uuid := range uuids {
+		named[uuid] = true
+	}
+	for _, row := range rows {
+		if row.CreatedAt.Before(since) {
+			// Newest first: the rest are older still.
+			break
+		}
+		var params struct {
+			Instances []string `json:"instances"`
+		}
+		_ = json.Unmarshal([]byte(row.Data), &params) // historical rows hold free text
+		if len(params.Instances) == 0 || slices.ContainsFunc(params.Instances, func(uuid string) bool { return named[uuid] }) {
+			return row.CreatedAt.UTC(), true, nil
+		}
+	}
+	return time.Time{}, false, nil
+}
+
+// latestWakeOrderPage bounds the events LatestWakeOrderAt reads.
+const latestWakeOrderPage = 50

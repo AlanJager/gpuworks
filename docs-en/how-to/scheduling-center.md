@@ -227,6 +227,7 @@ Request fields: `action` (`sleep` / `wake` / `replicas`), `weekdays` (0 for Sund
 - **An entry in a time zone the server does not know does not run and has no next run time.** A time zone the server does not know is rejected when an entry is created or edited (`SCHEDULE_TIMEZONE_UNKNOWN`), so this only happens when the server later loses that zone's data; the API gives no `next_at` for such an entry and the evaluator does not run it, so the two agree and the entry is never quietly run in the server's zone instead.
 - When an action fails (the deployment cannot sleep, it does not fit, and so on), the timeline records `SCHEDULE_ACTION_FAILED` and the occurrence still counts as handled; it is not retried on every tick.
 - **A scheduled wake that does not fit**: replicas that fit wake first and the rest go into a waiting wake (timeline `WAKE_WAITING`) rather than failing outright.
+- **A scheduled sleep that meets a wake not landed yet** (the deployment's instances ordered awake, their engines not awake yet) does not fail either: a sleep ordered then would read as landed on the report from before the wake (`SLEEP_WAKE_IN_FLIGHT`), so the occurrence waits, each tick looks again, and once the wake lands the sleep runs for that occurrence. Only when the wake has not landed past the catch-up window (12 hours) is it given up, with the timeline recording `SCHEDULE_ACTION_SKIPPED` (`reason_code` `SLEEP_WAKE_IN_FLIGHT`).
 
 ### Validation When Creating
 
@@ -469,7 +470,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: b661ace5960bd8c848c3c0feaeaac03458b7ab4f33b5bf524ecd50bd7fd5fd31 ## Schedules -->
 
-<!-- translation-source-sha256: c2e3eb2ca3dcf9406c41cf38eaddc0af15162ab646087b1ca3faf1950f3fe4b3 ### What Happens When an Occurrence Is Due -->
+<!-- translation-source-sha256: de9f8bea72938c06f2c7d0f8f76356f9804e9865114cc8c94912f4f754408755 ### What Happens When an Occurrence Is Due -->
 
 <!-- translation-source-sha256: 6d455fa70ba1032c81d59d3731a2d6e35a9f1c3770d95b12d563e3c713db1cd2 ### Validation When Creating -->
 

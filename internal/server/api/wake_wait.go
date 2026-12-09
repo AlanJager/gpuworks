@@ -104,6 +104,9 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 			writeProductError(w, http.StatusConflict, messages.ErrorWakeYieldBlocked, fallback, params)
 			return
 		}
+		if a.refuseYieldWhileWaking(w, dep, targets, result.Woken) {
+			return
+		}
 		var elsewhere []uint
 		for _, target := range targets {
 			// An occupant that shares its cards by yield policy gives them
@@ -145,4 +148,46 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, automation.EventWakeWaiting, map[string]any{"trigger": automation.TriggerOperator, "instances": result.Waiting, "yielded": result.Yielded})
 	result.Status = "waiting"
 	writeJSON(w, http.StatusAccepted, result)
+}
+
+// refuseYieldWhileWaking answers 409 SLEEP_WAKE_IN_FLIGHT, putting no
+// occupant to sleep, when one whose sleep the yield needs is still waking:
+// its sleep would be refused (planning.OrderSleep), as the residency arbiter
+// leaves such a holder until it serves. The operator tries again once it
+// does; waited_sec is how long its wake has been in flight. Occupants of
+// another tenant are counted, not named (ADR 0099 decision 7). It writes the
+// response when it refuses.
+func (a *apiHandlers) refuseYieldWhileWaking(w http.ResponseWriter, dep *store.Deployment, targets []planning.YieldTarget, woken []string) bool {
+	params := map[string]any{"woken": woken}
+	var names []string
+	var elsewhere []uint
+	for _, target := range targets {
+		if !target.Waking {
+			continue
+		}
+		refusal, err := planning.WakeInFlightRefusal(a.d.Store, target.Deployment, target.Members, time.Now().UTC())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return true
+		}
+		if waited, ok := refusal.Params["waited_sec"].(int); ok {
+			if have, seen := params["waited_sec"].(int); !seen || waited > have {
+				params["waited_sec"] = waited
+			}
+		}
+		if planning.SameTenant(target.Deployment.TenantID, dep.TenantID) {
+			names = appendUnique(names, target.Deployment.Name)
+		} else {
+			elsewhere = appendUniqueIDs(elsewhere, target.Deployment.ID)
+		}
+	}
+	if names == nil && elsewhere == nil {
+		return false
+	}
+	params["occupants"] = append([]string{}, names...)
+	if len(elsewhere) > 0 {
+		params["other_tenants"] = len(elsewhere)
+	}
+	writeProductError(w, http.StatusConflict, messages.ErrorSleepWakeInFlight, messages.SleepRefusalFallback(messages.ErrorSleepWakeInFlight), params)
+	return true
 }
