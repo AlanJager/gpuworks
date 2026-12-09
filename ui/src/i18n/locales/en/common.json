@@ -345,7 +345,7 @@
     "PASSWORD_GUESSABLE": "Weak password detected. Choose another.",
     "PASSWORD_UNCHANGED": "The new password cannot be the current one. Choose another.",
     "CURRENT_PASSWORD_INVALID": "The current password is incorrect. Enter it again.",
-    "MANAGEMENT_ORIGIN_REJECTED": "Cross-origin management requests are not allowed.",
+    "MANAGEMENT_ORIGIN_REJECTED": "Management request origin rejected. If using a reverse proxy, ask your administrator to check the server log and trusted_origins.",
     "AUTHENTICATION_REQUIRED": "Authentication is required.",
     "ADMINISTRATOR_REQUIRED": "Administrator permissions are required.",
     "ACTION_NOT_ALLOWED": "You are not allowed to perform the action “{{action}}”.",

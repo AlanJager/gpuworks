@@ -111,6 +111,8 @@ type Config struct {
 	OutboundAllowPrivateHosts    []string
 	OutboundRestrictPrivateHosts bool
 	StorageProbeRoots            []string
+	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
+	TrustedOrigins []string
 	// StorageDeniedPaths are the directories no storage may use; nil is the
 	// built-in list, and an empty list denies none beyond the path form rules.
 	StorageDeniedPaths []string
@@ -227,7 +229,7 @@ func masterSecret(cfg Config, policies ...securefile.Policy) (string, error) {
 func (cfg Config) sessionPolicy(proxies *auth.ProxyTrust) auth.SessionPolicy {
 	return auth.SessionPolicy{
 		IdleTimeout: cfg.SessionIdleTimeout, MaxLifetime: cfg.SessionMaxLifetime,
-		Proxies: proxies, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
+		Proxies: proxies, TrustedOrigins: cfg.TrustedOrigins, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
 	}
 }
 

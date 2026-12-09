@@ -48,9 +48,7 @@ HTTPS 响应会带 HSTS，登录和退出 Cookie 使用 `Secure`；HTTP 本地�
 
 ### 反代配置要点（控制台）
 
-浏览器的控制台写请求（登录、退出、各类修改）带 `Origin` 头，server 拿它和自己看到的
-「协议 + 主机 + 端口」比对，不一致就拒绝，返回 403 `MANAGEMENT_ORIGIN_REJECTED`。反代必须把浏览器
-访问用的主机和端口原样转给 server。
+浏览器在登录、退出和修改设置时会发送 `Origin`。反代转发外部协议、主机和端口后，GPUWorks 可以直接比对它看到的入口与浏览器地址。可信 HTTP 代理改写了地址时，GPUWorks 还可以识别浏览器的同源标记。
 
 1. 在 Nginx 的 `http` 配置中定义后端，并配置下面的 TLS `server`；已有 TLS 虚拟主机时，把对应 `location` 合入现有块，避免重复创建同名入口。下例 `192.0.2.10:8800` 替换为 Nginx 能访问的控制台监听地址：
 
@@ -85,7 +83,16 @@ server {
 2. 在 GPUWorks 的 `server.yaml` 中把 Nginx 连接 server 时的源地址加入 `trusted_proxies`。同机 Nginx 可填其实际使用的回环地址；远端 Nginx 填其源 IP 或受控网段，不要填用户地址、域名解析地址或 `0.0.0.0/0`。
 3. 将明文 80 入口重定向到 HTTPS，并限制外部直接访问反代后的 HTTP 端口。需要推理入口时，先补齐下节 `/v1/` 配置，再应用和验证。
 
-保留 `$http_host` 可原样转发浏览器使用的端口，特别是 `https://<地址>:8808` 这类非默认端口。可信代理还会使用 `X-Forwarded-Proto`、`X-Forwarded-Port` 还原外部入口；配置错误时，登录或修改操作可能报 `MANAGEMENT_ORIGIN_REJECTED`。
+例如，浏览器访问 `https://console.example.com:18800`，Nginx 转到内网 HTTP 监听的 8800 端口。浏览器看到的页面和登录接口仍然同源。请让代理原样转发浏览器的 `Origin` 和 `Sec-Fetch-Site`。经过可信代理时，即使后端看到内网地址，浏览器的 `same-origin` 标记也可以通过来源校验。标记为 `cross-site` 或 `same-site` 的请求会被拒绝。
+
+如果浏览器未发送 `Sec-Fetch-Site`，且两个地址对不上，可在 `server.yaml` 中填写准确的控制台入口并重启 GPUWorks。填写浏览器地址并保留外部端口。通配符、账号密码、路径和 CIDR 网段无效。控制面集群需要在每个成员上配置。
+
+```yaml
+trusted_origins:
+  - "https://console.example.com:18800"
+```
+
+收到 403 `MANAGEMENT_ORIGIN_REJECTED` 时，在服务日志中对比 `browser_origin`（浏览器地址）和 `observed_origin`（服务端看到的地址）。缺失或格式无效的地址记为空字符串。
 
 ### 反代配置要点（/v1 网关）
 
