@@ -319,6 +319,19 @@ func TestGenerateRejectsInconsistentMatrix(t *testing.T) {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    backend: cann\n",
 			want: "cuda13.0-vllm0.30.0",
 		},
+		// A key the generator does not declare is refused, not dropped.
+		"undeclared item key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    dgpu_memory_quota_unsupported: true\n",
+			want: "dgpu_memory_quota_unsupported",
+		},
+		"undeclared kv_offload key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n      disk_teir: supported\n",
+			want: "disk_teir",
+		},
+		"undeclared top-level key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\nimage_defaults:\n  dgpu: false\n",
+			want: "image_defaults",
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := generate([]byte("defaults:\n  platforms: [linux/amd64]\n"+strings.TrimPrefix(tc.yaml, "defaults:\n  platforms: [linux/amd64]\n")), options{Date: "2026-10-08"})
