@@ -670,6 +670,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		n.enginePorts = e.ownEnginePorts()
 	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: token, StateDir: state, Driver: d,
 		ForceDriver: o.driverName, Prober: p, DataLane: dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
@@ -854,6 +855,7 @@ func (e *Env) StartNode(t testing.TB, name string) {
 		serverURL = e.baseURL
 	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: n.Token, StateDir: n.stateDir,
 		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
