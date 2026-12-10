@@ -68,6 +68,16 @@ type candidateProofMetricsKey struct{}
 type candidateProofRecorder struct {
 	mu      sync.Mutex
 	metrics CandidateProofMetrics
+	// cause is the error of the step named by metrics.FailureStage, nil
+	// when that step ended "not ready" without one.
+	cause error
+}
+
+// failure is the step the proof stopped at and its error.
+func (recorder *candidateProofRecorder) failure() (candidateProofFailureStage, error) {
+	recorder.mu.Lock()
+	defer recorder.mu.Unlock()
+	return candidateProofFailureStage(recorder.metrics.FailureStage), recorder.cause
 }
 
 func (recorder *candidateProofRecorder) snapshot() CandidateProofMetrics {

@@ -749,8 +749,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_routes.go` `DeploymentIDsOnNodes`（c）：controller 按节点找要收敛的部署。
 - `deployment_routes.go` `InstanceRefs`（c）：controller 按实例 uuid 找它的部署与节点。
 - `deployment_settle.go` `DeploymentSettleFacts`（c）：controller 的收敛读所有部署的实例计数（决策 6）。
-- `deployment_sleep.go` `OrderDeploymentSleep`（c）：规划与 API 按 id 下达部署的睡眠。
-- `deployment_sleep.go` `OrderInstancesSleepHeld`（c）：规划与 API 按实例下达保持的睡眠。
+- `deployment_sleep.go` `orderDeploymentSleep`（c）：规划与 API 按 id 下达部署的睡眠或唤醒（`OrderDeploymentSleep`、`OrderWake` 在事务里调用）。
+- `deployment_sleep.go` `orderInstancesSleep`（c）：规划与 API 按实例下达睡眠或唤醒（`OrderInstancesSleepHeld`、`OrderWake` 在事务里调用）。
 - `deployment_sleep.go` `rollbackSleepIntent`（c）：agent 上报睡眠失败时回滚实例与部署的睡眠目标。
 - `deployment_sleep.go` `stampDeploymentSleep`（c）：建实例前读部署的睡眠目标。
 - `deployment_sleep.go` `writeSleepHeld`（c）：写实例的保持睡眠标记。
@@ -1969,6 +1969,23 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 经变量间接调用（`detach := context.WithoutCancel`）、在 `go` 语句里直接用 `context.Background()` 起工作的不在计数之内，评审里拦。
 新增一处是一次要写放宽记录的上调；修掉一处（加期限或绑到任期、会话周期上）同一改动里把限额降 1 并删去对应条目。
 可能的下一步：把没有期限的 `context.Background()`（同样范围内约 59 行，多数是组件自己的生命周期与关停路径）也纳入一个同样逐条说明的预算。
+
+### sleep_order_writes_outside_planning（初值 0，2026-12-09）
+
+意图：休眠命令只经 `planning.OrderSleep` 写入（唤醒经 planning 的唤醒，级别 0），它把命令点到的、唤醒还没落地（在期限之内）的实例留下不睡，
+码 `SLEEP_WAKE_IN_FLIGHT`（[ADR 0059](../docs/adr/0059-service-levels-and-the-residency-arbiter.md) 2026-12-09 修订决策 8，GWKS-979）。
+planning 之外直接调用 store 写休眠命令的方法，就绕过了这道守卫：一条在唤醒落地前下的休眠会按唤醒之前的上报被当作已落地，
+留下两个都醒着的共卡部署。计数对象是 `internal`、`cmd`、`pkg` 生产代码里对 `OrderInstancesSleep`、`OrderInstancesSleepHeld`、
+`OrderDeploymentSleep`、`SetDeploymentSleep` 的调用，单位是**行**。
+
+```sh
+grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep)\(' internal cmd pkg --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/planning/' | grep -v '^internal/server/store/' | grep -c .
+```
+
+排除：测试文件（测试要直接摆出休眠的期望状态）；`planning` 包本身；`store` 包里一个方法包装另一个的两处。初值 0，2026-12-09 在
+分支基线 `d10c45f540` 与当时最新的 master `f0f20f659e` 上各测一次，都是 0：调用只在 `planning/lifecycle.go`（唤醒）与 `planning/sleep_level.go`（`OrderSleep`）。看不到的：
+经接口或函数值间接调用这些方法，这种写法在评审里拦。上报带上所回答命令的代际之后（GWKS-999），守卫可以收窄，这条预算仍然守住唯一写入口。
 
 ---
 

@@ -243,6 +243,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Orders.HintPlacement":                     memberNone,
 	"Orders.Lock":                              memberNone,
 	"Orders.NextPlacementHint":                 memberNone,
+	"Orders.Sightings":                         memberNone,
 	"Outside.AllowPrivateHosts":                memberNone,
 	"Outside.Channel.Download":                 memberNone,
 	"Outside.Channel.FetchIndex":               memberNone,

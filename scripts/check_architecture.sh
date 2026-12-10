@@ -933,6 +933,15 @@ measure() {
       | grep -vE 'With(Timeout|Deadline)\(context\.WithoutCancel\(' \
       | grep -c . || true
     ;;
+  sleep_order_writes_outside_planning)
+    # Calls of the store methods that write a sleep order outside planning:
+    # every sleep is ordered through planning.OrderSleep, which refuses one
+    # whose instances are still waking (SLEEP_WAKE_IN_FLIGHT, ADR 0059), and
+    # a wake through planning's wake (level 0). The store's own wrappers of
+    # one method by another are excluded.
+    grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep)\(' internal cmd pkg --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/planning/' | grep -v '^internal/server/store/' | grep -c . || true
+    ;;
   template_recipes_without_readme)
     # Directories under build/inference-templates with no README.md. Every
     # new directory needs one (build/inference-templates/test_layout.py); the

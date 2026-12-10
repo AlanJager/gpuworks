@@ -472,7 +472,7 @@ Share GPUs by service level: the gateway holds requests while a wake happens, an
 
 [Decision record](0059-service-levels-and-the-residency-arbiter.md) · 2026-10-28
 
-**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06)
+**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06); amended 2026-12-09: when a card is charged more than its memory the arbiter corrects it by the yield rule, and a drain ends with its term
 
 ## ADR 0060
 
@@ -740,11 +740,11 @@ The tenant is the ownership boundary of core data: core tables are tenant-owned 
 
 ## ADR 0095
 
-In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865)
+In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865); addendum (2026-12-10): a member list that changes during a pass, probe, self-check or proof is pending, and only this member leaving the list closes it; a pass's failure falls into a closed set of typed outcomes, and an unclassified failure still closes but is logged as `unclassified`; a join waits within its deadline for its material, fails with `CLUSTER_JOIN_MATERIALS_PENDING` when the deadline passes first, and with `CLUSTER_JOIN_MATERIALS_NOT_READY` on any other answer (GWKS-453)
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) proposed
 
 ## ADR 0096
 
@@ -1196,7 +1196,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b494c1a485e9ce7c2ce44f8e8c752fdf171d15cbe290062beac906f09adfd2f6 ## ADR 0058 -->
 
-<!-- translation-source-sha256: 3fbe307cff2c5ea4a3983d39b7e700899ff95fd31bbba7654c82603dc4f77b41 ## ADR 0059 -->
+<!-- translation-source-sha256: e9ca2d4bbb34d7986e8bfdbd07bcf7bdbea9b42acb2d8d7a3f3bd973d6bb9467 ## ADR 0059 -->
 
 <!-- translation-source-sha256: 4682861965ca7a51364ee7811f4252c145d79b5048a7aa6a51e21138377ba656 ## ADR 0060 -->
 
@@ -1264,7 +1264,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: 850668cd7bed0af6d291b2e6ad1d11665372638dd7f89b42f31109f4d279b9ea ## ADR 0095 -->
+<!-- translation-source-sha256: dd50a908b0c2406f5f3a5b36edcaa96022f7cd1241802f252074090f672b5a2d ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 

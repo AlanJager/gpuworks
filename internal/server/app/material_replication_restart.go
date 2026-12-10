@@ -122,8 +122,11 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	if err != nil {
 		return result, err
 	}
-	if revision == 0 || !slices.Equal(current, members) {
+	if revision == 0 {
 		return result, errors.New("material restart membership differs from observation")
+	}
+	if !slices.Equal(current, members) {
+		return result, materialMembershipChangedDuring("restart check", sourceID, bundle.info.PublicURL, current)
 	}
 	phase, err := st.ReadMaintenancePhase(ctx)
 	if err != nil {
