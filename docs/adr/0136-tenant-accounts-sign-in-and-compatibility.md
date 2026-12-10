@@ -20,7 +20,7 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
 1. **账号由核心路由管理。** 建本地账号、设角色、管理员重置密码都是核心 API 的路由，属于动作 `users.manage`（ADR 0101 决策 1）。平台管理员可以作用于任何租户的账号，租户管理员只能作用于自己租户的账号：目标账号经租户句柄读，别的租户的 id 是 404 `USER_NOT_FOUND`（ADR 0094 决策 4）。
    1. 角色由一对路由设置：`POST /api/v1/users/{id}/grant-admin` 与 `POST /api/v1/users/{id}/revoke-admin`，不带请求体，都属于 `users.manage`（管理员级别、租户范围），像停用与启用、锁定与解锁一样成对。授予管理员是一项变更，在平台限制下被拒；撤销是一项缩减，照常可用（ADR 0100 决策 6）。对已是管理员的账号授予、对成员撤销，原样回答 200。
    2. 在默认租户里，两条路由不论调用方是谁都回答 409 `PLATFORM_ADMIN_ROLE_FIXED`：默认租户的管理员就是平台管理员（ADR 0101 决策 3），授予会多出一个平台管理员，撤销会少一个（本地管理员在内）。所以第二个平台管理员目前没有任何 API 路径；这件事留待以后决定（另一条命令或另一个 ADR），本 ADR 不决定。
-   3. 建账号与管理员重置密码的路由形状与拒绝码，随实施它们的改动写进本 ADR。
+   3. 建账号是 `POST /api/v1/users`，请求体 `{username, password?, display_name?}`，返回 201 与账号。建出的总是成员，管理员角色只经第 1 条的 `grant-admin` 授予，这样角色只在一处设置。用户名是 1 到 64 个字符、首尾无空白、不含控制或不可见字符的文本，在租户内唯一；不合规是 400 `USERNAME_INVALID{max}`，已被占用是 409 `IDENTITY_USERNAME_TAKEN{username}`（与连接器建号同一个码）。不给 `password` 时账号没有本地密码，只能经之后链接的外部身份登录。管理员重置密码是 `POST /api/v1/users/{id}/password`，请求体 `{password}`，返回账号；它删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（409 `OWN_PASSWORD_RESET`）：自己的密码经 `POST /api/v1/auth/password` 改，那里要证明当前密码。也不能用它改本地管理员的密码（409 `LOCAL_ADMIN_PASSWORD_RESET`）：本地管理员是身份源不可达时还能登录的账号（ADR 0071 决策 11），别的管理员不能经设密码接管它，它自己改，或由运维在服务端用 `gpuworks reset-password` 重置。两者的密码都按密码规则校验（`PASSWORD_LENGTH` 等）。`auth.local_password: local_admin` 时，带密码的建账号与重置密码都是 409 `LOCAL_PASSWORD_DISABLED`，不带密码的建账号照常。两者都给出权限，在平台限制下按改动拒绝。
 
 2. **平台管理员用 `?tenant_id=` 指明租户。** `/api/v1/users…` 路由接受查询参数 `tenant_id`，只对平台管理员有效：它让这次请求在该租户里读写账号，不改变调用方自己的租户。其他调用方带这个参数一律 403 `ACTION_NOT_ALLOWED`（`action` 为路由的动作），即使它指的是调用方自己的租户，这样参数的意思只有一种。不带时是调用方自己的租户。
 
