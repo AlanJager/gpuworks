@@ -4385,7 +4385,7 @@ specs:
   display_name_en: Ryzen AI Max series · NVFP4 · Atlas · DFlash2
   scenario: latency
   engine: callable
-  image: ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656
+  image: ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940
   weights:
     quantization: nvfp4
     sources:
@@ -4536,7 +4536,7 @@ specs:
   display_name_en: Ryzen AI Max series · NVFP4 · Atlas · MTP
   scenario: balanced
   engine: callable
-  image: ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656
+  image: ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940
   weights:
     quantization: nvfp4
     sources:

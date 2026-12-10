@@ -9,7 +9,8 @@ workstation accelerators:
   `ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`
   (source Dockerfile: `docker/gb10/Dockerfile` in `Atlas-Inf/atlas`).
 - **AMD Ryzen AI Max (Strix Halo, `gfx1151`, `linux/amd64`)** — official
-  image published by Atlas: `ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656`
+  image published by Atlas:
+  `ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940`
   (~497 MB compressed, zero Python, ROCm 7.13 `gfx1151` userspace + Atlas's
   three thin HIP shims `libcuda.so` / `libcudart.so` / `libcublasLt.so`).
 
@@ -88,7 +89,7 @@ docker run -d --name atlas-strix-dflash2 \
   -e ATLAS_DFLASH_NVFP4_HEAD=1 -e ATLAS_DFLASH_CTX_NVFP4=1 \
   -e ATLAS_DFLASH_CONV_TWIN=nvfp4 -e ATLAS_DFLASH_BATCH_DEPTH=1:7,2:0 \
   -e ATLAS_DFLASH_OPTION_B=1 \
-  ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656 \
+  ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940 \
   serve /model --host 0.0.0.0 --port 30000 --model-name qwen4-35b-a3b-dflash2 \
   --kernel-target qwen4-35b-a3b --gpu-memory-utilization 0.75 \
   --kv-cache-dtype bf16 --lm-head-dtype fp8 --max-seq-len 40960 \
