@@ -106,8 +106,10 @@ type Controller struct {
 	nodeStatusDirty atomic.Bool
 	// routes holds what other events said changed until the next
 	// flushEventRoutes tick (event_routes.go).
-	routes               eventRoutes
-	inferenceNodeHandler provider.InferenceNodeLifecycleHandler
+	routes eventRoutes
+	// gates are what a launch must pass besides the placement
+	// (SetLaunchGates).
+	gates LaunchGates
 	// observation coalesces catalog changes into in-place refreshes of the
 	// instances' observation (observation.go).
 	observation *observationRefresh
@@ -121,9 +123,21 @@ type Controller struct {
 	failover nodeFailover
 }
 
-func (c *Controller) SetInferenceNodeLifecycleHandler(handler provider.InferenceNodeLifecycleHandler) {
-	c.inferenceNodeHandler = handler
+// LaunchGates are what a generation must pass after it is planned and
+// before its instances are written (persistGeneration): the count limits
+// of its tenant, then the external resources behind its cards. A nil gate
+// lets every launch through.
+type LaunchGates struct {
+	// InferenceNode reserves a cloud platform's resources behind the cards
+	// (provider.InferenceNodeLifecycleHandler).
+	InferenceNode provider.InferenceNodeLifecycleHandler
+	// Counts answers the launch against its tenant's count limits (ADR
+	// 0102 decision 3.2).
+	Counts CountLimiter
 }
+
+// SetLaunchGates sets the launch gates; called before Run.
+func (c *Controller) SetLaunchGates(g LaunchGates) { c.gates = g }
 
 // defaultEnginePorts is the production engine host-port range.
 var defaultEnginePorts = proto.PortRange{Start: 30000, End: 32767}
@@ -141,7 +155,10 @@ func (c *Controller) SetEnginePorts(start, end int) {
 // EnginePorts is the host-port range engine instances are allocated from.
 func (c *Controller) EnginePorts() proto.PortRange { return *c.enginePorts.Load() }
 
-const modelSyncConfirmationTimeout = 2 * time.Minute
+// modelSyncConfirmationTimeout is how long a peer model copy waits for its
+// target's report once its bytes are sent or its receiver adopted. It is a
+// variable so a test can shrink it.
+var modelSyncConfirmationTimeout = 2 * time.Minute
 
 // quotaChangeRemovalPending is what an instance retired for a partition
 // change says while it waits for its node to confirm the teardown.
@@ -190,6 +207,9 @@ func (c *Controller) SetStartTimeout(seconds int) {
 // Run subscribes to change events and processes the reconcile queue until ctx
 // is cancelled.
 func (c *Controller) Run(ctx context.Context) {
+	// Each Run is a leadership term: it starts from the store, not from
+	// what an earlier term kept in memory (term_state.go).
+	c.beginTerm()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its
@@ -244,6 +264,8 @@ func (c *Controller) Run(ctx context.Context) {
 		defer close(workerDone)
 		c.worker(ctx)
 	}()
+	// Peer model syncs an earlier term left syncing (modelsync_takeover.go).
+	c.q.add(peerCopiesKey)
 	// The startup pass re-resolves every instance's observation once: a new
 	// server version may have changed a built-in template, or how a mapping
 	// resolves.
@@ -300,7 +322,17 @@ func (c *Controller) worker(ctx context.Context) {
 		case "dep":
 			if err := c.reconcileDeploymentGuarded(ctx, id); err != nil {
 				c.log.Warn("reconcile deployment failed", "id", id, "err", err)
+				if staleTerm(err) {
+					// A placement refused as stale is retried after the
+					// back-off: the refusal ends the pass without the
+					// requeue its own path makes, and a brief look that
+					// did not name this member may not have ended the term.
+					// A term that did end has closed its queue.
+					c.q.addAfter(key, c.retryBackoff)
+				}
 			}
+		case peerCopiesKind:
+			c.takeOverPeerCopies(ctx)
 		}
 	}
 }

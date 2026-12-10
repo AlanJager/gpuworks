@@ -44,15 +44,15 @@ func newFixture(t *testing.T) *fixture {
 	f := &fixture{st: st, stats: stats, loc: loc, now: time.Date(2026, 10, 22, 22, 0, 0, 0, loc)}
 	f.svc = &Service{Store: st, Stats: stats, Retention: func() store.DataRetention { return retention },
 		LiveSinceMS: time.Date(2026, 10, 21, 0, 0, 0, 0, loc).UnixMilli(), Now: func() time.Time { return f.now }}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "glm", ServedName: "nvidia/GLM", State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "glm", ServedName: "nvidia/GLM", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.dep = dep.ID
-	if _, err := st.CreateAPIKey("customer", 0); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("customer", 0); err != nil {
 		t.Fatal(err)
 	}
-	keys, _ := st.ListAPIKeys()
+	keys, _ := st.InTenant(store.DefaultTenantID).ListAPIKeys()
 	f.key = keys[0].ID
 	return f
 }
@@ -114,15 +114,15 @@ func TestUsageAcrossRolledAndUnrolledDays(t *testing.T) {
 		t.Fatalf("hours = %+v %v", hours.Series, err)
 	}
 	// Revoked keys keep their name and say so.
-	keys, _ := f.st.ListAPIKeys()
-	if err := f.st.RevokeAPIKey(keys[0].Prefix); err != nil {
+	keys, _ := f.st.InTenant(store.DefaultTenantID).ListAPIKeys()
+	if err := f.st.InTenant(store.DefaultTenantID).RevokeAPIKey(keys[0].Prefix); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := f.svc.Usage(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0)}, UsageFilter{APIKeyID: f.key})
 	if len(again.Rows) != 1 || !again.Rows[0].APIKeyRevoked || again.Rows[0].APIKeyName != "customer" {
 		t.Fatalf("revoked = %+v", again.Rows)
 	}
-	keyUsage, err := f.svc.KeyUsage(ctx)
+	keyUsage, err := f.svc.KeyUsage(ctx, store.DefaultTenantID)
 	if err != nil || len(keyUsage.Items) != 1 || keyUsage.Items[0].Today.Requests != 1 || keyUsage.Items[0].Last7Days.Requests != 3 {
 		t.Fatalf("key usage = %+v %v", keyUsage, err)
 	}
@@ -270,7 +270,7 @@ func TestQualityGPUAndCardTime(t *testing.T) {
 func TestUsageByDeploymentMatchesTheUsageGroups(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	other, err := f.st.CreateDeployment(&store.Deployment{Name: "qwen", ServedName: "Qwen/Qwen3", State: store.DeployActive})
+	other, err := createDeployment(f.st, &store.Deployment{Name: "qwen", ServedName: "Qwen/Qwen3", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

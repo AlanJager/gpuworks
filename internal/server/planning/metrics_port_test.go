@@ -44,7 +44,7 @@ func TestPlanLaunchStatesTheMetricsPortOfATemplateThatDeclaresOne(t *testing.T) 
 		Engine: "vllm", Model: model, Node: node, Selection: declared,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},
 		Quick: deploy.LaunchConfig{MaxModelLen: 4096}, ModelMount: deploy.DefaultModelMount, ServedName: "fixture",
-		Source: LaunchSourceFromRequest("registry.example/app:v1", deploy.ContainerOverrides{}),
+		Source: LaunchSourceFromRequest("registry.example/app:v1", deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
 	}
 	metricsFlag := func(t *testing.T, req LaunchRequest) string {
 		t.Helper()

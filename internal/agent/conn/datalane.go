@@ -29,15 +29,34 @@ const (
 	dataLaneBackoffMax  = 30 * time.Second
 )
 
+// dataLaneAckWait bounds the wait for the server's one line after the data
+// hello. A server answers within its 3 s wait for the session plus one read
+// of the node token; one that does not answer by then is not going to (a
+// member cut off from the majority whose read waits for it, GWKS-921), and
+// the lane is dialled again through the entry instead of waiting for the
+// cut to heal.
+const dataLaneAckWait = 10 * time.Second
+
+// errServerEndedSession ends a ctrl connection whose data lane was turned away
+// as stale_session: the server no longer holds the connection's session. A
+// leader that ended a relayed session (relay_lost) cannot say so over a
+// relaying member cut from it, and the member holds the agent's connection
+// until its own stretched floor (ADR 0110 decision 10.3); the data lane,
+// redialled through a member that reaches the leader, learns it first.
+var errServerEndedSession = errors.New("the server holds no session for this connection")
+
 // runDataLane opens and maintains the dedicated data lane for the lifetime of
 // ctx (the ctrl connection). It dials, authenticates with a DataHello, and on
 // success layers a data-profile yamux client, then serves inbound data-plane
 // streams until the lane drops; it then reconnects with backoff. It never
 // touches the ctrl session, so a flapping data lane cannot disturb control
-// traffic. A server that rejects the hello (e.g. the ctrl session rotated) ends
-// one attempt; the next backoff round re-reads the current SessionID via the
-// caller and tries again.
-func (c *Conn) runDataLane(ctx context.Context) {
+// traffic. A server that rejects the hello ends one attempt, and the next
+// backoff round tries again, with one exception: a stale_session outside the
+// quick retries after a retirement says the leader holds no session under
+// this connection's id, so the ctrl connection is dead to the server whatever
+// it looks like here, and endCtrl ends it (errServerEndedSession) for the
+// agent to register again (ADR 0110 decision 10.9).
+func (c *Conn) runDataLane(ctx context.Context, endCtrl context.CancelCauseFunc) {
 	attempt := 0
 	// fastUntil ends the quick retries that follow a lane the server retired
 	// (ADR 0096); zero when the last lane did not end that way.
@@ -46,6 +65,7 @@ func (c *Conn) runDataLane(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
+		started := time.Now()
 		err := c.dialDataLane(ctx)
 		if ctx.Err() != nil {
 			return
@@ -62,12 +82,21 @@ func (c *Conn) runDataLane(ctx context.Context) {
 		case err != nil:
 			var rej *RejectError
 			if errors.As(err, &rej) {
-				// A reject is expected transient state (the ctrl session id the
-				// server holds differs from ours mid-reconnect); log once at debug
-				// and retry, never escalating to the ctrl loop.
+				// A reject is mostly transient state (a leader change still
+				// settling); log at debug and retry. A stale_session outside
+				// a retirement's quick retries is not, below.
 				c.log.Debug("data lane rejected", "reason", safeRejectReason(rej.Reason))
 			} else {
 				c.log.Debug("data lane ended", "err", safeConnectionError(err))
+			}
+			// An attempt that started inside a retirement's quick retries
+			// is the cluster settling on its leader, however long the
+			// leader's wait for the session (dataHelloSessionWait) held it.
+			if staleSession(err) && !started.Before(fastUntil) {
+				c.log.Info("the server holds no session for this connection; registering again")
+				c.emitDataConnectionFailure(err, time.Time{})
+				endCtrl(errServerEndedSession)
+				return
 			}
 			delay, attempt = dataLaneRedialDelay(err, attempt, time.Now().Before(fastUntil))
 		default:
@@ -189,7 +218,12 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	// The server replies with exactly one line before yamux: an ack on success
 	// or a reject envelope on failure.
 	stage = "wait_registered"
+	ackLate := time.AfterFunc(dataLaneAckWait, func() { _ = netConn.Close() })
 	respLine, err := readLine(netConn)
+	if !ackLate.Stop() {
+		// The connection was closed under the read, whatever it returned.
+		return fmt.Errorf("the server did not answer the data lane hello within %s: %w", dataLaneAckWait, context.DeadlineExceeded)
+	}
 	if err != nil {
 		return err
 	}
@@ -197,9 +231,14 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	if err := json.Unmarshal(respLine, &env); err != nil {
 		return err
 	}
+	var laneID string
 	switch env.T {
 	case proto.TDataAck:
-		// proceed to yamux
+		// proceed to yamux; an older server's ack has no body
+		var ack proto.DataAck
+		if len(env.D) > 0 && json.Unmarshal(env.D, &ack) == nil {
+			laneID = ack.LaneID
+		}
 	case proto.TReject:
 		var rej proto.Reject
 		_ = json.Unmarshal(env.D, &rej)
@@ -222,7 +261,7 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	// from here only the lane's own close closes the connection.
 	owned = true
 	retired := c.watchLaneRetire()
-	c.setDataSess(data)
+	c.setDataSess(data, laneID)
 	c.log.Info("data lane connected")
 	stage = "session"
 
@@ -269,10 +308,10 @@ func (c *Conn) dialDataLane(ctx context.Context) (err error) {
 	}
 }
 
-func (c *Conn) setDataSess(s *yamux.Session) {
+func (c *Conn) setDataSess(s *yamux.Session, laneID string) {
 	c.dataMu.Lock()
 	old := c.dataSess
-	c.dataSess = s
+	c.dataSess, c.dataLaneID = s, laneID
 	if s != nil {
 		c.dataEver = true
 	}
@@ -285,10 +324,34 @@ func (c *Conn) setDataSess(s *yamux.Session) {
 func (c *Conn) clearDataSess(s *yamux.Session) {
 	c.dataMu.Lock()
 	if c.dataSess == s {
-		c.dataSess = nil
+		c.dataSess, c.dataLaneID = nil, ""
 	}
 	c.dataMu.Unlock()
 	_ = s.Close()
+}
+
+// handleDataLaneLost closes the current data lane when it is the lane the
+// server says it found dead (proto.TDataLaneLost): its attempt then returns
+// and a new lane is dialed at once. The server closed its end already; on
+// the cut path that close never arrives, so without the notice this end
+// would wait for the lane's keepalive. A notice naming another lane, or
+// none, is ignored: the lane it named was replaced meanwhile.
+func (c *Conn) handleDataLaneLost(env proto.Envelope) {
+	var lost proto.DataLaneLost
+	if err := json.Unmarshal(env.D, &lost); err != nil || lost.LaneID == "" {
+		c.log.Debug("bad data.lane_lost")
+		return
+	}
+	c.dataMu.Lock()
+	lane := c.dataSess
+	if lane == nil || c.dataLaneID != lost.LaneID {
+		c.dataMu.Unlock()
+		return
+	}
+	c.dataSess, c.dataLaneID = nil, ""
+	c.dataMu.Unlock()
+	c.log.Info("the server found the data lane dead; dialing a new one")
+	_ = lane.Close()
 }
 
 // closeDataLane tears down any live data lane. Called when a server_dial ctrl
@@ -297,7 +360,7 @@ func (c *Conn) clearDataSess(s *yamux.Session) {
 func (c *Conn) closeDataLane() {
 	c.dataMu.Lock()
 	s := c.dataSess
-	c.dataSess = nil
+	c.dataSess, c.dataLaneID = nil, ""
 	c.dataMu.Unlock()
 	if s != nil {
 		_ = s.Close()

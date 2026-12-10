@@ -3,16 +3,11 @@
 package app
 
 import (
-	"compress/gzip"
 	"context"
-	"crypto/rand"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -25,8 +20,6 @@ import (
 	"testing"
 	"time"
 
-	agentconn "gpuworks.ai/gpuworks/internal/agent/conn"
-	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -53,7 +46,8 @@ var chainClient = &http.Client{Transport: &http.Transport{DisableCompression: tr
 //   - the public listener serves the business gate (material requirement,
 //     refusal record and upgrade progress set, as newWaitingClosedMemberApp
 //     sets them);
-//   - the generation installs withinGeneration(memberHandler(router)), whose
+//   - the generation installs its request set's handler around
+//     memberHandler(router) (withinGeneration here), whose
 //     memberRuntime.handler builds the member forward, its agent relay and
 //     memberServiceHandler on both ends of the member route;
 //   - the router is api.Router on a store of the replicated backend, run by
@@ -71,17 +65,7 @@ var chainClient = &http.Client{Transport: &http.Transport{DisableCompression: tr
 //	  go test -tags=dqlite,nosqlite3 ./internal/server/app -count=1 -run '^TestMemberOuterChainContract$'
 func TestMemberOuterChainContract(t *testing.T) {
 	requireChainDatabaseHelper(t)
-	// The replicated backend: the store runs on the database process, as a
-	// member's does.
-	st, err := store.OpenRuntimeWith(t.Context(), filepath.Join(t.TempDir(), "gpuworks.db"), bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() {
-		if err := st.Close(); err != nil {
-			t.Error(err)
-		}
-	})
+	st := openChainStore(t)
 	signer, token := memberAdminSession(t, st, "outer-chain-contract")
 	for _, state := range chainStates {
 		cells := chainExpectations[state]
@@ -104,6 +88,22 @@ func TestMemberOuterChainContract(t *testing.T) {
 			}
 		})
 	}
+}
+
+// openChainStore is the replicated backend: the store runs on the database
+// process, as a member's does.
+func openChainStore(t *testing.T) *store.Store {
+	t.Helper()
+	st, err := store.OpenRuntimeWith(t.Context(), filepath.Join(t.TempDir(), "gpuworks.db"), bus.New(), store.OpenOptions{Backend: store.ReplicatedBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := st.Close(); err != nil {
+			t.Error(err)
+		}
+	})
+	return st
 }
 
 // requireChainDatabaseHelper skips without the database process, which this
@@ -186,6 +186,17 @@ type chainMember struct {
 	leader atomic.Uint64
 	// asked counts the member questions this member's route answered.
 	asked atomic.Int64
+	// proof is the member's material proof: its clock jumps past its window
+	// when lapsed is set, and each attempt returns answer.
+	proof  *materialEligibility
+	lapsed *atomic.Bool
+	// ahead moves the proof's clock forward, as the time a renewal has not
+	// yet answered for (member_chain_states_test.go).
+	ahead  *atomic.Int64
+	answer atomic.Pointer[proofAnswer]
+	// closed is the closed member around this member's generation, in the
+	// states that need one (member_chain_grace_test.go).
+	closed *App
 }
 
 func (c *chainCluster) member(id uint64) *chainMember { return c.members[id] }
@@ -193,23 +204,45 @@ func (c *chainCluster) member(id uint64) *chainMember { return c.members[id] }
 // newChainCluster is two members, 1 and 2, put in state as seen by member 1.
 func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, state string) *chainCluster {
 	t.Helper()
+	return newChainClusterOf(t, st, signer, state, chainShape{members: []uint64{1, 2}})
+}
+
+// chainShape is what newChainClusterOf assembles beyond the state.
+type chainShape struct {
+	// members are the members' ids; 1 and 2 must be among them. A member
+	// beyond them follows the state's leader as member 2 does (member 1 in
+	// stateLeader, member 2 otherwise).
+	members []uint64
+	// unprobed leaves member 1's route to the leader without a verdict: in
+	// stateForwardUnreachable a request it forwards then finds the route
+	// dead itself, as one sent before the probes judge it does.
+	unprobed bool
+	// deps adds to each member's router dependencies.
+	deps func(*api.Deps)
+}
+
+// newChainClusterOf is newChainCluster with the shape given.
+func newChainClusterOf(t *testing.T, st *store.Store, signer *auth.TokenSigner, state string, shape chainShape) *chainCluster {
+	t.Helper()
 	authority := newForwardCluster(t)
 	log := slog.New(slog.DiscardHandler)
 	c := &chainCluster{members: map[uint64]*chainMember{}, st: st}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	for _, id := range []uint64{1, 2} {
-		m := &chainMember{id: id}
+	for _, id := range shape.members {
+		m := &chainMember{id: id, lapsed: &atomic.Bool{}, ahead: &atomic.Int64{}}
+		m.answer.Store(&proofAnswer{ready: true})
 		refusals := newBusinessRefusals()
 		refusals.log.Store(log)
 		clock := time.Now()
-		var lapsed atomic.Bool
+		lapsed, ahead := m.lapsed, m.ahead
 		eligibility := newMaterialEligibility(func() time.Time {
 			if lapsed.Load() {
 				return clock.Add(materialEligibilityWindow)
 			}
-			return clock
-		}, func(context.Context) (bool, error) { return true, nil }, time.Hour)
+			return clock.Add(time.Duration(ahead.Load()))
+		}, func(context.Context) (bool, error) { a := m.answer.Load(); return a.ready, a.err }, time.Hour)
+		m.proof = eligibility
 		if ready, err := eligibility.Reprove(ctx); err != nil || !ready {
 			t.Fatalf("member %d material proof: %t %v", id, ready, err)
 		}
@@ -217,6 +250,9 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.refusals = refusals
 		m.gate.requireMaterialEligibility()
 		m.gate.setMaterialEligibility(eligibility)
+		hold := newClusterUpgradeHold(log)
+		m.gate.hold = hold
+		hold.setBusinessOpen(m.gate.openUnrecorded)
 		// The upgrade facts agree with the member's state: an upgrade window
 		// while its business is closed for one, serving otherwise.
 		phase := store.MaintenanceServing
@@ -226,11 +262,18 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		m.gate.upgradeProgress = newClusterUpgradeProgress(&fakeUpgradeProgress{status: upgradeFacts(phase, 1, 1)})
 		m.hub = hub.New(st, log)
 		business := &App{store: st, hub: m.hub, log: log, memberState: memberState{materialEligibility: eligibility}}
-		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals}
+		m.runtime = &memberRuntime{business: business, borrowed: true, refusals: refusals, route: &memberRoute{}, gate: m.gate, upgradeHold: hold}
+		m.gate.followMemberRoute(m.runtime.route)
 		business.ha = m.runtime
 		// The member's answers come from the router, as New wires them.
-		router := api.Router(api.Deps{Store: st, AuthSigner: signer, AgentConnect: m.hub.ServeWS,
-			Health: api.HealthHooks{SessionCount: m.hub.SessionCount, MemberAnswers: business.memberHealthAnswers()}})
+		assets := newChainEntryAssets(t, business)
+		deps := api.Deps{Store: st, AuthSigner: signer, AgentConnect: m.hub.ServeWS,
+			InstallSh: assets.installScript, UIHandler: assets.ui,
+			Health: api.HealthHooks{SessionCount: m.hub.SessionCount, MemberAnswers: business.memberHealthAnswers()}}
+		if shape.deps != nil {
+			shape.deps(&deps)
+		}
+		router := api.Router(deps)
 		handler := business.memberHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set(chainServedByHeader, fmt.Sprint(id))
 			router.ServeHTTP(w, r)
@@ -239,6 +282,7 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 		if forward == nil {
 			t.Fatal("the member handler built no member forward")
 		}
+		forward.withoutReach = id == 1 && shape.unprobed
 		forward.leader = func(context.Context) (uint64, error) {
 			if leader := m.leader.Load(); leader != 0 {
 				return leader, nil
@@ -255,6 +299,14 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			}
 		}
 		cert := authority.certificate(fmt.Sprintf("member-%d", id), int64(id)+10)
+		if id == 1 && state == stateCertificateExpired {
+			cert = expiredCertificate(t, authority, fmt.Sprintf("member-%d", id), int64(id)+10)
+		}
+		if id == 1 && state == stateClockSkew {
+			// Member 1's wall clock, which its clock verdict reads; the
+			// leader's answers carry the real time.
+			forward.now = func() time.Time { return time.Now().Add(chainClockAhead) }
+		}
 		serverTLS := &tls.Config{Certificates: []tls.Certificate{cert}, ClientAuth: tls.RequireAndVerifyClientCert, ClientCAs: authority.pool, MinVersion: tls.VersionTLS13}
 		peerTLS := func(context.Context, uint64, string) (*tls.Config, error) {
 			return &tls.Config{Certificates: []tls.Certificate{cert}, RootCAs: authority.pool, ServerName: "127.0.0.1", MinVersion: tls.VersionTLS13}, nil
@@ -280,14 +332,32 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 				m.gate.clusterUpgrade.Store(true)
 			case stateProofLapsed:
 				lapsed.Store(true)
+			case stateProofHeadroom:
+				ahead.Store(int64(chainInHeadroom(eligibility)))
+				if ready, reason, _ := eligibility.readiness(); ready || reason != "headroom" || !eligibility.Eligible() {
+					t.Fatalf("member 1's proof is not in its readiness margin: ready %t, %q, eligible %t", ready, reason, eligibility.Eligible())
+				}
+			case stateUpgradeBlocked:
+				lapsed.Store(true)
+				hold.renewed(true, false, []renewalPeerOutcome{{2, renewalPeerAwaiting}})
+			case stateUpgradeReopening:
+				install = false
+				hold.awaitSchema()
+				hold.observePhase(store.MaintenanceServing, time.Hour)
 			}
 		}
 		if install {
 			m.gate.setBusinessHandler(generation)
 		}
 		c.members[id] = m
+		if chainGraceMember[state] == id {
+			m.enterGrace(t, st, log)
+		}
 	}
-	routes := map[uint64]string{1: c.member(1).route.Addr().String(), 2: c.member(2).route.Addr().String()}
+	routes := map[uint64]string{}
+	for id, m := range c.members {
+		routes[id] = m.route.Addr().String()
+	}
 	unreachable := ""
 	if state == stateForwardUnreachable {
 		// Nothing listens where member 1 reaches member 2's route.
@@ -334,218 +404,9 @@ func newChainCluster(t *testing.T, st *store.Store, signer *auth.TokenSigner, st
 			time.Sleep(10 * time.Millisecond)
 		}
 	}
-	if state == stateForwardUnreachable {
-		// Member 1 judges the route down after two probes in a row get no
-		// answer (ADR 0106): about two probe intervals after it observes
-		// the leader.
-		deadline := time.Now().Add(15 * time.Second)
-		for !c.member(1).runtime.forward.leaderUnreachable(2) {
-			if time.Now().After(deadline) {
-				t.Fatal("member 1 never judged its route to leader 2 down")
-			}
-			time.Sleep(50 * time.Millisecond)
-		}
+	if !shape.unprobed {
+		// An unprobed route never gets the verdict the state waits for.
+		c.awaitChainState(t, state)
 	}
 	return c
-}
-
-// send is one request to member 1's public listener.
-func (c *chainCluster) send(t *testing.T, token string, path chainPath) (*http.Response, string) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
-	defer cancel()
-	var body io.Reader
-	if path.body != "" {
-		body = strings.NewReader(path.body)
-	}
-	req, err := http.NewRequestWithContext(ctx, path.method, c.member(1).public.URL+path.path, body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if path.auth {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
-	if path.agent != "" {
-		// The handshake an agent opens with; no agent follows it.
-		key := make([]byte, 16)
-		_, _ = rand.Read(key)
-		req.Header.Set("Connection", "Upgrade")
-		req.Header.Set("Upgrade", "websocket")
-		req.Header.Set("Sec-WebSocket-Version", "13")
-		req.Header.Set("Sec-WebSocket-Key", base64.StdEncoding.EncodeToString(key))
-	}
-	for key, value := range path.header {
-		req.Header.Set(key, value)
-	}
-	// No transparent decompression: a probe such as an entry layer's health
-	// check asks for none, and a path that does sets the header itself.
-	resp, err := chainClient.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", path.method, path.path, err)
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode == http.StatusSwitchingProtocols {
-		return resp, ""
-	}
-	var reader io.Reader = resp.Body
-	if resp.Header.Get("Content-Encoding") == "gzip" {
-		unzipped, err := gzip.NewReader(resp.Body)
-		if err != nil {
-			t.Fatal(err)
-		}
-		reader = unzipped
-	}
-	out, err := io.ReadAll(reader)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return resp, string(out)
-}
-
-func (c *chainCluster) checkCell(t *testing.T, token string, path chainPath, want chainWant) {
-	var problems []string
-	report := func(format string, args ...any) { problems = append(problems, fmt.Sprintf(format, args...)) }
-	if want.agentOn != 0 || want.agentNowhere {
-		c.checkAgent(t, path.agent, want, report)
-	} else {
-		resp, body := c.send(t, token, path)
-		checkAnswer(resp, body, want, report)
-	}
-	if strings.HasPrefix(path.path, memberRoutePrefix) {
-		// Only this state's member route cells send one, so a count is theirs.
-		for _, m := range c.members {
-			if n := m.asked.Load(); n != 0 {
-				report("member %d's route answered %d member questions sent to a public listener", m.id, n)
-			}
-		}
-	}
-	if len(problems) != 0 {
-		t.Error(strings.Join(problems, "\n"))
-	}
-}
-
-func checkAnswer(resp *http.Response, body string, want chainWant, report func(string, ...any)) {
-	if resp.StatusCode != want.status {
-		report("status %d, want %d (body %q)", resp.StatusCode, want.status, body)
-	}
-	if got := resp.Header.Get(businessRefusalHeader); !slices.Contains(strings.Split(want.refusal, "|"), got) {
-		report("refusal %q, want %q", got, want.refusal)
-	}
-	servedBy := ""
-	if want.servedBy != 0 {
-		servedBy = fmt.Sprint(want.servedBy)
-	}
-	if got := resp.Header.Get(chainServedByHeader); got != servedBy {
-		report("served by member %q, want %q", got, servedBy)
-	}
-	if want.noStore && resp.Header.Get("Cache-Control") != "no-store" {
-		report("Cache-Control %q, want no-store", resp.Header.Get("Cache-Control"))
-	}
-	if want.retryAfter != "" && resp.Header.Get("Retry-After") != want.retryAfter {
-		report("Retry-After %q, want %q", resp.Header.Get("Retry-After"), want.retryAfter)
-	}
-	if want.contentType != "" && resp.Header.Get("Content-Type") != want.contentType {
-		report("Content-Type %q, want %q", resp.Header.Get("Content-Type"), want.contentType)
-	}
-	if want.body != "" && body != want.body {
-		report("body %q, want %q", body, want.body)
-	}
-	if want.code == "" && len(want.fields) == 0 && len(want.absent) == 0 {
-		return
-	}
-	var doc map[string]any
-	if err := json.Unmarshal([]byte(body), &doc); err != nil {
-		report("body %q is not a JSON object: %v", body, err)
-		return
-	}
-	if want.code != "" && doc["code"] != want.code {
-		report("code %v, want %s", doc["code"], want.code)
-	}
-	for key, value := range want.fields {
-		if doc[key] != value {
-			report("%s is %v, want %v (body %s)", key, doc[key], value, strings.TrimSpace(body))
-		}
-	}
-	for _, key := range want.absent {
-		if _, ok := doc[key]; ok {
-			report("%s is present (body %s)", key, strings.TrimSpace(body))
-		}
-	}
-}
-
-// checkAgent runs an agent's own connection code against member 1 and finds
-// where its session, or its data lane, ends up.
-func (c *chainCluster) checkAgent(t *testing.T, lane string, want chainWant, report func(string, ...any)) {
-	t.Helper()
-	node, token, err := c.st.CreateNodePending(fmt.Sprintf("chain-%d", c.nodes.Add(1)))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		for ctx.Err() == nil {
-			a := agentconn.New(agentconn.Credentials{ServerURL: c.member(1).public.URL, NodeUUID: node.UUID, NodeToken: token, DataLane: lane == agentData}, nil, nil, gpu.NoAccelerator{}, slog.New(slog.DiscardHandler))
-			_ = a.Run(ctx)
-			select {
-			case <-ctx.Done():
-			case <-time.After(100 * time.Millisecond):
-			}
-		}
-	}()
-	defer func() { cancel(); <-done }()
-	holds := func(m *chainMember) bool {
-		if lane == agentData {
-			return m.hub.DataLaneState(node.UUID) == "attached"
-		}
-		return m.hub.Online(node.UUID)
-	}
-	holders := func() []uint64 {
-		var ids []uint64
-		for _, id := range []uint64{1, 2} {
-			if holds(c.member(id)) {
-				ids = append(ids, id)
-			}
-		}
-		return ids
-	}
-	if want.agentNowhere {
-		time.Sleep(2 * time.Second)
-		if ids := holders(); len(ids) != 0 {
-			report("the agent's %s is held by members %v, want none", lane, ids)
-		}
-		return
-	}
-	deadline := time.Now().Add(15 * time.Second)
-	for {
-		ids := holders()
-		if slices.Equal(ids, []uint64{want.agentOn}) {
-			return
-		}
-		if time.Now().After(deadline) {
-			report("the agent's %s is held by members %v, want only member %d", lane, ids, want.agentOn)
-			return
-		}
-		time.Sleep(20 * time.Millisecond)
-	}
-}
-
-// checkInvariant: GET /api/v1/readyz answers 200 exactly when a business
-// request sent now is served.
-func (c *chainCluster) checkInvariant(t *testing.T, token string) {
-	var business, readiness chainPath
-	for _, path := range chainPaths {
-		switch path.name {
-		case "business read":
-			business = path
-		case "readyz":
-			readiness = path
-		}
-	}
-	ready, _ := c.send(t, token, readiness)
-	served, _ := c.send(t, token, business)
-	if isReady, isServed := ready.StatusCode == http.StatusOK, served.StatusCode/100 == 2; isReady != isServed {
-		t.Errorf("readyz answers %d while business answers %d (refusal %q)", ready.StatusCode, served.StatusCode, served.Header.Get(businessRefusalHeader))
-	}
 }

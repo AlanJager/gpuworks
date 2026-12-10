@@ -190,11 +190,16 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	// independently, never blocking the ctrl loops; it is cancelled when this
 	// connection ends, which retires the data lane rather than closing it: the
 	// streams on it run to their end (ADR 0096, datalane_retire.go).
+	// The data lane may also end this connection: a stale_session outside a
+	// retirement's quick retries says the server no longer holds its session
+	// (errServerEndedSession, ADR 0110 decision 10.9).
+	sctx, endCtrl := context.WithCancelCause(ctx)
+	defer endCtrl(nil)
 	if wantData && c.sessionID != "" {
-		dctx, dcancel := context.WithCancel(ctx)
+		dctx, dcancel := context.WithCancel(sctx)
 		defer dcancel()
 		defer c.endDataLane(c.retiresDataLane())
-		go c.runDataLane(dctx)
+		go c.runDataLane(dctx, endCtrl)
 	}
 
 	// Report initial status immediately, then run the periodic loops. The
@@ -202,9 +207,15 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	// the container runtime (daemon info, one inspect per catalog image),
 	// which on a loaded Docker daemon takes seconds, and until the reader
 	// starts the server's first state.sync and RPCs sit unread while the node
-	// already reads as online.
+	// already reads as online. That first report leaves the image inventory
+	// to the one right behind it, so the node's GPUs never wait for it.
+	c.deferImageInventory()
 	c.requestStatus(ctx)
-	return c.serve(ctx)
+	err = c.serve(sctx)
+	if cause := context.Cause(sctx); err == nil && ctx.Err() == nil && errors.Is(cause, errServerEndedSession) {
+		return &connectionFailure{reason: proto.RejectStaleSession, cause: cause, stage: "session"}
+	}
+	return err
 }
 
 func (c *Conn) handshake() error {
@@ -225,10 +236,17 @@ func (c *Conn) handshake() error {
 	}
 	hello.Caps = c.creds.Simulated.Capabilities(hello.Caps)
 	if h, ok := c.handlers.(HelloInventory); ok {
-		var managedDirs bool
-		hello.RuntimeAssetDigests, hello.ManagedDirGroups, managedDirs = h.HelloInventory()
-		if managedDirs {
+		inventory := h.HelloInventory()
+		hello.RuntimeAssetDigests, hello.ManagedDirGroups = inventory.AssetDigests, inventory.ManagedDirGroups
+		if inventory.ManagedDirs {
 			hello.Caps = append(hello.Caps, proto.CapManagedDirs)
+		}
+		if inventory.ResourceLimitsKnown {
+			if inventory.ResourceLimitsUnavailable == "" {
+				hello.Caps = append(hello.Caps, proto.CapLaunchResourceLimits)
+			} else {
+				hello.ResourceLimitsUnavailable = inventory.ResourceLimitsUnavailable
+			}
 		}
 	} else if h, ok := c.handlers.(runtimeAssetCache); ok {
 		hello.RuntimeAssetDigests = h.CachedRuntimeAssetDigests()

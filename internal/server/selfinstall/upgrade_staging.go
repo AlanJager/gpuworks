@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"syscall"
+
+	"gpuworks.ai/gpuworks/pkg/pathtrust"
 )
 
 // upgradeStagingName is the private directory a command-line upgrade of a
@@ -114,11 +116,15 @@ func (i *Installer) stageUpgradeBinary(archive string) (string, error) {
 }
 
 // stageUpgradeHelper unpacks the database helper the archive holds beside
-// the staged binary, where the staged release's steps look for it. Only a
-// build that runs the staged release's steps does (docs/adr/0093 amendment
-// R2); the community build takes the binary alone, as it always did. The
-// helper is checked like the binary: built for this machine, and still what
-// the archive held when it moves into place (installStagedHelper).
+// the staged binary, where the staged release's steps look for it, and from
+// where it goes in place with the binary on every upgrade: the helper
+// belongs with the release it ships in, and the snapshot holds the one it
+// replaces (docs/adr/0108 decision 2, amended 2026-12-04). Only a build with
+// stopped-service steps (one with the cluster runtime) does (docs/adr/0093
+// amendment R2); the community build takes the binary alone, as it always
+// did. The helper is checked like the binary: built for this machine, and
+// still what the archive held when it moves into place
+// (installStagedHelper).
 func (i *Installer) stageUpgradeHelper(archive, dir string) error {
 	if len(i.stoppedSteps) == 0 {
 		return nil
@@ -237,7 +243,7 @@ func verifyStagedFile(staged, sum string) error {
 	if err != nil {
 		return err
 	}
-	if !info.Mode().IsRegular() || linkCount(info) > 1 {
+	if !info.Mode().IsRegular() || pathtrust.LinkCount(info) > 1 {
 		return fmt.Errorf("%s is not a regular file with a single link", staged)
 	}
 	hasher := sha256.New()

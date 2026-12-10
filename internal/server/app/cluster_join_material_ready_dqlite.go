@@ -26,18 +26,22 @@ func checkJoinedMaterialReadiness(ctx context.Context, session *ClusterRaftSessi
 		return false, err
 	}
 	if session == nil || session.db == nil || session.info.EnrollmentOrigin == "" || session.materialServer == nil {
+		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
 		return false, nil
 	}
 	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
 	if err != nil {
+		recordCandidateProofStage(ctx, proofStageJoinedStore, err)
 		return materialReadinessFailure(ctx, err)
 	}
 	bundle, err := readEnrollmentBundle(cfg.DataDir, false)
 	if err != nil || bundle == nil || bundle.info.ClusterID != session.info.ClusterID || bundle.info.CAFingerprint != session.info.CAFingerprint || bundle.info.Protocol != session.info.Protocol || bundle.info.PublicURL != session.info.EnrollmentOrigin {
+		recordCandidateProofStage(ctx, proofStageSessionEnrollment, err)
 		return materialReadinessFailure(ctx, err)
 	}
 	localKey, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil || localKey != session.info.KeyFingerprint {
+		recordCandidateProofStage(ctx, proofStageLocalCertificate, err)
 		return materialReadinessFailure(ctx, err)
 	}
 	return checkJoinedStoreMaterialReadiness(ctx, st, bundle, session.db.ID, cfg)
@@ -52,10 +56,12 @@ func checkJoinedStoreMaterialReadiness(ctx context.Context, st *store.Store, bun
 		return false, err
 	}
 	if st == nil || bundle == nil || bundle.trust == nil || bundle.tls == nil || !bundle.hasCertificate() || memberID == 0 {
+		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
 		return false, nil
 	}
 	localKey, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
 	if err != nil {
+		recordCandidateProofStage(ctx, proofStageLocalCertificate, err)
 		return materialReadinessFailure(ctx, err)
 	}
 	ready, err := proveJoinedStoreMaterial(ctx, st, bundle, memberID, localKey, cfg, loggers...)
@@ -80,19 +86,23 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		log = loggers[0]
 	}
 	// From here on a failure may be the database's refusal of this member.
-	fail := func(cause ...error) (bool, error) { return materialProofFailure(ctx, localKey, cause...) }
+	// Every exit that is not ready names its step (GWKS-835).
+	fail := func(stage candidateProofFailureStage, cause ...error) (bool, error) {
+		recordCandidateProofStage(ctx, stage, errors.Join(cause...))
+		return materialProofFailure(ctx, localKey, cause...)
+	}
 	root, err := filepath.EvalSymlinks(cfg.DataDir)
 	if err != nil {
-		return fail(err)
+		return fail(proofStageDataDir, err)
 	}
 	receiver, err := newMaterialReceiver(filepath.Join(root, "material-replicas"), memberID)
 	if err != nil {
-		return fail(err)
+		return fail(proofStageReceiver, err)
 	}
 	expected := store.ClusterIdentity{ClusterID: bundle.info.ClusterID, CAFingerprint: bundle.info.CAFingerprint, Protocol: bundle.info.Protocol}
 	manifests, err := st.CountMaterialManifests(ctx)
 	if err != nil || manifests == 0 {
-		return fail(err)
+		return fail(proofStageManifestCount, err)
 	}
 	deadline := time.NewTimer(5 * time.Second)
 	defer deadline.Stop()
@@ -106,7 +116,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		if err != nil {
 			// One failed grant already committed its cost; the next regular
 			// proof re-reads keys instead of queuing more writer commits here.
-			return fail(err)
+			return fail(proofStageMembershipGrant, err)
 		}
 		if len(members) >= 2 {
 			break
@@ -115,6 +125,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		case <-ctx.Done():
 			return false, ctx.Err()
 		case <-deadline.C:
+			recordCandidateProofStage(ctx, proofStageMembershipTooSmall, nil)
 			return false, nil
 		case <-time.After(100 * time.Millisecond):
 		}
@@ -126,11 +137,18 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		}
 	}
 	if !self {
+		recordCandidateProofStage(ctx, proofStageSelfNotMember, nil)
 		return false, nil
+	}
+	// Before any byte is compared: a member whose data a restore
+	// superseded is refused whatever its files say (ADR 0137).
+	if err := clusterGenerationRound(ctx, members, memberID); err != nil {
+		recordCandidateProofStage(ctx, proofStageDataSuperseded, err)
+		return false, err
 	}
 	pointers, err := joinedMaterialPointers(ctx, st, expected, members, memberID)
 	if err != nil || len(pointers) == 0 {
-		return fail(err)
+		return fail(proofStagePointers, err)
 	}
 	// The single opening grant above brackets every source byte check below.
 	// A pointer first published after its key read is outside that bracket:
@@ -147,17 +165,17 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 			continue
 		}
 		if _, ok := covered[source.KeyFingerprint]; !ok {
-			return fail()
+			return fail(proofStagePointerNotCovered)
 		}
 		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(err)
+			return fail(proofStageReceivedManifest, err)
 		}
 		consumerStarted := candidateProofStart(ctx)
 		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
 		candidateProofObserve(ctx, proofConsumerReferences, consumerStarted, 0)
 		if consumerErr != nil {
-			return fail(consumerErr)
+			return fail(proofStageConsumerReferences, consumerErr)
 		}
 		manifestsBySource[source.ID] = manifest
 		sources = append(sources, source)
@@ -166,7 +184,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	installedErr := checkCandidateInstalledMaterialSets(ctx, receiver, manifestsBySource)
 	candidateProofObserve(ctx, proofInstalledPaths, installedStarted, 0)
 	if installedErr != nil {
-		return fail(installedErr)
+		return fail(proofStageInstalledPaths, installedErr)
 	}
 	peers := make([]store.ClusterTransportMember, 0, len(members)-1)
 	for _, member := range members {
@@ -181,7 +199,8 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return cmp.Compare(a.ID-memberID, b.ID-memberID)
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
-	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), len(members)/2, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
+	required := len(members) / 2
+	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), required, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
 		peer := peers[index]
 		err := withCandidateRemoteSlot(workCtx, func(requestCtx context.Context) error {
 			started()
@@ -193,25 +212,28 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, pointers, manifestsBySource, peer.ID, progress)
 		})
 		recordMaterialPeerOutcome(peer.EnrollmentOrigin, workCtx, err)
+		renewalPeerAnswered(ctx, peer.ID, err)
 		if err != nil {
 			log.DebugContext(workCtx, "candidate remote material verification failed",
 				"stage", "remote_material_set", "peer_id", peer.ID, "peer_address", peer.Address,
-				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err),
+				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err), "unanswered", peerUnansweredReasonOf(err),
 				"caller_context_class", closedMemberErrorClass(workCtx.Err()), "error", err)
 		}
 		return materialPeerVote(err)
 	}); err != nil {
-		recordCandidateProofFailure(ctx, "remote_quorum", err)
-		return fail(err)
+		renewalPeerStepEnded(ctx, required, err)
+		return fail(proofStageRemoteQuorum, err)
 	}
 	for _, source := range sources {
 		pointer := pointers[source.ID]
-		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
+		// The unrecorded checkers: the recheck names its own stage, which the
+		// recording wrappers would otherwise take first.
+		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(err)
+			return fail(proofStageRecheckReceivedManifest, err)
 		}
-		if err := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
-			return fail(err)
+		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
+			return fail(proofStageRecheckConsumerReferences, err)
 		}
 	}
 	// The closing grant re-increments the same key set in one transaction and
@@ -220,17 +242,22 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	if store.RefusesMember(err, localKey) {
 		// Before the interruption check, which answers with the context's
 		// error once the context has ended.
+		recordCandidateProofStage(ctx, proofStageClosingGrant, err)
 		return false, err
 	}
 	if interrupted, interruptErr := materialMembershipInterrupted(ctx, err, members, current); interrupted || err != nil || !slices.Equal(members, current) {
 		if interrupted {
+			if ctx.Err() == nil {
+				// A lost leader or a shrinking membership, not the caller.
+				recordCandidateProofStage(ctx, proofStageClosingGrant, interruptErr)
+			}
 			return false, interruptErr
 		}
-		return fail(err)
+		return fail(proofStageClosingGrant, err)
 	}
 	latest, err := joinedMaterialPointers(ctx, st, expected, current, memberID)
 	if err != nil || !maps.Equal(pointers, latest) {
-		return fail(err)
+		return fail(proofStagePointersChangedDuringProof, err)
 	}
 	return true, nil
 }
@@ -286,14 +313,17 @@ func joinedMaterialPointers(ctx context.Context, st *store.Store, expected store
 	return pointers, nil
 }
 
-// materialPeerVote counts one remote member. A reset, a 503, or a database
-// connection loss does not vote and does not cancel the other member. A
-// metadata or digest mismatch remains fatal for this proof.
+// materialPeerVote counts one remote member. A reset, a 503, a database
+// connection loss, or a peer's answer that is no verdict (a 404: a member
+// that has just joined holds no copy until it has received every file, and
+// a member of another release may not serve the route) does not vote and
+// does not cancel the other member. A metadata or digest
+// mismatch remains fatal for this proof (docs/adr/0137, decision 7).
 func materialPeerVote(err error) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if peerUnreachable(err) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
+	if peerUnreachable(err) || errors.Is(err, errMaterialPeerUnanswered) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
 		return false, nil
 	}
 	return false, err

@@ -150,3 +150,104 @@ func TestManagementHealthCarriesTheMemberCertificateExpiry(t *testing.T) {
 		t.Fatalf("member without a certificate: %q", body)
 	}
 }
+
+// A member judged against the leader says its clock offset under exactly
+// these keys, after the other answers; the leader and a member not yet
+// judged leave the key out, and a caller without a token never sees it.
+func TestManagementHealthCarriesTheMemberClockOffset(t *testing.T) {
+	saved := version.Version
+	t.Cleanup(func() { version.Version = saved })
+	version.Version = "v9.9.9"
+	setEdition(t, "community")
+	measured := time.Date(2026, 12, 4, 18, 30, 5, 0, time.FixedZone("CST", 8*3600)).UTC()
+	offset := &dto.MemberClockOffset{OffsetMS: -41250, UncertaintyMS: 3, Leader: 1, State: "closed", MeasuredAt: measured}
+	r := newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers {
+			return dto.MemberAnswers{Live: true, ClockOffset: offset}
+		}
+	})
+	want := `{"status":"ok","version":"v9.9.9","edition":"community","nodes":0,"sessions":0,"live":true,"business_ready":false,"schedulable":false,"entry_candidate":false,"clock_offset":{"offset_ms":-41250,"uncertainty_ms":3,"leader":1,"state":"closed","measured_at":"2026-12-04T10:30:05Z"}}` + "\n"
+	var body string
+	for _, encoding := range []string{"", "gzip"} {
+		var rec *httptest.ResponseRecorder
+		if rec, body = memberHealthGet(t, r, r.session, encoding); rec.Code != http.StatusOK || body != want {
+			t.Fatalf("encoding %q: %d %q, want %q", encoding, rec.Code, body, want)
+		}
+	}
+	var answers dto.MemberAnswers
+	if err := json.Unmarshal([]byte(body), &answers); err != nil || answers.ClockOffset == nil ||
+		answers.ClockOffset.OffsetMS != offset.OffsetMS || answers.ClockOffset.UncertaintyMS != offset.UncertaintyMS ||
+		answers.ClockOffset.Leader != offset.Leader || answers.ClockOffset.State != offset.State ||
+		!answers.ClockOffset.MeasuredAt.Equal(measured) {
+		t.Fatalf("round trip: %+v %v", answers.ClockOffset, err)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/healthz"} {
+		rec := httptest.NewRecorder()
+		r.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if strings.Contains(rec.Body.String(), "clock_offset") {
+			t.Fatalf("%s without a token: %q", path, rec.Body.String())
+		}
+	}
+
+	// The leader, or a member not yet judged: no key.
+	r = newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true} }
+	})
+	if _, body := memberHealthGet(t, r, r.session, ""); strings.Contains(body, "clock_offset") {
+		t.Fatalf("member without a verdict: %q", body)
+	}
+}
+
+// A member whose storage stall warning stands says it under exactly these
+// keys, after the other answers; without the warning the key is absent, and
+// a caller without a token never sees it. The third code carries the limit
+// and no tier to go to.
+func TestManagementHealthCarriesTheStorageStallWarning(t *testing.T) {
+	saved := version.Version
+	t.Cleanup(func() { version.Version = saved })
+	version.Version = "v9.9.9"
+	setEdition(t, "community")
+	since := time.Date(2026, 12, 5, 9, 34, 33, 0, time.FixedZone("CST", 8*3600)).UTC()
+	stalls := &dto.MemberStorageStalls{Code: "CLUSTER_STALLS_EXCEED_TIER", Tier: "slow-storage", RecordedTier: "slow-storage",
+		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 2252, LoopLateMaxMS: 1580, OverMinutes: 12, WindowMinutes: 15,
+		SuggestedTier: "slow-storage@190ms", Steps: []string{"slow-storage@160ms", "slow-storage@190ms"}, Since: since}
+	r := newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers {
+			return dto.MemberAnswers{Live: true, StorageStalls: stalls}
+		}
+	})
+	want := `{"status":"ok","version":"v9.9.9","edition":"community","nodes":0,"sessions":0,"live":true,"business_ready":false,"schedulable":false,"entry_candidate":false,"storage_stalls":{"code":"CLUSTER_STALLS_EXCEED_TIER","tier":"slow-storage","recorded_tier":"slow-storage","election_timeout_ms":750,"threshold_ms":600,"log_write_max_ms":2252,"loop_late_max_ms":1580,"over_minutes":12,"window_minutes":15,"suggested_tier":"slow-storage@190ms","steps":["slow-storage@160ms","slow-storage@190ms"],"since":"2026-12-05T01:34:33Z"}}` + "\n"
+	rec, body := memberHealthGet(t, r, r.session, "")
+	if rec.Code != http.StatusOK || body != want {
+		t.Fatalf("%d\n got %s\nwant %s", rec.Code, body, want)
+	}
+	var answers dto.MemberAnswers
+	if err := json.Unmarshal([]byte(body), &answers); err != nil || answers.StorageStalls == nil ||
+		answers.StorageStalls.Code != stalls.Code || answers.StorageStalls.SuggestedTier != stalls.SuggestedTier ||
+		len(answers.StorageStalls.Steps) != 2 || !answers.StorageStalls.Since.Equal(since) {
+		t.Fatalf("round trip: %+v %v", answers.StorageStalls, err)
+	}
+	for _, path := range []string{"/healthz", "/api/v1/healthz", "/api/v1/readyz"} {
+		rec := httptest.NewRecorder()
+		r.h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if strings.Contains(rec.Body.String(), "storage_stalls") {
+			t.Fatalf("%s without a token: %q", path, rec.Body.String())
+		}
+	}
+
+	tooLong := &dto.MemberStorageStalls{Code: "CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER", Tier: "slow-storage",
+		ElectionTimeoutMS: 750, ThresholdMS: 600, LogWriteMaxMS: 2543, LoopLateMaxMS: 1853, OverMinutes: 15, WindowMinutes: 15, LimitMS: 2400, Since: since}
+	r = newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true, StorageStalls: tooLong} }
+	})
+	if _, body := memberHealthGet(t, r, r.session, ""); !strings.Contains(body, `"storage_stalls":{"code":"CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER","tier":"slow-storage","election_timeout_ms":750,"threshold_ms":600,"log_write_max_ms":2543,"loop_late_max_ms":1853,"over_minutes":15,"window_minutes":15,"limit_ms":2400,"since":"2026-12-05T01:34:33Z"}`) {
+		t.Fatalf("too long: %q", body)
+	}
+
+	r = newTokenRig(t, func(d *Deps) {
+		d.Health.MemberAnswers = func(context.Context) dto.MemberAnswers { return dto.MemberAnswers{Live: true} }
+	})
+	if _, body := memberHealthGet(t, r, r.session, ""); strings.Contains(body, "storage_stalls") {
+		t.Fatalf("member without a warning: %q", body)
+	}
+}

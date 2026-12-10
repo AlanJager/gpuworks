@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -86,6 +87,12 @@ type CatalogSelection struct {
 	// created with: this snapshot, not a fresh catalog read, is what every
 	// later launch of the deployment resolves against.
 	DockerArgs []string `json:"docker_args,omitempty"`
+	// CPULimitMillis and MemoryLimitBytes are the template layer of the
+	// container limits (ADR 0121): 0 inherits the site default, -1 is no
+	// limit, a positive value is the limit. Copied from the spec at create and
+	// edit like ShmBytes; a snapshot written before they existed reads 0.
+	CPULimitMillis   int64 `json:"cpu_limit_millis,omitempty"`
+	MemoryLimitBytes int64 `json:"memory_limit_bytes,omitempty"`
 	// Dirs are the template's writable directories (spec dirs). A snapshot
 	// written before templates declared them has none, which is what it
 	// means.
@@ -93,6 +100,11 @@ type CatalogSelection struct {
 	DeviatedFields     []string     `json:"deviated_fields,omitempty"`
 	MatchedBy          string       `json:"matched_by"`
 	ImageDigestWarning bool         `json:"image_digest_warning,omitempty"`
+	// TemplateImage is the template's own image when the deployment was
+	// created on another one (Image): the image the template's arguments
+	// were validated on. Empty when Image is the template's own, and in a
+	// snapshot written before it was recorded (ValidatedImage reads both).
+	TemplateImage string `json:"template_image,omitempty"`
 	// Extra holds the document's fields this type does not name, verbatim. A
 	// field added by a newer server survives a decode/encode cycle here instead
 	// of being dropped on the next write.
@@ -100,6 +112,12 @@ type CatalogSelection struct {
 	// raw is the whole document as it was decoded. Re-encoding a selection that
 	// came from a row reproduces that row (see fields()).
 	raw map[string]json.RawMessage
+}
+
+// ResourceLayer is the template layer of the container limits the snapshot
+// carries (ADR 0121).
+func (s CatalogSelection) ResourceLayer() ResourceLayer {
+	return ResourceLayer{CPUMillis: s.CPULimitMillis, MemoryBytes: s.MemoryLimitBytes}
 }
 
 // catalogSelectionKeys is every key this type owns, derived from the struct
@@ -280,6 +298,27 @@ func (s *CatalogSelection) SetTemplateArgs(args []string) error {
 	return nil
 }
 
+// SetImageSources replaces the further pull references the snapshot records
+// for its image with sources, the template's current ones: the one change an
+// operator makes to a deployment's record of its template without editing
+// the deployment (ADR 0038 decision 8, 2026-12-09 amendment). Like
+// SetTemplateArgs it writes the stored document in place, so the rest of the
+// row keeps its own bytes; no sources removes the key, which reads as none.
+func (s *CatalogSelection) SetImageSources(sources []string) error {
+	if len(sources) == 0 {
+		s.ImageSources = nil
+		s.deleteDocumentField("image_sources")
+		return nil
+	}
+	s.ImageSources = slices.Clone(sources)
+	encoded, err := json.Marshal(s.ImageSources)
+	if err != nil {
+		return fmt.Errorf("encode image sources: %w", err)
+	}
+	s.setDocumentField("image_sources", encoded)
+	return nil
+}
+
 // ImageSourcesFor returns the further pull references the template declared for
 // its image (ADR 0038) when image is the image this deployment was created with.
 // The API records the sources only when that image was the template's own
@@ -292,6 +331,20 @@ func (s CatalogSelection) ImageSourcesFor(image string) []string {
 		return nil
 	}
 	return s.ImageSources
+}
+
+// ValidatedImage is the image the template's arguments were validated on:
+// the template's own image. Empty when the snapshot does not say - no
+// template, or a deployment created on another image before TemplateImage
+// was recorded (its deviated fields name the image).
+func (s CatalogSelection) ValidatedImage() string {
+	if s.TemplateImage != "" {
+		return s.TemplateImage
+	}
+	if s.TemplateID == 0 || slices.Contains(s.DeviatedFields, "image") {
+		return ""
+	}
+	return s.Image
 }
 
 // PlacementResolver returns the placement resolver language the selection
@@ -318,6 +371,21 @@ func (s CatalogSelection) AcquisitionField(name string) json.RawMessage {
 		return nil
 	}
 	return fields[name]
+}
+
+// deleteDocumentField removes one key from the decoded document, if there is
+// one, the way setDocumentField writes one.
+func (s *CatalogSelection) deleteDocumentField(key string) {
+	if s.raw == nil {
+		return
+	}
+	detached := make(map[string]json.RawMessage, len(s.raw))
+	for existing, raw := range s.raw {
+		if existing != key {
+			detached[existing] = raw
+		}
+	}
+	s.raw = detached
 }
 
 // setDocumentField writes one key into the decoded document, if there is one.

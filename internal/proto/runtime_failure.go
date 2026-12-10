@@ -90,6 +90,9 @@ type FailureCause struct {
 	Device      *int  `json:"device,omitempty"`
 	NeededBytes int64 `json:"needed_bytes,omitempty"`
 	LimitBytes  int64 `json:"limit_bytes,omitempty"`
+
+	// NativeCode accompanies NeededBytes when the engine failed to allocate pinned host memory.
+	NativeCode string `json:"native_code,omitempty"`
 }
 
 // Bounds of a RuntimeFailure's evidence. A report crosses the control stream
@@ -293,6 +296,7 @@ func (f RuntimeFailure) Bounded() RuntimeFailure {
 		causes := make([]FailureCause, len(f.Causes))
 		for i, c := range f.Causes {
 			c.Evidence = boundEvidence(c.Evidence)
+			c.NativeCode = clipFailureText(c.NativeCode)
 			causes[i] = c
 		}
 		f.Causes = causes

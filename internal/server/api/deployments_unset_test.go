@@ -115,7 +115,7 @@ func TestEvaluateCreateAndStoredTemplateSnapshotHonorKVTierUnset(t *testing.T) {
 	}
 
 	created := httptest.NewRecorder()
-	handler.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body))))
+	handler.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(body)))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create = %d: %s", created.Code, created.Body.String())
 	}

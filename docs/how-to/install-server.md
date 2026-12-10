@@ -8,7 +8,7 @@
 
 - 安装主机为 linux-amd64，或 Apple silicon Mac（macOS 15+，安装方式见 [macOS](#macos)）。首次安装时，安装目录所在文件系统至少有 2 GiB 空闲，监听端口未被其他进程占用。
 - 安装或升级时需取得发布包。主机不能联网下载时，先从其他机器下载并拷入，升级见[离线升级](#离线升级)。
-- Linux 使用 systemd、Mac 使用 launchd 时需要 root 或 sudo。没有 sudo 时安装到用户目录，见 [systemd 与 nohup](#systemd-与-nohup)。容器环境先看[在容器里运行](#在容器里运行)中的持久化要求。
+- Linux 使用 systemd、Mac 使用 launchd 时需要 root 或 sudo。安装器按绝对路径 `/usr/bin/sudo` 调用 sudo，不用 PATH 里排在前面的同名程序（比如 EL8 上 gcc-toolset 的 sudo 包装脚本）；root 运行时不经 sudo。没有 sudo 时安装到用户目录，见 [systemd 与 nohup](#systemd-与-nohup)。容器环境先看[在容器里运行](#在容器里运行)中的持久化要求。
 
 ## 替换已有推理平台
 
@@ -36,6 +36,14 @@ bash <(curl -fsSL https://dl.gpuworks.ai/get.sh)
 再运行 `./gpuworks install`，之后的交互提问与下文第 3、4 步相同。还没有 `release` 版本时自动改装 `nightly`。
 脚本后面的参数原样传给 `gpuworks install`，例如 `bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --quiet`；
 用环境变量 `GPUWORKS_CHANNEL=nightly` 指定渠道，`GPUWORKS_SOURCE=<源地址>` 指定发布源。脚本源码见仓库 `scripts/get.sh`。
+
+只下载不安装（例如给离线主机准备发布包）时加 `--download-only`：脚本照常挑源、下载并校验，把压缩包和它的校验行
+`<包名>.tar.gz.sha256` 存到当前目录（`--download-dir DIR` 另指目录）后退出。`--os linux|darwin`、`--arch amd64|arm64`
+下载其他平台的包。这几个选项由脚本自己处理，不传给 `gpuworks install`；拷到目标主机后按下文[手动安装](#手动安装)第 2 步解压安装。
+
+```bash
+bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --download-only --os linux --arch arm64
+```
 
 ### 手动安装
 
@@ -209,7 +217,7 @@ Kubernetes 请通过更换镜像升级，不使用控制台升级。
 
 ### 在命令行升级
 
-在控制面主机的**实际安装目录**执行。systemd 安装先按摘要提示取得组权限；同机有多套安装时，进入要升级的那一套目录。旧版只有 `install.json` 的安装也必须使用该目录中已安装的二进制。
+在控制面主机的**实际安装目录**执行。systemd 安装先按摘要提示取得组权限；同机有多套安装时，进入要升级的那一套目录。v26.11.0 之前安装、只有 `install.json` 没有 `server.yaml` 的，当前版本拒绝升级（`INSTALLATION_PREDATES_SERVER_YAML`，不改任何文件）：先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <安装目录>` 接管，再按下面的步骤升级，见[配置参考](../reference/configuration.md)。
 
 1. 检查是否有新版本，并核对目标安装和版本：
 
@@ -319,12 +327,12 @@ sudo ./gpuworks uninstall --purge --yes --json   # 清理数据并输出报告
 <details>
 <summary>控制台升级的校验、确认与回滚机制</summary>
 
-在线升级与上传升级包使用同一流程：先解出新二进制并试运行 `version`，再检查 `console-upgrade-protocol` 支持；不支持确认或回滚自身启动的版本会被拒绝。
+在线升级与上传升级包使用同一流程：先解出新二进制并试运行 `version`，再检查 `console-upgrade-protocol` 支持；不支持确认或回滚自身启动的版本会被拒绝。新版本回答协议 3 及以上时，服务端还会在停服之前用自己的启动参数把新版本启动一次作预检：新版本读完参数与 `server.yaml`、在拿锁之前退出。走不到这一步的版本（不认识某个参数、拒绝现有配置、初始化时出错）以 `SERVER_UPGRADE_START_PREFLIGHT_FAILED` 拒绝，什么都不改，服务继续运行。
 
 校验通过后，用 `VACUUM INTO` 生成数据库快照，连同 `master.key`、`server.yaml` 和当前二进制写入 `<dir>/backups/<release_id>-<时间>.tar.gz`，写入 `<dir>/tmp/upgrade-pending.json`，替换二进制后退出，由服务管理器启动新版本。
 
 - 新版本在 15 分钟内健康应答时，确认升级、记录审计、删除标记，并保留最近 3 份备份。
-- 连续 3 次未能启动，或持续不健康时，在后续启动中恢复数据库、主密钥、配置和旧二进制。
+- 连续 3 次未能启动，或持续不健康时，在后续启动中恢复数据库、主密钥、配置和旧二进制。新版本在启动的最前面、读配置之前就计数，所以起不来的原因发生在读配置时也会回滚（标记由本版本或更新的版本写入时）。
 - 标记中的目标版本与实际启动版本不一致时（例如二进制被其他升级方式替换），删除标记，不累计启动次数，也不据此回滚。
 
 页面只等待 5 分钟，早于服务端的确认期限，因此页面超时后仍需检查实际版本和日志。

@@ -53,6 +53,10 @@ func deploymentChanges(st *store.Store, dep *store.Deployment, reqs map[string][
 	objectChanges := func(prefix, before, after string) {
 		was, _ := storedObject(before)
 		now, _ := storedObject(after)
+		if prefix == "container_overrides" {
+			was = deployment.DraftContainerOverrides(was)
+			now = deployment.DraftContainerOverrides(now)
+		}
 		for _, key := range unionKeys(was, now) {
 			if prefix == "container_overrides" && key == "env" {
 				wasEnv, _ := was[key].(map[string]any)
@@ -104,6 +108,14 @@ func deploymentChanges(st *store.Store, dep *store.Deployment, reqs map[string][
 	}
 	if dep.TokenizeDisabled != next.TokenizeDisabled {
 		add("tokenize_enabled", live, !dep.TokenizeDisabled, !next.TokenizeDisabled)
+	}
+	// A container limit applies when a container is created: the edit
+	// replaces the instances (ADR 0121 decision 11).
+	if dep.CPULimitMillis != next.CPULimitMillis {
+		add("container_resources.cpu_millis", restart, dep.CPULimitMillis, next.CPULimitMillis)
+	}
+	if dep.MemoryLimitBytes != next.MemoryLimitBytes {
+		add("container_resources.memory_bytes", restart, dep.MemoryLimitBytes, next.MemoryLimitBytes)
 	}
 	if dep.StartTimeoutSec != next.StartTimeoutSec {
 		add("start_timeout_sec", live, dep.StartTimeoutSec, next.StartTimeoutSec)

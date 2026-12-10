@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"mime/multipart"
 	"net/http"
@@ -20,7 +21,7 @@ type batchConsole struct {
 }
 
 func consoleOwner(c api.BatchCaller) batch.Owner {
-	return batch.Owner{UserID: c.UserID, All: c.All}
+	return batch.Owner{TenantID: uint(batchTenant(uint(c.Tenant))), UserID: c.UserID, All: c.All}
 }
 
 func (c batchConsole) List(caller api.BatchCaller, states []string, page, pageSize int) (dto.BatchPage, error) {
@@ -51,13 +52,13 @@ func (c batchConsole) Get(caller api.BatchCaller, id string) (dto.Batch, error) 
 		return dto.Batch{}, consoleBatchError(err)
 	}
 	out := c.detail(b)
-	out.Waiting = c.waiting(b.ID)
+	out.Waiting = c.waiting(b.TenantID, b.ID)
 	return out, nil
 }
 
 // waiting is why the requests of a running batch are being retried, each
 // model with its state now: a few models at most, each looked up once.
-func (c batchConsole) waiting(id string) []dto.BatchModelWait {
+func (c batchConsole) waiting(tenant uint, id string) []dto.BatchModelWait {
 	waits := c.svc.Waits(id)
 	if len(waits) == 0 {
 		return nil
@@ -65,7 +66,7 @@ func (c batchConsole) waiting(id string) []dto.BatchModelWait {
 	out := make([]dto.BatchModelWait, 0, len(waits))
 	for _, w := range waits {
 		item := dto.BatchModelWait{Model: w.Model, Status: w.Status, Detail: w.Message, Since: w.Since.UTC(), Requests: w.Requests}
-		if entry, err := c.svc.LookupModel(w.Model); err == nil {
+		if entry, err := c.svc.LookupModel(tenant, w.Model); err == nil {
 			item.State = batchModelStates[entry.State]
 		}
 		out = append(out, item)
@@ -81,25 +82,26 @@ func (c batchConsole) Cancel(caller api.BatchCaller, id string) (dto.Batch, erro
 	return c.detail(b), nil
 }
 
-func (c batchConsole) CreateFromUpload(caller api.BatchCaller, form *multipart.Reader) (dto.Batch, error) {
-	b, err := c.svc.CreateFromUpload(consoleOwner(caller), form)
+func (c batchConsole) CreateFromUpload(ctx context.Context, caller api.BatchCaller, form *multipart.Reader) (dto.Batch, error) {
+	b, err := c.svc.CreateFromUpload(ctx, consoleOwner(caller), form)
 	if err != nil {
 		return dto.Batch{}, consoleBatchError(err)
 	}
 	return c.detail(b), nil
 }
 
-func (c batchConsole) Download(caller api.BatchCaller, id, kind string) (api.BatchDownload, error) {
-	f, fh, err := c.svc.OpenBatchFile(consoleOwner(caller), id, kind)
+func (c batchConsole) Download(ctx context.Context, caller api.BatchCaller, id, kind string) (api.BatchDownload, error) {
+	f, fh, err := c.svc.OpenBatchFile(ctx, consoleOwner(caller), id, kind)
 	if err != nil {
 		return api.BatchDownload{}, consoleBatchError(err)
 	}
 	return api.BatchDownload{Filename: f.Filename, Size: f.Bytes, Body: fh}, nil
 }
 
-// Dictionary is the batch service's dictionary as the console reads it.
-func (c batchConsole) Dictionary() (dto.BatchDictionary, error) {
-	d, err := c.svc.Dictionary()
+// Dictionary is the batch service's dictionary as the console reads it,
+// with the models of the caller's tenant.
+func (c batchConsole) Dictionary(caller api.BatchCaller) (dto.BatchDictionary, error) {
+	d, err := c.svc.Dictionary(consoleOwner(caller).TenantID)
 	if err != nil {
 		return dto.BatchDictionary{}, err
 	}
@@ -134,7 +136,7 @@ var batchModelStates = map[batch.ModelState]string{
 // detail is a batch with the name of its input file, which a list row leaves out.
 func (c batchConsole) detail(b batch.Batch) dto.Batch {
 	name := ""
-	if f, err := c.svc.FileOf(b.InputFileID); err == nil {
+	if f, err := c.svc.FileOf(b.TenantID, b.InputFileID); err == nil {
 		name = f.Filename
 	}
 	return c.batchDTO(b, name)
@@ -195,6 +197,8 @@ func consoleBatchError(err error) error {
 	}
 	out := &api.BatchError{Status: be.Status, Fallback: be.Message}
 	switch {
+	case be.Code == messages.ErrorBatchFileNotReplicated || be.Code == messages.ErrorBatchFileLost || be.Code == messages.ErrorBatchFileMemberUnavailable:
+		out.Code, out.Params = be.Code, be.Params
 	case be.Status == http.StatusNotFound:
 		out.Code = api.ErrorBatchNotFound
 	case be.Code == batch.CodeModelNotFound && len(be.Models) > 0:

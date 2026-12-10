@@ -150,6 +150,9 @@ type Conn struct {
 	statusRunning       bool
 	statusTrailing      bool
 	statusCtx           context.Context // latest status request's; see requestStatus
+	// statusImagesDeferred is set for a connection's first status report,
+	// which goes without the image inventory (deferImageInventory).
+	statusImagesDeferred bool
 	// enginePorts is the server's engine port range from the last state sync.
 	enginePorts atomic.Pointer[proto.PortRange]
 
@@ -157,11 +160,12 @@ type Conn struct {
 	// old server or a no-lane connection). It authorises the data lane.
 	sessionID string
 	// dataMu guards the current data-lane yamux session (nil when detached).
-	dataMu   sync.Mutex
-	dataSess *yamux.Session
-	dataEver bool           // guarded by dataMu; true only after an actual setDataSess
-	lanes    laneRetirement // the lanes it retires (datalane_retire.go)
-	tel      telemetry
+	dataMu     sync.Mutex
+	dataSess   *yamux.Session
+	dataLaneID string         // its id from the server's ack; empty from an older server
+	dataEver   bool           // guarded by dataMu; true only after an actual setDataSess
+	lanes      laneRetirement // the lanes it retires (datalane_retire.go)
+	tel        telemetry
 	// redialWait waits before the next data-lane attempt; nil waits on a timer.
 	redialWait func(context.Context, time.Duration) bool
 
@@ -267,7 +271,7 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 		// name; the handler must provide the concrete PTY implementation.
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
-		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile)
+		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount)
 	if upgradeSupported() {
 		caps = append(caps, proto.CapUpgradePush)
 		if kubeboot.Running() {
@@ -471,9 +475,10 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	imageRevision := c.imageRevision()
 	var images []proto.ImagePresence
 	var pathUsage []proto.PathUsage
+	deferImages := c.takeImageInventoryDeferral()
 	if h, ok := c.handlers.(interface {
 		StatusSnapshot(context.Context, []string) ([]proto.ImagePresence, []proto.PathUsage)
-	}); ok {
+	}); ok && !deferImages {
 		// ImageRefs are supplied by state sync and retained by the runtime. The
 		// optional callback uses the runtime's current catalog snapshot.
 		images, pathUsage = h.StatusSnapshot(ctx, nil)
@@ -520,10 +525,18 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	c.addHandlerFacts(ctx, &st)
 	if err := c.sendNodeStatus(st, imageRevision); err != nil {
 		c.log.Debug("status.node send failed", "err", safeConnectionError(err))
+		return
+	}
+	if deferImages {
+		c.requestStatus(ctx) // the full report follows right behind this one
 	}
 }
 
 func (c *Conn) handleInbound(env proto.Envelope) {
+	if env.T == proto.TDataLaneLost { // the connection's own, with or without handlers
+		c.handleDataLaneLost(env)
+		return
+	}
 	if c.handlers == nil {
 		return
 	}
@@ -560,38 +573,4 @@ func (c *Conn) handleInbound(env proto.Envelope) {
 	default:
 		c.log.Debug("unhandled inbound", "t", "unknown")
 	}
-}
-
-// rpcReqBody mirrors the server's rpcRequest.
-type rpcReqBody struct {
-	Method string          `json:"method"`
-	Params json.RawMessage `json:"params,omitempty"`
-}
-
-func (c *Conn) handleRPC(ctx context.Context, env proto.Envelope) {
-	var req rpcReqBody
-	if err := json.Unmarshal(env.D, &req); err != nil {
-		_ = c.send(proto.TRPCResp, env.ID, rpcRespBody{Error: "bad request"})
-		return
-	}
-	// The one door every RPC passes: a simulated node refuses here what
-	// would reach the real host, before any handler runs.
-	if err := c.creds.Simulated.RPC(req.Method, req.Params); err != nil {
-		_ = c.send(proto.TRPCResp, env.ID, rpcErrorBody(err))
-		return
-	}
-	if req.Method == proto.RPCNodeConnectionDiagnostics {
-		c.handleConnectionDiagnosticsRPC(ctx, env, req.Params)
-		return
-	}
-	if req.Method == proto.RPCAgentUpgrade {
-		c.handleUpgradeRPC(env.ID)
-		return
-	}
-	result, err := c.handlers.OnRPC(ctx, req.Method, req.Params)
-	resp := rpcRespBody{Result: result}
-	if err != nil {
-		resp = rpcErrorBody(err)
-	}
-	_ = c.send(proto.TRPCResp, env.ID, resp)
 }

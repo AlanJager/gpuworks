@@ -52,7 +52,7 @@ func createTemplateDeployment(t *testing.T, h *apiHandlers, body map[string]any)
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw))))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(string(raw)))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create=%d: %s", rec.Code, rec.Body.String())
 	}

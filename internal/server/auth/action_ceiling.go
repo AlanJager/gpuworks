@@ -68,8 +68,9 @@ func (c Claims) Ceiling(a Action) Ceiling {
 	return RoleCeiling(c.Role, c.InDefaultTenant(), a.Scope(), a.Level())
 }
 
-// May reports whether action a is within the caller's role ceiling.
-func (c Claims) May(a Action) bool { return c.Ceiling(a) == CeilingAllows }
+// May reports whether the caller may take action a: within its role
+// ceiling and not refused by the action restrictions (Decide).
+func (c Claims) May(a Action) bool { return c.Decide(a) == CeilingAllows }
 
 // PlatformAdministrator reports whether the caller is a platform
 // administrator.

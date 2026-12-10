@@ -378,7 +378,7 @@ func TestRemovingInstanceStillClaimsItsGPUQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	node.GPUs = []store.GPU{{Index: 3, NodeID: node.ID, MemoryTotal: 32 << 30, Vendor: "nvidia"}}
-	dep, err := st.CreateDeployment(&store.Deployment{NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -468,7 +468,7 @@ func TestCatalogImageSizeIsTheUnpackedCatalogSize(t *testing.T) {
 		t.Fatalf("missing image bytes=%d, want unknown", got)
 	}
 	// A request launchInput is handed without PlanLaunch reads its image itself.
-	if in, err := launchInput(st, LaunchRequest{Engine: "vllm", Source: LaunchSourceFromRequest(image.ImageRef, deploy.ContainerOverrides{}), Node: &store.Node{}}); err != nil || in.RuntimeImageBytes != 12345 {
+	if in, err := launchInput(st, LaunchRequest{Engine: "vllm", Source: LaunchSourceFromRequest(image.ImageRef, deploy.ContainerOverrides{}, deploy.ResourceLayer{}), Node: &store.Node{}}); err != nil || in.RuntimeImageBytes != 12345 {
 		t.Fatalf("launchInput image bytes=%d err=%v", in.RuntimeImageBytes, err)
 	}
 }
@@ -523,7 +523,7 @@ func TestEvaluateSuggestsSleepingInstanceWhenMemoryIsInsufficient(t *testing.T) 
 		t.Fatal(err)
 	}
 	node.GPUs = []store.GPU{{Index: 0, UUID: "gpu-0", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotal: 16 << 30}}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "sleepable-a", ModelID: 1, NodeID: node.ID, ServedName: "a", Engine: "vllm", Sleepable: true, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "sleepable-a", ModelID: 1, NodeID: node.ID, ServedName: "a", Engine: "vllm", Sleepable: true, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -531,7 +531,7 @@ func TestEvaluateSuggestsSleepingInstanceWhenMemoryIsInsufficient(t *testing.T) 
 		t.Fatal(err)
 	}
 	req := scheduler.Request{WeightBytes: 8 << 30, HeadCount: 8, GPUMemUtil: deploy.DefaultGPUMemUtil("vllm")}
-	suggestions := suggestEviction(st, node, req, ledgerView{})
+	suggestions := suggestEviction(st, node, req, ledgerView{}, store.DefaultTenantID)
 	// Sleeping releases the whole card down to the residue the sleeper keeps.
 	wantFrees := float64((16<<30)-sleep.UnknownResidueBytes) / (1 << 30)
 	if len(suggestions) != 1 || suggestions[0].InstanceUUID != "sleep-a" || suggestions[0].Deployment != "sleepable-a" || suggestions[0].FreesGiB != wantFrees {
@@ -549,7 +549,7 @@ func TestEvaluateSuggestsSleepingInstanceWhenMemoryIsInsufficient(t *testing.T) 
 	if err := st.SetDeploymentSleep(dep.ID, 1); err != nil {
 		t.Fatal(err)
 	}
-	if got := suggestEviction(st, node, req, ledgerView{}); got != nil {
+	if got := suggestEviction(st, node, req, ledgerView{}, store.DefaultTenantID); got != nil {
 		t.Fatalf("already-sleeping instance suggested again: %+v", got)
 	}
 	snap := NodeSnapshot(st, node, true, "")
@@ -579,7 +579,7 @@ func TestWakingInstanceIsChargedItsFullClaimBeforeItReportsAwake(t *testing.T) {
 	if err := st.DB().Create(&node.GPUs[0]).Error; err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "waking", ModelID: 1, NodeID: node.ID, ServedName: "waking", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 0})
+	dep, err := createDeployment(st, &store.Deployment{Name: "waking", ModelID: 1, NodeID: node.ID, ServedName: "waking", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 0})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -628,7 +628,7 @@ func TestFailedInstanceLedgerMatchesMasterTerminalRules(t *testing.T) {
 			if err := st.DB().Create(&node.GPUs[0]).Error; err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: "failed-ledger", ModelID: 1, NodeID: node.ID, ServedName: "failed-ledger", Engine: "vllm", State: "active"})
+			dep, err := createDeployment(st, &store.Deployment{Name: "failed-ledger", ModelID: 1, NodeID: node.ID, ServedName: "failed-ledger", Engine: "vllm", State: "active"})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -655,7 +655,7 @@ func TestWakeIsRefusedWhileAnAwakeCoTenantHoldsTheCard(t *testing.T) {
 	if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: "gpu-0", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotal: 16 << 30}).Error; err != nil {
 		t.Fatal(err)
 	}
-	sleeper, err := st.CreateDeployment(&store.Deployment{Name: "sleeper", ModelID: 1, NodeID: node.ID, ServedName: "a", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 1})
+	sleeper, err := createDeployment(st, &store.Deployment{Name: "sleeper", ModelID: 1, NodeID: node.ID, ServedName: "a", Engine: "vllm", Sleepable: true, State: "active", DesiredSleep: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -667,7 +667,7 @@ func TestWakeIsRefusedWhileAnAwakeCoTenantHoldsTheCard(t *testing.T) {
 		t.Fatalf("lone sleeper refused its own card: %+v %v", refused, err)
 	}
 
-	newcomer, err := st.CreateDeployment(&store.Deployment{Name: "newcomer", ModelID: 2, NodeID: node.ID, ServedName: "b", Engine: "vllm", State: "active"})
+	newcomer, err := createDeployment(st, &store.Deployment{Name: "newcomer", ModelID: 2, NodeID: node.ID, ServedName: "b", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -756,7 +756,7 @@ func TestAReplicaSleepingAloneIsChargedItsResidue(t *testing.T) {
 		{Index: 0, UUID: "gpu-0", Vendor: "nvidia", ComputeCapability: "8.0", MemoryTotal: 16 << 30},
 		{Index: 1, UUID: "gpu-1", Vendor: "nvidia", ComputeCapability: "8.0", MemoryTotal: 16 << 30},
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "replicas", ModelID: 1, NodeID: node.ID, ServedName: "replicas", Engine: "vllm", Sleepable: true, Replicas: 2, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "replicas", ModelID: 1, NodeID: node.ID, ServedName: "replicas", Engine: "vllm", Sleepable: true, Replicas: 2, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -782,7 +782,7 @@ func TestAReplicaSleepingAloneIsChargedItsResidue(t *testing.T) {
 		t.Fatalf("awake replica's card = %+v, want its full claim", allocations[1])
 	}
 	req := scheduler.Request{WeightBytes: 30 << 30, HeadCount: 8, GPUMemUtil: deploy.DefaultGPUMemUtil("vllm")}
-	for _, suggestion := range suggestEviction(st, node, req, ledgerView{}) {
+	for _, suggestion := range suggestEviction(st, node, req, ledgerView{}, store.DefaultTenantID) {
 		if suggestion.InstanceUUID == "replica-0" {
 			t.Fatalf("the sleeping replica was suggested for eviction: %+v", suggestion)
 		}
@@ -892,7 +892,7 @@ func TestAMacHostsSeveralInstancesByTheirMemoryClaims(t *testing.T) {
 		t.Fatal(err)
 	}
 	mac.GPUs = []store.GPU{{Index: 0, NodeID: mac.ID, Name: "M4 Max", MemoryTotal: 96 << 30, Vendor: "apple", ArchID: "M4 Max"}}
-	dep, err := st.CreateDeployment(&store.Deployment{NodeID: mac.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{NodeID: mac.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -954,11 +954,11 @@ func TestLedgerViewExcludesTheEditedDeployment(t *testing.T) {
 		{Index: 0, UUID: "gpu-0", NodeID: node.ID, Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotal: 16 << 30},
 		{Index: 1, UUID: "gpu-1", NodeID: node.ID, Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotal: 16 << 30},
 	}
-	edited, err := st.CreateDeployment(&store.Deployment{Name: "edited", NodeID: node.ID, Engine: "vllm", Sleepable: true, State: "active"})
+	edited, err := createDeployment(st, &store.Deployment{Name: "edited", NodeID: node.ID, Engine: "vllm", Sleepable: true, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "other", NodeID: node.ID, Engine: "vllm", State: "active"})
+	other, err := createDeployment(st, &store.Deployment{Name: "other", NodeID: node.ID, Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -983,7 +983,7 @@ func TestLedgerViewExcludesTheEditedDeployment(t *testing.T) {
 		t.Fatalf("another deployment's claim changed: %+v", snap.GPUs[1])
 	}
 	req := scheduler.Request{WeightBytes: 30 << 30, HeadCount: 8, GPUMemUtil: deploy.DefaultGPUMemUtil("vllm")}
-	if got := suggestEviction(st, node, req, view); got != nil {
+	if got := suggestEviction(st, node, req, view, store.DefaultTenantID); got != nil {
 		t.Fatalf("the edited deployment's own instance suggested for sleep: %+v", got)
 	}
 }

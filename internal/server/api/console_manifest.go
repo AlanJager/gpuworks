@@ -11,23 +11,33 @@ import (
 
 // consoleManifest answers GET /console/manifest: the edition, the declared
 // features' availability, the extensions' menu entries the viewer's features
-// leave visible, and the banners for this viewer.
+// leave visible (none for a viewer outside the default tenant, who reaches
+// no extension route, ADR 0101 decision 7), the banners for this viewer,
+// and the core actions the
+// viewer may take (its role ceiling less the action restrictions, ADR 0101
+// decision 11).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
-	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}}
+	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}}
 	if out.Edition == "" {
 		out.Edition = "community"
 	}
 	for _, s := range ext.Features.States() {
 		out.Features = append(out.Features, consoleFeature(s))
 	}
+	claims, signedIn := a.claimsFromRequest(r)
 	for _, n := range a.extensionNav {
+		if signedIn && !claims.InDefaultTenant() {
+			break
+		}
 		if n.Feature != "" && ext.Features.Access(featuregate.Key(n.Feature)) == featuregate.Hidden {
 			continue
 		}
 		out.Nav = append(out.Nav, n)
 	}
-	claims, _ := a.claimsFromRequest(r)
+	if signedIn {
+		out.Actions = claims.Actions()
+	}
 	for _, b := range ext.Banners {
 		for _, banner := range b.Banners(r.Context(), claims) {
 			if banner.ID == "" || banner.Message.Code == "" {
@@ -46,8 +56,8 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 			out.Banners = append(out.Banners, banner)
 		}
 	}
-	if limit := a.consolePlatform(); limit != nil {
-		out.Platform = &dto.ConsolePlatform{Access: limit.Access.String(),
+	if limit, access := a.consolePlatform(); limit != nil {
+		out.Platform = &dto.ConsolePlatform{Access: access,
 			Message: dto.ProductMessage{Code: limit.Notice.Code(), Params: limit.Notice.Params(), Message: limit.Notice.Error()}}
 		// The page that lifts the limit manages plugins; anyone else is
 		// told of the limit and offered nothing to open.

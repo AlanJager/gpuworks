@@ -380,7 +380,7 @@ func TestPickPortsAllocatesDisjointBlocks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateInstance(&store.Instance{UUID: "held", NodeID: node.ID, State: proto.InstRunning, Ports: "[40001,40003]"}); err != nil {
+	if _, err := st.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: "held", NodeID: node.ID, State: proto.InstRunning, Ports: "[40001,40003]"}); err != nil {
 		t.Fatal(err)
 	}
 	c := New(st, nil, nil)

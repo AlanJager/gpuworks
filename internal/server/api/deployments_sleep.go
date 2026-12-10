@@ -30,6 +30,7 @@ import (
 // awake replicas rather than putting the deployment as a whole under the
 // order, which only a held sleep does.
 func (a *apiHandlers) sleepDeployment(w http.ResponseWriter, r *http.Request) {
+	tenant := a.inTenant(r)
 	defer a.orders().Lock()()
 	level, mode, ok := sleepOrderParams(w, r)
 	if !ok {
@@ -45,7 +46,7 @@ func (a *apiHandlers) sleepDeployment(w http.ResponseWriter, r *http.Request) {
 	}
 	role := r.URL.Query().Get("role")
 	if role == "" {
-		insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+		insts, err := tenant.InstancesForDeployment(dep.ID)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -56,11 +57,11 @@ func (a *apiHandlers) sleepDeployment(w http.ResponseWriter, r *http.Request) {
 		if !a.orderSleep(w, dep, planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: mode, Held: !wakes}, writeErr500) {
 			return
 		}
-		a.sleepOrdered(r, dep.ID, level, mode, "deployment", "", nil, wakes)
+		a.sleepOrdered(r, dep, level, mode, "deployment", "", nil, wakes)
 		writeJSON(w, http.StatusOK, dto.SleepOrder{Status: "sleeping", Level: level, Mode: mode, WakeOnRequest: wakes})
 		return
 	}
-	named, ok := a.roleSleepTargets(w, dep, role, true)
+	named, ok := a.roleSleepTargets(tenant, w, dep, role, true)
 	if !ok {
 		return
 	}
@@ -70,7 +71,7 @@ func (a *apiHandlers) sleepDeployment(w http.ResponseWriter, r *http.Request) {
 	if !a.orderSleep(w, dep, planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: mode, Held: !wakes, Instances: uuidsOf(named)}, writeErr500) {
 		return
 	}
-	a.sleepOrdered(r, dep.ID, level, mode, "role", role, uuidsOf(named), wakes)
+	a.sleepOrdered(r, dep, level, mode, "role", role, uuidsOf(named), wakes)
 	writeJSON(w, http.StatusOK, dto.SleepOrder{Status: "sleeping", Level: level, Mode: mode, Role: role, Instances: uuidsOf(named), WakeOnRequest: wakes})
 }
 
@@ -156,6 +157,7 @@ func parseSleepOrder(rawLevel, rawMode string) (level int, mode string, code str
 // shortfall instead of refusing them all. Any wake withdraws a deployment-wide
 // sleep order.
 func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
+	tenant := a.inTenant(r)
 	defer a.orders().Lock()()
 	partial := false
 	if raw := r.URL.Query().Get("partial"); raw != "" {
@@ -171,14 +173,14 @@ func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	role := r.URL.Query().Get("role")
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := tenant.InstancesForDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	named := planning.Sleepers(insts)
 	if role != "" {
-		if named, ok = a.roleSleepTargets(w, dep, role, false); !ok {
+		if named, ok = a.roleSleepTargets(tenant, w, dep, role, false); !ok {
 			return
 		}
 	}
@@ -204,7 +206,7 @@ func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
 		writeWakeRefusal(w, refused)
 		return
 	}
-	a.wakeOrdered(r, dep.ID, uuidsOf(woken))
+	a.wakeOrdered(r, dep, uuidsOf(woken))
 	result := dto.WakeResult{Status: "waking"}
 	if partial {
 		result.Woken = uuidsOf(woken)
@@ -234,7 +236,7 @@ func (a *apiHandlers) refuseUnsupportedSleepTargets(w http.ResponseWriter, engin
 // refuses the order when the deployment cannot sleep at all. It writes the
 // response on refusal.
 func (a *apiHandlers) sleepEligibleDeployment(w http.ResponseWriter, r *http.Request) (*store.Deployment, bool) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	dep, err := a.inTenant(r).Deployment(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return nil, false
@@ -249,12 +251,12 @@ func (a *apiHandlers) sleepEligibleDeployment(w http.ResponseWriter, r *http.Req
 // roleSleepTargets is a PD deployment's instances of a role that a sleep
 // (sleeping) or wake order by role names, refused as planning.RoleSleepRefusal
 // says. It writes the response on refusal.
-func (a *apiHandlers) roleSleepTargets(w http.ResponseWriter, dep *store.Deployment, role string, sleeping bool) ([]store.Instance, bool) {
+func (a *apiHandlers) roleSleepTargets(tenant *store.TenantStore, w http.ResponseWriter, dep *store.Deployment, role string, sleeping bool) ([]store.Instance, bool) {
 	if refusal := planning.RoleSleepRefusal(dep, role, sleeping); refusal != nil {
 		writeSleepRefusal(w, http.StatusBadRequest, refusal)
 		return nil, false
 	}
-	insts, err := a.d.Store.InstancesForDeployment(dep.ID)
+	insts, err := tenant.InstancesForDeployment(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return nil, false
@@ -312,7 +314,7 @@ func (a *apiHandlers) releaseSleepHold(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if len(released) > 0 {
-		a.operatorEvent(r, dep.ID, store.EventSleepHoldReleased, map[string]any{"instances": released})
+		a.operatorEvent(r, dep, store.EventSleepHoldReleased, map[string]any{"instances": released})
 	}
 	if released == nil {
 		released = []string{}

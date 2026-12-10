@@ -37,7 +37,7 @@ func TestForgetDeploymentLeavesNoMemory(t *testing.T) {
 	c.now = func() time.Time { return now }
 	var deps []*store.Deployment
 	for _, name := range []string{"forgotten", "kept"} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, NodeID: node.ID, State: store.DeployActive})
+		dep, err := createDeployment(st, &store.Deployment{Name: name, NodeID: node.ID, State: store.DeployActive})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -155,7 +155,7 @@ func TestAStoppedDeploymentKeepsItsPlacementHint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "hinted", NodeID: node.ID, State: store.DeployStopped})
+	dep, err := createDeployment(st, &store.Deployment{Name: "hinted", NodeID: node.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -192,7 +192,7 @@ func TestADeletedDeploymentDropsItsPlacementHintWithItsRow(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "deleting", NodeID: node.ID, State: store.DeployDeleting})
+	dep, err := createDeployment(st, &store.Deployment{Name: "deleting", NodeID: node.ID, State: store.DeployDeleting})
 	if err != nil {
 		t.Fatal(err)
 	}

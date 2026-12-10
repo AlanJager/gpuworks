@@ -35,7 +35,7 @@ func TestGPUInventoryDerivesPhysicalAndVGPUAllocation(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "qwen", NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "qwen", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestDGPUListsSlicesFromTheMomentTheyHoldTheirQuota(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "slices", NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "slices", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -363,7 +363,7 @@ func TestGPUInventoryMatchesUIFixtures(t *testing.T) {
 	node, _ = st.NodeWithGPUs(node.UUID)
 	instance := func(name, uuid, state string, gpu int, limit, deploymentLimit int64) {
 		t.Helper()
-		dep, err := st.CreateDeployment(&store.Deployment{Name: name, NodeID: node.ID, State: "active", VRAMLimitBytes: deploymentLimit})
+		dep, err := createDeployment(st, &store.Deployment{Name: name, NodeID: node.ID, State: "active", VRAMLimitBytes: deploymentLimit})
 		if err != nil {
 			t.Fatal(err)
 		}

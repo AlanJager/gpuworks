@@ -74,6 +74,27 @@ func TestLegacyCatalogWithCustomVersion(t *testing.T) {
 	}
 }
 
+func TestOmniCatalogDropsOnlyTheDGPUQuotaDeclaration(t *testing.T) {
+	raw := []byte(`{"schema_version":7,"catalog_version":"2026-12-03.0123abcd","series":[{"name":"runner","versions":[{"image_ref":"runner:declared","auto_select":"manual","kv_offload":{"memory_tier":"supported"},"vllm_omni":false,"capabilities":{"dgpu":false}}]}]}`)
+	projected, err := OmniCatalog(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse(projected)
+	if err != nil || m.SchemaVersion != OmniSchema || !m.IsLegacyProjection() {
+		t.Fatalf("schema 6 projection: %q, %v", m.CatalogVersion, err)
+	}
+	v := m.Series[0].Versions[0]
+	if v.Capabilities.DGPU != nil || v.VLLMOmni == nil || *v.VLLMOmni ||
+		v.KVOffload == nil || v.KVOffload.MemoryTier != "supported" || v.AutoSelect != "manual" {
+		t.Fatalf("schema 6 version = %+v", v)
+	}
+	m.Series[0].Versions[0].Capabilities.DGPU = new(false)
+	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "requires schema 7") {
+		t.Fatalf("schema 6 must reject a dGPU declaration: %v", err)
+	}
+}
+
 // A schema 5 catalog projects to schema 4 by dropping only what schema 4
 // does not have; a schema 4 catalog has nothing to project.
 func TestSelectionCatalogDropsOnlyTheKVOffloadDeclaration(t *testing.T) {
@@ -138,6 +159,19 @@ func TestSchema4ProjectionMarkers(t *testing.T) {
 		m := Manifest{SchemaVersion: tc.schema, CatalogVersion: tc.version}
 		if got := m.IsLegacyProjection(); got != tc.want {
 			t.Errorf("schema %d version %q: got %t, want %t", tc.schema, tc.version, got, tc.want)
+		}
+	}
+}
+
+func TestOmniDeclarationRequiresSchema6(t *testing.T) {
+	for _, value := range []*bool{new(true), new(false)} {
+		m := kvManifest(nil)
+		m.Series[0].Versions[0].VLLMOmni = value
+		for _, schema := range []int{3, 4, 5} {
+			m.SchemaVersion = schema
+			if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "vllm_omni requires schema 6") {
+				t.Fatalf("schema %d accepted Omni declaration: %v", schema, err)
+			}
 		}
 	}
 }

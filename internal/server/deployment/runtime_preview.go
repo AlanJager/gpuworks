@@ -40,6 +40,10 @@ func setEvaluateLaunch(resp *dto.EvaluateResponse, res deploy.ResolvedLaunch) {
 	resp.EnvLayers = evaluateEnvLayers(res)
 	resp.CommandMode, resp.ModelMount, resp.DockerArgs, resp.Mounts = res.CommandMode, res.ModelMount, res.DockerArgs, evaluateMounts(res.Mounts)
 	resp.ShmBytes = res.ShmBytes
+	resp.Resources = nil
+	if r := res.Resources; r != nil {
+		resp.Resources = &dto.ContainerResources{CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, CPUSource: r.CPUSource, MemorySource: r.MemorySource}
+	}
 }
 
 func cloneStringMap(in map[string]string) map[string]string {

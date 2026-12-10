@@ -53,6 +53,9 @@ type Engine struct {
 	// startStall configures the watch for a start that makes no progress
 	// (start_stall.go); the zero value uses its constants.
 	startStall startStall
+	// resourceLimits is whether the current runtime can enforce a launch's
+	// container limits (resource_limits.go).
+	resourceLimits resourceLimitsVerdict
 
 	mu          sync.Mutex
 	assetMu     sync.Mutex // serializes content-addressed cache publication
@@ -121,6 +124,9 @@ type Engine struct {
 	// a start; nil on nodes whose cards are the platform's (card_lease.go).
 	cardLeaser CardLeaser
 	canRebind  func() bool
+	// enterStorage waits out a remount of a storage before a new container
+	// binds it (storage_gate.go); nil passes at once.
+	enterStorage EnterStorage
 }
 
 // WithNetworkConfig injects the node's network configuration reader. Its URL
@@ -428,6 +434,7 @@ func toWorkloadSpec(spec proto.InstanceDesiredState, name string) runtime.Worklo
 		ShmBytes:    spec.ShmBytes,
 		Ports:       spec.Ports,
 		DockerArgs:  spec.DockerArgs,
+		Resources:   workloadResources(spec.Resources),
 	}
 	for _, m := range spec.Mounts {
 		ws.Mounts = append(ws.Mounts, runtime.Mount{Source: m.Source, Volume: m.Volume, Target: m.Target, ReadOnly: m.ReadOnly})

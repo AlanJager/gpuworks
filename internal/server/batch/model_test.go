@@ -14,12 +14,17 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // fakeModels answers a model lookup from a table; a name it does not list is
 // unknown, one in failing is a store failure. A name serves every batch
 // endpoint unless endpoints lists the ones it serves.
 type fakeModels struct {
+	// tenant, when set, is the one tenant whose deployments serve the
+	// names: another tenant knows none of them.
+	tenant    uint
 	states    map[string]ModelState
 	endpoints map[string][]string
 	failing   map[string]bool
@@ -39,11 +44,14 @@ func (f fakeModels) entry(name string) ModelEntry {
 
 // List is every name of the table but the unknown ones, the best first and
 // then by name, as Models.List says.
-func (f fakeModels) List() ([]ModelEntry, error) {
+func (f fakeModels) List(tenant uint) ([]ModelEntry, error) {
 	if f.listErr != nil {
 		return nil, f.listErr
 	}
 	out := []ModelEntry{}
+	if f.tenant != 0 && tenant != f.tenant {
+		return out, nil
+	}
 	for name, state := range f.states {
 		if state != ModelUnknown {
 			out = append(out, f.entry(name))
@@ -58,9 +66,12 @@ func (f fakeModels) List() ([]ModelEntry, error) {
 	return out, nil
 }
 
-func (f fakeModels) Lookup(name string) (ModelEntry, error) {
+func (f fakeModels) Lookup(tenant uint, name string) (ModelEntry, error) {
 	if f.failing[name] {
 		return ModelEntry{Name: name}, errors.New("store is down")
+	}
+	if f.tenant != 0 && tenant != f.tenant {
+		return ModelEntry{Name: name}, nil
 	}
 	return f.entry(name), nil
 }
@@ -118,7 +129,7 @@ func TestOverrideRewritesTheModelOfEveryLineAndEveryRetry(t *testing.T) {
 {"custom_id":"b","method":"POST","url":"/v1/chat/completions","body":{"messages":[{"role":"user","content":"q1"}],"model":"other-2","max_tokens":7}}
 {"custom_id":"c","method":"POST","url":"/v1/chat/completions","body":{"model":"real","max_tokens":7,"messages":[{"role":"user","content":"q2"}]}}
 `
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(content))
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,7 +213,7 @@ func TestCreateBatchChecksTheModel(t *testing.T) {
 		failing: map[string]bool{"broken": true},
 	}}, echo)
 	r.start()
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -231,7 +242,7 @@ func TestCreateBatchChecksTheModel(t *testing.T) {
 	if err != nil || b.Model != "real" || len(b.Warnings) != 0 {
 		t.Fatalf("available: %+v err=%v", b, err)
 	}
-	stored, _ := r.repo.GetBatch(b.ID)
+	stored, _ := r.repo.GetBatch(0, b.ID)
 	if stored.Model != "real" || len(stored.Warnings) != 0 {
 		t.Fatalf("stored = %+v", stored)
 	}
@@ -240,7 +251,7 @@ func TestCreateBatchChecksTheModel(t *testing.T) {
 	if err != nil || b.Model != "held" || len(b.Warnings) != 1 || b.Warnings[0].Code != WarningModelSleepHeld {
 		t.Fatalf("held: %+v err=%v", b, err)
 	}
-	if stored, _ := r.repo.GetBatch(b.ID); len(stored.Warnings) != 0 {
+	if stored, _ := r.repo.GetBatch(0, b.ID); len(stored.Warnings) != 0 {
 		t.Fatalf("a warning was stored: %+v", stored.Warnings)
 	}
 
@@ -253,7 +264,7 @@ func TestCreateBatchChecksTheModel(t *testing.T) {
 func TestWithoutAModelCheckerAnyNameIsAccepted(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	r.start()
-	f, _ := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
+	f, _ := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
 	b, err := r.svc.CreateBatch(testOwner, CreateRequest{InputFileID: f.ID, Endpoint: EndpointChat, CompletionWindow: "24h", Model: "anything"})
 	if err != nil || b.Model != "anything" {
 		t.Fatalf("batch = %+v err=%v", b, err)
@@ -267,7 +278,7 @@ func TestV1BatchModelExtension(t *testing.T) {
 	r := newRig(t, Config{Models: platformModels}, echo)
 	r.start()
 	v.rig = r
-	v.h = r.svc.V1Handler(func(*http.Request) (Owner, error) { return testOwner, nil })
+	v.h = r.svc.V1Handler(func(*http.Request) (Owner, auth.Claims, error) { return testOwner, auth.Claims{}, nil })
 	file := v.uploadBatchFile("k", inputLines(1))["id"].(string)
 	create := func(extra string) (int, map[string]any) {
 		body := fmt.Sprintf(`{"input_file_id":%q,"endpoint":"/v1/chat/completions","completion_window":"24h"%s}`, file, extra)
@@ -341,21 +352,21 @@ func TestConsoleFormModel(t *testing.T) {
 		return multipart.NewReader(&buf, mw.Boundary())
 	}
 	for _, first := range []bool{true, false} {
-		b, err := r.svc.CreateFromUpload(testOwner, form(first, "real"))
+		b, err := r.svc.CreateFromUpload(t.Context(), testOwner, form(first, "real"))
 		if err != nil || b.Model != "real" {
 			t.Fatalf("model first=%v: %+v err=%v", first, b, err)
 		}
 	}
-	b, err := r.svc.CreateFromUpload(testOwner, form(true, ""))
+	b, err := r.svc.CreateFromUpload(t.Context(), testOwner, form(true, ""))
 	if err != nil || b.Model != "" {
 		t.Fatalf("no model: %+v err=%v", b, err)
 	}
-	b, err = r.svc.CreateFromUpload(testOwner, form(false, "held"))
+	b, err = r.svc.CreateFromUpload(t.Context(), testOwner, form(false, "held"))
 	if err != nil || len(b.Warnings) != 1 {
 		t.Fatalf("held: %+v err=%v", b, err)
 	}
 	files := len(r.repo.files)
-	_, err = r.svc.CreateFromUpload(testOwner, form(false, "ghost"))
+	_, err = r.svc.CreateFromUpload(t.Context(), testOwner, form(false, "ghost"))
 	var e *Error
 	if !errors.As(err, &e) || e.Code != "model_not_found" || e.Model != "ghost" {
 		t.Fatalf("unknown: %v", err)

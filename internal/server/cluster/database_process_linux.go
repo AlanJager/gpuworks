@@ -67,7 +67,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	}
 	tier := cfg.storageTier()
 	args = append(args, storageTierArguments(tier)...)
-	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs)
+	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs, cfg.stallWindow())
 	if err != nil {
 		return nil, fmt.Errorf("start dqlite: %w", err)
 	}
@@ -127,9 +127,39 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// The local-only scheduling pool deliberately has no writer admission.
 	local := openTransactionSQL(localConnector, false)
 	local.SetMaxOpenConns(1)
-	db := &Database{SQL: normal, Scheduling: local, ID: info.ID, Address: info.Address, stop: func() error {
+	// readyz's business read has connections of its own, so it never waits
+	// behind statements of the business pool (ADR 0109 decision 14). One
+	// reads; the second is for a read abandoned past its bound that has
+	// not returned yet.
+	readiness := openTransactionSQL(normalConnector, false)
+	readiness.SetMaxOpenConns(2)
+	queryCtx, stopQuery := context.WithCancel(context.Background())
+	queried := make(chan struct{})
+	db := &Database{SQL: normal, Scheduling: local, Readiness: readiness, ID: info.ID, Address: info.Address, leadership: process.leadership, stop: func() error {
+		// A leader hands over before its process stops: the process
+		// itself only steps down when interrupted (GWKS-765).
+		handOverLeadership(info.ID, handoverBound(tier), func(ctx context.Context) (leadershipNode, error) {
+			c, err := client.New(ctx, info.Address, client.WithDialFunc(dial))
+			if err != nil {
+				return nil, err
+			}
+			return localLeadershipNode{c: c, self: info.ID}, nil
+		}, nil)
+		stopQuery()
+		<-queried
 		return stopDatabaseNode(process, helperStopWait)
 	}}
+	go func() {
+		defer close(queried)
+		queryNodeLeader(queryCtx, self, localDial, process.leadership)
+	}()
+	defer func() {
+		if err != nil {
+			stopQuery()
+			<-queried
+			_ = readiness.Close()
+		}
+	}()
 	openLeader := func(ctx context.Context) (*client.Client, error) {
 		return client.FindLeader(ctx, members, client.WithDialFunc(dial))
 	}
@@ -187,7 +217,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Remove(ctx, id)
+		return membershipChangeRefusal(c.Remove(ctx, id))
 	}
 	db.assign = func(ctx context.Context, id uint64, role string) error {
 		var nodeRole client.NodeRole
@@ -206,7 +236,24 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			return err
 		}
 		defer c.Close()
-		return c.Assign(ctx, id, nodeRole)
+		return membershipChangeRefusal(c.Assign(ctx, id, nodeRole))
+	}
+	db.answers = func(ctx context.Context, address string) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		_, err = c.Leader(ctx)
+		return err
+	}
+	db.weigh = func(ctx context.Context, address string, weight uint64) error {
+		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		if err != nil {
+			return err
+		}
+		defer c.Close()
+		return c.Weight(ctx, weight)
 	}
 	db.presented = func(ctx context.Context) (*x509.Certificate, error) {
 		return presentedMemberCertificate(ctx, cfg.DialTLS, info.Address)
@@ -222,6 +269,44 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	process.guard()
 	return db, nil
 }
+
+// localLeadershipNode is a member's own database node, as a stop's handover
+// asks it.
+type localLeadershipNode struct {
+	c    *client.Client
+	self uint64
+}
+
+func (n localLeadershipNode) Leader(ctx context.Context) (uint64, error) {
+	leader, err := n.c.Leader(ctx)
+	if err != nil || leader == nil {
+		return 0, err
+	}
+	return leader.ID, nil
+}
+
+func (n localLeadershipNode) OtherVoters(ctx context.Context) (int, error) {
+	members, err := n.c.Cluster(ctx)
+	if err != nil {
+		return 0, err
+	}
+	voters := 0
+	for _, m := range members {
+		if m.ID != n.self && m.Role == client.Voter {
+			voters++
+		}
+	}
+	return voters, nil
+}
+
+// TransferToAnyVoter asks for a transfer to voter 0: the node picks one
+// whose log is up to date, if any, and answers once it no longer leads,
+// or with an error once its own election timeout passes with it leading.
+func (n localLeadershipNode) TransferToAnyVoter(ctx context.Context) error {
+	return n.c.Transfer(ctx, 0)
+}
+
+func (n localLeadershipNode) Close() error { return n.c.Close() }
 
 // stopDatabaseNode stops the node's process, the last step of a server's
 // close, and records it: the counterpart of "database node started", with how

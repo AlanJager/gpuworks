@@ -69,7 +69,7 @@ func onlineNode(t *testing.T, st *store.Store, uuid string) *store.Node {
 // operator's held sleep when held. A stopped one has none.
 func addDeployment(t *testing.T, st *store.Store, served string, state store.DeploymentState, held bool) {
 	t.Helper()
-	d, err := st.CreateDeployment(&store.Deployment{Name: served + "-dep", ServedName: served, State: state, Sleepable: true, ModelID: modelOf(t, st, served, chatModelOps)})
+	d, err := createDeployment(st, &store.Deployment{Name: served + "-dep", ServedName: served, State: state, Sleepable: true, ModelID: modelOf(t, st, served, chatModelOps)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestBatchModelsLookup(t *testing.T) {
 		"serving": batch.ModelRunning, "held-only": batch.ModelSleepHeld, "rolling": batch.ModelRunning,
 		"stopped-one": batch.ModelStopped, "ghost": batch.ModelUnknown,
 	} {
-		if got, err := m.Lookup(name); err != nil || got.State != want {
+		if got, err := m.Lookup(1, name); err != nil || got.State != want {
 			t.Errorf("%s = %v err=%v, want %v", name, got, err, want)
 		}
 	}
@@ -140,11 +140,11 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 		return multipart.NewReader(&buf, mw.Boundary())
 	}
 
-	created, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "serving"}))
+	created, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "serving"}))
 	if err != nil || created.Model != "serving" || len(created.Warnings) != 0 {
 		t.Fatalf("created = %+v err=%v", created, err)
 	}
-	row, err := st.GetBatch(created.ID)
+	row, err := st.InTenant(store.DefaultTenantID).GetBatch(created.ID)
 	if err != nil || row.ModelOverride != "serving" {
 		t.Fatalf("row = %+v err=%v", row, err)
 	}
@@ -173,7 +173,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 		time.Sleep(5 * time.Millisecond)
 	}
 
-	held, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "napping"}))
+	held, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "napping"}))
 	if err != nil || held.Model != "napping" || len(held.Warnings) != 1 || held.Warnings[0].Code != api.WarningBatchModelSleepHeld || held.Warnings[0].Params["model"] != "napping" {
 		t.Fatalf("held = %+v err=%v", held, err)
 	}
@@ -182,30 +182,30 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 		t.Fatalf("a later read = %+v", again)
 	}
 
-	timed, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "completion_window": "6h"}))
+	timed, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "completion_window": "6h"}))
 	if err != nil || timed.CompletionWindow != "6h" || timed.ExpiresAt.Sub(timed.CreatedAt) != 6*time.Hour {
 		t.Fatalf("a 6h window = %+v err=%v", timed, err)
 	}
-	if row, _ := st.GetBatch(timed.ID); row == nil || row.CompletionWindow != "6h" || row.ExpiresAt.Sub(row.CreatedAt) != 6*time.Hour {
+	if row, _ := st.InTenant(store.DefaultTenantID).GetBatch(timed.ID); row == nil || row.CompletionWindow != "6h" || row.ExpiresAt.Sub(row.CreatedAt) != 6*time.Hour {
 		t.Fatalf("stored 6h batch = %+v", row)
 	}
-	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "completion_window": "73h"}))
+	_, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "completion_window": "73h"}))
 	if be, ok := err.(*api.BatchError); !ok || be.Code != api.ErrorBatchRequestInvalid || be.Params["field"] != "completion_window" || be.Params["reason"] != "invalid_completion_window" {
 		t.Fatalf("a 73h window = %#v", err)
 	}
 
-	plain, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions"}))
+	plain, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions"}))
 	if err != nil || plain.Model != "" {
 		t.Fatalf("plain = %+v err=%v", plain, err)
 	}
 
-	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "ghost"}))
+	_, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "ghost"}))
 	if be, ok := err.(*api.BatchError); !ok || be.Status != 400 || be.Code != api.ErrorBatchModelUnknown || be.Params["model"] != "ghost" {
 		t.Fatalf("ghost: err = %#v", err)
 	}
 	// A stopped model is accepted: its requests wait for a start, and the
 	// warning says so with the state for the client to word.
-	parked, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "stopped-one"}))
+	parked, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions", "model": "stopped-one"}))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 	}
 	// A chat model for an embeddings batch is refused, naming the endpoint.
 	embedLine := `{"custom_id":"e","method":"POST","url":"/v1/embeddings","body":{"model":"m","input":"x"}}` + "\n"
-	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": embedLine, "endpoint": "/v1/embeddings", "model": "serving"}))
+	_, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": embedLine, "endpoint": "/v1/embeddings", "model": "serving"}))
 	if be, ok := err.(*api.BatchError); !ok || be.Status != 400 || be.Code != api.ErrorBatchModelEndpoint || be.Params["model"] != "serving" || be.Params["endpoint"] != "/v1/embeddings" {
 		t.Fatalf("a chat model for embeddings: err = %#v", err)
 	}
@@ -259,7 +259,7 @@ func TestBatchConsoleChecksTheModelsOfTheFile(t *testing.T) {
 		w, _ := mw.CreateFormFile("file", "my.jsonl")
 		_, _ = io.WriteString(w, fields["file"])
 		_ = mw.Close()
-		return console.CreateFromUpload(caller, multipart.NewReader(&buf, mw.Boundary()))
+		return console.CreateFromUpload(t.Context(), caller, multipart.NewReader(&buf, mw.Boundary()))
 	}
 	chat := "/v1/chat/completions"
 
@@ -334,7 +334,7 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 	// sleep holds it, x when it failed, o when its node is disconnected.
 	deploy := func(served string, sleepable bool, model uint, replicas ...string) {
 		t.Helper()
-		d, err := st.CreateDeployment(&store.Deployment{Name: fmt.Sprintf("%s-%d", served, seq), ServedName: fmt.Sprintf("%s-%d", served, seq), State: store.DeployActive, Sleepable: sleepable, ModelID: model})
+		d, err := createDeployment(st, &store.Deployment{Name: fmt.Sprintf("%s-%d", served, seq), ServedName: fmt.Sprintf("%s-%d", served, seq), State: store.DeployActive, Sleepable: sleepable, ModelID: model})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -375,7 +375,7 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 	addDeployment(t, st, "stopped-one", store.DeployStopped, false)
 
 	m := batchModels{st: st}
-	list, err := m.List()
+	list, err := m.List(1)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,15 +404,15 @@ func TestBatchModelsListAgreesWithLookup(t *testing.T) {
 		t.Fatalf("list = %v\nwant %v", got, want)
 	}
 	for _, entry := range list {
-		if got, err := m.Lookup(entry.Name); err != nil || fmt.Sprint(got) != fmt.Sprint(entry) {
+		if got, err := m.Lookup(1, entry.Name); err != nil || fmt.Sprint(got) != fmt.Sprint(entry) {
 			t.Errorf("Lookup(%s) = %v %v, the list says %v", entry.Name, got, err, entry)
 		}
 	}
-	if got, _ := m.Lookup("ghost"); got.State != batch.ModelUnknown || got.Endpoints != nil {
+	if got, _ := m.Lookup(1, "ghost"); got.State != batch.ModelUnknown || got.Endpoints != nil {
 		t.Errorf("an unknown name = %+v", got)
 	}
 
-	d, err := console.Dictionary()
+	d, err := console.Dictionary(api.BatchCaller{})
 	if err != nil {
 		t.Fatal(err)
 	}

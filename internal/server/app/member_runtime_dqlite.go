@@ -11,8 +11,11 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // memberRuntime is the haRuntime of a server on a replicated store, in one
@@ -26,6 +29,10 @@ import (
 //     borrows the closed member's store, listeners and enrollment endpoint.
 //   - a single member, whose business is open on its own store.
 type memberRuntime struct {
+	// admitted is the request set of the closed member's generation: the
+	// generation runtime is assembled inside the closed App, so the member
+	// route needs the owner's accessor (generation_requests.go).
+	admitted func() *requestdrain.Set
 	// member is what New established before any store; a closed member
 	// assembles every generation from it.
 	member closedMember
@@ -49,6 +56,38 @@ type memberRuntime struct {
 	// certificates holds the member's certificate renewer once it runs. A
 	// generation shares its closed member's.
 	certificates *atomic.Pointer[memberCertificateRenewer]
+	// route is the member route of the generation serving now, shared by
+	// the closed member and its generations (cluster_upgrade_rolling.go).
+	route *memberRoute
+	// clock is the member's clock verdict (member_clock_skew.go): the
+	// forwarder of every generation borrows it, so a rebuilt business stack
+	// keeps the verdict (GWKS-958). nil leaves each forwarder its own.
+	clock *memberClockVerdict
+	// reach is the member's verdict on its route to the leader
+	// (member_forward_reach.go), borrowed the same way (GWKS-959). nil
+	// leaves each forwarder its own.
+	reach *memberReachVerdict
+	// clusterGeneration is the member process's cluster generation and whether a
+	// restore superseded its data (cluster_generation_dqlite.go), shared by
+	// every generation of its business. nil on a member without enrollment.
+	clusterGeneration *clustergeneration.Watch
+	// upgradeHold is what the member knows of a cluster upgrade it is part
+	// of, shared by its gate, its forwarder and its proof worker
+	// (cluster_upgrade_hold.go). nil on a member that never closes for one.
+	upgradeHold *clusterUpgradeHold
+	// grace is the closed member's proof-expiry grace window, borrowed by
+	// each generation: its controller stops and its member route refuses
+	// while the window is open (closed_business_grace.go). nil has none.
+	grace *proofGrace
+	// gate is the closed member's business gate, borrowed by each
+	// generation: its readiness rule on the member's proof is what the
+	// member's answers say about readiness (memberHealthAnswers). nil has
+	// none.
+	gate *businessHandlerGate
+	// stopping: the member's process stops (markServerStopping), so the
+	// hub of every business generation, a late one included, keeps its
+	// nodes' state as their sessions end.
+	stopping atomic.Bool
 }
 
 // startCertificateRenewal runs the member's certificate renewer on st until
@@ -92,7 +131,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer])}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(member.log), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), clusterGeneration: newMemberGenerationWatch(bundle, member.log)}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -102,10 +141,12 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer])}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), clusterGeneration: newMemberGenerationWatch(bundle, nil)}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
+
+func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.bundle != nil }
 
 func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *packages.Store) error {
 	r.business = a
@@ -152,14 +193,73 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.lendMemberState(r.forward)
+		// The reader runs with the member route (ServeMemberSessions). A
+		// server with no noted route identity or no enrollment bundle never
+		// starts that route, so it has no reader; its readyz answers as a
+		// server that is no member does, rather than 503 with no code forever
+		// (ADR 0109 decision 14).
+		routed := r.routesMemberSessions(a.store)
+		if routed {
+			r.forward.readiness = newMemberReadiness(a.store, a.log)
+		}
+		// Routes follow the membership the material proof keeps
+		// confirming, not the members of the moment the database opened.
+		st := a.store
+		r.forward.members = func() ([]store.ClusterTransportMember, bool) {
+			return st.ConfirmedClusterMembership(memberRouteMembershipAge())
+		}
 		// Admission comes first on either end: a member whose business is
 		// not ready neither serves nor forwards.
 		r.forward.local = memberServiceHandler(next, a, r.refusals)
+		// A generation's requests count in its closed member's request set;
+		// a single member has none (nil).
+		r.forward.admitted = r.admitted
 		r.forward.agents = newMemberAgentRelay(r.forward, a.hub)
+		// The grace reads the leader observation, which runs with the
+		// member route as the reader does. A server that never starts the
+		// route writes an ended session's node offline at the end, as a
+		// server that is no member does (ADR 0110 decision 12.1, GWKS-981).
+		if routed {
+			a.hub.SetReconnectGrace(memberReconnectGrace(r.forward))
+		}
 		r.forward.answers = a.memberAnswerer
+		r.forward.files = a.memberFileReceiver
+		r.forward.bundles = a.ownBundle
+		if r.route != nil {
+			r.route.current.Store(r.forward)
+		}
+		// The forwarder serving now is the route half of rule 3's clear.
+		r.upgradeHold.setRouteReady(r.forward.routeReadyForReopening)
 		return memberServiceHandler(r.forward.wrap(next), a, r.refusals)
 	}
 	return memberServiceHandler(next, r.business, r.refusals)
+}
+
+// routesMemberSessions reports whether this runtime serves the member route
+// (routeClusterMemberSessions, memberSessions): it needs a noted route
+// identity and the enrollment bundle. The route's server is what runs the
+// leader observation (ServeMemberSessions), so what reads that observation
+// is set up only when this holds.
+func (r *memberRuntime) routesMemberSessions(st *store.Store) bool {
+	_, noted := st.ClusterSessionRoute()
+	return noted && r.bundle != nil
+}
+
+// lendMemberState hands a forwarder what the member process owns rather than
+// one business generation: the upgrade hold and the clock and route
+// verdicts. Every generation's forwarder gets the same, so a business stack
+// rebuilt in the process keeps them (GWKS-958, GWKS-959). A runtime without
+// a holder leaves the forwarder its own.
+func (r *memberRuntime) lendMemberState(f *memberForward) {
+	f.hold = r.upgradeHold
+	if r.clock != nil {
+		f.clock = r.clock
+	}
+	if r.reach != nil {
+		r.reach.forNewRelay()
+		f.reach = r.reach
+	}
 }
 
 // start runs what a single member keeps beside business. A generation is
@@ -217,8 +317,8 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}, nil
 }
 
-func (r *memberRuntime) runController(ctx context.Context, a *App, run func(context.Context)) {
-	a.runLeaderController(ctx, run)
+func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
+	a.runLeaderController(ctx, r.grace, run)
 }
 
 // beforeClose keeps a member's store and runtime lease until every in-flight
@@ -283,7 +383,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 	if err != nil {
 		return nil, err
 	}
-	generation := &memberRuntime{bundle: bundle, owner: a.enrollment, borrowed: true, holdScheduling: holdScheduling, refusals: closed.refusals, certificates: closed.certificates}
+	generation := closed.generationRuntime(bundle, a.enrollment, holdScheduling, &a.proofGrace, a.businessHTTP, a.admittedRequests)
 	staged, err := assembleBusiness(member.cfg, a.log, a.bus, a.store, master, generation)
 	if err != nil {
 		// A failed assembly has closed what it opened; the member's store
@@ -293,6 +393,17 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 		return nil, err
 	}
 	return staged, nil
+}
+
+// generationRuntime is a business generation's runtime on this closed
+// member: it borrows the closed member's enrollment and shares what lives
+// for the member process, not for one generation (refusal counts, the
+// certificate renewer, the member route, the upgrade hold, the clock and
+// route verdicts). admitted is the
+// owner's accessor for the request set of the generation it serves.
+func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate, admitted func() *requestdrain.Set) *memberRuntime {
+	return &memberRuntime{bundle: bundle, owner: owner, borrowed: true, holdScheduling: holdScheduling,
+		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, clock: closed.clock, reach: closed.reach, clusterGeneration: closed.clusterGeneration, grace: grace, gate: gate, admitted: admitted}
 }
 
 // discardBusinessGeneration releases a generation that was assembled but

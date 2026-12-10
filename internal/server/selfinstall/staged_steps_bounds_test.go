@@ -87,7 +87,7 @@ func TestStepsRefuseASudoThatWouldPrompt(t *testing.T) {
 		h, archive, _ := stepsUpgrade(t)
 		h.installer.deps.Euid = func() int { return os.Getuid() + 1 }
 		h.stagedSteps(protocolOne, pendingAnswer(t, true))
-		h.run.fail["sudo -n true"] = prompt
+		h.run.fail[SudoProgram+" -n true"] = prompt
 		_, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
 		if err == nil || !strings.Contains(err.Error(), "sudo -v") || !strings.Contains(err.Error(), "nothing was changed") {
 			t.Fatalf("err = %v", err)
@@ -98,7 +98,7 @@ func TestStepsRefuseASudoThatWouldPrompt(t *testing.T) {
 		step := &fakeStoppedStep{pending: true}
 		h, req := existingWithStep(t, step)
 		h.installer.deps.Euid = func() int { return os.Getuid() + 1 }
-		h.run.fail["sudo -n true"] = prompt
+		h.run.fail[SudoProgram+" -n true"] = prompt
 		_, err := h.installer.Install(context.Background(), req)
 		if err == nil || !strings.Contains(err.Error(), "sudo -v") || !strings.Contains(err.Error(), "changed nothing") {
 			t.Fatalf("err = %v", err)
@@ -110,7 +110,7 @@ func TestStepsRefuseASudoThatWouldPrompt(t *testing.T) {
 	t.Run("root needs no sudo", func(t *testing.T) {
 		h := newHarness(t, t.TempDir())
 		h.installer.deps.Euid = func() int { return 0 }
-		h.run.fail["sudo -n true"] = prompt
+		h.run.fail[SudoProgram+" -n true"] = prompt
 		if err := h.installer.refuseSudoPrompt(context.Background(), ServiceAccount{Name: "gpuworks", UID: 990}, "upgrade"); err != nil {
 			t.Fatal(err)
 		}

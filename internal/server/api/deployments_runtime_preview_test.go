@@ -112,7 +112,7 @@ func TestInstanceDTOManualCommandFromDesiredState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "manual-command", NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "manual-command", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

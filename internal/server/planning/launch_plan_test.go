@@ -130,7 +130,7 @@ func TestPlanLaunchAgreesBetweenTheControllerAndThePreview(t *testing.T) {
 	}
 	preview := request
 	preview.Preview = true
-	preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides)
+	preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides, deploy.ResourceLayer{})
 	previewPlan, err := PlanLaunch(context.Background(), st, storeNetworks(st), preview)
 	if err != nil {
 		t.Fatal(err)
@@ -195,7 +195,7 @@ func TestPlanLaunchCapsSGLangThreadsOnRunveilNodes(t *testing.T) {
 		controller.Source = LaunchSourceFromDeployment(dep)
 		preview := request
 		preview.Preview = true
-		preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides)
+		preview.Source = LaunchSourceFromRequest(dep.Image, LaunchSourceFromDeployment(dep).Overrides, deploy.ResourceLayer{})
 		for name, req := range map[string]LaunchRequest{"controller": controller, "preview": preview} {
 			plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), req)
 			if err != nil {
@@ -234,7 +234,7 @@ func TestLaunchInputBuildsCommandFeaturesOnlyForOwnedAMD(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			input, err := launchInput(nil, LaunchRequest{
 				Engine: "sglang", Node: tc.node, Selection: selection,
-				Source:    LaunchSourceFromRequest("image", manual),
+				Source:    LaunchSourceFromRequest("image", manual, deploy.ResourceLayer{}),
 				ExtraArgs: []string{"--from-request"},
 			})
 			if err != nil {

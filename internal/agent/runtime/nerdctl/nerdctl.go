@@ -398,10 +398,11 @@ func (d *Driver) buildRunArgs(spec runtime.WorkloadSpec) []string {
 	args = append(args, expandDeviceDirs(spec.DockerRunArgs())...)
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 
+	args = append(args, spec.Resources.DockerArgs()...)
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
 	}
-	for k, v := range spec.Env {
+	for k, v := range spec.DockerRunEnv() {
 		args = append(args, "-e", k+"="+v)
 	}
 	for _, m := range spec.Mounts {

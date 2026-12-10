@@ -34,7 +34,7 @@ func TestSecuritySettingsReadFailureDoesNotReplacePolicy(t *testing.T) {
 				router.ServeHTTP(w, req)
 				return w
 			}
-			const original = `{"playground_preview_network":true,"inference_open_access":true}`
+			const original = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true}`
 			if w := call(http.MethodPatch, original); w.Code != http.StatusOK {
 				t.Fatalf("initial policy: %d %s", w.Code, w.Body)
 			}

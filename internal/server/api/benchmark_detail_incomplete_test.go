@@ -13,6 +13,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -60,11 +61,11 @@ func TestBenchmarkRequestTimelineIncompleteWire(t *testing.T) {
 	assertTimelineWire(t, f, `{"status":"incomplete","records":[]}`)
 
 	// A run still in progress may still receive the point's detail.
-	running, err := f.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true})
+	running, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.store.UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: running.ID, Seq: 1, State: "done"}); err != nil {
+	if err := f.store.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: running.ID, Seq: 1, State: "done"}); err != nil {
 		t.Fatal(err)
 	}
 	live := f
@@ -158,7 +159,7 @@ func TestBenchmarkDetailDownloadServesOnlyWholeStreams(t *testing.T) {
 func TestDeleteBenchmarkRemovesItsStaging(t *testing.T) {
 	f := newTimelineHTTPFixture(t, true, timelineWireRecord+"\n")
 	root := f.artifactRoot(t)
-	mine, other := BenchmarkDetailStagingPath(root, f.run.ID, 2), BenchmarkDetailStagingPath(root, f.run.ID+1, 1)
+	mine, other := benchexec.DetailStagingPath(root, f.run.ID, 2), benchexec.DetailStagingPath(root, f.run.ID+1, 1)
 	for _, path := range []string{mine, other} {
 		if err := os.WriteFile(path, []byte("staged"), 0o600); err != nil {
 			t.Fatal(err)

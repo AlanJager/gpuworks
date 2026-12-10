@@ -1,6 +1,9 @@
 package batch
 
 import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,14 +15,16 @@ import (
 )
 
 // Upload saves and validates an input file (purpose "batch", the only one).
-// A refused file leaves nothing behind.
-func (s *Service) Upload(owner Owner, filename string, src io.Reader) (File, error) {
-	f, _, err := s.upload(owner, filename, src)
+// A refused file leaves nothing behind. On a member of a control-plane
+// cluster the file is committed only once a majority of the members hold its
+// bytes; ctx ending stops the copy and commits nothing.
+func (s *Service) Upload(ctx context.Context, owner Owner, filename string, src io.Reader) (File, error) {
+	f, _, err := s.upload(ctx, owner, filename, src)
 	return f, err
 }
 
 // upload is Upload that also tells what validating the file found.
-func (s *Service) upload(owner Owner, filename string, src io.Reader) (File, inputStats, error) {
+func (s *Service) upload(ctx context.Context, owner Owner, filename string, src io.Reader) (File, inputStats, error) {
 	if !strings.EqualFold(filepath.Ext(cleanFilename(filename)), ".jsonl") {
 		return File{}, inputStats{}, invalid(CodeInvalidFileExtension, "file", "a batch input file must be JSON Lines with the .jsonl extension")
 	}
@@ -31,7 +36,8 @@ func (s *Service) upload(owner Owner, filename string, src io.Reader) (File, inp
 		return File{}, inputStats{}, err
 	}
 	defer os.Remove(tmp.Name())
-	stats, verr := scanInput(src, tmp)
+	hash := sha256.New()
+	stats, verr := scanInput(src, io.MultiWriter(tmp, hash))
 	if cerr := tmp.Close(); verr == nil && cerr != nil {
 		return File{}, inputStats{}, cerr
 	}
@@ -39,13 +45,23 @@ func (s *Service) upload(owner Owner, filename string, src io.Reader) (File, inp
 		return File{}, inputStats{}, verr
 	}
 	f := File{
-		ID: randomID("file-"), UserID: owner.UserID, APIKeyID: owner.APIKeyID, Purpose: PurposeBatch,
+		ID: randomID("file-"), TenantID: owner.TenantID, UserID: owner.UserID, APIKeyID: owner.APIKeyID, Purpose: PurposeBatch,
 		Filename: cleanFilename(filename), Bytes: stats.Bytes, Lines: stats.Lines, Endpoint: stats.Endpoint,
-		CreatedAt: s.cfg.Clock.Now().UTC(),
+		SHA256: hex.EncodeToString(hash.Sum(nil)), CreatedAt: s.cfg.Clock.Now().UTC(),
 	}
 	dst, _ := s.filePath(f.ID)
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return File{}, inputStats{}, err
+	}
+	// Bytes that do not reach a majority are referenced by no row; they are
+	// left for the members' cleanup of unreferenced bytes.
+	if err := s.holdOnMajority(ctx, f.SHA256, dst, f.Bytes); err != nil {
+		_ = os.Remove(dst)
+		if ctx.Err() != nil {
+			return File{}, inputStats{}, ctx.Err()
+		}
+		s.cfg.Log.Warn("batch: an upload did not reach a majority of the control-plane members", "file", f.ID, "bytes", f.Bytes, "err", err)
+		return File{}, inputStats{}, notReplicated(err)
 	}
 	if err := s.repo.CreateFile(f); err != nil {
 		_ = os.Remove(dst)
@@ -69,7 +85,7 @@ func cleanFilename(name string) string {
 
 // File reads a file's metadata; a file of another user is not found.
 func (s *Service) File(owner Owner, id string) (File, error) {
-	f, err := s.repo.GetFile(id)
+	f, err := s.repo.GetFile(owner.TenantID, id)
 	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(f.UserID, f.APIKeyID)) {
 		return File{}, notFound(CodeFileNotFound, "No such File object: "+id)
 	}
@@ -77,8 +93,11 @@ func (s *Service) File(owner Owner, id string) (File, error) {
 }
 
 // OpenFile opens a file's bytes. A file whose bytes are gone (removed with
-// the retention) is not found.
-func (s *Service) OpenFile(owner Owner, id string) (File, *os.File, error) {
+// the retention) is not found. On a member of a control-plane cluster that
+// does not have them, they are fetched from a member that does (ADR 0120
+// decision 1.3): a file no member is known to hold is BATCH_FILE_LOST, one
+// whose holders do not answer BATCH_FILE_MEMBER_UNAVAILABLE.
+func (s *Service) OpenFile(ctx context.Context, owner Owner, id string) (File, *os.File, error) {
 	f, err := s.File(owner, id)
 	if err != nil {
 		return File{}, nil, err
@@ -86,6 +105,17 @@ func (s *Service) OpenFile(owner Owner, id string) (File, *os.File, error) {
 	path, err := s.filePath(f.ID)
 	if err != nil {
 		return File{}, nil, notFound(CodeFileNotFound, "No such File object: "+id)
+	}
+	if s.cfg.Materials.Replicated() {
+		here, tried, err := s.ensureLocal(ctx, f)
+		switch {
+		case err != nil:
+			return File{}, nil, err
+		case !here && f.SHA256 == "":
+			return File{}, nil, fileLost(id)
+		case !here:
+			return File{}, nil, memberUnavailable(id, tried)
+		}
 	}
 	fh, err := os.Open(path)
 	if err != nil {
@@ -117,7 +147,7 @@ func (s *Service) DeleteFile(owner Owner, id string) error {
 	if err != nil {
 		return err
 	}
-	switch err := s.repo.DeleteFile(f.ID); {
+	switch err := s.repo.DeleteFile(owner.TenantID, f.ID); {
 	case errors.Is(err, ErrFileInUse):
 		return &Error{Status: 409, Type: "invalid_request_error", Code: "file_in_use", Message: "A batch that has not finished uses this file: " + id}
 	case errors.Is(err, ErrNotFound):
@@ -167,7 +197,7 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 	if err != nil {
 		return Batch{}, err
 	}
-	in, err := s.repo.GetFile(req.InputFileID)
+	in, err := s.repo.GetFile(owner.TenantID, req.InputFileID)
 	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(in.UserID, in.APIKeyID)) {
 		return Batch{}, invalid(CodeFileNotFound, ParamInputFileID, "No such File object: "+req.InputFileID)
 	}
@@ -188,16 +218,16 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 	// matter only without one.
 	var warnings []Warning
 	if req.Model != "" {
-		warnings, err = s.checkModel(req.Model, req.Endpoint)
+		warnings, err = s.checkModel(owner.TenantID, req.Model, req.Endpoint)
 	} else {
-		warnings, err = s.checkFileModels(in, req.Endpoint)
+		warnings, err = s.checkFileModels(owner.TenantID, in, req.Endpoint)
 	}
 	if err != nil {
 		return Batch{}, err
 	}
 	now := s.cfg.Clock.Now().UTC()
 	b := Batch{
-		ID: randomID("batch_"), UserID: owner.UserID, APIKeyID: owner.APIKeyID, Endpoint: req.Endpoint,
+		ID: randomID("batch_"), TenantID: owner.TenantID, UserID: owner.UserID, APIKeyID: owner.APIKeyID, Endpoint: req.Endpoint,
 		InputFileID: in.ID, CompletionWindow: req.CompletionWindow, Status: StatusValidating, Total: in.Lines,
 		Metadata: req.Metadata, Model: req.Model, PriorityClass: class, CreatedAt: now, ExpiresAt: now.Add(window),
 	}
@@ -232,11 +262,11 @@ func (s *Service) checkPriorityClass(name string) (string, error) {
 // checkModel refuses a model no deployment serves, or one whose deployments
 // do not expose endpoint, and warns about one whose requests wait for someone
 // to act. No model is always fine.
-func (s *Service) checkModel(model, endpoint string) ([]Warning, error) {
+func (s *Service) checkModel(tenant uint, model, endpoint string) ([]Warning, error) {
 	if model == "" || s.cfg.Models == nil {
 		return nil, nil
 	}
-	c, err := s.classify([]string{model}, endpoint)
+	c, err := s.classify(tenant, []string{model}, endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -270,7 +300,7 @@ func checkMetadata(m map[string]string) error {
 
 // Batch reads a batch; a batch of another user is not found.
 func (s *Service) Batch(owner Owner, id string) (Batch, error) {
-	b, err := s.repo.GetBatch(id)
+	b, err := s.repo.GetBatch(owner.TenantID, id)
 	if errors.Is(err, ErrNotFound) || (err == nil && !owner.Sees(b.UserID, b.APIKeyID)) {
 		return Batch{}, notFound(CodeBatchNotFound, "No such Batch object: "+id)
 	}
@@ -309,7 +339,7 @@ func (s *Service) Cancel(owner Owner, id string) (Batch, error) {
 	if _, err := s.Batch(owner, id); err != nil {
 		return Batch{}, err
 	}
-	b, err := s.repo.RequestCancel(id, s.cfg.Clock.Now())
+	b, err := s.repo.RequestCancel(owner.TenantID, id, s.cfg.Clock.Now())
 	if err != nil && !errors.Is(err, ErrTerminal) {
 		return Batch{}, err
 	}

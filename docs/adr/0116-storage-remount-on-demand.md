@@ -82,7 +82,7 @@ agent 对账 NFS 存储时，挂载点上已有同一导出的挂载就直接沿
      - 重新挂载拿独占位，一直持有到挂载完成。
      - 闸门关着时，新使用者最多等重新挂载的时限：闸门关上之后的第 2 至 5 步各受一个挂载超时限制（试挂的挂载与卸载、卸载原挂载、新挂载），共四个挂载超时（agent 传 20 秒时为 80 秒），由同一个 `MountTimeout` 推出。等不到就在入口处失败，码为 `STORAGE_REMOUNTING`（`internal/proto`），可重试：
        - 实例创建把它作为 `RuntimeFailure` 的码，由部署对账重试；
-       - 下载、复制、接收把它作为传输错误码，由各自的重试处理。
+       - 下载、复制、接收把它作为传输错误码，由各自的重试处理。（2026-12-04 修订：下载与存储复制不在闸门前等待，见决策 7 的 `STORAGE_REMOUNTING` 一行。）
    - **与对账、卡死恢复串行。** 重新挂载是 `storagemount.Manager` 的方法 `Remount`，与 `Reconcile` 一样持有 `recMu`，再持有 `forceMu`（与对账中卡死恢复的加锁顺序相同：先 `recMu` 后 `forceMu`）。卡死恢复只在 `Reconcile` 里运行，所以这两把锁足以保证：在卸载与重新挂载之间，30 秒一次的对账不会自己把共享挂上，从而叠加第二层挂载或把存储判为失败。
      - 代价：重新挂载期间，这个节点上所有存储的对账都要等它完成，最多等重新挂载的时限（见下）。重新挂载是管理员手动的低频动作，可以接受。
      - 不采用每挂载点一把锁：对账在各存储间并发进行，要把锁穿过 `reconcileOne`、卡死恢复和卸载不再列出的挂载这几条路径，改动面大，收益只是不阻塞其他存储的对账。
@@ -111,6 +111,8 @@ agent 对账 NFS 存储时，挂载点上已有同一导出的挂载就直接沿
    | `STORAGE_REMOUNT_IN_USE` | `internal/proto` | server 的 `can_remount` 与 agent 的拒绝共用 |
    | `STORAGE_REMOUNT_UMOUNT_FAILED`、`STORAGE_REMOUNT_BUSY`、`STORAGE_REMOUNTING` | `internal/proto` | agent 产生 |
    | `CapStorageRemount = "storage.remount"`、`RPCStorageRemount` | `internal/proto` | 能力与 RPC 名 |
+   | `STORAGE_REMOUNT_PROBE_FAILED`、`STORAGE_REMOUNT_MOUNT_FAILED` | `internal/proto` | agent 产生（2026-12-04 补充）：第 5 条第 3 步试挂失败、第 5 步新挂载失败。参数 `{reason, detail}`，`reason` 是存储的原因码（如 `unreachable`、`permission_denied`），按现有的存储原因文案显示 |
+   | `STORAGE_REMOUNTING` 用于下载与存储复制 | `internal/proto` | 2026-12-04 补充：下载与存储复制在闸门关着时不等待，任务停进等存储的队列，以 `pending` 上报并带传输错误码 `STORAGE_REMOUNTING`，重新挂载结束后由它请求的存储检查重试（失败的重新挂载则在原挂载上继续）。原因：这两种使用者在 `OnStateSync`/`OnStateUpdate` 里同步登记，状态同步是同步执行的，在闸门前等最多四个挂载超时会让这个节点的其他状态更新都停住。实例创建与节点间接收、发送仍按第 5 条等待 |
 
 ## 取舍
 

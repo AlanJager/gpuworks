@@ -58,7 +58,7 @@ func TestHygonVLLMImagesHoldKVOffloadToTheirCatalogDeclaration(t *testing.T) {
 		t.Fatalf("0.21.0: missing %s on kv_offloading_size: %s", code, raw["errors"])
 	}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), code) {
 		t.Fatalf("0.21.0 create: status=%d body=%s", rec.Code, rec.Body.String())
 	}

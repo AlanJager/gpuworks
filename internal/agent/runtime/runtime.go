@@ -238,13 +238,29 @@ type WorkloadSpec struct {
 	Labels      map[string]string
 	HostNetwork bool
 	ShmBytes    int64
-	Ports       []int // published ports (ignored under host network)
+	// Resources are the container's CPU and memory limits; the zero value
+	// is none. Only a driver whose entry says ResourceLimits renders them.
+	Resources ResourceLimits
+	Ports     []int // published ports (ignored under host network)
 	// PreparationNotes are factual host/runtime changes or checks performed
 	// while constructing the workload. The engine reports them before launch so
 	// persistent mutations such as Ascend device-share remain in the instance
 	// timeline instead of being visible only in agent logs.
 	PreparationNotes []string
-	// dGPU injection rides on these fields; it needs no interface change.
+	// InheritImagePreload asks a runtime that materializes the image later to
+	// append its original LD_PRELOAD to the platform libraries in Env.
+	InheritImagePreload bool
+}
+
+// PrependLoaderLibrary places a required library first in an LD_PRELOAD list.
+func PrependLoaderLibrary(library, existing string) string {
+	libs := []string{library}
+	for _, entry := range strings.Fields(strings.ReplaceAll(existing, ":", " ")) {
+		if entry != library {
+			libs = append(libs, entry)
+		}
+	}
+	return strings.Join(libs, ":")
 }
 
 // Status is a container's observed state.
@@ -520,4 +536,21 @@ type ImageRemover interface {
 // identity means it was not observed. Errors are not absence.
 type ImagePresenceReporter interface {
 	ImagePresence(context.Context, string) (bool, string, *int64, error)
+}
+
+// ImageBatchPresenceReporter answers ImageExists for many images from one
+// look at the runtime's local images. A runtime implements it when that look
+// is expensive (udocker lists its images through a Python process), so an
+// inventory of the whole catalog pays for it once instead of once per image.
+// The answers are in the order of refs, one per ref. An error is no answer
+// for any of them, never absence.
+type ImageBatchPresenceReporter interface {
+	ImagesPresent(ctx context.Context, refs []string) ([]ImagePresenceAnswer, error)
+}
+
+// ImagePresenceAnswer is one image's answer in a batch: whether it is
+// present, or the error that kept that one image from being answered.
+type ImagePresenceAnswer struct {
+	Present bool
+	Err     error
 }

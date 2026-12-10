@@ -182,6 +182,21 @@ func (c *forwardCluster) newMember(id uint64) *forwardMember {
 			line, _ := rw.ReadString('\n')
 			fmt.Fprintf(rw, "member %d echoes %s", id, line)
 			_ = rw.Flush()
+		case "/big":
+			// A large answer, sent as fast as the route takes it.
+			w.Header().Set("Content-Length", fmt.Sprint(memberRouteBulk))
+			_, _ = io.CopyN(w, zeroReader{}, memberRouteBulk)
+		case "/upload":
+			// A handler that reads the body only after a pause, as one
+			// whose storage stalls under an upload.
+			if pause, err := time.ParseDuration(r.URL.Query().Get("pause")); err == nil {
+				time.Sleep(pause)
+			}
+			n, err := io.Copy(io.Discard, r.Body)
+			fmt.Fprintf(w, "read=%d err=%v", n, err)
+		case "/hold":
+			// A long generation: no answer starts while the request lasts.
+			<-r.Context().Done()
 		case "/slow":
 			select {
 			case <-r.Context().Done():

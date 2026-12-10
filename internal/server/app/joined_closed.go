@@ -58,7 +58,7 @@ func (a *App) prepareClosedFactsListener(bundle *enrollmentBundle) error {
 	if strings.TrimSpace(bundle.info.ListenAddress) == "" || strings.TrimSpace(bundle.info.PublicURL) == "" {
 		return nil
 	}
-	server, err := newClosedFactsEnrollmentServer(bundle, a.joinedRaft, a.cfg, a.log)
+	server, err := newClosedFactsEnrollmentServer(bundle, a.joinedRaft, a.cfg, a.log, a.businessHTTP.upgradeHold(), a.generationWatch())
 	if err != nil {
 		return err
 	}
@@ -76,6 +76,8 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 	}
 	gate := newBusinessHandlerGate(log)
 	gate.refusals = runtime.refusals
+	gate.hold = runtime.upgradeHold
+	runtime.upgradeHold.setBusinessOpen(gate.openUnrecorded)
 	gate.requireMaterialEligibility()
 	// What an address serves is decided in front of the gate, open or
 	// closed; a generation installed behind it is composed without a check
@@ -85,9 +87,12 @@ func newWaitingClosedMemberApp(runtime *memberRuntime, session joinedRaftSession
 		http: &http.Server{Handler: listenerEntry(notServedAnswer(proxies, log, member.cfg.DataDir), gate)}}
 	a.joinedClosed, a.legacyClosed = true, true
 	a.joinedRaft, a.businessHTTP = session, gate
+	gate.grace = &a.proofGrace
 	if source, ok := session.(clusterUpgradeProgressSource); ok {
 		gate.upgradeProgress = newClusterUpgradeProgress(source)
+		gate.upgradeProgress.hold = runtime.upgradeHold
 	}
+	gate.followMemberRoute(runtime.route)
 	return a
 }
 
@@ -168,7 +173,6 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	if err := recoverOrphanedMaterialTransfers(ctx, receiver); err != nil {
 		return err
 	}
-	receiver.onChange = func() { a.invalidateCandidateMaterialEligibility(closeMaterialReceived) }
 	router := chi.NewRouter()
 	router.Use(func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,7 +183,7 @@ func (a *App) assembleClosedMemberMaterials(ctx context.Context, bundle *enrollm
 	})
 	requests := newMaterialRequestTracker()
 	if a.joinedRaft != nil {
-		if err := registerMemberObservation(router, bundle, a.joinedRaft, requests, a.heldAgentConnections, a.cfg, log); err != nil {
+		if err := registerMemberObservation(router, bundle, a.joinedRaft, requests, a.heldAgentConnections, a.cfg, log, a.generationWatch()); err != nil {
 			return err
 		}
 	} else {
@@ -267,6 +271,7 @@ func (a *App) startClosedMaterialEligibility(ctx context.Context) error {
 	a.materialEligibilityCancel = cancel
 	a.materialEligibilityDone = done
 	if a.businessHTTP != nil {
+		eligibility.setUpgradeHold(a.businessHTTP.upgradeHold())
 		a.businessHTTP.setMaterialEligibility(eligibility)
 	}
 	go func() {
@@ -313,9 +318,10 @@ func (a *App) stopClosedMaterialEligibility(ctx context.Context) error {
 	return nil
 }
 
-// invalidateCandidateMaterialEligibility is the observation seam for future
-// material or membership change notices. Invalidation closes the current
-// result immediately; the background worker will perform the next full proof.
+// invalidateCandidateMaterialEligibility closes the member on a verdict about
+// its material or membership. Invalidation closes the current result
+// immediately; the background worker will perform the next full proof. New
+// material arriving, installed or published is not a verdict (GWKS-800).
 func (a *App) invalidateCandidateMaterialEligibility(cause admissionCloseCause) {
 	a.materialEligibilityMu.Lock()
 	eligibility := a.materialEligibility

@@ -21,6 +21,9 @@ func (nvidiaLogicalBackend) SkipsBehaviorProbe() bool { return true }
 // allocation check and memory query; the agent rewrites it there.
 func (nvidiaLogicalBackend) LiveMemoryLimit() bool { return true }
 
+// HAMi-core returns the slice limit as total memory from cudaMemGetInfo.
+func (nvidiaLogicalBackend) ReportsSliceCapacity() bool { return true }
+
 // HAMi-core's shared cache carries each process's memory and SM utilization.
 func (nvidiaLogicalBackend) SliceUsage(int) (memory, compute bool) { return true, true }
 
@@ -75,5 +78,17 @@ var nvidiaVendor = vendorSpec{
 	},
 	healthGuide: func(card HealthCard, target string, evidence []HealthField) (HealthGuide, bool) {
 		return nvidiaHealthGuide(card.Code, target, evidence)
+	},
+	// The NVIDIA Container Toolkit's selection and its gated devices: GDS,
+	// MOFED, NVSwitch and GDRCopy only on "enabled"; IMEX channels by list,
+	// none on "void" (nvidia-container-toolkit internal/modifier/gated.go,
+	// internal/config/image/cuda_image.go).
+	runtimeEnv: []RuntimeEnv{
+		{Key: EnvNVIDIAVisibleDevices, Class: RuntimeEnvCardSelection},
+		{Key: "NVIDIA_GDS", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_MOFED", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_NVSWITCH", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_GDRCOPY", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_IMEX_CHANNELS", Class: RuntimeEnvDeviceSwitch, Off: "void"},
 	},
 }

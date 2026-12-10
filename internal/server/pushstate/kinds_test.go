@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/extpkg/compat"
 	"gpuworks.ai/gpuworks/internal/server/fleetcap"
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
@@ -48,8 +49,12 @@ func TestEveryKindHasADescriptor(t *testing.T) {
 		if kindNamed(k.name) != k {
 			t.Errorf("%s is not indexed by its name", k.name)
 		}
+		if k.modulesOnly != slices.Contains(extapi.ModuleTableKinds(), k.name) {
+			t.Errorf("%s: only modules push it = %t, the wire contract disagrees", k.name, k.modulesOnly)
+		}
 	}
-	if want := extapi.TableKinds(); !slices.Equal(names, want) {
+	want := slices.Sorted(slices.Values(append(extapi.TableKinds(), extapi.ModuleTableKinds()...)))
+	if !slices.Equal(names, want) {
 		t.Fatalf("descriptors %v, the wire contract defines %v", names, want)
 	}
 	if kindNamed("quotas") != nil || kindOf(nil) != nil {
@@ -98,6 +103,16 @@ func TestMergeHelpersOnlyTighten(t *testing.T) {
 	unionFirst(held, 7, Hold{Code: "ACME_SECOND"})
 	if held[7].Code != "ACME_FIRST" {
 		t.Fatalf("a later owner replaced the first one's entry: %+v", held[7])
+	}
+	for _, c := range []struct{ a, b, want []string }{
+		{[]string{"a.x", "b.x", "c.x"}, []string{"b.x", "c.x", "d.x"}, []string{"b.x", "c.x"}},
+		{[]string{"a.x"}, []string{"b.x"}, nil},
+		{nil, []string{"a.x"}, nil},
+		{[]string{"a.x", "b.x"}, []string{"a.x", "b.x"}, []string{"a.x", "b.x"}},
+	} {
+		if got := intersect(c.a, c.b); !slices.Equal(got, c.want) || !slices.Equal(intersect(c.b, c.a), c.want) {
+			t.Errorf("intersect(%v, %v) = %v, want %v", c.a, c.b, got, c.want)
+		}
 	}
 	none, five, three := fleetcap.Limit{}, fleetcap.Limit{Limited: true, Max: 5}, fleetcap.Limit{Limited: true, Max: 3}
 	for _, c := range []struct {
@@ -174,5 +189,23 @@ func TestTheFrameworkNamesNoKindCode(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// Every version marker pushed state writes is one the server's startup
+// check reads (compat.CoreMarkers), at the same version: a marker it did
+// not know would refuse the next start as written by a newer build. A
+// module-only kind is no exception.
+//
+//	go test -tags tenantguard -run TestEveryMarkerIsKnownAtStartup ./internal/server/pushstate/
+func TestEveryMarkerIsKnownAtStartup(t *testing.T) {
+	known := compat.CoreMarkers()
+	for name, v := range Markers() {
+		if known[name] != v {
+			t.Errorf("marker %s at %d; the startup check reads it up to %d", name, v, known[name])
+		}
+	}
+	if _, ok := Markers()["pstate."+extapi.KindActionRestrictions]; !ok {
+		t.Fatal("the module-only kind writes no marker")
 	}
 }

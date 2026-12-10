@@ -108,3 +108,32 @@ func TestProbeStorageRefusesAnUnmountableDefinitionBeforeCallingANode(t *testing
 		t.Fatalf("a valid definition = %d %s after %d calls", status, out, calls)
 	}
 }
+
+// Submitted options longer than the storages column holds
+// (MaxMountOptionsLen) are refused, a rule of its own: the agent mounts and
+// probes them, so a storage saved before the limit keeps mounting, and the
+// whole-row check a PATCH runs does not apply it (ADR 0116 decision 2).
+func TestValidateStorageRefusesOptionsLongerThanTheColumn(t *testing.T) {
+	nfs := func(options string) *store.Storage {
+		return &store.Storage{Name: "nfs1", Type: proto.StorageNFS, Export: "10.0.0.5:/export", MountOptions: options, Path: "/mnt/gpuworks/nfs1"}
+	}
+	if err := validateSubmittedMountOptions(nfs(longOptions(storagerules.MaxMountOptionsLen))); err != nil {
+		t.Fatalf("options as long as the column: %v", err)
+	}
+	long := longOptions(storagerules.MaxMountOptionsLen + 1)
+	err := validateSubmittedMountOptions(nfs(long))
+	if err == nil {
+		t.Fatalf("options of %d characters accepted", len(long))
+	}
+	if got := productErrorCode(t, err); got != ErrorStorageOptionsInvalid {
+		t.Fatalf("options of %d characters: code = %s, want %s", len(long), got, ErrorStorageOptionsInvalid)
+	}
+	if _, err := storagerules.ValidateMountOptions(long); err != nil {
+		t.Fatalf("the agent's rule refuses the options a legacy storage has: %v", err)
+	}
+}
+
+// longOptions is a valid option list exactly n characters long.
+func longOptions(n int) string {
+	return "clientaddr=" + strings.Repeat("a", n-len("clientaddr="))
+}

@@ -47,28 +47,30 @@ func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus,
 	if err := normal.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("connect replicated storage: %w", err)
 	}
-	bind := func(pool gorm.ConnPool) (*gorm.DB, error) {
-		db, err := gorm.Open(replicatedDialect{sqlite.Dialector{Conn: pool}}, &gorm.Config{
-			DisableAutomaticPing: true,
-			Logger:               logger.Default.LogMode(logger.Silent),
-			NowFunc:              func() time.Time { return time.Now().UTC() },
-		})
-		if err != nil {
-			return nil, err
-		}
-		watchDatabase(db)
-		return db, nil
-	}
 	guard := &writerGuard{}
-	db, err := bind(&replicatedWriterPool{DB: normal, queued: true, guard: guard})
+	db, err := bindReplicated(&replicatedWriterPool{DB: normal, queued: true, guard: guard})
 	if err != nil {
 		return nil, err
 	}
-	local, err := bind(&replicatedWriterPool{DB: scheduling, guard: guard})
+	local, err := bindReplicated(&replicatedWriterPool{DB: scheduling, guard: guard})
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, schedulingDB: local, Bus: b, backend: backend, writerGuard: guard}, nil
+	return &Store{db: db, schedulingDB: local, Bus: b, storeState: &storeState{backend: backend, writerGuard: guard}}, nil
+}
+
+// bindReplicated opens a handle on one pool of the replicated database.
+func bindReplicated(pool gorm.ConnPool) (*gorm.DB, error) {
+	db, err := gorm.Open(replicatedDialect{sqlite.Dialector{Conn: pool}}, &gorm.Config{
+		DisableAutomaticPing: true,
+		Logger:               logger.Default.LogMode(logger.Silent),
+		NowFunc:              func() time.Time { return time.Now().UTC() },
+	})
+	if err != nil {
+		return nil, err
+	}
+	watchDatabase(db)
+	return db, nil
 }
 
 // InitializeSchema applies migrations and default configuration. It never
@@ -81,7 +83,7 @@ func (s *Store) InitializeSchema(ctx context.Context) error {
 		db = s.schedulingDB
 	}
 	// Store holds mutexes, so schema setup uses its own value instead of copying s.
-	initializing := &Store{db: db.WithContext(ctx), schedulingDB: s.schedulingDB, Bus: s.Bus}
+	initializing := &Store{db: db.WithContext(ctx), schedulingDB: s.schedulingDB, Bus: s.Bus, storeState: &storeState{}}
 	initializing.readDB = initializing.db
 	if err := checkKnownSchema(initializing.db); err != nil {
 		return err

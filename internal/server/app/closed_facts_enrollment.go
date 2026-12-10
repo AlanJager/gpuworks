@@ -17,6 +17,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -24,13 +25,15 @@ import (
 // This listener exposes a leader's fixed quorum observation. It neither grants
 // material authorization nor proves that every voter process is closed.
 // local is this member's own configuration: where its database and log are.
-func newClosedFactsEnrollmentServer(bundle *enrollmentBundle, session joinedRaftSession, local Config, log *slog.Logger) (*enrollmentServer, error) {
+// hold says whether the member awaits a cluster upgrade; nil never does.
+// generation answers other members' generation questions; nil does not.
+func newClosedFactsEnrollmentServer(bundle *enrollmentBundle, session joinedRaftSession, local Config, log *slog.Logger, hold *clusterUpgradeHold, generation *clustergeneration.Watch) (*enrollmentServer, error) {
 	requests := newMaterialRequestTracker()
 	router := chi.NewRouter()
-	if err := registerMemberObservation(router, bundle, session, requests, nil, local, log); err != nil {
+	if err := registerMemberObservation(router, bundle, session, requests, nil, local, log, generation); err != nil {
 		return nil, err
 	}
-	registerClosedMaterialUnavailable(router, bundle, session, requests)
+	registerClosedMaterialUnavailable(router, bundle, session, requests, hold)
 	config := bundle.tls.Clone()
 	config.ClientAuth = tls.RequireAndVerifyClientCert
 	server, err := newEnrollmentServer(bundle.info.ListenAddress, router, config, log)

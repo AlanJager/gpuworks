@@ -2,17 +2,101 @@ package dto
 
 import "time"
 
-// User is an account as an administrator manages it. The password hash is
-// never part of any DTO.
+// User is an account as an administrator manages it (ADR 0085, ADR 0100
+// decision 1). The password hash is never part of any DTO. Everything about
+// the account's state is the server's: the console shows it as it is.
 type User struct {
-	ID         uint       `json:"id"`
-	Username   string     `json:"username"`
-	Role       string     `json:"role"`        // admin | user
-	LocalAdmin bool       `json:"local_admin"` // the floor of ADR 0071 decision 11
-	Disabled   bool       `json:"disabled"`
-	DisabledAt *time.Time `json:"disabled_at"`
-	CreatedAt  time.Time  `json:"created_at"`
-	UpdatedAt  time.Time  `json:"updated_at"`
+	ID       uint   `json:"id"`
+	Username string `json:"username"`
+	// DisplayName is what the person is called (ADR 0135), "" for none. It
+	// is not unique: the console shows the username beside it.
+	DisplayName string     `json:"display_name"`
+	Role        string     `json:"role"`        // admin | user
+	LocalAdmin  bool       `json:"local_admin"` // the floor of ADR 0071 decision 11
+	Disabled    bool       `json:"disabled"`
+	DisabledAt  *time.Time `json:"disabled_at"`
+	// State is enabled, locked or disabled; a disabled account that is also
+	// locked is disabled.
+	State string `json:"state"`
+	// Lock is the lock in force, also on a disabled account; null when
+	// there is none, an expired one included.
+	Lock *UserLock `json:"lock"`
+	// APIKeysActive is the number of the account's unrevoked API keys, and
+	// APIKeysUsable whether they can call the gateway now: true for a
+	// locked account, whose keys keep working, false for a disabled one.
+	APIKeysActive int  `json:"api_keys_active"`
+	APIKeysUsable bool `json:"api_keys_usable"`
+	// Actions are the state changes the administrator can make now.
+	Actions   UserActions `json:"actions"`
+	CreatedAt time.Time   `json:"created_at"`
+	UpdatedAt time.Time   `json:"updated_at"`
+}
+
+// DisplayNameRequest is PUT /api/v1/users/{id}/display-name and PUT
+// /api/v1/auth/display-name (ADR 0135 decision 3): display_name is
+// required; surrounding white space is trimmed and "" clears it.
+type DisplayNameRequest struct {
+	DisplayName *string `json:"display_name"`
+}
+
+// Me is GET /api/v1/auth/me and the answer of PUT /api/v1/auth/display-name:
+// the caller's own account. LocalAdmin is the effective floor of ADR 0071
+// decision 11, for display only. CanSetDisplayName says whether the caller
+// may set its own display name now: a login session of an account linked to
+// no external identity (ADR 0135 decision 3).
+type Me struct {
+	ID                uint           `json:"id"`
+	Username          string         `json:"username"`
+	DisplayName       string         `json:"display_name"`
+	Role              string         `json:"role"`
+	LocalAdmin        bool           `json:"local_admin"`
+	CanSetDisplayName bool           `json:"can_set_display_name"`
+	PasswordPolicy    PasswordPolicy `json:"password_policy"`
+}
+
+// PasswordPolicy is the length a new password must have, in characters.
+type PasswordPolicy struct {
+	MinLength int `json:"min_length"`
+	MaxLength int `json:"max_length"`
+}
+
+// UserLock is an account's lock in force (ADR 0100 decision 2).
+type UserLock struct {
+	// Reason is admin (an administrator locked it), policy (a site rule) or
+	// security (suspected leaked credentials).
+	Reason   string    `json:"reason"`
+	LockedAt time.Time `json:"locked_at"`
+	// Until is when the lock ends by itself; null when it lasts until it is
+	// unlocked.
+	Until *time.Time `json:"until"`
+}
+
+// UserActions are the state changes open on an account now. can_disable and
+// can_lock count the last local administrator who can sign in (ADR 0100
+// decision 4); can_lock stays true on a locked account, which can be locked
+// again with another reason or end; can_revoke_api_keys is true while
+// api_keys_active is above 0.
+type UserActions struct {
+	CanLock          bool `json:"can_lock"`
+	CanUnlock        bool `json:"can_unlock"`
+	CanDisable       bool `json:"can_disable"`
+	CanEnable        bool `json:"can_enable"`
+	CanRevokeAPIKeys bool `json:"can_revoke_api_keys"`
+}
+
+// LockUserRequest is POST /api/v1/users/{id}/lock: reason is admin, policy
+// or security; until, when given, is when the lock ends by itself and must
+// be after now.
+type LockUserRequest struct {
+	Reason string     `json:"reason"`
+	Until  *time.Time `json:"until,omitempty"`
+}
+
+// RevokedAPIKeys is POST /api/v1/users/{id}/revoke-api-keys: how many keys
+// it revoked and the account after it.
+type RevokedAPIKeys struct {
+	Revoked int  `json:"revoked"`
+	User    User `json:"user"`
 }
 
 // ExternalIdentity is one link from an account to an outside identity source

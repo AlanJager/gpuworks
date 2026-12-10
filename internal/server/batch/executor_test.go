@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -70,7 +71,7 @@ func TestExecutorCompletesABatchAndWritesTheOutputFile(t *testing.T) {
 			t.Fatalf("body = %s", l.Response.Body)
 		}
 	}
-	file, err := r.repo.GetFile(done.OutputFileID)
+	file, err := r.repo.GetFile(0, done.OutputFileID)
 	if err != nil || file.Purpose != PurposeOutput || file.UserID != testOwner.UserID || file.Bytes == 0 {
 		t.Fatalf("output row = %+v err=%v", file, err)
 	}
@@ -152,7 +153,7 @@ func TestExecutorGlobalCapAcrossBatchesAndExecutorSlots(t *testing.T) {
 	}
 	statuses := map[string]int{}
 	for _, id := range []string{a.ID, b.ID, c.ID} {
-		got, _ := r.repo.GetBatch(id)
+		got, _ := r.repo.GetBatch(0, id)
 		statuses[got.Status]++
 	}
 	if statuses[StatusInProgress] != 2 || statuses[StatusValidating] != 1 {
@@ -200,7 +201,7 @@ func TestRetryClassificationAndErrorFile(t *testing.T) {
 			b := r.batchOf(1)
 			if tc.retried {
 				eventually(t, "the retry's backoff", func() bool { return retryDelays(r.clock) > 0 })
-				if st, _ := r.repo.GetBatch(b.ID); st.Failed != 0 || st.Status != StatusInProgress {
+				if st, _ := r.repo.GetBatch(0, b.ID); st.Failed != 0 || st.Status != StatusInProgress {
 					t.Fatalf("a retried request counted: %+v", st)
 				}
 				r.clock.Advance(time.Minute)
@@ -378,7 +379,7 @@ func (r *rig) progressSeen(id string, completed int) bool {
 		r.clock.Advance(5 * time.Second)
 		time.Sleep(5 * time.Millisecond)
 	}
-	b, _ := r.repo.GetBatch(id)
+	b, _ := r.repo.GetBatch(0, id)
 	return b.Completed >= completed
 }
 
@@ -402,11 +403,11 @@ func TestRestartResumesFromTheCheckpoint(t *testing.T) {
 	eventually(t, "three results", func() bool {
 		r.clock.Advance(5 * time.Second)
 		time.Sleep(5 * time.Millisecond)
-		got, _ := r.repo.GetBatch(b.ID)
+		got, _ := r.repo.GetBatch(0, b.ID)
 		return got.Completed == 3
 	})
 	stop() // the server goes down
-	saved, _ := r.repo.GetBatch(b.ID)
+	saved, _ := r.repo.GetBatch(0, b.ID)
 	if saved.Status != StatusInProgress || saved.Completed != 3 || saved.CheckpointOffset == 0 {
 		t.Fatalf("checkpoint = %+v", saved)
 	}
@@ -468,7 +469,7 @@ func TestRestartWithoutACheckpointRerunsEverythingAndStaysUnique(t *testing.T) {
 	})
 	time.Sleep(50 * time.Millisecond)
 	stop() // shutdown takes a final checkpoint
-	saved, _ := r.repo.GetBatch(b.ID)
+	saved, _ := r.repo.GetBatch(0, b.ID)
 	if saved.Completed != 1 {
 		t.Fatalf("final checkpoint = %+v", saved)
 	}
@@ -506,7 +507,7 @@ func TestCancelStopsDispatchLetsInFlightFinishAndKeepsTheResults(t *testing.T) {
 		t.Fatalf("cancel = %+v %v", got, err)
 	}
 	time.Sleep(30 * time.Millisecond)
-	if st, _ := r.repo.GetBatch(b.ID); st.Status != StatusCancelling {
+	if st, _ := r.repo.GetBatch(0, b.ID); st.Status != StatusCancelling {
 		t.Fatalf("status = %s while requests are in flight", st.Status)
 	}
 	close(release) // the two in flight finish
@@ -659,7 +660,7 @@ func TestBatchStartedAfterItsDeadlineSendsNothing(t *testing.T) {
 func TestMissingInputFileFailsTheBatch(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	r.start()
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(2)))
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(2)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -677,6 +678,174 @@ func TestMissingInputFileFailsTheBatch(t *testing.T) {
 	if w.Errors == nil || len(w.Errors.Data) != 1 || w.Errors.Data[0].Code != "input_file_unreadable" {
 		t.Fatalf("wire errors = %+v", w.Errors)
 	}
+}
+
+// On a member of a cluster the upload may be on another member's disk. A
+// batch whose input file is not here is neither started nor failed: it keeps
+// its status with a coded reason, sends nothing, and runs once an executor
+// finds the file, which clears the reason.
+func TestAMemberWithoutTheInputFileHoldsTheBatch(t *testing.T) {
+	r := newRig(t, Config{FilesElsewhere: true}, echo)
+	stop := r.start()
+	content := inputLines(2)
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := r.svc.filePath(f.ID)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.svc.CreateBatch(testOwner, CreateRequest{InputFileID: f.ID, Endpoint: EndpointChat, CompletionWindow: "24h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the hold", func() bool {
+		got, _ := r.repo.GetBatch(0, b.ID)
+		return got.ErrorCode == HeldInputNotHere
+	})
+	stop() // every executor has returned
+	held, _ := r.repo.GetBatch(0, b.ID)
+	if held.Status != StatusValidating || held.FailedAt != nil || held.InProgressAt != nil || r.send.sent() != 0 {
+		t.Fatalf("held batch = %+v, sent %d", held, r.send.sent())
+	}
+	if w := toWireBatch(held); w.Errors == nil || w.Errors.Data[0].Code != HeldInputNotHere {
+		t.Fatalf("wire errors = %+v", w.Errors)
+	}
+	if _, err := os.Stat(r.svc.partialPath(b.ID)); !os.IsNotExist(err) {
+		t.Fatalf("a held batch made a partial result file: %v", err)
+	}
+
+	// The file is here now (this member leads where the upload landed).
+	if err := os.WriteFile(path, []byte(content), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	r.restart()
+	r.start()
+	done := r.await(b.ID, StatusCompleted)
+	if done.ErrorCode != "" || done.ErrorMessage != "" || done.Completed != 2 {
+		t.Fatalf("resumed batch = %+v", done)
+	}
+}
+
+// A hold is not written twice for the same batch, and a hold never touches a
+// finished batch.
+func TestAHoldIsWrittenOnceAndNeverOnAFinishedBatch(t *testing.T) {
+	r := newRig(t, Config{FilesElsewhere: true}, echo)
+	repo := r.repo
+	if err := repo.CreateBatch(Batch{ID: "batch_done", InputFileID: "file_x", Status: StatusCompleted}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Hold("batch_done", HeldInputNotHere, "m"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := repo.GetBatch(0, "batch_done"); got.ErrorCode != "" {
+		t.Fatalf("a finished batch was held: %+v", got)
+	}
+	if err := repo.Hold("missing", HeldInputNotHere, "m"); err != ErrNotFound {
+		t.Fatalf("hold of a missing batch = %v", err)
+	}
+	held := &countingRepo{memRepo: repo}
+	r.svc = New(held, r.send, r.cfg)
+	if err := repo.CreateBatch(Batch{ID: "batch_elsewhere", InputFileID: "file-0123456789abcdef01234567", Status: StatusInProgress, ExpiresAt: r.clock.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		stop := r.start()
+		eventually(t, "the hold", func() bool { got, _ := repo.GetBatch(0, "batch_elsewhere"); return got.ErrorCode == HeldInputNotHere })
+		stop()
+	}
+	if n := held.holds(); n != 1 {
+		t.Fatalf("holds written = %d, want 1", n)
+	}
+}
+
+// heldBatch is a batch held on this server, its input file elsewhere, with
+// the executor that holds it waiting for its next look.
+func heldBatch(t *testing.T, r *rig) Batch {
+	t.Helper()
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(2)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path, _ := r.svc.filePath(f.ID)
+	if err := os.Remove(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := r.svc.CreateBatch(testOwner, CreateRequest{InputFileID: f.ID, Endpoint: EndpointChat, CompletionWindow: "24h"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the hold and its wait", func() bool {
+		got, _ := r.repo.GetBatch(0, b.ID)
+		return got.ErrorCode == HeldInputNotHere && slices.Contains(r.clock.delaysSeen(), holdRecheck)
+	})
+	return b
+}
+
+// Cancelling needs no input file: a held batch that is cancelled ends as
+// cancelled at once, with no request sent and no file of results.
+func TestAHeldBatchCanBeCancelled(t *testing.T) {
+	r := newRig(t, Config{FilesElsewhere: true}, echo)
+	r.start()
+	b := heldBatch(t, r)
+	if _, err := r.svc.Cancel(testOwner, b.ID); err != nil {
+		t.Fatal(err)
+	}
+	done := r.await(b.ID, StatusCancelled)
+	if done.CancelledAt == nil || done.FailedAt != nil || done.OutputFileID != "" || done.ErrorFileID != "" || r.send.sent() != 0 {
+		t.Fatalf("cancelled held batch = %+v, sent %d", done, r.send.sent())
+	}
+}
+
+// Expiring needs no input file either: a held batch whose completion window
+// runs out ends as expired, and is looked at again while it waits.
+func TestAHeldBatchExpires(t *testing.T) {
+	r := newRig(t, Config{FilesElsewhere: true}, echo)
+	r.start()
+	b := heldBatch(t, r)
+	r.clock.Advance(25 * time.Hour)
+	done := r.await(b.ID, StatusExpired)
+	if done.ExpiredAt == nil || done.FailedAt != nil || r.send.sent() != 0 {
+		t.Fatalf("expired held batch = %+v, sent %d", done, r.send.sent())
+	}
+}
+
+// A file that arrives while its batch is held is found on the next look,
+// within the same start of the service.
+func TestAHeldBatchRunsOnceItsFileArrives(t *testing.T) {
+	r := newRig(t, Config{FilesElsewhere: true}, echo)
+	r.start()
+	b := heldBatch(t, r)
+	path, _ := r.svc.filePath(b.InputFileID)
+	if err := os.WriteFile(path, []byte(inputLines(2)), 0o640); err != nil {
+		t.Fatal(err)
+	}
+	r.clock.Advance(holdRecheck)
+	done := r.await(b.ID, StatusCompleted)
+	if done.ErrorCode != "" || done.Completed != 2 {
+		t.Fatalf("batch after its file arrived = %+v", done)
+	}
+}
+
+// countingRepo counts the holds written through it.
+type countingRepo struct {
+	*memRepo
+	mu sync.Mutex
+	n  int
+}
+
+func (c *countingRepo) Hold(id, code, message string) error {
+	c.mu.Lock()
+	c.n++
+	c.mu.Unlock()
+	return c.memRepo.Hold(id, code, message)
+}
+
+func (c *countingRepo) holds() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.n
 }
 
 // The output of a partial file with a custom_id twice keeps the last line,
@@ -739,7 +908,7 @@ func TestOpenPartialDropsATornTailAndAShortFileStartsOver(t *testing.T) {
 // A batch whose results are being assembled cannot be cancelled any more.
 func TestCancelOfAFinalizingBatchIsRefused(t *testing.T) {
 	r := newRig(t, Config{}, echo)
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
 	if err != nil {
 		t.Fatal(err)
 	}

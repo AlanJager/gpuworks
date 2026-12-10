@@ -101,7 +101,7 @@ Manage deployed services in “Inference Services” and create new ones with �
 | Playground · Image | `/playground/image` | Image generation API | Same as above |
 | Playground · Video | `/playground/video` | Video generation API | Same as above |
 | Playground · Realtime | `/playground/realtime` | Realtime API | Same as above |
-| Playground · Decision | `/playground/decision` | System One decision API (`/v1/systemone`): starts from the server's example; edit the state (text or JSON), images (when the model declares image input) and questions (yes/no, choice, score); each question's result shows its option probabilities, decision and confidence | Same as above |
+| Playground · Decision | `/playground/decision` | System One decision API (`/v1/systemone`): starts from the server's example; edit the state (text or JSON, preserving entered text across format toggles and sending `{}` when empty in JSON mode), images (when the model declares image input), audio clips and roles (following server-declared `inputs` for accepted formats, per-clip size limit, clip count ceiling, and count-based default roles such as `input` for one clip and `reference` / `comparison` for two) and questions (yes/no, choice, score with optional `score_values`; choice option keys must be unique and non-numeric); inspect or send the full payload from the “Request JSON” drawer, and view option probabilities, decision, mapped score and confidence per question | Same as above |
 | Evaluations | `/evaluations` | Evaluation history list: “New Evaluation” wizard (“Choose Question”, “Set Target”, “Configure Load”); view, “Run Again”, and “Delete” on each row; select multiple evaluations to compare them (up to 5) | [Run Evaluations and Interpret Reports](../how-to/benchmark.md) |
 | Evaluation details (secondary page, titled with the evaluation name) | `/evaluations/:id` | Verdict summary for a single evaluation, “Target Under Test”, the “Point Results” table and curves, and report export | [Run Evaluations and Interpret Reports](../how-to/benchmark.md) |
 | Evaluation comparison | `/evaluations/compare` | Align multiple evaluations across modes by concurrency (arrival rate for open-loop points). Data without shared points remains as isolated points | [Run Evaluations and Interpret Reports](../how-to/benchmark.md) |
@@ -158,7 +158,7 @@ See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
 
 #### Security & Access
 
-- **Security**: two switches, both administrator-only. One allows Playground HTML previews to make network requests; the other, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified. See [Gateway Authentication](openai-gateway.md#认证).
+- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
 - **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
 - **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
 
@@ -180,12 +180,21 @@ Further reading: [Install and Upgrade the Control Plane](../how-to/install-serve
 Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST API Routes](api.md) for the full route list. For the fields and decision logic behind upgrade-related UI elements (the “Agent” column and “Upgrade available” badge on the node page), see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
+
 <!-- translation-source-sha256: 87efe12f7f9b671894475976658c18e3947f2ffccff5887469b7158f759be866 ## Global Shell -->
+
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
+
 <!-- translation-source-sha256: c8ab7add5fc324741e85b2c819d5ab53e08dfb62527d8e2b6eee70b22c5b7386 ## Monitoring & Analytics -->
+
 <!-- translation-source-sha256: e86a6d0450456e24b0e3197ca929a4de19ad325fd8ade52f7a692a04bff6319f ## Compute -->
+
 <!-- translation-source-sha256: a14a44efbbe6d3e078fbc37136b41c0024ff9ada258ca779e45e0d9e98697178 ## Models -->
-<!-- translation-source-sha256: c47c7bac268fc35c04c75f28d66a4b7fc2829a8f1d3c62454730d05b4425442a ## Inference -->
+
+<!-- translation-source-sha256: 41b485d91db80cd09c04716b1d78156b3df5578e0f6c4be1ad39c2c30127b838 ## Inference -->
+
 <!-- translation-source-sha256: eddceb7ecf3e155e1388d7fbcb530b0d399f331fccbaa412c3c40024593447f4 ## Administration -->
-<!-- translation-source-sha256: 0fa92768ce99a49401b297fd04c27d19575dd8bc999ad9f220a3be504424d086 ### Settings -->
+
+<!-- translation-source-sha256: 1d09659cfaa03ab4944424332f76619332f2791e36633004af3f5d0b34444441 ### Settings -->
+
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->

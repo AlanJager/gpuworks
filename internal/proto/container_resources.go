@@ -29,3 +29,14 @@ const (
 func (r *ContainerResources) Limited() bool {
 	return r != nil && (r.CPUMillis > 0 || r.MemoryBytes > 0)
 }
+
+// Why an agent cannot enforce container limits (Hello.ResourceLimitsUnavailable).
+const (
+	// ErrorResourceLimitsRuntimeUnsupported: the node's container runtime has no
+	// container limits at all (runveil, host processes).
+	ErrorResourceLimitsRuntimeUnsupported = "RESOURCE_LIMITS_RUNTIME_UNSUPPORTED"
+	// ErrorResourceLimitsCgroupUnavailable: the runtime could limit containers, but
+	// its cgroups cannot here (no memory limit or CPU quota; a rootless runtime
+	// without delegated cpu and memory controllers), or the probe failed.
+	ErrorResourceLimitsCgroupUnavailable = "RESOURCE_LIMITS_CGROUP_UNAVAILABLE"
+)

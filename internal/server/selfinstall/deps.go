@@ -19,6 +19,10 @@ import (
 type Deps struct {
 	// Run executes commands (with optional privilege escalation).
 	Run Runner
+	// ServeArgs are the arguments the running server was started with,
+	// "serve" first: a console upgrade starts the new release with them
+	// once before it stops this one (the start preflight).
+	ServeArgs []string
 	// Client fetches a release site's manifest and archive (--base-url).
 	Client *http.Client
 	// Channel builds the distribution client for an upgrade from the channel;
@@ -151,6 +155,9 @@ func (d Deps) healthTimeout() time.Duration {
 	}
 	return 60 * time.Second
 }
+
+// hasSudo reports whether SudoProgram, the sudo the installer runs, exists.
+func (d Deps) hasSudo() bool { return d.hasBinary(SudoProgram) }
 
 func (d Deps) hasBinary(name string) bool {
 	if d.HasBinary != nil {

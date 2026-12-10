@@ -54,11 +54,6 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 	if err := embedded.finish(st); err != nil {
 		return err
 	}
-	if recovered, err := st.RecoverServerBenchmarkRuns(); err != nil {
-		return err
-	} else if recovered > 0 {
-		log.Warn("recovered orphaned server benchmarks", "count", recovered)
-	}
 	// Express the configured model endpoint as site rules, the one place a
 	// node's download addresses come from, so node downloads stay hermetic
 	// without a second, implicit endpoint setting.

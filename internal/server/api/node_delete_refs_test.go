@@ -26,7 +26,7 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 		uninstalls++
 		return nil
 	}}}}
-	pinned, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
+	pinned, err := createDeployment(st, &store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,7 +49,7 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 
 	// A deployment still running something on the node keeps it, and nothing
 	// goes, even when asked.
-	live, err := st.CreateDeployment(&store.Deployment{Name: "live", ServedName: "live", State: store.DeployActive})
+	live, err := createDeployment(st, &store.Deployment{Name: "live", ServedName: "live", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,7 +112,7 @@ func TestForceDeletingADeadNodeTakesItsStoppedDeploymentAndStuckRow(t *testing.T
 		t.Fatal("force uninstalled the agent")
 		return nil
 	}}}}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "stuck", ServedName: "stuck", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
+	dep, err := createDeployment(st, &store.Deployment{Name: "stuck", ServedName: "stuck", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 	var named *store.Deployment
 	h := apiHandlers{d: Deps{Store: st, NodeInstaller: nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
 		var err error
-		named, err = st.CreateDeployment(&store.Deployment{Name: "late", ServedName: "late", NodeID: node.ID, State: store.DeployActive})
+		named, err = createDeployment(st, &store.Deployment{Name: "late", ServedName: "late", NodeID: node.ID, State: store.DeployActive})
 		return err
 	}}}}
 	rec := deleteNodeRequest(&h, node.UUID, "")
@@ -167,7 +167,7 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 func TestAPDDeploymentKeepsEveryNodeItsUnitsName(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, "")))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", created.Code, created.Body)
 	}

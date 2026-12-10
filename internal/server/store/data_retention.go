@@ -111,37 +111,76 @@ func (r DataRetention) Location() (*time.Location, error) {
 	return time.LoadLocation(r.TimeZone)
 }
 
-// DataRetention reads the setting, or fallback when it is missing or broken.
+// DataRetention reads the setting, or fallback when it is missing, broken or
+// cannot be read.
 func (s *Store) DataRetention(fallback DataRetention) DataRetention {
-	raw := s.GetSetting(SettingDataRetention)
-	if raw == "" {
-		return fallback
-	}
-	var out DataRetention
-	if json.Unmarshal([]byte(raw), &out) != nil || out.Validate() != nil {
-		return fallback
-	}
+	out, _ := s.LoadDataRetention(fallback)
 	return out
+}
+
+// LoadDataRetention reads the setting, or fallback when it is missing or
+// broken. A read that fails is an error rather than fallback: a member that
+// follows the setting keeps the retention in effect instead of shortening it
+// to the configured default because the database did not answer once.
+func (s *Store) LoadDataRetention(fallback DataRetention) (DataRetention, error) {
+	raw, err := s.LookupSetting(SettingDataRetention)
+	if err != nil {
+		return fallback, err
+	}
+	if raw == "" {
+		return fallback, nil
+	}
+	return DecodeDataRetention(fallback)(raw)
+}
+
+// DecodeDataRetention reads a stored value of the setting. A broken value is
+// the configuration's (fallback), as before: it is not a failure to read,
+// and the setting page's next save replaces it.
+func DecodeDataRetention(fallback DataRetention) func(raw string) (DataRetention, error) {
+	return func(raw string) (DataRetention, error) {
+		var out DataRetention
+		if json.Unmarshal([]byte(raw), &out) == nil && out.Validate() == nil {
+			return out, nil
+		}
+		return fallback, nil
+	}
+}
+
+// EncodeDataRetention validates r and returns the setting's stored value.
+func EncodeDataRetention(r DataRetention) (string, error) {
+	if err := r.Validate(); err != nil {
+		return "", err
+	}
+	b, err := json.Marshal(r)
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
 }
 
 // SetDataRetention validates and stores the setting.
 func (s *Store) SetDataRetention(r DataRetention) error {
-	if err := r.Validate(); err != nil {
-		return err
-	}
-	b, err := json.Marshal(r)
+	raw, err := EncodeDataRetention(r)
 	if err != nil {
 		return err
 	}
-	return s.SetSetting(SettingDataRetention, string(b))
+	return s.SetSetting(SettingDataRetention, raw)
 }
 
 // EnsureDataRetention stores initial, the configured defaults, unless the
 // setting exists; it returns what is in effect. A setting a newer edit made
-// wins over the configuration from then on.
+// wins over the configuration from then on. A read that fails is returned and
+// nothing is written: on a cluster this runs with every business generation,
+// often around an election, and a default written then would replace the
+// retention every member keeps its data by.
 func (s *Store) EnsureDataRetention(initial DataRetention) (DataRetention, bool, error) {
-	if raw := s.GetSetting(SettingDataRetention); raw != "" {
-		return s.DataRetention(initial), false, nil
+	raw, err := s.LookupSetting(SettingDataRetention)
+	if err != nil {
+		return initial, false, fmt.Errorf("read data retention setting: %w", err)
+	}
+	if raw != "" {
+		r, err := s.LoadDataRetention(initial)
+		return r, false, err
 	}
 	if err := s.SetDataRetention(initial); err != nil {
 		return initial, false, err

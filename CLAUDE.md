@@ -51,7 +51,7 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 
 ## 代码规约
 
-- **评测信息与报告契约**：修改评测负载、采集、聚合、存储、API、UI、CLI 或导出前，必须阅读并遵守 [评测信息与报告规范](docs/dev/benchmark-reporting-standard.md)。区分计划、观测与推导，保留会话/轮次/请求关联，明确来源、统计分母、有效样本和未知值；相关改动须验证受影响的口径，不得把尚未采集的信息写成已实现能力。
+- **评测信息与报告契约**：修改评测负载、采集、聚合、存储、API、UI、CLI 或导出前，必须阅读并遵守 [评测信息与报告规范](docs/dev/benchmark-reporting-standard.md)。区分计划、观测与推导，保留会话/轮次/请求关联，明确来源、统计分母、有效样本和未知值；相关改动须验证受影响的口径，不得把尚未采集的信息写成已实现能力。主仓库只收产品评测功能（评测负载、`gpuworks-agent bench`）的代码，一次性压测脚本与结果不进主仓库。
 - **规模目标 1000 节点 / 3000 实例**，fleet 用例（`make test-fleet-perf-processes`、`test-fleet-log-scale-processes`、`test-fleet-benchmark-processes`，以及 `TestFleetGatewayLoadAcrossProcesses`）是它的守门人；server 进程里跑的负载（server 发压评测等）与控制面共享 CPU 和内存，同样要有带 RSS/CPU 预算的规模用例。会被逐节点、逐实例、逐事件或逐请求触发的路径（controller reconcile、部署创建/详情 API、bus 事件订阅者、状态/心跳写入、路由表、日志/指标读、评测压测的逐请求回调与进度上报）不得每次全量读节点、实例或目录，不得每次对已累积的全部历史重新汇总或排序（进度、统计按时间节流或增量维护），也不得每条事件一个写事务：钉住节点就只读这些节点，高频事件做合并或批量，派生索引按版本缓存，SQL 先看 `EXPLAIN QUERY PLAN` 有没有全表排序。改动这些路径后，用 `GPUWORKS_FLEET_NODES=200` 跑 churn 用例，对比 server CPU-seconds 与改动前（2026-10 的累积退化就是这样漏进来的，见 `artifacts/archive/2026-10-04-l2-fleet-register-timeout/`）。
 - **加速卡厂商与运行时接入规范**：新增或修改加速卡厂商、设备授予或容器运行时驱动前，必须阅读并遵守[接入一个新的加速卡厂商](docs/dev/add-accelerator-vendor.md)，评审按其中的「评审规范」逐条核对。厂商是什么、支持什么只写在 `internal/accelerator` 里它自己的定义中，没声明就是不支持；驱动只产出带类型的 `runtime.DeviceGrant`，不写容器命令行选项；按 `runtime.Target` 的设备视图判断，不比较驱动名；不在运行时驱动里加厂商分支。
 - **批量操作规范**：新增或修改对多个资源做同一动作的接口或界面（批量删除、批量升级等）前，必须阅读并遵守[批量操作的实现规则](docs/dev/batch-operations.md)。范围只有所选或本页的 id，以及由 server 按筛选条件重新求值的当前筛选结果（带上限和 `expected_total`）；单条是只有一条的批量，逐条复用单条实现；部分失败逐条返回码加参数，不整批回滚；一个写事务、条目间用 savepoint；只有远端 I/O、长时间等待或需要跨重启时才做异步批次。
@@ -71,11 +71,13 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 - **前端不做业务判断**：可用性与资格（能否共卡、能否休眠、可选的动作）、上下限与默认值、优先级与派生状态（卡片状态、是否可取消）都由 server 计算后随 DTO 或字典接口下发，前端只负责展示、交互和本地化；同一条规则不在 TS 里再写一份，确需即时校验时也以 server 下发的数据为准。
 - **失败与检查结果用码加参数，不用散文**（ADR 0067，词义见 `CONTEXT.md`「失败码与检查结果」）：码 UPPER_SNAKE，agent↔server 共用的定义在 `internal/proto`、server 内的在 `internal/server/messages`，调用点引用常量；检查 id lower_snake，状态只用 `proto.Check*` 五个值（`skip`/`na` 不是通过）；落库的参数用带类型字段（ADR 0032）；英文原文只作 fallback；新增码同一改动补 en/zh 文案。仓库自己的 error 文本永不解析（用 `errors.Is/As`），外部输出只在调用它的适配器里按文本识别并当场转码。
 - **测试夹具必须忠实还原真实外部 API 的行为**（含默认值、错误形态、参数校验），且后端测试必须覆盖前端/上层实际会传的默认值组合；宽松的 stub 视为测试缺陷。
-- **依赖方向由 `make check-architecture` 强制**：叶子包不依赖 `store`、`api` 与 `controller` 互不依赖、`pkg` 不依赖 `internal`、agent 不依赖 server、`proto` 无本仓库依赖；另有 `scripts/arch-constraints.txt` 棘轮预算（`max` 只降不升、`min` 只升不降，上调须带 `# raised: <原因>`，由脚本对比基线强制，误报修模式不调预算，规则说明见 `scripts/arch-constraints.md`）。
+- **依赖方向由 `make check-architecture` 强制**：叶子包不依赖 `store`、`api` 与 `controller` 互不依赖、`pkg` 不依赖 `internal`、agent 不依赖 server、`proto` 无本仓库依赖；另有 `scripts/arch-constraints.txt` 棘轮预算（`max` 只降不升、`min` 只升不降，放宽须在 `scripts/arch-constraints.md` 该键的小节写一行带单号、原因与回落条件的 `- 放宽` 记录，预算行只有键、限额、方向三个字段，由脚本对比基线强制，误报修模式不调预算，规则说明见 `scripts/arch-constraints.md`）。
 - **过程/里程碑标签（`M1`、`S0`、`G2`、`P3` 之类）禁止出现在生产代码**的标识符、注释与文件名里，由 `process_name_refs` 预算守护；测试文件不受限。
 - **内置镜像命名**：推理模板要用的内置（主推）镜像一律发布为 `gpuworks/gpuworks-runner:<backend><框架版本>[-<型号>]-<engine><版本>-rN`（文法只有一份，见 `cmd/gpuworks-image-manifest` 的 `releaseTagPattern`，如 `cuda13.0-sglang0.5.21-r2`、`metal15.0-vllm0.31.0-r1`），不另起仓库名；只有非主推的内置镜像可以单独命名。写进镜像目录的 tag 由生成器逐条过文法，发布脚本推送前过同一份；不合文法的存量 tag 在 `build/runner-images/matrix.yaml` 里逐条写 `legacy_reason`，条数由 `published_tags_outside_grammar` 预算守护、只减不增，新 tag 不加声明。内置推理模板的 `image` 与 `image_sources` 引用 runner 镜像时（不论经哪个 registry）同样过这份文法，由 `seed` 的 `TestBuiltinTemplateRunnerImagesFollowTheTagGrammar` 守护。
+- **特定模型/专用优化镜像不进系统镜像目录**：系统内置镜像目录（`catalog-seed.json`）只放面向一类硬件与引擎的通用底座镜像；专为某个特定模型或特定卡型打补丁/调优的镜像不应写进系统镜像目录，应在 `build/runner-images/matrix.yaml` 中标记 `catalog: false`，仅在对应推理模板里用 `image` 与公网 `image_sources`（Docker Hub / quay.io / 华为 SWR）直接引用。`seed` 的 `TestBuiltinTemplateSystemImagesResolveToImageCatalogRows` 会对 `catalog: false` 的镜像放行目录检查，并强制校验模板自身声明了 `image_sources`。
 - **内置推理模板的镜像必须能从公网直接拉取**：模板的 `image` 与 `image_sources` 只写 Docker Hub、quay.io、华为 SWR 这类普通用户无需内网即可拉取的地址，不写 `registry.zstack.ai` 等内网仓库（发布流程会推到那里，但不进模板；内网镜像由各站点自己配拉取源规则）。由 `seed` 的 `TestBuiltinTemplateImagesArePubliclyPullable` 守护。
 - **校验不过，改代码或数据，不改校验**：测试、lint、预算、生成器校验或 CI 门禁失败时，修被检查的东西，不放宽检查、不加绕过路径、不把约定改写成能通过的说法（`CLAUDE.md`、README 里的约定同样算）。确需放宽：单独一个提交，写明放宽了什么、为什么、什么条件下收回，并附决策记录；预算另按 `scripts/arch-constraints.md` 写 `- 放宽` 行。评审时把对校验、预算和约定文字的改动当作规则变更单独核对。
+- **目录内规约**：`build/runner-images/`（镜像矩阵的键与能力声明）与 `build/inference-templates/`（模板资产配方）各有自己的 `CLAUDE.md`，改这些目录前先读。
 - 敏感信息（云厂商 key、测试机地址等）放本地 `secrets/`（.gitignore），绝不进仓库。
 
 ## 文档与计划
@@ -89,7 +91,7 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 - **计划文档的状态只写在文件自身的 YAML frontmatter 里**（`title`/`status`/`created`/`updated`/`summary`/可选一句话 `outcome`，`status: superseded` 必须带 `superseded_by`，`status: dropped` 必须带 `outcome`）；`artifacts/README.md`（work/research/archive 三张表）、`artifacts/.ignore` 与 `artifacts/plan.md` 的生成区块都由此派生，不手改。新增计划或改动状态后跑 `go run ./scripts/artifactsindex -write` 重新生成；`make check-artifacts` 守护一致性、每个主题目录的入口文件与状态约束，以及 `artifacts/...` 路径引用不失效（artifacts 内的失效引用报错，主仓库指向 artifacts 的失效引用只告警）。
 - **`docs/` 内链由 `make check-doc-links` 守护**（`scripts/doclinks`）：相对 Markdown 链接及 `#锚点` 必须指向真实文件/标题，`docs/` 下不用 `[[wiki]]` 引用（`CONTEXT.md` 除外）；图片放 `docs/assets/`，用相对路径引用；指向私有 `artifacts/` 的链接不在检查范围内。
 - **改了 `docs/` 下已有英文译本的页面，同一提交里要同步 `docs-en/` 同路径的译文**，复核后用 `python3 docs-site/check_translations.py --write docs/<路径>.md` 把该中文页各小节新的 SHA-256 写进英文页末尾的标记注释（标题结构与代码块须与中文一致；有意本地化的代码块复核后加 `--approve-code-blocks` 登记）；`make check-translations` 守护（`make test` 包含，CI 的 docs-build 同样检查）。译本是否存在看 `docs-en/` 里有没有同路径文件。
-- **`docs/reference/api.md` 的派生内容用 `make api-docs` 重新生成，冲突时不手工合并**：英文页末尾的哈希和 AI 助手接口目录 `internal/server/aihelper/apidocs_gen.go` 都由它重写。合并或 rebase 在这两处冲突时，先解决中英文正文的冲突，再跑 `make api-docs` 并 `git add`；正文还有冲突标记时它会拒绝执行。
+- **`docs/reference/api.md` 的派生内容用 `make api-docs` 重新生成，冲突时不手工合并**：英文页末尾的哈希和 AI 助手接口目录 `internal/server/aihelper/apidocs_gen.go`、`apidocs_writes_gen.go` 都由它重写。合并或 rebase 在这两处冲突时，先解决中英文正文的冲突，再跑 `make api-docs` 并 `git add`；正文还有冲突标记时它会拒绝执行。
 - `artifacts/.ignore` 列出全部 superseded/dropped 文档，`rg` 默认跳过；需要搜到它们时用 `rg --no-ignore`。
 - `todo.md` 只记真实缺陷、风险与待决策项（T 编号）；计划自带的验收流程不进 todo，未做完的写进该计划的 `outcome`。已解决的 T 项按月归档到 `artifacts/archive/todo-resolved/<YYYY-MM>.md`；已确认但决定暂不修的 T 项迁入根目录 `known-issues.md`，保留原编号与原文并加一行搁置记录，条件变化时迁回 `todo.md`。
 - 代码注释里引用设计依据，指向 `docs/` 或 ADR；docs 还没覆盖到的细节先补进 docs，不指向 `artifacts/`。

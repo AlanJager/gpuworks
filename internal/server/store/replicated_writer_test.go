@@ -209,10 +209,21 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// The raw pool: closing, statistics, and SQLite files opened here
 		// (never a member's database).
 		`\.DB\(\)\.DB\(\)|[a-z]db\.DB\(\)|\bdb\.DB\(\)|GDB\.DB\(\)`: {"store/database_files.go": 1, "store/database_open.go": 3, "store/migration_snapshot.go": 1, "store/plugin_trust.go": 1},
-		`GetDBConn\(`: {"store/replicated_writer.go": 1, "store/stall_watch.go": 3},
-		// Calls on a pool object: the stall watch's pass-through, and import
-		// inside its own transaction.
-		`ConnPool\.(ExecContext|QueryContext|QueryRowContext|PrepareContext)\(`: {"store/import_sqlite.go": 1, "store/stall_watch.go": 4},
+		// The Store's own raw pools after opening them (its definition and
+		// two callers): closing them, and bounding a stopping member's leader
+		// waits. Neither runs a statement.
+		`rawPools\(`: {"store/database_open.go": 2, "store/replicated_stop_bound.go": 1},
+		// The database behind a pool, as (*gorm.DB).DB asks for it: the
+		// guarded pool's own, and the stall watch's and the term view's
+		// pass-throughs (each asks the pool it wraps, the guarded one on a
+		// member). What a caller does with the database is the raw pool
+		// entry's business above.
+		`GetDBConn\(`: {"store/replicated_writer.go": 1, "store/stall_watch.go": 3, "store/term_context.go": 2},
+		// Calls on a pool object: the stall watch's and the term view's
+		// pass-throughs (each calls the pool it wraps, the guarded one on a
+		// member; the term view with the call's context joined with the
+		// term's), and import inside its own transaction.
+		`ConnPool\.(ExecContext|QueryContext|QueryRowContext|PrepareContext)\(`: {"store/import_sqlite.go": 1, "store/stall_watch.go": 4, "store/term_context.go": 4},
 		// The member key is set in one place.
 		`writerGuard\.key\.Store\(`: {"store/zz_ha_dqlite_only.go": 1},
 		// Startup work is exempt in the one constructor that does any.
@@ -228,9 +239,12 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// are checked: the runtime, a joined member, the legacy joined runtime
 		// and the join's authorization refresher. The others are offline tools
 		// on a database that is out of service (import, restore, address
-		// activation) and the upgrade session, which acts for the operator.
+		// activation), the upgrade session, which acts for the operator, and a
+		// backup's read of its own database image: a closed file opened
+		// read-only and immutable, never a member's database (GWKS-750).
 		`OpenReplicated\(`: {"store/replicated.go": 1, "store/runtime_dqlite.go": 2, "store/cluster_join_store_dqlite.go": 2, "store/legacy_joined_runtime_dqlite.go": 1,
-			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2},
+			"store/import_runtime_dqlite.go": 1, "store/cluster_upgrade_session_dqlite.go": 1, "app/cluster_restore_linux.go": 2, "app/address_activation_linux.go": 2,
+			"store/restore_image.go": 1},
 	}
 	found := map[string]map[string]int{}
 	matchers := map[string]*regexp.Regexp{}

@@ -250,6 +250,18 @@ func bindNativeRuntimeCallbacks(st *Store, db *cluster.Database) {
 		return err == nil && db.ID != 0 && leader.ID == db.ID, err
 	}
 	st.presentedDatabaseCertificate = db.PresentedCertificate
+	st.SetDatabaseNodeLeader(db.NodeLeader)
+	if db.ID != 0 {
+		node := db.HandoverNode()
+		st.handoverNode = &node
+	}
+	if db.Readiness != nil {
+		// readyz's read runs on its own connections (ADR 0109 decision
+		// 14); it only reads, so it has no writer admission.
+		if readiness, err := bindReplicated(&replicatedWriterPool{DB: db.Readiness, guard: st.writerGuard}); err == nil {
+			st.readinessDB = readiness
+		}
+	}
 }
 
 func bindNativeClusterIdentity(st *Store, db *cluster.Database, expected ClusterIdentity, ctx context.Context) {
@@ -258,6 +270,8 @@ func bindNativeClusterIdentity(st *Store, db *cluster.Database, expected Cluster
 	st.bindInferenceMembership(expected, db.ID, db.Address, db.TransportMemberKey())
 	bindNativeActionLeader(st, db)
 	if db.ID != 0 {
+		node := db.MembershipNode()
+		st.membershipNode = &node
 		st.NoteClusterSessionRoute(sessionRouteFromMembers(db.ID, db.Address, membersOrEmpty(ctx, db)))
 	}
 }

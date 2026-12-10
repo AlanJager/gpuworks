@@ -91,7 +91,7 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 		return false, err
 	}
 	if launch == nil {
-		c.recordPinnedRankRefusal(dep, refusal, leader.rank, nodes[0])
+		c.recordPinnedRankRefusal(dep, refusal, &rankPlace{Rank: leader.rank.Rank, Node: nodes[0], Unit: &slot.Unit})
 		return false, nil
 	}
 	launches := []rankLaunch{*launch}
@@ -113,12 +113,12 @@ func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDep
 			return false, err
 		}
 		if launch == nil {
-			c.recordPinnedRankRefusal(dep, refusal, follower.rank, node)
+			c.recordPinnedRankRefusal(dep, refusal, &rankPlace{Rank: follower.rank.Rank, Node: node, Unit: &slot.Unit})
 			return false, nil
 		}
 		launches = append(launches, *launch)
 	}
-	return c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches, deployment.replaces[unitRefOf(slot.Unit)])
 }
 
 // portBlock lists size consecutive ports from first.

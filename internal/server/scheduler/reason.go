@@ -20,6 +20,16 @@ func gib(bytes int64) string {
 	return fmt.Sprintf("%.1f", float64(bytes)/(1<<30))
 }
 
+func reasonDGPUStartupBudget(required, budget, limit int64) Reason {
+	return Reason{
+		Code: ReasonDGPUStartupBudgetExceeded,
+		Params: map[string]any{
+			"required_gib": gib(required), "budget_gib": gib(budget), "quota_gib": gib(limit),
+		},
+		Message: fmt.Sprintf("estimated startup needs %s GiB per GPU, but the %s GiB dGPU slice gives it a %s GiB budget", gib(required), gib(limit), gib(budget)),
+	}
+}
+
 // groupParams names a candidate group of gpus GPUs on this node: its size and
 // the deployment's TP and PP that run on it. The group is TP × PP on one node
 // (TP × PP ÷ nodes across nodes), so the size and the TP differ whenever PP or
@@ -288,6 +298,9 @@ func TargetLaunchRefusal(err error) (*Reason, bool) {
 	if product.Code() == messages.ErrorAcceleratorDeviceSelectionRequired {
 		reason := Reason{Code: ReasonAcceleratorDeviceSelectionRequired, Params: product.Params()}
 		return &reason, true
+	}
+	if product.Code() == messages.ErrorDGPUQuotaImageUnsupported {
+		return &Reason{Code: ReasonDGPUQuotaImageUnsupported, Params: product.Params()}, true
 	}
 	if product.Code() != messages.ErrorAcceleratorFeatureUnsupported {
 		return nil, false

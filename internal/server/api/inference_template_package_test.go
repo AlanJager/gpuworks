@@ -135,7 +135,7 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 	snapshot, _ := json.Marshal(map[string]any{"runtime_assets": []map[string]any{{
 		"file": "assets/serve.py", "package_digest": cloned.PackageDigest, "model_id": cloned.ModelID,
 	}}})
-	deployment, err := database.CreateDeployment(&store.Deployment{Name: "asset-package-reference", CatalogSelectionSnapshot: string(snapshot)})
+	deployment, err := createDeployment(database, &store.Deployment{Name: "asset-package-reference", CatalogSelectionSnapshot: string(snapshot)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -269,7 +269,7 @@ func TestSameNamedBuiltInAndUserSpecsReadAssetsFromTheirOwnPackages(t *testing.T
 	}
 	// A deployment naming the user spec runs the user spec, whose assets are
 	// the ones its own package holds (read above).
-	evaluated, err := handler.deployments().Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: dto.DeployRequest{TemplateID: stored.ID, TemplateSpecSource: "user", TemplateSpecName: "general"}})
+	evaluated, err := handler.deployments().Evaluate(context.Background(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: dto.DeployRequest{TemplateID: stored.ID, TemplateSpecSource: "user", TemplateSpecName: "general"}})
 	if err != nil {
 		t.Fatal(err)
 	}

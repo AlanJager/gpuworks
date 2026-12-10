@@ -18,7 +18,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 	}
 	snapshot, _ := json.Marshal(status.RuntimeFailure)
 	in := &store.Instance{Message: status.Message, RuntimeFailure: string(snapshot)}
-	got := instanceRuntimeFailure(in)
+	got := instanceRuntimeFailure(in, nil)
 	if got == nil || got.Code != "ACCELERATOR_RESOURCE_UNAVAILABLE" || got.Params["resource"] != "memlock" || got.Params["vendor"] != "Kunlunxin" || got.Message != "finite memlock" {
 		t.Fatalf("mapped=%+v", got)
 	}
@@ -32,7 +32,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 	}
 	for _, legacy := range []string{"", "malformed", "{}"} {
 		in.RuntimeFailure = legacy
-		if instanceRuntimeFailure(in) != nil {
+		if instanceRuntimeFailure(in, nil) != nil {
 			t.Fatalf("legacy=%q", legacy)
 		}
 	}
@@ -47,7 +47,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 
 func TestInstanceRuntimeFailureThroughAuthenticatedRouter(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-wire")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "runtime-refusal", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, h.store), UUID: "runtime-refusal", State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: "runtime-refusal", State: proto.InstFailed, Message: "XDR missing", RuntimeFailure: &proto.RuntimeFailure{Code: proto.ErrorAcceleratorResourceUnavailable, Vendor: "kunlunxin", Resource: "/dev/xdrdrv"}}); err != nil {
@@ -97,7 +97,7 @@ func TestInstanceRuntimeFailureLiteralWire(t *testing.T) {
 		Evidence: []string{"RuntimeError: CUDA error"},
 	}
 	raw, _ := json.Marshal(failure)
-	got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 137)", RuntimeFailure: string(raw)})
+	got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 137)", RuntimeFailure: string(raw)}, nil)
 	wire, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
@@ -150,19 +150,36 @@ func TestFailureCauseWithoutDeviceLiteralWire(t *testing.T) {
 	}
 }
 
+func TestPrewarmPinnedAllocationCauseWire(t *testing.T) {
+	var failure proto.RuntimeFailure
+	const stored = `{"code":"SLEEP_PREWARM_FAILED","detail":"/sleep?level=1: http 500","causes":[{"code":"PINNED_HOST_ALLOCATION_FAILED","needed_bytes":33554432,"native_code":"EL0018"}]}`
+	if err := json.Unmarshal([]byte(stored), &failure); err != nil {
+		t.Fatal(err)
+	}
+	msg := runtimeFailureMessage(failure.Bounded(), "legacy diagnostic", 0)
+	wire, err := json.Marshal(msg.Params["causes"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = `[{"code":"PINNED_HOST_ALLOCATION_FAILED","params":{"native_code":"EL0018","needed_bytes":33554432},"message":"failed to allocate 32 MiB of pinned host memory (EL0018)"}]`
+	if msg.Code != proto.ErrorSleepPrewarmFailed || msg.Params["detail"] != failure.Detail || string(wire) != want {
+		t.Fatalf("prewarm code=%s detail=%v causes=%s", msg.Code, msg.Params["detail"], wire)
+	}
+}
+
 // Rows written before reasons were general: a failure from an older agent
 // has no runtime_failure (its message is all there is), and a stored code an
 // older agent spelled in lower case is read in the one spelling.
 func TestInstanceRuntimeFailureOldRows(t *testing.T) {
-	if got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 1)"}); got != nil {
+	if got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 1)"}, nil); got != nil {
 		t.Fatalf("old row = %+v", got)
 	}
-	got := instanceRuntimeFailure(&store.Instance{Message: "port taken", RuntimeFailure: `{"code":"engine_port_refused","port":30000}`})
+	got := instanceRuntimeFailure(&store.Instance{Message: "port taken", RuntimeFailure: `{"code":"engine_port_refused","port":30000}`}, nil)
 	if got == nil || got.Code != proto.ErrorEnginePortRefused || got.Params["port"] != 30000 {
 		t.Fatalf("lower-case row = %+v", got)
 	}
 	// A server-decided failure without a message falls back to its code.
-	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "")
+	got = runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorUnitRankGone}, "", 0)
 	if got.Message != proto.ErrorUnitRankGone {
 		t.Fatalf("fallback = %+v", got)
 	}
@@ -173,7 +190,7 @@ func TestInstanceRuntimeFailureOldRows(t *testing.T) {
 // unchanged.
 func TestInstanceEventCarriesTheFailure(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-event")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "event-failure", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, h.store), UUID: "event-failure", State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	exit := 2
@@ -218,7 +235,7 @@ func TestInstanceEventCarriesTheFailure(t *testing.T) {
 // failure without peers has no such param (ADR 0057, 2026-12-02 revision).
 func TestRuntimeFailureMessageCarriesPeers(t *testing.T) {
 	got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout, Phase: proto.PhaseHealthCheck,
-		Peers: []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported"}}}}, "health check timed out")
+		Peers: []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported"}}}}, "health check timed out", 0)
 	wire, err := json.Marshal(got.Params["peers"])
 	if err != nil {
 		t.Fatal(err)
@@ -226,7 +243,7 @@ func TestRuntimeFailureMessageCarriesPeers(t *testing.T) {
 	if want := `[{"rank":1,"node":"gpu-b","evidence":["SymmMemCommunicator: Device capability 8.6 not supported"]}]`; string(wire) != want {
 		t.Fatalf("peers = %s\nwant    %s", wire, want)
 	}
-	if got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, ""); got.Params["peers"] != nil {
+	if got := runtimeFailureMessage(proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout}, "", 0); got.Params["peers"] != nil {
 		t.Fatalf("a failure without peers = %v", got.Params)
 	}
 }

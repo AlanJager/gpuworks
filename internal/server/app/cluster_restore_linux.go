@@ -9,6 +9,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 
 	"golang.org/x/sys/unix"
@@ -17,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -39,6 +42,14 @@ type ClusterRestoreResult struct {
 	Manifest ClusterBackupManifest
 	Member   cluster.Member
 	Rejoin   []string
+	// Generation is the cluster generation the restore wrote into the
+	// database and the restored member's identity; 0 when the image's
+	// schema predates generations and none was written
+	// (docs/adr/0137-membership-and-cluster-generation.md).
+	Generation uint64
+	// Notices are what the restore found and went on past, each a code with
+	// its parameters: CLUSTER_RESTORE_REPLICA_COPY_DISCARDED.
+	Notices []*messages.ProductError
 }
 
 // clusterRestoreAnswering returns the first address a process still listens
@@ -64,8 +75,19 @@ func clusterRestoreAnswering(ctx context.Context, addresses []string) string {
 // cluster backup as the only member of the restored cluster. It is run with
 // every member stopped, on the host that holds the addresses of the member
 // that took the backup, into a data directory that does not exist or is
-// empty. The database keeps the image's schema: no migration runs. The other
-// members' admissions are revoked; they join again like new members.
+// empty, at the path the member's data directory had: the database names
+// some files by their full path. The database keeps the image's schema: no
+// migration runs. The other members' admissions are revoked; they join again
+// like new members.
+//
+// The restore writes a new, higher cluster generation into the database and
+// into the restored member's identity: a member started later from a data
+// directory of before the restore hears it from any restored member and
+// refuses business (docs/adr/0137-membership-and-cluster-generation.md).
+//
+// Every file the restored database names must be in the archive, at its path
+// and with its bytes, as the member's material inventory reads them; an
+// archive that lacks one is refused.
 //
 // The data directory appears complete or not at all. A failure leaves the
 // target as it was and removes the private staging directory.
@@ -121,17 +143,24 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	if _, err := readClusterBackup(archive, unpacked); err != nil {
 		return result, err
 	}
-	for from, to := range map[string]string{"master.key": "master.key", enrollmentDirectory: enrollmentDirectory} {
-		if err := os.Rename(filepath.Join(unpacked, from), filepath.Join(data, to)); err != nil {
+	for _, own := range append(slices.Clone(clusterBackupOwnFiles), clusterBackupOwnDirectories...) {
+		if err := os.Rename(filepath.Join(unpacked, own), filepath.Join(data, own)); err != nil {
 			return result, err
 		}
 	}
-	for _, directory := range clusterBackupMaterialDirectories {
-		err := os.Rename(filepath.Join(unpacked, "data", directory), filepath.Join(data, directory))
+	for _, material := range append(slices.Clone(clusterBackupMaterialDirectories), clusterBackupMaterialFiles...) {
+		err := os.Rename(filepath.Join(unpacked, "data", material), filepath.Join(data, material))
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			return result, err
 		}
 	}
+	// The member's inventory resolves the database's full paths against the
+	// data directory it serves from, which is the target, not the stage.
+	parent, err := filepath.EvalSymlinks(filepath.Dir(dataDir))
+	if err != nil {
+		return result, err
+	}
+	served := filepath.Join(parent, filepath.Base(dataDir))
 	bundle, err := readEnrollmentBundle(data, false)
 	if err != nil {
 		return result, err
@@ -158,11 +187,27 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	// A private single member receives the image; the same conversion an
 	// installation uses then gives it this member's address and key.
 	single := filepath.Join(stage, "single", name)
-	rejoin, revoked, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey)
+	replicas, corrupt := restoredMaterialReplicas(manifest.Files, served)
+	// A copy whose bytes are not its name's would answer a rejoining member's
+	// probe wrongly and refuse the upload that replaces it: leave it out, and
+	// say so.
+	for _, name := range corrupt {
+		if err := os.Remove(filepath.Join(data, filepath.FromSlash(strings.TrimPrefix(name, "data/")))); err != nil {
+			return result, err
+		}
+	}
+	floor := restoredGenerationFloor(bundle.info.Generation, now)
+	rejoin, revoked, generation, err := restoreClusterImage(ctx, single+".dqlite", name, filepath.Join(unpacked, filepath.FromSlash(clusterBackupDatabaseName)), expected, memberKey, data, served, replicas, floor)
 	if err != nil {
 		return result, err
 	}
 	result.Rejoin = rejoin
+	if generation != 0 {
+		if err := recordEnrollmentGeneration(data, generation); err != nil {
+			return result, err
+		}
+	}
+	result.Generation = generation
 	cert, err := os.ReadFile(filepath.Join(data, enrollmentDirectory, "server.pem"))
 	if err != nil {
 		return result, err
@@ -238,33 +283,111 @@ func RestoreClusterMember(ctx context.Context, cfg Config, archive string, optio
 	if err := unix.Renameat2(unix.AT_FDCWD, data, unix.AT_FDCWD, dataDir, unix.RENAME_NOREPLACE); err != nil {
 		return result, fmt.Errorf("publish the restored data directory: %w", err)
 	}
-	return result, syncEnrollmentDirectory(filepath.Dir(dataDir))
+	if err := syncEnrollmentDirectory(filepath.Dir(dataDir)); err != nil {
+		return result, err
+	}
+	// Only a restore that completed says what it went on past.
+	if notice := discardedReplicaCopies(corrupt); notice != nil {
+		result.Notices = append(result.Notices, notice)
+	}
+	return result, nil
 }
 
 // restoreClusterImage loads the image into a new private single-member
-// database and revokes every admission but the restoring member's.
-func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey string) (rejoin, revoked []string, resultErr error) {
+// database, checks that data holds every file the database names, as the
+// member serving from served will read them, indexes replicas as the
+// restored member's copies in place of the image's material index, and
+// revokes every admission but the restoring member's, and writes the
+// restored cluster's generation, at least floor.
+func restoreClusterImage(ctx context.Context, dir, name, image string, expected store.ClusterIdentity, memberKey, data, served string, replicas map[string]string, floor uint64) (rejoin, revoked []string, generation uint64, resultErr error) {
 	db, err := cluster.OpenSingleDatabase(ctx, dir, name)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, db.Close()) }()
 	st, err := store.OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), store.ReplicatedBackend())
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	defer func() { resultErr = errors.Join(resultErr, st.Close()) }()
 	if err := st.RestoreDatabaseImage(ctx, image); err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	actual, err := st.ClusterIdentity(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, 0, err
 	}
 	if actual.ClusterID != expected.ClusterID || actual.CAFingerprint != expected.CAFingerprint || actual.Protocol != expected.Protocol {
-		return nil, nil, fmt.Errorf("%w: the database image belongs to another cluster", ErrClusterBackupInvalid)
+		return nil, nil, 0, fmt.Errorf("%w: the database image belongs to another cluster", ErrClusterBackupInvalid)
 	}
-	return st.RevokeOtherClusterAdmissions(ctx, expected.ClusterID, memberKey)
+	// The same inventory a member's material replication takes: what fails
+	// it here would close the member once the others join again.
+	if _, err := inspectRequiredMaterials(ctx, data, served, st); err != nil {
+		return nil, nil, 0, fmt.Errorf("%w: the archive does not give the restored member at %s every file its database names: %w", ErrClusterRestoreRefused, served, err)
+	}
+	return st.TakeRestoredImage(ctx, expected.ClusterID, memberKey, store.RestoredMaterialIndex{MemberID: db.ID, Paths: replicas}, floor)
+}
+
+// restoredGenerationFloor is the least generation a restore writes: above
+// the generation the backed-up member's identity records, and no lower than
+// the restoring host's clock in milliseconds, so that restoring the same
+// archive twice, or an older archive after a newer one, still goes higher
+// (docs/adr/0137-membership-and-cluster-generation.md decision 11). The
+// database's own generation plus one is the third bound; the store applies
+// it.
+func restoredGenerationFloor(identity uint64, now time.Time) uint64 {
+	floor := identity + 1
+	if millis := now.UnixMilli(); millis > 0 {
+		floor = max(floor, uint64(millis))
+	}
+	return floor
+}
+
+// restoredMaterialReplicas names the content-addressed copies an archive
+// gives the restored member, at the canonical paths it serves them from. The
+// image's own index names the copies of the member whose ID the restored
+// member takes, which is the previous seed and not necessarily the member
+// that took the backup. Unpacking checked every entry against the manifest's
+// digest, so an entry named by its own digest is a copy of those bytes;
+// corrupt lists the archive names of entries placed as a copy whose bytes
+// have another digest. Anything else under the directory is neither.
+func restoredMaterialReplicas(files []ClusterBackupFile, served string) (paths map[string]string, corrupt []string) {
+	paths = make(map[string]string)
+	for _, file := range files {
+		rest, ok := strings.CutPrefix(file.Name, "data/material-replicas/")
+		if !ok {
+			continue
+		}
+		prefix, digest, ok := strings.Cut(rest, "/")
+		if !ok || !validMaterialDigest(digest) || prefix != digest[:2] {
+			continue
+		}
+		if file.SHA256 != digest || file.Size <= 0 {
+			corrupt = append(corrupt, file.Name)
+			continue
+		}
+		paths[digest] = filepath.Join(served, "material-replicas", prefix, digest)
+	}
+	return paths, corrupt
+}
+
+// discardedReplicaCopies is the notice of the replication copies a restore
+// left out, nil when there are none.
+func discardedReplicaCopies(names []string) *messages.ProductError {
+	if len(names) == 0 {
+		return nil
+	}
+	missing := &materialsMissingError{}
+	for _, name := range names {
+		missing.files = append(missing.files, MaterialFile{Path: strings.TrimPrefix(name, "data/")})
+	}
+	paths, more := missing.named()
+	if more > 0 {
+		paths = fmt.Sprintf("%s (+%d)", paths, more)
+	}
+	return messages.NewProductError(messages.ErrorClusterRestoreReplicaCopyDiscarded,
+		fmt.Sprintf("the archive held %d replication copies whose bytes differ from their names; the restore left them out: %s", len(names), paths),
+		map[string]any{"count": len(names), "paths": paths})
 }
 
 // restoredClusterIdentity reads the cluster identity through the restored
@@ -286,4 +409,17 @@ func restoredClusterIdentity(ctx context.Context, db *cluster.Database, expected
 		return store.ErrClusterIdentityConflict
 	}
 	return nil
+}
+
+// recordEnrollmentGeneration makes generation the cluster generation the
+// installation in dataDir records (docs/adr/0137-membership-and-cluster-generation.md).
+// A record never goes down: a lower generation leaves the file as it is.
+func recordEnrollmentGeneration(dataDir string, generation uint64) error {
+	return rewriteEnrollmentInfo(dataDir, "record cluster generation", func(settings *EnrollmentInfo) (bool, error) {
+		if generation <= settings.Generation {
+			return false, nil
+		}
+		settings.Generation = generation
+		return true, nil
+	})
 }

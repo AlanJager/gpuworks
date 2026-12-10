@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -38,6 +39,11 @@ type laneTestServer struct {
 	telemetry []string
 	dataSess  *yamux.Session // the current data lane, for tests to drop
 	holdData  bool           // reject data hellos (stale_session) while set
+	// muteData reads data hellos and never answers, as a member whose read
+	// of the node token waits for a majority it cannot reach; dataHangups
+	// records when the agent hung up each one.
+	muteData    bool
+	dataHangups []time.Time
 	// dataStatus, while non-zero, answers data-lane dials with that HTTP
 	// status before any upgrade, as a member refusing with 503 does.
 	dataStatus int
@@ -57,6 +63,14 @@ type laneTestServer struct {
 	// data lane attached under, so a ctrl connection that ends ends only the
 	// lane that belongs to it, as the hub's session does.
 	ctrlEpoch, dataEpoch int
+	// bareAck plays an older server: the data ack has no body, so the lane
+	// has no id. Otherwise each ack names its lane lane-<laneSeq>, and
+	// dataLaneID is the current lane's.
+	bareAck    bool
+	laneSeq    int
+	dataLaneID string
+	// ctrlWrite sends one envelope on the current ctrl stream.
+	ctrlWrite func(t string, d any)
 }
 
 func (s *laneTestServer) handle(w http.ResponseWriter, r *http.Request) {
@@ -135,6 +149,9 @@ func (s *laneTestServer) serveCtrl(nc net.Conn, lane string) {
 	}
 	write(proto.TRegistered, proto.Registered{NodeUUID: "node-1", NodeToken: "secret", Proto: 1, SessionID: sid})
 	write(proto.THello, proto.Hello{ProtoMin: 1, ProtoMax: 1, Caps: s.caps})
+	s.mu.Lock()
+	s.ctrlWrite = write
+	s.mu.Unlock()
 	// Record status/heartbeats until the agent hangs up.
 	for {
 		var env proto.Envelope
@@ -188,12 +205,19 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 	s.mu.Lock()
 	s.dataHellos = append(s.dataHellos, hello)
 	s.helloTimes = append(s.helloTimes, time.Now())
-	drop := s.dropAfterAttach
+	drop, mute := s.dropAfterAttach, s.muteData
 	reject := s.dataReject
 	if s.holdData {
 		reject = proto.RejectStaleSession
 	}
 	s.mu.Unlock()
+	if mute {
+		_, _ = io.Copy(io.Discard, nc)
+		s.mu.Lock()
+		s.dataHangups = append(s.dataHangups, time.Now())
+		s.mu.Unlock()
+		return
+	}
 	if reject != "" {
 		d, _ := json.Marshal(proto.Reject{Reason: reject})
 		env, _ := json.Marshal(proto.Envelope{T: proto.TReject, D: d})
@@ -204,7 +228,18 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 		_, _ = io.Copy(io.Discard, nc)
 		return
 	}
-	ack, _ := json.Marshal(proto.Envelope{T: proto.TDataAck})
+	// As the hub does: the ack names the lane, unless the test plays an
+	// older server, whose ack has no body.
+	ackEnv := proto.Envelope{T: proto.TDataAck}
+	s.mu.Lock()
+	s.laneSeq++
+	laneID := ""
+	if !s.bareAck {
+		laneID = fmt.Sprintf("lane-%d", s.laneSeq)
+		ackEnv.D, _ = json.Marshal(proto.DataAck{LaneID: laneID})
+	}
+	s.mu.Unlock()
+	ack, _ := json.Marshal(ackEnv)
 	if _, err := nc.Write(append(ack, '\n')); err != nil {
 		return
 	}
@@ -221,6 +256,7 @@ func (s *laneTestServer) serveData(nc net.Conn) {
 	}
 	s.mu.Lock()
 	s.dataSess = ys
+	s.dataLaneID = laneID
 	s.dataEpoch = s.ctrlEpoch
 	s.mu.Unlock()
 	for {
@@ -410,31 +446,71 @@ func TestDataLane_OldServerWithoutSessionID(t *testing.T) {
 	_ = stop()
 }
 
-// TestDataLane_RejectRetriesWithBackoffAndCtrlSurvives asserts a stale_session
-// reject does not disturb the ctrl connection and the agent retries the data
-// lane with backoff (first retry within ~1 s, second within ~3 s).
-func TestDataLane_RejectRetriesWithBackoffAndCtrlSurvives(t *testing.T) {
-	s := &laneTestServer{sessionID: "sess-1", dataReject: proto.RejectStaleSession}
+// TestDataLane_RefusalRetriesWithBackoffAndCtrlSurvives asserts a refused
+// data-lane dial (a member's bare 503) does not disturb the ctrl connection
+// and the agent retries the data lane with backoff (first retry within ~1 s,
+// second within ~3 s).
+func TestDataLane_RefusalRetriesWithBackoffAndCtrlSurvives(t *testing.T) {
+	s := &laneTestServer{sessionID: "sess-1", dataStatus: http.StatusServiceUnavailable}
 	c, stop := runAgainst(t, s, true)
 	start := time.Now()
 	hellos := waitHellos(s, 2, 5*time.Second)
 	if len(hellos) < 2 {
-		t.Fatalf("expected >= 2 data hellos after rejects, got %d in %v", len(hellos), time.Since(start))
-	}
-	for _, h := range hellos {
-		if h.SessionID != "sess-1" {
-			t.Fatalf("retry sent session %q, want sess-1", h.SessionID)
-		}
+		t.Fatalf("expected >= 2 data dials after refusals, got %d in %v", len(hellos), time.Since(start))
 	}
 	// ctrl is untouched: Run is still live and the agent holds no data session.
 	c.dataMu.Lock()
 	live := c.dataSess
 	c.dataMu.Unlock()
 	if live != nil {
-		t.Fatal("rejected data lane left a live data session")
+		t.Fatal("refused data lane left a live data session")
 	}
 	if err := stop(); err != nil && !errors.Is(err, context.Canceled) {
-		t.Fatalf("Run ended with %v; the ctrl lane must survive data rejects", err)
+		t.Fatalf("Run ended with %v; the ctrl lane must survive data-lane refusals", err)
+	}
+}
+
+// TestDataLane_StaleSessionEndsTheCtrlConnection asserts that a data lane
+// turned away as stale_session, outside the quick retries after a
+// retirement, ends the ctrl connection at once: the server holds no session
+// under the id, so the connection is dead to it however alive it looks here,
+// and only registering again gets the node a session (ADR 0110 decision
+// 10.9). Run returns a failure the agent reconnects from as from a lost
+// session, not a handshake rejection, which waits minutes.
+func TestDataLane_StaleSessionEndsTheCtrlConnection(t *testing.T) {
+	s := &laneTestServer{sessionID: "sess-1", dataReject: proto.RejectStaleSession}
+	srv := httptest.NewServer(http.HandlerFunc(s.handle))
+	t.Cleanup(srv.Close)
+	c := New(Credentials{ServerURL: srv.URL, NodeUUID: "node-1", NodeToken: "secret", DataLane: true}, nil, nil, capabilityProber{}, slog.Default())
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan error, 1)
+	go func() { done <- c.Run(ctx) }()
+	var err error
+	select {
+	case err = <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the ctrl connection outlived a stale_session on its data lane")
+	}
+	if !errors.Is(err, errServerEndedSession) {
+		t.Fatalf("Run ended with %v, want the server-ended session", err)
+	}
+	if reason := connectionReason(err); reason != proto.RejectStaleSession {
+		t.Fatalf("Run's failure reads as %q, want %q", reason, proto.RejectStaleSession)
+	}
+	var rej *RejectError
+	if errors.As(err, &rej) {
+		t.Fatalf("Run's failure is a handshake rejection (%v): the agent would wait minutes to reconnect", rej)
+	}
+	_, hellos := s.snapshot()
+	if len(hellos) != 1 || hellos[0].SessionID != "sess-1" {
+		t.Fatalf("data hellos %+v, want one with sess-1 before the ctrl connection ended", hellos)
+	}
+	s.mu.Lock()
+	registrations := s.ctrlEpoch
+	s.mu.Unlock()
+	if registrations != 1 {
+		t.Fatalf("%d ctrl registrations, want 1: Run itself does not reconnect", registrations)
 	}
 }
 

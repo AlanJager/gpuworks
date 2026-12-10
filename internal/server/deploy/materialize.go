@@ -129,6 +129,16 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 			return Materialized{}, err
 		}
 	}
+	// vLLM's speculative method names typed or templated for SGLang take
+	// SGLang's names, the same renames a stored configuration gets.
+	if len(storedValueRenames[engine.Name()]) > 0 && len(in.Raw) > 0 {
+		raw := make(map[string]any, len(in.Raw))
+		for key, value := range in.Raw {
+			raw[key] = value
+		}
+		renameStoredValues(engine.Name(), raw)
+		in.Raw = raw
+	}
 	params := capDefaultsToCards(engineParams(engine.Name()), in.Cards)
 	// A caller without a concrete engine command cannot establish that the
 	// image supports native context fitting. Stored rows and legacy callers

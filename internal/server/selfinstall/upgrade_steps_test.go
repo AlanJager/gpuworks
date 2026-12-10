@@ -204,8 +204,8 @@ func TestUpgradeRunsTheStagedReleasesStepsWithTheServiceStopped(t *testing.T) {
 
 // A staged release that does not answer the protocol (the community build,
 // an enterprise build from before it, a version that fails or prints no
-// JSON) has no steps: the upgrade is the one it always was, the helper it
-// took out goes with the staging directory, and no check is asked.
+// JSON) has no steps: no check is asked, and the archive's helper goes in
+// place with the binary as on any upgrade.
 func TestUpgradeToAReleaseWithoutTheProtocolIsTodaysUpgrade(t *testing.T) {
 	for name, version := range map[string]string{
 		"unknown subcommand": "",
@@ -222,8 +222,10 @@ func TestUpgradeToAReleaseWithoutTheProtocolIsTodaysUpgrade(t *testing.T) {
 			if h.run.ran(h.stagedCheckCommand()) {
 				t.Fatalf("check was asked of a release without the protocol: %v", h.run.executed())
 			}
-			if _, err := os.Stat(filepath.Join(h.layout.Dir, helperName)); !errors.Is(err, os.ErrNotExist) {
-				t.Fatalf("the helper was put in place without steps: %v", err)
+			// The helper goes with the release it ships in, steps or not
+			// (docs/adr/0108 decision 2, amended 2026-12-04).
+			if got := readFile(t, filepath.Join(h.layout.Dir, helperName)); got != "new helper" {
+				t.Fatalf("helper = %q, want the archive's", got)
 			}
 			if _, err := os.Stat(filepath.Join(h.layout.TmpDir(), helperName)); !errors.Is(err, os.ErrNotExist) {
 				t.Fatalf("the staged helper was left behind: %v", err)
@@ -233,7 +235,7 @@ func TestUpgradeToAReleaseWithoutTheProtocolIsTodaysUpgrade(t *testing.T) {
 }
 
 // pending false: the steps have nothing to do, so the upgrade is today's,
-// rollback included, and the helper stays as it was.
+// rollback included.
 func TestUpgradeWhoseStagedStepsHaveNoWorkRollsBackAsBefore(t *testing.T) {
 	h, archive, _ := stepsUpgrade(t)
 	h.stagedSteps(protocolOne, pendingAnswer(t, false))

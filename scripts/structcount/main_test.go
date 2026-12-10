@@ -297,3 +297,86 @@ func TestTenantQueriesCountStatementsOutsideTheHelpers(t *testing.T) {
 		t.Fatal("a type both tenant-owned and a child was not an error")
 	}
 }
+
+// Every way of reading the account state outside the refusal file counts:
+// field selectors, several on one line, keys in a literal of the entity
+// type (by value, by pointer, through the package), and column or field
+// names in SQL text, Select arguments and raw strings. The refusal file and the
+// migrations (by -skip), declarations, struct tags, keys of other types'
+// literals, comments, generated files and words that only contain a column
+// name do not. Several roots are read, and an empty one is refused.
+func TestStateReadsCountsEveryReadOutsideTheRefusal(t *testing.T) {
+	fields := splitSet("DisabledAt,LockedAt,LockedUntil,LockReason,DisableReason")
+	columns := splitSet("disabled_at,locked_at,locked_until,lock_reason,disable_reason")
+	entities := splitSet("store.User,store.Tenant")
+	skip := regexp.MustCompile(`^testdata/statereads/store/(account_state|migration_[a-z0-9_]+)\.go$`)
+	var lines []string
+	got, err := stateReads("testdata/statereads/store,testdata/statereads/api", fields, columns, entities, skip, func(l string) { lines = append(lines, l) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	// auth.go: check, both (two), where, sel, raw, cond, condPtr,
+	// byFieldName; cond.go: the literal through the package name.
+	if got != 10 || len(lines) != 10 {
+		t.Fatalf("statereads = %d, want 10:\n%s", got, strings.Join(lines, "\n"))
+	}
+	for _, l := range lines {
+		if !strings.Contains(l, "store/auth.go") && !strings.Contains(l, "api/cond.go") {
+			t.Fatalf("a finding outside auth.go and cond.go: %s", l)
+		}
+	}
+	// Without the skip, the refusal file and the migration count too.
+	if all, err := stateReads("testdata/statereads", fields, columns, entities, nil, func(string) {}); err != nil || all != 14 {
+		t.Fatalf("statereads without -skip = %d %v, want 14", all, err)
+	}
+	if _, err := stateReads("testdata/statereads", nil, columns, entities, skip, func(string) {}); err == nil {
+		t.Fatal("statereads without fields succeeded")
+	}
+	if _, err := stateReads("testdata/none", fields, columns, entities, nil, func(string) {}); err == nil {
+		t.Fatal("statereads over no Go files succeeded")
+	}
+}
+
+// The inserts measure counts exactly the inserts of the fixture marked
+// "counted": a row of the entity given to Create, CreateInBatches, Save or
+// FirstOrCreate, and a map row on a Model of it, outside the allowed
+// function; not the allowed function's, another entity's or a delete. An
+// allowed function that inserts nothing is an error.
+//
+//	CGO_ENABLED=0 go test -run TestInsertsCountsInsertsOutsideTheAllowedFunctions ./scripts/structcount/
+func TestInsertsCountsInsertsOutsideTheAllowedFunctions(t *testing.T) {
+	src, err := os.ReadFile("testdata/inserts/inserts.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []string
+	for i, line := range strings.Split(string(src), "\n") {
+		if strings.HasSuffix(line, "// counted") {
+			want = append(want, fmt.Sprintf("inserts.go:%d", i+1))
+		}
+	}
+	entities := map[string]bool{"Deployment": true}
+	var got []string
+	n, err := inserts("testdata/inserts", entities, map[string]bool{"inserts.go:create": true}, nil, "", func(line string) {
+		file, rest, _ := strings.Cut(line, ":")
+		at, _, _ := strings.Cut(rest, ":")
+		got = append(got, file+":"+at)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sort.Strings(got)
+	sort.Strings(want)
+	if n != len(want) || fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("inserts = %d at %v, want %d at %v", n, got, len(want), want)
+	}
+	if n, err := inserts("testdata/inserts", entities, nil, nil, "", func(string) {}); err != nil || n != len(want)+1 {
+		t.Fatalf("with nothing allowed = %d (%v), want %d", n, err, len(want)+1)
+	}
+	if _, err := inserts("testdata/inserts", entities, map[string]bool{"inserts.go:elsewhere": true, "inserts.go:gone": true}, nil, "", func(string) {}); err == nil {
+		t.Fatal("an allowed function that inserts nothing was not an error")
+	}
+	if _, err := inserts("testdata/inserts", map[string]bool{"Instance": true}, nil, nil, "", func(string) {}); err == nil {
+		t.Fatal("an entity type the package lacks was not an error")
+	}
+}

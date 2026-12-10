@@ -44,6 +44,14 @@ const (
 	// and the installer give the whole server 30 seconds and an upgrade of an
 	// install without a unit kills it after 20, so this wait leaves the steps
 	// before it (requests draining, the member withdrawing) 15 and 5 seconds.
+	// A member that leads the database hands its leadership over just before
+	// this wait (handoverBound, the tier's longest election timer). A handover
+	// that succeeds takes milliseconds; only one that fails while the steps
+	// before it also used their whole 15 seconds and the child then needs its
+	// whole wait can take the stop past the unit's 30 seconds, and then
+	// systemd kills what is left, which the next start recovers like any kill.
+	// An install without a unit is a single member, which has nobody to hand
+	// over to and skips the step at once.
 	helperStopWait    = 15 * time.Second
 	helperStderrLimit = 2048
 	// roleRecordsEnv is set in the database process' environment by a server
@@ -93,6 +101,8 @@ type helperProcess struct {
 	waitErr  error
 	guarded  atomic.Bool
 	stopping atomic.Bool
+	// leadership is what the node's role records say about its leader.
+	leadership *nodeLeadership
 }
 
 // spawnHelper starts the child from a goroutine that stays locked to its OS
@@ -198,15 +208,18 @@ func helperAccountEnvironment() []string {
 }
 
 func startHelperUntilReady(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
-	return startHelperUntilReadyAs(ctx, args, nil)
+	return startHelperUntilReadyAs(ctx, args, nil, nil)
 }
 
-func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
+// startHelperUntilReadyAs starts the database process as the account as
+// (nil for this process's) and files its health records into stalls (nil for
+// the window of this server process).
+func startHelperUntilReadyAs(ctx context.Context, args []string, as *HelperAccount, stalls *storageStalls) (*helperProcess, helperIdentity, error) {
 	for attempt := 1; ; attempt++ {
 		if err := ctx.Err(); err != nil {
 			return nil, helperIdentity{}, err
 		}
-		process, info, err := startHelperAs(ctx, args, as)
+		process, info, err := startHelperAs(ctx, args, as, stalls)
 		if err == nil {
 			return process, info, nil
 		}
@@ -244,10 +257,10 @@ func checkHelperProtocol(reported int) error {
 // startHelper starts the child and waits for its identity line. The child is
 // not bound to ctx after that: only stop ends it.
 func startHelper(ctx context.Context, args []string) (*helperProcess, helperIdentity, error) {
-	return startHelperAs(ctx, args, nil)
+	return startHelperAs(ctx, args, nil, nil)
 }
 
-func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*helperProcess, helperIdentity, error) {
+func startHelperAs(ctx context.Context, args []string, as *HelperAccount, stalls *storageStalls) (*helperProcess, helperIdentity, error) {
 	var info helperIdentity
 	cmd, err := helperCommandAs(nil, as, args...)
 	if err != nil {
@@ -257,7 +270,9 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*help
 	if err != nil {
 		return nil, info, err
 	}
-	notes := &cappedStderr{}
+	// Taken before the start, so that no record of it comes before the mark.
+	leadership := newNodeLeadership(time.Now())
+	notes := &cappedStderr{stalls: stalls, started: stallsWindow(stalls).startedAt(), leadership: leadership}
 	cmd.Stderr = notes
 	// Tells the database process that this server files its role records.
 	// One that is not told keeps them to itself, so a server without this
@@ -271,6 +286,7 @@ func startHelperAs(ctx context.Context, args []string, as *HelperAccount) (*help
 	if err != nil {
 		return nil, info, err
 	}
+	process.leadership = leadership
 	line := make(chan error, 1)
 	go func() {
 		raw, err := bufio.NewReader(stdout).ReadBytes('\n')
@@ -350,17 +366,28 @@ func (p *helperProcess) stop(wait time.Duration) error {
 
 // cappedStderr keeps the start of the child's diagnostics for a startup error
 // and passes everything through to the server's own stderr, except the
-// child's role records, which go to the server's log.
+// child's role records, which go to the server's log and, for health
+// records, into the storage stall window stalls (nil for the window of this
+// server process).
 type cappedStderr struct {
-	mu    sync.Mutex
-	b     bytes.Buffer
-	once  sync.Once
-	lines *roleLineWriter
+	stalls *storageStalls
+	// started is when the database process writing here started.
+	started time.Time
+	mu      sync.Mutex
+	b       bytes.Buffer
+	once    sync.Once
+	lines   *roleLineWriter
+	// leadership receives the node's losses and findings of a leader; nil
+	// keeps none.
+	leadership *nodeLeadership
 }
 
 func (c *cappedStderr) Write(p []byte) (int, error) {
 	c.once.Do(func() {
-		c.lines = &roleLineWriter{tracker: newRoleTracker(nil), rest: stderrNotes{c}}
+		tracker := newRoleTracker(nil)
+		tracker.stalls, tracker.started = stallsWindow(c.stalls), c.started
+		tracker.leadership = c.leadership
+		c.lines = &roleLineWriter{tracker: tracker, rest: stderrNotes{c}}
 	})
 	return c.lines.Write(p)
 }

@@ -76,6 +76,10 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		DistGroup: d.DistGroup, DistRole: d.DistRole, NNodes: d.NNodes, NodeRank: d.NodeRank,
 		MasterAddr: d.MasterAddr, MasterPort: d.MasterPort,
 		RoutingPolicy: policy, StartTimeoutSec: d.StartTimeoutSec, RestartRequestedAt: utcTimePtr(d.RestartRequestedAt),
+		LaunchConfigChangedAt: utcTimePtr(d.LaunchConfigChangedAt), OutdatedInstances: planning.OutdatedInstances(d, insts),
+	}
+	if image, ok := rows.TemplateSpecImage(d); ok {
+		out.ImageSourcesOutdated = deployment.ImageSourcesOutdated(d, image, true)
 	}
 	out.ExtraArgs = d.ExtraArgs
 	out.TokenizeEnabled = !d.TokenizeDisabled
@@ -335,13 +339,14 @@ func replicaFields(out *dto.Instance, dep *store.Deployment, view replicaView, i
 	}
 	out.CanSleepAlone = planning.InstanceSleepRefusal(dep, match, in, true) == nil
 	out.CanWakeAlone = planning.InstanceSleepRefusal(dep, match, in, false) == nil
+	out.LaunchConfigOutdated = planning.LaunchConfigOutdated(dep, in)
 }
 
 func (a *apiHandlers) instanceDTOFrom(rows deployment.Rows, in *store.Instance) dto.Instance {
 	d := dto.Instance{
 		UUID: in.UUID, DeploymentID: in.DeploymentID, State: in.State, ImageDigestID: in.ImageDigestID,
 		APIPort: in.APIPort, Image: in.Image, Message: in.Message, ContainerID: in.ContainerID,
-		RuntimeFailure: instanceRuntimeFailure(in),
+		RuntimeFailure: instanceRuntimeFailure(in, func() *store.Deployment { return rows.Deployment(in.DeploymentID) }),
 		Phase:          in.Phase, Progress: in.Progress, BytesDone: in.BytesDone, BytesTotal: in.BytesTotal, RateBPS: in.RateBPS,
 		SleepLevel: in.SleepLevel, DesiredSleep: in.SleepIntent(), Asleep: planning.InstanceAsleep(in), SleepHeld: in.SleepHeld,
 		DistGroup: in.DistGroup, DistRole: instanceDistRole(in), NNodes: in.NNodes, NodeRank: in.NodeRank, Headless: in.Headless, DistAttempt: in.DistAttempt,
@@ -381,6 +386,7 @@ func (a *apiHandlers) instanceDTOFrom(rows deployment.Rows, in *store.Instance) 
 			d.PreStartArgv, d.PreStartScript = spec.PreStartArgv, spec.PreStartScript
 			d.Entrypoint, d.Argv, d.Env, d.DockerArgs, d.ModelMount = spec.Entrypoint, spec.Argv, spec.Env, spec.DockerArgs, spec.ModelMount
 			d.ShmBytes = spec.ShmBytes
+			d.Resources = containerResourcesDTO(spec.Resources)
 			d.VRAMLimitBytes = spec.VRAMLimitBytes
 			if d.Env == nil {
 				d.Env = map[string]string{}

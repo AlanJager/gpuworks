@@ -18,9 +18,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
+	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 	"gpuworks.ai/gpuworks/pkg/modelconfig"
 )
 
@@ -266,18 +268,11 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	h := apiHandlers{d: Deps{
 		Store: st,
 		CallNode: func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
-			switch method {
-			case proto.RPCRegisterPath:
-				return json.RawMessage(`{"path":"/models/Qwen2","size_bytes":99,"metadata":{"entries":[{"path":".","format":"transformers"}],"config_raw":` + strconv.Quote(config) + `,"readme":"readme","tasks":["text-generation"]}}`), nil
-			case proto.RPCFSReadFile:
-				p := params.(map[string]any)
-				if strings.HasSuffix(p["path"].(string), "/config.json") {
-					return json.RawMessage(`{"content":` + strconv.Quote(config) + `,"size_bytes":10}`), nil
-				}
-				return json.RawMessage(`{"content":"readme"}`), nil
-			default:
-				return nil, fmt.Errorf("unexpected rpc %s", method)
+			if uuid != node.UUID || method != proto.RPCModelInspectDir {
+				t.Fatalf("unexpected rpc %s/%s", uuid, method)
 			}
+			report := modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "transformers"}}, ConfigRaw: config, README: "readme", Tasks: []string{"text-generation"}}
+			return inspectionAnswer(t, "/models/Qwen2", 99, report), nil
 		},
 	}}
 	body := `{"node_uuid":"node-local","path":"/models/Qwen2","name":"Qwen Two"}`
@@ -305,32 +300,6 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	}
 }
 
-// agentFSReadFile answers fs.read_file the way an agent does: an absent file is
-// an error, unless the request carries missing_ok and the agent knows the flag.
-func agentFSReadFile(files map[string]string, knowsMissingOK bool) func(context.Context, string, string, any) (json.RawMessage, error) {
-	return func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
-		switch method {
-		case proto.RPCRegisterPath:
-			if !knowsMissingOK {
-				return json.RawMessage(`{"path":"/models/gguf","size_bytes":5}`), nil
-			}
-			return json.RawMessage(`{"path":"/models/gguf","size_bytes":5,"metadata":{"entries":[{"path":".","format":"gguf"}],"readme":"# gguf"}}`), nil
-		case proto.RPCFSReadFile:
-			p := params.(map[string]any)
-			path := p["path"].(string)
-			if content, ok := files[path]; ok {
-				return json.RawMessage(`{"path":` + strconv.Quote(path) + `,"content":` + strconv.Quote(content) + `,"size_bytes":` + strconv.Itoa(len(content)) + `}`), nil
-			}
-			if missingOK, _ := p["missing_ok"].(bool); missingOK && knowsMissingOK {
-				return json.RawMessage(`{"path":` + strconv.Quote(path) + `,"missing":true}`), nil
-			}
-			return nil, fmt.Errorf("stat %s: no such file or directory", path)
-		default:
-			return nil, fmt.Errorf("unexpected rpc %s", method)
-		}
-	}
-}
-
 // A GGUF entry can establish model identity without a separate config.json.
 func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 	st, err := store.Open(memdb.DSN(t, "api_register_local_model_without_config"), bus.New())
@@ -340,7 +309,13 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 	if _, err := st.RegisterNode("node-gguf", store.HashToken("t"), "gguf"); err != nil {
 		t.Fatal(err)
 	}
-	h := apiHandlers{d: Deps{Store: st, CallNode: agentFSReadFile(map[string]string{"/models/gguf/README.md": "# gguf"}, true)}}
+	h := apiHandlers{d: Deps{Store: st, CallNode: func(_ context.Context, _, method string, _ any) (json.RawMessage, error) {
+		if method != proto.RPCModelInspectDir {
+			t.Fatalf("unexpected RPC %s", method)
+		}
+		report := modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "gguf"}}, README: "# gguf"}
+		return inspectionAnswer(t, "/models/gguf", 5, report), nil
+	}}}
 	rec := httptest.NewRecorder()
 	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)))
 	if rec.Code != http.StatusCreated {
@@ -357,8 +332,7 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 	}
 }
 
-// An agent that predates missing_ok answers an absent config.json with an
-// error; that error cannot be told from "could not read", so it still refuses.
+// Registration requires an agent that supports directory inspection.
 func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 	st, err := store.Open(memdb.DSN(t, "api_register_local_model_older_agent"), bus.New())
 	if err != nil {
@@ -367,12 +341,15 @@ func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 	if _, err := st.RegisterNode("node-old", store.HashToken("t"), "old"); err != nil {
 		t.Fatal(err)
 	}
-	h := apiHandlers{d: Deps{Store: st, CallNode: agentFSReadFile(nil, false)}}
+	h := apiHandlers{d: Deps{Store: st, CallNode: func(_ context.Context, _, method string, _ any) (json.RawMessage, error) {
+		if method != proto.RPCModelInspectDir {
+			t.Fatalf("unexpected RPC %s", method)
+		}
+		return nil, proto.UnknownRPCMethod(method)
+	}}}
 	rec := httptest.NewRecorder()
 	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)))
-	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "AGENT_UPGRADE_REQUIRED") {
-		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
-	}
+	requireDirHTTPError(t, rec, http.StatusBadRequest, messages.ErrorAgentUpgradeRequired)
 	if models, _ := st.ListModels(); len(models) != 0 {
 		t.Fatalf("models = %+v", models)
 	}

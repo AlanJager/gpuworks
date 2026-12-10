@@ -81,7 +81,7 @@ func TestSelectDeploymentInstanceDistributedAsleepFlag(t *testing.T) {
 	nodeA, _ := st.RegisterNode("dist-a", store.HashToken("a"), "dist-a")
 	nodeB, _ := st.RegisterNode("dist-b", store.HashToken("b"), "dist-b")
 	nodeIDsJSON := fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID)
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		ModelID: model.ID, NodeID: nodeA.ID, NodeIDs: nodeIDsJSON, ServedName: "dist",
 		Engine: "vllm", State: "active", NNodes: 2, DistGroup: "group-x",
 	})

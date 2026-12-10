@@ -19,7 +19,7 @@ import (
 // scheduler and the agent's reports leave it.
 func workInstance(t *testing.T, s *Store, node uint, uuid, state, phase string) {
 	t.Helper()
-	if _, err := s.CreateInstance(&Instance{UUID: uuid, NodeID: node, State: state, Phase: phase}); err != nil {
+	if _, err := s.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: uuid, NodeID: node, State: state, Phase: phase}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -105,7 +105,7 @@ func TestActiveInstanceWhereIsTheClaimRule(t *testing.T) {
 	for i, state := range states {
 		for j, phase := range phases {
 			uuid := fmt.Sprintf("claim-%d-%d", i, j)
-			if err := s.DB().Exec("INSERT INTO instances (uuid, node_id, state, phase) VALUES (?, 1, ?, ?)", uuid, state, phase).Error; err != nil {
+			if err := s.DB().Exec("INSERT INTO instances (tenant_id, uuid, node_id, state, phase) VALUES (1, ?, 1, ?, ?)", uuid, state, phase).Error; err != nil {
 				t.Fatal(err)
 			}
 			want[uuid] = proto.InstanceClaimsCards(state, phase)
@@ -153,13 +153,13 @@ func TestNodeWorkQueryPlans(t *testing.T) {
 		if i%5 == 0 {
 			state = DeployStopped
 		}
-		if err := db.Exec("INSERT INTO deployments (id, name, node_id, desired_state) VALUES (?, ?, ?, ?)", i, fmt.Sprintf("plan-dep-%d", i), i%nodes+1, state).Error; err != nil {
+		if err := db.Exec("INSERT INTO deployments (id, tenant_id, owner_account_id, name, node_id, desired_state) VALUES (?, 1, 1, ?, ?, ?)", i, fmt.Sprintf("plan-dep-%d", i), i%nodes+1, state).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
 	states := proto.InstanceStates()
 	for i := 0; i < instances; i++ {
-		if err := db.Exec("INSERT INTO instances (uuid, node_id, deployment_id, state, phase) VALUES (?, ?, ?, ?, '')",
+		if err := db.Exec("INSERT INTO instances (tenant_id, uuid, node_id, deployment_id, state, phase) VALUES (1, ?, ?, ?, ?, '')",
 			fmt.Sprintf("plan-inst-%d", i), i%nodes+1, i%deployments+1, states[i%len(states)]).Error; err != nil {
 			t.Fatal(err)
 		}

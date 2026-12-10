@@ -91,7 +91,7 @@ func TestBatchDeleteReportsEveryModelWithTheSingleDeletesCode(t *testing.T) {
 	}
 
 	kept, pending, free := r.model("huggingface", "org/kept", "kept"), r.model("local", "shard-1", ""), r.model("huggingface", "org/free", "free")
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
+	dep, err := createDeployment(r.st, &store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -191,7 +191,7 @@ func TestBatchDeleteEvaluatesTheFilterAsTheListDoes(t *testing.T) {
 	// (one matching model gone, another arrived) deletes what the filter
 	// matches now.
 	first, second := r.model("local", "shard-x", "").ID, r.model("local", "shard-y", "").ID
-	if _, err := r.st.DeleteModel(first, false); err != nil {
+	if _, err := r.st.DeleteModel(first, false, store.PlatformProcess); err != nil {
 		t.Fatal(err)
 	}
 	third := r.model("local", "shard-z", "").ID

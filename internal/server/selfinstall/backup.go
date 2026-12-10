@@ -21,8 +21,9 @@ import (
 // Archive member names. A backup holds exactly what an upgrade must be able to
 // put back: the database (the SQLite file with its write-ahead log, or the
 // replicated database's directory as a whole), the key that decrypts the
-// credentials stored in it, and the binary that was running. The database
-// comes first and the binary last (docs/adr/0108).
+// credentials stored in it, and the binary that was running with the
+// database helper beside it, when there is one. The database comes first and
+// the binaries last, the helper before the server (docs/adr/0108).
 const (
 	backupDataPrefix = "data/"
 	backupBinPrefix  = "bin/"
@@ -38,10 +39,20 @@ func (i *Installer) backupMembers() []string {
 		filepath.Join(i.layout.DataDir, "gpuworks.db-shm"),
 		filepath.Join(i.layout.DataDir, "master.key"),
 		i.layout.ConfigPath(),
+		i.layout.helperPath(),
 		i.layout.Binary(),
 	}
 	return members
 }
+
+// helperPath is the database helper beside the installed binary
+// (gpuworks-dqlite). Only a build with the cluster runtime installs one; an
+// upgrade replaces it with the binary, so a snapshot holds it and a restore
+// puts it back (docs/adr/0108 decision 2, amended 2026-12-04).
+func (l Layout) helperPath() string { return filepath.Join(filepath.Dir(l.Binary()), helperName) }
+
+// helperArchivePath is the helper's member name.
+func helperArchivePath() string { return backupBinPrefix + helperName }
 
 // requiredBackupMember returns why a snapshot cannot be taken without the
 // archive member name, or "" when that member is optional.
@@ -216,7 +227,13 @@ func (i *Installer) writeBackupEntries(path string, at time.Time, entries []back
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmpName, path)
+	// The record that names this snapshot is written next; the snapshot's
+	// name reaches the disk first, so a power loss never leaves a record of
+	// a snapshot that is not there.
+	if err := os.Rename(tmpName, path); err != nil {
+		return err
+	}
+	return syncDir(i.layout.BackupsDir)
 }
 
 func (i *Installer) hardenBackupFiles(policy securefile.Policy, entries []backupEntry) error {
@@ -271,6 +288,8 @@ func archiveName(layout Layout, member string) string {
 		return serverconfig.FileName
 	case layout.Binary():
 		return binaryPath()
+	case layout.helperPath():
+		return helperArchivePath()
 	default:
 		return backupDataPrefix + filepath.Base(member)
 	}

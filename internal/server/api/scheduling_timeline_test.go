@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -59,7 +60,7 @@ func newTimelineRig(t *testing.T) *timelineRig {
 		}
 	}
 	mk := func(name, level string) *store.Deployment {
-		dep, err := rig.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
+		dep, err := createDeployment(rig.st, presetDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -72,6 +73,7 @@ func newTimelineRig(t *testing.T) *timelineRig {
 		{UUID: "inst-res", DeploymentID: r.res.ID, NodeID: node.ID, State: proto.InstRunning, GPUIndexes: "[1]", CreatedAt: r.t0.Add(-48 * time.Hour)},
 	} {
 		in := in
+		in.TenantID = store.DefaultTenantID
 		if err := rig.st.DB().Create(&in).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -105,11 +107,11 @@ func TestSchedulingTimelineWire(t *testing.T) {
 	// It yielded once to the deployment sharing card 1 and was woken twice,
 	// each event naming its instance on this node, as the automation writes
 	// them.
-	r.st.AddDeploymentEventCode(r.shared.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "rank", "for_deployment": r.plain.ID, "level": 2, "instances": []string{"inst-shared"}})
-	r.st.AddDeploymentEventCode(r.shared.ID, store.EventKindAutomation, "AUTO_WAKE", map[string]any{"trigger": "resume", "instances": []string{"inst-shared"}})
-	r.st.AddDeploymentEventCode(r.shared.ID, store.EventKindAutomation, "AUTO_WAKE", map[string]any{"trigger": "schedule", "instances": []string{"inst-shared"}})
+	r.st.AddDeploymentEventCode(r.shared.TenantID, r.shared.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "rank", "for_deployment": r.plain.ID, "level": 2, "instances": []string{"inst-shared"}})
+	r.st.AddDeploymentEventCode(r.shared.TenantID, r.shared.ID, store.EventKindAutomation, "AUTO_WAKE", map[string]any{"trigger": "resume", "instances": []string{"inst-shared"}})
+	r.st.AddDeploymentEventCode(r.shared.TenantID, r.shared.ID, store.EventKindAutomation, "AUTO_WAKE", map[string]any{"trigger": "schedule", "instances": []string{"inst-shared"}})
 	// A neighbour on the page put to sleep for the shared deployment counts as yielded-to.
-	r.st.AddDeploymentEventCode(r.plain.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "turn", "for_deployment": r.shared.ID, "instances": []string{"inst-plain"}})
+	r.st.AddDeploymentEventCode(r.plain.TenantID, r.plain.ID, store.EventKindAutomation, "AUTO_SLEEP", map[string]any{"trigger": "preempt", "reason": "turn", "for_deployment": r.shared.ID, "instances": []string{"inst-plain"}})
 	// The resident one: nothing recorded at all, so its row says awake.
 
 	status, body := r.get("?node=" + r.node.UUID)
@@ -292,20 +294,27 @@ func TestHoldWaitsReadTheGatewaysSeries(t *testing.T) {
 		// before the window 10 had been held; 4 more at m=10, then a restart
 		// and 2 at m=60, 5 at m=120.
 		holdWaitMetric + "_count": {{Labels: map[string]string{"deployment": "5"}, Points: []dto.Point{{ts(-5), 10}, {ts(10), 14}, {ts(60), 2}, {ts(120), 7}}}},
-		holdWaitMetric + "|0.5":   {{Points: []dto.Point{{ts(10), 1000}, {ts(60), 2000}, {ts(120), 3000}}}},
-		holdWaitMetric + "|0.95":  {{Points: []dto.Point{{ts(10), 4000}, {ts(60), 8000}, {ts(120), 30000}}}},
+		holdWaitMetric + "|0.5": {{Labels: map[string]string{"deployment": "5", "quantile": "0.5"}, Points: []dto.Point{{ts(10), 1000}, {ts(60), 2000}, {ts(120), 3000}}},
+			// a deployment not asked about is left out
+			{Labels: map[string]string{"deployment": "7", "quantile": "0.5"}, Points: []dto.Point{{ts(10), 99}}}},
+		holdWaitMetric + "|0.95": {{Labels: map[string]string{"deployment": "5", "quantile": "0.95"}, Points: []dto.Point{{ts(10), 4000}, {ts(60), 8000}, {ts(120), 30000}}}},
 	}
-	h := &apiHandlers{d: Deps{MetricsQuery: func(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]dto.MonitorSeries, error) {
-		if matchers["deployment"] == "9" {
-			return nil, nil // a deployment the gateway never held a request for
-		}
+	h := &apiHandlers{d: Deps{MetricsQuery: func(_ context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsAnswer, error) {
+		// The store answers the series whose labels hold every matcher.
 		key := metric
 		if q := matchers["quantile"]; q != "" {
 			key += "|" + q
 		}
-		return series[key], nil
+		var out []dto.MonitorSeries
+		for _, s := range series[key] {
+			if dep := matchers["deployment"]; dep != "" && s.Labels["deployment"] != dep {
+				continue
+			}
+			out = append(out, s)
+		}
+		return MetricsAnswer{Series: out}, nil
 	}}}
-	got := h.holdWaits([]uint{5, 9}, from, now)
+	got := h.holdWaits(t.Context(), []uint{5, 9}, from, now)
 	w := got[5]
 	if w.held != 11 {
 		t.Fatalf("held = %d, want 4+2+5", w.held)
@@ -317,7 +326,7 @@ func TestHoldWaitsReadTheGatewaysSeries(t *testing.T) {
 	if _, ok := got[9]; ok {
 		t.Fatal("a deployment with no series has figures")
 	}
-	if none := (&apiHandlers{}).holdWaits([]uint{5}, from, now); len(none) != 0 {
+	if none := (&apiHandlers{}).holdWaits(t.Context(), []uint{5}, from, now); len(none) != 0 {
 		t.Fatalf("without metrics = %v", none)
 	}
 }
@@ -336,6 +345,7 @@ func TestSharingStatsSayWhereEachDeploymentIs(t *testing.T) {
 		{UUID: "inst-shared-2", DeploymentID: r.shared.ID, NodeID: r.node.ID, State: proto.InstRunning, GPUIndexes: "[1]", CreatedAt: r.t0},
 	} {
 		in := in
+		in.TenantID = store.DefaultTenantID
 		if err := r.st.DB().Create(&in).Error; err != nil {
 			t.Fatal(err)
 		}

@@ -45,6 +45,35 @@ env:
   GPUWORKS_USAGE_REPORT: "off"
 
 jobs:
+  # A pull request that changes only docs/ and docs-en/ pages and images
+  # skips the UI tests and the L2/L3 Docker suites, which read neither; the
+  # Go suite and the checks still run, since Go tests read docs/
+  # (scripts/ci_change_scope.py). This is a gate relaxation, recorded with
+  # its guard and withdrawal condition in docs/dev/testing.md,
+  # "只改文档的 PR 跳过的套件（门禁放宽）". Other events have no base and run
+  # everything; so does any failure here (the jobs below skip only on an
+  # explicit "false").
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      code: ${{ steps.scope.outputs.code }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - id: scope
+        shell: bash
+        env:
+          EVENT: ${{ github.event_name }}
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          base=""
+          if [ "$EVENT" = pull_request ]; then
+            base=$(git merge-base HEAD "origin/$BASE_REF")
+          fi
+          python3 -B scripts/ci_change_scope.py "$base" | tee -a "$GITHUB_OUTPUT"
+
   ui:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -72,8 +101,11 @@ jobs:
 
   # The suite runs one test file at a time on a 2-core runner and takes
   # over an hour unsplit; four shards each finish in about a quarter.
+  # !cancelled(): an if without a status function means success() && ...,
+  # which would skip this when changes failed; it must run instead.
   ui-test:
-    if: ${{ !inputs.release_gates }}
+    needs: changes
+    if: ${{ !cancelled() && !inputs.release_gates && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
     strategy:
       fail-fast: false
       matrix:
@@ -93,6 +125,10 @@ jobs:
       - run: make test-strata-queue-assets
         if: matrix.shard == 1
       - run: make test-runner-image-scripts
+        if: matrix.shard == 1
+      - run: make test-inference-template-assets
+        if: matrix.shard == 1
+      - run: make test-sglang-video-cancel-assets
         if: matrix.shard == 1
       - run: npm ci --no-audit --no-fund
         working-directory: ui
@@ -160,6 +196,15 @@ jobs:
           CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/selfinstall.test" ./internal/server/selfinstall
           cd internal/server/selfinstall
           sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/selfinstall.test" -test.count=1 -test.run '^TestInterruptedRootRestoreIsFinishedByTheServiceAccount$' -test.v
+      # A forwarded current data lane is judged by its leg to the forwarding
+      # member (docs/adr/0110 decision 10.6): real TCP legs in a private
+      # network namespace, cut with iptables, which needs root.
+      - name: Forwarded data lane judged on real TCP legs
+        if: matrix.shard == 1
+        run: |
+          CGO_ENABLED=0 go test -c -o "$RUNNER_TEMP/hub.test" ./internal/server/hub
+          cd internal/server/hub
+          sudo GPUWORKS_TEST_STRICT=1 "$RUNNER_TEMP/hub.test" -test.count=1 -test.run '^(TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember|TestEachLegSignalKeepsARelayedLaneAlone|TestABusyLaneCutDuringAPingIsJudgedATimeoutAfterTheCut)$' -test.v
 
   # Everything else in the core gate that is not the unit suite, in one job:
   # each step takes seconds to a few minutes, and a job of its own per step
@@ -198,6 +243,9 @@ jobs:
       - run: ./scripts/check_architecture.sh
       - run: make check-ci-yaml
       - run: CGO_ENABLED=0 go run ./scripts/artifactsindex
+      # make test runs these two; CI ran neither, so a broken doc link or an
+      # API field outside the conventions reached master through CI alone.
+      - run: make check-doc-links check-api-conventions
       - run: make test-e2e-coverage-check
       - run: CGO_ENABLED=0 go vet ./...
       - run: make lint
@@ -217,9 +265,10 @@ jobs:
   # exposed on a dedicated gpuworks-e2e socket (the real terminal cases refuse
   # any other daemon) and the suite in a golang container, which also keeps
   # the upgrade cases off the runner VM's systemd.
+  # As ui-test, but the suite needs the UI build: it runs only once ui passed.
   docker-suite:
-    if: ${{ !inputs.release_gates }}
-    needs: ui
+    if: ${{ !cancelled() && !inputs.release_gates && needs.ui.result == 'success' && (needs.changes.result != 'success' || needs.changes.outputs.code != 'false') }}
+    needs: [ui, changes]
     # L2 in three shards, as core-l2 in .gitlab-ci.yml (make test-l2 L2_SHARD,
     # scripts/go_test_shard.sh); unsplit it is the longest job. l3 ignores
     # the empty shard.

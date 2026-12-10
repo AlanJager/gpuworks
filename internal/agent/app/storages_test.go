@@ -223,6 +223,26 @@ func TestStorageReportChangedIgnoresSmallCapacityDrift(t *testing.T) {
 	}
 }
 
+// The options a node mounted a storage with are reported as soon as they
+// change, with the rest of what the mount manager found (ADR 0116 decision 1).
+func TestStorageReportCarriesTheMountOptions(t *testing.T) {
+	st := storagemount.Status{ID: 3, State: storagemount.StateReady, Path: "/mnt/models", Writable: true, MountOptions: "rw,vers=4.1,noatime"}
+	if got := storageStatusReport(st); got.MountOptions != "rw,vers=4.1,noatime" || got.ID != 3 || got.Path != "/mnt/models" || !got.Writable {
+		t.Fatalf("report = %+v", got)
+	}
+	base := []proto.StorageStatus{{ID: 3, State: "ready", MountOptions: "rw,vers=4.1,noatime"}}
+	if !storageReportChanged(base, []proto.StorageStatus{{ID: 3, State: "ready", MountOptions: "rw,vers=4.2,noatime"}}) {
+		t.Fatal("a change of the mount options was not reported")
+	}
+	b, err := json.Marshal(proto.StorageStatus{ID: 3, State: "ready", MountOptions: "rw,noatime"})
+	if err != nil || !strings.Contains(string(b), `"mount_options":"rw,noatime"`) {
+		t.Fatalf("wire = %s %v", b, err)
+	}
+	if b, _ := json.Marshal(proto.StorageStatus{ID: 3, State: "ready"}); strings.Contains(string(b), "mount_options") {
+		t.Fatalf("a status without options sends the key: %s", b)
+	}
+}
+
 func TestModelFileTaskWaitsForItsStorage(t *testing.T) {
 	r := newStorageTestRuntime(t)
 	shared := t.TempDir()
@@ -261,7 +281,7 @@ func TestModelFileTaskWaitsForItsStorage(t *testing.T) {
 		t.Fatalf("completion marker: %v", err)
 	}
 	// A task for a storage the node does not have fails with a reason.
-	r.reconcileModelFile(context.Background(), proto.ModelFileTask{Key: "f8", StorageID: 99, TargetPath: "x", DesiredState: "present"})
+	r.reconcileModelFile(context.Background(), proto.ModelFileTask{Key: "f8", StorageID: 99, RelPath: "x", DesiredState: "present"})
 	if got := r.lastFile(t, "f8"); got.State != proto.MFFailed || !strings.Contains(got.Message, "not configured") {
 		t.Fatalf("unknown storage task = %+v", got)
 	}

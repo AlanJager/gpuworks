@@ -118,6 +118,23 @@ func (c *cutConn) pipe(dst, src net.Conn) {
 	}
 }
 
+// reset tears down every connection the proxy relays, as a middlebox that
+// resets the route does: both ends see the connection end at once. A stall
+// through a userspace proxy (setCut) is not judged dead by the leader's leg:
+// the proxy's kernel keeps acknowledging and its reads keep draining, and a
+// stopped reader is backpressure (ADR 0110 decision 10, item 6). A stall the
+// leader would judge needs a real packet drop, which the hub's netns tests make.
+func (p *cutProxy) reset() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, c := range p.conns {
+		_ = c.client.Close()
+		if c.up != nil {
+			_ = c.up.Close()
+		}
+	}
+}
+
 func (p *cutProxy) setCut(cut bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -213,46 +230,6 @@ func TestNoKnownLeaderLeavesReadinessAlone(t *testing.T) {
 		if status, _, header := forwardGet(t, m.public.URL+"/api/v1/nodes"); status != http.StatusServiceUnavailable || header.Get(businessRefusalHeader) != refusalNoKnownLeader {
 			t.Fatalf("member %d business without a known leader = %d %q", m.id, status, header.Get(businessRefusalHeader))
 		}
-	}
-}
-
-// A failed probe closes the forward transport's idle connections only: a
-// long answer streaming from the leader through the follower goes on.
-func TestFailedRouteProbeLeavesStreamsOpen(t *testing.T) {
-	c := newForwardCluster(t, 1, 2)
-	proxy := newCutProxy(t, c.members[1].route.Addr().String())
-	c.members[2].forward.SetMemberRoute(1, proxy.addr())
-	c.lead(1)
-	follower, leader := c.members[2], c.members[1]
-	resp, err := http.Get(follower.public.URL + "/stream")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	reader := bufio.NewReader(resp.Body)
-	if line, err := reader.ReadString('\n'); err != nil || line != "first from 1\n" {
-		t.Fatalf("stream = %q, %v", line, err)
-	}
-	var streamed *http.Request
-	for streamed == nil {
-		select {
-		case r := <-leader.seen:
-			if r.URL.Path == "/stream" {
-				streamed = r
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatal("the leader never served the stream")
-		}
-	}
-	// The route stops taking new connections and keeps the stream's. With
-	// the idle ones closed, every probe has to dial, and fails.
-	proxy.refuseNew.Store(true)
-	if transport, ok := follower.forward.proxyTo(1).Transport.(*http.Transport); ok {
-		transport.CloseIdleConnections()
-	}
-	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	if err := streamed.Context().Err(); err != nil {
-		t.Fatalf("the stream's request ended when probes failed: %v", err)
 	}
 }
 
@@ -390,10 +367,12 @@ func (a *relayedAgentConn) connected(waitFor time.Duration) bool {
 
 // The agents a follower relays cannot reach the leader either once its route
 // is down, and an entry layer does not end their sessions when it marks the
-// member down. The follower ends them itself, once when the route goes down,
-// so they dial the entry again and reach a member that can serve them; it
-// refuses new ones while the route stays down. While the route carries, the
-// probes leave relayed sessions alone.
+// member down. The follower ends them itself, once, on the verdict that takes
+// it out of readiness (ADR 0110 decision 10: a route whose packets are
+// dropped is judged down later than the election window), so they dial the
+// entry again and reach a member that can serve them; it refuses new ones
+// while the route stays down. While the route carries, the probes leave
+// relayed sessions alone.
 func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing.T) {
 	c := newForwardCluster(t, 1, 2)
 	proxy := newCutProxy(t, c.members[1].route.Addr().String())
@@ -412,9 +391,10 @@ func TestFollowerWithoutARouteToTheLeaderEndsTheAgentSessionsItRelays(t *testing
 
 	proxy.setCut(true)
 	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 20*time.Second)
-	// The sessions end once the route has stayed down past an election.
-	if agent.connected(memberReachDropAfter() + 3*time.Second) {
-		t.Fatal("the relayed agent session stayed open after the route to the leader stayed down")
+	// The same verdict ends the sessions: waiting out the election window
+	// past it (memberReachDropAfter) would leave them open well beyond this.
+	if agent.connected(2 * time.Second) {
+		t.Fatal("the relayed agent session stayed open after the route to the leader was judged down")
 	}
 	for deadline := time.Now().Add(10 * time.Second); follower.forward.agents.relay.Count() != 0; time.Sleep(10 * time.Millisecond) {
 		if time.Now().After(deadline) {
@@ -587,13 +567,15 @@ func TestRefusalCodedAnswerKeepsTheLastVerdict(t *testing.T) {
 	waitReadyz(t, follower, http.StatusOK, "", 20*time.Second)
 }
 
-// When the leader is killed, its route stops answering at once, while the
-// followers still see it lead until the election ends (in the field the new
-// leader was observed about 2.4 s after a kill). The probes can judge the
-// route down before then; the relayed agent sessions must not be ended for
-// it: once the new leader is observed the relay attaches them to it by
-// itself. The test observes the new leader right after the route is judged
-// down, the case where ending the sessions on that judgement would end them.
+// When the leader is killed, its route refuses at once, while the followers
+// still see it lead until the election ends (in the field the new leader was
+// observed about 2.4 s after a kill). A run of refusals is judged down no
+// earlier than the floor (memberReachDropAfter, ADR 0106 decision 6), and
+// the relayed agent sessions are ended no earlier either: once the new
+// leader is observed the relay attaches them to it by itself. The test
+// observes the new leader shortly before the floor, with a few probe ticks
+// to spare so that a slow readiness poll on a loaded machine does not carry
+// it past the floor.
 func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	c := newForwardCluster(t, 2, 3)
 	follower := c.members[2]
@@ -605,17 +587,17 @@ func TestALeaderKillDoesNotEndRelayedSessionsBeforeTheElection(t *testing.T) {
 	agent, _ := dialAgent(t, follower)
 	old.waitProbes(t, 1)
 	old.kill()
-	waitReadyz(t, follower, http.StatusServiceUnavailable, refusalLeaderUnreachable, 10*time.Second)
-	// The drop window counts from when the route was judged down; the test
-	// is meaningful only while it is still open.
-	if reach := follower.forward.reach.Load(); reach == nil || !reach.down || time.Since(reach.downSince) >= memberReachDropAfter() {
-		t.Fatalf("the route was not judged down inside the drop window %s: %+v", memberReachDropAfter(), reach)
-	}
+	run := waitFailingRun(t, follower, 9)
+	spare := 3 * memberLeaderObserveInterval
+	readyzStaysOK(t, follower, memberReachDropAfter()-time.Since(run.failingSince)-spare, "during the election after a leader kill")
 	if n := follower.forward.agents.relay.Count(); n != 1 {
-		t.Fatalf("the follower relays %d agent sessions once the route is judged down, want 1", n)
+		t.Fatalf("the follower relays %d agent sessions during the election, want 1", n)
 	}
 	follower.leader.Store(3)
 	c.members[3].leader.Store(3)
+	if left := memberReachDropAfter() - time.Since(run.failingSince); left < memberLeaderObserveInterval {
+		t.Fatalf("the test observed the new leader %s before the floor, less than a probe tick: it overran its own timing, not a product failure", left)
+	}
 	if !agent.connected(memberReachDropAfter() + 2*time.Second) {
 		t.Fatal("the relayed agent session was ended during the election; the relay should have moved it to the new leader")
 	}

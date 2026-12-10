@@ -41,14 +41,27 @@ func (e *execution) loadTokenizer(ctx context.Context) error {
 func (e *execution) loadTokenizerRef(ctx context.Context, ref string) (*tokenizer.Tokenizer, error) {
 	fallback, engine := tokenizer.IsEngineRef(ref)
 	if !engine {
-		return tokenizer.LoadRef(ctx, ref)
+		return e.loadPlainRef(ctx, ref)
 	}
 	base, _ := loadgen.NormalizeBaseURL(e.run.Client.BaseURL)
 	tok, err := tokenizer.LoadEngine(ctx, tokenizer.Engine{HTTP: e.run.Client.HTTP, BaseURL: base, APIKey: e.run.Client.APIKey, Model: e.run.Model}, tokenizerSeed(e.run.ID))
 	if err == nil || fallback == "" || ctx.Err() != nil {
 		return tok, err
 	}
-	return tokenizer.LoadRef(ctx, fallback)
+	return e.loadPlainRef(ctx, fallback)
+}
+
+// loadPlainRef loads a reference that is not the engine's: a file goes
+// through the run's TokenizerFile first, when it has one.
+func (e *execution) loadPlainRef(ctx context.Context, ref string) (*tokenizer.Tokenizer, error) {
+	if file, named := TokenizerFileRef(ref); named && e.run.TokenizerFile != nil {
+		path, err := e.run.TokenizerFile(ctx, file)
+		if err != nil {
+			return nil, err
+		}
+		ref = path
+	}
+	return tokenizer.LoadRef(ctx, ref)
 }
 
 // EngineTokenizerRef is the reference naming the target's own tokenizer
@@ -92,7 +105,7 @@ func tokenizerLoadError(err error) error {
 		return fmt.Errorf("tokenizer file not found; evaluation was not started: %s", loadgen.RedactErrorText(cause.Error()))
 	}
 	if errors.Is(err, tokenizer.ErrEngineTokenize) {
-		return fmt.Errorf("the target does not serve /v1/tokenize and /v1/detokenize, so its tokenizer cannot be used; choose another tokenizer source; evaluation was not started: %s", loadgen.RedactErrorText(cause.Error()))
+		return fmt.Errorf("the target serves neither /v1/tokenize nor /tokenize, so its tokenizer cannot be used; choose another tokenizer source; evaluation was not started: %s", loadgen.RedactErrorText(cause.Error()))
 	}
 	var dns *net.DNSError
 	if errors.As(err, &dns) {

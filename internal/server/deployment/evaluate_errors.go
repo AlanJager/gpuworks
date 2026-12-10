@@ -17,6 +17,7 @@ import (
 const fieldExtraArgs = deploy.ParamFieldExtraArgs
 
 const FieldContainerEnv = "container_env_rows"
+const fieldVRAMLimit = "vram_limit_gib"
 
 const FieldContainerMounts = "container_mount_rows"
 
@@ -89,14 +90,20 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 			return key
 		}
 	case deploy.ErrorDockerArgPlatformManaged, deploy.ErrorDockerArgUseShmField, deploy.ErrorDockerArgUseEnvField,
-		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField:
+		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField:
 		return FieldContainerDocker
 	case messages.ErrorContainerEnvSetAndUnset:
 		return FieldContainerEnv
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm
+	case messages.ErrorDGPUQuotaImageUnsupported:
+		return fieldVRAMLimit
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
+	case messages.ErrorPDSpecModeMismatch, messages.ErrorPDModeUnknown, messages.ErrorPDModeEngineMismatch:
+		return fieldPDMode
+	case messages.ErrorPDFallbackInvalid:
+		return fieldPDPlacement + ".fallback"
 	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced:
 		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
 			return field

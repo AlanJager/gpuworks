@@ -19,18 +19,22 @@ func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T
 	if err := st.CreateLifecycleSchedule(sc); err != nil {
 		t.Fatal(err)
 	}
-	got, err := st.LifecycleSchedule(dep.ID, sc.ID)
+	got, err := st.InTenant(DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
 	if err != nil || got.LastFiredAt == nil || got.LastFiredAt.Before(before) {
 		t.Fatalf("new order = %+v err=%v", got, err)
 	}
 	later := time.Now().UTC().Add(time.Hour)
-	if err := st.MarkLifecycleScheduleFired(sc.ID, later); err != nil {
-		t.Fatal(err)
+	if claimed, err := st.ClaimLifecycleScheduleOccurrence(sc.ID, later); err != nil || !claimed {
+		t.Fatalf("first claim = %v, %v", claimed, err)
 	}
-	if err := st.MarkLifecycleScheduleFired(sc.ID, later.Add(-30*time.Minute)); err != nil {
-		t.Fatal(err)
+	// The same occurrence, and an earlier one, are claimed already.
+	if claimed, err := st.ClaimLifecycleScheduleOccurrence(sc.ID, later); err != nil || claimed {
+		t.Fatalf("second claim of the same occurrence = %v, %v", claimed, err)
 	}
-	got, _ = st.LifecycleSchedule(dep.ID, sc.ID)
+	if claimed, err := st.ClaimLifecycleScheduleOccurrence(sc.ID, later.Add(-30*time.Minute)); err != nil || claimed {
+		t.Fatalf("claim of an earlier occurrence = %v, %v", claimed, err)
+	}
+	got, _ = st.InTenant(DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
 	if !got.LastFiredAt.Equal(later) {
 		t.Fatalf("fired mark = %v, want %v (never moved back)", got.LastFiredAt, later)
 	}
@@ -38,7 +42,7 @@ func TestLifecycleScheduleFiredMarkStartsAtWriteAndOnlyMovesForward(t *testing.T
 	if err := st.UpdateLifecycleSchedule(sc); err != nil {
 		t.Fatal(err)
 	}
-	got, _ = st.LifecycleSchedule(dep.ID, sc.ID)
+	got, _ = st.InTenant(DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
 	if got.Minute != 22*60 || got.LastFiredAt.After(later) {
 		t.Fatalf("edited order = %+v", got)
 	}
@@ -69,9 +73,9 @@ func TestEnabledLifecycleSchedulesAndDeploymentDeletion(t *testing.T) {
 	if err := st.DeleteDeployment(active.ID); err != nil {
 		t.Fatal(err)
 	}
-	left, err := st.LifecycleSchedules(active.ID)
-	if err != nil || len(left) != 0 {
-		t.Fatalf("schedule of a deleted deployment = %+v err=%v", left, err)
+	var left int64
+	if err := acrossTenants(st.DB()).db.Model(&LifecycleSchedule{}).Where("deployment_id = ?", active.ID).Count(&left).Error; err != nil || left != 0 {
+		t.Fatalf("schedule of a deleted deployment = %d orders err=%v", left, err)
 	}
 }
 

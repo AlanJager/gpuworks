@@ -21,12 +21,16 @@ import (
 //     server.yaml is written, before the service definition is written and
 //     the service is started. A failure stops the install there; the hooks
 //     before it are not undone, and running install again repeats them.
-//   - upgrade runs every Install again after the new release is staged and
-//     before the service is stopped, so a step this release changed is
-//     applied before it starts; with hooks, a systemd unit is written again
-//     too (its SupplementaryGroups). A failure stops the upgrade with the old
-//     binary still installed. These are the hooks of the binary running the
-//     upgrade, not of the release it installs.
+//   - upgrade writes a systemd unit again before it stops the service (its
+//     SupplementaryGroups), then runs every Install again once the service
+//     is stopped and the snapshot is taken, before the new binary is put in
+//     place, so a step this release changed is applied before it starts and
+//     a file a hook replaces (the database helper) is in the snapshot. A
+//     failure rolls the upgrade back from the snapshot: the previous binary
+//     and what the hooks replaced come back, and the previous version
+//     starts. These are the hooks of the binary running the upgrade, not of
+//     the release it installs (docs/adr/0108 decision 2, amended
+//     2026-12-04).
 //   - uninstall runs every Uninstall in reverse order once the service is
 //     stopped and its definition removed, before any file is deleted. A
 //     failure stops the uninstall; running it again repeats them.
@@ -116,13 +120,27 @@ func (i *Installer) runUninstallHooks(ctx context.Context, mode string) error {
 	return nil
 }
 
-// reapplyInstallHooks is upgrade's part: the hooks again, and the systemd
-// unit rewritten so its groups match them; writing the unit reloads systemd,
-// which is what makes a drop-in a hook wrote take effect at the restart. The
-// server's own build always has a hook (the host identity drop-in), so a CLI
-// upgrade under systemd always renders the unit again and replaces any hand
-// edit to it (an override belongs in a drop-in of its own). An installer
-// without hooks does nothing here.
+// rewriteUnitForHooks is upgrade's first part, before the service stops: the
+// systemd unit rendered again so its groups match the hooks, and systemd
+// reloaded, so the stop already acts on today's unit (KillMode=mixed, ADR
+// 0112). The server's own build always has a hook (the host identity
+// drop-in), so a CLI upgrade under systemd always renders the unit again and
+// replaces any hand edit to it (an override belongs in a drop-in of its
+// own). An installer without hooks does nothing here.
+func (i *Installer) rewriteUnitForHooks(ctx context.Context, svc Service) error {
+	if len(i.hooks) == 0 || svc.Mode != ModeSystemd {
+		return nil
+	}
+	return svc.InstallUnit(ctx)
+}
+
+// reapplyInstallHooks is upgrade's second part, once the snapshot is taken:
+// the hooks again, which may replace installed files (the database helper
+// beside the binary), so a rollback puts back what they replaced; then
+// systemd reloaded, which makes a drop-in a hook wrote take effect at the
+// restart, and the tree handed back to the service account. An installer
+// without hooks does nothing here (docs/adr/0108 decision 2, amended
+// 2026-12-04).
 func (i *Installer) reapplyInstallHooks(ctx context.Context, svc Service) error {
 	if len(i.hooks) == 0 {
 		return nil
@@ -130,10 +148,12 @@ func (i *Installer) reapplyInstallHooks(ctx context.Context, svc Service) error 
 	if err := i.runInstallHooks(ctx, svc.Mode, svc.Cfg.ServiceUser); err != nil {
 		return err
 	}
-	if svc.Mode != ModeSystemd {
-		return nil
+	if svc.Mode == ModeSystemd {
+		if err := i.deps.Run.Run(ctx, Command{Path: "systemctl", Args: []string{"daemon-reload"}, Sudo: true}); err != nil {
+			return err
+		}
 	}
-	return svc.InstallUnit(ctx)
+	return i.chownTree(ctx, svc.Cfg.ServiceUser)
 }
 
 // supplementaryGroups is the groups the hooks ask for, each once, in order.
@@ -165,9 +185,9 @@ func (l Layout) DropInPath(name string) string {
 
 // WriteDropIn writes the systemd drop-in name (lowercase letters, digits, "-"
 // and "_") for the server's unit through run, escalating as needed. systemd
-// reads it at the next daemon-reload, which install and upgrade do after the
-// hooks when they write the unit. Without a UnitDir (the service is not
-// under systemd) it does nothing.
+// reads it at the next daemon-reload: install does one when it writes the
+// unit after the hooks, and upgrade one right after the hooks. Without a
+// UnitDir (the service is not under systemd) it does nothing.
 //
 // A step a drop-in has systemd run as root (ExecStartPre=+...) runs only a
 // system tool on fixed paths, as the core's host identity drop-in does

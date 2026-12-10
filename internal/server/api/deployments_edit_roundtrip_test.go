@@ -41,8 +41,8 @@ func ascendSleepingFixture(t *testing.T, name string) (*apiHandlers, *store.Stor
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(
-		`{"name":"npu-sleep","served_name":"npu-sleep","model_id":%d,"node_uuid":"npu-node","engine":"vllm","image":"quay.io/ascend/vllm-ascend:v0.30.0rc2-a3","sleepable":true,"quick_params":{}}`, model.ID))))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(fmt.Sprintf(
+		`{"name":"npu-sleep","served_name":"npu-sleep","model_id":%d,"node_uuid":"npu-node","engine":"vllm","image":"quay.io/ascend/vllm-ascend:v0.30.0rc2-a3","sleepable":true,"quick_params":{}}`, model.ID)))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
@@ -184,6 +184,7 @@ func TestEditRefusesAKeyTheRequestDoesNotTakeByName(t *testing.T) {
 		name, key, value, code, field string
 	}{
 		{"read model field", "sleep_wakes_on_request", "true", ErrorRequestFieldUnknown, "deployment.sleep_wakes_on_request"},
+		{"sleep state", "sleep_held", "true", ErrorRequestFieldUnknown, "deployment.sleep_held"},
 		{"sleep order parameter", "wake_on_request", "true", ErrorRequestFieldUnknown, "deployment.wake_on_request"},
 		{"wrong type", "replicas", `"2"`, ErrorRequestFieldType, "deployment.replicas"},
 	} {

@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // ClusterObservation is what one member sees of its control-plane cluster at
@@ -36,6 +38,10 @@ type ClusterObservation struct {
 	// cannot be told.
 	Shortfall ClusterShortfall
 	Members   []ClusterObservedMember
+	// StorageStalls is the cluster's suggestion from the members' storage
+	// stall warnings, nil while no member warns
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+	StorageStalls *ClusterStallsAdvice
 }
 
 // ClusterFaultTolerance is the verdict of the report's "Fault tolerant" line.
@@ -94,6 +100,107 @@ type ClusterObservedMember struct {
 	// process", "refused", "timed out", "unreachable" or "not observed". For
 	// Self it reports the local listener the same way.
 	Listener string
+	// StorageStalls is what the member answered the storage stall question;
+	// Stalls is its warning when the answer is ClusterStallsWarning.
+	StorageStalls ClusterStallsState
+	Stalls        *ClusterMemberStalls
+	// RaftProgress is the member's own Raft progress as its database node
+	// answered it (docs/adr/0109-member-serving-state.md decision 16); nil
+	// when the member was not asked or gave no answer, and
+	// RaftProgressUnknown then says why. It is never a zero standing in for
+	// an unknown.
+	RaftProgress        *ClusterRaftProgress
+	RaftProgressUnknown *ClusterRaftProgressUnknown
+}
+
+// ClusterRaftProgress is what one member's database node answered about its
+// own Raft progress, and when the answer arrived on the observing member's
+// clock. Commit is the highest entry the node knows to be committed, Stored
+// the last entry on its own disk (0 while it installs a snapshot from the
+// leader) and Applied the last entry applied to its state machine; Leader is
+// the leader the node knows, 0 for none (a leader handing over leadership
+// knows none). A member has caught up with a confirmed write once its
+// Applied reaches the leader's commit index read after that write.
+type ClusterRaftProgress struct {
+	ObservedAt              time.Time
+	State                   ClusterRaftState
+	Term, Leader            uint64
+	Commit, Stored, Applied uint64
+}
+
+// ClusterRaftState is the Raft state a member's node answered with.
+type ClusterRaftState string
+
+const (
+	ClusterRaftUnavailable ClusterRaftState = "unavailable"
+	ClusterRaftFollower    ClusterRaftState = "follower"
+	ClusterRaftCandidate   ClusterRaftState = "candidate"
+	ClusterRaftLeader      ClusterRaftState = "leader"
+)
+
+// ClusterRaftProgressUnknown says why a member's Raft progress is not known.
+// NodeCode is set for ClusterProgressRefused and Within for
+// ClusterProgressTimeout.
+type ClusterRaftProgressUnknown struct {
+	Reason   ClusterProgressReason
+	NodeCode uint64
+	Within   time.Duration
+}
+
+// ClusterProgressReason is why a member's Raft progress is not known.
+type ClusterProgressReason string
+
+const (
+	// ClusterProgressNotAsked: the member's database port was not open
+	// (its Database says what it did), or it has no database address.
+	ClusterProgressNotAsked ClusterProgressReason = "not_asked"
+	// ClusterProgressNoTransport: this member has no usable member
+	// certificate or transport policy to ask with, so nobody was asked.
+	ClusterProgressNoTransport ClusterProgressReason = "no_transport"
+	// ClusterProgressTimeout: no answer within the question's deadline.
+	ClusterProgressTimeout ClusterProgressReason = "timeout"
+	// ClusterProgressNoAnswer: the connection failed or was dropped.
+	ClusterProgressNoAnswer ClusterProgressReason = "no_answer"
+	// ClusterProgressRefused: the node answered with a failure, as a
+	// database process that predates the question does.
+	ClusterProgressRefused ClusterProgressReason = "refused"
+	// ClusterProgressUnusable: the answer was another node's, or its values
+	// cannot be a node's own.
+	ClusterProgressUnusable ClusterProgressReason = "unusable"
+)
+
+// ClusterStallsState is a member's answer to the storage stall question.
+type ClusterStallsState string
+
+const (
+	// ClusterStallsNone: the member answered and gives no warning.
+	ClusterStallsNone ClusterStallsState = "none"
+	// ClusterStallsWarning: the member's warning stands.
+	ClusterStallsWarning ClusterStallsState = "warning"
+	// ClusterStallsUnknown: the member was not asked, gave no answer, or its
+	// program predates the question. It is not the same as no warning.
+	ClusterStallsUnknown ClusterStallsState = "unknown"
+)
+
+// ClusterMemberStalls is one member's storage stall warning: a
+// messages.ErrorClusterStalls* code, its parameters
+// (Params.Params(Code) gives the interpolation map) and when it began.
+type ClusterMemberStalls struct {
+	Code   string
+	Params messages.ClusterStalls
+	Since  time.Time
+}
+
+// ClusterStallsAdvice is the cluster's suggestion. Code is
+// messages.ErrorClusterStallsExceedTier, with the tier every member needs
+// and the tiers to roll through to it, or
+// messages.ErrorClusterStallsTooLongForAnyTier, with the longest stall any
+// tier covers.
+type ClusterStallsAdvice struct {
+	Code          string
+	SuggestedTier string
+	Steps         []string
+	LimitMS       int64
 }
 
 // ErrClusterObservationTimeout is returned for a non-positive probe timeout.

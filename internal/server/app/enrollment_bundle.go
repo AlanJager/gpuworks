@@ -26,8 +26,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-const enrollmentDirectory = "cluster-enrollment"
-
 type enrollmentBundle struct {
 	info    EnrollmentInfo
 	dataDir string

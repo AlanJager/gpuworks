@@ -134,8 +134,9 @@ type retireFixture struct {
 }
 
 // shortRetirePoll looks at retired lanes often, and gives the lane.retire
-// notice a budget a loaded test machine cannot run out of on a healthy lane,
-// so a notice is never skipped because the scheduler was slow. The knobs are
+// notice and the answer to a liveness ping budgets a loaded test machine
+// cannot run out of on a healthy lane, so a notice is never skipped and a
+// retiring lane never closed because the scheduler was slow. The knobs are
 // package-wide and the tests using them run in parallel, so they are set by
 // the first test that asks and restored when the last one using them ends;
 // a test restoring its own snapshot would hand the others the production
@@ -146,6 +147,7 @@ func shortRetirePoll(t *testing.T) {
 	if retireKnobs.users == 0 {
 		retireKnobs.poll = laneRetirePoll.Swap(int64(20 * time.Millisecond))
 		retireKnobs.notice = laneRetireNoticeTimeout.Swap(int64(time.Minute))
+		retireKnobs.ping = livenessPingTimeout.Swap(int64(time.Minute))
 	}
 	retireKnobs.users++
 	retireKnobs.Unlock()
@@ -156,14 +158,15 @@ func shortRetirePoll(t *testing.T) {
 		if retireKnobs.users == 0 {
 			laneRetirePoll.Store(retireKnobs.poll)
 			laneRetireNoticeTimeout.Store(retireKnobs.notice)
+			livenessPingTimeout.Store(retireKnobs.ping)
 		}
 	})
 }
 
 var retireKnobs struct {
 	sync.Mutex
-	users        int
-	poll, notice int64
+	users              int
+	poll, notice, ping int64
 }
 
 func newRetireFixture(t *testing.T, retires bool) *retireFixture {

@@ -20,8 +20,8 @@ func (f *nodeFailover) lead() (end func()) {
 	f.mu.Unlock()
 	return func() {
 		f.mu.Lock()
-		defer f.mu.Unlock()
 		f.leading = false
-		f.moves, f.noneSince, f.drains, f.repicked, f.restored = nil, nil, nil, nil, nil
+		f.mu.Unlock()
+		f.reset()
 	}
 }

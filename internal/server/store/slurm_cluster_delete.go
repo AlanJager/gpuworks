@@ -31,7 +31,7 @@ func (s *Store) SlurmClusterDeleteBlockers(clusterIDs ...uint) (map[uint]SlurmDe
 		N              int
 	}
 	var online, held []count
-	q := s.reader().Table("nodes").Select("slurm_cluster_id, count(*) AS n").
+	q := acrossTenants(s.reader()).db.Table("nodes").Select("slurm_cluster_id, count(*) AS n").
 		Where("slurm_cluster_id > 0 AND state = ?", NodeStateOnline).Group("slurm_cluster_id")
 	if len(clusterIDs) > 0 {
 		q = q.Where("slurm_cluster_id IN ?", clusterIDs)
@@ -39,7 +39,7 @@ func (s *Store) SlurmClusterDeleteBlockers(clusterIDs ...uint) (map[uint]SlurmDe
 	if err := q.Scan(&online).Error; err != nil {
 		return nil, err
 	}
-	q = s.reader().Table("nodes").Select("nodes.slurm_cluster_id AS slurm_cluster_id, count(DISTINCT nodes.id) AS n").
+	q = acrossTenants(s.reader()).db.Table("nodes").Select("nodes.slurm_cluster_id AS slurm_cluster_id, count(DISTINCT nodes.id) AS n").
 		Joins("JOIN instances ON instances.node_id = nodes.id AND instances.state NOT IN ?", []string{proto.InstRemoving, proto.InstPendingRemoval}).
 		Where("nodes.slurm_cluster_id > 0").Group("nodes.slurm_cluster_id")
 	if len(clusterIDs) > 0 {

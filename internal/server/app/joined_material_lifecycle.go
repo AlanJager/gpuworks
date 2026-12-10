@@ -10,6 +10,9 @@ import (
 	"net/http"
 	"sync"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // memberHTTPShutdownTimeout is how long a stopping member's public listener
@@ -25,8 +28,64 @@ const memberHTTPShutdownTimeout = 5 * time.Second
 // hidden (ADR 0112, decision 4).
 const memberBusinessStopTimeout = memberHTTPShutdownTimeout + enrollmentShutdownTimeout
 
+// memberStopWriteBudget is how long after a requested stop begins a call
+// of the stopping member may wait for a database leader: a leader search or
+// the writer admission queue (cluster.StopDeadline, which also gives each such
+// wait an election window). A call on a connection to a leader is never cut,
+// so with a majority the stop's writes (stop markers, lease releases, session
+// ends, final flushes) commit as usual. Without a majority they are given up,
+// logged and skipped, and the next start recovers from what the cluster
+// holds (ADR 0112, decision 9).
+const memberStopWriteBudget = enrollmentShutdownTimeout
+
+// memberStopLeaderWaitEnd is how long after a requested stop begins any wait
+// for a database leader may last at all, the grace and the retry of
+// cluster.StopDeadline included. Each of those is a whole election timer,
+// seconds on a slow tier, and the drain makes its writes one after another,
+// so without this end a stop without a majority waits one timer per write
+// and runs out of the generation's bound. memberStopDrainReserve of that
+// bound is left for the drain's steps after the last wait (ADR 0112,
+// decision 9), so that bound is not what ends a stop without a majority.
+const memberStopLeaderWaitEnd = memberBusinessStopTimeout - memberStopDrainReserve
+
+// memberStopDrainReserve is the part of the generation's stop bound kept for
+// what the drain does after the end: per pool, at most one search that asks
+// for cluster.StopEndProbe (none was cut by the end), each wait returning
+// within cluster.StopCutLateness of its cut; calls that then fail at once;
+// and the steps that do not wait for a leader (accounting and metrics stop
+// on this member's own databases, the generation closes its own resources).
+const memberStopDrainReserve = 2 * time.Second
+
+// MemberStopTiming is what a stopping cluster member on tier gives its last
+// database calls: stopDeadline, how long after the stop begins a wait for a
+// database leader is given up (ADR 0112 decision 9), and termFinalWrite, how
+// long the last write of a leadership term that ends may take (ADR 0109
+// decision 2). A test of a member's stop measures what the member logged
+// against these rather than against copies of them.
+func MemberStopTiming(tier storagetier.Tier) (stopDeadline, termFinalWrite time.Duration) {
+	return memberStopWriteBudget, termFinalWriteFor(tier)
+}
+
+// errStoppedMemberRun refuses a second Run of a member whose stop began: its
+// store gives up every wait for a database leader from then on, so the
+// member cannot serve again in this process.
+var errStoppedMemberRun = errors.New("this cluster member has stopped; start a new server process to run it again")
+
 func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialInterval time.Duration) (resultErr error) {
-	ctx, cancel := context.WithCancel(ctx)
+	if a.store.StopBegun() {
+		return errStoppedMemberRun
+	}
+	if runtime, ok := a.ha.(*memberRuntime); ok {
+		// A Run stopped before its store was classified leaves StopBegun
+		// false and may run again; it starts unmarked, before the mark below
+		// can be taken.
+		runtime.stopping.Store(false)
+	}
+	// Nothing in the member sees the caller's stop before the mark: the
+	// proof's worker, the generation's drain and this Run's own select all
+	// follow ctx, which ends only once the hub of the business generation is
+	// marked (markServerStopping).
+	ctx, cancel := cancelAfter(ctx, a.markServerStopping)
 	defer cancel()
 	log := a.log
 	if log == nil {
@@ -99,6 +158,7 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 		closeConns(lns) // Shutdown leaves hijacked websocket connections open.
 		return nil
 	case err := <-errc:
+		a.markServerStopping()
 		_ = server.Close()
 		return err
 	case err := <-materialDone:
@@ -108,9 +168,16 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 	}
 }
 
-func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval time.Duration) (resultErr error) {
-	ctx, cancel := context.WithCancel(ctx)
+func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval time.Duration) (resultErr error) {
+	// The member's work stops only after its store has the stop's deadline,
+	// so no write the stop causes can begin without it.
+	ctx, cancel := context.WithCancel(context.WithoutCancel(run))
 	defer cancel()
+	stop := memberStopWrites{}
+	defer context.AfterFunc(run, func() {
+		stop.begin()
+		cancel()
+	})()
 	initial := a.enrollment
 	if initial != nil {
 		if err := initial.Start(ctx); err != nil {
@@ -127,7 +194,11 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 			}
 		}()
 	}
-	if err := a.prepareJoinedMaterialRuntime(ctx); err != nil {
+	err := a.prepareJoinedMaterialRuntime(ctx)
+	// Classification hands the store over even when the stop interrupts
+	// what follows it.
+	stop.bind(a.store)
+	if err != nil {
 		if ctx.Err() != nil && err == ctx.Err() {
 			return nil
 		}
@@ -168,6 +239,9 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 	}
 	if runtime, ok := a.ha.(*memberRuntime); ok && !a.legacyClosed {
 		runtime.startCertificateRenewal(ctx, a, &control)
+		// A leader that stalls past the election timeout hands over
+		// (ADR 0125 decision 9); the stop waits for an attempt under way.
+		defer runtime.startStallHandover(ctx, a)()
 	}
 	if !a.legacyClosed {
 		// Each complete material iteration belongs to enrollment's tracker.
@@ -176,6 +250,10 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 		control.Go(func() { a.runClosedBusiness(ctx) })
 	}
 	defer func() {
+		// The member's Run ends with this, however the lifecycle got here
+		// (a failed enrollment server too): mark before cancel, which ends
+		// the proof's worker and so starts the generation's drain.
+		a.markServerStopping()
 		cancel()
 		control.Wait()
 		shutdown, done := context.WithTimeout(context.Background(), memberBusinessStopTimeout)
@@ -200,6 +278,52 @@ func (a *App) runJoinedMaterialLifecycle(ctx context.Context, materialInterval t
 		if err == nil {
 			err = errors.New("joined material HTTPS server stopped unexpectedly")
 		}
+		// The member stops on its own failure: its stop gets the same
+		// deadline as a requested one, before the deferred stops run. The
+		// earlier error returns come before any business generation runs.
+		stop.begin()
 		return err
+	}
+}
+
+// cancelAfter is a context that ends when parent does, but only once first
+// has returned, so nothing that follows it sees parent's end before first's
+// work. Its cancel ends it without first.
+func cancelAfter(parent context.Context, first func()) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(context.WithoutCancel(parent))
+	stop := context.AfterFunc(parent, func() {
+		first()
+		cancel()
+	})
+	return ctx, func() {
+		stop()
+		cancel()
+	}
+}
+
+// memberStopWrites gives the member's store the stop's deadline and end when
+// the stop begins, or when the store is classified after that.
+type memberStopWrites struct {
+	mu            sync.Mutex
+	store         *store.Store
+	deadline, end time.Time
+}
+
+func (w *memberStopWrites) begin() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.deadline.IsZero() {
+		began := time.Now()
+		w.deadline, w.end = began.Add(memberStopWriteBudget), began.Add(memberStopLeaderWaitEnd)
+	}
+	w.store.BoundForStop(w.deadline, w.end)
+}
+
+func (w *memberStopWrites) bind(st *store.Store) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.store = st
+	if !w.deadline.IsZero() {
+		st.BoundForStop(w.deadline, w.end)
 	}
 }

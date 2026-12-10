@@ -217,7 +217,11 @@ func TestInstallNohupRunsHooksWithoutAServiceUser(t *testing.T) {
 	}
 }
 
-func TestUpgradeReappliesHooksBeforeStoppingTheService(t *testing.T) {
+// The unit is rendered again and reloaded before the stop; the hooks run
+// after the snapshot, which then holds what they replace (docs/adr/0108
+// decision 2, amended 2026-12-04), and systemd is reloaded again so a
+// drop-in they wrote takes effect at the restart.
+func TestUpgradeReappliesHooksAfterTheSnapshot(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
 	h.offline()
@@ -231,8 +235,11 @@ func TestUpgradeReappliesHooksBeforeStoppingTheService(t *testing.T) {
 	if got := log.list(); len(got) != 1 || !strings.HasPrefix(got[0], "install ukey user="+DefaultServiceUser) {
 		t.Fatalf("hook calls = %q", got)
 	}
-	if !h.run.ranInOrder("sudo hook-ukey install", "sudo systemctl daemon-reload", "sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
+	if !h.run.ranInOrder("sudo systemctl daemon-reload", "sudo systemctl stop gpuworks", "sudo hook-ukey install", "sudo systemctl daemon-reload", "sudo systemctl restart gpuworks") {
 		t.Fatalf("upgrade order: %v", h.run.executed())
+	}
+	if h.run.ranInOrder("sudo hook-ukey install", "sudo systemctl stop gpuworks") {
+		t.Fatalf("a hook ran before the snapshot: %v", h.run.executed())
 	}
 	if unit := h.unitFile(); !strings.Contains(unit, "\nSupplementaryGroups=ukey\n") {
 		t.Fatalf("the unit was not rewritten with the hook's group:\n%s", unit)
@@ -265,19 +272,24 @@ func TestUpgradeRewritesAUnitWithoutKillModeBeforeStopping(t *testing.T) {
 	}
 }
 
-func TestUpgradeStopsAtAFailingHookWithTheOldBinary(t *testing.T) {
+// A hook that fails after the snapshot rolls the upgrade back: the old
+// binary runs again, and the history records the rollback.
+func TestUpgradeRollsBackAtAFailingHookWithTheOldBinary(t *testing.T) {
 	h := newHarness(t, t.TempDir())
 	h.writeExistingInstall("v1.0.0")
 	h.offline()
 	archive := h.writeArchive("v2.0.0", []byte("new binary"))
 	h.installer.WithHooks(&fakeHook{name: "ukey", log: &hookLog{}, failInstall: errors.New("udevadm failed")})
 
-	_, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
-	if err == nil || !strings.Contains(err.Error(), "udevadm failed") || !strings.Contains(err.Error(), "not replaced") {
-		t.Fatalf("err = %v", err)
+	report, err := h.installer.Upgrade(context.Background(), archiveReq(archive))
+	if err == nil || !strings.Contains(err.Error(), "udevadm failed") || !strings.Contains(err.Error(), "before the binary was replaced") || !report.RolledBack {
+		t.Fatalf("upgrade = %+v, %v", report, err)
 	}
-	if got := readFile(t, h.layout.Binary()); got != "old binary" || h.run.ran("sudo systemctl stop gpuworks") {
+	if got := readFile(t, h.layout.Binary()); got != "old binary" || !h.run.ranInOrder("sudo systemctl stop gpuworks", "sudo systemctl restart gpuworks") {
 		t.Fatalf("binary = %q, commands = %v", got, h.run.executed())
+	}
+	if entries := historyOf(t, h); len(entries) != 1 || !entries[0].RolledBack {
+		t.Fatalf("history = %+v", entries)
 	}
 }
 

@@ -46,6 +46,9 @@ type storageRuntime struct {
 	// (storage_in_use.go).
 	users []func(dir string) bool
 	reads pathUses
+	// gates are the mount points a remount closes to new users
+	// (storages_remount.go).
+	gates mountGates
 
 	mu        sync.RWMutex
 	tasks     map[uint]proto.StorageTask
@@ -100,7 +103,13 @@ func newStorageRuntime(log *slog.Logger, stateDir string, busy func(string) bool
 
 // storageWork is the node's storage owner (ADR 0066): the storages it
 // mounts, their last state, and the model-file tasks waiting for one. Nil
-// only on a node a test builds without it; every method answers for nil.
+// only on a node a test builds without it. The methods NodeRuntime calls
+// straight through answer for nil: apply, do, roots, readyMount, pathUsage,
+// limits, holdRead, enter, the model-file queue, and handler with every RPC
+// it returns. The rest run only where the caller checked first: check, poke
+// and the heartbeat and upload sweeps under runStorages, root under
+// storageRoot, poke under waitForStorage once park took the task, and inUse
+// from the mount manager this owner built.
 func (n *NodeRuntime) storageWork() *storageRuntime { return n.storage }
 
 // mountBusy reports whether a running instance mounts something under path,
@@ -246,12 +255,7 @@ func (s *storageRuntime) check(ctx context.Context, force bool) (report []proto.
 	}
 	report = make([]proto.StorageStatus, 0, len(statuses))
 	for _, st := range statuses {
-		report = append(report, proto.StorageStatus{
-			ID: st.ID, State: st.State, Reason: st.Reason, Message: st.Message, Path: st.Path, Writable: st.Writable,
-			TotalBytes: st.TotalBytes, AvailableBytes: st.AvailableBytes, CachePath: st.CachePath,
-			CacheTotalBytes: st.CacheTotalBytes, CacheAvailableBytes: st.CacheAvailableBytes,
-			SharedFSType: st.SharedFSType, SharedFSSource: st.SharedFSSource,
-		})
+		report = append(report, storageStatusReport(st))
 	}
 	changed = force || storageReportChanged(s.reported, report)
 	if changed {
@@ -268,6 +272,16 @@ func (s *storageRuntime) check(ctx context.Context, force bool) (report []proto.
 	}
 	s.mu.Unlock()
 	return report, changed, waiting, true
+}
+
+// storageStatusReport is what the server is told of one storage.
+func storageStatusReport(st storagemount.Status) proto.StorageStatus {
+	return proto.StorageStatus{
+		ID: st.ID, State: st.State, Reason: st.Reason, Message: st.Message, Path: st.Path, Writable: st.Writable,
+		TotalBytes: st.TotalBytes, AvailableBytes: st.AvailableBytes, CachePath: st.CachePath,
+		CacheTotalBytes: st.CacheTotalBytes, CacheAvailableBytes: st.CacheAvailableBytes,
+		SharedFSType: st.SharedFSType, SharedFSSource: st.SharedFSSource, MountOptions: st.MountOptions,
+	}
 }
 
 // storageReportChanged ignores capacity drift under 1% so a busy disk does not
@@ -291,7 +305,7 @@ func storageReportChanged(prev, next []proto.StorageStatus) bool {
 		old, ok := byID[st.ID]
 		if !ok || old.State != st.State || old.Reason != st.Reason || old.Message != st.Message ||
 			old.Path != st.Path || old.Writable != st.Writable || old.CachePath != st.CachePath ||
-			old.SharedFSType != st.SharedFSType || old.SharedFSSource != st.SharedFSSource ||
+			old.SharedFSType != st.SharedFSType || old.SharedFSSource != st.SharedFSSource || old.MountOptions != st.MountOptions ||
 			moved(old.AvailableBytes, st.AvailableBytes, st.TotalBytes) || moved(old.TotalBytes, st.TotalBytes, st.TotalBytes) ||
 			moved(old.CacheAvailableBytes, st.CacheAvailableBytes, st.CacheTotalBytes) {
 			return true
@@ -481,6 +495,9 @@ func (s *storageRuntime) readyMount(storageID uint) (string, storagemount.Status
 	}
 	if !checked || status.State != storagemount.StateReady {
 		return "", status, fmt.Errorf("storage %s is not ready on this node (%s)", task.Name, status.State)
+	}
+	if !s.backed(storageSpec(task)) {
+		return "", status, fmt.Errorf("storage %s is not mounted on this node any more", task.Name)
 	}
 	return storageSpec(task).Path, status, nil
 }

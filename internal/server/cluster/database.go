@@ -21,6 +21,14 @@ import (
 
 var ErrUnavailable = errors.New("replicated database requires a Linux build with the dqlite build tag")
 
+// ErrMembershipChangeInProgress means the database leader refused a role
+// change or a removal because it is still carrying out another one, such as
+// promoting a spare whose log is still catching up. The refused request
+// changed nothing. Raft bounds the change in progress (at most ten catch-up
+// rounds, none longer than five seconds), so the same request can be made
+// again once it ends.
+var ErrMembershipChangeInProgress = errors.New("the database leader is still carrying out another membership change")
+
 // DatabaseConfig contains transport settings, not admission credentials. The
 // caller must authorize a joining member before giving it cluster TLS material.
 type DatabaseConfig struct {
@@ -58,6 +66,14 @@ type DatabaseConfig struct {
 	// nil, for serve and the cluster commands, keeps this process's account
 	// and environment.
 	RunAs *HelperAccount
+	// stalls is the storage stall window the database process files its
+	// health records into. nil, for every caller outside this package's
+	// tests, takes the one window of this server process, the one healthz
+	// and the listener question read, which a process restarted in place
+	// keeps (docs/adr/0125-storage-stalls-against-the-election-timeout.md).
+	// A test names one so that the records of the database processes it
+	// starts stay out of the process window other tests read.
+	stalls *storageStalls
 }
 
 // HelperAccount is the account a database process runs as. It is only ever
@@ -74,9 +90,14 @@ type Member struct {
 // Scheduling may be opened on a follower, but cannot execute through a remote
 // leader. Close releases both pools before stopping the embedded database.
 type Database struct {
-	transportPolicy         *identity.RuntimeTransportPolicy
-	SQL                     *sql.DB
-	Scheduling              *sql.DB
+	transportPolicy *identity.RuntimeTransportPolicy
+	SQL             *sql.DB
+	Scheduling      *sql.DB
+	// Readiness is the pool readyz's business read runs on; nil where the
+	// database has none, and the read then uses SQL.
+	Readiness *sql.DB
+	// leadership is what the node says about its leader (NodeLeader).
+	leadership              *nodeLeadership
 	ID                      uint64
 	Address                 string
 	leader                  func(context.Context) (Member, error)
@@ -87,6 +108,8 @@ type Database struct {
 	transfer                func(context.Context, uint64) error
 	remove                  func(context.Context, uint64) error
 	assign                  func(context.Context, uint64, string) error
+	answers                 func(context.Context, string) error
+	weigh                   func(context.Context, string, uint64) error
 	ready                   func(context.Context) error
 	presented               func(context.Context) (*x509.Certificate, error)
 	closed                  atomic.Bool
@@ -113,7 +136,17 @@ func (d *Database) PresentedCertificate(ctx context.Context) (*x509.Certificate,
 // TransportMemberKey is the public-key identity actually loaded by the authorized transport.
 func (d *Database) TransportMemberKey() string { return d.transportKeyFingerprint }
 
-func (d *Database) Leader(ctx context.Context) (Member, error)    { return d.leader(ctx) }
+func (d *Database) Leader(ctx context.Context) (Member, error) { return d.leader(ctx) }
+
+// NodeLeader is what this member's own database node says about its leader
+// now, from its role records and its answers to a local query; it does no
+// I/O. A database without a node of its own always knows one.
+func (d *Database) NodeLeader() NodeLeader {
+	if d == nil {
+		return NodeLeader{Known: true}
+	}
+	return d.leadership.state()
+}
 func (d *Database) Members(ctx context.Context) ([]Member, error) { return d.members(ctx) }
 func (d *Database) Transfer(ctx context.Context, id uint64) error { return d.transfer(ctx, id) }
 
@@ -135,6 +168,27 @@ func (d *Database) Assign(ctx context.Context, id uint64, role string) error {
 	return d.assign(ctx, id, role)
 }
 
+// Answers asks the database node at address, over the authenticated
+// transport, which member leads. It reports whether that node answered, not
+// what it said: a node that answers without knowing a leader still answers.
+func (d *Database) Answers(ctx context.Context, address string) error {
+	if d == nil || d.answers == nil {
+		return ErrUnavailable
+	}
+	return d.answers(ctx, address)
+}
+
+// Weigh sets the weight of the database node at address. The leader's role
+// adjustment demotes the voter of the highest weight first and promotes the
+// spare of the lowest; the node keeps its weight in memory only, until its
+// process stops. Callers decide whether a weight is wanted.
+func (d *Database) Weigh(ctx context.Context, address string, weight uint64) error {
+	if d == nil || d.weigh == nil {
+		return ErrUnavailable
+	}
+	return d.weigh(ctx, address, weight)
+}
+
 func (d *Database) Close() error {
 	if d == nil {
 		return nil
@@ -144,7 +198,11 @@ func (d *Database) Close() error {
 		if d.closeQuorum != nil {
 			d.closeQuorum()
 		}
-		d.closeErr = errors.Join(d.Scheduling.Close(), d.SQL.Close(), d.stop())
+		var readiness error
+		if d.Readiness != nil {
+			readiness = d.Readiness.Close()
+		}
+		d.closeErr = errors.Join(d.Scheduling.Close(), d.SQL.Close(), readiness, d.stop())
 	})
 	return d.closeErr
 }
@@ -192,7 +250,8 @@ func (c DatabaseConfig) validate() error {
 	return nil
 }
 
-// ApplyTransportPolicySnapshot allows only additive authorization changes on an
+// ApplyTransportPolicySnapshot allows only tightening authorization changes
+// (keys added or revoked, no revocation lifted) on an
 // explicitly authorized transport. It does not grant Raft membership/readiness.
 func (d *Database) ApplyTransportPolicySnapshot(snapshot identity.TransportPolicy) (identity.TransportPolicy, error) {
 	if d == nil || d.transportPolicy == nil {

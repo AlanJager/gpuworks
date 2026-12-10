@@ -35,6 +35,9 @@ type guardTables struct {
 	childBare   map[string]*regexp.Regexp
 	childInsert map[string]*regexp.Regexp
 	keyColumn   map[string]map[string]*regexp.Regexp
+	// parents are the tables a child names as a parent: rewriting a row's
+	// id there moves the children that name it.
+	parents map[string]bool
 }
 
 var guardTablesNow atomic.Pointer[guardTables]
@@ -96,6 +99,24 @@ func tableNamePattern(names []string) *regexp.Regexp {
 	return regexp.MustCompile("(?i)(^|[^a-z0-9_])[`\"\\[]?(" + strings.Join(quoted, "|") + ")[`\"\\]]?([^a-z0-9_]|$)")
 }
 
+// rawInsertPattern matches, in maskSQL's lowercased SQL, an INSERT or
+// REPLACE into one of names, quoted or not and with or without a schema,
+// anywhere in the SQL.
+func rawInsertPattern(names []string) *regexp.Regexp {
+	if len(names) == 0 {
+		return regexp.MustCompile(`[^\s\S]`)
+	}
+	quoted := make([]string, len(names))
+	for i, n := range names {
+		quoted[i] = regexp.QuoteMeta(strings.ToLower(n))
+	}
+	return regexp.MustCompile(`\b(?:insert|replace)\b[^;]*?\binto\s*` + rawSchemaPrefix + `[` + "`" + `"\[]?(?:` + strings.Join(quoted, "|") + `)\b`)
+}
+
+// rawSchemaPrefix is an optional schema before a table name in maskSQL's
+// SQL (main.deployments, "main"."deployments"): the same table to SQLite.
+const rawSchemaPrefix = "(?:[`\"\\[]?[a-z0-9_]+[`\"\\]]?\\s*\\.\\s*)?"
+
 // newGuardTables checks the mapping and builds the check's view of it. A
 // child is not tenant-owned itself, has at least one key, its keys are
 // distinct columns, and every parent is a tenant-owned table: a child takes
@@ -104,7 +125,7 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 	g := &guardTables{owned: map[string]bool{}, children: map[string]tenantChildTable{},
 		childName: map[string]*regexp.Regexp{}, qualified: map[string]*regexp.Regexp{},
 		childRef: map[string]*regexp.Regexp{}, childBare: map[string]*regexp.Regexp{}, childInsert: map[string]*regexp.Regexp{},
-		keyColumn: map[string]map[string]*regexp.Regexp{}}
+		keyColumn: map[string]map[string]*regexp.Regexp{}, parents: map[string]bool{}}
 	for _, t := range owned {
 		g.owned[t] = true
 	}
@@ -133,6 +154,7 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 				if !g.owned[p] {
 					return nil, fmt.Errorf("%s.%s: parent %s is not tenant-owned", c.table, k.column, p)
 				}
+				g.parents[p] = true
 				if slices.Contains(k.parents[:i], p) {
 					return nil, fmt.Errorf("%s.%s: parent %s named twice", c.table, k.column, p)
 				}
@@ -147,7 +169,7 @@ func newGuardTables(owned []string, children []tenantChildTable) (*guardTables, 
 		for _, k := range c.keys {
 			g.keyColumn[c.table][k.column] = regexp.MustCompile(`\b` + regexp.QuoteMeta(strings.ToLower(k.column)) + `\b`)
 		}
-		g.childInsert[c.table] = regexp.MustCompile(`\b(?:insert|replace)\b[^;]*\binto\s+[` + "`" + `"]?` + name + `\b`)
+		g.childInsert[c.table] = rawInsertPattern([]string{c.table})
 		all = append(all, c.table)
 	}
 	g.ownedName = tableNamePattern(owned)

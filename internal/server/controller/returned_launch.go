@@ -77,6 +77,8 @@ type launchColumns struct {
 // how a unit moved back starts, by field name.
 var notLaunchColumns = map[string]string{
 	"ID":                      "identity",
+	"TenantID":                "ownership, which never changes (ADR 0099 decision 2)",
+	"OwnerAccountID":          "who a count limit and metering charge it to, not what a unit launches",
 	"Name":                    "display name",
 	"TemplateDeviated":        "says whether the configuration differs from its template; the configuration itself is compared",
 	"NodeID":                  "derived from the placement, which another unit's move rewrites",
@@ -91,6 +93,7 @@ var notLaunchColumns = map[string]string{
 	"PlacementStrategy":       "orders the candidate pool; a named unit names its nodes",
 	"NodeReplaceAfterSec":     "when a lost node's ranks move, not how a unit starts",
 	"RestartRequestedAt":      "a rolling restart's progress",
+	"LaunchConfigChangedAt":   "when the configuration last changed; the configuration itself is compared",
 	"CreatedAt":               "bookkeeping",
 	"UpdatedAt":               "bookkeeping: every write moves it",
 }

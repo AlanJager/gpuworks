@@ -47,7 +47,7 @@ func kvImageRequest(model *store.Model, node *store.Node, image string, quick de
 		Engine: "vllm", Model: model, Node: node, Selection: selection, Preview: true,
 		Placement: Placement{GPUIndexes: []int{0}}, Topology: DistTopology{NNodes: 1, Role: "leader"},
 		ModelMount: deploy.DefaultModelMount, ServedName: "fixture", Quick: quick,
-		Source: LaunchSourceFromRequest(image, deploy.ContainerOverrides{}),
+		Source: LaunchSourceFromRequest(image, deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
 	}
 }
 

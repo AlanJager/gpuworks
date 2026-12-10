@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"sync"
 )
@@ -37,8 +38,15 @@ func (s *Store) OfficialCatalogState() (OfficialCatalogState, error) {
 	return s.readOfficialCatalogState()
 }
 
+// readOfficialCatalogState returns a read that fails as it is, so
+// updateOfficialCatalogState writes nothing then instead of a state with the
+// other catalogs' records dropped.
 func (s *Store) readOfficialCatalogState() (OfficialCatalogState, error) {
-	raw := strings.TrimSpace(s.GetSetting(SettingOfficialCatalogs))
+	raw, err := s.LookupSetting(SettingOfficialCatalogs)
+	if err != nil {
+		return OfficialCatalogState{}, fmt.Errorf("read official catalogs state: %w", err)
+	}
+	raw = strings.TrimSpace(raw)
 	if raw == "" {
 		return OfficialCatalogState{}, nil
 	}

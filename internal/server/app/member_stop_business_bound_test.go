@@ -4,14 +4,21 @@ package app
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"io"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // requestGeneration is a business generation that has drained once its
@@ -157,5 +164,55 @@ func TestStoppingMemberReportsARequestThatIgnoresCancellation(t *testing.T) {
 	}
 	if run.app.currentClosedBusiness() != nil {
 		t.Fatal("Close did not release the drained generation")
+	}
+}
+
+// A member's stop gives up, for good, every wait for a database leader on its
+// store, so a stopped member is refused a second Run in the same process
+// rather than serving with a store that sends nothing; a member that never
+// stopped runs as before.
+func TestAStoppedMemberIsRefusedASecondRun(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "member.db")
+	open := func() *sql.DB {
+		db, err := sql.Open("sqlite", "file:"+path+"?_pragma=busy_timeout(5000)&_pragma=journal_mode(WAL)")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Close() })
+		return db
+	}
+	st, err := store.OpenReplicated(t.Context(), open(), open(), bus.New(), store.RuntimeBackend{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	a := &App{cfg: Config{Addr: "127.0.0.1:0"}, store: st, ha: &memberRuntime{}, memberState: memberState{joinedClosed: true, legacyClosed: true}}
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
+	if err := a.runClosedJoinedWithMaterialInterval(t.Context(), time.Minute); !errors.Is(err, errStoppedMemberRun) {
+		t.Fatalf("a second Run of a stopped member returned %v, want it refused", err)
+	}
+	if a.lns != nil {
+		t.Fatal("the refused Run bound listeners")
+	}
+}
+
+// A stop without a majority waits for a database leader until the stop's end
+// and at most one probe past it, and the end leaves the generation's bound a
+// reserve for that probe and the drain's steps after it: the bound is never what ends such a stop, on any
+// tier. The deadline comes before the end, so a stop with a majority keeps
+// the deadline's leader search with its election window on the standard and
+// the slow-storage tier as installed (ADR 0112, decision 9).
+func TestMemberStopLeaderWaitsEndWithinTheGenerationsBound(t *testing.T) {
+	if memberStopLeaderWaitEnd+memberStopDrainReserve != memberBusinessStopTimeout {
+		t.Fatalf("leader waits end at %s with a reserve of %s, want the generation's bound %s", memberStopLeaderWaitEnd, memberStopDrainReserve, memberBusinessStopTimeout)
+	}
+	// One probe per pool after the end, each returning within its cut's
+	// lateness, still leaves the drain's other steps 900 ms.
+	if worst := 2 * (cluster.StopEndProbe + cluster.StopCutLateness); memberStopDrainReserve-worst < 900*time.Millisecond {
+		t.Fatalf("a reserve of %s leaves %s after the waits after the end, %s; want at least 900ms", memberStopDrainReserve, memberStopDrainReserve-worst, worst)
+	}
+	for _, tier := range []storagetier.Tier{storagetier.Standard, storagetier.SlowStorage} {
+		if _, longest := tier.ElectionTimer(); memberStopWriteBudget+longest > memberStopLeaderWaitEnd {
+			t.Fatalf("on %s the deadline %s and its search's election window %s end after the leader waits' end %s", tier, memberStopWriteBudget, longest, memberStopLeaderWaitEnd)
+		}
 	}
 }

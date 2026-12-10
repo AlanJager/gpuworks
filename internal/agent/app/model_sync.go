@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"path/filepath"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -24,6 +23,9 @@ type activeModelSync struct {
 	receiver   *agentmodelsync.Receiver
 	canceled   atomic.Bool
 	relayDone  chan struct{}
+	// keptExisting is a transfer whose target already held the completed
+	// copy it carried: the copy was kept and the archive discarded.
+	keptExisting atomic.Bool
 }
 
 func (n *NodeRuntime) reportModelSyncStatus(active *activeModelSync, status proto.ModelFileStatus) {
@@ -32,7 +34,7 @@ func (n *NodeRuntime) reportModelSyncStatus(active *activeModelSync, status prot
 	}
 }
 
-func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
+func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMessage) (any, error) {
 	var p proto.ModelSyncListenParams
 	if err := json.Unmarshal(params, &p); err != nil {
 		return nil, err
@@ -43,9 +45,9 @@ func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
 	if p.TransferID == "" || p.Key == "" || p.TargetPath == "" || strings.TrimSpace(p.Token) == "" {
 		return nil, errors.New("model sync listen requires transfer_id, key, target_path, and token")
 	}
-	cleanTarget := filepath.Clean(p.TargetPath)
-	if filepath.IsAbs(cleanTarget) || cleanTarget == "." || cleanTarget == ".." || strings.HasPrefix(cleanTarget, ".."+string(filepath.Separator)) {
-		return nil, errors.New("model sync target_path must stay inside the managed model directory")
+	cleanTarget, err := proto.CleanModelSyncTargetPath(p.TargetPath)
+	if err != nil {
+		return nil, err
 	}
 	p.TargetPath = cleanTarget
 	// A model larger than the archive limit would be cut off only after its
@@ -75,6 +77,17 @@ func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
 	if err != nil {
 		return nil, err
 	}
+	// The receiver passes its mount point's gate before it registers in
+	// modelSyncs, so a remount either counts it as in use or keeps it out
+	// until the new mount is on (storages_remount.go).
+	leave, err := n.storageWork().enter(ctx, absTarget, remountWait)
+	if err != nil {
+		return nil, err
+	}
+	defer leave()
+	if !n.storageWork().backedFor(proto.ModelFileTask{StorageID: p.StorageID}) {
+		return nil, errors.New("the target storage is not mounted on this node any more")
+	}
 	if p.ExpectedFileBytes > 0 {
 		if err := n.checkDownloadSpace(p.StorageID, absTarget, p.ExpectedFileBytes); err != nil {
 			return nil, err
@@ -90,7 +103,9 @@ func (n *NodeRuntime) rpcModelSyncListen(params json.RawMessage) (any, error) {
 		BindHost: bindHost, AdvertiseHosts: advertiseHosts, Token: p.Token,
 		MaxBytes: modelArchiveLimit(p.ExpectedFileBytes),
 		Receive: func(ctx context.Context, r io.Reader) error {
-			return n.receiveModelArchiveAtomic(ctx, absTarget, r)
+			kept, err := n.receiveModelArchiveAtomic(ctx, absTarget, r)
+			active.keptExisting.Store(kept)
+			return err
 		},
 		Progress: func(done int64) {
 			seconds := time.Since(started).Seconds()
@@ -158,10 +173,18 @@ func (n *NodeRuntime) waitModelSync(active *activeModelSync, p proto.ModelSyncLi
 		})
 		return
 	}
+	// The message describes what is on disk: the archive's digest when the
+	// received copy was installed, and that the copy already there was kept
+	// when it was the same one (the archive's digest would describe bytes
+	// that were discarded).
+	message := fmt.Sprintf("peer sync verified: archive=%d sha256=%s", result.Bytes, result.SHA256)
+	if active.keptExisting.Load() {
+		message = fmt.Sprintf("peer sync verified: kept the identical completed copy already on this node; received archive=%d discarded", result.Bytes)
+	}
 	n.reportModelSyncStatus(active, proto.ModelFileStatus{
 		Key: p.Key, State: proto.MFPresent, Path: absTarget,
 		BytesTotal: fileBytes, BytesDone: fileBytes, TransferBytesDone: result.Bytes,
-		Message:    fmt.Sprintf("peer sync verified: archive=%d sha256=%s", result.Bytes, result.SHA256),
+		Message:    message,
 		TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer,
 	})
 }
@@ -187,7 +210,15 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 		transport = "relay"
 	}
 	observe := n.peerTransferPhaseReporter(p.ReportPhase, p.TransferID, transport)
-	defer n.storageWork().holdRead(p.SourcePath)()
+	// The sender passes the gate of the mount point it reads from before it
+	// marks the read (storages_remount.go).
+	leave, err := n.storageWork().enter(ctx, p.SourcePath, remountWait)
+	if err != nil {
+		return nil, err
+	}
+	release := n.storageWork().holdRead(p.SourcePath)
+	leave()
+	defer release()
 	writeArchive := func(w io.Writer) error {
 		return n.StreamModelArchive(ctx, p.SourcePath, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
 	}

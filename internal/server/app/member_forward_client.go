@@ -28,6 +28,11 @@ const (
 	memberForwardClientHeader = "X-Gpuworks-Member-Client-Addr"
 	memberForwardPeerHeader   = "X-Gpuworks-Member-Peer-Addr"
 	memberForwardOriginHeader = "X-Gpuworks-Member-Client-Origin"
+	// A second value on the existing remote-address header records a trusted
+	// HTTP proxy on the accepting socket. All member versions replace this
+	// entire field on send; earlier readers use only the first (address)
+	// value. A new standalone header could be passed through by old members.
+	memberTrustedHTTPProxy = "trusted-http-proxy"
 )
 
 // memberForwardHeaders exist only on the member route: a member strips them
@@ -52,6 +57,9 @@ func stripMemberForwardHeaders(h http.Header) {
 // the origin check there as it would have here.
 func setForwardedClient(out http.Header, in *http.Request, trust *auth.ProxyTrust) {
 	out.Set(memberForwardRemoteHeader, in.RemoteAddr)
+	if trust.Peer(in) {
+		out.Add(memberForwardRemoteHeader, memberTrustedHTTPProxy)
+	}
 	out.Set(memberForwardClientHeader, trust.ClientAddr(in))
 	out.Set(memberForwardPeerHeader, auth.PeerAddr(in))
 	if origin := trust.Origin(in); plainOrigin(origin) {
@@ -78,7 +86,19 @@ func forwardedRequest(r *http.Request) (*http.Request, error) {
 		origin = ""
 	}
 	ctx := auth.WithForwardedClient(r.Context(), r.Header.Get(memberForwardClientHeader), r.Header.Get(memberForwardPeerHeader), origin)
-	if id := r.Header.Get(memberForwardSessionHeader); id != "" {
+	if values := r.Header.Values(memberForwardRemoteHeader); len(values) == 2 && values[1] == memberTrustedHTTPProxy {
+		ctx = auth.WithForwardedManagementProxy(ctx)
+	}
+	if id := r.Header.Get(memberForwardSessionHeader); id != "" || agentConnect(r) {
+		// An agent connection that came over the member route: a relay's
+		// control-plane end, with the identity it gave the agent (none for
+		// a single-lane one), or a data lane forwarded byte for byte. The
+		// leader checks the first itself and pings the second while it is
+		// current and while it retires (ADR 0110 decision 10). A member that routes agents
+		// always relays their control connection (wrap), so a ctrl
+		// connect without the session header here is a relay's
+		// single-lane one; one forwarded as is would be the agent's own,
+		// and the leader's 3 s check would then cross the agent's network.
 		ctx = hub.WithRelayedSessionID(ctx, id)
 	}
 	served := r.Clone(ctx)

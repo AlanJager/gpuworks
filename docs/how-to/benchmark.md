@@ -27,13 +27,13 @@
 3. 在**调负载**选择**数据集**，填写适用的输入 / 输出长度、并发列表或到达率和每点请求量。
    导入数据集时先上传 JSONL（最大 5 MiB）；多轮对话按会话顺序发请求，输出长度是上限。每条样本会转成对话格式放进评测，
    纯文本行和 `prompt` 行转换后会变大很多，转换后超过评测能接受的大小时，导入就会提示 `BENCHMARK_DATASET_TOO_LARGE`（给出样本数和字节数），请减少样本数后重新导入。
-   使用随机定长或 Agentic 数据集必须提供可加载的 tokenizer。**自动**依次尝试：推理服务自己的 `/v1/tokenize`、`/v1/detokenize`
-   （vLLM、SGLang 提供，部署默认开启；用引擎的分词器采样，长度与引擎计数一致，任何 tokenizer 格式都适用），
+   使用随机定长或 Agentic 数据集必须提供可加载的 tokenizer。**自动**依次尝试：推理服务自己的分词接口
+   （经网关是 `/v1/tokenize`、`/v1/detokenize`，由 server 发压的托管部署评测经控制台试验场的同名路由，规则相同；直连实例或外部端点时先找 `/v1` 下、再找根路径，vLLM 只在根路径提供；vLLM、SGLang 提供，部署默认开启；用引擎的分词器采样，长度与引擎计数一致，任何 tokenizer 格式都适用），
    目标机上已有的 `tokenizer.json` 或 `tiktoken.model`，随后使用模板明确声明的 Tokenizer 仓库；未声明时使用权重仓库。
    GGUF 权重仓库可能不含独立 Tokenizer 文件；例如 Strata 模板通过固定版本的 `api.tokenizer_ref` 指向基础模型的 Tokenizer。
    评测保存解析后的引用；手动指定的来源不会被模板覆盖。外部端点的**自动**只用端点自己的分词接口。
    也可以只用**推理服务 (de)tokenize 接口**（不可用时在推理前终止，不改用其他来源）、指定模型仓库（填 `org/repo`），
-   或上传 `tokenizer.json` / `tiktoken.model`。
+   或上传 `tokenizer.json` / `tiktoken.model`。上传与自动取回的文件按内容命名，返回的引用是 `artifact://<文件名>`，在控制面集群的任一成员上都指同一个文件：执行评测的成员还没收到它时，先从持有它的成员取回。经接口创建、由 server 发压时，文件只能是 `POST /api/v1/benchmarks/tokenizers/import` 返回的引用（或本 server 评测物料目录里已有的上传文件），其他 server 路径回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；由节点发压时可以填该节点上的绝对路径，`artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`，因为节点读不到 server 保存的文件。
 4. 检查**高级设置**中的预热、单请求超时、输出策略、体验门槛和逐请求明细。若要在报告里查看逐条时间线，开启**保留逐请求明细**并设置容量。
    预热若全部遇到临时故障（网络中断、408/429 或可恢复的 5xx），平台最多等待 6 分钟（单请求超时更长时以它为准），
    每隔 5 秒发送一个恢复探针；认证、参数等永久错误立即失败。取消可随时停止等待和在途请求。

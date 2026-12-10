@@ -3,12 +3,14 @@ package deployment
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
@@ -16,6 +18,8 @@ import (
 
 // fieldPDPlacement is the deploy form control PD placement errors belong to.
 const fieldPDPlacement = "placement.pd"
+
+const fieldPDMode = fieldPDPlacement + ".mode"
 
 // pdRequest is a PD deploy request after validation: the placement, its mode,
 // and the nodes it names in the mode's role order (decode first), with GPUs.
@@ -249,6 +253,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				}
 				draftInputs = append(draftInputs, plan.LaunchInput)
 				resp.Warnings = append(resp.Warnings, plan.Warnings...)
+				resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(env.engine, plan.Resolved, plan.LaunchInput.Image, s.d.Store.ImageOmniSupport)...)
 				resp.Warnings = append(resp.Warnings, plan.Output.Warnings...)
 				if !preview.Fits {
 					resp.OK = false
@@ -302,10 +307,10 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		StartTimeoutSec: req.StartTimeoutSec,
 		Preview:         true, ExcludeDeploymentID: env.excludeDeployment, Engine: env.engine.Name(), Model: env.model, Node: target,
 		Selection: rankSelection, Quick: env.launch.Quick, ExtraArgs: env.launch.UserResidual,
-		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides),
+		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides, RequestResourceLayer(env.request)),
 		ModelMount: modelMount, ComponentMounts: componentMounts,
-		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
-		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true, Tenant: env.out.tenant,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: rankSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
 	}
@@ -332,19 +337,21 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 
 // checkPDSpec enforces a PD-only catalog spec (plan D15): it deploys only as
 // PD, in the mode it was written for. An ordinary spec may deploy either way.
-func checkPDSpec(selection templateSelection, pd *planning.PDPlacement) error {
-	if err := checkRankWeightsPD(selection, pd != nil); err != nil {
+func checkPDSpec(selection templateSelection, doc *placement.Document) error {
+	hasPD := doc != nil && doc.PD != nil
+	if err := checkRankWeightsPD(selection, hasPD); err != nil {
 		return err
 	}
 	if selection.Spec == nil || selection.Spec.PDMode == "" {
 		return nil
 	}
-	if pd == nil || pd.Mode != selection.Spec.PDMode {
-		requested := ""
-		if pd != nil {
-			requested = pd.Mode
-		}
-		return productError(messages.ErrorPDSpecModeMismatch, "spec "+selection.Spec.Name+" is deployed only as PD in mode "+selection.Spec.PDMode, map[string]any{"spec": selection.Spec.Name, "mode": selection.Spec.PDMode, "requested": requested})
+	var requested string
+	if hasPD {
+		requested = strings.TrimSpace(doc.PD.Mode)
+	}
+	if requested != selection.Spec.PDMode {
+		return productError(messages.ErrorPDSpecModeMismatch, "spec "+selection.Spec.Name+" requires "+fieldPDMode+"="+selection.Spec.PDMode,
+			map[string]any{"spec": selection.Spec.Name, "mode": selection.Spec.PDMode, "requested": requested, "field": fieldPDMode})
 	}
 	return nil
 }

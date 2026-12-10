@@ -83,7 +83,7 @@ func TestMemoryRefusalNamesThePlacementContractOnlyWhenTheEstimateIsWhatRefused(
 	create := func(specName, extra string) refusal {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body(specName, extra))))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body(specName, extra)))))
 		var got refusal
 		if rec.Code != http.StatusBadRequest || json.Unmarshal(rec.Body.Bytes(), &got) != nil || got.Code != ErrorDeploymentNeverFits {
 			t.Fatalf("create %s = %d %s, want %s", specName, rec.Code, rec.Body.String(), ErrorDeploymentNeverFits)

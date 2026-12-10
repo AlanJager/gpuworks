@@ -38,15 +38,13 @@ const (
 	refusalProofCanceled      = "proof_canceled"              // the proof in progress was cancelled
 	refusalMemberRevoked      = proto.RefusalMemberRevoked    // the database refused this member's admission: it was revoked
 	refusalIdentityConflict   = proto.RefusalIdentityConflict // the database is another cluster's, or its protocol is not this program's
+	refusalDataSuperseded     = proto.RefusalDataSuperseded   // a member of the same cluster is at a higher generation: this member's data is from before a restore
 	refusalProofHeadroom      = "proof_headroom"              // readiness only: the proof ends too soon to advertise
-	refusalProofEpochChanged  = "proof_epoch_changed"         // readiness only: admission changed under the probe
-	refusalProofOwnerChanged  = "proof_owner_changed"         // readiness only: another proof worker took over
-	refusalRenewalUnavailable = "renewal_unavailable"         // readiness only: no renewal restored the headroom
-	refusalRequestCanceled    = "request_canceled"            // readiness only: the probe was cancelled
-	refusalRequestDeadline    = "request_deadline"            // readiness only: the probe ran out of time
-	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed in the last few seconds
+	refusalRequestDeadline    = "request_deadline"            // readiness only: the background business read has run past its bound
+	refusalNoKnownLeader      = "no_known_leader"             // no leader was observed lately, or this member's database node knows none
 	refusalNotTheLeader       = "not_the_leader"              // a forwarded request reached a member that does not lead
 	refusalLeaderUnreachable  = "leader_unreachable"          // the request could not be forwarded to the leader
+	refusalClockSkew          = "clock_skew"                  // this member's clock differs from the leader's beyond the limit
 	refusalPeerUnidentified   = "forward_peer_unidentified"   // a forwarded request without a member certificate
 	refusalForwardNotReady    = "forward_not_ready"           // the member route is not set up on this member
 	refusalPeerUndecided      = "forward_peer_undecided"      // no answer about the forwarding member's admission
@@ -64,9 +62,9 @@ var businessRefusalCodes = []string{
 	refusalNoGeneration, refusalGenerationChanged, refusalClusterUpgrade, refusalNoHandler,
 	refusalSessionsUnroutable, refusalTargetNotCurrent,
 	refusalProofNotEligible, refusalProofMissing, refusalProofExpired, refusalProofStopped,
-	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalProofHeadroom, refusalProofEpochChanged,
-	refusalProofOwnerChanged, refusalRenewalUnavailable, refusalRequestCanceled, refusalRequestDeadline,
-	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable,
+	refusalProofRunCanceled, refusalProofCanceled, refusalMemberRevoked, refusalIdentityConflict, refusalDataSuperseded, refusalProofHeadroom,
+	refusalRequestDeadline,
+	refusalNoKnownLeader, refusalNotTheLeader, refusalLeaderUnreachable, refusalClockSkew,
 	refusalPeerUnidentified, refusalForwardNotReady, refusalPeerUndecided, refusalPeerNotAdmitted,
 	refusalStopping, refusalOther,
 }

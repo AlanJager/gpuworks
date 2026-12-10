@@ -24,7 +24,10 @@ func TestMonitorUsesLiveConnectionWithoutDiscardingRunningObservation(t *testing
 		live               bool
 		ready              int
 	}{
-		{"before reconnect", store.NodeStateOnline, "offline", false, 0},
+		// ADR 0074 as amended on 2026-12-04: after a restart, before the
+		// agent reconnects, the deployment keeps its running state and ready
+		// replicas still follow the live connection.
+		{"before reconnect", store.NodeStateOnline, "running", false, 0},
 		{"authenticated before status write", store.NodeStateOffline, "running", true, 1},
 		{"disconnected", store.NodeStateOffline, "offline", false, 0},
 	} {
@@ -32,7 +35,7 @@ func TestMonitorUsesLiveConnectionWithoutDiscardingRunningObservation(t *testing
 			if err := fx.st.SetNodeState(fx.node.UUID, tc.stored); err != nil {
 				t.Fatal(err)
 			}
-			svc := newMonitorAPIServiceOn(nil, fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil, func(string) bool { return tc.live }).At(fx.now)
+			svc := newMonitorAPIServiceOn(nil, fx.st, fx.ts, nil, func() time.Time { return fx.now }, nil, nil, nil, func(string) bool { return tc.live }).At(fx.now)
 			detail, err := svc.Deployment(t.Context(), fx.dep.ID, time.Hour)
 			if err != nil {
 				t.Fatal(err)
@@ -132,18 +135,31 @@ func TestBatchModelListAndLookupAgreeOnAuthenticatedConnections(t *testing.T) {
 	addDeployment(t, st, "batch-live", store.DeployActive, false)
 	live := false
 	models := batchModels{st: st, lists: deployment.NewListsWithConnections(st, nil, nil, func(string) bool { return live })}
+	node, err := st.NodeByUUID("batch-live-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// ADR 0074 as amended on 2026-12-04: a model whose replica's node only
+	// awaits reconnection (stored online, no session here) stays running;
+	// once the disconnect is written it is offline until a session
+	// authenticates.
 	for _, tc := range []struct {
-		live bool
-		want batch.ModelState
+		live   bool
+		stored string
+		want   batch.ModelState
 	}{
-		{false, batch.ModelOffline}, {true, batch.ModelRunning}, {false, batch.ModelOffline},
+		{false, store.NodeStateOnline, batch.ModelRunning}, {true, store.NodeStateOnline, batch.ModelRunning},
+		{false, store.NodeStateOffline, batch.ModelOffline}, {true, store.NodeStateOffline, batch.ModelRunning}, {false, store.NodeStateOffline, batch.ModelOffline},
 	} {
 		live = tc.live
-		list, err := models.List()
+		if err := st.SetNodeState(node.UUID, tc.stored); err != nil {
+			t.Fatal(err)
+		}
+		list, err := models.List(1)
 		if err != nil || len(list) != 1 || list[0].State != tc.want {
 			t.Fatalf("list=%+v err=%v want=%v", list, err, tc.want)
 		}
-		found, err := models.Lookup("batch-live")
+		found, err := models.Lookup(1, "batch-live")
 		if err != nil || found.State != tc.want {
 			t.Fatalf("lookup=%+v err=%v want=%v", found, err, tc.want)
 		}

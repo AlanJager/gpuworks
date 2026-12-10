@@ -92,7 +92,11 @@ type LaunchRequest struct {
 	// is not connected. A launch using a facility the agent lacks is refused
 	// (agentCapabilityRefusal).
 	AgentCaps []string
-	Sleepable bool
+	// AgentResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits, as its hello said (a proto.ErrorResourceLimits*
+	// code); empty when it can, is not connected, or predates saying so.
+	AgentResourceLimitsUnavailable string
+	Sleepable                      bool
 	// PriorityScheduling is the deployment's ask for per-request priority
 	// scheduling (deploy.Params.PriorityScheduling).
 	PriorityScheduling bool
@@ -103,7 +107,9 @@ type LaunchRequest struct {
 	// ExplainHolders asks a refusal to name the awake holders yield policy
 	// keeps the launch from (Input.ExplainHolders): the deploy form's
 	// evaluation sets it, the controller does not.
-	ExplainHolders     bool
+	ExplainHolders bool
+	// Tenant is the tenant the launch is for (Input.Tenant).
+	Tenant             store.TenantID
 	MasterAddr         string
 	MasterPort         int
 	VRAMLimitBytes     int64
@@ -122,6 +128,10 @@ type LaunchRequest struct {
 	// PD is set on a PD disaggregated instance: its role and side channel
 	// (ADR 0028). Quick is then already the role's configuration.
 	PD *deploy.PDLaunch
+	// SiteResources is the site default container limit per card (ADR 0121,
+	// store.ContainerResourcePolicy). PlanLaunch reads it; a caller that
+	// resolves an allocated launch itself states it.
+	SiteResources deploy.SiteResourceDefault
 	// ModelRules are where the model comes from on the node: the storages
 	// the deployment's requirements limit it to and the one it saves into
 	// (store.ModelSourceOn).
@@ -213,8 +223,14 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 	req.catalogImage = &catalogImageLookup{}
 	if st != nil {
 		req.catalogImage = lookupCatalogImage(st, req.Source.Image)
+		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
 	req.ImageKV = req.catalogImage.kvOffload()
+	if refusal := targetLaunchRefusal(deploy.ValidateImageDGPUMemoryQuota(req.Source.Image, req.catalogImage.capabilities(), req.VRAMLimitBytes)); refusal != nil {
+		return LaunchPlan{Output: Output{Result: scheduler.Result{
+			Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}},
+		}}, Topology: req.Topology, Source: req.Source}, nil
+	}
 	if req.Preview && req.NeedsMetricsPort() {
 		req.MetricsPort = PreviewMetricsPort
 	}
@@ -285,7 +301,7 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 		plan.Output.Warnings = append(plan.Output.Warnings, *warning)
 	}
 	plan.Resolved.StartupEstimate = launchStartupEstimate(req, plan.Resolved)
-	if refusal := agentCapabilityRefusal(req.AgentCaps, req.Node, plan.Resolved); refusal != nil {
+	if refusal := agentCapabilityRefusal(req.AgentCaps, req.AgentResourceLimitsUnavailable, req.Node, plan.Resolved); refusal != nil {
 		plan.Output.Result = scheduler.Result{OK: false, Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}}}
 	}
 	return plan, nil
@@ -318,7 +334,7 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		Host:               deploy.RuntimeBindHost(req.Node.RuntimeDriver),
 		ImplicitServedName: req.ImplicitServedName,
 		RuntimeDriver:      req.Node.RuntimeDriver, VRAMLimitBytes: req.VRAMLimitBytes, Partitioned: req.PartitionBackend != "", PartitionBackend: req.PartitionBackend,
-		ImageKV: req.ImageKV,
+		ImageKV: req.ImageKV, ImageCapabilities: req.catalogImage.capabilities(),
 	}
 	if params.PD != nil && LoadConfig(req.Model).HasRecurrentLayers() {
 		// A copy: the PD launch is the rank's, shared with the request.
@@ -395,6 +411,15 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
 	}
+	customCommand := false
+	if req.VRAMLimitBytes > 0 {
+		overrides := req.Source.Overrides
+		command, err := deploy.ResolveEffectiveCommand(overrides, req.Selection.Entrypoint)
+		if err != nil {
+			return Input{}, err
+		}
+		customCommand = command.Mode != deploy.CommandEngine || overrides.CmdDisplay != "" || overrides.EntrypointDisplay != ""
+	}
 	return Input{
 		KVDiskMinKernel: kvDiskMinKernel,
 		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
@@ -413,11 +438,13 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		DeploymentID:         req.Source.DeploymentID,
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
+		Tenant:               req.Tenant,
 		Parallel:             parallel,
 		ExpertParallel:       deploy.ExpertParallelAcrossReplicas(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs),
 		GPUIndexes:           req.Placement.GPUIndexes,
 		Consent:              scheduler.Consent{CardsChosen: req.Placement.OperatorPinned()},
 		VRAMLimitBytes:       req.VRAMLimitBytes,
+		CustomCommand:        customCommand,
 		PartitionBackend:     req.PartitionBackend,
 		Sleepable:            req.Sleepable,
 		PD:                   req.PD != nil,

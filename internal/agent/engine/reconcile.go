@@ -381,10 +381,18 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 		e.failLaunch(spec, err, proto.ErrorMountVolumeUnsupported, proto.PhaseContainerPrepare, err.Error())
 		return
 	}
+	if err := e.checkResourceLimits(ctx, spec, driver); err != nil {
+		e.failLaunch(spec, err, proto.ErrorResourceLimitsRuntimeUnsupported, proto.PhaseContainerPrepare, err.Error())
+		return
+	}
 	// A model path that is not there must fail the launch, not reach the
 	// runtime: docker creates a missing bind-mount source as an empty
 	// directory, so an unmounted NFS would otherwise start the engine on an
-	// empty /model and leave a stray directory under the mount point.
+	// empty /model and leave a stray directory under the mount point. A
+	// remount under way is waited out first, so the check sees the new mount.
+	if !e.passStorageGate(ctx, spec) {
+		return
+	}
 	if err := checkModelPaths(spec); err != nil {
 		e.failLaunch(spec, err, proto.ErrorModelPathUnavailable, proto.PhaseContainerPrepare, err.Error())
 		return

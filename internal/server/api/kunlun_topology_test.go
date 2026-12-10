@@ -65,7 +65,7 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 		}
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create: %d %s", created.Code, created.Body.String())
 	}
@@ -93,7 +93,7 @@ func TestKunlunMultiNodeEvaluateAndCreatePreserveGlobalTP(t *testing.T) {
 			t.Fatalf("invalid topology accepted: %s", bad)
 		}
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad)))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(bad))))
 		if rec.Code != http.StatusBadRequest {
 			t.Fatalf("invalid create: %d %s", rec.Code, rec.Body.String())
 		}

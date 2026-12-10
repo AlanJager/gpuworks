@@ -25,28 +25,45 @@ type sharedConfigRunner struct {
 }
 
 func (r *sharedConfigRunner) privileged(ctx context.Context, cmd Command) (string, error) {
+	var out string
+	err := r.asPrivileged(cmd, func(cmd Command) (err error) {
+		out, err = (ExecRunner{Euid: func() int { return 0 }}).Output(ctx, cmd)
+		return err
+	})
+	return out, err
+}
+
+// privilegedRun runs cmd as a privileged Run does, its standard output going
+// to cmd.Stdout.
+func (r *sharedConfigRunner) privilegedRun(ctx context.Context, cmd Command) error {
+	return r.asPrivileged(cmd, func(cmd Command) error {
+		return (ExecRunner{Euid: func() int { return 0 }}).Run(ctx, cmd)
+	})
+}
+
+func (r *sharedConfigRunner) asPrivileged(cmd Command, run func(Command) error) error {
 	info, err := os.Stat(r.root)
 	if err != nil {
-		return "", err
+		return err
 	}
 	if err := os.Chmod(r.root, 0o755); err != nil {
-		return "", err
+		return err
 	}
 	defer func() { _ = os.Chmod(r.root, info.Mode().Perm()) }()
 	private := filepath.Join(r.root, "server-config")
 	if privateInfo, err := os.Stat(private); err == nil && privateInfo.IsDir() {
 		if err := os.Chmod(private, 0o755); err != nil {
-			return "", err
+			return err
 		}
 		defer func() { _ = os.Chmod(private, privateInfo.Mode()) }()
 	}
 	if r.beforeExec != nil {
 		if err := r.beforeExec(cmd); err != nil {
-			return "", err
+			return err
 		}
 	}
 	cmd.Sudo = false
-	return (ExecRunner{Euid: func() int { return 0 }}).Output(ctx, cmd)
+	return run(cmd)
 }
 func (r *sharedConfigRunner) Run(ctx context.Context, cmd Command) error {
 	if err := r.fakeRunner.Run(ctx, cmd); err != nil {
@@ -54,8 +71,7 @@ func (r *sharedConfigRunner) Run(ctx context.Context, cmd Command) error {
 	}
 	switch cmd.Path {
 	case "mkdir", "chmod", "find", "sh", "rm", "rmdir":
-		_, err := r.privileged(ctx, cmd)
-		return err
+		return r.privilegedRun(ctx, cmd)
 	}
 	return nil
 }
@@ -205,4 +221,28 @@ func sharedConfigPermissionChild(t *testing.T) bool {
 		t.Fatalf("unprivileged permission regression: %v\n%s", err, out)
 	}
 	return true
+}
+
+// The console's upgrade check asks the layout whether it is the shared root:
+// by path, through a link to it, and not for a directory beneath it (the
+// default /opt/gpuworks/server).
+func TestLayoutInSharedRoot(t *testing.T) {
+	root, _ := withSharedRoot(t)
+	if !NewLayout(root, "", "").InSharedRoot() {
+		t.Fatalf("%s is the shared root", root)
+	}
+	link := filepath.Join(t.TempDir(), "gpuworks")
+	if err := os.Symlink(root, link); err != nil {
+		t.Fatal(err)
+	}
+	if !NewLayout(link, "", "").InSharedRoot() {
+		t.Fatalf("%s resolves to the shared root", link)
+	}
+	server := filepath.Join(root, "server")
+	if err := os.MkdirAll(server, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if NewLayout(server, "", "").InSharedRoot() {
+		t.Fatalf("%s is a dedicated directory beneath the shared root", server)
+	}
 }

@@ -42,7 +42,7 @@ func TestPlanLaunchPassesTheEffectiveImageToCompatibilityResolution(t *testing.T
 	controller.Source = LaunchSourceFromDeployment(&store.Deployment{ID: 71, Image: image})
 	preview := request
 	preview.Preview = true
-	preview.Source = LaunchSourceFromRequest(image, deploy.ContainerOverrides{})
+	preview.Source = LaunchSourceFromRequest(image, deploy.ContainerOverrides{}, deploy.ResourceLayer{})
 	for name, req := range map[string]LaunchRequest{"controller": controller, "preview": preview} {
 		plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), req)
 		if err != nil {

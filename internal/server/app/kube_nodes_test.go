@@ -170,7 +170,7 @@ func TestSweepKeepsANodeADeploymentNames(t *testing.T) {
 	}
 	enroll("peer", store.NodeStateOnline, now)
 	gone := enroll("gone", store.NodeStateOffline, now.Add(-time.Hour))
-	if _, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: gone.ID, State: store.DeployStopped}); err != nil {
+	if _, err := createDeployment(st, &store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: gone.ID, State: store.DeployStopped}); err != nil {
 		t.Fatal(err)
 	}
 	call := func(context.Context, string, string, any) (json.RawMessage, error) {

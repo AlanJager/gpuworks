@@ -14,8 +14,10 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
@@ -28,7 +30,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
-	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -179,7 +180,7 @@ type Deps struct {
 	NodePrecheck  provision.Prechecker
 	NodeInstaller provision.Installer
 	Recovery      interface {
-		Trigger(context.Context, string) (recovery.Outcome, error)
+		Trigger(context.Context, string) (dto.NodeRecoveryOutcome, error)
 	}
 
 	// Cloud providers.
@@ -192,14 +193,17 @@ type Deps struct {
 	Server ServerSettings
 
 	// Metrics + logs. Decoupled from the tsdb/logstore packages via callbacks.
-	MetricsQuery func(metric string, matchers map[string]string, startMS, endMS, stepMS int64) ([]dto.MonitorSeries, error)
+	// On a control-plane cluster MetricsQuery, LogsSearch, LogsContext and
+	// LogsHistogram read every member's part and say which members they
+	// cover (ADR 0120 decision 4.2).
+	MetricsQuery func(ctx context.Context, metric string, matchers map[string]string, startMS, endMS, stepMS int64) (MetricsAnswer, error)
 	// MetricsLatest accepts an optional inclusive upper bound, applied before
 	// selecting the latest sample for each series.
 	MetricsLatest func(metric string, matchers map[string]string, sinceMS int64, asOfMS ...int64) ([]MetricLatest, error)
 	MetricsIngest func(node string, samples []proto.MetricSample)
-	LogsSearch    func(filter LogsFilter) (LogsPage, error)
-	LogsContext   func(instance, node string, ts, id int64, before, after int) (LogsWindow, error)
-	LogsHistogram func(filter LogsFilter, bucketMS int64) ([]LogsBucket, error)
+	LogsSearch    func(ctx context.Context, filter LogsFilter) (LogsPage, error)
+	LogsContext   func(ctx context.Context, anchor LogsAnchor) (LogsWindow, error)
+	LogsHistogram func(ctx context.Context, filter LogsFilter, bucketMS int64) (LogsBuckets, error)
 	// Monitor serves /monitor/overview, /monitor/deployments/{id} and
 	// /monitor/series. One field of a small interface (rather than three
 	// separate callbacks) keeps api_deps_fields at 51 instead of 53; see
@@ -246,9 +250,30 @@ type Deps struct {
 	Extensions ExtensionDeps
 
 	// Management-plane authentication. Data-plane /v1 uses API keys separately.
-	AuthSigner           *auth.TokenSigner
-	AISecretbox          *auth.Secretbox
-	BenchmarkArtifactDir string
+	AuthSigner  *auth.TokenSigner
+	AISecretbox *auth.Secretbox
+	Benchmarks  BenchmarkHooks
+}
+
+// BenchmarkHooks are what the benchmark routes use besides the store.
+type BenchmarkHooks struct {
+	// ArtifactDir holds tokenizers, imported datasets and per-request
+	// detail; empty refuses what needs it.
+	ArtifactDir string
+	// Tokenizers stores uploaded and fetched tokenizers in ArtifactDir and
+	// resolves the references runs name (ADR 0120 decision 2); the routes
+	// use ArtifactDir as its directory. Its zero value has no other member to
+	// tell or fetch from, as on a single server.
+	Tokenizers benchexec.TokenizerFiles
+	// Executions stops a server-origin run this member's leader term is
+	// executing (benchexec.Executor). Nil: this server executes none.
+	Executions BenchmarkExecutions
+}
+
+// BenchmarkExecutions is what a cancellation asks of the server-side
+// executor: stop the run if this member executes it, and wait.
+type BenchmarkExecutions interface {
+	Cancel(id uint) error
 }
 
 // HealthHooks are what /healthz and /api/v1/healthz read besides the store.
@@ -269,9 +294,9 @@ type PeerSyncHooks struct {
 	ProbeImageResult  func(ctx context.Context, imageID uint, targetNodeUUID, sourceNodeUUID string) (proto.ImageSyncCopyResult, error)
 }
 
-// ModelTransfers start, probe and cancel a model's peer transfer to a node
-// and copy its files between two locations (a storage, and a node for a
-// local storage): controller.ModelTransfers.
+// ModelTransfers start, probe and cancel a model's peer transfer to a node,
+// copy its files between two locations (a storage, and a node for a local
+// storage) and retry a failed cache copy: controller.ModelTransfers.
 type ModelTransfers interface {
 	// Sync starts or retries the peer transfer; an empty source lets the
 	// controller choose, and a rate of -1 keeps the one recorded.
@@ -279,6 +304,8 @@ type ModelTransfers interface {
 	Probe(ctx context.Context, modelID uint, targetNodeUUID, sourceNodeUUID string) error
 	Cancel(ctx context.Context, modelID uint, nodeUUID string) (*store.ModelFile, error)
 	Copy(ctx context.Context, modelID uint, src, dst store.FileRef, rateLimitKiB int) (*store.ModelFile, error)
+	// RetryCacheCopy restarts a failed cache copy (controller.RetryCacheCopy).
+	RetryCacheCopy(ctx context.Context, ref store.FileRef) error
 }
 
 // NodeRuntimeHooks is the hub's view of a node's container runtime: the
@@ -296,6 +323,10 @@ type NodeRuntimeHooks interface {
 	// DialedServerURL is the server address the node's agent reported dialing
 	// for its live connection, "" when unknown; live, never stored.
 	DialedServerURL(uuid string) string
+	// ResourceLimitsUnavailable is why the node's agent cannot enforce
+	// container limits (a proto.ErrorResourceLimits* code), "" when it can,
+	// predates saying so, or the node is offline; live, never stored.
+	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
 	sessionPolicy        auth.SessionPolicy
@@ -308,8 +339,6 @@ type apiHandlers struct {
 	gpuCacheGeneration   uint64
 	networkSearch        networkSearchCache
 	overview             overviewCache // the scheduling overview (scheduling_overview.go)
-	benchmarkMu          sync.Mutex
-	benchmarkExecutions  map[uint]*benchmarkExecution
 	serverUpgradeMu      sync.Mutex
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex
@@ -323,6 +352,10 @@ type apiHandlers struct {
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution
+	// extensionEffects are what each compiled extension action's routes
+	// do at most, by "<extension> <action>", for a platform token's reach
+	// (token_reach.go); built by Router, read-only afterwards.
+	extensionEffects map[string]aihelper.Effect
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
 	// (extension_public.go), read at publicNow (time.Now; a fixed clock in

@@ -20,26 +20,19 @@ type ControlPlaneIdentity struct {
 // would each make one, and the heartbeat directory would split between them.
 var controlPlaneMu sync.Mutex
 
-// ControlPlaneIdentity returns the identity, creating it on first use.
-func (s *Store) ControlPlaneIdentity() ControlPlaneIdentity {
-	controlPlaneMu.Lock()
-	defer controlPlaneMu.Unlock()
-	if identity, err := decodeControlPlaneIdentity(s.GetSetting(SettingControlPlane)); err == nil {
-		return identity
-	}
-	var identity ControlPlaneIdentity
-	identity.ID = auth.NewUUID()
-	identity.Name = "gpuworks-" + identity.ID[:8]
-	if b, err := json.Marshal(identity); err == nil {
-		_ = s.SetSetting(SettingControlPlane, string(b))
-	}
-	return identity
-}
-
-// EnsureControlPlaneIdentity returns an identity only after it is persisted.
+// EnsureControlPlaneIdentity returns the identity, creating it on first use,
+// and only after it is persisted. A read that fails is returned and nothing is
+// written: on a cluster the read runs with every business generation and every
+// desired-state build, often around an election, and an identity created then
+// would replace the installation's and split its heartbeat directory on every
+// shared storage.
 func (s *Store) EnsureControlPlaneIdentity() (ControlPlaneIdentity, error) {
 	controlPlaneMu.Lock()
 	defer controlPlaneMu.Unlock()
+	return s.ensureControlPlaneIdentityLocked()
+}
+
+func (s *Store) ensureControlPlaneIdentityLocked() (ControlPlaneIdentity, error) {
 	raw, err := s.LookupSetting(SettingControlPlane)
 	if err != nil {
 		return ControlPlaneIdentity{}, fmt.Errorf("read control plane identity: %w", err)
@@ -75,9 +68,12 @@ func decodeControlPlaneIdentity(raw string) (ControlPlaneIdentity, error) {
 
 // SetControlPlaneName renames this installation as other control planes see it.
 func (s *Store) SetControlPlaneName(name string) (ControlPlaneIdentity, error) {
-	identity := s.ControlPlaneIdentity()
 	controlPlaneMu.Lock()
 	defer controlPlaneMu.Unlock()
+	identity, err := s.ensureControlPlaneIdentityLocked()
+	if err != nil {
+		return identity, err
+	}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 64 {
 		return identity, errors.New("control plane name must be 1-64 characters")

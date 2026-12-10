@@ -14,7 +14,7 @@ import (
 func TestRuntimeFailurePeersReadOldRowsAndStoreBounded(t *testing.T) {
 	s := newTestStore(t)
 	old := `{"code":"ENGINE_HEALTH_TIMEOUT","phase":"health_check","evidence":["vLLM is using nccl==2.31.2"]}`
-	if _, err := s.CreateInstance(&Instance{UUID: "old-row", DeploymentID: 3, State: proto.InstFailed, RuntimeFailure: old}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "old-row", DeploymentID: fixtureDeploymentID(t, s), State: proto.InstFailed, RuntimeFailure: old}); err != nil {
 		t.Fatal(err)
 	}
 	in, err := s.InstanceByUUID("old-row")
@@ -25,7 +25,7 @@ func TestRuntimeFailurePeersReadOldRowsAndStoreBounded(t *testing.T) {
 		t.Fatalf("old row = %+v", f)
 	}
 
-	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: 3, State: proto.InstStarting}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: fixtureDeploymentID(t, s), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	rank := 0
@@ -54,13 +54,13 @@ func TestRuntimeFailurePeersReadOldRowsAndStoreBounded(t *testing.T) {
 func TestAddFailurePeersChangesOnlyAFailureWithoutPeers(t *testing.T) {
 	s := newTestStore(t)
 	peers := []proto.PeerOutput{{Rank: 1, Node: "gpu-b", Evidence: []string{"SymmMemCommunicator: Device capability 8.6 not supported", strings.Repeat("y", 1000)}}}
-	if _, err := s.CreateInstance(&Instance{UUID: "starting", DeploymentID: 3, State: proto.InstStarting}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "starting", DeploymentID: fixtureDeploymentID(t, s), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if wrote, err := s.AddFailurePeers("starting", peers); err != nil || wrote {
 		t.Fatalf("a starting row = %v, %v", wrote, err)
 	}
-	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: 3, State: proto.InstStarting}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "leader", DeploymentID: fixtureDeploymentID(t, s), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.SetInstanceFailed("leader", proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout, Phase: proto.PhaseHealthCheck}, "health check timed out"); err != nil {
@@ -110,7 +110,7 @@ func TestAddFailurePeersChangesOnlyAFailureWithoutPeers(t *testing.T) {
 // them, on the row and on its event.
 func TestAgentReportedFailureDropsPeers(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.CreateInstance(&Instance{UUID: "agent-failed", DeploymentID: 3, State: proto.InstStarting}); err != nil {
+	if _, err := s.CreateInstance(&Instance{UUID: "agent-failed", DeploymentID: fixtureDeploymentID(t, s), State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	failure := &proto.RuntimeFailure{Code: proto.ErrorEngineHealthTimeout, Phase: proto.PhaseHealthCheck,

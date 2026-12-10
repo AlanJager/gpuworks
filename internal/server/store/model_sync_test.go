@@ -75,7 +75,7 @@ func TestModelSyncStatusRejectsStaleTransfersAndRegressions(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetModelSyncDownloadRequired(FileRef{ModelID: model.ID, NodeID: node.ID}, "current-transfer", "late coordinator failure"); err != nil {
+	if err := st.SetModelSyncDownloadRequiredCode(FileRef{ModelID: model.ID, NodeID: node.ID}, "current-transfer", "late coordinator failure", "PEER_TRANSFER_FAILED"); err != nil {
 		t.Fatal(err)
 	}
 	got, _ = st.ModelFileByModelNode(model.ID, node.ID)
@@ -104,7 +104,7 @@ func TestModelSyncTimeoutAcceptsLaterFailure(t *testing.T) {
 	if err := st.BeginModelSync(ref, 99, "transfer", 1000); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetModelSyncDownloadRequired(ref, "transfer", "target completion timed out"); err != nil {
+	if err := st.SetModelSyncDownloadRequiredCode(ref, "transfer", "target completion timed out", "PEER_TARGET_UNCONFIRMED"); err != nil {
 		t.Fatal(err)
 	}
 	const failure = "model validation failed"
@@ -118,7 +118,8 @@ func TestModelSyncTimeoutAcceptsLaterFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.State != proto.MFFailed || got.Message != failure {
+	// The target's own report replaces "did not report", code and all.
+	if got.State != proto.MFFailed || got.Message != failure || got.TransferErrorCode != "" {
 		t.Fatalf("timeout hid the later agent failure: %+v", got)
 	}
 }
@@ -227,7 +228,7 @@ func TestEvictModelFileRejectsActiveDeploymentAndIsIdempotent(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, SizeBytes: 100, Downloaded: 80, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: node.ID, State: "active"})
+	deployment, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, ModelID: model.ID, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -264,7 +265,7 @@ func TestEvictModelFileRejectsDistributedDeploymentParticipant(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: worker.ID, State: proto.MFPresent, SizeBytes: 200, Downloaded: 180, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: leader.ID, NodeIDs: "[" + fmt.Sprint(leader.ID) + "," + fmt.Sprint(worker.ID) + "]", State: "active"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, ModelID: model.ID, NodeID: leader.ID, NodeIDs: "[" + fmt.Sprint(leader.ID) + "," + fmt.Sprint(worker.ID) + "]", State: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CheckModelFileEviction(FileRef{ModelID: model.ID, NodeID: worker.ID}); !errors.Is(err, ErrReferenced) {
@@ -287,7 +288,7 @@ func TestEvictModelFileFailsClosedOnMalformedDistributedNodes(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: model.ID, NodeID: worker.ID, State: proto.MFPresent, Path: "evict"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: leader.ID, NodeIDs: "not-json", State: "active"}); err != nil {
+	if _, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, ModelID: model.ID, NodeID: leader.ID, NodeIDs: "not-json", State: "active"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.CheckModelFileEviction(FileRef{ModelID: model.ID, NodeID: worker.ID}); !errors.Is(err, ErrReferenced) {
@@ -349,11 +350,11 @@ func TestEvictModelFileRejectsWhereAPoolReplicaRuns(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	dep, err := st.CreateDeployment(&Deployment{ModelID: model.ID, NodeID: created.ID, NodeIDs: "[" + fmt.Sprint(created.ID) + "]", State: "active"})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, ModelID: model.ID, NodeID: created.ID, NodeIDs: "[" + fmt.Sprint(created.ID) + "]", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	replica := Instance{UUID: "pool-replica", DeploymentID: dep.ID, NodeID: ran.ID, State: proto.InstRunning}
+	replica := Instance{TenantID: DefaultTenantID, UUID: "pool-replica", DeploymentID: dep.ID, NodeID: ran.ID, State: proto.InstRunning}
 	if err := st.DB().Create(&replica).Error; err != nil {
 		t.Fatal(err)
 	}

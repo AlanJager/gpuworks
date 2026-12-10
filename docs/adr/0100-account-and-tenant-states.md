@@ -1,6 +1,6 @@
 # ADR 0100: 账号有启用、停用、锁定三种状态，租户可以停用；状态只拒绝新的使用，不中断运行中的工作
 
-日期：2026-12-02 · 状态：提议中（补充 [ADR 0085](0085-external-identity-connectors.md) 决策 4、7 与 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 3、8；租户状态随 ADR 0094 第 3 步实施，依赖 [ADR 0099](0099-resource-ownership-classified.md) 的 key 归属与 [ADR 0101](0101-action-authorization.md) 的角色上限；`CONTEXT.md` 里「锁定账号」不再指登录限流）
+日期：2026-12-02 · 状态：提议中（补充 [ADR 0085](0085-external-identity-connectors.md) 决策 4、7 与 [ADR 0094](0094-tenant-as-ownership-scope.md) 决策 3、8；租户状态随 ADR 0094 第 3 步实施，依赖 [ADR 0099](0099-resource-ownership-classified.md) 的 key 归属与 [ADR 0101](0101-action-authorization.md) 的角色上限；`CONTEXT.md` 里「锁定账号」不再指登录限流；平台管理员怎样作用于别的租户的账号由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 1、2 补充）
 
 ## 背景
 
@@ -75,7 +75,7 @@
 6. **谁改状态。**
    - 管理员经核心接口。账号：`POST /api/v1/users/{id}/lock`（`{reason, until?}`）与 `POST /api/v1/users/{id}/unlock`，与 `disable`、`enable` 并列；`POST /api/v1/users/{id}/revoke-api-keys` 在一个事务里吊销这个账号全部未吊销的 key，返回吊销的个数与更新后的账号，提交后像逐个吊销一样从缓存里忘掉这些 key。它们都在调用方的角色上限之内（ADR 0101）：租户管理员只能改本租户的账号，别的租户的 id 按 ADR 0094 决策 4 读作 `404 USER_NOT_FOUND`。租户：ADR 0094 第 3 步的租户接口里的 `POST /api/v1/tenants/{id}/disable`（`{reason}`）与 `POST /api/v1/tenants/{id}/enable`，只对平台管理员开放。
    - 整台服务端被限制时（ADR 0091），锁定账号、吊销一个账号的全部 key 与停用租户只收回权限，属于缩减写入，照常可用；解锁与启用租户会给出权限，按改动拒绝。这与今天的停用、启用账号相同。
-   - 扩展经账号操作，不经新的判定函数钩子。ADR 0085 决策 4 的 `host.accounts` 加两个操作，只增不改：`lock(source, subject, until, reason)` 与 `unlock(source, subject)`。它们以连接器自己的来源为范围；对管理员以 `IDENTITY_PROTECTED_USER` 拒绝，与 `disable` 相同；原因为 `admin` 时以 `STATE_REASON_INVALID` 拒绝。编译模块经 `app.Host.Accounts()` 得到它们，在默认租户里作用，带租户的形式随 ADR 0094 决策 8 的第 3 步。经 `host.accounts` 的锁定、解锁、停用与启用都写一条 `actor_kind` 为 `extension` 的审计事件（[ADR 0104](0104-audit-events.md)），操作者名是扩展的名字。没有任何扩展操作能改租户状态。
+   - 扩展经账号操作，不经新的判定函数钩子。ADR 0085 决策 4 的 `host.accounts` 加两个操作，只增不改：`lock(source, subject, until, reason)` 与 `unlock(source, subject)`。它们以连接器自己的来源为范围；对管理员以 `IDENTITY_PROTECTED_USER` 拒绝，与 `disable` 相同；原因为 `admin` 时以 `STATE_REASON_INVALID` 拒绝。管理员写下（原因为 `admin`）且还在生效的锁，连接器既不能解开，也不能用自己的锁覆盖：两者都以 `STATE_REASON_INVALID{reason: admin}` 拒绝，否则一次目录同步就能撤掉管理员的决定（比如因疑似凭证泄露加的锁）；已经到期的管理员锁不再是锁，可以覆盖。编译模块经 `app.Host.Accounts()` 得到它们，在默认租户里作用，带租户的形式随 ADR 0094 决策 8 的第 3 步。经 `host.accounts` 的锁定、解锁、停用与启用都写一条 `actor_kind` 为 `extension` 的审计事件（[ADR 0104](0104-audit-events.md)），操作者名是扩展的名字。没有任何扩展操作能改租户状态。
    - 连接器掉线、卸载或崩溃不改任何状态（ADR 0085 决策 7）：它锁定的账号仍是锁定的，带 `until` 的照常到期。
 
 7. **在今天检查 `disabled_at` 的地方执行，判断只有一处。**
@@ -117,15 +117,15 @@
 
 ## 实施状态
 
-未实施。本 ADR 不新增推送表种类，所以不等 ADR 0084 的第 1、2 步。顺序：
+第 1 步已实施，第 2、3 步未实施。本 ADR 不新增推送表种类，所以不等 ADR 0084 的第 1、2 步。顺序：
 
-1. **账号锁定（在默认租户里，不等 ADR 0094 第 3 步）。**
+1. **账号锁定（在默认租户里，不等 ADR 0094 第 3 步）。已实施：** 迁移 261（`account_lock`），拒绝函数与状态写入在 `store/account_state.go`，路由在 `api/users_lock.go`，契约测试 `internal/testenv/extmodule/contract_account_lock_test.go`。
    - 迁移给 `users` 加 `locked_at`、`locked_until`、`lock_reason` 与表约束，并在同一个事务里写核心标记 `account_states`（版本 1，决策 9），加进 `compat.CoreMarkers`；测试结果 schema、重复打开幂等、中途注入失败时迁移步骤、迁移记录与核心标记一起回滚。
    - 决策 7 的拒绝函数与预算 `account_state_reads_outside_refusal`（登记进 `scripts/arch-constraints.txt`，上限 0），七处检查与 `CreateManagementSession` 改为调用它。
    - 底线改为「启用且未锁定」（决策 4），停用与锁定都按它检查。
    - 路由 `POST /api/v1/users/{id}/lock`、`/unlock` 与 `/revoke-api-keys`：更新 `api/router_inventory_test.go` 的 `fullRouteInventory`，在 `api/platform_limit.go` 的分类表里把锁定与吊销全部 key 列为缩减写入（与 `POST /api/v1/users/{id}/disable` 同处）；用户 DTO 加 `state`（`enabled`、`locked`、`disabled`）、`lock`（`{reason, locked_at, until}`，不在锁定中为 `null`）、`api_keys_active`、`api_keys_usable` 与 `actions`（决策 1）。账号列表的 key 数是每次列表一条按 `user_id` 分组的计数（`api_keys.user_id` 已有索引），先看 `EXPLAIN QUERY PLAN`，不逐个账号查；用字面 wire JSON 测试，覆盖管理员、成员与匿名访问，以及校验、404、405。
    - 码 `ACCOUNT_LOCKED`、`ACCOUNT_LOCK_UNTIL_INVALID`、`STATE_REASON_INVALID` 的 en/zh 文案；`messages.SignInRefusals` 加 `ACCOUNT_LOCKED`；`LAST_LOCAL_ADMIN` 的文案说到锁定。
-   - `account_state` 主题与读取函数；`app.Host.Accounts()` 的 `Lock`、`Unlock`，契约测试在 `internal/testenv/extmodule`：编译模块不能锁定或解锁管理员，不能写 `admin` 原因。
+   - `account_state` 主题与读取函数；`app.Host.Accounts()` 的 `Lock`、`Unlock`，契约测试在 `internal/testenv/extmodule`：编译模块不能锁定或解锁管理员，不能写 `admin` 原因，也不能解开或覆盖还在生效的 `admin` 锁（决策 6，`store.ErrAdminLockInForce`）。
    - 文档：[API 参考](../reference/api.md#accounts账号与外部身份)（跑 `make api-docs`）、[升级与兼容](../how-to/upgrade-and-compatibility.md)与 [CLI 参考](../reference/cli.md#gpuworks-upgrade)里 `account_states` 标记的意思、`CONTEXT.md` 的术语、`auth_throttle.go` 的注释。
 2. **租户状态（与 ADR 0094 第 3 步同一发布；在 ADR 0099 给 `APIKeyIdentity` 加上租户、ADR 0101 定下角色上限之后）。**
    - `tenants` 加 `disabled_at` 与 `disable_reason`，同一个事务里把 `account_states` 提到版本 2；租户状态快照与每分钟的重读，`testing.AllocsPerRun` 证明放行零分配。
@@ -133,3 +133,12 @@
    - 码 `TENANT_DISABLED`、`TENANT_DEFAULT_PROTECTED`；网关的 403 映射。
    - 改动网关与控制器放置路径之后，按仓库的规模规则用 `GPUWORKS_FLEET_NODES=200` 跑 churn 用例并跑 `TestFleetGatewayLoadAcrossProcesses`，对比 server 的 CPU 时间。
 3. 插件包的 `host.accounts` 的 `lock`、`unlock`，随 ADR 0085 第 3 步，用假插件进程做契约测试。
+
+## 补充（2026-12-09）：登录失败只指凭据被拒与账号拒绝
+
+决策 3 说登录限流「保持原样」，背景说它「按客户端地址与账号名计失败次数」，但没有说什么算失败。实现里登录与改密码都把校验函数返回的任何错误记成失败，包括读账号行时的服务端错误（控制面失去多数、存储报错或超时）。这时密码根本没有被校验，客户端却被计了失败；地址项的失败数不会因成功清零，故障期间计入的失败在恢复后继续让新登录回 429，最长 15 分钟（GWKS-973）。
+
+- 登录失败只指两种结果：凭据被拒（`INVALID_CREDENTIALS`；改密码时为 `CURRENT_PASSWORD_INVALID`）与账号拒绝（`USER_DISABLED`、`ACCOUNT_LOCKED`）。同一个处理的用量计数（`login` 的 `failed`）也计这两种，唯一的例外是 `LOCAL_PASSWORD_DISABLED`（策略只允许本地管理员用密码登录，而其他账号用对了密码）：用量计数记 `failed`，限流按通过处理，因为密码已经证明。
+- 服务端没能校验凭据（读账号失败，回 503）的尝试只结束：释放它占的进行中名额，不加失败数，不改退避，也不算成功。进行中的上限照样作用于这类尝试。
+- 结果按三值判断，由 store 的 `CheckOutcome`（通过、被拒、未校验）与 `PasswordCheckOutcome` 统一给出，限流只收这个类型，不再由调用方用 `err == nil` 自己判断。
+- 不放宽限流：未校验的尝试没有校验密码，攻击者从中得不到任何信号；凭据被拒与账号拒绝的计数、退避，以及「成功不清地址项」都不变。

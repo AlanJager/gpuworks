@@ -48,7 +48,20 @@ PLATFORMS := linux/arm64 linux/amd64 darwin/arm64
 # Build the lint tool with the same Go version that loads this module. A
 # globally installed binary can be too old to analyze the repo's Go syntax.
 GOLANGCI_LINT_VERSION := v1.64.8
-LINT_GO_VERSION := $(shell $(GO) env GOVERSION)
+# Keep the cache key to one Make word. Only canonical Go release names can be
+# downloaded as toolchains; custom/devel builds use the installed toolchain.
+# GOVERSION is quoted data to printf, never part of the shell command text.
+LINT_GO_METADATA := $(shell \
+	version=$$($(GO) env GOVERSION 2>/dev/null) || { printf '%s\n' 'unknown local'; exit 0; }; \
+	test -n "$$version" || { printf '%s\n' 'unknown local'; exit 0; }; \
+	printf '%s\n' "$$version" | LC_ALL=C sed -E \
+		-e 's/^(go[0-9]+\.[0-9]+(\.[0-9]+|beta[0-9]+|rc[0-9]+)?)$$/\1 \1/' \
+		-e t \
+		-e 's/[^A-Za-z0-9._-]/_/g' \
+		-e 's/^$$/unknown/' \
+		-e 's/$$/ local/')
+LINT_GO_VERSION := $(word 1,$(LINT_GO_METADATA))
+LINT_GO_TOOLCHAIN := $(word 2,$(LINT_GO_METADATA))
 LINT_BIN := $(CURDIR)/$(BIN)/tools/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(LINT_GO_VERSION)/golangci-lint
 
 .PHONY: all
@@ -284,9 +297,11 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_prebuilt.py
 	python3 -B build/runner-images/test_tag_check.py
 	python3 -B build/runner-images/test_ascend_reload_patch.py
+	python3 -B build/runner-images/test_assert_requires.py
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
+	python3 -B build/inference-templates/test_layout.py
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910b -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
@@ -332,6 +347,39 @@ test-dqlite-engine:
 		echo "test-dqlite-engine: SKIP, GPUWORKS_DQLITE_BIN does not name the gpuworks-dqlite executable; no clustered engine test ran"; \
 	fi
 
+## test-ha-guards: the high-availability guards, strict. A guard is a test
+## only the clustered build has: every test in a file the dqlite tag brings
+## in, the control-plane handover matrix (hamatrix, over an hour) among them.
+## They run with tenantguard, against GPUWORKS_DQLITE_BIN and the patched
+## go-dqlite client in the directory GPUWORKS_DQLITE_CLIENT_MODULE (a
+## workspace replace; ADR 0080, decision 6), with GPUWORKS_TEST_STRICT=1, so a
+## missing helper, client or host capability fails. A guard that skipped
+## proves nothing: scripts/ha_guards.py fails the run on any skip of one,
+## top-level or subtest, and on any guard that reported no result.
+## HA_GUARDS_PART splits the run for two machines: matrix (the hamatrix
+## files), rest (every other guard) or all. The host needs Linux, a non-root
+## account, a non-loopback IPv4 address and ss. The merge queue runs both parts
+## (.github/workflows/ha-guards.yml); `python3 scripts/ha_guards.py fetch DIR`
+## gets the helper and the client for this tree's helper protocol version.
+HA_GUARDS_PART ?= all
+HA_GUARDS_TAGS := dqlite,nosqlite3,tenantguard,hamatrix
+HA_GUARDS_TIMEOUT ?= 180m
+HA_GUARDS_DIR ?= bin/ha-guards
+.PHONY: test-ha-guards
+test-ha-guards:
+	@[ -n "$$GPUWORKS_DQLITE_CLIENT_MODULE" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_CLIENT_MODULE must name the patched go-dqlite module directory" >&2; exit 1; }
+	@[ -x "$$GPUWORKS_DQLITE_BIN" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_BIN must name the gpuworks-dqlite executable" >&2; exit 1; }
+	rm -rf '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'
+	python3 -B scripts/ha_guards.py work '$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' "$$GPUWORKS_DQLITE_CLIENT_MODULE"
+	GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GO='$(GO)' python3 -B scripts/ha_guards.py select '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)' '$(HA_GUARDS_PART)' '$(HA_GUARDS_TAGS)' $(DQLITE_ENGINE_PKGS)
+	@out='$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'; status=$$(mktemp) || exit 1; \
+	{ GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GPUWORKS_TEST_STRICT=1 GPUWORKS_DQLITE_CLIENT= CGO_ENABLED=0 \
+		$(GO) test -json -count=1 -timeout $(HA_GUARDS_TIMEOUT) $(GO_TEST_FLAGS) -tags='$(HA_GUARDS_TAGS)' \
+		-run "$$(cat "$$out/run.txt")" $$(cat "$$out/packages.txt") 2>&1; echo $$? >"$$status"; } | tee "$$out/test.json" | python3 -B scripts/ha_guards.py follow; \
+	code=$$(cat "$$status"); rm -f "$$status"; \
+	python3 -B scripts/ha_guards.py check "$$out/test.json" "$$out/guards.tsv" || exit 1; \
+	exit "$$code"
+
 ## test-dqlite-client: the probe that tells the patched go-dqlite client from
 ## the unmodified one, without the database process: it must reach a verdict
 ## and find the unmodified client this go.mod requires (Linux; CI runs it
@@ -351,6 +399,7 @@ test-dqlite-client:
 check-tagged-build:
 	CGO_ENABLED=0 $(GO) test -tags='multiproc' ./test/l2 -run '^$$'
 	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3' ./internal/server/... ./internal/testenv/...
+	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3,hamatrix' ./internal/server/cli
 	CGO_ENABLED=0 $(GO) test -tags='docker' ./test/l3 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='kind' ./test/l3kind -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,runpod' ./test/l4 -run '^$$'
@@ -571,12 +620,15 @@ check-api-conventions:
 ## shell comments and truncate the assembled command, and needs that name a
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
-## Also unit-tests the CI helper scripts (shard split, DinD image seeding).
+## Also unit-tests the CI helper scripts (shard split, DinD image seeding,
+## change scope and its guard, the HA guards' fetch, selection and verdict).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
+	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
+	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across
@@ -615,18 +667,21 @@ check-translations:
 ## api-docs: rebuild what is derived from docs/reference/api.md and its English
 ## page: the route action table of both pages (from the core route table),
 ## the source hashes at the end of docs-en/reference/api.md and the AI
-## assistant's route catalog internal/server/aihelper/apidocs_gen.go. None is
+## assistant's route catalogs internal/server/aihelper/apidocs_gen.go (GET
+## routes) and apidocs_writes_gen.go (the other methods). None is
 ## merged by hand: when a merge or rebase conflicts in them, settle the text of
 ## the two pages, run this, and `git add` the results. It refuses while either
 ## page's text still has conflict lines, and starts the catalog from empty when
 ## the merge left it uncompilable.
 API_ROUTE_DOCS := internal/server/aihelper/apidocs_gen.go
+API_WRITE_ROUTE_DOCS := internal/server/aihelper/apidocs_writes_gen.go
 .PHONY: api-docs
 api-docs:
 	CGO_ENABLED=0 $(GO) test ./internal/server/api -count=1 -run '^TestAPIReferenceListsEveryRouteAction$$' -update
 	python3 -B docs-site/check_translations.py --write docs/reference/api.md >/dev/null
 	@CGO_ENABLED=0 $(GO) build ./internal/server/aihelper 2>/dev/null \
-	  || printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS)
+	  || { printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS); \
+	       printf 'package aihelper\n\nvar writeRouteDocs = map[string]string{}\n' > $(API_WRITE_ROUTE_DOCS); }
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDocsMatchAPIReference$$' -update
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDoc'
 
@@ -682,6 +737,14 @@ fake-engine:
 fake-engine-image: fake-engine
 	docker build -t gpuworks/fake-engine:test test/fake-engine
 	docker save -o test/fake-engine/fake-engine.tar gpuworks/fake-engine:test
+
+## fake-engine-shell-image: the fake engine on busybox (gpuworks/fake-engine:test-sh),
+## for tests that need a shell in the engine container. The default image
+## (fake-engine-image) has none. GPUWORKS_L3_SHELL_BASE_IMAGE overrides the base.
+.PHONY: fake-engine-shell-image
+fake-engine-shell-image: fake-engine
+	docker build -f test/fake-engine/Dockerfile.shell $(if $(GPUWORKS_L3_SHELL_BASE_IMAGE),--build-arg GPUWORKS_L3_SHELL_BASE_IMAGE=$(GPUWORKS_L3_SHELL_BASE_IMAGE)) -t gpuworks/fake-engine:test-sh test/fake-engine
+	docker save -o test/fake-engine/fake-engine-sh.tar gpuworks/fake-engine:test-sh
 
 .PHONY: fake-model
 fake-model:
@@ -1014,7 +1077,7 @@ lint: $(LINT_BIN)
 
 $(LINT_BIN):
 	mkdir -p $(dir $(LINT_BIN))
-	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_VERSION) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_TOOLCHAIN) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: tidy
 ## tidy: sync go.mod/go.sum

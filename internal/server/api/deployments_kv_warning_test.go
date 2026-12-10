@@ -115,7 +115,7 @@ func TestKVContextWarningAllowsEvaluateCreateAndStoredLaunch(t *testing.T) {
 			}
 			assertContext(wire.Argv)
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create refused after a warning: %d %s", created.Code, created.Body.String())
 			}

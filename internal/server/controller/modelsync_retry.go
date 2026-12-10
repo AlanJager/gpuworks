@@ -47,8 +47,11 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 		if checkErr != nil {
 			return result, checkErr
 		}
-		if len(sources) == 0 || !c.hub.Online(target.UUID) {
-			return result, errors.New("selected peer is no longer available")
+		if len(sources) == 0 {
+			return result, messages.PeerSourceUnavailable("selected source is no longer available")
+		}
+		if !c.hub.Online(target.UUID) {
+			return result, messages.PeerTargetOffline()
 		}
 		freshTarget, checkErr := c.store.NodeByID(target.ID)
 		if checkErr != nil {

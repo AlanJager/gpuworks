@@ -166,12 +166,12 @@ func TestCreateBenchmarkGatesArrivalAndWarmupOnAgentCapability(t *testing.T) {
 
 func TestBenchmarkDetailExposesPointRequestRate(t *testing.T) {
 	h, st, token := benchmarkLoadRouter(t, "detail_rate", nil)
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "rates", LoadOrigin: "server", Mode: "grid", Search: `{"request_rates":[2.5]}`})
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "rates", LoadOrigin: "server", Mode: "grid", Search: `{"request_rates":[2.5]}`}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, p := range []store.BenchmarkPoint{{RunID: run.ID, Seq: 1, State: "done", RequestRate: 2.5, Concurrency: 0}, {RunID: run.ID, Seq: 2, State: "done", Concurrency: 4}} {
-		if err := st.UpsertBenchmarkPoint(&p); err != nil {
+		if err := st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&p); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -182,5 +182,47 @@ func TestBenchmarkDetailExposesPointRequestRate(t *testing.T) {
 	body := w.Body.String()
 	if w.Code != http.StatusOK || !strings.Contains(body, `"seq":1,"concurrency":0,"target_isl":0,"target_osl":0,"request_rate":2.5,`) || !strings.Contains(body, `"seq":2,"concurrency":4,"target_isl":0,"target_osl":0,"request_rate":0,`) {
 		t.Fatalf("status=%d body=%s", w.Code, body)
+	}
+}
+
+// A closed-loop run that carries an open-loop setting is refused before
+// anything is stored: its points end after their request count, so a
+// point_duration_s in its plan would say the run lasted what it never did
+// (GWKS-929). The answer names the field and the load model as params. The
+// console's own requests still pass: a closed-loop grid without the
+// open-loop settings, and an open-loop grid that also carries the
+// requests_per_point_multiplier the console sends with every grid run.
+func TestCreateBenchmarkRefusesOpenLoopSettingsOnAClosedLoopRun(t *testing.T) {
+	h, st, token := benchmarkLoadRouter(t, "closed_loop_fields", currentBenchCaps)
+	for _, tc := range []struct{ mode, search, field string }{
+		{"grid", `{"concurrency":[1],"point_duration_s":300}`, "point_duration_s"},
+		{"grid", `{"concurrency":[1,2],"burstiness":2,"point_duration_s":300}`, "burstiness"},
+		{"grid", `{"concurrency":[4],"max_in_flight":8}`, "max_in_flight"},
+		{"saturation", `{"concurrency":1,"point_duration_s":60}`, "point_duration_s"},
+		{"sla", `{"concurrency":1,"max_avg_ttft":2,"point_duration_s":60}`, "point_duration_s"},
+	} {
+		t.Run(tc.mode+"_"+tc.field, func(t *testing.T) {
+			w := postBenchmark(t, h, token, agentBenchmarkBody(tc.mode, tc.search))
+			want := `"code":"BENCHMARK_LOAD_FIELD_NOT_APPLICABLE"`
+			params := `"params":{"field":"` + tc.field + `","load_model":"closed_loop"}`
+			if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), want) || !strings.Contains(w.Body.String(), params) {
+				t.Fatalf("status=%d body=%s, want 400 with %s and %s", w.Code, w.Body.String(), want, params)
+			}
+		})
+	}
+	runs, err := st.InTenant(store.DefaultTenantID).ListBenchmarkRuns()
+	if err != nil || len(runs) != 0 {
+		t.Fatalf("refused requests persisted %d runs, err=%v", len(runs), err)
+	}
+	// The console's own grid bodies, with the defaults its wizard sends, each
+	// on a fresh server: a load origin runs one benchmark at a time.
+	for i, search := range []string{
+		`{"concurrency":[1],"isl":[8],"osl":[4],"warmup_requests":0,"request_timeout_s":300,"objective":"output_tps","requests_per_point_multiplier":10}`,
+		`{"request_rates":[1,2],"burstiness":1,"point_duration_s":60,"isl":[8],"osl":[4],"warmup_requests":0,"request_timeout_s":300,"objective":"output_tps","requests_per_point_multiplier":10}`,
+	} {
+		console, _, consoleToken := benchmarkLoadRouter(t, fmt.Sprintf("closed_loop_fields_console_%d", i), currentBenchCaps)
+		if w := postBenchmark(t, console, consoleToken, agentBenchmarkBody("grid", search)); w.Code != http.StatusAccepted {
+			t.Fatalf("console grid %s: status=%d body=%s", search, w.Code, w.Body.String())
+		}
 	}
 }

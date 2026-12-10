@@ -93,7 +93,7 @@ func newMonitorFixtureBase(t *testing.T) monitorFixture {
 		t.Fatalf("reload node: %v", err)
 	}
 
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "Qwen3-32B", Engine: "vllm", Replicas: 1, NodeID: node.ID, State: store.DeployActive,
 	})
 	if err != nil {

@@ -56,7 +56,7 @@ type retireChain struct {
 // relay's side only, leaving the hub's end half open as a member link that
 // stopped without the leader noticing.
 type relayLink struct {
-	relay, hub net.Conn // the relay's pipe end, the hub's pipe end
+	relay, hub net.Conn // the relay's pipe end, the hub's in-process relay end (RelayInProcess)
 	a, b       net.Conn // the forwarder's ends
 }
 
@@ -75,14 +75,15 @@ func newRetireChain(t *testing.T) *retireChain {
 	attach := func(_ context.Context, lane, sessionID, remote string) (net.Conn, uint64, bool, error) {
 		leader := c.leader.Load()
 		relaySide, a := net.Pipe()
-		b, hubSide := net.Pipe()
+		b := c.hubs[leader].RelayInProcess(lane, sessionID, remote)
 		go func() { _, _ = io.Copy(b, a) }()
 		go func() { _, _ = io.Copy(a, b) }()
-		link := &relayLink{relay: relaySide, hub: hubSide, a: a, b: b}
+		// The relay's end is the forwarder's pipe, not the hub's: it cannot
+		// mark a move (MoveAway), as a relay on another member cannot.
+		link := &relayLink{relay: relaySide, hub: b, a: a, b: b}
 		c.mu.Lock()
 		c.links = append(c.links, link)
 		c.mu.Unlock()
-		go c.hubs[leader].ServeRelayedConn(hubSide, lane, sessionID, remote)
 		return relaySide, leader, true, nil
 	}
 	c.relay = NewAgentRelay(nil, attach, func() (uint64, bool) { return c.leader.Load(), true })

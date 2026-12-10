@@ -51,6 +51,7 @@
 #                                        （见 cuda/Dockerfile.vllm「遥测栈对齐」）
 #                 DTK_VLLM_PATCHES       "1"=dtk vllm 档应用 patches/vllm_dtk/（严格应用，且要经得起
 #                                        重跑 vllm-hcu-apply-patches）；不传则不打
+#   vllm_omni   已核实的扩展安装状态；requires 含 omni 时已声明支持，未声明表示未知。
 #   requires    本档必须成立的断言，构建末尾与 verify.sh 都会检查，不过即失败：
 #                 engine            引擎本体装对（元数据 + 模块可定位）
 #                 engine_import     真的 import 成功；vllm 档另断言
@@ -78,9 +79,12 @@
 #                                   （patches/vllm_dtk/001），且 mooncake 在位
 #                 mooncake_hybrid   GDN/Mamba 混合模型的 vllm-mooncake PD 补丁在位
 #                                   （patches/vllm_dtk/002、003、004），且 mooncake_load_errors 成立
-#                 systemone         System One 决策模型线的 Python 栈：Python >= 3.12，torch、
-#                                   transformers 与 laya 是 args 钉的版本，Qwen3_5ForConditionalGeneration
-#                                   与 laya.load 可取
+#                 systemone         System One 决策模型线（Intern-Decision、Laya、Qwen-Audio-Jev）的
+#                                   Python 栈：Python >= 3.12，torch、transformers 与 laya 是 args 钉的
+#                                   版本，Qwen3_5ForConditionalGeneration 与 laya.load 可取，Qwen-Audio-Jev
+#                                   三个 checkpoint 模块（configuration_jev、audio_jev、modeling_jev）
+#                                   按模块路径 import 的类都能按原路径 import（清单见
+#                                   shared/assert_requires.sh 的 SYSTEMONE_JEV_IMPORTS）
 #   base_requires_clean_history
 #               true = 该 base 的 image history 里有内网凭据，必须先用
 #               prepare-base.sh 在 base 这一层压掉 history，再以干净 base 构建；
@@ -108,6 +112,41 @@ items:
     builder: prebuilt
     registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.38-r5]
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:19216f47d43e59068266bb4d6d0150f3dea74f202a97e2e3142eeca8240bde9d
+    platforms: [linux/amd64]
+    manual_only: true
+  # Strata 0.2: the official image (ghcr.io/niko1221/strata:0.2.24-cuda13, MIT)
+  # with the GPUWorks callable adapter appended (build/strata-runner), published
+  # with crane from that image's layers; batch slots (--parallel) and
+  # Prometheus /metrics under vLLM's names.
+  - id: cuda13.0-strata0.2.24
+    revision: r3
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:3022f2797c648c7c861a17f1457c13168850967749ca061f43b120ce5a0c778d
+    platforms: [linux/amd64]
+    manual_only: true
+  # Hyperflare (NVIDIA/hyperflare-inference, Apache-2.0): the official v0.5.3
+  # release binary `flare` on ubuntu:24.04 (build/flare-runner), published with
+  # crane. Flare serves prepared runtime cores (SM120/SM121) through the host
+  # driver's libcuda; the image carries no CUDA libraries.
+  - id: cuda13.2-flare0.5.3
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.5.3-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722
+    platforms: [linux/amd64]
+    manual_only: true
+  # Basalt (jesdga95/basalt, MIT): the official v0.7.0 release archive on the
+  # CUDA 13.0 runtime with the server's Python environment (build/basalt-runner).
+  # A single-card engine for Blackwell (sm_120) that serves its own .basalt packs.
+  - id: cuda13.0-basalt0.7.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
   - id: cann8.5-vllm0.18.0
@@ -162,6 +201,7 @@ items:
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc
+    # 成品 image.json 只声明引擎，未提供 Omni 包清单；保持未知。
     builder: prebuilt
     registry_sources: []
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
@@ -237,6 +277,7 @@ items:
 
   - id: cuda13.0-vllm0.30.0
     revision: r4
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.30.0
@@ -260,6 +301,7 @@ items:
   # amd64 only for r1: 0.33.0 has no arm64 image, and the 0.34.0 arm64 image is not on every registry.
   - id: cuda13.0-vllm0.33.0
     revision: r1
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -272,6 +314,7 @@ items:
 
   - id: cuda13.0-vllm0.34.0
     revision: r1
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -308,6 +351,7 @@ items:
   # build.sh, verify.sh --all and push.sh --tags-from matrix skip prebuilt entries.
   - id: cuda13.0-vllm-omni0.32.0
     revision: r2
+    vllm_omni: true  # 成品 components.json 的 packages 在两种架构上均列出 vllm-omni 0.32.0。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -399,6 +443,7 @@ items:
 
   - id: cuda12.9-vllm0.31.0
     revision: r2
+    vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.31.0-cu129
@@ -492,7 +537,9 @@ items:
   # NVIDIA：System One 决策模型（目录引擎 callable）
   # -----------------------------------------------------------------------
   # Intern-Decision、Laya 等决策模型没有 vLLM / SGLang 实现：Intern-Decision 的推理代码随权重仓库走原生
-  # Transformers，Laya 的是 PyPI 包 laya。本档只装它们共用的 Python 栈；adapter（gpuworks_serve.py +
+  # Transformers，Laya 的是 PyPI 包 laya。Qwen-Audio-Jev（Tiny / 35B）的 callable 模板也复用本档，
+  # 它的三个 checkpoint 模块（configuration_jev.py、audio_jev.py、modeling_jev.py）随权重仓库，从
+  # transformers 按模块路径 import Qwen3 / Qwen3.5 / Qwen3.5-MoE 的类，requires: systemone 一并断言。本档只装它们共用的 Python 栈；adapter（gpuworks_serve.py +
   # systemone_adapter.py / laya_adapter.py）随推理模板的 assets 发布。引擎版本 1.0 是这条线自己的配方版本，torch / transformers 的实际版本见 args 与镜像的
   # /opt/gpuworks/image.json。
 
@@ -698,6 +745,8 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
+    capabilities:
+      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -705,6 +754,10 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
+      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
+      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
+      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
+      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
@@ -904,6 +957,7 @@ items:
 
   - id: dtk26.04-vllm0.18.1
     revision: r2
+    vllm_omni: false
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -934,6 +988,7 @@ items:
 
   - id: dtk26.04-vllm0.21.0
     revision: r4
+    vllm_omni: false
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -988,6 +1043,30 @@ items:
       K100 等海光 DCU 的 sglang 档，含 diffusion 依赖。DCU 的 fa3 注意力后端要求
       KV 页大小为 64，推理目录的 spec 必须带 --page-size 64，否则第一次 forward 就
       崩且容器进程挂住不退出。
+
+  # Out of the built-in image catalog: tailored for Qwen4-35B-A3B on Hygon BW
+  # (gfx936) with DFlash2 patches and BW1000 W8A8 MoE tuning configs, so it is
+  # referenced directly by the Qwen4-35B-A3B inference template instead of
+  # appearing as a general-purpose DTK SGLang entry.
+  - id: dtk26.04-sglang0.5.23
+    revision: r1
+    backend: dtk
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    base: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+    base_note: 海光 DCU SGLang 0.5.23 原件（DTK 26.04.1、torch 2.11.0+dtk2604、Python 3.10）
+    base_requires_clean_history: true
+    args:
+      SGLANG_VERSION: "0.5.23"
+      DTK_SGLANG_PATCHES: "1"
+    requires: [engine, overlays]
+    note: >-
+      海光 BW（gfx936）等 DCU 的 SGLang 0.5.23 档，内置 Qwen4 兼容与 MTP/DFlash2 补丁、
+      BW1000 W8A8 MoE 调优配置、13-in-1 single-CTA MoE align、融合 hc_mix、1D/2D M-RoPE、
+      宽向量 BF16 lm_head、LightOp 融合 silu_mul_quant、GDN float32 a/b 与跨层索引缓存，
+      以及 --reasoning-parser qwen3 / --tool-call-parser qwen3_coder 同开修复。
+      DCU 的 fa3 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
 
   # =======================================================================
   # T-Head PPU（HGGC）

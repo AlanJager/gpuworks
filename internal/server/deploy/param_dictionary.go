@@ -71,9 +71,6 @@ func engineParams(engine string) map[string]engineParam {
 		spec.Aliases = definition.Aliases
 		spec.Options = definition.optionsFor(engine)
 		spec.Enum = optionValues(spec.Options)
-		if containsString(definition.ClosedFor, engine) {
-			spec.Type, spec.Control = "enum", "select"
-		}
 		value := definition.Default
 		if override, ok := definition.DefaultByEngine[engine]; ok {
 			value = override
@@ -356,11 +353,11 @@ func structuredParams(engine string, dict map[string]string) []ParamDefinition {
 // without a word, or reached the engine past the field it belongs to.
 func refuseFieldOwnedParams(raw map[string]any) error {
 	for _, key := range slices.Sorted(maps.Keys(raw)) {
-		if use, owned := fieldOwnedParams[strings.TrimSpace(key)]; owned {
+		if param, owned := fieldOwnedParams[strings.TrimSpace(key)]; owned {
 			field := "quick_params." + key
 			return messages.NewProductError(messages.ErrorRequestFieldMisplaced,
-				fmt.Sprintf("%s is not a quick parameter; state it as %s", field, use),
-				map[string]any{"field": field, "use": use})
+				fmt.Sprintf("%s is not a quick parameter; state it as %s", field, param.use),
+				map[string]any{"field": field, "use": param.use})
 		}
 	}
 	return nil

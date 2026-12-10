@@ -66,9 +66,9 @@ Docker, nerdctl, and runveil nodes can act as either sources or targets for imag
 
 ## Retry and Recovery
 
-- If the source node is offline or its copy is incomplete, the task fails or remains at `download_required`. Retry after restoring the original source. To change sources, select a complete copy again and start a new copy task. Retries reuse the source node and last rate limit in the failed record. The backend does not automatically retry ordinary failed tasks with manually selected sources; queueing for temporary relay capacity is the exception.
+- If the source node is offline or its copy is incomplete, the task fails or remains at `download_required`, with `transfer_error_code` `PEER_SOURCE_UNAVAILABLE`. When the source agent's session with the server ends during the transfer (the agent stopped, hung or lost the network), `transfer_error_code` is `PEER_SOURCE_DISCONNECTED`. Every ending the server decides carries a code, and the page shows the reason by code (the [API reference](../reference/api.md) lists what each code means); a failure the target node reports itself shows the node's own text. Retry after restoring the original source. To change sources, select a complete copy again and start a new copy task. Retries reuse the source node and last rate limit in the failed record. The backend does not automatically retry ordinary failed tasks with manually selected sources; queueing for temporary relay capacity is the exception.
 - You can cancel a model sync from the target node row. The cancellation request stops receiving. If the page reports that stopping is unconfirmed, handle that task first; do not register partial files as a complete copy. Canceling image sync stops receiving and runtime import on the target (`docker load` on Docker). This is not equivalent to resuming a model download.
-- When the server or node reconnects during image sync, the original transfer is reused if it has made progress within the last two minutes. Otherwise, the transfer restarts from scratch using the original source node and rate limit.
+- A peer sync is coordinated by the server process that started it (in a control-plane cluster, the leader at that time), while the agents on the source and target nodes carry the transfer itself, so the transfer can continue after the coordinating process stops. While that process still coordinates it, a node reconnect keeps the original transfer. When the coordinating process has stopped (restarted, killed, its database helper exited, or its leadership term ended) and the transfer has no outcome, the server the target node is connected to takes it over: an image when its source or target reconnects or on a manual retry, after first asking the target node whether it has the image and marking it ready if so; a model when the new term starts or a node reconnects. If the original transfer's receiver is still running on the target node, the takeover keeps it and waits as long as it keeps receiving data; once it has received nothing for the confirmation wait without a verdict, it is stopped and the task fails. If the receiver is gone, the transfer starts again with the original source node and rate limit. If the source node does not reconnect within 1 minute, the task is marked failed (image) or `download_required` (model) with `transfer_error_code` `PEER_TRANSFER_INTERRUPTED`, and can be retried. A manual retry of such a task stuck in syncing also takes it over.
 - After a public-internet download fails, you can still manually sync between nodes if an online node holds a complete copy. The resource does not remain permanently stuck in a failed state.
 
 For inter-node transfers, the target agent provides a one-time TLS receiver. Both direct and relayed transfers retain end-to-end TLS 1.3, pinned certificate fingerprints, one-time tokens, and byte-count/SHA256 acknowledgement. A relaying server forwards encrypted bytes only. Relay has no resume support: interrupted transfers must retry the whole task from the beginning.
@@ -78,10 +78,17 @@ The image dialog identifies the path used by its connection probe; actual sync s
  After a model transfer completes, the file manifest is verified again. An image sync is complete only after the target runtime finishes importing it and confirms that the image exists.
 
 <!-- translation-source-sha256: 9b5d7d3bd17a668de045de2346d4454048bd2f89925f150c353237614a29fad4 # Sync Models and Images Between Nodes -->
+
 <!-- translation-source-sha256: 82b477fd72a0736a0c4aa514b3834e0fe36b512929e1d8143aeb7b7a6157e15c ## Sync a Model or Image -->
+
 <!-- translation-source-sha256: 0a2892032bdafea8ccd96c07c071f28f5208e063abb0cfc023925a9e12f7d405 ### Models -->
+
 <!-- translation-source-sha256: 7f078c6c6591230a56eaff6d9b33d85c579c6e3d8a44f16bee134a1e6384fdbc ### Images -->
+
 <!-- translation-source-sha256: 8c70f5b6ba6267387e866f7183a0b57eec199abb871c7fad3fbb393f30328fa8 ## Which Network Is Used -->
+
 <!-- translation-source-sha256: bb318d750bba6876a314ad087fc90b967100aacb1003a570a42a58b95eb8980d ## Relay Resource Budgets and Observations -->
+
 <!-- translation-source-sha256: 8bf7c0a05859949483b6bc26697d7ee10c4c3f1ec55b4d63f86d34a5f1371251 ## Sync Images Across Runtimes -->
-<!-- translation-source-sha256: 6522e311515fa66faaa2a8681e06ac78dbd931acb0884e087a58ad4875b87ab6 ## Retry and Recovery -->
+
+<!-- translation-source-sha256: 2a3f3feeedc00fb25b0b2cd20aa6bc934fde496a8126fb7d5d0ba11346e184a8 ## Retry and Recovery -->

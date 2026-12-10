@@ -23,7 +23,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	if len(policies) > 0 {
 		policy = policies[0].Normalized()
 	}
-	a := &apiHandlers{d: d, sessionPolicy: policy, benchmarkExecutions: map[uint]*benchmarkExecution{}}
+	a := &apiHandlers{d: d, sessionPolicy: policy}
 	// One limiter for every route anyone may call (the core's sign-in
 	// routes and the extensions' AccessPublic routes), made before any
 	// request: a handler never creates it.
@@ -93,6 +93,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		a.pluginRoutes(r)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/activity", a.activity)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/password", a.changePassword)
+		r.With(a.managementAuth, sessionOnly).Put("/auth/display-name", a.setOwnDisplayName)
 		// Accounts and external identities (ADR 0085): users.read and
 		// users.manage, an administrator's, from a login session, like
 		// platform tokens.
@@ -101,6 +102,10 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/users", a.listUsers)
 			r.Post("/users/{id}/disable", a.disableUser)
 			r.Post("/users/{id}/enable", a.enableUser)
+			r.Post("/users/{id}/lock", a.lockUser)
+			r.Post("/users/{id}/unlock", a.unlockUser)
+			r.Post("/users/{id}/revoke-api-keys", a.revokeUserAPIKeys)
+			r.Put("/users/{id}/display-name", a.setUserDisplayName)
 			r.Get("/users/{id}/identities", a.listUserIdentities)
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
@@ -116,7 +121,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		// MCP serves read-only tools, so a read token may POST to it.
 		r.With(a.managementAuth).Post("/mcp", a.mcp)
 		r.Group(func(r chi.Router) {
-			r.Use(a.managementAuth, readTokensRead)
+			r.Use(a.managementAuth, tokensWithinScope)
 			r.Use(compressJSON)
 			r.Get("/healthz", a.managementHealth)
 			r.Get("/peer-transfers", a.peerTransferSnapshot)
@@ -260,6 +265,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Patch("/storages/{id}", a.patchStorage)
 			r.Patch("/storages/{id}/node-overrides", a.patchStorageNodeOverrides)
 			r.Post("/storages/{id}/cache/reconcile", a.reconcileStorageCache)
+			r.Post("/storages/{id}/remount", a.remountStorage)
 			r.Delete("/storages/{id}", a.deleteStorage)
 			r.Get("/storages/{id}/control-planes", a.storageControlPlanes)
 			r.Get("/storages/{id}/model-files", a.storageModelFiles)
@@ -301,6 +307,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/deployments/{id}", a.getDeployment)
 			r.Get("/deployments/{id}/candidates", a.deploymentCandidates)
 			r.Get("/deployments/{id}/draft", a.getDeploymentDraft)
+			r.Get("/deployments/{id}/example", a.getDeploymentExample)
 			r.Put("/deployments/{id}", a.editDeployment)
 			r.Put("/deployments/{id}/requirements", a.setDeploymentRequirements)
 			r.Put("/deployments/{id}/routing", a.setRoutingPolicy)
@@ -308,6 +315,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Put("/deployments/{id}/tokenize", a.setTokenize)
 			r.Put("/deployments/{id}/dgpu", a.setDeploymentDGPUQuota)
 			r.Post("/deployments/{id}/clone", a.cloneDeployment)
+			r.Post("/deployments/{id}/image-sources/refresh", a.refreshDeploymentImageSources)
 			r.Post("/deployments/{id}/catalog-template", a.exportCatalogTemplate)
 			r.Post("/deployments/{id}/stop", a.stopDeployment)
 			r.Post("/deployments/{id}/start", a.startDeployment)
@@ -411,8 +419,10 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			// Web terminal (nodes.terminal, an administrator's) in both
 			// branches: a host terminal is a root shell on a GPU node, and the
 			// container branch is not worth a separate per-deployment
-			// authorization model yet.
-			r.Get("/nodes/{uuid}/terminal", a.nodeTerminal)
+			// authorization model yet. It takes a login session only: a GET
+			// that opens a shell is no read, and no platform token, whatever
+			// its scope, opens one.
+			r.With(sessionOnly).Get("/nodes/{uuid}/terminal", a.nodeTerminal)
 			r.Get("/nodes/{uuid}/terminal/settings", a.terminalSettings)
 			r.Get("/terminal/sessions", a.terminalSessionsList)
 
@@ -461,6 +471,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/analytics/gpus", analyticsRoute(a, Analytics.GPUs))
 			r.Get("/analytics/gpu-time", analyticsRoute(a, Analytics.GPUTime))
 			r.Get("/analytics/key-usage", a.getKeyUsage)
+			r.Get("/limits", a.getLimits)
 			r.Get("/updates", a.getUpdates)
 			r.Put("/updates/channel", a.putUpdateChannel)
 			r.Put("/updates/auto-check", a.putUpdateAutoCheck)

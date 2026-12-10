@@ -13,11 +13,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -33,16 +36,26 @@ const clusterBackupDatabaseName = "database/gpuworks.db"
 // member key, named as a member's data directory names it.
 const clusterBackupEnrollment = "cluster-enrollment"
 
-// clusterBackupMaterialDirectories are the directories of files the database
-// refers to by digest. They are copied as found; each is checked against the
-// manifest on restore, so a file that changed while it was read is detected.
-var clusterBackupMaterialDirectories = []string{"catalog-packages", "material-replicas", "model-logos"}
+// clusterBackupMaterialDirectories and clusterBackupMaterialFiles are where
+// the material members replicate is read from: every class of the material
+// inventory but the master key and the member identity, which an archive
+// holds under their own names. Each is archived at that path, not only as
+// the replication cache's copy (material-replicas), because a restored member
+// reads it there. They are copied as found; each is checked
+// against the manifest on restore, so a file that changed while it was read
+// is detected. Both lists are the registry's (memberdata.BackupUnderData).
+var clusterBackupMaterialDirectories, clusterBackupMaterialFiles = memberdata.BackupUnderDataNames()
+
+// clusterBackupOwnDirectories and clusterBackupOwnFiles are archived under
+// their own names, outside data/, and a restore puts them back there: the
+// master key and the cluster enrollment directory (memberdata.BackupOwnName).
+var clusterBackupOwnDirectories, clusterBackupOwnFiles = memberdata.BackupOwnNames()
 
 // clusterBackupExcluded names what an archive deliberately leaves out.
 var clusterBackupExcluded = []string{
-	"batch-files: batch inputs and results stay on the member that holds them",
+	"batch-files: the partial results of running batches and unfinished uploads",
 	"logs.db, metrics.db, stats.db, ux.db: per-member history that is not replicated",
-	"agent-upgrades, dl: rebuilt from the executable",
+	"agent-upgrades: rebuilt from the executable",
 	"the other members' keys: they join the restored cluster again",
 }
 
@@ -110,14 +123,21 @@ func validClusterBackupName(name string) bool {
 	if name == "" || name == clusterBackupManifestName || path.Clean(name) != name || path.IsAbs(name) || strings.HasPrefix(name, "../") || name == ".." || strings.ContainsRune(name, 0) {
 		return false
 	}
-	switch {
-	case name == clusterBackupDatabaseName, name == "master.key", name == "server.yaml":
+	if name == clusterBackupDatabaseName || name == "server.yaml" || slices.Contains(clusterBackupOwnFiles, name) {
 		return true
-	case strings.HasPrefix(name, clusterBackupEnrollment+"/"):
-		return path.Dir(name) == clusterBackupEnrollment
+	}
+	for _, directory := range clusterBackupOwnDirectories {
+		if strings.HasPrefix(name, directory+"/") {
+			return path.Dir(name) == directory
+		}
 	}
 	for _, directory := range clusterBackupMaterialDirectories {
 		if strings.HasPrefix(name, "data/"+directory+"/") {
+			return true
+		}
+	}
+	for _, file := range clusterBackupMaterialFiles {
+		if name == "data/"+file {
 			return true
 		}
 	}
@@ -125,10 +145,25 @@ func validClusterBackupName(name string) bool {
 }
 
 // clusterBackupMaterial lists the regular files of the material directories
-// under dataDir. A link or special file is refused: an archive holds bytes,
-// and restoring a link would point outside the data directory.
+// and the material files under dataDir. A link or special file is refused: an
+// archive holds bytes, and restoring a link would point outside the data
+// directory.
 func clusterBackupMaterial(dataDir string) ([]clusterBackupEntry, error) {
 	var entries []clusterBackupEntry
+	for _, file := range clusterBackupMaterialFiles {
+		current := filepath.Join(dataDir, file)
+		info, err := os.Lstat(current)
+		if errors.Is(err, os.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		if !info.Mode().IsRegular() {
+			return nil, fmt.Errorf("cluster backup refuses %s: not a regular file", current)
+		}
+		entries = append(entries, clusterBackupEntry{name: "data/" + file, path: current})
+	}
 	for _, directory := range clusterBackupMaterialDirectories {
 		root := filepath.Join(dataDir, directory)
 		err := filepath.WalkDir(root, func(current string, entry fs.DirEntry, err error) error {
@@ -143,6 +178,12 @@ func clusterBackupMaterial(dataDir string) ([]clusterBackupEntry, error) {
 			}
 			if directory == "model-logos" && api.IsModelLogoTemporary(entry.Name()) {
 				return nil // a crashed logo writer's leftover; no model refers to it
+			}
+			if directory == batchFileDirectory && !batch.IsFileID(entry.Name()) {
+				// A running batch's partial results change while they are
+				// read, and an unfinished upload is referenced by no row:
+				// only the committed files are material (ADR 0120 decision 1.7).
+				return nil
 			}
 			if !entry.Type().IsRegular() {
 				return fmt.Errorf("cluster backup refuses %s: not a regular file", current)

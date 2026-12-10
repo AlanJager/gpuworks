@@ -68,6 +68,21 @@ var (
 		Joined:     EveryBranchAlone,
 	}
 
+	// MaterialIndexUnanswered: a receiver's write of the index row for bytes
+	// it has just made durable got no answer from the database: no leader,
+	// a lost or bad connection, the writer kept busy, an interrupted
+	// statement, or the request's own context ending. The receiver reached no
+	// verdict on the bytes and says so (ADR 0095 decision 6). A refusal of
+	// this member or of the cluster's state, a changed phase and bytes that
+	// are missing or differ stay verdicts.
+	MaterialIndexUnanswered = AnswerPolicy{
+		NoAnswer: CauseCanceled | CauseDeadline | CauseNoLeader | CauseObservationTimeout | CauseBadConn |
+			CauseEOF | CauseUnexpectedEOF | CauseLostConnection | CauseWriterBusy | CauseInterrupted,
+		UnlessFile: CauseLostConnection,
+		Verdict:    CauseRefused | CausePhaseChanged | CauseNoRow,
+		Joined:     EveryBranchAlone,
+	}
+
 	// ReplicationUndecided: a replication pass that carries no verdict on
 	// the member's material. The caller's cancellation is not undecided. A
 	// joined error is never undecided here; the caller asks about each

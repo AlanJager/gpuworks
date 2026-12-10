@@ -26,6 +26,10 @@ type RequestedFeatures struct {
 	// cache. An agent that predates the field ignores it; the server's
 	// target check is what enforces the backend's vendors.
 	ExternalKVCache bool `json:"external_kv_cache,omitempty"`
+	// CPUWeightOffload: the engine keeps part of the weights in host memory
+	// (vLLM's --cpu-offload-gb above zero). An agent that predates the field
+	// ignores it; the server's target check refuses it first.
+	CPUWeightOffload bool `json:"cpu_weight_offload,omitempty"`
 }
 
 // Names returns the stable capability identifiers represented by the snapshot.
@@ -37,7 +41,7 @@ func (f *RequestedFeatures) Names() []string {
 	for _, entry := range []struct {
 		name    string
 		enabled bool
-	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}} {
+	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}, {"cpu_weight_offload", f.CPUWeightOffload}} {
 		if entry.enabled {
 			out = append(out, entry.name)
 		}
@@ -95,6 +99,13 @@ type ResolvedLaunch struct {
 	// command contract; the agent names it as a possible cause when nothing
 	// answers on the API port. An agent that predates the field ignores it.
 	APIPortUnstated bool `json:"api_port_unstated,omitempty"`
+
+	// SkipSleepPrewarm says the agent must not run the startup sleep prewarm
+	// (an L1 sleep and wake) for this launch: its container memory limit
+	// cannot hold an L1 sleep, which would get the engine killed (ADR 0121,
+	// amendment of 2026-12-06). The server decides it; the agent follows it.
+	// An agent that predates the field prewarms as before.
+	SkipSleepPrewarm bool `json:"skip_sleep_prewarm,omitempty"`
 }
 
 // InstanceDesiredState is the desired state for one concrete inference instance. The

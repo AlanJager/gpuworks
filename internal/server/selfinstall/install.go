@@ -96,6 +96,12 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	if _, err := i.layout.sharedConfig(); err != nil && !isLegacySharedRoot(err) {
 		return InstallReport{}, err
 	}
+	// An installation made before server.yaml is refused before anything is
+	// looked at further, rather than read as no installation and replaced by
+	// a fresh one on the default data directory.
+	if err := i.layout.refusePreServerYAML(); err != nil {
+		return InstallReport{}, err
+	}
 	req = req.withDefaults()
 	previous, hasPrevious := i.previousInstall(ctx)
 	if hasPrevious {
@@ -275,7 +281,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	// 0664 and the service group: the server edits its listen addresses here
 	// when the operator changes them in the console.
 	mode := os.FileMode(0o664)
-	if i.layout.inSharedRoot() {
+	if i.layout.InSharedRoot() {
 		if info, err := os.Stat(i.layout.ConfigPath()); err == nil {
 			mode = info.Mode().Perm()
 		}
@@ -308,9 +314,6 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	}
 	if err := svc.InstallUnit(ctx); err != nil {
 		return InstallReport{}, err
-	}
-	if previous.FromInstallJSON {
-		i.removeInstallJSON(ctx)
 	}
 	if err := i.chownTree(ctx, pf.ServiceUser); err != nil {
 		return InstallReport{}, err
@@ -438,19 +441,19 @@ func consoleURL(l serverconfig.Listen) string {
 // account and whoever operates on it.
 func (i *Installer) prepareDirs(ctx context.Context) error {
 	dirs := []string{i.layout.Dir, i.layout.DataDir, i.layout.LogsDir, i.layout.BackupsDir, i.layout.TmpDir()}
-	if i.layout.inSharedRoot() {
+	if i.layout.InSharedRoot() {
 		dirs = append(dirs, i.layout.sharedConfigDir())
 	}
 	for _, dir := range dirs {
 		mode := os.FileMode(dirMode)
-		if dir == i.layout.Dir && i.layout.inSharedRoot() {
+		if dir == i.layout.Dir && i.layout.InSharedRoot() {
 			mode = 0o755
 		}
 		err := mkdirAll(dir, mode)
 		if err == nil {
 			continue
 		}
-		if i.deps.Euid() != 0 && !i.deps.hasBinary("sudo") {
+		if i.deps.Euid() != 0 && !i.deps.hasSudo() {
 			return err
 		}
 		if err := i.deps.Run.Run(ctx, Command{Path: "mkdir", Args: []string{"-p", dir}, Sudo: true}); err != nil {

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"regexp"
 
+	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webui"
 )
@@ -50,13 +51,55 @@ type Initializer interface {
 }
 
 // Service is optional on a Module: a background loop the server runs with
-// its own background loops, after the controller has started. Run returns
-// when ctx is done; an error it returns before that is logged and the loop is
-// not restarted. A server may be Run more than once (a restart in place), so
-// Run must tolerate being called again after it returned.
+// its own background loops. Run returns when ctx is done; an error it returns
+// before that is logged and the loop is not restarted until its next start. A
+// service placed OnLeader runs in each of this member's leadership terms and
+// is stopped when a term ends, so Run must tolerate being called again after
+// it returned, and should start each call from the replicated store rather
+// than from what an earlier call kept in memory.
 type Service interface {
 	Run(ctx context.Context) error
+	// Placement is where Run runs among the members of a control-plane
+	// cluster (ADR 0109 decision 2): OnLeader, or OnEveryMember with the
+	// reason it must run on every member. A single server runs it either way.
+	// A service whose actions change the replicated store or the world
+	// outside the server belongs OnLeader, and then implements
+	// LeaderHandover too.
+	Placement() (where ServicePlacement, reason string)
 }
+
+// ServicePlacement is where a module's Service runs among cluster members.
+// Its zero value is refused.
+type ServicePlacement = leaderterm.Placement
+
+// LeaderHandover is required of a Service placed OnLeader: Handover says what
+// the next leadership term, which may run on another member, makes of the
+// work a term of the service had in flight when it ended (ADR 0109
+// decision 2, the term handover amendment). New refuses a service OnLeader
+// without it, and one OnEveryMember with it.
+type LeaderHandover interface {
+	Handover() ServiceHandover
+}
+
+// ServiceHandover is a leader-only service's handover: Resumes or Forgets.
+// Its zero value is refused.
+type ServiceHandover = leaderterm.Handover
+
+// Resumes says the next term picks up what an earlier term left in flight,
+// and from where it reads that back (the replicated store, never this
+// member's memory).
+func Resumes(from string) ServiceHandover { return leaderterm.Resumes(from) }
+
+// Forgets says what a term had in flight is lost when it ends, and why that
+// is acceptable.
+func Forgets(why string) ServiceHandover { return leaderterm.Forgets(why) }
+
+const (
+	// OnLeader runs the service only while this member leads scheduling.
+	OnLeader ServicePlacement = leaderterm.LeaderOnly
+	// OnEveryMember runs it on every member whose business is open.
+	OnEveryMember ServicePlacement = leaderterm.EveryMember
+)
 
 var moduleNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{1,31}$`)
 

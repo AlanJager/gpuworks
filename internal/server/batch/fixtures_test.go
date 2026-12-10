@@ -102,11 +102,11 @@ func (m *memRepo) CreateFile(f File) error {
 	return nil
 }
 
-func (m *memRepo) GetFile(id string) (File, error) {
+func (m *memRepo) GetFile(tenant uint, id string) (File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	f, ok := m.files[id]
-	if !ok {
+	if !ok || f.TenantID != tenant {
 		return File{}, ErrNotFound
 	}
 	return f, nil
@@ -117,7 +117,7 @@ func (m *memRepo) ListFiles(owner Owner, purpose, after string, limit int) ([]Fi
 	defer m.mu.Unlock()
 	var all []File
 	for _, f := range m.files {
-		if owner.Sees(f.UserID, f.APIKeyID) && (purpose == "" || f.Purpose == purpose) {
+		if f.TenantID == owner.TenantID && owner.Sees(f.UserID, f.APIKeyID) && (purpose == "" || f.Purpose == purpose) {
 			all = append(all, f)
 		}
 	}
@@ -138,10 +138,10 @@ func (m *memRepo) ListFiles(owner Owner, purpose, after string, limit int) ([]Fi
 	return all, nil
 }
 
-func (m *memRepo) DeleteFile(id string) error {
+func (m *memRepo) DeleteFile(tenant uint, id string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if _, ok := m.files[id]; !ok {
+	if f, ok := m.files[id]; !ok || f.TenantID != tenant {
 		return ErrNotFound
 	}
 	for _, b := range m.batches {
@@ -165,11 +165,11 @@ func (m *memRepo) CreateBatch(b Batch) error {
 	return nil
 }
 
-func (m *memRepo) GetBatch(id string) (Batch, error) {
+func (m *memRepo) GetBatch(tenant uint, id string) (Batch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.batches[id]
-	if !ok {
+	if !ok || b.TenantID != tenant {
 		return Batch{}, ErrNotFound
 	}
 	return b, nil
@@ -178,7 +178,7 @@ func (m *memRepo) GetBatch(id string) (Batch, error) {
 func (m *memRepo) sortedBatches(owner Owner, statuses []string) []Batch {
 	var all []Batch
 	for _, b := range m.batches {
-		if owner.Sees(b.UserID, b.APIKeyID) && (len(statuses) == 0 || slices.Contains(statuses, b.Status)) {
+		if b.TenantID == owner.TenantID && owner.Sees(b.UserID, b.APIKeyID) && (len(statuses) == 0 || slices.Contains(statuses, b.Status)) {
 			all = append(all, b)
 		}
 	}
@@ -265,7 +265,7 @@ func (m *memRepo) Start(id string, at time.Time) (bool, error) {
 	return ok, nil
 }
 
-func (m *memRepo) SaveProgress(id string, p Progress) error {
+func (m *memRepo) SaveProgress(_ context.Context, id string, p Progress) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.progress++
@@ -280,11 +280,11 @@ func (m *memRepo) SaveProgress(id string, p Progress) error {
 	return nil
 }
 
-func (m *memRepo) RequestCancel(id string, at time.Time) (Batch, error) {
+func (m *memRepo) RequestCancel(tenant uint, id string, at time.Time) (Batch, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	b, ok := m.batches[id]
-	if !ok {
+	if !ok || b.TenantID != tenant {
 		return Batch{}, ErrNotFound
 	}
 	if Terminal(b.Status) {
@@ -305,6 +305,22 @@ func (m *memRepo) BeginFinalize(id string, at time.Time) error {
 			return false
 		}
 		b.Status, b.FinalizingAt = StatusFinalizing, &at
+		return true
+	})
+	return nil
+}
+
+func (m *memRepo) Hold(id, code, message string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if _, ok := m.batches[id]; !ok {
+		return ErrNotFound
+	}
+	m.update(id, func(b *Batch) bool {
+		if Terminal(b.Status) {
+			return false
+		}
+		b.ErrorCode, b.ErrorMessage = code, message
 		return true
 	})
 	return nil
@@ -480,7 +496,7 @@ func (r *rig) batchOf(n int) Batch {
 
 func (r *rig) batchFrom(content string) Batch {
 	r.t.Helper()
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(content))
+	f, err := r.svc.Upload(r.t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
 		r.t.Fatalf("upload: %v", err)
 	}
@@ -496,7 +512,7 @@ func (r *rig) await(id, status string) Batch {
 	r.t.Helper()
 	deadline := time.Now().Add(10 * time.Second)
 	for {
-		b, _ := r.repo.GetBatch(id)
+		b, _ := r.repo.GetBatch(0, id)
 		if b.Status == status {
 			return b
 		}

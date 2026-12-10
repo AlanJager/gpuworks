@@ -89,11 +89,19 @@ Sleep state after recreation depends on the sleep scope:
 
 ## Host Memory Check Before L1 Sleep
 
-L1 moves weights into host memory. Before sleeping, the platform estimates the weights to move for the instances about to sleep on each node (each rank of a multi-node replica counts its share) and compares them with the node's most recently reported available memory. If the need exceeds the available memory minus the headroom, it refuses; the headroom is the larger of 5% of total host memory and 4 GiB. The refusal is 409 `SLEEP_HOST_MEMORY_INSUFFICIENT` with the parameters `node`, `need_gib`, and `available_gib`; use L2 instead. A node with no recent host memory observation is not judged, and the decision is left to you.
+L1 moves weights into host memory. Before sleeping, the platform estimates the weights to move for the instances about to sleep on each node (the weight total the instance's launch was scheduled with, including runtime weights and template components; each rank of a multi-node replica counts its share) and compares them with the node's most recently reported available memory. If the need exceeds the available memory minus the headroom, it refuses; the headroom is the larger of 5% of total host memory and 4 GiB. The refusal is 409 `SLEEP_HOST_MEMORY_INSUFFICIENT` with the parameters `node`, `need_gib`, and `available_gib`; use L2 instead. A node with no recent host memory observation is not judged, and the decision is left to you.
 
-An engine that has already slept at L1 once is not counted. On its first L1 sleep vLLM copies the weights into pinned host memory and keeps that memory afterwards, awake as well, without returning it to the system; the platform does an L1 prewarm right after every sleepable instance starts, so the memory is held from startup and already excluded from the available memory the node reports. Counting the weights again would count the same memory twice and refuse sleeps that need no new memory. The agent reports this after the prewarm or an L1 sleep succeeds; when an instance gets a new process (rebuilt or restarted) it is counted again until its own prewarm completes. An older agent that does not report it is still counted by its weights.
+An engine that has already slept at L1 once is not counted. On its first L1 sleep vLLM copies the weights into pinned host memory and keeps that memory afterwards, awake as well, without returning it to the system; the platform does an L1 prewarm right after a sleepable instance starts (except one whose memory limit cannot hold an L1 sleep, see below), so the memory is held from startup and already excluded from the available memory the node reports. Counting the weights again would count the same memory twice and refuse sleeps that need no new memory. The agent reports this after the prewarm or an L1 sleep succeeds; when an instance gets a new process (rebuilt or restarted) it is counted again until its own prewarm completes. An older agent that does not report it is still counted by its weights.
 
 How much is held varies by model; plan host memory from measurements: about 1.9 times the weights for 7B/14B models on an L20, and 1.44 and 1.78 times the GPU weights for DeepSeek-V4.1-Flash and GLM-5.3-Flash at TP8 on an H20. An L2 sleep does not return it either.
+
+When the instance runs under a container memory limit, the weights moved into the engine process count against that limit, so there is a second check: if the instance's share of the weights, the CPU KV tier it already holds and the engine process's own memory together exceed the limit, L1 is refused with 409 `SLEEP_MEMORY_LIMIT_INSUFFICIENT`, whose parameters include `node`, `limit_gib` and `need_gib`. No engine states its process's own memory yet, so it counts as 0; the weights count once, while the first L1 actually pins 1.44 to 1.9 times the weights (see above), so that part is undercounted too. Use L2, or raise the deployment's memory limit, which takes effect when the container is next created. An automatic level choice falls back to L2.
+
+The same check decides the L1 prewarm at startup: an instance whose memory limit cannot hold an L1 sleep is not prewarmed, goes straight to running after it starts, and can only sleep at L2. What the check undercounts (the process memory counted as 0 for now, and the pinned memory of the first L1 beyond the weights) can still get the prewarm or an L1 sleep killed at the limit; the instance then fails quickly with `CONTAINER_OOM_KILLED` naming the limit it was killed at, instead of staying in optimizing until the order times out.
+
+If the first L1 prewarm request (`POST /sleep?level=1`) returns HTTP 500 during instance startup, open the instance details and look for `SLEEP_PREWARM_FAILED`. The retry-exhausted event also shows the reason from the last attempt. The agent uses the specific error from the engine response when available. If the response gives only a generic error or points to a stack trace, the agent reads the logs before removing the container. If it cannot associate an exception with this sleep request, the details retain the request URL and HTTP status.
+
+When the engine response or the logs for this sleep request confirm a pinned host memory allocation failure, `runtime_failure.params.causes` includes a `PINNED_HOST_ALLOCATION_FAILED` entry. Its `params.needed_bytes` gives the number of bytes requested and `params.native_code` gives the runtime error code. For example, the UI displays `67108864` and `EL0018` as “Failed to allocate 64 MiB of pinned host memory (EL0018)”.
 
 ## What the GPU Can Do After Sleep
 
@@ -180,13 +188,23 @@ When one instance fails to sleep, only its own desired state and any still-activ
 - Stopping an instance differs from sleep: stop actually stops and removes the running container. Click **Start** in deployment details (`POST /api/v1/deployments/{id}/start`) to recover.
 
 <!-- translation-source-sha256: 08c97b9f46bfe9a8b1db54975f8541a892d916a877caa6026374d2b158397abc # Sleep and Wake Operations -->
+
 <!-- translation-source-sha256: aee82febe4ad2bb01f40b34913247a7259ce9e47b7c8713a61fbe612d04287a6 ## Two Levels -->
+
 <!-- translation-source-sha256: 57d4b8d83c57417d18ea01e14b781a6bf53fdd6c6d3a468d9117805d2d91389b ## What Happens to In-Flight Requests During Sleep -->
+
 <!-- translation-source-sha256: 511172006e1d718c4b0d3f3fc2ecc3ca4a89a385af612e4795a5042b9a8f6cf4 ## Put an Entire Deployment to Sleep -->
+
 <!-- translation-source-sha256: 45afaf25004af0333ea370473277c050e99ca8c4f4015bdb1d758c4824877e63 ## Confirming That a Deployment Is Asleep -->
+
 <!-- translation-source-sha256: 3e697c28a82b270cdf215faccd830bc1a833ea07fee25e8f82dc565389bc11cd ## Partial Sleep: Replicas and PD Roles -->
-<!-- translation-source-sha256: 903f3e3a3509faa2ddb6fe297e80dc3e6adf374de3535752c554388405aee0e3 ## Host Memory Check Before L1 Sleep -->
+
+<!-- translation-source-sha256: 5094299b8e76a6614cbae1adf38e9c6d3943e3b9ed5a8a25005262e9c9cb175b ## Host Memory Check Before L1 Sleep -->
+
 <!-- translation-source-sha256: 1597a6f000b1b1c5d8f42ded63c2d100532c260f72b37797b576b0e65a67fd80 ## What the GPU Can Do After Sleep -->
+
 <!-- translation-source-sha256: 429e30b3456894eaaa49950c7f2247b237aeff858d8b490f82b263077d603105 ## Wake -->
+
 <!-- translation-source-sha256: e43452f23297cd87ce66ba2d6952f265c267943b3aa767277380afb1e7dd74ed ### Wait or Yield When It Does Not Fit -->
+
 <!-- translation-source-sha256: 3a1a8bf02970cc5000540d3a63c8a591f8a264eb111301e9e8ff3134170521ce ## Limitations -->

@@ -1,6 +1,6 @@
 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work
 
-Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling)
+Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling; how a platform administrator acts on another tenant's accounts is added by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2)
 
 ## Background
 
@@ -75,7 +75,7 @@ The existing rule is that a limit refuses only new work and never interrupts run
 6. **Who changes states.**
    - Administrators, through core endpoints. Accounts: `POST /api/v1/users/{id}/lock` (`{reason, until?}`) and `POST /api/v1/users/{id}/unlock`, next to `disable` and `enable`; `POST /api/v1/users/{id}/revoke-api-keys` revokes all of the account's unrevoked keys in one transaction, answers how many it revoked and the updated account, and after commit forgets those keys from the cache as revoking them one by one does. All of them are within the caller's role ceiling (ADR 0101): a tenant administrator changes only its own tenant's accounts, and an id of another tenant reads as `404 USER_NOT_FOUND` by ADR 0094 decision 4. Tenants: `POST /api/v1/tenants/{id}/disable` (`{reason}`) and `POST /api/v1/tenants/{id}/enable` among the tenant endpoints of step 3 of ADR 0094, open only to platform administrators.
    - While the whole server is limited (ADR 0091), locking an account, revoking all of an account's keys and disabling a tenant only take rights away, are reducing writes, and stay available; unlocking and enabling a tenant give rights, and are refused as changes. This is the same as disabling and enabling an account today.
-   - Extensions, through account operations, never through a new decision-function hook. The `host.accounts` of ADR 0085 decision 4 gains two operations, additive only: `lock(source, subject, until, reason)` and `unlock(source, subject)`. They are scoped to the connector's own source; they refuse administrators with `IDENTITY_PROTECTED_USER`, as `disable` does; the reason `admin` is refused with `STATE_REASON_INVALID`. Compiled modules get them through `app.Host.Accounts()` and act in the default tenant; the tenant-scoped forms come with step 3 of ADR 0094 decision 8. Every lock, unlock, disable and enable through `host.accounts` writes an audit event with `actor_kind` `extension` ([ADR 0104](0104-audit-events.md)), whose actor name is the extension's name. No extension operation changes a tenant's state.
+   - Extensions, through account operations, never through a new decision-function hook. The `host.accounts` of ADR 0085 decision 4 gains two operations, additive only: `lock(source, subject, until, reason)` and `unlock(source, subject)`. They are scoped to the connector's own source; they refuse administrators with `IDENTITY_PROTECTED_USER`, as `disable` does; the reason `admin` is refused with `STATE_REASON_INVALID`. A lock an administrator wrote (reason `admin`) that is still in force can be neither lifted by a connector nor written over with the connector's own lock: both are refused with `STATE_REASON_INVALID{reason: admin}`, since otherwise one directory sync could undo an administrator's decision (such as a lock for suspected leaked credentials); an admin lock that has expired is no lock and may be written over. Compiled modules get them through `app.Host.Accounts()` and act in the default tenant; the tenant-scoped forms come with step 3 of ADR 0094 decision 8. Every lock, unlock, disable and enable through `host.accounts` writes an audit event with `actor_kind` `extension` ([ADR 0104](0104-audit-events.md)), whose actor name is the extension's name. No extension operation changes a tenant's state.
    - A connector going down, being uninstalled or crashing changes no state (ADR 0085 decision 7): the accounts it locked stay locked, and those with `until` expire as usual.
 
 7. **Enforced where `disabled_at` is checked today, decided in one place.**
@@ -117,15 +117,15 @@ The existing rule is that a limit refuses only new work and never interrupts run
 
 ## Implementation status
 
-Not implemented. This ADR adds no pushed table kind, so it does not wait for steps 1 and 2 of ADR 0084. Order:
+Step 1 is implemented; steps 2 and 3 are not. This ADR adds no pushed table kind, so it does not wait for steps 1 and 2 of ADR 0084. Order:
 
-1. **Account locks (in the default tenant, not waiting for step 3 of ADR 0094).**
+1. **Account locks (in the default tenant, not waiting for step 3 of ADR 0094). Implemented:** migration 261 (`account_lock`), the refusal function and the state writes in `store/account_state.go`, the routes in `api/users_lock.go`, the contract test `internal/testenv/extmodule/contract_account_lock_test.go`.
    - A migration adds `locked_at`, `locked_until`, `lock_reason` and the table constraints to `users` and, in the same transaction, writes the core marker `account_states` (version 1, decision 9), added to `compat.CoreMarkers`; tested for the resulting schema, an idempotent re-open, and an injected mid-migration failure that rolls back the migration step, the migration record and the core marker together.
    - The refusal function of decision 7 and the budget `account_state_reads_outside_refusal` (registered in `scripts/arch-constraints.txt`, limit 0); the seven checks and `CreateManagementSession` call it.
    - The floor becomes "enabled and not locked" (decision 4), checked on both disable and lock.
    - Routes `POST /api/v1/users/{id}/lock`, `/unlock` and `/revoke-api-keys`: update `fullRouteInventory` in `api/router_inventory_test.go`, and list locking and revoking all keys as reducing writes in the classification table of `api/platform_limit.go` (where `POST /api/v1/users/{id}/disable` is); the user DTO gains `state` (`enabled`, `locked`, `disabled`), `lock` (`{reason, locked_at, until}`, `null` when not locked), `api_keys_active`, `api_keys_usable` and `actions` (decision 1). The key counts of the account list are one count grouped by `user_id` per list read (`api_keys.user_id` is already indexed), checked with `EXPLAIN QUERY PLAN` first, never one query per account; tested with literal wire JSON covering administrator, member and anonymous access, validation, 404 and 405.
    - en/zh text for the codes `ACCOUNT_LOCKED`, `ACCOUNT_LOCK_UNTIL_INVALID`, `STATE_REASON_INVALID`; `ACCOUNT_LOCKED` added to `messages.SignInRefusals`; the text of `LAST_LOCAL_ADMIN` mentions locks.
-   - The `account_state` topic and its reader function; `Lock` and `Unlock` on `app.Host.Accounts()`, with contract tests in `internal/testenv/extmodule`: a compiled module cannot lock or unlock an administrator and cannot write the `admin` reason.
+   - The `account_state` topic and its reader function; `Lock` and `Unlock` on `app.Host.Accounts()`, with contract tests in `internal/testenv/extmodule`: a compiled module cannot lock or unlock an administrator, cannot write the `admin` reason, and cannot lift or write over an `admin` lock still in force (decision 6, `store.ErrAdminLockInForce`).
    - Docs: the [API reference](../reference/api.md#accounts账号与外部身份) (run `make api-docs`), what the `account_states` marker means in [upgrade and compatibility](../how-to/upgrade-and-compatibility.md) and the [CLI reference](../reference/cli.md#gpuworks-upgrade), the terms in `CONTEXT.md`, and the comment in `auth_throttle.go`.
 2. **Tenant states (in the same release as step 3 of ADR 0094; after ADR 0099 adds the tenant to `APIKeyIdentity` and ADR 0101 settles the role ceiling).**
    - `tenants` gains `disabled_at` and `disable_reason`, raising `account_states` to version 2 in the same transaction; the tenant state snapshot and its once-a-minute re-read, with `testing.AllocsPerRun` proving zero allocations on the allow path.
@@ -134,9 +134,25 @@ Not implemented. This ADR adds no pushed table kind, so it does not wait for ste
    - After changing the gateway and the controller's placement path, run the churn cases with `GPUWORKS_FLEET_NODES=200` and `TestFleetGatewayLoadAcrossProcesses` by the repository's scale rule, and compare the server's CPU time.
 3. `lock` and `unlock` in `host.accounts` for plugin packages, with step 3 of ADR 0085, with contract tests against a fake plugin process.
 
-<!-- translation-source-sha256: d2d99df5704b6ed14c6f7d6ab51a6f1764fb60907e91ebb925974850415891c2 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+## Amendment (2026-12-09): A Login Failure Is Only a Refused Credential or a Refused Account
+
+Decision 3 says the login throttle "stays as it is", and the background says it "counts failures by client address and account name", but neither says what a failure is. The implementation counted any error of the check as a failure, on sign-in and on a password change alike, including a server error while reading the account row (the control plane lost its majority, the storage errored or timed out). No password was checked then, yet the client was charged a failure; the address entry's failures do not clear on success, so failures counted during the outage kept answering new logins with 429 after recovery, for up to 15 minutes (GWKS-973).
+
+- A login failure is one of two results only: rejected credentials (`INVALID_CREDENTIALS`; `CURRENT_PASSWORD_INVALID` on a password change) and an account refusal (`USER_DISABLED`, `ACCOUNT_LOCKED`). The usage counter of the same handler (`login` `failed`) counts these too, with one exception: `LOCAL_PASSWORD_DISABLED` (the policy allows password sign-in for the local administrator only, and another account gave the right password) counts as `failed` there, while the throttle treats it as passed, because the password was proven.
+- An attempt whose credential the server could not check (the account read failed, answered 503) only ends: it releases its in-flight slot, adds no failure, changes no backoff, and is not a success either. The in-flight bound still applies to such attempts.
+- The result is judged in three values, given in one place by the store's `CheckOutcome` (accepted, refused, unchecked) and `PasswordCheckOutcome`; the throttle takes only that type, and no caller judges by `err == nil` itself.
+- The throttle is not loosened: an unchecked attempt checked no password, so it tells an attacker nothing; the counting and backoff of rejected credentials and account refusals, and "a success does not clear the address entry", are unchanged.
+
+<!-- translation-source-sha256: 26de62b80c06717811e5254d3311797c8c76728c4c8ec3cf7e0f74d9b5cd39ae # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+
 <!-- translation-source-sha256: f44e0e35e11a057a134a20fd66237a8f6de7eb6be6e66eeadbd16e6e6f8b1eb7 ## Background -->
-<!-- translation-source-sha256: 6a699d24448530f3362b9a2bcafc53a3a9230d82d1c71cb0935bab13f73afafc ## Decision -->
+
+<!-- translation-source-sha256: 0514db129935f3da750e6c0fea2c9fd926bec35926bb98c3237f43b0ba87be6b ## Decision -->
+
 <!-- translation-source-sha256: 15975b793c7aa3e0d6ce082471abd7d548a1cff04aaf87cbce888142f1c87a70 ## Extension level -->
+
 <!-- translation-source-sha256: 0f9a709d22fe7e76bf299a6401666d1ef87d50c89d0678c9b71e656306045a57 ## Trade-offs -->
-<!-- translation-source-sha256: f7b7c6ecebfa80f1328eabb1ba1c3ee886fc513cf3d1e2636a93d4373353aba5 ## Implementation status -->
+
+<!-- translation-source-sha256: 0ac6cf7015c3f3bbc3e4668d7503488c8077e3c1e42cf30ee6c3dbaace551484 ## Implementation status -->
+
+<!-- translation-source-sha256: 1758d9db1a3d17023c43a7d7228c2cccbf442e09fef715834f8ba077945e2ec0 ## Amendment (2026-12-09): A Login Failure Is Only a Refused Credential or a Refused Account -->

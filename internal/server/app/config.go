@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"gpuworks.ai/gpuworks/internal/debuglog"
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/securefile"
 	"gpuworks.ai/gpuworks/internal/selflog"
 	"gpuworks.ai/gpuworks/internal/server/agentbin"
@@ -47,6 +48,10 @@ type Config struct {
 	// ConfigPath is server.yaml; empty means the listen addresses cannot be
 	// edited from the console.
 	ConfigPath string
+	// ServeArgs are the arguments this server was started with, "serve"
+	// first: a console upgrade starts the new release once with them before
+	// it stops this one (selfinstall.Deps.ServeArgs).
+	ServeArgs []string
 	// Sections are server.yaml's extensions sections, by module name, raw;
 	// each module decodes its own strictly. Nil without server.yaml.
 	Sections map[string]yaml.Node
@@ -89,14 +94,20 @@ type Config struct {
 	// console (experience.go).
 	Experience *ExperienceConsole
 
-	DataDir                      string // base dir for db and future tsdb/logs
-	DBPath                       string // sqlite path (derived from DataDir if empty)
-	VLLMImage                    string // default vllm image for deployments
-	AdminUser                    string // bootstrap admin username
-	AdminPassword                string // bootstrap admin password for in-process harnesses
-	UdockerBundleSource          string // optional local udocker offline bundle source for SSH installs
-	SSHProxy                     string // SOCKS5 proxy (socks5://host:port) for SSH to nodes
-	ModelEndpoint                string // optional HF/ModelScope endpoint override for in-process harnesses
+	DataDir             string // base dir for db and future tsdb/logs
+	DBPath              string // sqlite path (derived from DataDir if empty)
+	VLLMImage           string // default vllm image for deployments
+	AdminUser           string // bootstrap admin username
+	AdminPassword       string // bootstrap admin password for in-process harnesses
+	UdockerBundleSource string // optional local udocker offline bundle source for SSH installs
+	SSHProxy            string // SOCKS5 proxy (socks5://host:port) for SSH to nodes
+	ModelEndpoint       string // optional HF/ModelScope endpoint override for in-process harnesses
+	// EnginePorts is the engine host-port range for in-process harnesses that
+	// stand several servers up on one machine; zero keeps the production
+	// range. It lives here rather than on the controller because a member
+	// that joins a cluster assembles its controller only when its business
+	// opens, after New has returned.
+	EnginePorts                  proto.PortRange
 	TrustedProxies               string // comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers
 	ProxyProtocolFrom            string // comma-separated IPs/CIDRs of TCP entries that must send a PROXY protocol header (ADR 0117)
 	TLSCertFile                  string
@@ -104,6 +115,8 @@ type Config struct {
 	OutboundAllowPrivateHosts    []string
 	OutboundRestrictPrivateHosts bool
 	StorageProbeRoots            []string
+	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
+	TrustedOrigins []string
 	// StorageDeniedPaths are the directories no storage may use; nil is the
 	// built-in list, and an empty list denies none beyond the path form rules.
 	StorageDeniedPaths []string
@@ -220,7 +233,7 @@ func masterSecret(cfg Config, policies ...securefile.Policy) (string, error) {
 func (cfg Config) sessionPolicy(proxies *auth.ProxyTrust) auth.SessionPolicy {
 	return auth.SessionPolicy{
 		IdleTimeout: cfg.SessionIdleTimeout, MaxLifetime: cfg.SessionMaxLifetime,
-		Proxies: proxies, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
+		Proxies: proxies, TrustedOrigins: cfg.TrustedOrigins, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
 	}
 }
 

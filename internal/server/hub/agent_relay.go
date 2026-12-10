@@ -74,15 +74,29 @@ func NewAgentRelay(log *slog.Logger, attach RelayAttach, target RelayTarget) *Ag
 
 type relayedSessionKey struct{}
 
-// WithRelayedSessionID marks a request as a relay's control-plane end. Only
-// the member route may set it: a client cannot choose its session identity.
+// relayedSession is the mark the member route puts on an agent connection
+// that reached this member over it: for a relay's control-plane end, the
+// session identity the relay gave the agent (empty for a single-lane
+// connection); for a data lane another member forwards byte for byte, empty.
+type relayedSession struct{ id string }
+
+// WithRelayedSessionID marks an agent connection as having arrived over the
+// member route: a relay's control-plane end, with the identity the relay gave
+// the agent (empty for a single-lane agent), or a data lane another member
+// forwards (empty). Only the member route may set it: a client cannot choose
+// its session identity. The leader checks such a control connection itself,
+// and pings such a data lane while it retires (relay_liveness.go); a
+// connection that reached it directly, over the agent's own network, is left
+// to the yamux keepalive.
 func WithRelayedSessionID(ctx context.Context, sessionID string) context.Context {
-	return context.WithValue(ctx, relayedSessionKey{}, sessionID)
+	return context.WithValue(ctx, relayedSessionKey{}, relayedSession{id: sessionID})
 }
 
-func relayedSessionID(ctx context.Context) string {
-	id, _ := ctx.Value(relayedSessionKey{}).(string)
-	return id
+// RelayedSession reports the identity the member route marked an agent
+// connection with, and whether it marked it at all (WithRelayedSessionID).
+func RelayedSession(ctx context.Context) (string, bool) {
+	mark, ok := ctx.Value(relayedSessionKey{}).(relayedSession)
+	return mark.id, ok
 }
 
 // Count reports the agent connections the relay holds.
@@ -235,6 +249,16 @@ func (e *relayEnd) close() {
 	})
 }
 
+// gone reports whether the agent's connection has ended (close ran).
+func (a *relayedAgent) gone() bool {
+	select {
+	case <-a.done:
+		return true
+	default:
+		return false
+	}
+}
+
 func (a *relayedAgent) close() {
 	a.closing.Do(func() {
 		close(a.done)
@@ -285,6 +309,12 @@ func (a *relayedAgent) run() {
 		if a.once {
 			return
 		}
+		if a.gone() {
+			// close ended this session, and cancels ctx only after it.
+			// Attaching again would register a session for an agent that is
+			// gone, replacing the one it had.
+			return
+		}
 	}
 }
 
@@ -306,6 +336,12 @@ func (a *relayedAgent) attachOnce(ctx context.Context) (*relayEnd, relayVerdict)
 	conn, target, ok, err := a.relay.attach(dial, a.lane, a.sessionID, a.remote)
 	if err != nil || !ok {
 		return nil, relayRetry
+	}
+	if a.gone() {
+		// The agent went while the session was being opened: repeating its
+		// hello would register a session for an agent that is gone.
+		_ = conn.Close()
+		return nil, relayRefused
 	}
 	profile := proto.LaneData
 	if a.lane == proto.LaneCtrl {
@@ -350,6 +386,12 @@ func (a *relayedAgent) attachOnce(ctx context.Context) (*relayEnd, relayVerdict)
 	}
 	a.attached = true
 	a.mu.Lock()
+	if a.gone() {
+		// close ran meanwhile and saw no session to end: end this one.
+		a.mu.Unlock()
+		end.close()
+		return nil, relayRefused
+	}
 	a.current = end
 	changed := a.changed
 	a.changed = make(chan struct{})
@@ -387,6 +429,11 @@ func (a *relayedAgent) serveEnd(ctx context.Context, end *relayEnd) {
 			if serving, known := a.relay.target(); known && serving != end.target {
 				if a.relay.log != nil {
 					a.relay.log.Info("agent connection moves to the member that serves now", "remote", a.remote, "from", end.target, "to", serving)
+				}
+				// The end in this process learns why it closes: its session
+				// ends as leader_changed, keeping the node (session_path.go).
+				if mover, ok := end.conn.(relayMover); ok {
+					mover.MoveAway()
 				}
 				return
 			}

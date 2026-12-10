@@ -196,6 +196,11 @@
   },
   "rejects": {
     "summary": "{{count}} Agents cannot connect: their node credential does not match this server",
+    "line": "{{hosts}} · last {{last}}",
+    "hostSeparator": ", ",
+    "hostsMore": "{{hosts}} and others, {{count}} hosts",
+    "howTo": "How to fix",
+    "ignore": "Dismiss this notice",
     "causeHelp": "Usual causes: the node was removed or re-added while its old Agent kept running; a second Agent runs from another state directory on the host; the server was restored from a backup. Lists connections from the last 30 minutes.",
     "source": "{{host}} · credential {{prefix}}… · {{count}} attempts · first {{first}} · last {{last}}",
     "more": "{{count}} more not shown",
@@ -547,9 +552,30 @@
     "view": "Topology view",
     "legend": {
       "fast": "High-speed link",
+      "switch": "Through a PCIe switch",
       "other": "Other link",
       "selected": "Selected",
       "cardDescription": "GPU cards show the name, architecture, and health"
+    },
+    "spread": {
+      "numaGroup": "NUMA {{numa}}: GPU {{gpus}}",
+      "listSeparator": ", ",
+      "groupSeparator": " · ",
+      "crossTitle": "GPUs {{pairs}} talk across CPUs; for multi-GPU parallelism, pick cards on one NUMA node",
+      "crossHelp": "Traffic between these pairs goes over the link between the CPUs (SYS in nvidia-smi topo -m). Tensor parallelism over them can reach only a fraction of the concurrent throughput of cards under one CPU.",
+      "crossBadge": "Cross-CPU pairs {{count}}",
+      "sameBadge": "No cross-CPU links"
+    },
+    "matrix": {
+      "title": "Links between cards",
+      "tier": {
+        "fast": "High-speed link",
+        "switch": "Through a PCIe switch",
+        "host": "Through the CPU's PCIe host bridge",
+        "cross_cpu": "Across CPUs",
+        "self": "Same card",
+        "unknown": "Unknown"
+      }
     }
   },
   "terminalView": {
@@ -576,7 +602,8 @@
       "globalLimit": "too many terminal sessions on this platform",
       "containerUnsupported": "this node's agent does not support container terminals",
       "runveilUnavailable": "runveil container shell is unavailable on this agent"
-    }
+    },
+    "connectionLost": "The connection to the control plane was lost, so the terminal session ended. Reconnecting opens a new shell."
   },
   "labels": {
     "title": "Node labels",

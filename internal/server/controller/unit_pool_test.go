@@ -182,7 +182,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	filler, err := st.CreateDeployment(&store.Deployment{Name: "filler", ModelID: model.ID, Engine: "vllm", Replicas: nodeCount * perNode})
+	filler, err := createDeployment(st, &store.Deployment{Name: "filler", ModelID: model.ID, Engine: "vllm", Replicas: nodeCount * perNode})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 			holders = 0
 		}
 		for k := 0; k < holders; k++ {
-			instances = append(instances, store.Instance{UUID: fmt.Sprintf("filler-%d-%d", i, k), DeploymentID: filler.ID, NodeID: nodes[i].ID,
+			instances = append(instances, store.Instance{TenantID: store.DefaultTenantID, UUID: fmt.Sprintf("filler-%d-%d", i, k), DeploymentID: filler.ID, NodeID: nodes[i].ID,
 				State: proto.InstRunning, GPUIndexes: fmt.Sprintf("[%d]", k)})
 		}
 	}
@@ -295,11 +295,11 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 // changes to the deployment keep that memory.
 func TestPoolFollowsEditedRequirements(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "pool_edit", 2, 1)
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
+	occupant, err := createDeployment(st, &store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: nodes[0].ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: nodes[0].ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, map[string][]string{
@@ -342,11 +342,11 @@ func TestPoolFollowsEditedRequirements(t *testing.T) {
 // requirements change, the next batch tries it again.
 func TestWaitingPoolSitsOutStatusBatchesForABackoff(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "pool_backoff", 1, 1)
-	occupant, err := st.CreateDeployment(&store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
+	occupant, err := createDeployment(st, &store.Deployment{Name: "occupant", ModelID: model.ID, NodeID: nodes[0].ID, Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: nodes[0].ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "occupant-1", DeploymentID: occupant.ID, NodeID: nodes[0].ID, State: proto.InstRunning, GPUIndexes: "[0]"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)

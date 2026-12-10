@@ -24,7 +24,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/prepobs"
-	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -104,8 +103,19 @@ type Hub struct {
 	// waits wakes whoever waits for one node's session when that node's
 	// entry in sessions changes (session_waits.go).
 	waits sessionWaits
+	// livenessTimer, set only by tests, times the liveness checks
+	// (relay_liveness.go).
+	livenessTimer livenessTimer
+	// clusterMember: this hub runs on a member of a replicated control
+	// plane, so a data lane whose session and lane both reached it directly
+	// is checked too (relay_liveness.go, ADR 0110 decision 10.8). A single
+	// server leaves it false.
+	clusterMember bool
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
+	// offline holds the offline writes of sessions that left the table and
+	// have not landed yet (offline_grace.go).
+	offline offlineGrace
 }
 
 type reconnectState struct {
@@ -129,6 +139,16 @@ type RejectEvent struct {
 func (h *Hub) SetRuntimeAssetLoader(loader func(packageDigest, modelID, file string) ([]byte, error)) {
 	h.runtimeAssetLoader = loader
 }
+
+// SetClusterMember marks the hub as a member of a replicated control plane:
+// a current data lane that reached it directly is pinged like a forwarded
+// one and closed when it goes silent, whichever way the session's control
+// connection came (ADR 0110 decision 10.8). Call before the first agent
+// connects.
+func (h *Hub) SetClusterMember() { h.clusterMember = true }
+
+// ClusterMember reports whether SetClusterMember was called.
+func (h *Hub) ClusterMember() bool { return h.clusterMember }
 
 // SetUsageCounters wires the usage report's in-process counters. Call before
 // the first agent connects.
@@ -168,7 +188,8 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 // the store under a write in flight.
 func (h *Hub) RunNodeQueues(ctx context.Context) {
 	var wg sync.WaitGroup
-	wg.Add(4)
+	wg.Add(5)
+	go func() { defer wg.Done(); h.runOfflineGrace(ctx, offlineGraceScanInterval) }()
 	go func() { defer wg.Done(); h.statusQ.run(ctx) }()
 	go func() { defer wg.Done(); h.touchQ.run(ctx) }()
 	go func() { defer wg.Done(); h.storageQ.run(ctx) }()
@@ -303,7 +324,7 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 	if dualLane {
 		lane = proto.LaneCtrl
 	}
-	sess, cleanup, err := h.acceptYamuxServer(netConn, lane, addr)
+	sess, cleanup, err := h.acceptYamuxServerAs(netConn, lane, "", sessionPath{serverDial: true}, addr)
 	if err != nil {
 		_ = netConn.Close()
 		return err
@@ -335,76 +356,20 @@ func (h *Hub) dialAgentWithSecret(ctx context.Context, addr, secret string, tcpT
 	return nil
 }
 
-// RunServerDialReconnect redials registered reverse-connect nodes after server
-// restarts and transient disconnects. Registered nodes authenticate with their
-// stored per-node token.
-func (h *Hub) RunServerDialReconnect(ctx context.Context, interval time.Duration) {
-	if interval <= 0 {
-		interval = 10 * time.Second
-	}
-	h.reconnectServerDial(ctx)
-	ticker := time.NewTicker(interval)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-			h.reconnectServerDial(ctx)
-		}
-	}
-}
-
-func (h *Hub) reconnectServerDial(ctx context.Context) {
-	// The owner's context bounds discovery: a member that lost database
-	// quorum must still stop this loop when its business generation ends.
-	nodes, err := h.store.ServerDialNodesContext(ctx)
-	if err != nil {
-		h.log.Warn("list server_dial nodes failed", "err", err)
-		return
-	}
-	for i := range nodes {
-		_ = h.reconnectServerDialNode(ctx, &nodes[i], false)
-	}
-}
-
-func serverDialReconnectDelay(failures int) time.Duration {
-	return recovery.Backoff(failures, 10*time.Second, 3, 5*time.Minute)
-}
-
-// ResetServerDialBackoff forgets a node's failed redials, so the next round
-// dials it at once: recovery found the provider moved its agent.
-func (h *Hub) ResetServerDialBackoff(uuid string) {
-	h.reconnectMu.Lock()
-	delete(h.reconnect, uuid)
-	if attempt := h.reconnectAttempts[uuid]; attempt != nil {
-		attempt.reset = true
-	}
-	h.reconnectMu.Unlock()
-}
-
-// ServerDialRecoveryReady lets the SSH recovery layer wait until the cheaper
-// reverse-dial path has reached its maximum backoff tier.
-func (h *Hub) ServerDialRecoveryReady(uuid string) bool {
-	h.reconnectMu.Lock()
-	defer h.reconnectMu.Unlock()
-	state, ok := h.reconnect[uuid]
-	return ok && serverDialReconnectDelay(state.failures) >= 5*time.Minute
-}
-
 // acceptYamuxServer builds the ctrl-side yamux session. lane selects the yamux
 // profile: proto.LaneCtrl uses the fixed 256 KiB control profile and issues a
 // random SessionID (returned in Registered) so the agent may open a data lane;
 // an empty lane keeps the single adaptive data profile (legacy/single-lane and
 // older server_dial agents), which never issues a SessionID or opens a data lane.
 func (h *Hub) acceptYamuxServer(netConn net.Conn, lane string, remoteOpt ...string) (*Session, func(), error) {
-	return h.acceptYamuxServerAs(netConn, lane, "", remoteOpt...)
+	return h.acceptYamuxServerAs(netConn, lane, "", sessionPath{}, remoteOpt...)
 }
 
 // acceptYamuxServerAs is acceptYamuxServer for a connection another cluster
 // member relays: sessionID, when set, is the identity that member already
 // gave the agent, so the agent's data lane keeps matching this session.
-func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remoteOpt ...string) (*Session, func(), error) {
+// path is how the connection reached the hub (session_path.go).
+func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, path sessionPath, remoteOpt ...string) (*Session, func(), error) {
 	profile := proto.LaneData
 	if lane == proto.LaneCtrl {
 		profile = proto.LaneCtrl
@@ -431,6 +396,7 @@ func (h *Hub) acceptYamuxServerAs(netConn net.Conn, lane, sessionID string, remo
 	}
 
 	sess := newSession(h, ysess, ctrl, remoteOpt...)
+	sess.path = path
 	if lane == proto.LaneCtrl {
 		id, genErr := sessionID, error(nil)
 		if id == "" {
@@ -476,7 +442,7 @@ func (h *Hub) serveSession(sess *Session, cleanup func(), remote string) {
 		}
 	})
 	sess.ctrlLoop() // blocks until the stream closes
-	h.log.Info("agent disconnected", "node", sess.NodeUUID, "reason", sess.endedFor())
+	h.log.Info("agent disconnected", "node", sess.NodeUUID, "reason", sess.endedFor(), "relayed", sess.path.memberRoute)
 }
 
 // register places the session in the table, replacing any prior one.
@@ -495,7 +461,13 @@ func (h *Hub) register(s *Session) {
 	duplicate, flagged := h.duplicates.observe(s, old, h.now()) // under h.mu: in replacement order
 	h.waits.notify(s.NodeUUID)
 	h.recent.forget(s.NodeUUID)
+	offlineInFlight, hadOffline := h.offline.takeLocked(s.NodeUUID)
 	h.mu.Unlock()
+	if hadOffline {
+		// The old session's end, still queued as the node's last-seen time,
+		// must not land after the online write below (ADR 0110 decision 12.5).
+		h.touchQ.forget(s.NodeUUID)
+	}
 	if flagged {
 		h.logDuplicateAgents(s, duplicate)
 	}
@@ -508,6 +480,9 @@ func (h *Hub) register(s *Session) {
 	}
 	h.copies.ForgetNode(s.nodeID)
 	h.retries.ForgetNode(s.nodeID)
+	if offlineInFlight != nil {
+		<-offlineInFlight // the online write lands after it (ADR 0110 decision 12.4)
+	}
 	_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOnline)
 	_ = h.store.ClearNodeRecovery(s.NodeUUID)
 	h.trackSessionWork(func() { h.resumeDirectImageTransfers(s.NodeUUID) })
@@ -526,14 +501,21 @@ func (h *Hub) trackSessionWork(fn func()) {
 // waitSessionWork blocks until session goroutines that use the store return.
 func (h *Hub) waitSessionWork() { h.sessionWork.Wait() }
 
-// deregister removes the session and marks the node offline (unless a newer
-// session already replaced this one).
+// deregister removes the session and has the node written offline (unless a
+// newer session already replaced this one, or the end keeps the node): at
+// once on a single server, after the reconnect grace or at the end in a
+// cluster (offline_grace.go).
 func (h *Hub) deregister(s *Session) {
 	h.mu.Lock()
 	if cur, ok := h.sessions[s.NodeUUID]; ok && cur == s {
 		delete(h.sessions, s.NodeUUID)
 		h.waits.notify(s.NodeUUID)
 		h.recent.forget(s.NodeUUID)
+		reason := s.endedFor()
+		var offline *pendingOffline
+		if !s.keepsNode(reason) {
+			offline = h.offline.placeLocked(s, h.now(), h.offline.graceFor(s, reason))
+		}
 		h.mu.Unlock()
 		h.statusQ.forget(s.NodeUUID) // a stale report would mark it online again
 		h.storageQ.forget(s.NodeUUID)
@@ -542,10 +524,7 @@ func (h *Hub) deregister(s *Session) {
 		s.fenceReports()
 		h.copies.ForgetNode(s.nodeID)
 		h.retries.ForgetNode(s.nodeID)
-		reason := s.endedFor()
-		if !endPolicies[reason].keepNode {
-			_ = h.store.SetNodeState(s.NodeUUID, store.NodeStateOffline)
-		}
+		h.settleOffline(s, offline)
 		if reason == retireLeaderChanged && h.onBenchmarkDetail != nil {
 			h.onBenchmarkDetail.NodeLeft(s.NodeUUID)
 		}

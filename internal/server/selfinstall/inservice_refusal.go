@@ -31,6 +31,10 @@ type StartPolicy struct {
 	// ErrorCodes is the build's error-code mapping (cli.Options.ErrorCodes),
 	// for the install history.
 	ErrorCodes func(error) error
+	// Counted means this start was already counted in the marker before
+	// the server read its configuration (CountStartEarly): the guard does
+	// not count it again.
+	Counted bool
 }
 
 // refusesDatabase is the error this build's start returns for the main
@@ -95,9 +99,10 @@ func (i *Installer) rollBackRefusedStart(pending *PendingUpgrade, mode string, n
 	return StartGuard{Pending: pending, RolledBack: true}, coded
 }
 
-// restoreAroundDatabase restores the master key, server.yaml and the binary
-// from the snapshot at path, and nothing of the database. beforeBinary runs
-// once the key and server.yaml are back, before the binary.
+// restoreAroundDatabase restores the master key, server.yaml, the database
+// helper (when the snapshot holds one) and the binary from the snapshot at
+// path, and nothing of the database. beforeBinary runs once the others are
+// back, before the binary.
 func (i *Installer) restoreAroundDatabase(path string, beforeBinary func()) error {
 	policy, err := i.sensitiveFilePolicy()
 	if err != nil {
@@ -123,7 +128,7 @@ func (i *Installer) restoreAroundDatabase(path string, beforeBinary func()) erro
 			return fmt.Errorf("%s: %w", filepath.Base(path), err)
 		}
 		name := filepath.Clean(header.Name)
-		if header.Typeflag != tar.TypeReg || (name != backupDataPrefix+"master.key" && name != serverconfig.FileName && name != binaryPath()) {
+		if header.Typeflag != tar.TypeReg || (name != backupDataPrefix+"master.key" && name != serverconfig.FileName && name != helperArchivePath() && name != binaryPath()) {
 			continue
 		}
 		target, err := restoreTarget(i.layout, name)

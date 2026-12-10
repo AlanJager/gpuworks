@@ -10,7 +10,9 @@ import (
 )
 
 // CreateManagementSession creates a revocable credential after verifying that
-// the password snapshot used at login still matches the account in storage.
+// the password snapshot used at login still matches the account in storage
+// and that the account may hold a session now: ErrUserDisabled, or an
+// AccountLockedError, when it may not.
 func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
 	if user == nil {
 		return "", nil, ErrNotFound
@@ -23,22 +25,28 @@ func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duratio
 		return "", nil, errors.New("could not generate management session credential")
 	}
 	var session ManagementSession
-	// A session does not record its tenant until step 3 of ADR 0094, so it is
-	// made only for an account its later reads can find.
+	// The session is made in its account's tenant and records it, so its
+	// later reads find the account there (ADR 0094 decision 4).
+	t := s.InTenant(user.TenantID)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var current User
-		if err := credentialOwners(tx).Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
+		if err := t.users(t.mark(tx)).Where("id = ? AND password_hash = ?", user.ID, user.PasswordHash).First(&current).Error; err != nil {
 			return sessionLookupError(err)
 		}
 		now := time.Now().UTC()
-		if err := tx.Where("expires_at <= ? OR absolute_expires_at <= ?", now, now).Delete(&ManagementSession{}).Error; err != nil {
+		// The account as it is now: disabled or locked since the sign-in
+		// checked it, it gets no session (ADR 0100 decision 7).
+		if err := AccountRefusalWithLock(&current, AccountUseManagementSession, now); err != nil {
 			return err
 		}
-		session = ManagementSession{TokenHash: HashToken(raw), UserID: current.ID, CreatedAt: now, ExpiresAt: now.Add(idleTTL), AbsoluteExpiresAt: now.Add(maxTTL)}
+		if err := sweepExpiredSessions(tx, now); err != nil {
+			return err
+		}
+		session = ManagementSession{TokenHash: HashToken(raw), TenantID: current.TenantID, UserID: current.ID, CreatedAt: now, ExpiresAt: now.Add(idleTTL), AbsoluteExpiresAt: now.Add(maxTTL)}
 		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
 			session.ExpiresAt = session.AbsoluteExpiresAt
 		}
-		return tx.Create(&session).Error
+		return t.mark(tx).Create(&session).Error
 	})
 	if err != nil {
 		return "", nil, err
@@ -68,21 +76,21 @@ func (s *Store) ManagementSessionByHash(hash string) (*User, *ManagementSession,
 }
 
 func managementSessionByHash(db *gorm.DB, hash string, now time.Time) (*User, *ManagementSession, error) {
-	var session ManagementSession
-	if err := db.Where("token_hash = ? AND expires_at > ? AND absolute_expires_at > ?", hash, now, now).First(&session).Error; err != nil {
-		return nil, nil, sessionLookupError(err)
+	session, err := sessionByHash(db, hash, now)
+	if err != nil {
+		return nil, nil, err
 	}
-	// A session does not record its tenant until step 3 of ADR 0094.
 	var user User
-	if err := credentialOwners(db).First(&user, session.UserID).Error; err != nil {
+	if err := credentialAccounts(db, session.TenantID).First(&user, session.UserID).Error; err != nil {
 		return nil, nil, sessionLookupError(err)
 	}
-	// Disabling deletes the sessions in the same transaction, so this covers
-	// a session read in another process before that write reached it.
-	if user.DisabledAt != nil {
-		return nil, nil, ErrUserDisabled
+	// Disabling and locking delete the sessions in the same transaction, so
+	// this covers a session read in another process before that write
+	// reached it, and a lock written outside the store.
+	if err := AccountRefusal(&user, AccountUseManagementSession, now); err != nil {
+		return nil, nil, err
 	}
-	return &user, &session, nil
+	return &user, session, nil
 }
 
 func sessionLookupError(err error) error {
@@ -110,7 +118,7 @@ func (s *Store) RenewManagementSession(hash string, idleTTL time.Duration) (*Man
 		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
 			session.ExpiresAt = session.AbsoluteExpiresAt
 		}
-		return tx.Model(&ManagementSession{}).Where("token_hash = ?", hash).Update("expires_at", session.ExpiresAt).Error
+		return tenantSessions(markTenant(tx, session.TenantID), session.TenantID).Where("token_hash = ?", hash).Update("expires_at", session.ExpiresAt).Error
 	})
 	if err != nil {
 		return nil, err
@@ -121,7 +129,7 @@ func (s *Store) RenewManagementSession(hash string, idleTTL time.Duration) (*Man
 // DeleteManagementSession revokes only the presented login, including when
 // called again after its first successful deletion.
 func (s *Store) DeleteManagementSession(hash string) error {
-	if err := s.db.Where("token_hash = ?", hash).Delete(&ManagementSession{}).Error; err != nil {
+	if err := deleteSessionByHash(s.db, hash); err != nil {
 		return err
 	}
 	s.publishManagementSession(hash, "deleted")

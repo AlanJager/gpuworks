@@ -65,7 +65,7 @@ func newObservedProxy(t *testing.T, upstream http.Handler, buf *syncBuffer) (*Pr
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "omni", Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func newObservedProxy(t *testing.T, upstream http.Handler, buf *syncBuffer) (*Pr
 	}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, err := st.CreateAPIKey("proxy-obs", 0)
+	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("proxy-obs", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

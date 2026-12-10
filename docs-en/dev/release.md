@@ -111,7 +111,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |
@@ -142,7 +142,7 @@ It runs in a separate `publish` stage because GitLab 14.0 allows needs to refere
 7. Upload `scripts/get.sh` to the root of every source as `get.sh` with `Cache-Control: no-cache`.
 8. Version tag (`vYY.M.PATCH`) directories are kept on every source permanently; each source keeps only the most recent 30 nightly directories (`GPUWORKS_DIST_KEEP`), plus versions referenced by the channel pointers and signed nightly index.
 
-The `server` field still identifies the current channel head. Publishing verifies the previous signed index and carries retained builds forward in `previous_servers`. A legacy index contributes its single listed version. The client uses the platform archive path, size and SHA-256 from the same signed record. New builds advertise `database_migration` so the console can check the installed database before a cross-channel replacement.
+The `server` field still identifies the current channel head. Publishing verifies the previous signed index and carries retained builds forward in `previous_servers`. A legacy index contributes its single listed version. The client uses the platform archive path, size and SHA-256 from the same signed record. New builds advertise `database_migration` (the highest core migration version) and `database_migrations` (every core migration version) so the console can check the installed database before a cross-channel replacement: when the database records a migration that is not in `database_migrations`, the console says the version cannot open it, including one below the highest that is missing because migrations were merged out of numbering order; an older index with only `database_migration` is compared by the highest version.
 
 If a source's `releases/<id>/` does not match its own `SHA256SUMS` (for example, it was overwritten before this rule existed), publishing fails at step 4 without switching versions. To resolve this, determine which source
 has the correct copy, delete the incorrect copy or replace it with the correct one, clear the CDN cache for `releases/<id>/`, then rerun publishing.
@@ -260,13 +260,23 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
   `artifacts/work/<YYYY-MM-DD>-<topic>/` (move them with the topic into `artifacts/archive/` after completion).
 
 <!-- translation-source-sha256: 380ca742c2dd61ef49dd156973902812f1d52c8475127999dbff095c3b9fd434 # Release Guide -->
+
 <!-- translation-source-sha256: 9aadf552a7b17d37e4bb529f3165267cf854b47d6e32bf8cbca5992f5ab761e4 ## Build Artifacts -->
+
 <!-- translation-source-sha256: 42932b93632fa7546204b34d9107d978394aecabb5dea1d91d77f4aecd28097e ## Release Documentation PDFs -->
+
 <!-- translation-source-sha256: 92549e86298548097b01b5143a11749f2f5b1871caaf622d2be7463e06adab29 ## Version Numbers -->
-<!-- translation-source-sha256: 48978baf47438211f852d6670ec84649f0cb4886c640c55983fea9fcf18d07a3 ## Distribution Channel -->
+
+<!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
+
 <!-- translation-source-sha256: 43e6e82a406f6474f33b1436024c8e7d2e9a8f5167bc8d4a1ed73cfd15fea161 ### GitHub Actions Releases -->
+
 <!-- translation-source-sha256: 32a0c93ed7537847e5c6869de4228919ff01e969e898cef1f5f3a268150adfcd ### Kubernetes Agent Image -->
+
 <!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->
+
 <!-- translation-source-sha256: a6733565856202d23003d644b735bd8ce7dce418fb278199d5e2dd49c202561d ## Database and Catalog Packages -->
+
 <!-- translation-source-sha256: 3027f836a7754e1a3e7900b93c5102a75164ef89c3a9c1e20e9bcc2541175d09 ## Upgrade and Rollback -->
+
 <!-- translation-localized-code-block: 957acfe4b88a2bb0b730fab70c725bbbdaf2e1536f84f94d12918def820c5a7c cac397a0dea3afc07b0e87be5f17fd4204658d3b070919f828730dc6f0f4992d Translate release validation command comments -->

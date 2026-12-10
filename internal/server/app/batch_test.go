@@ -69,7 +69,7 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 		return batch.Reply{Status: 200, RequestID: "r", Body: []byte(`{"ok":true}`)}
 	}})
 	owner := batch.Owner{UserID: 4, APIKeyID: 40}
-	f, err := svc.Upload(owner, "in.jsonl", strings.NewReader(twoLines))
+	f, err := svc.Upload(t.Context(), owner, "in.jsonl", strings.NewReader(twoLines))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +92,11 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 	if done.Completed != 2 || done.Failed != 0 || done.Metadata["k"] != "v" || done.OutputFileID == "" || done.ErrorFileID != "" || done.InProgressAt == nil || done.CompletedAt == nil {
 		t.Fatalf("batch = %+v", done)
 	}
-	row, err := st.GetBatch(b.ID)
+	row, err := st.InTenant(store.DefaultTenantID).GetBatch(b.ID)
 	if err != nil || row.UserID != 4 || row.APIKeyID != 40 || row.Total != 2 || row.Status != store.BatchCompleted {
 		t.Fatalf("row = %+v err=%v", row, err)
 	}
-	out, err := st.GetBatchFile(done.OutputFileID)
+	out, err := st.InTenant(store.DefaultTenantID).GetBatchFile(done.OutputFileID)
 	if err != nil || out.Purpose != store.BatchFilePurposeOutput || out.UserID != 4 || out.Bytes == 0 {
 		t.Fatalf("output row = %+v err=%v", out, err)
 	}
@@ -126,10 +126,10 @@ func TestBatchServiceOverTheStore(t *testing.T) {
 func TestBatchRepoMapsStoreErrors(t *testing.T) {
 	_, st := batchStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 200} }})
 	repo := batchRepo{st}
-	if _, err := repo.GetFile("file-x"); err != batch.ErrNotFound {
+	if _, err := repo.GetFile(1, "file-x"); err != batch.ErrNotFound {
 		t.Errorf("missing file = %v", err)
 	}
-	if _, err := repo.GetBatch("batch_x"); err != batch.ErrNotFound {
+	if _, err := repo.GetBatch(1, "batch_x"); err != batch.ErrNotFound {
 		t.Errorf("missing batch = %v", err)
 	}
 	if err := repo.Finish("batch_x", batch.Finish{Status: batch.StatusCompleted}); err != batch.ErrNotFound {
@@ -142,19 +142,19 @@ func TestBatchRepoMapsStoreErrors(t *testing.T) {
 	if err := repo.CreateBatch(batch.Batch{ID: "batch_1", InputFileID: "file-1", Endpoint: batch.EndpointChat, CompletionWindow: "24h", Status: batch.StatusInProgress, CreatedAt: now, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteFile("file-1"); err != batch.ErrFileInUse {
+	if err := repo.DeleteFile(1, "file-1"); err != batch.ErrFileInUse {
 		t.Errorf("delete in use = %v", err)
 	}
-	if b, err := repo.RequestCancel("batch_1", now); err != nil || b.Status != batch.StatusCancelling {
+	if b, err := repo.RequestCancel(1, "batch_1", now); err != nil || b.Status != batch.StatusCancelling {
 		t.Errorf("cancel = %+v %v", b, err)
 	}
 	if err := repo.Finish("batch_1", batch.Finish{Status: batch.StatusCancelled, At: now}); err != nil {
 		t.Fatal(err)
 	}
-	if b, err := repo.RequestCancel("batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
+	if b, err := repo.RequestCancel(1, "batch_1", now); err != batch.ErrTerminal || b.Status != batch.StatusCancelled {
 		t.Errorf("cancel finished = %+v %v", b, err)
 	}
-	if _, err := repo.RequestCancel("batch_x", now); err != batch.ErrNotFound {
+	if _, err := repo.RequestCancel(1, "batch_x", now); err != batch.ErrNotFound {
 		t.Errorf("cancel missing = %v", err)
 	}
 }
@@ -209,7 +209,7 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 		_ = mw.Close()
 		return multipart.NewReader(&buf, mw.Boundary())
 	}
-	created, err := console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions"}))
+	created, err := console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/chat/completions"}))
 	if err != nil || created.InputFilename != "my.jsonl" || created.RequestCounts.Total != 2 || created.UserID != 2 || created.APIKeyID != 0 ||
 		!created.Cancellable || created.OutputExpiresAt != nil {
 		t.Fatalf("created = %+v err=%v", created, err)
@@ -239,7 +239,7 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 	if output == "" || completed != 2 {
 		t.Fatalf("done = %q %d", output, completed)
 	}
-	file, err := console.Download(caller, created.ID, "output")
+	file, err := console.Download(t.Context(), caller, created.ID, "output")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -248,22 +248,22 @@ func TestBatchConsoleCreateGetAndDownload(t *testing.T) {
 	if strings.Count(string(body), "\n") != 2 || file.Size != int64(len(body)) || !strings.HasSuffix(file.Filename, "_output.jsonl") {
 		t.Fatalf("download = %q %+v", body, file)
 	}
-	if _, err := console.Download(caller, created.ID, "error"); err == nil || err.(*api.BatchError).Code != api.ErrorBatchNotFound {
+	if _, err := console.Download(t.Context(), caller, created.ID, "error"); err == nil || err.(*api.BatchError).Code != api.ErrorBatchNotFound {
 		t.Fatalf("a batch with no error file = %v", err)
 	}
 	if _, err := console.Get(api.BatchCaller{UserID: 77}, created.ID); err == nil || err.(*api.BatchError).Status != 404 {
 		t.Fatalf("another user's batch = %v", err)
 	}
-	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines + `{"custom_id":"a"}` + "\n", "endpoint": "/v1/chat/completions"}))
+	_, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines + `{"custom_id":"a"}` + "\n", "endpoint": "/v1/chat/completions"}))
 	be, ok := err.(*api.BatchError)
 	if !ok || be.Code != api.ErrorBatchFileInvalid || be.Params["line"] != 3 || be.Params["reason"] != "duplicate_custom_id" {
 		t.Fatalf("invalid file = %+v", err)
 	}
-	if _, err = console.CreateFromUpload(caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/embeddings"})); err == nil || err.(*api.BatchError).Code != api.ErrorBatchRequestInvalid {
+	if _, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": twoLines, "endpoint": "/v1/embeddings"})); err == nil || err.(*api.BatchError).Code != api.ErrorBatchRequestInvalid {
 		t.Fatalf("endpoint mismatch = %v", err)
 	}
 	mixed := twoLines + `{"custom_id":"e","method":"POST","url":"/v1/embeddings","body":{"model":"m","input":"x"}}` + "\n"
-	_, err = console.CreateFromUpload(caller, form(map[string]string{"file": mixed}))
+	_, err = console.CreateFromUpload(t.Context(), caller, form(map[string]string{"file": mixed}))
 	if be, ok := err.(*api.BatchError); !ok || be.Code != api.ErrorBatchFileInvalid || be.Params["line"] != 3 || be.Params["reason"] != "mixed_endpoints" {
 		t.Fatalf("mixed endpoints = %+v", err)
 	}

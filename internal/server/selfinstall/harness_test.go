@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 // site is an in-process release server: it publishes a release manifest and the
@@ -124,8 +125,8 @@ type harness struct {
 	// unit's own directory.
 	searchPaths []string
 	// reserved are the addresses freeAddr handed out. They are closed again
-	// at once, so the kernel may give one to the next listener on port 0;
-	// fixtureListener keeps the release site and channel mirrors off them.
+	// at once; fixtureListener keeps the release site and channel mirrors off
+	// them, for a host whose kernel may hand out ports that low.
 	reserved map[string]bool
 	// listen opens a fixture server's listener; nil is a loopback port the
 	// kernel picks. A test sets it to offer a chosen address first.
@@ -149,7 +150,7 @@ func newHarness(t *testing.T, dir string) *harness {
 		systemd:   true,
 		nextPID:   4242,
 		users:     map[string]bool{},
-		binaries:  map[string]bool{"sudo": true, "systemctl": true, "useradd": true, "ps": true},
+		binaries:  map[string]bool{SudoProgram: true, "systemctl": true, "useradd": true, "ps": true},
 		now:       time.Date(2026, 3, 4, 5, 6, 7, 0, time.UTC),
 		freeBytes: 10 << 30,
 	}
@@ -159,7 +160,10 @@ func newHarness(t *testing.T, dir string) *harness {
 	h.run.output["ps -ww -axo pid=,command="] = "1 /sbin/init\n"
 	h.deps = Deps{
 		Run: h.run,
-		Now: func() time.Time { return h.now },
+		// The running server's command line, as the unit install writes
+		// starts it; the console upgrade's start preflight reuses it.
+		ServeArgs: []string{"serve", "--config", layout.ConfigPath()},
+		Now:       func() time.Time { return h.now },
 		Sleep: func(context.Context, time.Duration) {
 			// Sleeps are counted in attempts, so tests never wait.
 		},
@@ -276,14 +280,12 @@ func (h *harness) fixtureListener() net.Listener {
 
 // freeAddr is a loopback address nothing is listening on. Preflight really
 // binds the port, so a fixed one would make the suite depend on the host.
+// Nothing holds the port between here and the install binding it, so it
+// comes from testport's pool below the kernel's ephemeral range, where
+// another process's outgoing connection or port-0 listener never lands.
 func (h *harness) freeAddr() string {
 	h.t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		h.t.Fatalf("reserve a port: %v", err)
-	}
-	defer ln.Close()
-	addr := ln.Addr().String()
+	addr := testport.Address(h.t)
 	if h.reserved == nil {
 		h.reserved = map[string]bool{}
 	}

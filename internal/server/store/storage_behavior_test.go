@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"strings"
@@ -287,7 +288,7 @@ func TestStorageInvariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	reader := &Instance{UUID: "i-1", DeploymentID: dep.ID, NodeID: f.n1.ID, State: proto.InstRunning}
-	if err := st.CreateInstances([]*Instance{reader}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: file.ID, HostPath: file.Path}}}); err != nil {
+	if err := st.CreateInstances(context.Background(), []*Instance{reader}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: file.ID, HostPath: file.Path}}}); err != nil {
 		t.Fatal(err)
 	}
 	moved := "/elsewhere"
@@ -338,8 +339,8 @@ func TestModelFileTasksForNodeIncludeWriterRowsWithStaging(t *testing.T) {
 		t.Fatalf("writer tasks = %+v err=%v", tasks, err)
 	}
 	task := tasks[0]
-	identity := st.ControlPlaneIdentity()
-	if task.Key != ModelFileKey(row.ID) || task.StorageID != f.nfs.ID || task.TargetPath != "Qwen/Qwen3-8B" ||
+	identity := controlPlaneIdentityOf(t, st)
+	if task.Key != ModelFileKey(row.ID) || task.StorageID != f.nfs.ID || task.RelPath != "Qwen/Qwen3-8B" ||
 		task.Staging != ".gpuworks/incoming/"+identity.ID+"/Qwen/Qwen3-8B" || task.Cache {
 		t.Fatalf("writer task = %+v", task)
 	}

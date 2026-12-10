@@ -1,4 +1,5 @@
 import { acceleratorMessageParams, hostRequirement } from "./acceleratorMessages";
+import { countLimitDimensionText } from "./countLimitText";
 import { formatBytes } from "./format";
 import { notifySessionExpired } from "./session";
 import { CLUSTER_UPGRADE_CODE, notifyClusterUpgrade } from "./clusterUpgrade";
@@ -104,6 +105,10 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // the server's English detail when the console does not know the reason.
     params.detail = t(`deploy:argvTextReason.${params.reason}`, { defaultValue: String(params.detail ?? params.reason) });
   }
+  if ((error.code === "STORAGE_REMOUNT_PROBE_FAILED" || error.code === "STORAGE_REMOUNT_MOUNT_FAILED") && typeof params.reason === "string" && params.reason) {
+    // The mount's reason in the words the storage pages use for it.
+    params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });
@@ -123,16 +128,35 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
       params.reason = reason ? t(`slurmApplyReason.${reason}`, { defaultValue: step }) : t("slurmApplyReason.unknown", {});
     }
   }
+  if (error.code === "CLUSTER_STALLS_EXCEED_TIER" && Array.isArray(params.steps)) {
+    // The tiers to roll through, in order (ADR 0125).
+    params.steps = params.steps.map(String).join(" → ");
+  }
+  if (error.code === "AI_CONFIRM_ACTIONS_INVALID") {
+    // The reason is a stable word; too_many carries the limit.
+    const reason = String(params.reason ?? "");
+    params.reason = t(`ai:confirmReason.${reason}`, { ...params, defaultValue: reason });
+  }
+  if (error.code === "PLATFORM_TOKEN_RECOVERABLE_ONLY") {
+    const scope = String(params.scope ?? "");
+    params.scope = t(`apikeys:platform.scopes.${scope}`, { defaultValue: scope });
+  }
   if (error.code === "SLURM_APPLY_NOT_APPLICABLE") {
     const reason = String(params.reason ?? "");
     params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });
   }
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
-    return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
+    return t("acceleratorFeature:unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
+  // The server names the resource by its code (cpu, memory); the reader gets
+  // its word.
+  if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`deploy:containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
+  // The server names what a count limit counts by its code; the reader
+  // gets its word.
+  if (error.code === "LIMIT_EXCEEDED") params.dimension = countLimitDimensionText(t, params);
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
     // Sizes for a reader: the same formatter every byte count on the page uses.
@@ -142,10 +166,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
-  const text = t(`apiError.${error.code}`, {
-    ...params,
-    defaultValue: error.fallback || error.code,
-  });
+  const key = `apiError.${error.code}`;
+  // Deploy-scoped codes must reach this renderer. Direct common lookups in
+  // instance events and schedule history still require common translations.
+  const text = t(key, { ...params, defaultValue: "" })
+    || t(`deploy:${key}`, { ...params, defaultValue: error.fallback || error.code });
   if (error.code === "DEPLOYMENT_NEVER_FITS") {
     // The server decides whether the estimate alone is what refused the node.
     const tDeploy = (key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options });

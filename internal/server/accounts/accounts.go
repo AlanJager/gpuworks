@@ -18,6 +18,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"gpuworks.ai/gpuworks/internal/server/displayname"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
@@ -30,6 +31,12 @@ const MaxPage = 500
 
 // Profile is what an identity connector says about a user. It names no role:
 // an external identity never makes anyone an administrator.
+//
+// DisplayName is what the person is called (ADR 0135): stored when the core
+// creates the account, and written by Upsert when it changed ("" clears it).
+// Surrounding white space is trimmed, and it is at most 128 characters of
+// text without control characters (package displayname). It is never unique
+// and never used to find an account. Email is checked and not stored.
 type Profile struct {
 	Username    string
 	DisplayName string
@@ -41,6 +48,8 @@ type Account struct {
 	Subject  string
 	UserID   uint
 	Username string
+	// DisplayName is the account's display name, "" for none.
+	DisplayName string
 	// Protected says the account is an administrator: the connector cannot
 	// disable, enable, rename or sign it out.
 	Protected bool
@@ -49,11 +58,17 @@ type Account struct {
 
 // User is an account as the rules need it.
 type User struct {
-	ID       uint
-	Username string
+	ID          uint
+	Username    string
+	DisplayName string
 	// Admin: role admin, the local administrators among them.
 	Admin    bool
 	Disabled bool
+	// SignInRefusal is the product error a sign-in to the account is refused
+	// with as it was read (USER_DISABLED, or ACCOUNT_LOCKED naming the lock,
+	// ADR 0100 decision 1), nil when it may sign in. The store decides it;
+	// the rules only pass it on.
+	SignInRefusal error
 }
 
 // ErrNotLinked: no account is linked to the external identity.
@@ -64,16 +79,29 @@ var ErrNotLinked = errors.New("no account is linked to the external identity")
 // *messages.ProductError carrying the code a connector reads
 // (EXTERNAL_IDENTITY_NOT_FOUND, EXTERNAL_IDENTITY_TAKEN,
 // EXTERNAL_IDENTITY_INVALID, IDENTITY_PROTECTED_USER or
-// IDENTITY_USERNAME_TAKEN). A disabled account is refused by SignIn, not by
-// the Store. The writes through a source refuse an administrator in the
+// IDENTITY_USERNAME_TAKEN). A disabled or locked account is refused by
+// SignIn with the User's SignInRefusal, not by the Store. The writes through a source refuse an administrator in the
 // transaction that writes, so an account promoted a moment earlier is never
 // written as an ordinary one.
 type Store interface {
 	LinkedAccount(source, subject string) (u User, linkID uint, err error)
-	CreateExternalUser(username, source, subject string) (u User, linkID uint, err error)
+	// CreateExternalUser creates the account with the display name, already
+	// through displayname.Clean.
+	CreateExternalUser(username, displayName, source, subject string) (u User, linkID uint, err error)
 	RenameLinkedAccount(source, subject, username string) (User, error)
+	// SetLinkedAccountDisplayName writes the linked account's display name,
+	// already through displayname.Clean; an administrator is
+	// IDENTITY_PROTECTED_USER, as for a rename.
+	SetLinkedAccountDisplayName(source, subject, displayName string) (User, error)
 	DisableLinkedAccount(source, subject string) (User, error)
 	EnableLinkedAccount(source, subject string) (User, error)
+	// LockLinkedAccount locks the linked account for reason (policy or
+	// security) until until, or until it is unlocked when nil;
+	// UnlockLinkedAccount unlocks it (ADR 0100 decision 6). A reason the
+	// connector may not write, and a lock an administrator wrote, are
+	// STATE_REASON_INVALID; an end not after now ACCOUNT_LOCK_UNTIL_INVALID.
+	LockLinkedAccount(source, subject, reason string, until *time.Time) (User, error)
+	UnlockLinkedAccount(source, subject string) (User, error)
 	// RevokeLinkedAccountSessions answers the account and how many of its
 	// sessions ended.
 	RevokeLinkedAccountSessions(source, subject string) (u User, ended int, err error)
@@ -139,8 +167,8 @@ func (r *Registry) For(owner string) *Accounts { return &Accounts{owner: owner, 
 // Accounts is one extension's view of the accounts linked through the identity
 // sources it declared. Every operation takes a source and refuses one the
 // extension does not own (IDENTITY_SOURCE_CONFLICT); none can make an
-// administrator, and none can disable, enable, rename or sign one out
-// (IDENTITY_PROTECTED_USER). It is safe for concurrent use; its methods do I/O
+// administrator, and none can disable, enable, lock, unlock, rename or sign
+// one out (IDENTITY_PROTECTED_USER). It is safe for concurrent use; its methods do I/O
 // and must not be called from a hook.
 type Accounts struct {
 	owner string
@@ -151,8 +179,11 @@ type Accounts struct {
 const (
 	actionCreate         = "create"
 	actionRename         = "rename"
+	actionDisplayName    = "display_name"
 	actionDisable        = "disable"
 	actionEnable         = "enable"
+	actionLock           = "lock"
+	actionUnlock         = "unlock"
 	actionRevokeSessions = "revoke_sessions"
 )
 
@@ -175,22 +206,30 @@ func (a *Accounts) owns(source string) error {
 	return nil
 }
 
-func validProfile(p Profile) error {
+// validProfile checks p and answers it with its display name as it is
+// stored (displayname.Clean).
+func validProfile(p Profile) (Profile, error) {
 	if u := strings.TrimSpace(p.Username); u == "" || u != p.Username || utf8.RuneCountInString(u) > 64 {
-		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "a profile needs a username of 1-64 characters without surrounding spaces", nil)
+		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "a profile needs a username of 1-64 characters without surrounding spaces", nil)
 	}
-	if utf8.RuneCountInString(p.DisplayName) > 128 || utf8.RuneCountInString(p.Email) > 254 {
-		return messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's display name or email is too long", nil)
+	if utf8.RuneCountInString(p.Email) > 254 {
+		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid, "the profile's email is too long", nil)
 	}
 	if !plainText(p.Username, true) {
-		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
 			"a profile's username must be valid text without control or invisible characters", nil)
 	}
-	if !plainText(p.DisplayName, false) || !plainText(p.Email, false) {
-		return messages.NewProductError(messages.ErrorExternalIdentityInvalid,
-			"a profile's display name and email must be valid text without control characters", nil)
+	if !plainText(p.Email, false) {
+		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			"a profile's email must be valid text without control characters", nil)
 	}
-	return nil
+	display, err := displayname.Clean(p.DisplayName)
+	if err != nil {
+		return Profile{}, messages.NewProductError(messages.ErrorExternalIdentityInvalid,
+			fmt.Sprintf("a profile's display name must be valid text of at most %d characters without control characters", displayname.MaxRunes), nil)
+	}
+	p.DisplayName = display
+	return p, nil
 }
 
 // plainText applies the character rules of every text field the console
@@ -198,9 +237,9 @@ func validProfile(p Profile) error {
 // For a username it refuses invisible format characters too (zero-width
 // spaces and joiners, direction marks), so a connector cannot create an
 // account whose name looks like another's in the user list. A display name
-// keeps them: they are how combined emoji and some scripts (a Persian
-// name's zero-width non-joiner) are written, and refusing them would keep
-// those people from ever signing in.
+// keeps them (package displayname): they are how combined emoji and some
+// scripts (a Persian name's zero-width non-joiner) are written, and
+// refusing them would keep those people from ever signing in.
 func plainText(v string, username bool) bool {
 	if !utf8.ValidString(v) {
 		return false
@@ -218,27 +257,35 @@ func plainText(v string, username bool) bool {
 // shown as it is; any other error is shown as SERVICE_UNAVAILABLE.
 func (a *Accounts) Outcome(source, subject string, p Profile, handle string) SignInOutcome {
 	ticket, err := a.SignIn(source, subject, p, handle)
-	return OutcomeOf(ticket, err)
+	return outcomeOf(source, ticket, err)
 }
 
-// OutcomeOf is the outcome of a sign-in that answered ticket or err.
-func OutcomeOf(ticket string, err error) SignInOutcome {
+// OutcomeWithoutProvisioning is SignInWithoutProvisioning's answer as a
+// SignInOutcome, for app.Host.FinishSignIn.
+func (a *Accounts) OutcomeWithoutProvisioning(source, subject string, p Profile, handle string) SignInOutcome {
+	ticket, err := a.SignInWithoutProvisioning(source, subject, p, handle)
+	return outcomeOf(source, ticket, err)
+}
+
+// outcomeOf is the outcome of a sign-in through source that answered ticket
+// or err.
+func outcomeOf(source, ticket string, err error) SignInOutcome {
 	if err == nil {
-		return SignInOutcome{Ticket: ticket}
+		return SignInOutcome{source: source, ticket: ticket}
 	}
 	var pe *messages.ProductError
 	if errors.As(err, &pe) && messages.IsSignInRefusal(pe.Code()) {
-		return SignInOutcome{Refusal: pe.Code(), Params: pe.Params(), Err: err}
+		return SignInOutcome{source: source, refusal: pe.Code(), params: pe.Params(), err: err}
 	}
-	return SignInOutcome{Refusal: messages.ErrorServiceUnavailable, Err: err}
+	return SignInOutcome{source: source, refusal: messages.ErrorServiceUnavailable, err: err}
 }
 
 // refused is the outcome of a sign-in the connector could not verify at its
 // identity source: IDENTITY_SIGN_IN_FAILED, naming the source and the label
 // the sign-in page shows for it.
 func refused(source, label string, cause error) SignInOutcome {
-	return SignInOutcome{Refusal: messages.ErrorIdentitySignInFailed,
-		Params: map[string]any{"source": source, "label": label}, Err: cause}
+	return SignInOutcome{source: source, refusal: messages.ErrorIdentitySignInFailed,
+		params: map[string]any{"source": source, "label": label}, err: cause}
 }
 
 // SignIn is a verified sign-in through source: the core finds the account
@@ -249,22 +296,39 @@ func refused(source, label string, cause error) SignInOutcome {
 // An account is never found by username or email, and a sign-in never renames
 // one: the username changes only through Upsert.
 func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (string, error) {
+	return a.signIn(source, subject, p, handle, a.r.provision != serverconfig.ProvisionExisting)
+}
+
+// SignInWithoutProvisioning is SignIn for an identity that is linked
+// already: an identity linked to no account is IDENTITY_NOT_PROVISIONED
+// whatever auth.external.provision says, and nothing but the ticket is
+// written (ADR 0135 decision 6). A connector ends in it when it must not
+// create accounts now, such as while its availability is read-only; a
+// linked account is served as SignIn serves it.
+func (a *Accounts) SignInWithoutProvisioning(source, subject string, p Profile, handle string) (string, error) {
+	return a.signIn(source, subject, p, handle, false)
+}
+
+// signIn is SignIn, creating the account of an identity linked to none only
+// when provision is set.
+func (a *Accounts) signIn(source, subject string, p Profile, handle string, provision bool) (string, error) {
 	if err := a.owns(source); err != nil {
 		return "", err
 	}
 	if !validHandle(handle) {
 		return "", messages.NewProductError(messages.ErrorIdentityTicketInvalid, "the sign-in did not start at the core's sign-in route", nil)
 	}
-	if err := validProfile(p); err != nil {
+	p, err := validProfile(p)
+	if err != nil {
 		return "", err
 	}
 	u, link, err := a.r.st.LinkedAccount(source, subject)
 	if errors.Is(err, ErrNotLinked) {
-		if a.r.provision == serverconfig.ProvisionExisting {
+		if !provision {
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
-				"no account is linked to this identity, and this server creates none", map[string]any{"source": source})
+				"no account is linked to this identity, and none is created for it now", map[string]any{"source": source})
 		}
-		if u, link, err = a.r.st.CreateExternalUser(p.Username, source, subject); err == nil {
+		if u, link, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err == nil {
 			a.changed(actionCreate, source, u.ID)
 		} else if raced(err) {
 			// A sign-in of the same person that arrived at the same time
@@ -281,40 +345,54 @@ func (a *Accounts) SignIn(source, subject string, p Profile, handle string) (str
 	if err != nil {
 		return "", err
 	}
-	if u.Disabled {
-		return "", messages.NewProductError(messages.ErrorUserDisabled, "this account is disabled", nil)
+	if u.SignInRefusal != nil {
+		return "", u.SignInRefusal
 	}
 	return a.r.st.IssueSignInTicket(u.ID, link, source, handle, TicketTTL)
 }
 
 // Upsert is a directory sync of one member: it creates the account linked to
 // subject (whatever the provisioning policy says: the directory is the site's
-// own) or renames the linked account to p.Username. Renaming an administrator
-// is IDENTITY_PROTECTED_USER.
+// own) with p's username and display name, or brings the linked account to
+// them: a rename when p.Username differs, then a new display name when
+// p.DisplayName differs ("" clears it). Renaming an administrator is
+// IDENTITY_PROTECTED_USER; an administrator's display name is left as it is,
+// without failing the sync, so a directory that names its administrators
+// keeps syncing them (ADR 0135 decision 3). Each write is its own
+// transaction; when the second fails, the next Upsert finds the first done
+// and repeats only the second.
 func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 	if err := a.owns(source); err != nil {
 		return Account{}, err
 	}
-	if err := validProfile(p); err != nil {
-		return Account{}, err
-	}
-	u, _, err := a.r.st.LinkedAccount(source, subject)
-	action := ""
-	switch {
-	case errors.Is(err, ErrNotLinked):
-		u, _, err = a.r.st.CreateExternalUser(p.Username, source, subject)
-		action = actionCreate
-	case err == nil && u.Username != p.Username:
-		u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username)
-		action = actionRename
-	}
+	p, err := validProfile(p)
 	if err != nil {
 		return Account{}, err
 	}
-	if action != "" {
-		a.changed(action, source, u.ID)
+	u, _, err := a.r.st.LinkedAccount(source, subject)
+	switch {
+	case errors.Is(err, ErrNotLinked):
+		if u, _, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err != nil {
+			return Account{}, err
+		}
+		a.changed(actionCreate, source, u.ID)
+	case err != nil:
+		return Account{}, err
+	default:
+		if u.Username != p.Username {
+			if u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username); err != nil {
+				return Account{}, err
+			}
+			a.changed(actionRename, source, u.ID)
+		}
+		if u.DisplayName != p.DisplayName && !u.Admin {
+			if u, err = a.r.st.SetLinkedAccountDisplayName(source, subject, p.DisplayName); err != nil {
+				return Account{}, err
+			}
+			a.changed(actionDisplayName, source, u.ID)
+		}
 	}
-	return Account{Subject: subject, UserID: u.ID, Username: u.Username, Protected: u.Admin, Disabled: u.Disabled}, nil
+	return Account{Subject: subject, UserID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Protected: u.Admin, Disabled: u.Disabled}, nil
 }
 
 // Disable disables the account linked to subject (ADR 0085 decision 7).
@@ -340,6 +418,40 @@ func (a *Accounts) Enable(source, subject string) error {
 		return err
 	}
 	a.changed(actionEnable, source, u.ID)
+	return nil
+}
+
+// Lock locks the account linked to subject (ADR 0100 decision 6): its
+// sessions end and its sign-in and platform tokens are refused with
+// ACCOUNT_LOCKED until until, or until it is unlocked when until is nil,
+// while its inference API keys keep working. reason is policy (a site rule)
+// or security (suspected leaked credentials); admin says an administrator
+// locked the account, so a connector writing it is STATE_REASON_INVALID.
+// An administrator is IDENTITY_PROTECTED_USER, as for Disable.
+func (a *Accounts) Lock(source, subject string, until *time.Time, reason string) error {
+	if err := a.owns(source); err != nil {
+		return err
+	}
+	u, err := a.r.st.LockLinkedAccount(source, subject, reason, until)
+	if err != nil {
+		return err
+	}
+	a.changed(actionLock, source, u.ID)
+	return nil
+}
+
+// Unlock unlocks the account linked to subject. A lock an administrator
+// wrote (reason admin) is the administrator's: unlocking it, or locking
+// over it with Lock, is STATE_REASON_INVALID with reason admin.
+func (a *Accounts) Unlock(source, subject string) error {
+	if err := a.owns(source); err != nil {
+		return err
+	}
+	u, err := a.r.st.UnlockLinkedAccount(source, subject)
+	if err != nil {
+		return err
+	}
+	a.changed(actionUnlock, source, u.ID)
 	return nil
 }
 

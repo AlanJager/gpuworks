@@ -29,15 +29,21 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
   const cacheHit = typeof cachedTokens === "number"
     ? promptTokens ? `${cachedTokens.toLocaleString()} (${Math.round((cachedTokens / promptTokens) * 100)}%)` : cachedTokens.toLocaleString()
     : undefined;
+  // The copy action closes the reply, after its last line and metrics, so it
+  // stays next to the text however narrow the reply is. While the reply
+  // streams an empty slot holds its place, so the metrics row neither wraps
+  // nor grows when the button appears.
+  const copyReply = item.role !== "assistant" ? null
+    : item.streaming ? metrics && <i className="playground-message-copy-slot" aria-hidden />
+    : content ? <CopyButton size="xs" className="playground-message-copy" label={t("pane.copyReply")} text={content} />
+    : null;
   const documentLanguage = item.role === "assistant" ? documentPreviewLanguage(content) : undefined;
   return (
     <article className={`playground-message is-${item.role}`}>
       {item.role === "assistant" && (
         <div className="playground-message-meta">
           <Typography.Text strong>{item.model || t("pane.model")}</Typography.Text>
-          <Space size={2}>
-            {item.streaming ? <Spin size="small" /> : content && <CopyButton size="small" label={t("pane.copyReply")} text={content} />}
-          </Space>
+          {item.streaming && <Spin size="small" />}
         </div>
       )}
       {!!item.attachments?.length && <Space size={[4, 4]} wrap>{item.attachments.map((attachment) => <Tag key={attachment.id}>{attachment.type === "image" ? t("pane.image") : t("pane.audio")} · {attachment.name}</Tag>)}</Space>}
@@ -55,15 +61,20 @@ const MessageBubble = memo(function MessageBubble({ message: item }: { message: 
       {item.interrupted && <Alert type="info" showIcon message={t("pane.interrupted")} />}
       {item.truncated && <Notice tone="warning" title={t("pane.truncated")} />}
       {item.error && <Alert type={item.error === ABORTED_ERROR ? "info" : "error"} showIcon message={errorText} />}
-      {metrics && (
+      {(metrics || copyReply) && (
         <div className="playground-metrics">
-          <Metric label="TTFT" help={t("metrics.ttft")} value={formatMS(metrics.ttftMS)} />
-          <Metric label="TPOT" help={t("metrics.tpot")} value={approx(formatMS(metrics.tpotMS))} />
-          <Metric label="TPS" help={t("metrics.tps")} value={approx(formatNumber(metrics.tps))} />
-          <Metric label="Prefill" help={t("metrics.prefill")} value={formatNumber(metrics.prefillTPS, " tok/s")} />
-          <Metric label="Token" help={t(metrics.approximate ? "metrics.tokensApproximate" : "metrics.tokens")} value={approx((metrics.outputTokens ?? item.usage?.completion_tokens)?.toLocaleString() || "—")} />
-          {cacheHit !== undefined && <Metric label="Cache hit" value={cacheHit} />}
-          {item.priorityClass && <Metric label={t("metrics.priorityLabel")} help={t("metrics.priority")} value={item.priorityClass} />}
+          {metrics && (
+            <>
+              <Metric label="TTFT" help={t("metrics.ttft")} value={formatMS(metrics.ttftMS)} />
+              <Metric label="TPOT" help={t("metrics.tpot")} value={approx(formatMS(metrics.tpotMS))} />
+              <Metric label="TPS" help={t("metrics.tps")} value={approx(formatNumber(metrics.tps))} />
+              <Metric label="Prefill" help={t("metrics.prefill")} value={formatNumber(metrics.prefillTPS, " tok/s")} />
+              <Metric label="Token" help={t(metrics.approximate ? "metrics.tokensApproximate" : "metrics.tokens")} value={approx((metrics.outputTokens ?? item.usage?.completion_tokens)?.toLocaleString() || "—")} />
+              {cacheHit !== undefined && <Metric label="Cache hit" value={cacheHit} />}
+              {item.priorityClass && <Metric label={t("metrics.priorityLabel")} help={t("metrics.priority")} value={item.priorityClass} />}
+            </>
+          )}
+          {copyReply}
         </div>
       )}
     </article>

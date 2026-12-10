@@ -113,8 +113,9 @@ func TestValidateResourceLayer(t *testing.T) {
 		resource string
 		value    int64
 	}{
-		{ResourceLayer{CPUMillis: -2}, "cpu_millis", -2},
-		{ResourceLayer{MemoryBytes: -5}, "memory_bytes", -5},
+		// The resource is a code the client words (N1), not a field name.
+		{ResourceLayer{CPUMillis: -2}, ResourceCPU, -2},
+		{ResourceLayer{MemoryBytes: -5}, ResourceMemory, -5},
 	} {
 		err := ValidateResourceLayer(c.layer)
 		var product *messages.ProductError

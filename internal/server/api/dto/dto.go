@@ -246,6 +246,28 @@ type Node struct {
 	// over NIXL cannot start on it; absent otherwise, and while the node is
 	// offline.
 	UCXNetlinkHang *NodeUCXNetlinkHang `json:"ucx_netlink_hang,omitempty"`
+	// ContainerResourceLimits says whether the node's agent can enforce
+	// container CPU and memory limits (ADR 0121 decision 7), from its live
+	// session; set on the node detail only.
+	ContainerResourceLimits *NodeContainerResourceLimits `json:"container_resource_limits,omitempty"`
+}
+
+// NodeContainerResourceLimits is whether a node can enforce container
+// limits. Status is supported, unsupported or unknown (the node is offline);
+// Code says why an unsupported node cannot: a RESOURCE_LIMITS_* code the
+// agent reported, or AGENT_UPGRADE_REQUIRED for an agent that predates
+// saying so. Params are the code's parameters: a RESOURCE_LIMITS_* code
+// names the node's runtime, as the launch refusal of the same code does.
+type NodeContainerResourceLimits struct {
+	Status string                             `json:"status"`
+	Code   string                             `json:"code,omitempty"`
+	Params *NodeContainerResourceLimitsParams `json:"params,omitempty"`
+}
+
+// NodeContainerResourceLimitsParams are the parameters of a node's
+// container limit code.
+type NodeContainerResourceLimitsParams struct {
+	Runtime string `json:"runtime"`
 }
 
 // SystemLabel is one generated node label: a key in the reserved
@@ -298,6 +320,59 @@ type MemberAnswers struct {
 	// of a lifetime before it, so a value less than that away means renewal
 	// is failing. Absent on a member without a certificate.
 	CertificateExpiresAt *time.Time `json:"certificate_expires_at,omitempty"`
+	// ClockOffset is how far this member's clock is from the leader's, as
+	// measured on its route to the leader (docs/adr/0109, decision 12).
+	// Absent on the leader, which is the reference, until 3 of the member's
+	// last 5 probes measured it, and once 3 probes in a row have taken no
+	// new median.
+	ClockOffset *MemberClockOffset `json:"clock_offset,omitempty"`
+	// StorageStalls is this member's storage stall warning while it stands
+	// (docs/adr/0125-storage-stalls-against-the-election-timeout.md). It is a
+	// notice only: it changes none of the answers above.
+	StorageStalls *MemberStorageStalls `json:"storage_stalls,omitempty"`
+}
+
+// MemberStorageStalls is a storage stall warning: the code (one of
+// CLUSTER_STALLS_EXCEED_TIER, CLUSTER_STALLS_TIER_RECORDED and
+// CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER) and its parameters, durations in
+// milliseconds. In over_minutes of the last window_minutes minutes this
+// member's own log writes (log_write_max_ms, the longest) or its database's
+// main loop (loop_late_max_ms, the latest) stalled past threshold_ms, its
+// election_timeout_ms ÷ 1.25, under the storage tier it runs (tier) and
+// records (recorded_tier, absent when it cannot be read). suggested_tier is
+// the tier that covers the stalls and steps the tiers to roll through to it,
+// both only for the first code; limit_ms is the longest stall any tier
+// covers, only for the third. since is when the warning began.
+type MemberStorageStalls struct {
+	Code              string    `json:"code"`
+	Tier              string    `json:"tier"`
+	RecordedTier      string    `json:"recorded_tier,omitempty"`
+	ElectionTimeoutMS int64     `json:"election_timeout_ms"`
+	ThresholdMS       int64     `json:"threshold_ms"`
+	LogWriteMaxMS     int64     `json:"log_write_max_ms"`
+	LoopLateMaxMS     int64     `json:"loop_late_max_ms"`
+	OverMinutes       int       `json:"over_minutes"`
+	WindowMinutes     int       `json:"window_minutes"`
+	SuggestedTier     string    `json:"suggested_tier,omitempty"`
+	Steps             []string  `json:"steps,omitempty"`
+	LimitMS           int64     `json:"limit_ms,omitempty"`
+	Since             time.Time `json:"since"`
+}
+
+// MemberClockOffset is a member's clock minus the leader's, in milliseconds
+// (positive when the member is fast), true to within uncertainty_ms; the
+// leader measured against; the state ok, warn (beyond 5 s) or closed (beyond
+// 30 s, and until back within 5 s: readiness and business answer 503
+// CLUSTER_CLOCK_SKEW); and when that median was taken, which is not the
+// time of the last sample: a probe without a sample still retakes the median
+// from older samples left in the window, so measured_at can be newer than
+// every sample behind it, by up to about 5 probe periods.
+type MemberClockOffset struct {
+	OffsetMS      int64     `json:"offset_ms"`
+	UncertaintyMS int64     `json:"uncertainty_ms"`
+	Leader        uint64    `json:"leader"`
+	State         string    `json:"state"`
+	MeasuredAt    time.Time `json:"measured_at"`
 }
 
 // MemberHealth is the authenticated /api/v1/healthz payload of a

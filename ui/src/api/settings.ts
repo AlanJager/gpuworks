@@ -35,6 +35,11 @@ export interface SecuritySettings {
    * A request that does present a key is still verified either way.
    */
   inference_open_access: boolean;
+  /**
+   * Lets a deployment's own docker args and mounts take host access (ADR
+   * 0129); off by default. The server judges which options that covers.
+   */
+  container_host_access: boolean;
 }
 
 export interface ServerListenUpdate {

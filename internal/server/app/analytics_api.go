@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/analytics"
@@ -62,8 +63,8 @@ func (a *analyticsAPI) GPUTime(ctx context.Context, q api.AnalyticsQuery) (dto.G
 	return a.queries.GPUTime(ctx, analyticsQuery(q), q.DeploymentID)
 }
 
-func (a *analyticsAPI) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
-	return a.queries.KeyUsage(ctx)
+func (a *analyticsAPI) KeyUsage(ctx context.Context, tenant store.TenantID) (dto.KeyUsageList, error) {
+	return a.queries.KeyUsage(ctx, tenant)
 }
 
 func retentionDTO(r store.DataRetention) dto.DataRetention {
@@ -77,6 +78,9 @@ func retentionDTO(r store.DataRetention) dto.DataRetention {
 }
 
 func (a *analyticsAPI) Retention() dto.DataRetentionView {
+	// The setting as stored, not as this member last applied it: another
+	// member may have changed it since (opsStats.followRetention).
+	a.ops.followRetention()
 	limits := make(map[string]dto.DataRetentionLimit, len(store.DataRetentionLimits))
 	for name, l := range store.DataRetentionLimits {
 		limits[name] = dto.DataRetentionLimit{Min: l.Min, Max: l.Max}
@@ -127,7 +131,9 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	)
 	requests := dto.DataRetentionStore{Kind: "requests", File: "ux.db", FileBytes: fileSize(filepath.Join(a.dataDir, "ux.db"))}
 	if a.obs != nil && a.obs.UX() != nil {
-		if start, ok, err := a.obs.UX().EarliestDayMS(); err != nil {
+		// The earliest day any member keeps; a member that does not answer
+		// can only make it later.
+		if start, ok, _, err := a.obs.fan.EarliestRequestDay(ctx); err != nil {
 			return out, err
 		} else if ok {
 			requests.EarliestMS = &start
@@ -160,8 +166,16 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	a.ops.mu.Lock()
 	last := a.ops.last
 	a.ops.mu.Unlock()
-	out.Retain = dto.DataRetentionPass{AtMS: passMS(last.retainAt), Error: last.retainErr}
-	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: last.rollupErr}
+	retainErr := last.retainErr
+	if last.usageRetainErr != "" {
+		retainErr = strings.TrimPrefix(retainErr+"; "+last.usageRetainErr, "; ")
+	}
+	out.Retain = dto.DataRetentionPass{AtMS: passMS(last.retainAt), Error: retainErr}
+	rollupErr := last.rollupErr
+	if last.usageRollupErr != "" {
+		rollupErr = strings.TrimPrefix(rollupErr+"; token usage: "+last.usageRollupErr, "; ")
+	}
+	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: rollupErr}
 	out.UsageFlush = dto.UsageFlush{AtMS: passMS(last.flushAt), Rows: last.flushRows, MS: last.flushMS, Error: last.flushErr}
 	return out, nil
 }

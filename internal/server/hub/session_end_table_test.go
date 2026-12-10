@@ -80,6 +80,16 @@ type sessionEndWant struct {
 type sessionEnd struct {
 	name string
 	end  func(t *testing.T, f *sessionEndFixture, old *Session)
+	// memberRoute: the agent's connections reach the hub over the member
+	// route, marked as another member's relay marks them.
+	memberRoute bool
+}
+
+// overMemberRoute is end for a session another member relays to the hub.
+func overMemberRoute(end sessionEnd) sessionEnd {
+	end.name += ", over the member route"
+	end.memberRoute = true
+	return end
 }
 
 var (
@@ -112,15 +122,56 @@ var (
 		_, _, synced := dialCtrlLaneWithCaps(t, f.srv, f.token, f.caps)
 		<-synced
 	}}
+	// A business generation that closes on a member that keeps running.
 	endStopped = sessionEnd{name: "stopped: the hub stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.StopSessions()
 	}}
 	endKicked = sessionEnd{name: "revoked: the node is kicked", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
 		f.h.Kick(f.uuid)
 	}}
+	// What the leader's check of a relayed session does once a ping goes
+	// unanswered; the check itself, over a cut member route, is in
+	// relay_liveness_test.go.
+	endRelayGone = sessionEnd{name: "relay_lost: a relayed session stops answering pings", end: func(_ *testing.T, _ *sessionEndFixture, old *Session) {
+		old.endLostRelay()
+	}}
+	// The server process stops (GWKS-744): the App marks the hub before it
+	// closes anything, then closes the connections and stops the sessions
+	// (App.stopRun), in either order.
+	endServerStops = sessionEnd{name: "stopping: the server process stops its sessions", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.MarkStopping()
+		f.h.StopSessions()
+	}}
+	endServerClosesConns = sessionEnd{name: "stopping: the connection closes while the server process stops", end: func(_ *testing.T, f *sessionEndFixture, _ *Session) {
+		f.h.MarkStopping()
+		_ = f.ctrl.Close()
+	}}
+	endServerFailsWrite = sessionEnd{name: "stopping: a ctrl write fails while the server process stops", end: func(t *testing.T, f *sessionEndFixture, old *Session) {
+		f.h.MarkStopping()
+		endWriteFailed.end(t, f, old)
+	}}
+	// A relayed session whose member route went silent is not the stop's
+	// doing: it keeps relay_lost while the process stops.
+	endRelayGoneWhileStopping = sessionEnd{name: "relay_lost: a relayed session stops answering pings while the server process stops", end: func(t *testing.T, f *sessionEndFixture, old *Session) {
+		f.h.MarkStopping()
+		endRelayGone.end(t, f, old)
+	}}
 )
 
-var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked}
+// The ends of a session another member relays over the member route (ADR
+// 0110 decision 11): a connection that only ended keeps the node, since the
+// hub cannot tell the agent leaving the entry member from that member
+// stopping; revoked and a ctrl write timeout still write it offline.
+var (
+	endRouteAgentGone    = overMemberRoute(endAgentGone)
+	endRouteWriteFailed  = overMemberRoute(endWriteFailed)
+	endRouteWriteTimeout = overMemberRoute(endWriteTimeout)
+	endRouteKicked       = overMemberRoute(endKicked)
+	endRouteRelayGone    = overMemberRoute(endRelayGone)
+)
+
+var sessionEnds = []sessionEnd{endAgentGone, endWriteFailed, endWriteTimeout, endLeaderChanged, endReplaced, endStopped, endKicked, endRelayGone, endServerStops, endServerClosesConns, endServerFailsWrite, endRelayGoneWhileStopping,
+	endRouteAgentGone, endRouteWriteFailed, endRouteWriteTimeout, endRouteKicked, endRouteRelayGone}
 
 type sessionEndCell struct {
 	end      sessionEnd
@@ -157,15 +208,45 @@ var sessionEndTable = func() []sessionEndCell {
 	// A node whose credentials were taken back or that was deleted carries
 	// no traffic on any lane: a retiring one closes too, its tunnel with it.
 	row(endKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
+	// The path the relayed session took is gone, and its lane most likely
+	// with it: closed, so its tunnels fail at once and the gateway retries
+	// (ADR 0110 decision 10). A lane already retiring runs on while it
+	// answers pings. A stopping process does not change that.
+	row(endRelayGone, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	row(endRelayGoneWhileStopping, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	// A server process that stops writes nothing to the node: the agent comes
+	// back to the next process, and until then its deployments keep their
+	// last state (ADR 0074, 2026-12-04 amendment). Stopped session work closes
+	// the lanes as above; a connection that closes first retires them.
+	row(endServerStops, true, sessionEndWant{lane: closesLane, nodeKept: true}, withRetiring...)
+	row(endServerClosesConns, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endServerFailsWrite, true, sessionEndWant{lane: retires(endStopping), earlierDrains: true, nodeKept: true}, withRetiring...)
+	// Over the member route the lanes go as for the same end of a direct
+	// session; only the node differs (ADR 0110 decision 11).
+	row(endRouteAgentGone, true, sessionEndWant{lane: retires(retireSessionClosed), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteWriteFailed, true, sessionEndWant{lane: retires("ctrl_write_failed"), earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteRelayGone, true, sessionEndWant{lane: closesLane, earlierDrains: true, nodeKept: true}, withRetiring...)
+	row(endRouteWriteTimeout, true, sessionEndWant{lane: closesLane, earlierDrains: true, node: offline}, withRetiring...)
+	row(endRouteKicked, true, sessionEndWant{lane: closesLane, node: offline}, withRetiring...)
 
 	// Not declared: the lane closes with the session, whatever ends it.
 	row(endAgentGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteFailed, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRelayGone, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRelayGoneWhileStopping, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	row(endLeaderChanged, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
 	row(endReplaced, false, sessionEndWant{lane: closesLane, replaced: true, node: online}, all...)
 	row(endStopped, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endServerStops, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endServerClosesConns, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endServerFailsWrite, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteAgentGone, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteWriteFailed, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteRelayGone, false, sessionEndWant{lane: closesLane, nodeKept: true}, all...)
+	row(endRouteWriteTimeout, false, sessionEndWant{lane: closesLane, node: offline}, all...)
+	row(endRouteKicked, false, sessionEndWant{lane: closesLane, node: offline}, all...)
 	return cells
 }()
 
@@ -174,7 +255,7 @@ func TestEverySessionEndLeavesItsLanesOnce(t *testing.T) {
 		name := fmt.Sprintf("%s/%s/%s", cell.end.name, map[bool]string{true: "declared", false: "not declared"}[cell.declared], cell.lanes)
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
-			f := newSessionEndFixture(t, cell.declared, cell.lanes)
+			f := newSessionEndFixtureVia(t, cell.declared, cell.lanes, cell.end.memberRoute)
 			old := f.h.session(f.uuid)
 			if old == nil {
 				t.Fatal("no session holds the node before the end")
@@ -256,6 +337,14 @@ type sessionEndFixture struct {
 
 func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEndFixture {
 	t.Helper()
+	return newSessionEndFixtureVia(t, declared, lanes, false)
+}
+
+// newSessionEndFixtureVia is newSessionEndFixture with the agent's
+// connections arriving over the member route when memberRoute is set: every
+// one carries the relay mark, as serveForwarded marks them.
+func newSessionEndFixtureVia(t *testing.T, declared bool, lanes string, memberRoute bool) *sessionEndFixture {
+	t.Helper()
 	shortRetirePoll(t)
 	f := &sessionEndFixture{h: newTestHub(t), log: &retireLog{}}
 	f.h.log = slog.New(slog.NewTextHandler(f.log, nil))
@@ -267,7 +356,12 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 			goneOnce.Do(func() { close(f.gone) })
 		}
 	}
-	f.srv = httptest.NewServer(http.HandlerFunc(f.h.ServeWS))
+	f.srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if memberRoute {
+			r = r.WithContext(WithRelayedSessionID(r.Context(), r.Header.Get("X-Test-Relayed-Session")))
+		}
+		f.h.ServeWS(w, r)
+	}))
 	t.Cleanup(f.srv.Close)
 	t.Cleanup(f.h.StopSessions)
 	if declared {
@@ -315,6 +409,19 @@ func newSessionEndFixture(t *testing.T, declared bool, lanes string) *sessionEnd
 		f.agentTunnel = <-earlierAgent.tunnels
 		f.lane, f.agent = attach()
 		waitFor(t, sessionEndWait, func() bool { return earlierAgent.notices.Load() == 1 }, "the earlier lane's lane.retire notice")
+		// The retirement writes its "data lane retiring" line only after the
+		// notice went out (retireLane), so the agent can count the notice
+		// first. Wait for the line too: check skips the lines this fixture
+		// produced, and a late one would otherwise be read as the end's.
+		waitFor(t, sessionEndWait, func() bool {
+			n := 0
+			for _, line := range f.log.lines("data lane retiring") {
+				if strings.Contains(line, "session_id="+f.reg.SessionID) && strings.Contains(line, "reason="+retireLaneReplaced) {
+					n++
+				}
+			}
+			return n == 1
+		}, "the earlier lane's retiring line")
 		f.retiringSeen = 1
 		if f.earlier.IsClosed() {
 			t.Fatal("the earlier lane closed under its open tunnel")

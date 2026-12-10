@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -13,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // BatchService is the Batch API as the console uses it: the batches of
@@ -26,18 +28,20 @@ type BatchService interface {
 	// CreateFromUpload reads a multipart form with a "file" (the JSONL input)
 	// and optionally an "endpoint" (inferred from the file when absent),
 	// validates the file while saving it and starts the batch.
-	CreateFromUpload(c BatchCaller, form *multipart.Reader) (dto.Batch, error)
+	CreateFromUpload(ctx context.Context, c BatchCaller, form *multipart.Reader) (dto.Batch, error)
 	// Dictionary is what a batch can be created with (dto.BatchDictionary).
-	Dictionary() (dto.BatchDictionary, error)
+	Dictionary(c BatchCaller) (dto.BatchDictionary, error)
 	// Download opens the input, output or error file of a batch (kind "input",
 	// "output" or "error").
-	Download(c BatchCaller, id, kind string) (BatchDownload, error)
+	Download(ctx context.Context, c BatchCaller, id, kind string) (BatchDownload, error)
 }
 
-// BatchCaller is who a console request acts for.
+// BatchCaller is who a console request acts for: an account of a tenant
+// (requestTenant). It sees only that tenant's batches.
 type BatchCaller struct {
+	Tenant store.TenantID
 	UserID uint
-	// All: the caller sees every user's batches.
+	// All: the caller sees every user's batches of its tenant.
 	All bool
 }
 
@@ -65,7 +69,7 @@ var batchStates = []string{"validating", "in_progress", "finalizing", "completed
 
 func (a *apiHandlers) batchCaller(r *http.Request) BatchCaller {
 	claims, _ := a.claimsFromRequest(r)
-	return BatchCaller{UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll)}
+	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll)}
 }
 
 func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {
@@ -113,7 +117,7 @@ func (a *apiHandlers) batchDictionary(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, errBatchesUnavailable)
 		return
 	}
-	d, err := a.d.Batches.Dictionary()
+	d, err := a.d.Batches.Dictionary(a.batchCaller(r))
 	if err != nil {
 		a.writeBatchError(w, err)
 		return
@@ -167,7 +171,7 @@ func (a *apiHandlers) createBatch(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorBatchRequestInvalid, "the multipart body cannot be read: "+err.Error(), map[string]any{"field": "file"})
 		return
 	}
-	b, err := a.d.Batches.CreateFromUpload(a.batchCaller(r), form)
+	b, err := a.d.Batches.CreateFromUpload(r.Context(), a.batchCaller(r), form)
 	if err != nil {
 		finishRejectedBatchUpload(w, r)
 		a.writeBatchError(w, err)
@@ -188,7 +192,7 @@ func (a *apiHandlers) downloadBatchFile(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorBatchRequestInvalid, "kind must be input, output or error", map[string]any{"field": "kind"})
 		return
 	}
-	file, err := a.d.Batches.Download(a.batchCaller(r), chi.URLParam(r, "id"), kind)
+	file, err := a.d.Batches.Download(r.Context(), a.batchCaller(r), chi.URLParam(r, "id"), kind)
 	if err != nil {
 		a.writeBatchError(w, err)
 		return

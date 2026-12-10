@@ -16,7 +16,7 @@ const EventDeploymentPrioritySchedulingOff = "DEPLOYMENT_PRIORITY_SCHEDULING_OFF
 // priority scheduling switch on, in id order.
 func (s *Store) DeploymentsWithPrioritySchedulingOn() ([]Deployment, error) {
 	var out []Deployment
-	err := s.reader().Where("priority_scheduling = ?", true).Order("id").Find(&out).Error
+	err := acrossTenants(s.reader()).db.Where("priority_scheduling = ?", true).Order("id").Find(&out).Error
 	return out, err
 }
 
@@ -58,15 +58,23 @@ func turnOffPriorityScheduling(tx *gorm.DB, reasons map[uint]PriorityOffReason) 
 	for id := range reasons {
 		ids = append(ids, id)
 	}
-	var changed []uint
-	if err := tx.Model(&Deployment{}).Where("id IN ? AND priority_scheduling = ?", ids, true).
-		Order("id").Pluck("id", &changed).Error; err != nil {
+	var rows []struct {
+		ID       uint
+		TenantID TenantID
+	}
+	if err := acrossTenants(tx).db.Model(&Deployment{}).Select("id", "tenant_id").Where("id IN ? AND priority_scheduling = ?", ids, true).
+		Order("id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	if len(changed) == 0 {
+	if len(rows) == 0 {
 		return nil, nil
 	}
-	if err := tx.Model(&Deployment{}).Where("id IN ?", changed).Update("priority_scheduling", false).Error; err != nil {
+	changed := make([]uint, len(rows))
+	tenants := make(map[uint]TenantID, len(rows))
+	for i, row := range rows {
+		changed[i], tenants[row.ID] = row.ID, row.TenantID
+	}
+	if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id IN ?", changed).Update("priority_scheduling", false).Error; err != nil {
 		return nil, err
 	}
 	for _, id := range changed {
@@ -74,7 +82,7 @@ func turnOffPriorityScheduling(tx *gorm.DB, reasons map[uint]PriorityOffReason) 
 		if len(reasons[id].Params) > 0 {
 			params["reason_params"] = reasons[id].Params
 		}
-		if err := addEventTo(tx, &InstanceEvent{DeploymentID: id}, EventKindLifecycle, EventDeploymentPrioritySchedulingOff, params); err != nil {
+		if err := addEventTo(tx, tenants[id], &InstanceEvent{DeploymentID: id}, EventKindLifecycle, EventDeploymentPrioritySchedulingOff, params); err != nil {
 			return nil, err
 		}
 	}

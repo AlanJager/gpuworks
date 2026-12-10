@@ -71,11 +71,20 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 	if !h.Online(target.UUID) {
 		return nil, errors.New("target node is offline")
 	}
+	// orphan is a copy whose driver is gone, which this start takes over.
+	var orphan *store.ImageNode
 	if existing, err := h.store.ImageNode(image.ID, target.ID); err == nil {
 		if existing.State == store.ImageStatePresent && !force {
 			return existing, nil
 		}
-		if existing.State == store.ImageStateSyncing && !force && !(existing.TransferErrorCode == messages.ErrorPeerRelayBusy && !h.ownsImageSync(existing.TransferID)) {
+		if existing.State == store.ImageStateSyncing && existing.Source == "peer" && !h.ownsImageSync(existing.TransferID) {
+			// Nothing here drives this copy, so its driver is gone: settle
+			// what it left on the nodes, then start it again below.
+			if repaired := h.repairOrphanImageSync(ctx, image, target, existing); repaired != nil {
+				return repaired, nil
+			}
+			orphan = existing
+		} else if existing.State == store.ImageStateSyncing && !force && !(existing.TransferErrorCode == messages.ErrorPeerRelayBusy && !h.ownsImageSync(existing.TransferID)) {
 			h.watchDirectImageTransfer(image.ID, target.ID)
 			sourceNode, sourceErr := h.store.NodeByID(existing.SourceNodeID)
 			if sourceErr != nil || sourceNode.UUID != requestedSourceNodeUUID {
@@ -83,9 +92,12 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 			}
 			return existing, nil
 		}
-		if existing.State == store.ImageStateSyncing && force && (h.ownsImageSync(existing.TransferID) || (existing.TransferErrorCode != messages.ErrorPeerRelayBusy && time.Since(existing.UpdatedAt) < 2*time.Minute)) {
-			// A reconnect can race an archive that is still alive. Keep the
-			// existing transfer and let its original completion update the row.
+		if existing.State == store.ImageStateSyncing && force && h.ownsImageSync(existing.TransferID) {
+			// A reconnect can race a copy this process still drives. Keep the
+			// existing transfer and let its own completion update the row. A
+			// copy no driver here holds is taken over: its updated_at says
+			// nothing about a driver, because the node's inventory refreshes it
+			// (image_takeover.go).
 			h.watchDirectImageTransfer(image.ID, target.ID)
 			return existing, nil
 		}
@@ -106,6 +118,15 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 		}
 	}
 	if source == nil {
+		if orphan != nil {
+			// The copy cannot be taken over from that source now: it ends
+			// here, retryable, rather than staying syncing with no driver.
+			if code := h.interruptedImageSyncCode(orphan); code != "" {
+				_ = h.store.FailImageSyncIfActiveCode(image.ID, target.ID, orphan.TransferID, imageTakeoverFailed, code)
+			} else {
+				_ = h.store.FailImageSyncIfActiveCode(image.ID, target.ID, orphan.TransferID, "selected source node no longer has this image", messages.ErrorPeerSourceUnavailable)
+			}
+		}
 		return nil, errors.New("selected source node is offline or no longer has this image")
 	}
 	sourceNode, err := h.store.NodeByID(source.NodeID)
@@ -120,19 +141,41 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 	}
 	transferID := auth.NewUUID()
 	sizeBytes := source.SizeBytes
+	// The owner is registered before the row names this attempt. Ownership is
+	// what tells a live copy from one whose driver is gone, so a concurrent
+	// start that reads the row once it names this attempt must already find
+	// the attempt owned, or it would take over a copy that is just starting.
+	copyCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+	stopEpoch := context.AfterFunc(epoch, cancel)
+	h.imageSyncMu.Lock()
+	if h.imageSyncOwners == nil {
+		h.imageSyncOwners = make(map[string]context.CancelFunc)
+	}
+	h.imageSyncOwners[transferID] = cancel
+	h.imageSyncMu.Unlock()
+	release := func() {
+		h.imageSyncMu.Lock()
+		delete(h.imageSyncOwners, transferID)
+		h.imageSyncMu.Unlock()
+		stopEpoch()
+		cancel()
+	}
 	var targetRow *store.ImageNode
 	for {
 		if err := ctx.Err(); err != nil {
+			release()
 			return nil, err
 		}
 		current, err := h.store.ImageNode(image.ID, target.ID)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			release()
 			return nil, err
 		}
 		if errors.Is(err, store.ErrNotFound) {
 			current = nil
 		}
 		if current != nil && h.reuseImageSync(current, force) {
+			release()
 			return current, nil
 		}
 		var started bool
@@ -142,36 +185,29 @@ func (h *Hub) startImageSync(ctx context.Context, imageID uint, targetNodeUUID, 
 			Message: "starting direct peer sync",
 		})
 		if err != nil {
+			release()
 			return nil, err
 		}
 		if started {
 			break
 		}
 	}
-	copyCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	stopEpoch := context.AfterFunc(epoch, cancel)
-	h.imageSyncMu.Lock()
-	if h.imageSyncOwners == nil {
-		h.imageSyncOwners = make(map[string]context.CancelFunc)
-	}
-	h.imageSyncOwners[transferID] = cancel
-	h.imageSyncMu.Unlock()
-	// A cancellation can win after the database claim but before this local
-	// cancel function was registered. Do not launch that already-stopped work.
+	// A cancellation can win after the database claim. Do not launch that
+	// already-stopped work.
 	current, err := h.store.ImageNode(image.ID, target.ID)
 	if err != nil || current.TransferID != transferID || current.State != store.ImageStateSyncing {
-		h.imageSyncMu.Lock()
-		delete(h.imageSyncOwners, transferID)
-		h.imageSyncMu.Unlock()
-		stopEpoch()
-		cancel()
+		release()
 		return current, err
 	}
 	h.watchDirectImageTransfer(image.ID, target.ID)
 	confirmationWait := imageTransferConfirmWait
+	orphanID := ""
+	if orphan != nil {
+		orphanID = orphan.TransferID
+	}
 	h.trackSessionWork(func() {
 		defer stopEpoch()
-		h.runDirectImageSync(copyCtx, image, target, sourceNode, target.ID, transferID, sizeBytes, rateLimitKiB, confirmationWait, relay)
+		h.runDirectImageSync(copyCtx, image, target, sourceNode, target.ID, transferID, orphanID, sizeBytes, rateLimitKiB, confirmationWait, relay)
 	})
 	return targetRow, nil
 }
@@ -189,11 +225,9 @@ func (h *Hub) reuseImageSync(row *store.ImageNode, force bool) bool {
 	if row.State != store.ImageStateSyncing && row.State != store.ImageStatePulling {
 		return false
 	}
-	owned := h.ownsImageSync(row.TransferID)
-	if row.TransferErrorCode == messages.ErrorPeerRelayBusy && !owned {
-		return false
-	}
-	return !force || owned || time.Since(row.UpdatedAt) < 2*time.Minute
+	// A peer copy in flight is reused only while a driver here holds it; one
+	// that no driver holds is taken over (image_takeover.go).
+	return h.ownsImageSync(row.TransferID)
 }
 
 // RetryImageSync resets a failed transfer and starts it again. Docker save is
@@ -237,7 +271,9 @@ func imageCopyRequest(image *store.Image, source, target *store.Node, path netpl
 	}
 }
 
-func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target, source *store.Node, nodeID uint, transferID string, sizeBytes, rateLimitKiB int64, confirmationWait time.Duration, relay bool) {
+// orphanID names the attempt of a copy whose driver is gone, which this one
+// takes over (image_takeover.go); empty when it takes nothing over.
+func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target, source *store.Node, nodeID uint, transferID, orphanID string, sizeBytes, rateLimitKiB int64, confirmationWait time.Duration, relay bool) {
 	defer func() {
 		h.imageSyncMu.Lock()
 		cancel := h.imageSyncOwners[transferID]
@@ -251,19 +287,23 @@ func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target
 	for {
 		path, err := h.storagePath(source, target)
 		if err != nil {
-			_ = h.store.FailImageSyncIfActive(image.ID, nodeID, transferID, err.Error())
+			_ = h.store.FailImageSyncIfActiveCode(image.ID, nodeID, transferID, err.Error(), messages.PeerTransferFailureCode(err))
 			return
 		}
 		result, err = h.copyImagePath(ctx, imageCopyRequest(image, source, target, path, transferID, sizeBytes, rateLimitKiB, relay), func() {
 			_, _ = h.store.MarkImageSyncWaiting(image.ID, nodeID, transferID, messages.PeerRelayBusy().Error(), messages.ErrorPeerRelayBusy)
 		})
 		if !errors.Is(err, messages.ErrPeerRelayBusy) {
+			if err != nil && ctx.Err() != nil {
+				// The copy was cancelled: an operator's cancel records its own
+				// outcome, and a session epoch that ended (this process stops
+				// serving the nodes) writes nothing, so the server that holds
+				// the target's session next takes the copy over
+				// (image_takeover.go) instead of finding it failed.
+				return
+			}
 			if err != nil {
-				code := ""
-				if errors.Is(err, errDirectPeerConnection) {
-					code = messages.ErrorPeerDirectConnectFailed
-				}
-				h.failOwnedImageSync(image.ID, nodeID, transferID, err.Error(), code)
+				h.failOwnedImageSync(image.ID, nodeID, transferID, err.Error(), messages.PeerTransferFailureCode(err))
 				return
 			}
 			break
@@ -277,13 +317,18 @@ func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target
 		}
 		freshSource, e := h.store.NodeByID(source.ID)
 		if e != nil {
-			_ = h.store.FailImageSyncIfActive(image.ID, nodeID, transferID, "selected source is unavailable")
+			_ = h.store.FailImageSyncIfActiveCode(image.ID, nodeID, transferID, "selected source is unavailable", messages.ErrorPeerSourceUnavailable)
 			return
 		}
 		freshTarget, e := h.store.NodeByID(target.ID)
 		sourceRow, rowErr := h.store.ImageNode(image.ID, source.ID)
-		if e != nil || rowErr != nil || sourceRow.State != store.ImageStatePresent || !h.Online(freshSource.UUID) || !h.Online(freshTarget.UUID) {
-			_ = h.store.FailImageSyncIfActive(image.ID, nodeID, transferID, "selected peer is no longer available")
+		if rowErr != nil || sourceRow.State != store.ImageStatePresent || !h.Online(freshSource.UUID) {
+			_ = h.store.FailImageSyncIfActiveCode(image.ID, nodeID, transferID, "selected source is no longer available", messages.ErrorPeerSourceUnavailable)
+			return
+		}
+		if e != nil || !h.Online(freshTarget.UUID) {
+			offline := messages.PeerTargetOffline()
+			_ = h.store.FailImageSyncIfActiveCode(image.ID, nodeID, transferID, offline.Error(), offline.Code())
 			return
 		}
 		source, target = freshSource, freshTarget
@@ -306,7 +351,45 @@ func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target
 		}
 		h.watchDirectImageTransfer(image.ID, nodeID)
 	}
+	if result.InProgress && orphanID != "" && result.TransferID == orphanID {
+		// The target still runs the receiver of the attempt this copy takes
+		// over: that attempt outlived its driver. Adopt it rather than start
+		// another; any other receiver is not this copy's (a path probe, or a
+		// copy another driver still runs), and fails it as before.
+		adopted, ok := h.adoptImageReceiver(ctx, image.ID, nodeID, transferID, orphanID, source.ID, sizeBytes, rateLimitKiB)
+		if !ok {
+			return
+		}
+		transferID = adopted
+		h.awaitAdoptedImageReceiver(ctx, image, target, transferID, confirmationWait)
+		return
+	}
 	h.finishDirectImageSync(ctx, image.ID, nodeID, transferID, result, confirmationWait)
+}
+
+// adoptImageReceiver moves this process's ownership of a copy from the
+// attempt it started to the target's running receiver, under the same lock
+// an operator's cancel takes. It reports false when the attempt is no longer
+// this process's to move: it was cancelled or replaced meanwhile.
+func (h *Hub) adoptImageReceiver(ctx context.Context, imageID, nodeID uint, transferID, receiverID string, sourceID uint, sizeBytes, rateLimitKiB int64) (string, bool) {
+	h.imageSyncMu.Lock()
+	cancel := h.imageSyncOwners[transferID]
+	if cancel == nil || ctx.Err() != nil {
+		h.imageSyncMu.Unlock()
+		return transferID, false
+	}
+	changed, err := h.store.RestartImageSyncIfActive(imageID, nodeID, transferID, receiverID, sourceID, sizeBytes, rateLimitKiB)
+	if changed {
+		delete(h.imageSyncOwners, transferID)
+		h.imageSyncOwners[receiverID] = cancel
+	}
+	h.imageSyncMu.Unlock()
+	if err != nil || !changed {
+		return transferID, false
+	}
+	h.log.Info("adopted the target's running receiver of this image copy", "image_id", imageID, "node_id", nodeID, "transfer", receiverID, "replaced", transferID)
+	h.watchDirectImageTransfer(imageID, nodeID)
+	return receiverID, true
 }
 
 // failOwnedImageSync records the copy's own failure, unless the transfer has
@@ -332,13 +415,13 @@ func (h *Hub) finishDirectImageSync(ctx context.Context, imageID, nodeID uint, t
 		// nothing will ever report on the transfer id we just wrote. Leaving
 		// the row syncing would strand it with no timer to fail it.
 		if result.TransferID != transferID {
-			_ = h.store.FailImageSyncIfActive(imageID, nodeID, transferID, "target node already has an active transfer for this image; retry after it finishes")
+			_ = h.store.FailImageSyncIfActiveCode(imageID, nodeID, transferID, "target node already has an active transfer for this image; retry after it finishes", messages.ErrorPeerTargetBusy)
 		}
 		return
 	}
 	h.log.Info("peer image archive transferred", "transfer_id", transferID, "transport", result.Transport)
 	if result.Bytes > imageArchiveMaxBytes {
-		_ = h.store.FailImageSyncIfActive(imageID, nodeID, transferID, "image archive exceeded 500 GiB transfer limit")
+		_ = h.store.FailImageSyncIfActiveCode(imageID, nodeID, transferID, "image archive exceeded 500 GiB transfer limit", messages.ErrorPeerArchiveTooLarge)
 		return
 	}
 	// The target's own count is a sample taken about once a second; the
@@ -394,7 +477,7 @@ func (h *Hub) trackImageTransfer(ctx context.Context, imageID, nodeID uint, tran
 		})
 		if copyErr != nil {
 			persistProgress(bytes, true)
-			_ = h.store.FailImageSyncIfActive(imageID, nodeID, transferID, copyErr.Error())
+			_ = h.store.FailImageSyncIfActiveCode(imageID, nodeID, transferID, copyErr.Error(), messages.PeerTransferFailureCode(copyErr))
 			return
 		}
 		// The target agent reports present/failed only after its load returns.
@@ -415,6 +498,6 @@ func (h *Hub) awaitImageConfirmation(ctx context.Context, imageID, nodeID uint, 
 	case <-ctx.Done():
 		return
 	case <-timer.C:
-		_ = h.store.FailImageSyncIfActive(imageID, nodeID, transferID, message)
+		_ = h.store.FailImageSyncIfActiveCode(imageID, nodeID, transferID, message, messages.ErrorPeerTargetUnconfirmed)
 	}
 }

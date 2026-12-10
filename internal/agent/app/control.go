@@ -371,8 +371,8 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 		return n.rpcFSReadFile(params)
 	case proto.RPCFSStat:
 		return n.rpcFSStat(params)
-	case proto.RPCRegisterPath:
-		return n.rpcRegisterPath(ctx, params)
+	case proto.RPCModelInspectDir:
+		return n.rpcInspectModelDir(ctx, params)
 	case proto.RPCSourceProbe:
 		return n.rpcSourceProbe(ctx, params)
 	case proto.RPCModelDownloadStop:
@@ -443,7 +443,7 @@ func (n *NodeRuntime) OnRPC(ctx context.Context, method string, params json.RawM
 	case proto.RPCPeerRelayWaitClosed:
 		return n.rpcPeerRelayWaitClosed(ctx, params)
 	case proto.RPCModelSyncListen:
-		return n.rpcModelSyncListen(params)
+		return n.rpcModelSyncListen(ctx, params)
 	case proto.RPCModelSyncSend:
 		return n.rpcModelSyncSend(ctx, params)
 	case proto.RPCModelSyncStop:

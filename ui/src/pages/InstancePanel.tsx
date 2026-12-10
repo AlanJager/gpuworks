@@ -122,6 +122,7 @@ export default function InstancePanel({ inst, readyModel, sleepable, params, ran
                   <Space size={4} wrap>
                     <Badge status={s.status} text={s.text} />
                     {previousAttempt && <span>{t("instance.previousAttempt")}</span>}
+                    {inst.launch_config_outdated && <Tag color="orange">{t("instance.outdatedConfig")}</Tag>}
                     {inst.role && (
                       <Tag color="geekblue">
                         {t(`detail.pd.roleLabel.${inst.role}`, { defaultValue: inst.role })}

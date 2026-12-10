@@ -54,6 +54,12 @@ func (p *Proxy) Identify(r *http.Request) (uxrecord.Caller, error) {
 	return caller, err
 }
 
+// IdentifyKey is Identify that also returns the key's identity: its owner's
+// role and tenant, which the /v1 batch routes check their actions with.
+func (p *Proxy) IdentifyKey(r *http.Request) (uxrecord.Caller, store.APIKeyIdentity, error) {
+	return p.identifyKey(r)
+}
+
 // identifyKey is Identify that also returns the key's identity, whose scope
 // limits the deployments the request may reach.
 //
@@ -79,7 +85,7 @@ func (p *Proxy) identifyKey(r *http.Request) (uxrecord.Caller, store.APIKeyIdent
 		}
 		return caller, store.APIKeyIdentity{}, err
 	}
-	caller.APIKeyID, caller.UserID = identity.KeyID, identity.UserID
+	caller.APIKeyID, caller.UserID, caller.TenantID = identity.KeyID, identity.UserID, identity.TenantID
 	return caller, identity, nil
 }
 
@@ -110,7 +116,9 @@ func (p *Proxy) Do(ctx context.Context, caller uxrecord.Caller, path string, bod
 		if err != nil {
 			return InProcessReply{Err: fmt.Errorf("read the API key's scope: %w", err)}
 		}
-		reqCtx = withKeyScope(reqCtx, identity)
+		// The request is routed in the key's tenant, which is the batch's.
+		caller.TenantID = identity.TenantID
+		reqCtx = withKeyScope(uxrecord.WithCaller(ctx, caller), identity)
 	}
 	req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, path, bytes.NewReader(body))
 	if err != nil {

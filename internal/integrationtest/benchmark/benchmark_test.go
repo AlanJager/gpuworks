@@ -70,7 +70,7 @@ func TestAgentBenchmarkMultiPointRunPersistsMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	points, err := env.Store().ListBenchmarkPoints(created.ID)
+	points, err := env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestServerBenchmarkStoresBoundedDetailArtifact(t *testing.T) {
 	env := testenv.NewWithPrivateHTTPHosts(t, "127.0.0.1")
 	body, _ := json.Marshal(map[string]any{
 		"name": "server detail smoke", "target_kind": "external", "base_url": engine.URL, "model": "fake-model", "load_origin": "server",
-		"tokenizer_ref": benchmarkTestTokenizer(t), "dataset": map[string]any{"kind": "random", "input_tokens": 4, "output_tokens": 2}, "mode": "grid",
+		"tokenizer_ref": importedBenchmarkTokenizer(t, env.API(t)), "dataset": map[string]any{"kind": "random", "input_tokens": 4, "output_tokens": 2}, "mode": "grid",
 		"search":      map[string]any{"concurrency": []int{1, 2}, "isl": []int{4}, "osl": []int{2}, "requests_per_point_multiplier": 2},
 		"keep_detail": true, "detail_cap_mb": 1,
 	})
@@ -178,7 +178,7 @@ func TestServerBenchmarkStoresBoundedDetailArtifact(t *testing.T) {
 		run, _ := env.Store().GetBenchmarkRun(created.ID)
 		return run != nil && run.State == "done"
 	})
-	points, err := env.Store().ListBenchmarkPoints(created.ID)
+	points, err := env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil || len(points) != 2 {
 		t.Fatalf("points=%+v err=%v", points, err)
 	}
@@ -221,7 +221,7 @@ func TestAgentSaturationSearchStopsBeforeMaximumOnPlateau(t *testing.T) {
 		run, _ := env.Store().GetBenchmarkRun(created.ID)
 		return run != nil && run.State == "done"
 	})
-	points, err := env.Store().ListBenchmarkPoints(created.ID)
+	points, err := env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -266,7 +266,7 @@ func TestAgentBenchmarkStatusRecoversAfterServerRestart(t *testing.T) {
 		run, _ := env.Store().GetBenchmarkRun(created.ID)
 		return run != nil && run.State == "done"
 	})
-	points, err := env.Store().ListBenchmarkPoints(created.ID)
+	points, err := env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -349,7 +349,7 @@ func TestAgentBenchmarkCancelStopsDesiredWork(t *testing.T) {
 	}
 	var points []store.BenchmarkPoint
 	env.Eventually(t, 10*time.Second, func() bool {
-		points, err = env.Store().ListBenchmarkPoints(created.ID)
+		points, err = env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 		return err == nil && len(points) == 1 && points[0].State == "canceled"
 	})
 	time.Sleep(1200 * time.Millisecond)
@@ -363,7 +363,7 @@ func TestAgentBenchmarkCancelStopsDesiredWork(t *testing.T) {
 	if run.State != "canceled" {
 		t.Fatalf("state=%q", run.State)
 	}
-	points, err = env.Store().ListBenchmarkPoints(created.ID)
+	points, err = env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -402,6 +402,25 @@ func TestAgentBenchmarkCancelStopsDesiredWork(t *testing.T) {
 	if err := json.Unmarshal([]byte(points[0].Curve), &curve); err != nil || len(curve) == 0 {
 		t.Fatalf("cancellation lost the actual load curve: %q err=%v", points[0].Curve, err)
 	}
+}
+
+// importedBenchmarkTokenizer uploads a tokenizer the way the console does and
+// answers the reference the server gave it: a server-origin run reads only a
+// tokenizer the server keeps.
+func importedBenchmarkTokenizer(t *testing.T, api *testenv.APIClient) string {
+	t.Helper()
+	resp, err := api.PostJSON("/api/v1/benchmarks/tokenizers/import", []byte(`{"model":{"vocab":{"a":0,"b":1}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var imported struct {
+		TokenizerRef string `json:"tokenizer_ref"`
+	}
+	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&imported) != nil || imported.TokenizerRef == "" {
+		t.Fatalf("tokenizer import: status %d", resp.StatusCode)
+	}
+	return imported.TokenizerRef
 }
 
 func benchmarkTestTokenizer(t *testing.T) string {

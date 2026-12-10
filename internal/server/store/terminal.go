@@ -78,9 +78,15 @@ func ValidateTerminalSettings(t TerminalSettings) error {
 	return nil
 }
 
-// EnsureTerminalSettings seeds defaults when the key is unset.
+// EnsureTerminalSettings seeds defaults when the key is unset. A read that
+// fails is returned and nothing is written, so it never replaces a policy an
+// operator saved with the defaults.
 func (s *Store) EnsureTerminalSettings() error {
-	if strings.TrimSpace(s.GetSetting(SettingTerminalPolicy)) != "" {
+	raw, err := s.LookupSetting(SettingTerminalPolicy)
+	if err != nil {
+		return fmt.Errorf("read terminal policy: %w", err)
+	}
+	if strings.TrimSpace(raw) != "" {
 		return nil
 	}
 	b, err := json.Marshal(DefaultTerminalSettings())

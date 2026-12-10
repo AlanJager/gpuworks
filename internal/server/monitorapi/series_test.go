@@ -3,9 +3,12 @@ package monitorapi
 import (
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/tsdb"
 )
 
@@ -144,7 +147,7 @@ func TestServiceSeriesBasicPath(t *testing.T) {
 	svc, store := newSeriesTestService(t)
 	writeSample(t, store, "gpuworks_gpu_utilization", map[string]string{"node": "n1", "gpu": "0"}, 42, baseTime)
 
-	out, err := svc.Series(context.Background(), "gpuworks_gpu_utilization", "node", "avg", time.Hour, 30*time.Second)
+	out, _, err := svc.Series(context.Background(), "gpuworks_gpu_utilization", "node", "avg", time.Hour, 30*time.Second)
 	if err != nil {
 		t.Fatalf("Series: %v", err)
 	}
@@ -157,7 +160,7 @@ func TestServiceSeriesBasicPath(t *testing.T) {
 
 	// A second call for the same key must return the cached result rather
 	// than erroring or coming back empty.
-	again, err := svc.Series(context.Background(), "gpuworks_gpu_utilization", "node", "avg", time.Hour, 30*time.Second)
+	again, _, err := svc.Series(context.Background(), "gpuworks_gpu_utilization", "node", "avg", time.Hour, 30*time.Second)
 	if err != nil || len(again) != 1 {
 		t.Fatalf("second Series call = %+v, %v", again, err)
 	}
@@ -188,11 +191,11 @@ func TestSeriesAtAPickedEnd(t *testing.T) {
 	}
 	now := day.Add(48*time.Hour + time.Minute)
 	live := New(Deps{TSDB: ts, Now: func() time.Time { return now }})
-	got, err := live.Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
+	got, _, err := live.Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
 	if err != nil || len(got) != 1 || len(got[0].Points) != 1 || got[0].Points[0][1] != 2 {
 		t.Fatalf("live = %+v %v", got, err)
 	}
-	past, err := live.At(day).Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
+	past, _, err := live.At(day).Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
 	if err != nil || len(past) != 1 || len(past[0].Points) != 1 || past[0].Points[0][1] != 1 {
 		t.Fatalf("at the picked end = %+v %v", past, err)
 	}
@@ -200,8 +203,84 @@ func TestSeriesAtAPickedEnd(t *testing.T) {
 		t.Fatal("a zero end is not the service itself")
 	}
 	// The live cache still answers the live window.
-	again, _ := live.Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
+	again, _, _ := live.Series(context.Background(), "m", "", "avg", time.Hour, time.Minute)
 	if again[0].Points[0][1] != 2 {
 		t.Fatal("the picked range leaked into the live cache")
+	}
+}
+
+// TestBuildSeriesLeavesOutSeriesWithNoPointInTheWindow covers a long-lived
+// server (GWKS-734): tsdb answers every series it still holds for the metric,
+// including those of deployments that stopped reporting before the window
+// began, each with no points. Grouping by deployment must not count those
+// toward MaxSeriesCount, or the browser refuses a request whose window holds
+// two deployments' data. A rate over a single in-window sample has no point
+// either and is left out the same way.
+func TestBuildSeriesLeavesOutSeriesWithNoPointInTheWindow(t *testing.T) {
+	store := newTestStore(t)
+	tooLarge := errors.New("too large")
+	svc := New(Deps{TSDB: store, Now: func() time.Time { return baseTime }, SeriesTooLarge: tooLarge})
+	const metric = "gpuworks_infer_e2e_seconds_count"
+	for i := 0; i < MaxSeriesCount+10; i++ {
+		labels := map[string]string{"deployment": strconv.Itoa(1000 + i), "instance": "gone-" + strconv.Itoa(i)}
+		writeSample(t, store, metric, labels, 5, baseTime.Add(-3*time.Hour))
+	}
+	for _, dep := range []string{"1", "2"} {
+		labels := map[string]string{"deployment": dep, "instance": "live-" + dep}
+		writeSample(t, store, metric, labels, 3, baseTime.Add(-2*time.Minute))
+		writeSample(t, store, metric, labels, 7, baseTime.Add(-time.Minute))
+	}
+	// One in-window sample: a value to sum, but no rate.
+	writeSample(t, store, metric, map[string]string{"deployment": "3", "instance": "live-3"}, 4, baseTime.Add(-time.Minute))
+
+	out, err := svc.buildSeries(context.Background(), metric, "deployment", "sum", time.Hour, 30*time.Second)
+	if err != nil {
+		t.Fatalf("buildSeries by deployment: %v", err)
+	}
+	if got := seriesLabelValues(out, "deployment"); got != "1,2,3" {
+		t.Fatalf("deployments = %s, want only the three with data in the window: %+v", got, out)
+	}
+	rate, err := svc.buildSeries(context.Background(), metric, "deployment", "rate", time.Hour, 30*time.Second)
+	if err != nil {
+		t.Fatalf("buildSeries rate by deployment: %v", err)
+	}
+	if got := seriesLabelValues(rate, "deployment"); got != "1,2" {
+		t.Fatalf("rate deployments = %s, want the two with two samples: %+v", got, rate)
+	}
+	for _, s := range rate {
+		if len(s.Points) == 0 {
+			t.Fatalf("rate series %+v has no point", s)
+		}
+	}
+	if _, err := svc.buildSeries(context.Background(), metric, "instance", "sum", time.Hour, 30*time.Second); err != nil {
+		t.Fatalf("buildSeries by instance: %v", err)
+	}
+}
+
+func seriesLabelValues(series []dto.MonitorSeries, label string) string {
+	values := make([]string, 0, len(series))
+	for _, s := range series {
+		values = append(values, s.Labels[label])
+	}
+	return strings.Join(values, ",")
+}
+
+// Each answer opens its own read of the samples (Deps.Metrics); the
+// members that read did not reach come with the answer.
+func TestSeriesAnswersNameTheMembersTheirReadMissed(t *testing.T) {
+	store := newTestStore(t)
+	writeSample(t, store, "gpuworks_gpu_utilization", map[string]string{"node": "n1", "gpu": "0"}, 42, baseTime)
+	silent := dto.Coverage{Partial: true, UnavailableMembers: []string{"m2:9001"}}
+	opened := 0
+	svc := New(Deps{
+		Now: func() time.Time { return baseTime },
+		Metrics: func(context.Context) (tsdb.Store, func() dto.Coverage) {
+			opened++
+			return store, func() dto.Coverage { return silent }
+		},
+	})
+	out, cover, err := svc.Series(context.Background(), "gpuworks_gpu_utilization", "node", "avg", time.Hour, 30*time.Second)
+	if err != nil || len(out) != 1 || !cover.Partial || cover.UnavailableMembers[0] != "m2:9001" || opened != 1 {
+		t.Fatalf("series = %+v %+v %v, reads opened %d", out, cover, err, opened)
 	}
 }

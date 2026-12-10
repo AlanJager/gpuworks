@@ -81,6 +81,9 @@ type Input struct {
 	// through it too); the platform's own pins leave it zero.
 	Consent        scheduler.Consent
 	VRAMLimitBytes int64 // > 0 = dGPU memory-limited (shareable) deployment
+	// CustomCommand means the engine command can set a memory budget or load
+	// weights differently from the managed launch configuration.
+	CustomCommand bool
 	// Sleepable is the deployment's declaration that it may be put to sleep,
 	// a platform feature not every vendor provides.
 	Sleepable         bool
@@ -123,6 +126,12 @@ type Input struct {
 	// policy keeps it off awake holders' cards, those holders (launchHeld).
 	// The deploy form's evaluation asks for it; the controller does not.
 	ExplainHolders bool
+	// Tenant is the tenant the launch is for, whose holders and sleepers a
+	// refusal names: the launching deployment's, or the caller's for one not
+	// created yet. Cards are shared by every tenant, so a holder of another tenant is
+	// counted, never named (ADR 0099 decision 7). Zero reads as the default
+	// tenant.
+	Tenant store.TenantID
 	// ModelRules are the deployment's model source rules (store.SourceRules).
 	ModelRules store.SourceRules
 }
@@ -285,25 +294,39 @@ func (in Input) Evaluate(st *store.Store) Output {
 	// scheduler and the breakdown: the number a user is shown and the number
 	// admission enforces have to be the same one.
 	reserveBase := engineReserveBase(in.Engine)
-	reserve := estimate.ReserveBytes(reserveBase, arch, in.Quick.EnforceEager == nil || !*in.Quick.EnforceEager, util)
+	graphs := in.Quick.EnforceEager == nil || !*in.Quick.EnforceEager
+	reserve := estimate.ReserveBytes(reserveBase, arch, graphs, util)
+	residentBytes := residentWeightBytes + componentWeightBytes
+	var dgpuStartupBudget int64
+	backend, _ := accelerator.Lookup(in.PartitionBackend)
+	if in.VRAMLimitBytes > 0 && residentBytes > 0 && !in.CustomCommand &&
+		accelerator.ReportsSliceCapacity(backend) && deploy.UsesDeviceMemoryStartupBudget(in.Engine) &&
+		in.Quick.CPUOffloadGB == 0 && in.Quick.KVCacheMemoryBytes == 0 {
+		// The whole-card driver shortfall is outside the slice and accounted
+		// for in its claim. Offload is skipped because the requested CPU
+		// allowance does not tell us which weights will remain on each GPU.
+		dgpuStartupBudget = int64(float64(in.VRAMLimitBytes) * util)
+		reserve = estimate.ReserveBytes(reserveBase, arch, graphs, 0)
+	}
 	req := scheduler.Request{
-		ReserveBytes:         reserve,
-		ReserveBase:          reserveBase,
-		WeightBytes:          residentWeightBytes + componentWeightBytes,
-		MMEncoderBytes:       mmEncoder,
-		DiskNeedBytes:        diskNeedBytes,
-		RuntimeDiskNeedBytes: runtimeImageBytes,
-		ManagedDirNeedBytes:  managedDirs.NeedBytes,
-		HeadCount:            estimate.HeadCount(cfg),
-		AllowedGPUIndexes:    in.GPUIndexes,
-		Consent:              in.Consent,
-		PerGPULimitBytes:     in.VRAMLimitBytes,
-		PartitionBackend:     in.PartitionBackend,
-		GPUMemUtil:           util,
-		StorageRefusal:       storageAdmit.Refusal,
-		KVDiskMinKernel:      in.KVDiskMinKernel,
-		Features:             requestedInputFeaturesForVendor(in, snap.Vendor),
-		UtilizationIsShare:   deploy.UtilizationSizesMemory(in.Engine),
+		ReserveBytes:           reserve,
+		ReserveBase:            reserveBase,
+		WeightBytes:            residentBytes,
+		MMEncoderBytes:         mmEncoder,
+		DiskNeedBytes:          diskNeedBytes,
+		RuntimeDiskNeedBytes:   runtimeImageBytes,
+		ManagedDirNeedBytes:    managedDirs.NeedBytes,
+		HeadCount:              estimate.HeadCount(cfg),
+		AllowedGPUIndexes:      in.GPUIndexes,
+		Consent:                in.Consent,
+		PerGPULimitBytes:       in.VRAMLimitBytes,
+		DGPUStartupBudgetBytes: dgpuStartupBudget,
+		PartitionBackend:       in.PartitionBackend,
+		GPUMemUtil:             util,
+		StorageRefusal:         storageAdmit.Refusal,
+		KVDiskMinKernel:        in.KVDiskMinKernel,
+		Features:               requestedInputFeaturesForVendor(in, snap.Vendor),
+		UtilizationIsShare:     deploy.UtilizationSizesMemory(in.Engine),
 	}
 	req.Parallel = in.Parallel
 	if !in.Parallel.Stated() && strings.TrimSpace(in.PlacementResolver) != "" && len(in.GPUIndexes) > 0 {
@@ -332,6 +355,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 	}
 	out.GPUCandidates = scheduler.GPUCandidates(req, candidates)
 	out.Result = scheduler.Schedule(req, snap)
+	out.Warnings = append(out.Warnings, crossCPUWarnings(snap.Topology, in.Parallel, out.Result)...)
 	explainDiskRefusal(st, in, req, snap, &out.Result)
 	explainManagedDirRefusal(in, managedDirs, &out.Result)
 	if candidateError != nil && !out.Result.OK {
@@ -373,7 +397,7 @@ func (in Input) Evaluate(st *store.Store) Output {
 	// No fit → suggest sleeping sleepable instances to free room (confirm-based;
 	// the platform never sleeps silently).
 	if !out.Result.OK {
-		out.Eviction = suggestEviction(st, in.Node, req, view)
+		out.Eviction = suggestEviction(st, in.Node, req, view, in.Tenant)
 		// Only a launch that shares cards by yield policy may wait for
 		// holders, and only one sleepers keep cards from may be refused by
 		// their name, or one whose evaluation asks who holds its cards
@@ -383,11 +407,19 @@ func (in Input) Evaluate(st *store.Store) Output {
 		if !in.Unloaded && st != nil && (shares || view.reserved != nil || in.ExplainHolders) {
 			if insts, err := st.InstancesForNode(in.Node.ID); err == nil {
 				out.Yield = launchYield(st, in.Node, insts, in.DeploymentID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
-				if out.Yield == nil {
+				if out.Yield != nil {
+					out.Yield.Tenant = in.Tenant
+				} else {
 					out.Reserved = launchReserved(st, in.Node, insts, req, dtypeOK, dtypeReason, view)
+					if out.Reserved != nil {
+						out.Reserved.Tenant = in.Tenant
+					}
 				}
 				if out.Yield == nil && out.Reserved == nil && in.ExplainHolders {
 					out.Held = launchHeld(st, in.Node, insts, in.DeploymentID, in.YieldPolicy, req, dtypeOK, dtypeReason, view)
+					if out.Held != nil {
+						out.Held.Tenant = in.Tenant
+					}
 				}
 			}
 		}

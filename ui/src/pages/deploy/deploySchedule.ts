@@ -1,9 +1,18 @@
 import { acceleratorMessageParams, hostRequirement } from "../../acceleratorMessages";
 import type { TFunction } from "i18next";
 
-import type { GPUPredicate, ScheduleMessageLike } from "../../api";
+import type { GPUPredicate, ScheduleMessage, ScheduleMessageLike } from "../../api";
+import { countLimitDimensionText } from "../../countLimitText";
 import { durationText } from "../durationText";
 import { formatBytes } from "../../format";
+
+// The controller's reason with the refusal it names already rendered: the
+// translation interpolates {{first}}, which the server sends as a code.
+export function reasonWithFirst(reason: ScheduleMessage, render: (value: ScheduleMessage) => string): ScheduleMessage {
+  const first = reason.params?.first_reason as ScheduleMessage | undefined;
+  if (!first) return reason;
+  return { ...reason, params: { ...reason.params, first: render(first) } };
+}
 
 /** Render a structured scheduler reason while preserving historical strings. */
 export function scheduleText(
@@ -29,6 +38,13 @@ export function scheduleText(
     // unknown stage reads as the generic wait.
     if (code === "waiting_on_node" && typeof value.params?.stage === "string") {
       const specific = t(`waitingOnNode.${value.params.stage}`, { ...value.params, defaultValue: "" });
+      if (specific) return specific;
+    }
+    // A current agent that cannot enforce container limits says why (ADR
+    // 0121): the node's runtime cannot, not an old agent to upgrade.
+    const unavailable = typeof value.params?.unavailable_code === "string" ? value.params.unavailable_code : "";
+    if (code === "agent_capability_missing" && unavailable) {
+      const specific = t(`apiError.${unavailable}`, { ns: "common", ...value.params, defaultValue: "" });
       if (specific) return specific;
     }
     // schedule.* holds the scheduler's own codes (the i18n check ties it to
@@ -88,6 +104,8 @@ function scheduleParams(t: TFunction<"deploy">, code: string, params: Record<str
     case "held_outside_platform_not_allowed":
     case "external_resource_unavailable":
       return { ...params, gpus: listText(params?.gpus) };
+    case "count_limit_reached":
+      return { ...params, dimension: countLimitDimensionText(t as never, params) };
     case "runtime_unsupported":
     case "runtime_unreported":
       return { ...params, required: hostRequirement(params) };

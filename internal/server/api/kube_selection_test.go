@@ -100,7 +100,7 @@ func seedDeployment(t *testing.T, st *store.Store, name string) *store.Deploymen
 			return &all[i]
 		}
 	}
-	d, err := st.CreateDeployment(&store.Deployment{Name: name})
+	d, err := createDeployment(st, &store.Deployment{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}

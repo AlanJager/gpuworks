@@ -21,9 +21,12 @@ import (
 
 // kubeEntryView is what the DTO of one entry needs beyond its row.
 type kubeEntryView struct {
-	nodes      int
-	vendors    []dto.KubeVendorNodes
-	admin      bool
+	nodes   int
+	vendors []dto.KubeVendorNodes
+	admin   bool
+	// enrollment is whether the caller is offered the entry's enrollment
+	// token, which the apply and verify commands carry (enrollmentOffered).
+	enrollment bool
 	source     *dto.KubeClusterSource
 	privateAPI bool
 	poolIDs    []string
@@ -35,7 +38,7 @@ type kubeEntryView struct {
 // kubeEntryViews gathers the views of the given entries in one pass: node
 // counts, sources, the pools they hold and the cloud's word on private API
 // servers.
-func (a *apiHandlers) kubeEntryViews(ctx context.Context, rows []store.KubeCluster, admin bool) (map[uint]kubeEntryView, error) {
+func (a *apiHandlers) kubeEntryViews(ctx context.Context, rows []store.KubeCluster, admin, enrollment bool) (map[uint]kubeEntryView, error) {
 	byVendor, err := a.d.Store.KubeClusterNodeVendors()
 	if err != nil {
 		return nil, err
@@ -57,7 +60,7 @@ func (a *apiHandlers) kubeEntryViews(ctx context.Context, rows []store.KubeClust
 	out := make(map[uint]kubeEntryView, len(rows))
 	for _, c := range rows {
 		nodes, vendors := kubeVendorNodes(byVendor[c.ID])
-		out[c.ID] = kubeEntryView{nodes: nodes, vendors: vendors, admin: admin, source: sources[c.ID], privateAPI: private[c.ID],
+		out[c.ID] = kubeEntryView{nodes: nodes, vendors: vendors, admin: admin, enrollment: enrollment, source: sources[c.ID], privateAPI: private[c.ID],
 			poolIDs: kubePoolIDs(pools[c.ID]), sharedNS: kubeNamespaceShared(c, all)}
 	}
 	return out, nil
@@ -238,7 +241,7 @@ func (a *apiHandlers) setKubeClusterPools(w http.ResponseWriter, r *http.Request
 	if a.d.Log != nil {
 		a.d.Log.Info("kubernetes cluster pools changed", "cluster", updated.Name, "pools", len(pools))
 	}
-	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*updated}, true)
+	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*updated}, true, a.enrollmentOffered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

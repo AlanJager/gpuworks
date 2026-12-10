@@ -280,15 +280,33 @@ func (e *Engine) reportHealthy(ctx context.Context, client *http.Client, spec pr
 	}
 	e.mu.Lock()
 	process := e.processLocked(spec.UUID)
-	doPrewarm := spec.Sleepable && spec.DesiredSleep == 0 && !process.prewarmed
-	if doPrewarm {
+	// The server decides whether the prewarm may run (SkipSleepPrewarm): an
+	// L1 sleep a memory limit cannot hold would get the engine killed. A
+	// skipped prewarm counts as done; the instance only sleeps at L2.
+	due := spec.Sleepable && spec.DesiredSleep == 0 && !process.prewarmed
+	doPrewarm := due && !spec.SkipSleepPrewarm
+	skipPrewarm := due && spec.SkipSleepPrewarm
+	if due {
 		process.prewarmed = true
 	}
+	if skipPrewarm {
+		// A prewarm would leave the engine awake; so does not running it.
+		e.setSleepLevelLocked(spec.UUID, 0)
+	}
 	e.mu.Unlock()
+	if skipPrewarm {
+		e.log.Info("sleep prewarm skipped: the memory limit cannot hold an L1 sleep", "uuid", spec.UUID)
+	}
 	if doPrewarm {
 		e.reportState(spec, proto.InstOptimizing, id, "", "prewarming sleep")
-		if err := e.prewarmSleep(ctx, spec); err != nil {
-			e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorSleepPrewarmFailed, Phase: proto.PhaseHealthCheck, Detail: err.Error()}, "sleep prewarm failed: "+err.Error())
+		if err := e.prewarmSleep(ctx, spec, id); err != nil {
+			var died *engineDied
+			if errors.As(err, &died) {
+				failure, message := e.deadEngineFailure(ctx, spec, died, proto.PhaseHealthCheck, proto.ErrorSleepPrewarmFailed, "sleep prewarm")
+				e.failAfterContainer(ctx, spec, failure, message)
+				return false
+			}
+			e.failAfterContainer(ctx, spec, failureOf(err, proto.ErrorSleepPrewarmFailed, proto.PhaseHealthCheck), "sleep prewarm failed: "+err.Error())
 			return false
 		}
 	}

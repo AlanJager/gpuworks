@@ -21,7 +21,7 @@ import (
 // deployment.
 func (r *timelineRig) seedSwaps() *store.Deployment {
 	other := r.res
-	b := store.Instance{UUID: "inst-b", DeploymentID: other.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0}
+	b := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-b", DeploymentID: other.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0}
 	if err := r.st.DB().Create(&b).Error; err != nil {
 		r.t.Fatal(err)
 	}
@@ -46,7 +46,7 @@ func TestSchedulingTimelineSummaryWire(t *testing.T) {
 	other := r.seedSwaps()
 	a := &apiHandlers{d: Deps{Store: r.st, SchedulingActivity: replayActivity{r.st}}}
 	now := r.t0.Add(3 * time.Hour)
-	out, err := a.residencyTimeline([]string{r.node.UUID}, quickRange(nodeWindows[2], now), now)
+	out, err := a.residencyTimeline(t.Context(), []string{r.node.UUID}, quickRange(nodeWindows[2], now), now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -184,17 +184,17 @@ func newCacheRig(t *testing.T) (*timelineRig, *apiHandlers, []string, time.Time)
 func TestTimelineQuickWindowsAreKeptBriefly(t *testing.T) {
 	r, a, uuids, now := newCacheRig(t)
 	win := quickRange(nodeWindows[1], now)
-	first, err := a.cachedResidencyTimeline(uuids, win, now)
+	first, err := a.cachedResidencyTimeline(t.Context(), uuids, win, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Something lands on card 0 after the first read.
-	late := store.Instance{UUID: "inst-late", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: now.Add(-30 * time.Minute)}
+	late := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-late", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: now.Add(-30 * time.Minute)}
 	if err := r.st.DB().Create(&late).Error; err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
-		again, err := a.cachedResidencyTimeline(uuids, win, now.Add(time.Duration(i)*time.Second))
+		again, err := a.cachedResidencyTimeline(t.Context(), uuids, win, now.Add(time.Duration(i)*time.Second))
 		if err != nil || timelineSegments(again) != timelineSegments(first) {
 			t.Fatalf("request %d within the TTL: %v, %d segments, want the kept %d", i, err, timelineSegments(again), timelineSegments(first))
 		}
@@ -203,10 +203,10 @@ func TestTimelineQuickWindowsAreKeptBriefly(t *testing.T) {
 		t.Fatalf("four requests within the TTL read the store %d times, want 1", got)
 	}
 	// Another window, or another page of nodes, is another read.
-	if _, err := a.cachedResidencyTimeline(uuids, quickRange(nodeWindows[0], now), now); err != nil {
+	if _, err := a.cachedResidencyTimeline(t.Context(), uuids, quickRange(nodeWindows[0], now), now); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.cachedResidencyTimeline([]string{r.node.UUID, "gone"}, win, now); err != nil {
+	if _, err := a.cachedResidencyTimeline(t.Context(), []string{r.node.UUID, "gone"}, win, now); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.overview.timeline.reads.Load(); got != 3 {
@@ -220,7 +220,7 @@ func TestTimelineQuickWindowsAreKeptBriefly(t *testing.T) {
 	}
 	entry.at = entry.at.Add(-timelineQuickTTL)
 	a.overview.timeline.byKey[key] = entry
-	after, err := a.cachedResidencyTimeline(uuids, win, now)
+	after, err := a.cachedResidencyTimeline(t.Context(), uuids, win, now)
 	if err != nil || a.overview.timeline.reads.Load() != 4 || timelineSegments(after) == timelineSegments(first) {
 		t.Fatalf("after the TTL: %v, %d reads, %d segments (was %d)", err, a.overview.timeline.reads.Load(), timelineSegments(after), timelineSegments(first))
 	}
@@ -232,7 +232,7 @@ func TestSchedulingTimelineRouteSharesQuickWindowReads(t *testing.T) {
 	r := newTimelineRig(t)
 	query := "?node=" + r.node.UUID + "&window=1h"
 	_, first := r.get(query)
-	late := store.Instance{UUID: "inst-late", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: time.Now().UTC().Add(-30 * time.Minute)}
+	late := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-late", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: time.Now().UTC().Add(-30 * time.Minute)}
 	if err := r.st.DB().Create(&late).Error; err != nil {
 		t.Fatal(err)
 	}
@@ -255,7 +255,7 @@ func TestTimelineConcurrentAskersShareOneRead(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := a.cachedResidencyTimeline(uuids, win, now); err != nil {
+			if _, err := a.cachedResidencyTimeline(t.Context(), uuids, win, now); err != nil {
 				t.Error(err)
 			}
 		}()

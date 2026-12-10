@@ -130,7 +130,7 @@ func TestEvaluateAutoPartitionPoolFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "whole-card", ModelID: modelID, NodeID: node.ID, Engine: "vllm", Replicas: 1})
+	dep, err := createDeployment(st, &store.Deployment{Name: "whole-card", ModelID: modelID, NodeID: node.ID, Engine: "vllm", Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
