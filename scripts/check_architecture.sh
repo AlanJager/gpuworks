@@ -837,9 +837,15 @@ measure() {
     # sees this member's alone. Not counted: comparisons with nil, writes
     # (WriteBatch, Append, Retain, Checkpoint, SetLimits, Observe, Sync,
     # called or handed on as a function), the fan-out reader's own
-    # construction, and app/diagnostics.go, whose collection holds this
-    # member's own records by design (ADR 0120 decision 3).
+    # construction, app/diagnostics.go, whose collection holds this
+    # member's own records by design (ADR 0120 decision 3), and the ux.db
+    # store handed to the startup tenancy check (checkDataFileTenancy reads
+    # only this member's own file's tenancy record). Only that argument is
+    # removed; the line is then counted again, so another read on the same
+    # line, or a tenancyFile anywhere else, still counts.
     grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' 2>/dev/null \
+      | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+      | grep -E '\.(TSDB|Logs|UX)\(\)' \
       | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
       | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
       | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \

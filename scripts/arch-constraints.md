@@ -1859,6 +1859,8 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 
 ```sh
 grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
+  | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+  | grep -E '\.(TSDB|Logs|UX)\(\)' \
   | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
   | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
   | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \
@@ -1867,7 +1869,9 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
 
 排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
 （`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`，直接调用或作为函数值交出去都算写入）；`app/diagnostics.go`
-（诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）。
+（诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）；
+启动时数据文件租户检查 `checkDataFileTenancy(…)` 里交给它的 `tenancyFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：它只读本成员自己这份文件的租户记录，与数据库里的标记比对，同 `app/diagnostics.go` 的理由；
+只去掉这个参数后再按行计一次，同一行上别的读取、别处的 `tenancyFile` 照样计数；回落条件：`checkDataFileTenancy` 从这个存储读的不止租户记录时，去掉这条排除）。
 初值 13：改动前 master 上实测 17 处，第一个提交把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
 第二个提交把监控中心（指标与请求记录）、`MetricsLatest` 与主机内存、AI 助手的种子日志、体验环境的历史、PD 校验的 RDMA 读数、
 用户体验改进计划的请求计数与数据保留页的最早日期也改经 `obsfan`，并把写入函数当值交出去的 `UX().Observe` 从计数里排除（误报，修模式），收紧到 2。
