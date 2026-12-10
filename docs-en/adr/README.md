@@ -1090,6 +1090,14 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 
 **Status** Accepted
 
+## ADR 0140
+
+Watched-chip catalog resolution, canonical keys, and server-owned validation (amends 0009 decision 8): built-in seed `gpus` predicates stay untouched while short names and match-preserving aliases resolve in the static hardware catalog (upholding 0009 decisions 10–11); vendor model-name hints (empty on multi-vendor ambiguity), display sub-brand stripping, and extra matching dimensions live solely in `internal/accelerator/<vendor>.go`; canonical `ChipKey` (`v1~<vendor>~<b64url>~<cc>~<arch>`) includes only the vendor's extra match dimension so domestic probes reporting `ArchID` align with catalog/custom entries, with server-backed migration for `v26.11`/`v26.12` keys retiring after `v26.14`; `GET /api/v1/inference-templates/chips/resolve` is read-only planning only, with server-owned validation and 7 field error constants in `internal/server/messages` (0067)
+
+[Decision record](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**Status** Proposed
+
 ## ADR 0141
 
 Nodes hold their own boundary when the server is compromised: agents accept only binaries signed with the release key (with a rollback floor); a node-local policy file (`strict`/`permissive`, with a version floor that only rises) is enforced by the node, and under `strict` the agent refuses host terminals, container host access, paths outside the data roots and node-local network targets; Kubernetes and cloud-rented nodes are outside this protection; the platform SSH key is narrowed to probing and restarting the agent, and rotation installs the new key and removes the old ones; node SSH passwords are no longer kept; node tokens can all be reissued and are no longer stored in plaintext; nodes keep a security event log
@@ -1383,6 +1391,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 63c4db797426281f81354e7101118a71100656a897bade222fc39467d81e609a ## ADR 0140 -->
 
 <!-- translation-source-sha256: 76e03f0330bb2bb10faa23b90a899eafaa35f878a497e5bc368efd7673c92846 ## ADR 0141 -->
 

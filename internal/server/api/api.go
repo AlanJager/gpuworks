@@ -303,6 +303,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/inference-templates/index", a.listInferenceTemplateIndex)
 			r.Get("/inference-templates/organizations", a.listInferenceTemplateOrganizations)
 			r.Get("/inference-templates/chips", a.listTemplateChips)
+			r.Get("/inference-templates/chips/resolve", a.resolveTemplateChip)
 			r.Get("/inference-templates/my-chips", a.listDetectedTemplateChips)
 			r.Get("/inference-templates/schema", a.inferenceTemplateSchema)
 			r.Get("/inference-templates/summary", a.summarizeInferenceTemplates)

@@ -143,6 +143,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/images/{id}":                                    routeSessionDisplay,
 	"GET /api/v1/inference-templates":                            routeSessionDisplay,
 	"GET /api/v1/inference-templates/chips":                      routeControlPlane,
+	"GET /api/v1/inference-templates/chips/resolve":              routeControlPlane,
 	"GET /api/v1/inference-templates/export/{digest}":            routeControlPlane,
 	"GET /api/v1/inference-templates/index":                      routeSessionDisplay,
 	"GET /api/v1/inference-templates/model/*":                    routeControlPlane,

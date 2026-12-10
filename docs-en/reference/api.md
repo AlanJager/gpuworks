@@ -923,8 +923,9 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 | DELETE | `/api/v1/inference-templates?model_id=…` | Delete a custom template and all its specs by model_id. A deployment reference returns 409 `INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE` (`deployments` lists `{id, name}`, with `deployment_count`) and a component reference returns 409; both preserve all specs. Deleting one spec (`DELETE /api/v1/inference-templates/spec`) that a deployment pins returns 409 `INFERENCE_SPEC_DEPLOYMENT_REFERENCE` (`spec` and the same `deployments` and `deployment_count`). | JWT(admin) |
 | GET | `/api/v1/inference-templates/index` | Get the template index (a lightweight list for selectors) | JWT |
 | GET | `/api/v1/inference-templates/organizations` | List organizations/publishers represented in the templates | JWT |
-| GET | `/api/v1/inference-templates/chips` | Static catalog of accelerator cards supported by templates; optional `arch_id` identifies the architecture required by a template, with other vendor fields unchanged | JWT |
-| GET | `/api/v1/inference-templates/my-chips` | List accelerator cards detected in the current cluster, with `vendor`, `name`, optional `cc`, and reported `arch_id` (omitted when unavailable) | JWT |
+| GET | `/api/v1/inference-templates/chips` | Static catalog of accelerator cards supported by templates, including canonical `key`, `display_name`, and optional `aliases`/`arch_id` | JWT |
+| GET | `/api/v1/inference-templates/chips/resolve` | Read-only resolver for a custom watched chip (`name`, `vendor`, optional `cc`, `arch_id`); an empty query returns per-vendor `vendor_profiles`, otherwise returns catalog/alias matches, cross-vendor conflicts, detected duplicates, field validation codes, and a catalog-wide match preview | JWT |
+| GET | `/api/v1/inference-templates/my-chips` | List accelerator cards detected in the current cluster, with `key`, `vendor`, `name`, `display_name`, optional `cc`, and reported `arch_id` (omitted when unavailable) | JWT |
 | GET | `/api/v1/inference-templates/summary` | Get template summary statistics | JWT |
 | GET | `/api/v1/inference-templates/weight-models` | Registered models for the weight sources one spec declares (`template_id`, `spec_source`, and `spec_name` are required; a missing one returns 400 `TEMPLATE_WEIGHT_MODELS_QUERY_INVALID`, an unknown spec 404): `models` are the models serving any source (repo ID matched case-insensitively, a whole repository serves a subfolder request, newest first, each once, rows shaped as in the paged list; a rank-scoped source lists only rank 0's artifact, and a known revision must equal the one the source states); `sources` lists the sources in declared order, and `reuse_model_id` is the newest same-provider model a choice of that source reuses | JWT |
 | GET | `/api/v1/inference-templates/weight-source-probe` | The deploy form tests one weight source a spec declares before registering from it (`template_id`, `spec_source`, `spec_name`, `provider`, and `repo_id` are required; a missing one returns 400 `WEIGHT_SOURCE_PROBE_QUERY_INVALID`; `revision` and `subfolder` are sent as declared, a source the spec does not declare returns 400 `WEIGHT_SOURCE_NOT_DECLARED`, and an unknown spec returns 404). The management node reads the source under the rules a registration uses and returns `{proceed, present?, host?, reason?}`: `proceed: true` with the answering address in `host` when it read the repository; otherwise `proceed: false` with a `reason` whose codes are those of a registration's `metadata_notice` (`MODEL_REPO_NOT_FOUND`, `MODEL_REVISION_NOT_FOUND`, `MODEL_REPO_ACCESS_DENIED`, `MODEL_METADATA_UNREACHABLE`, `MODEL_METADATA_FORBIDDEN`). When the registered model that choosing the source reuses already has files in place on a node or in a shared storage, the site is not contacted and the answer is `proceed: true, present: true` | JWT |
@@ -2884,6 +2885,7 @@ The routes without an action are a closed list: routes outside management authen
 | DELETE | `/api/v1/inference-templates` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/chips` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/chips/resolve` | `templates.read` | catalog | member |
 | POST | `/api/v1/inference-templates/clone` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | platform | administrator |
@@ -3325,7 +3327,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
-<!-- translation-source-sha256: 2cba2e26cb819bdaf3c15dd7db5aa284f2cbc2ff4ceff58f17581a7f57866e1e ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 7febe0d500e4456e0f174e02b405abdf894c0caa604011b18749fa44b0752bfd ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
@@ -3453,7 +3455,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: 1d843b6cd159ea458bffab2546f3e18a79da70c229af725bf8e129575a0fbc97 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 
