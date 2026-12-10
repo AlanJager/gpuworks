@@ -332,7 +332,14 @@ func ReadPluginMarkers(dsn string) ([]extapi.Marker, error) {
 		return nil, err
 	}
 	defer pool.Close()
-	if !gdb.Migrator().HasTable(&PluginMarker{}) {
+	// Not Migrator().HasTable: it drops the query's error, so a file that is
+	// not a database, or one SQLite cannot read, would read as having no
+	// markers, and a check that refuses unreadable markers would pass.
+	var tables int64
+	if err := gdb.Raw(`SELECT count(*) FROM sqlite_master WHERE type = 'table' AND name = ?`, (PluginMarker{}).TableName()).Scan(&tables).Error; err != nil {
+		return nil, fmt.Errorf("read the version markers of %s: %w", path, err)
+	}
+	if tables == 0 {
 		return nil, nil
 	}
 	return readPluginMarkers(gdb)

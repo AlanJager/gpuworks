@@ -281,6 +281,16 @@ func TestReadPluginMarkersNeverWrites(t *testing.T) {
 	if got, err := ReadPluginMarkers(filepath.Join(dir, "old.db")); err != nil || len(got) != 0 {
 		t.Fatalf("pre-marker database = %v %v", got, err)
 	}
+
+	// A file SQLite cannot read is an error, not a database without
+	// markers: the downgrade checks refuse what they cannot read.
+	garbage := filepath.Join(dir, "garbage.db")
+	if err := os.WriteFile(garbage, []byte("not a database, but long enough to have a header"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadPluginMarkers(garbage); err == nil {
+		t.Fatalf("a file that is not a database read as markers %v", got)
+	}
 }
 
 // The markers pushed state writes (pstate_marker) are read together with
