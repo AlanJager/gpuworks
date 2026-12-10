@@ -607,7 +607,7 @@ func TestNoPeerWithoutSourceRequiresSource(t *testing.T) {
 		t.Fatal("expected source-required terminal state")
 	}
 	got, _ := st.ModelFileByModelNode(model.ID, dst.ID)
-	if got.State != proto.MFDownloadRequired || !strings.Contains(got.Message, "source_required") {
+	if got.State != proto.MFDownloadRequired || got.TransferErrorCode != messages.ErrorPeerNoSource || !strings.Contains(got.Message, "source_required") {
 		t.Fatalf("state=%+v", got)
 	}
 }

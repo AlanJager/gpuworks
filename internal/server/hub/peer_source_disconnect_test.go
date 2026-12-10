@@ -84,10 +84,12 @@ func TestModelCopyWhoseDirectDialFailedCarriesItsCode(t *testing.T) {
 }
 
 // A refusal the source's agent answers with a code of its own is not a peer
-// transfer outcome: the copy records no code for it.
+// transfer outcome, and the refusal's code does not reach the copy's error
+// (a known gap): the copy records the fallback, with the refusal as its
+// message.
 //
-// go test ./internal/server/hub -run '^TestModelCopyRefusedByTheSourceAgentRecordsNoOutcomeCode$' -count=1
-func TestModelCopyRefusedByTheSourceAgentRecordsNoOutcomeCode(t *testing.T) {
+// go test ./internal/server/hub -run '^TestModelCopyRefusedByTheSourceAgentRecordsTheFallbackCode$' -count=1
+func TestModelCopyRefusedByTheSourceAgentRecordsTheFallbackCode(t *testing.T) {
 	h, _, source, target := imageStallFixture(t, "model_source_refused")
 	peerSessions(t, h, source, target, proto.RPCModelSyncListen, func() rpcResponse {
 		return rpcResponse{Error: "storage is remounting", Code: proto.ErrorStorageRemounting}
@@ -96,8 +98,8 @@ func TestModelCopyRefusedByTheSourceAgentRecordsNoOutcomeCode(t *testing.T) {
 	if err == nil {
 		t.Fatal("a refused copy succeeded")
 	}
-	if code := messages.PeerTransferFailureCode(err); code != "" {
-		t.Fatalf("code = %q for %v, want none", code, err)
+	if code := messages.PeerTransferFailureCode(err); code != messages.ErrorPeerTransferFailed {
+		t.Fatalf("code = %q for %v, want %s", code, err, messages.ErrorPeerTransferFailed)
 	}
 }
 

@@ -81,7 +81,7 @@ func TestPeerCancelRacingCompletionKeepsTheArrivedImage(t *testing.T) {
 // the better reason.
 func TestReceiverFailureStillRefinesAServerSideRelayFailure(t *testing.T) {
 	s, imageID, nodeID := cancelReportStore(t)
-	if err := s.FailImageSyncIfActive(imageID, nodeID, "attempt-1", "image archive transferred, but target docker load did not confirm completion"); err != nil {
+	if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", "image archive transferred, but target docker load did not confirm completion", "PEER_TARGET_UNCONFIRMED"); err != nil {
 		t.Fatal(err)
 	}
 	if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Message: "load image archive: no space left on device"}); err != nil {
@@ -91,8 +91,9 @@ func TestReceiverFailureStillRefinesAServerSideRelayFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if row.State != ImageStateFailed || row.Message != "load image archive: no space left on device" {
-		t.Fatalf("row = state %q message %q", row.State, row.Message)
+	// The node's report replaces "did not confirm", code and all.
+	if row.State != ImageStateFailed || row.Message != "load image archive: no space left on device" || row.TransferErrorCode != "" {
+		t.Fatalf("row = state %q message %q code %q", row.State, row.Message, row.TransferErrorCode)
 	}
 }
 

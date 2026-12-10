@@ -12,8 +12,8 @@ import (
 )
 
 // A peer sync the hub ended with an outcome code parks the row with that code
-// and the hub's text as its fallback; a failure without one parks it with the
-// text alone (GWKS-859, GWKS-909).
+// and the hub's text as its fallback; a failure without one parks it with
+// PEER_TRANSFER_FAILED and the text (GWKS-859, GWKS-909, GWKS-1016).
 //
 // go test ./internal/server/controller -run '^TestFailedPeerSyncRecordsTheCopysOutcomeCode$' -count=1
 func TestFailedPeerSyncRecordsTheCopysOutcomeCode(t *testing.T) {
@@ -25,9 +25,15 @@ func TestFailedPeerSyncRecordsTheCopysOutcomeCode(t *testing.T) {
 			err: fmt.Errorf("send peer model archive: %w", messages.PeerSourceDisconnected(errors.New("node session closed: src")))},
 		{name: "direct dial failed", code: messages.ErrorPeerDirectConnectFailed, message: "send peer model archive: direct peer connection failed: i/o timeout",
 			err: fmt.Errorf("send peer model archive: %w", messages.PeerDirectConnectFailed("i/o timeout"))},
-		{name: "uncoded", message: "send peer model archive: target reset",
+		{name: "source gone between relay-busy retries", code: messages.ErrorPeerSourceUnavailable, message: "selected source is no longer available",
+			err: messages.PeerSourceUnavailable("selected source is no longer available")},
+		{name: "no shared storage-sync network on retry", code: messages.ErrorPeerSourceUnavailable, message: "src and dst share no network that may carry storage sync",
+			err: messages.NewProductError(messages.ErrorNoStoragePath, "src and dst share no network that may carry storage sync", map[string]any{"source": "src", "target": "dst"})},
+		{name: "target offline between relay-busy retries", code: messages.ErrorNodeOffline, message: "target node is offline",
+			err: messages.PeerTargetOffline()},
+		{name: "unexpected", code: messages.ErrorPeerTransferFailed, message: "send peer model archive: target reset",
 			err: errors.New("send peer model archive: target reset")},
-		{name: "refusal with a code of its own", message: "send peer model archive: storage is remounting",
+		{name: "refusal with a code of its own", code: messages.ErrorPeerTransferFailed, message: "send peer model archive: storage is remounting",
 			err: fmt.Errorf("send peer model archive: %w", messages.NewProductError("STORAGE_REMOUNTING", "storage is remounting", nil))},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
