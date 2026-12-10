@@ -56,6 +56,7 @@ var tenantActionProofs = map[Action][]string{
 	},
 	ActionPlatformTokensManage: {"internal/server/api/credential_tenant_test.go:TestCredentialsOfASecondTenantActInThatTenant"},
 	ActionLimitsRead:           {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
+	ActionTemplatesRead:        {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
 }
 
 // pendingTenantActions are the actions of tenant or catalog scope that are
@@ -69,7 +70,7 @@ var pendingTenantActions = []Action{
 	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
 	ActionAuditRead,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
-	ActionModelsRead, ActionImagesRead, ActionTemplatesRead,
+	ActionModelsRead, ActionImagesRead,
 }
 
 // Every action on the allowlist names its proofs, and each proof is a test

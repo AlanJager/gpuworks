@@ -940,7 +940,7 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 
 For template package structure and import rules, see [Executable Inference Catalog Package](inference-catalog-package.md).
 
-`GET /api/v1/inference-templates/index` retains the complete index by default. With `compatibility=detected&vendor=<known vendor>`, the server computes each profile's `detected_compatible` from cards reported by online nodes and returns the participating `hardware`. Add `node_uuid` to scope a manual node selection. An invalid mode/vendor returns 400; an unknown node returns 404. Offline nodes have no compatible cards. This field means chip-rule compatibility only; deployment evaluate still checks memory, the specific selected cards, and the complete launch.
+`GET /api/v1/inference-templates/index` retains the complete index by default. With `compatibility=detected&vendor=<known vendor>`, the server computes each profile's `detected_compatible` from cards reported by online nodes and returns the participating `hardware`. Add `node_uuid` to scope a manual node selection; it reads that node, so it also takes `nodes.read`, and a caller without it (no caller outside the default tenant has it) gets `403 ACTION_NOT_ALLOWED` with `params.action` `nodes.read`, whether or not the node exists. An invalid mode/vendor returns 400; an unknown node returns 404. Offline nodes have no compatible cards. This field means chip-rule compatibility only; deployment evaluate still checks memory, the specific selected cards, and the complete launch.
 
 Template details expose `detected_support` with the server-selected `preferred_engine` and `warnings` (including `alternative_available`). The UI only presents these facts. Hardware-filtered lists, details, and recommendations share the server chipmatch unsupported veto and specificity rules; the browser does not recompile name regexes or infer architecture eligibility.
 
@@ -3323,7 +3323,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 76b6ce8b9decc9b2604f16ba3e4c717ab9ef6c3eda8d807391d4661ed1419371 ### Catalog Import Results -->
 
-<!-- translation-source-sha256: c497203d06693ce54349fb21257e612f3a4e768523dbe0850101040e7ef9ebff ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 2cba2e26cb819bdaf3c15dd7db5aa284f2cbc2ff4ceff58f17581a7f57866e1e ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
