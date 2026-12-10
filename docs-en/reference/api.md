@@ -276,7 +276,11 @@ The only account is the administrator created at installation by default. Admini
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/users` | Every account of the tenant, disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
+| GET | `/api/v1/users` | Every account of the tenant (a platform administrator may name one with `?tenant_id=`), disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below. With `page` or `page_size` (1 to 200 per page, 50 by default) it returns only that page in id order: `{items, page, page_size, total}`, where `total` is the tenant's number of accounts; without either it returns every account of the tenant (kept for scripts), and a console should read it page by page; `q` and `state` are not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
+| POST | `/api/v1/users` | Create a member account in the tenant: `{username, password?, display_name?}`. `username` is unique within the tenant; a `password`, when given, is its local password, and without one the account has none and signs in only through an external identity linked to it later. It is always a member: the administrator role is given only by `grant-admin`. Returns 201 with the account | Administrator login session |
+| POST | `/api/v1/users/{id}/password` | An administrator sets another account's password: `{password}`, checked against the password rules; the account's sessions are deleted, its platform tokens and API keys are kept. It cannot change one's own password (`409 OWN_PASSWORD_RESET`; change your own with `POST /api/v1/auth/password`) or a local administrator's (`409 LOCAL_ADMIN_PASSWORD_RESET{id}`; the local administrator changes its own, or an operator resets it on the server with `gpuworks reset-password`). Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/grant-admin` | Make the account an administrator of its tenant, without a body; an administrator is returned as it is. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/revoke-admin` | Make the account a member, without a body; a member is returned as it is. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/disable` | Disables the account: deletes all of its sessions, and sign-in, platform tokens and inference API keys are refused. Returns the updated account | Administrator login session |
 | PUT | `/api/v1/users/{id}/display-name` | Sets the account's [display name](#显示名): `{display_name}`, `""` clears it. Administrators and accounts linked to an external identity can be changed too. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again, and a lock stays. Returns the updated account | Administrator login session |
@@ -291,9 +295,12 @@ The only account is the administrator created at installation by default. Admini
 - A missing account (or an id that is not a positive integer) returns `404 USER_NOT_FOUND`; a missing link, or one that belongs to another account, returns `404 EXTERNAL_IDENTITY_NOT_FOUND`.
 - `source` is the identity connector's source name and must match `[a-z][a-z0-9_]{1,31}`; `subject` is the identity source's immutable id, 1 to 256 bytes. A violation returns `400 EXTERNAL_IDENTITY_INVALID`, and a pair that is already linked returns `409 EXTERNAL_IDENTITY_TAKEN`.
 - While the whole server is limited (read-only or locked), disabling an account and removing a link still work: they only take access away. Enabling an account and adding a link give access and are refused as changes (`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`).
-- A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock`, `revoke-api-keys` and `display-name`.
+- A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock`, `revoke-api-keys`, `display-name`, `password`, `grant-admin` and `revoke-admin`.
+- Tenants ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2): every one of these routes acts on the accounts of one tenant, the caller's own without a parameter. A platform administrator may add `?tenant_id=<id>` to read and write that tenant's accounts without changing its own tenant; a value that is not exactly one positive integer without leading zeros (at most 4294967295) returns `404 TENANT_NOT_FOUND` without params, and such an integer that names no tenant returns it with `{tenant_id}`. Any other caller that adds the parameter gets `403 ACTION_NOT_ALLOWED{action}` (`action` is the route's action, `users.read` or `users.manage`), even when it names the caller's own tenant.
+- Roles: the default tenant's administrators are the platform administrators, so no account of the default tenant (the local administrator included) changes role through `grant-admin` or `revoke-admin`; whoever calls, they return `409 PLATFORM_ADMIN_ROLE_FIXED{id}`. Other tenants have no administrator floor: the last tenant administrator may be revoked, and a platform administrator grants again. Role and the disabled and locked states are independent, so a disabled or locked account may change role. A role change applies at once in this process to the account's platform tokens and API keys, and on other members when their caches expire (platform tokens 1 minute, API keys 5 minutes); sessions read the database on every request, so the next request has the new role. `can_grant_admin` and `can_revoke_admin` in `actions` say which change is open now; both are `false` in the default tenant.
+- Input of account creation and password setting: `username` is text of 1 to 64 characters without surrounding white space and without control or invisible characters, else `400 USERNAME_INVALID{max}`; a username the tenant already has returns `409 IDENTITY_USERNAME_TAKEN{username}`; a password outside the rules returns the same `400 PASSWORD_LENGTH` and related codes as a password change; a display name outside its rule returns `400 DISPLAY_NAME_INVALID`. Where only local administrators sign in with a password (`auth.local_password: local_admin`), creating an account with a `password` and setting a password return `409 LOCAL_PASSWORD_DISABLED` (before the account is read); creating one without a password still works. Setting a password refuses in this order: one's own account `OWN_PASSWORD_RESET`, a missing account `USER_NOT_FOUND`, a local administrator `LOCAL_ADMIN_PASSWORD_RESET`, and only then the password rules.
 - A lock's input: a `reason` outside `admin`, `policy` and `security` (an omitted one included) returns `400 STATE_REASON_INVALID{reason}`; an `until` that is not after now returns `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`; the input is checked before the account.
-- While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change. Setting a display name (the administrator's and the account's own) is refused as a change.
+- While the whole server is limited, locking an account, revoking all of its keys and `revoke-admin` still work (they only take access away); unlocking, `grant-admin`, creating an account and setting a password give access and are refused as changes. Setting a display name (the administrator's and the account's own) is refused as a change. While only growth is refused, creating an account, setting a password, `grant-admin` and `revoke-admin` are served: an account takes no resources.
 - The last local administrator who can sign in (an administrator whose `local_admin` is true, enabled and not locked now) can be neither disabled nor locked; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from shutting themselves out. A lock with `until` counts until it ends; a local administrator who already cannot sign in is not on this floor. Disabling or locking an ordinary administrator or a member is unrestricted.
 - Disabling takes effect at once in this process; other cluster members refuse the user's inference API keys within 5 seconds (a cached key's owner is read again every 5 seconds; while a member cannot read the database, within 30 seconds: it answers 503, as temporarily unavailable, for a key it could not re-read successfully for 30 seconds), and its platform tokens at the latest when their cache (1 minute) expires. Sessions are read from the database per request, so they end at once everywhere. Locking deletes the sessions at once too; platform tokens are refused at once in this process and at the latest after 1 minute on other members; a lock leaves the API keys alone. Revoking all keys takes effect at once in this process and on other members within 5 seconds as well (30 seconds while a member cannot read the database).
 - Whether a lock has ended is judged on read, never written: once `until` has passed, the account reads as not locked, `lock` is `null`, and no event is sent; the expired lock stays on the row until the next lock or unlock.
@@ -313,12 +320,12 @@ The server computes an account's state; the console shows it as it is:
 | `lock` | The lock in force `{reason, locked_at, until}` (also given on a disabled account); `null` when there is none or it has ended; an `until` of `null` means until it is unlocked |
 | `api_keys_active` | The number of the account's unrevoked API keys |
 | `api_keys_usable` | Whether those keys can call the gateway now: `true` for a locked account (a lock does not cut off keys), `false` for a disabled one |
-| `actions` | The actions open now `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys}`: `can_lock` and `can_disable` already count the last local administrator's floor, and a locked account can be locked again (with another reason or end); `can_unlock` is true while a lock is in force; `can_revoke_api_keys` is true while `api_keys_active` is above 0. They look at the account only, not at whether the whole server is limited (while it is, unlocking and enabling are refused as changes, see above) |
+| `actions` | The actions open now `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin}`: `can_lock` and `can_disable` already count the last local administrator's floor, and a locked account can be locked again (with another reason or end); `can_unlock` is true while a lock is in force; `can_revoke_api_keys` is true while `api_keys_active` is above 0; `can_grant_admin` is true on a member and `can_revoke_admin` on an administrator, and both are `false` in the default tenant. They look at the account only, not at whether the whole server is limited (while it is, unlocking and enabling are refused as changes, see above) |
 
 When credentials may have leaked, a lock does not stop whoever holds an API key: disable the account, or revoke its keys.
 
 ```json
-{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
 
 ### Display names
@@ -3108,13 +3115,17 @@ The routes without an action are a closed list: routes outside management authen
 | PUT | `/api/v1/usage-report/enabled` | `server.configure` | platform | administrator |
 | GET | `/api/v1/usage-report/preview` | `server.configure` | platform | administrator |
 | GET | `/api/v1/users` | `users.read` | tenant | administrator |
+| POST | `/api/v1/users` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | tenant | administrator |
 | PUT | `/api/v1/users/{id}/display-name` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/grant-admin` | `users.manage` | tenant | administrator |
 | GET | `/api/v1/users/{id}/identities` | `users.read` | tenant | administrator |
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/lock` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/password` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/revoke-admin` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/unlock` | `users.manage` | tenant | administrator |
 | GET | `/v1/batches` | `batches.read` | tenant | member |
@@ -3217,9 +3228,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 
-<!-- translation-source-sha256: 3432fd7f56359a52c6f0cb401bed32eceb4b0ab6ce47252df729bb2cc5534449 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: 82ae948650e085c1ecc0a7cc208f13f736d1dcc9f7b138c927463c0976a0d387 ## Accounts (Accounts and External Identities) -->
 
-<!-- translation-source-sha256: 3b546dd1d3ee4838dadc68530d51d620249ae99b0e7294f45e09038a3f926078 ### The account's state fields -->
+<!-- translation-source-sha256: 64cb82b5aed1606268a6d9d2c37ff24a047302c08433e6d106c6aa83dbb9f163 ### The account's state fields -->
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
@@ -3395,7 +3406,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: dc5817b9c0d01e1a8a85b646392da7c71255d5f60ca19f3379677b39fa3e3ff5 ## Route Actions -->
+<!-- translation-source-sha256: e34e2f2288299e66c079da46a3fef7c118babcb4be56c8ec2d4793179eb38ed5 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

@@ -34,7 +34,8 @@ func refusalOf(t *testing.T, rec *httptest.ResponseRecorder) (string, map[string
 
 // A route's check answers each caller of ADR 0101 decision 3 by the role
 // ceiling. A missing level keeps today's ADMINISTRATOR_REQUIRED; an action
-// outside another tenant's scope is ACTION_NOT_ALLOWED naming the action.
+// outside another tenant's scope, or not yet on the tenant allowlist (ADR
+// 0136, auth.OpenToTenants), is ACTION_NOT_ALLOWED naming the action.
 // No request reaches a non-default tenant yet (a session of another
 // tenant's account is not found until ADR 0094 step 3), so the identity is
 // given here as managementAuth would give it.
@@ -51,7 +52,7 @@ func TestRouteCheckAnswersEveryCallerByTheCeiling(t *testing.T) {
 		{"default member, platform member's action", auth.Claims{Role: "user", TenantID: auth.DefaultTenantID}, auth.ActionNodesUpdate, http.StatusNoContent, ""},
 		{"default member, administrator's action", auth.Claims{Role: "user", TenantID: auth.DefaultTenantID}, auth.ActionNodesTerminal, http.StatusForbidden, ErrorAdministratorRequired},
 		{"tenant administrator, tenant action", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionUsersManage, http.StatusNoContent, ""},
-		{"tenant administrator, catalog read", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionModelsRead, http.StatusNoContent, ""},
+		{"tenant administrator, catalog read not on the allowlist", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionModelsRead, http.StatusForbidden, ErrorActionNotAllowed},
 		{"tenant administrator, platform action", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionNodesRead, http.StatusForbidden, ErrorActionNotAllowed},
 		{"tenant member, tenant member's action", auth.Claims{Role: "user", TenantID: 2}, auth.ActionDeploymentsCreate, http.StatusNoContent, ""},
 		{"tenant member, tenant administrator's action", auth.Claims{Role: "user", TenantID: 2}, auth.ActionUsersRead, http.StatusForbidden, ErrorAdministratorRequired},

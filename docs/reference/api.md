@@ -278,7 +278,11 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/users` | 本租户的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段) | 管理员登录会话 |
+| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时按 id 顺序只返回那一页：`{items, page, page_size, total}`，`total` 是租户的账号数；不带这两个参数时返回租户的全部账号（为脚本保留），控制台应分页读取；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| POST | `/api/v1/users` | 在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/password` | 管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/grant-admin` | 让账号成为它所在租户的管理员，不带请求体；已是管理员原样返回。返回更新后的账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/revoke-admin` | 让账号成为成员，不带请求体；已是成员原样返回。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/disable` | 停用账号：删除其全部会话，登录、平台令牌与推理 API key 一律拒绝。返回更新后的账号 | 管理员登录会话 |
 | PUT | `/api/v1/users/{id}/display-name` | 设置账号的[显示名](#显示名)：`{display_name}`，`""` 清除。管理员与链接了外部身份的账号也可以改。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/enable` | 恢复账号；数据与 key 照常可用，锁定不受影响。返回更新后的账号 | 管理员登录会话 |
@@ -293,9 +297,12 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 - 账号不存在（或 id 不是正整数）返回 `404 USER_NOT_FOUND`；链接不存在、或属于别的账号，返回 `404 EXTERNAL_IDENTITY_NOT_FOUND`。
 - `source` 是身份连接器的来源名，须匹配 `[a-z][a-z0-9_]{1,31}`；`subject` 是身份源里不变的 id，1 到 256 字节。不合规返回 `400 EXTERNAL_IDENTITY_INVALID`，同一对已经链接过返回 `409 EXTERNAL_IDENTITY_TAKEN`。
 - 整台服务端被限制（只读或锁定）时，停用账号与删除链接照常可用：它们只收回权限；启用账号与新增链接会给出权限，按改动拒绝（`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`）。
-- 账号不存在、id 不是正整数，或账号属于别的租户，`lock`、`unlock`、`revoke-api-keys`、`display-name` 返回 `404 USER_NOT_FOUND`。
+- 账号不存在、id 不是正整数，或账号属于别的租户，`lock`、`unlock`、`revoke-api-keys`、`display-name`、`password`、`grant-admin` 与 `revoke-admin` 返回 `404 USER_NOT_FOUND`。
+- 租户（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 1、2）：这些路由都只作用于一个租户的账号，不带参数时是调用方自己的租户。平台管理员可以带 `?tenant_id=<id>` 读写那个租户的账号，不改变自己的租户；参数不是恰好一个、不带前导零的正整数（不超过 4294967295）返回不带参数的 `404 TENANT_NOT_FOUND`，是这样的整数但没有这个租户时带 `{tenant_id}`。别的调用方带这个参数一律 `403 ACTION_NOT_ALLOWED{action}`（`action` 是路由的动作 `users.read` 或 `users.manage`），即使它指的是自己的租户。
+- 角色：默认租户的管理员就是平台管理员，所以默认租户里的账号（本地管理员在内）不能经 `grant-admin` 或 `revoke-admin` 改角色，不论谁调用，都返回 `409 PLATFORM_ADMIN_ROLE_FIXED{id}`。其他租户没有管理员底线：可以撤销最后一个租户管理员，再由平台管理员授予。角色与停用、锁定无关，停用或锁定的账号也可以改角色。改角色在本进程立即作用于该账号的平台令牌与 API key，其他成员在缓存到期时（平台令牌 1 分钟，API key 5 分钟）跟上；会话按请求读库，下一个请求就按新角色。`actions` 里的 `can_grant_admin` 与 `can_revoke_admin` 给出此刻能做哪一个，默认租户里两者都是 `false`。
+- 建账号与设置密码的输入：`username` 是 1 到 64 个字符、首尾没有空白、不含控制或不可见字符的文本，不合规返回 `400 USERNAME_INVALID{max}`；租户里已有这个用户名返回 `409 IDENTITY_USERNAME_TAKEN{username}`；密码不合规则返回与修改密码相同的 `400 PASSWORD_LENGTH` 等码；显示名不合规返回 `400 DISPLAY_NAME_INVALID`。服务端配置为只有本地管理员能用密码登录（`auth.local_password: local_admin`）时，带 `password` 的建账号与设置密码返回 `409 LOCAL_PASSWORD_DISABLED`（先于读账号），不带密码的建账号照常可用。设置密码的拒绝依次是：自己的账号 `OWN_PASSWORD_RESET`，账号不存在 `USER_NOT_FOUND`，本地管理员 `LOCAL_ADMIN_PASSWORD_RESET`，最后才按密码规则校验。
 - 锁定的输入：`reason` 不在 `admin`、`policy`、`security` 之中（包括省略）返回 `400 STATE_REASON_INVALID{reason}`；`until` 不晚于当前时间返回 `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`；输入先于账号检查。
-- 整台服务端被限制时，锁定账号与吊销全部 key 照常可用（只收回权限）；解锁会给出权限，按改动拒绝。设置显示名（管理员的与账号自己的）按改动拒绝。
+- 整台服务端被限制时，锁定账号、吊销全部 key 与 `revoke-admin` 照常可用（只收回权限）；解锁、`grant-admin`、建账号与设置密码会给出权限，按改动拒绝。设置显示名（管理员的与账号自己的）按改动拒绝。只拒绝增长写入时，建账号、设置密码、`grant-admin` 与 `revoke-admin` 照常：账号不占任何资源。
 - 不能停用或锁定最后一个能登录的本地管理员（`local_admin` 为真、已启用且此刻没有锁定的管理员），返回 `403 LAST_LOCAL_ADMIN`：平台要保留一个能在身份源不可达时登录的账号，这也让管理员无法把自己挡在外面。带 `until` 的锁在到期之前算锁定；已经不能登录的本地管理员不在这条底线里。停用或锁定普通管理员或成员不受限制。
 - 停用立即生效于本进程；集群里其他成员最晚 5 秒后拒绝该用户的推理 API key（缓存的 key 每 5 秒重读一次所属用户；成员读不到数据库时最晚 30 秒，30 秒内没能成功重读的 key 按暂时不可用回 503），平台令牌最晚在缓存（1 分钟）到期时失效。会话按请求读库，所有成员立即失效。锁定同样立即删除会话，平台令牌在本进程立即拒绝、其他成员最晚 1 分钟后拒绝；锁定不动 API key。吊销全部 key 在本进程立即生效，其他成员同样最晚 5 秒后生效（读不到数据库时最晚 30 秒）。
 - 锁定按读判断是否到期，不写库：`until` 过了之后，账号读作未锁定，`lock` 为 `null`，不发事件；过期的锁留在行上，直到下一次锁定或解锁。
@@ -315,12 +322,12 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `lock` | 此刻生效的锁 `{reason, locked_at, until}`（停用的账号上也给出），没有锁或锁已到期时为 `null`；`until` 为 `null` 表示直到手动解锁 |
 | `api_keys_active` | 该账号未吊销的 API key 数 |
 | `api_keys_usable` | 这些 key 此刻能否调用网关：锁定的账号为 `true`（锁定不切断 key），停用的账号为 `false` |
-| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys}`：`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
+| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin}`：`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真；`can_grant_admin` 在成员上、`can_revoke_admin` 在管理员上为真，默认租户里两者都是 `false`。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
 
 凭据疑似泄露时，锁定挡不住拿着 API key 的人：要停用账号，或吊销它的 key。
 
 ```json
-{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
 
 ### 显示名
@@ -3120,13 +3127,17 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | PUT | `/api/v1/usage-report/enabled` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/usage-report/preview` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/users` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | 租户 | 管理员 |
 | PUT | `/api/v1/users/{id}/display-name` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/grant-admin` | `users.manage` | 租户 | 管理员 |
 | GET | `/api/v1/users/{id}/identities` | `users.read` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | 租户 | 管理员 |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/lock` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/password` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/revoke-admin` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/unlock` | `users.manage` | 租户 | 管理员 |
 | GET | `/v1/batches` | `batches.read` | 租户 | 成员 |

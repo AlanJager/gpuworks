@@ -10,7 +10,7 @@ import (
 
 // Run with the tag the server's tests take, as make test does:
 //
-//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestTenantDirectory|TestTenantBySlug' ./internal/server/store/
+//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestTenantDirectory|TestTenantBy' ./internal/server/store/
 
 // The directory pages every tenant in creation order, the default tenant
 // first, with what names each one; a page's cursor neither repeats nor
@@ -85,7 +85,31 @@ func TestTenantBySlugFindsOneTenant(t *testing.T) {
 	}
 }
 
-// Both reads use the primary key or the slug's unique index: no scan of the
+// A tenant is found by its id; an unknown id is ErrTenantNotFound, and a
+// read that fails is that failure, not a missing tenant.
+func TestTenantByIDFindsOneTenant(t *testing.T) {
+	st := newTestStore(t)
+	if err := st.DB().Create(&Tenant{ID: 2, Slug: "beta", Name: "Beta"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	for id, want := range map[TenantID]string{DefaultTenantID: "default", 2: "beta"} {
+		got, err := st.TenantByID(ctx, id)
+		if err != nil || got.ID != id || got.Slug != want {
+			t.Fatalf("tenant %d = %+v, %v; want %s", id, got, err, want)
+		}
+	}
+	if _, err := st.TenantByID(ctx, 3); !errors.Is(err, ErrTenantNotFound) {
+		t.Fatalf("an unknown id = %v, want ErrTenantNotFound", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := st.TenantByID(cancelled, 2); err == nil || errors.Is(err, ErrTenantNotFound) {
+		t.Fatalf("a failed read = %v, want the failure", err)
+	}
+}
+
+// The reads use the primary key or the slug's unique index: no scan of the
 // tenants table and no sort.
 func TestTenantDirectoryReadsUseTheirIndexes(t *testing.T) {
 	st := newTestStore(t)
@@ -95,6 +119,7 @@ func TestTenantDirectoryReadsUseTheirIndexes(t *testing.T) {
 	}{
 		{tenantDirectorySQL, []any{0, 3}},
 		{tenantBySlugSQL, []any{"beta"}},
+		{tenantByIDSQL, []any{2}},
 	} {
 		plan := queryPlan(t, st.DB(), c.query, c.args)
 		if strings.Contains(plan, "SCAN tenants") || strings.Contains(plan, "TEMP B-TREE") {

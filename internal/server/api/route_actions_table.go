@@ -16,11 +16,15 @@ var coreRouteActions = map[string]auth.Action{
 
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,
+	"POST /api/v1/users":                                auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/password":                  auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/disable":                   auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/enable":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/grant-admin":               auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/revoke-admin":              auth.ActionUsersManage,
 	"PUT /api/v1/users/{id}/display-name":               auth.ActionUsersManage,
 	"GET /api/v1/users/{id}/identities":                 auth.ActionUsersRead,
 	"POST /api/v1/users/{id}/identities":                auth.ActionUsersManage,

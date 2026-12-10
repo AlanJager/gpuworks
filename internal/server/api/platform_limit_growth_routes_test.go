@@ -236,10 +236,14 @@ served POST /api/v1/telemetry/export/test
 served POST /api/v1/updates/prefetch
 served POST /api/v1/updates/server
 served POST /api/v1/updates/server/upload
+served POST /api/v1/users
 served POST /api/v1/users/{id}/disable
 served POST /api/v1/users/{id}/enable
+served POST /api/v1/users/{id}/grant-admin
 served POST /api/v1/users/{id}/identities
 served POST /api/v1/users/{id}/lock
+served POST /api/v1/users/{id}/password
+served POST /api/v1/users/{id}/revoke-admin
 served POST /api/v1/users/{id}/revoke-api-keys
 served POST /api/v1/users/{id}/unlock
 served POST /api/v1/x/sample/things

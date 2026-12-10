@@ -1,6 +1,6 @@
 # ADR 0136: 非默认租户的账号由核心路由管理，平台管理员按 `tenant_id` 作用于各租户，登录落在工单的租户；扩展路由缺省为平台范围；租户兼容检查按版本比较
 
-日期：2026-12-08 · 状态：已接受，决策 7、8、10 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
+日期：2026-12-08 · 状态：已接受，决策 1、2、7、8、10 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
 
 ## 背景
 
@@ -20,7 +20,7 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
 1. **账号由核心路由管理。** 建本地账号、设角色、管理员重置密码都是核心 API 的路由，属于动作 `users.manage`（ADR 0101 决策 1）。平台管理员可以作用于任何租户的账号，租户管理员只能作用于自己租户的账号：目标账号经租户句柄读，别的租户的 id 是 404 `USER_NOT_FOUND`（ADR 0094 决策 4）。
    1. 角色由一对路由设置：`POST /api/v1/users/{id}/grant-admin` 与 `POST /api/v1/users/{id}/revoke-admin`，不带请求体，都属于 `users.manage`（管理员级别、租户范围），像停用与启用、锁定与解锁一样成对。授予管理员是一项变更，在平台限制下被拒；撤销是一项缩减，照常可用（ADR 0100 决策 6）。对已是管理员的账号授予、对成员撤销，原样回答 200。
    2. 在默认租户里，两条路由不论调用方是谁都回答 409 `PLATFORM_ADMIN_ROLE_FIXED`：默认租户的管理员就是平台管理员（ADR 0101 决策 3），授予会多出一个平台管理员，撤销会少一个（本地管理员在内）。所以第二个平台管理员目前没有任何 API 路径；这件事留待以后决定（另一条命令或另一个 ADR），本 ADR 不决定。
-   3. 建账号与管理员重置密码的路由形状与拒绝码，随实施它们的改动写进本 ADR。
+   3. 建账号是 `POST /api/v1/users`，请求体 `{username, password?, display_name?}`，返回 201 与账号。建出的总是成员，管理员角色只经第 1 条的 `grant-admin` 授予，这样角色只在一处设置。用户名是 1 到 64 个字符、首尾无空白、不含控制或不可见字符的文本，在租户内唯一；不合规是 400 `USERNAME_INVALID{max}`，已被占用是 409 `IDENTITY_USERNAME_TAKEN{username}`（与连接器建号同一个码）。不给 `password` 时账号没有本地密码，只能经之后链接的外部身份登录。管理员重置密码是 `POST /api/v1/users/{id}/password`，请求体 `{password}`，返回账号；它删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（409 `OWN_PASSWORD_RESET`）：自己的密码经 `POST /api/v1/auth/password` 改，那里要证明当前密码。也不能用它改本地管理员的密码（409 `LOCAL_ADMIN_PASSWORD_RESET`）：本地管理员是身份源不可达时还能登录的账号（ADR 0071 决策 11），别的管理员不能经设密码接管它，它自己改，或由运维在服务端用 `gpuworks reset-password` 重置。两者的密码都按密码规则校验（`PASSWORD_LENGTH` 等）。`auth.local_password: local_admin` 时，带密码的建账号与重置密码都是 409 `LOCAL_PASSWORD_DISABLED`，不带密码的建账号照常。两者都给出权限，在平台限制下按改动拒绝。
 
 2. **平台管理员用 `?tenant_id=` 指明租户。** `/api/v1/users…` 路由接受查询参数 `tenant_id`，只对平台管理员有效：它让这次请求在该租户里读写账号，不改变调用方自己的租户。其他调用方带这个参数一律 403 `ACTION_NOT_ALLOWED`（`action` 为路由的动作），即使它指的是调用方自己的租户，这样参数的意思只有一种。不带时是调用方自己的租户。
 
@@ -82,4 +82,6 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
   1. `cli/maintenance_store.go` 的 `openMaintenanceStore` 在打开之后调 `compat.CheckStartup`，拒绝时关库。
   2. `internal/sqliteutil/tenancy.go` 的一行记录，`uxstore` 与 `statsdb` 打开时附加，不改 schema 版本；记录升到 2 时同一事务把 schema 版本标为 3 与 5（`RaiseTenancy`）；serve 在 `openRequestSinks` 里比较并提升（`app/data_file_tenancy.go`）。建第一个非默认租户时提到 2 的一步随租户接口实施。
   3. `internal/server/datafloor` 判定地板与拒绝；`selfinstall` 的 `WithReleaseGuard`（`gpuworks upgrade`，在已是目标或超前于渠道的判断之后、`--force` 与 `--check` 之前）与 `InServiceDatabase.ReleaseGuard`（控制台升级）；`server_versions.go` 的 `reason: "data"`（经 `ServerSettings.ReleaseRefusedByData` 问控制台升级用的同一判定）；409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`。
-- 决策 1 到 6 尚未实施。
+- 决策 1、2 已实施（2026-12-10）：路由在 `api/users_role.go`（`grant-admin`、`revoke-admin`）与 `api/users_create.go`（建账号、重置密码），store 的 `TenantStore.GrantAdmin`、`RevokeAdmin`（`store/account_role.go`）与 `CreateLocalUser`、`ResetUserPassword`（`store/account_create.go`）；`?tenant_id=` 由 `api/users_tenant.go` 的 `accountTenant` 一处解析，每条 `/users…` 路由经它取租户句柄，`store.TenantByID` 读租户；码 `PLATFORM_ADMIN_ROLE_FIXED`、`TENANT_NOT_FOUND`、`USERNAME_INVALID`、`OWN_PASSWORD_RESET`、`LOCAL_ADMIN_PASSWORD_RESET`。账号 DTO 的 `actions` 加 `can_grant_admin` 与 `can_revoke_admin`，由 `store.AccountViews` 算出。账号列表带 `page` 或 `page_size` 时经 `TenantStore.UserPage` 只读那一页与租户的账号数。
+- 「后果」里的放行清单已实施（2026-12-10）：`auth/action_tenants.go` 的 `tenantActions`，`Claims.Ceiling` 对非默认租户的调用方拒绝清单外的动作（`ACTION_NOT_ALLOWED`，先于级别），放行路径零分配；`api/tenant_allowlist_routes_test.go` 对路由清单里的每一条核心路由，以租户 2 的管理员与成员各问一次，清单外的动作都回答 `ACTION_NOT_ALLOWED`。清单上的每个动作在 `auth/action_tenants_test.go` 的 `tenantActionProofs` 里点名证明它只在调用方租户里读写的测试，测试检查这些测试存在；还不在清单上的租户与目录范围动作列在 `pendingTenantActions`，两者合起来恰好是全部租户与目录范围动作。现在在清单上的：部署、实例、评测、批量任务的读与经 key 提交（`batches.read`、`batches.submit`）、账号（`users.read`、`users.manage`）、平台令牌与 `limits.read`。
+- 决策 3 到 6 尚未实施。

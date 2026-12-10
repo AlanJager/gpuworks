@@ -13,8 +13,9 @@ var (
 	// ErrTenantReadBatch: a TenantDirectory call asked for fewer than one or
 	// more than MaxTenantReadBatch tenants.
 	ErrTenantReadBatch = errors.New("tenant read: between 1 and 500 tenants per page")
-	// ErrTenantNotFound: no tenant has the slug TenantBySlug was given.
-	ErrTenantNotFound = errors.New("tenant read: no tenant has this slug")
+	// ErrTenantNotFound: no tenant has the slug TenantBySlug or the id
+	// TenantByID was given.
+	ErrTenantNotFound = errors.New("tenant read: no tenant has this slug or id")
 )
 
 // TenantSummary is a tenant as a reader outside the core sees it: what names
@@ -74,9 +75,25 @@ func (s *Store) TenantBySlug(ctx context.Context, slug string) (TenantSummary, e
 	return rows[0], nil
 }
 
+// TenantByID is the tenant whose id is id, read by its primary key on the
+// read pool; ErrTenantNotFound when there is none.
+func (s *Store) TenantByID(ctx context.Context, id TenantID) (TenantSummary, error) {
+	var rows []TenantSummary
+	if err := s.reader().WithContext(ctx).Raw(tenantByIDSQL, id).Scan(&rows).Error; err != nil {
+		return TenantSummary{}, err
+	}
+	if len(rows) == 0 {
+		return TenantSummary{}, ErrTenantNotFound
+	}
+	return rows[0], nil
+}
+
 // tenantDirectorySQL reads one page of tenants by primary-key range; it asks
 // for one row more than the page to know whether another follows.
 const tenantDirectorySQL = `SELECT id, slug, name, created_at FROM tenants WHERE id > ? ORDER BY id LIMIT ?`
 
 // tenantBySlugSQL reads one tenant through the unique index on slug.
 const tenantBySlugSQL = `SELECT id, slug, name, created_at FROM tenants WHERE slug = ?`
+
+// tenantByIDSQL reads one tenant by its primary key.
+const tenantByIDSQL = `SELECT id, slug, name, created_at FROM tenants WHERE id = ?`
