@@ -82,7 +82,9 @@ export default function App() {
   // the path /auth/me gave; the default tenant's /login keeps the address.
   const signedOut = useCallback((signInPath?: string) => {
     signOutPlayground();
-    if (signInPath && signInPath !== "/login") navigate(signInPath, { replace: true });
+    // The default tenant's page is where the console already goes; only a
+    // path of this console is followed.
+    if (signInPath && signInPath !== "/login" && signInPath.startsWith("/") && !signInPath.startsWith("//")) navigate(signInPath, { replace: true });
   }, [navigate]);
   return (
     <ClusterUpgradeBoundary>

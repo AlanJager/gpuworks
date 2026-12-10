@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
+import { subscribeSessionChanges } from "../session";
 
 /**
  * Availability is how the console shows one feature-keyed entry. "pending"
@@ -101,9 +102,10 @@ function pageVisible(): boolean {
 /**
  * watchManifest keeps the manifest fresh once something has read it: a read
  * when the page shows again, a read every MANIFEST_REFRESH_MS while it shows,
- * and a read when another page of this browser says it changed what the
- * server makes available (refreshConsoleManifest). A hidden page reads on
- * none of them until it shows.
+ * a read when another page of this browser says it changed what the server
+ * makes available (refreshConsoleManifest), and a read when someone signs in,
+ * in this page or another, since the manifest answers for the signed-in
+ * user. A hidden page reads on none of them until it shows.
  */
 function watchManifest() {
   if (stopWatching || typeof document === "undefined") return;
@@ -113,9 +115,11 @@ function watchManifest() {
   const peers = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(MANIFEST_CHANNEL);
   if (peers) peers.onmessage = reread;
   channel = peers;
+  const stopSessions = subscribeSessionChanges((change) => { if (change === "authenticated") reread(); });
   stopWatching = () => {
     document.removeEventListener("visibilitychange", reread);
     clearInterval(timer);
+    stopSessions();
     peers?.close();
     channel = undefined;
     stopWatching = undefined;
@@ -228,6 +232,16 @@ export function useConsoleActions(): ConsoleActions {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
   return { actions: current.actions, settled: current.status === "ready" || current.status === "failed" };
+}
+
+/**
+ * forgetConsoleManifest drops the signed-out user's answer, so nothing it
+ * granted shows to whoever signs in next before the server has answered for
+ * them (fail closed); the next reader, or the sign-in, reads it again.
+ */
+export function forgetConsoleManifest() {
+  generation++;
+  publish({ status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
 }
 
 /** resetConsoleManifestForTest forgets the manifest, so the next test reads it again. */

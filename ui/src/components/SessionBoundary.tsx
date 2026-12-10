@@ -5,6 +5,7 @@ import { APIError, apiResponseError } from "../apiError";
 import LoginPage, { LoginForm, signInPageTenant } from "../pages/LoginPage";
 import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
+import { forgetConsoleManifest, loadConsoleManifest } from "../extensions/featureAccess";
 import { notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
 
 /**
@@ -20,6 +21,10 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   const [checking, setChecking] = useState(false);
   const [user, setUser] = useState<AuthUser>();
   const request = useRef<AbortController>(undefined);
+  // signedIn is who /auth/me last said is signed in, kept through a sign-out
+  // or an expiry, so a sign-in as someone else is noticed however it came:
+  // this page's form, the expired-session modal or another tab.
+  const signedIn = useRef<string>(undefined);
 
   const checkSession = useCallback(async () => {
     request.current?.abort();
@@ -40,6 +45,15 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
       }
       const me = await response.json().catch(() => undefined) as AuthUser | undefined;
       if (controller.signal.aborted) return;
+      const who = me && typeof me.username === "string" ? `${me.tenant?.id ?? ""}/${me.id}` : undefined;
+      if (who !== undefined && signedIn.current !== undefined && who !== signedIn.current) {
+        // Another user, or another tenant: nothing the console manifest
+        // granted the previous one may show, even if this user's read
+        // fails (a failed first read grants nothing).
+        forgetConsoleManifest();
+        void loadConsoleManifest();
+      }
+      if (who !== undefined) signedIn.current = who;
       setUser(me && typeof me.username === "string" ? me : undefined);
       setAuthenticated(true);
       setExpired(false);
@@ -75,6 +89,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
       setUser(undefined);
       setAuthenticated(false);
       setError("");
+      forgetConsoleManifest();
       notifySessionExpired();
     } catch {
       setError("logoutFailed");

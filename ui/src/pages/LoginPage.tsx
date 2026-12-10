@@ -80,11 +80,14 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
   useEffect(() => {
     let alive = true;
     setFailed(false);
+    setMissing(null);
     api.signInOptions(tenant)
       .then((o) => { if (alive) setOptions(o); })
       .catch((err: unknown) => {
         if (!alive) return;
-        if (err instanceof APIError && err.status === 404) setMissing(err);
+        // Only the server's word that the page's tenant does not exist
+        // takes the form away; any other failure keeps it, with a retry.
+        if (tenant !== undefined && err instanceof APIError && err.code === "TENANT_NOT_FOUND") setMissing(err);
         else setFailed(true);
       });
     return () => { alive = false; };

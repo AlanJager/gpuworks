@@ -457,6 +457,26 @@ test("a slug no tenant has: the page says so, offers the default tenant's page a
   assert.ok(document.activeElement === link, "the way out is reachable from the keyboard");
 });
 
+for (const c of [
+  { path: "/login", tenant: undefined, error: new APIError("NOT_FOUND", {}, "not found", 404) },
+  { path: "/login", tenant: undefined, error: new APIError("TENANT_NOT_FOUND", { slug: "" }, "no tenant has this slug", 404) },
+  { path: "/t/acme/login", tenant: "acme", error: new APIError("NOT_FOUND", {}, "not found", 404) },
+]) {
+  test(`a 404 ${c.error.code} on ${c.path} that does not say the page's tenant is missing keeps the form`, async () => {
+    window.history.replaceState(null, "", c.path);
+    apiModule.api.signInOptions = async () => { throw c.error; };
+    const bodies = recordSignIns();
+    render(page());
+    await screen.findByText(locale("auth").signInOptionsFailed);
+    assert.ok(screen.queryByRole("link", { name: "Sign in to the default tenant" }) === null, "no way out offered");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Username"), "chief");
+    await user.type(screen.getByLabelText("Password"), "pw{Enter}");
+    await waitFor(() => assert.equal(bodies.length, 1));
+    assert.equal(bodies[0].tenant, c.tenant);
+  });
+}
+
 test("a tenant's page whose options fail to load keeps the form, which still names the tenant's slug", async () => {
   window.history.replaceState(null, "", "/t/acme/login");
   apiModule.api.signInOptions = async () => { throw new Error("network down"); };
