@@ -839,12 +839,18 @@ measure() {
     # called or handed on as a function), the fan-out reader's own
     # construction, app/diagnostics.go, whose collection holds this
     # member's own records by design (ADR 0120 decision 3), and the ux.db
-    # store handed to the startup tenancy check (checkDataFileTenancy reads
-    # only this member's own file's tenancy record). Only that argument is
-    # removed; the line is then counted again, so another read on the same
-    # line, or a tenancyFile anywhere else, still counts.
+    # store handed to readyDataFiles at serve open in
+    # app/monitor_requests.go (it reads only this member's own file's
+    # tenancy record and highest ids, ADR 0136 后果; the raiser it returns
+    # writes only that tenancy record and is called only from tenant
+    # creation, pinned by TestTheDataFileRaiseWritesOnlyTheTenancyRecord).
+    # Only that argument at that call site is removed; the line is then
+    # counted again, so another read on the same line, or a readyDataFiles
+    # call anywhere else, still counts. Taken back if readyDataFiles reads
+    # more, the raiser writes more, or either is called from anywhere but
+    # serve open and tenant creation (scripts/arch-constraints.md).
     grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' 2>/dev/null \
-      | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+      | sed -E 's/^(internal\/server\/app\/monitor_requests\.go:[0-9]+:.*)readyDataFiles\(ctx, a\.store, a\.log, dataFile\{"ux\.db", a\.obs\.UX\(\)\}/\1readyDataFiles(ctx, a.store, a.log, /' \
       | grep -E '\.(TSDB|Logs|UX)\(\)' \
       | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
       | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
