@@ -98,7 +98,8 @@ const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
   "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
-  "/api/v1/console/manifest": () => Response.json({ edition: "community", features: [], nav: [], banners: [] }),
+  // A platform administrator's actions include tenants.manage, which the tenants entry needs.
+  "/api/v1/console/manifest": () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] }),
   // No update check result: the server could not reach the channel.
   "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
 };
@@ -484,4 +485,20 @@ test("the default tenant's user who signs out keeps the address, to come back to
 test("a signed-in visit to a tenant's sign-in page opens the dashboard", async () => {
   const router = await mountAt("/t/acme/login");
   await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
+});
+
+test("the tenants entry shows only when the manifest lists tenants.manage, and the rest of the menu is unchanged", async () => {
+  const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
+  resetConsoleManifestForTest();
+  serve({ "/api/v1/console/manifest": () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions: ["deployments.read"] }) });
+  await mountApp("/nodes/does-not-exist");
+  const admin = within(menu()).getByRole("region", { name: common.navigation.groups.admin });
+  await waitFor(() => assert.deepEqual(within(admin).getAllByRole("link").map((link) => link.getAttribute("href")), ["/apikeys", "/logs", "/settings"]));
+  cleanup();
+  resetConsoleManifestForTest();
+  serve();
+  await mountApp("/nodes/does-not-exist");
+  const withTenants = within(menu()).getByRole("region", { name: common.navigation.groups.admin });
+  await waitFor(() => assert.ok(within(withTenants).getByRole("link", { name: i18n.t("tenants:menu") })));
+  assert.equal(within(withTenants).getByRole("link", { name: i18n.t("tenants:menu") }).getAttribute("href"), "/tenants");
 });

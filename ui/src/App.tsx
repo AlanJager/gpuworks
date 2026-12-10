@@ -66,6 +66,7 @@ const CloudProvidersPage = lazyPage(() => import("./pages/CloudProvidersPage"));
 const SettingsPage = lazyPage(() => import("./pages/SettingsPage"));
 const LogsPage = lazyPage(() => import("./pages/LogsPage"));
 const NotFoundPage = lazyPage(() => import("./pages/NotFoundPage"));
+const TenantsPage = lazyPage(() => import("./pages/TenantsPage"));
 const ImagesPage = lazyPage(() => import("./pages/ImagesPage"));
 const StoragePage = lazyPage(() => import("./pages/StoragePage"));
 const NetworksPage = lazyPage(() => import("./pages/networks/NetworksPage"));
@@ -177,6 +178,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
             <Route path="/apikeys" element={<APIKeysPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/tenants" element={<TenantsPage />} />
             {/* Console extensions' pages (ui/src/extensions); none in the community build. */}
             {extensionRoutes().map((route) => (
               <Route key={route.path} path={route.path} element={<ExtensionRoutePage route={route} notFound={<NotFoundPage />} />} />
