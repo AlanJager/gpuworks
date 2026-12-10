@@ -195,7 +195,7 @@ func (a *residencyAdapter) Blocking(id uint) (automation.Blocking, error) {
 	if err != nil || len(refused) == 0 {
 		return automation.Blocking{}, err
 	}
-	targets, blockers, err := planning.YieldTargets(a.store, refused[:1])
+	targets, blockers, err := planning.YieldTargets(a.store, a.orders.Sightings(), refused[:1])
 	if err != nil {
 		return automation.Blocking{}, err
 	}
@@ -246,6 +246,7 @@ func (a *residencyAdapter) Yield(id uint, instances []string, abort bool) (int, 
 	}
 	ordered, refusal, err := planning.OrderSleep(a.store, dep, planning.SleepOrder{
 		Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, instances...), Whole: true,
+		Sightings: a.orders.Sightings(),
 	}, a.host)
 	if refusal != nil {
 		return 0, sleepRefusalErr(refusal)

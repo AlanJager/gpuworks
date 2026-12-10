@@ -198,20 +198,23 @@ func (s *Store) SetDeploymentSleep(id uint, level int) error {
 // puts to sleep, and a deployment-wide wake lifts every instance's hold
 // (Instance.SleepHeld).
 func (s *Store) OrderDeploymentSleep(id uint, level int, mode string) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Update("desired_sleep", level).Error; err != nil {
-			return err
-		}
-		var insts []Instance
-		if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
-			return err
-		}
-		return writeSleepIntent(tx, insts, level, mode, true)
-	})
+	err := s.db.Transaction(func(tx *gorm.DB) error { return orderDeploymentSleep(tx, id, level, mode) })
 	if err == nil {
 		s.Bus.PublishChange("deployment", uintKey(id), "sleep")
 	}
 	return err
+}
+
+// orderDeploymentSleep is OrderDeploymentSleep's write, in tx.
+func orderDeploymentSleep(tx *gorm.DB, id uint, level int, mode string) error {
+	if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Update("desired_sleep", level).Error; err != nil {
+		return err
+	}
+	var insts []Instance
+	if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Find(&insts).Error; err != nil {
+		return err
+	}
+	return writeSleepIntent(tx, insts, level, mode, true)
 }
 
 // OrderInstancesSleep records a sleep (level > 0) or wake (level 0) order for
@@ -230,28 +233,36 @@ func (s *Store) OrderInstancesSleep(depID uint, uuids []string, level int, mode 
 // not held leaves every hold as it was, so the platform putting a replica to
 // sleep neither lifts nor sets an operator's hold (Instance.SleepHeld).
 func (s *Store) OrderInstancesSleepHeld(depID uint, uuids []string, level int, mode string, held bool) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if level == 0 {
-			if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", depID).Update("desired_sleep", 0).Error; err != nil {
-				return err
-			}
-		}
-		var insts []Instance
-		if err := acrossTenants(tx).db.Where("deployment_id = ? AND uuid IN ?", depID, uuids).Find(&insts).Error; err != nil {
-			return err
-		}
-		if len(insts) != len(uuids) {
-			return ErrNotFound
-		}
-		return writeSleepIntent(tx, insts, level, mode, held)
-	})
+	err := s.db.Transaction(func(tx *gorm.DB) error { return orderInstancesSleep(tx, depID, uuids, level, mode, held) })
 	if err == nil {
-		for _, uuid := range uuids {
-			s.Bus.PublishChange("instance", uuid, "desired-state")
-		}
-		s.Bus.PublishChange("deployment", uintKey(depID), "sleep")
+		s.publishInstancesSleep(depID, uuids)
 	}
 	return err
+}
+
+// orderInstancesSleep is OrderInstancesSleepHeld's write, in tx.
+func orderInstancesSleep(tx *gorm.DB, depID uint, uuids []string, level int, mode string, held bool) error {
+	if level == 0 {
+		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", depID).Update("desired_sleep", 0).Error; err != nil {
+			return err
+		}
+	}
+	var insts []Instance
+	if err := acrossTenants(tx).db.Where("deployment_id = ? AND uuid IN ?", depID, uuids).Find(&insts).Error; err != nil {
+		return err
+	}
+	if len(insts) != len(uuids) {
+		return ErrNotFound
+	}
+	return writeSleepIntent(tx, insts, level, mode, held)
+}
+
+// publishInstancesSleep announces an order written on the named instances.
+func (s *Store) publishInstancesSleep(depID uint, uuids []string) {
+	for _, uuid := range uuids {
+		s.Bus.PublishChange("instance", uuid, "desired-state")
+	}
+	s.Bus.PublishChange("deployment", uintKey(depID), "sleep")
 }
 
 // LatestWakeOrderAt is when the newest wake order among the deployment's

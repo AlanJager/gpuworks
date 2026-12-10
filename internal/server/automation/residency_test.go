@@ -67,14 +67,16 @@ func (w *residencyWorld) InstancesInFlight(instances []string) int {
 func (w *residencyWorld) Drain(id uint, instances []string, on bool) {
 	w.drains = append(w.drains, fmt.Sprintf("%d %s %v", id, strings.Join(instances, ","), on))
 }
-func (w *residencyWorld) Wake(id uint, held bool) (WakeResult, error) {
+func (w *residencyWorld) Wake(id uint, held bool, record map[string]any) (WakeResult, error) {
 	w.wakeCalls = append(w.wakeCalls, id)
 	if held {
 		w.heldWakes = append(w.heldWakes, id)
 	}
 	if w.fitsNow[id] {
 		w.asleep[id] = false
-		return WakeResult{Woken: []string{fmt.Sprintf("i-%d", id)}}, nil
+		woken := []string{fmt.Sprintf("i-%d", id)}
+		w.recordWake(id, record, woken)
+		return WakeResult{Woken: woken}, nil
 	}
 	return WakeResult{Waiting: []string{fmt.Sprintf("i-%d", id)}}, nil
 }

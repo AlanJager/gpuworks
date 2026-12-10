@@ -89,7 +89,7 @@ func (r *targetsRig) targets(t *testing.T, dep *store.Deployment) ([]string, []s
 	if len(refused) == 0 {
 		t.Fatal("the wake fits: nothing to yield")
 	}
-	targets, blockers, err := YieldTargets(r.st, refused)
+	targets, blockers, err := YieldTargets(r.st, newSightings(), refused)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -198,6 +198,7 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 	if err := r.st.DB().Create(ordered).Error; err != nil {
 		t.Fatal(err)
 	}
+	seen := newSightings()
 	waking := func() map[string]bool {
 		t.Helper()
 		insts, err := r.st.InstancesForDeployment(big.ID)
@@ -212,7 +213,7 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 		if err != nil || len(refused) == 0 {
 			t.Fatalf("refused %v err=%v, want the wake refused", refused, err)
 		}
-		targets, _, err := YieldTargets(r.st, refused)
+		targets, _, err := YieldTargets(r.st, seen, refused)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -225,11 +226,17 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 	if got := waking(); len(got) != 2 || !got["pair-1"] || got["pair-2"] {
 		t.Fatalf("waking by target = %v, want pair-1 waking and pair-2 not", got)
 	}
-	// Past WakeLandingLimit its wake has failed: it no longer holds a yield
-	// up.
+	// Past WakeLandingLimit, from its order and from when this server first
+	// saw it waking, its wake has failed: it no longer holds a yield up. An
+	// order past the limit that the server has only begun to see still
+	// holds it.
 	if err := r.st.DB().Model(ordered).Update("created_at", time.Now().UTC().Add(-WakeLandingLimit-time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
+	if got := waking(); len(got) != 2 || !got["pair-1"] {
+		t.Fatalf("waking by target, the order past the limit but first seen a moment ago = %v, want pair-1 still waking", got)
+	}
+	seen = seenWakingFor("pair-1", WakeLandingLimit+time.Minute)
 	if got := waking(); len(got) != 2 || got["pair-1"] {
 		t.Fatalf("waking by target past the limit = %v, want pair-1 no longer waking", got)
 	}

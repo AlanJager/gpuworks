@@ -44,7 +44,7 @@ func (a *residencyAdapter) Overlaps(on []automation.Overlap) ([]automation.Overl
 	if err != nil {
 		return nil, err
 	}
-	overlaps, err := planning.Overcommitted(a.store, deps, insts, a.ledger, only, a.now())
+	overlaps, err := planning.Overcommitted(a.store, a.orders.Sightings(), deps, insts, a.ledger, only, a.now())
 	if err != nil {
 		return nil, err
 	}

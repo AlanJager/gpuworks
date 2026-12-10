@@ -4,7 +4,11 @@
 // builds it and the app hands it to the API and the automation.
 package lifecycle
 
-import "sync"
+import (
+	"sync"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
 
 // Orders is a server's order lock and placement hints. Its zero value is
 // ready to use.
@@ -19,6 +23,18 @@ type Orders struct {
 	// hints are the node UUIDs queued for each deployment's next replica
 	// starts, by deployment.
 	hints map[uint][]string
+
+	sightingsOnce sync.Once
+	// sightings is when this server first saw each wake in flight, for a
+	// sleep's guard (Sightings). One not renewed for as long as a wake has
+	// to land (proto.SleepOrderTimeout) starts again.
+	sightings *WakeSightings
+}
+
+// Sightings is the server's WakeSightings, shared by every sleep order.
+func (o *Orders) Sightings() *WakeSightings {
+	o.sightingsOnce.Do(func() { o.sightings = NewWakeSightings(proto.SleepOrderTimeout) })
+	return o.sightings
 }
 
 // Lock takes the order lock and returns its release.

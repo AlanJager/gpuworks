@@ -79,6 +79,10 @@ type SleepOrder struct {
 	// is a batch of its instances: one whose wake has not landed is held
 	// back (SleepOrdered.HeldBack) and the rest sleep.
 	Whole bool
+	// Sightings is when this server first saw each wake in flight
+	// (lifecycle.Orders.Sightings): how long the guard holds an instance
+	// back counts from it when it is later than the order.
+	Sightings WakeSightings
 }
 
 // SleepOrdered is a sleep order written: the level it resolved to, and the
@@ -125,7 +129,7 @@ func OrderSleep(st *store.Store, dep *store.Deployment, order SleepOrder, host H
 	if order.Instances != nil {
 		named = instancesNamed(insts, order.Instances)
 	}
-	held, failed, err := WakesHeldBack(st, dep.ID, insts, named, time.Now())
+	held, failed, err := WakesHeldBack(st, order.Sightings, dep.ID, insts, named, time.Now())
 	if err != nil {
 		return SleepOrdered{}, nil, err
 	}

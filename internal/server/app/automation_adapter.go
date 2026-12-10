@@ -139,7 +139,7 @@ func (a *automationAdapter) Sleep(deploymentID uint, level int, held bool, insta
 	if err != nil {
 		return automation.SleepResult{}, err
 	}
-	order := planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held}
+	order := planning.SleepOrder{Pref: planning.SleepPreference(level), Mode: proto.SleepModeWait, Held: held, Sightings: a.orders.Sightings()}
 	if instances != nil {
 		insts, err := a.store.InstancesForDeployment(deploymentID)
 		if err != nil {
@@ -178,8 +178,9 @@ func (a *automationAdapter) Sleep(deploymentID uint, level int, held bool, insta
 // for room. A held wake (a schedule's) names every sleeper; one a request or
 // a resume drives names only those a request wakes
 // (store.Deployment.WakesOnRequest), so the sleepers an operator or a
-// schedule holds stay asleep and held.
-func (a *automationAdapter) Wake(deploymentID uint, held bool) (automation.WakeResult, error) {
+// schedule holds stay asleep and held. The order is written with its
+// AUTO_WAKE entry (autoWake).
+func (a *automationAdapter) Wake(deploymentID uint, held bool, record map[string]any) (automation.WakeResult, error) {
 	defer a.orders.Lock()()
 	dep, err := a.store.GetDeployment(deploymentID)
 	if err != nil {
@@ -205,7 +206,7 @@ func (a *automationAdapter) Wake(deploymentID uint, held bool) (automation.WakeR
 	var woken []store.Instance
 	var refused []planning.WakeRefusal
 	if len(sleepers) > 0 {
-		woken, refused, err = planning.OrderWake(a.store, dep, match, sleepers, true, whole && len(kept) == 0)
+		woken, refused, err = planning.OrderWake(a.store, dep, match, sleepers, true, whole && len(kept) == 0, autoWake(record))
 		if err != nil {
 			return automation.WakeResult{}, err
 		}
@@ -218,6 +219,12 @@ func (a *automationAdapter) Wake(deploymentID uint, held bool) (automation.WakeR
 		return result, err
 	}
 	return result, nil
+}
+
+// autoWake is the entry the automation's wake is written with: AUTO_WAKE,
+// with the automation's params and the instances woken.
+func autoWake(record map[string]any) store.WakeRecord {
+	return store.WakeRecord{Code: automation.EventAutoWake, Params: record}
 }
 
 // wakesOnRequest are the sleepers a request wakes, and whether they are all
@@ -235,8 +242,9 @@ func wakesOnRequest(dep *store.Deployment, sleepers []store.Instance) ([]store.I
 
 // WakeWaiting wakes the named waiting instances whose GPUs can take them back
 // now. An instance no longer waiting asleep (removed, rebuilt, woken or slept
-// again by an operator) drops out.
-func (a *automationAdapter) WakeWaiting(deploymentID uint, uuids []string) ([]string, error) {
+// again by an operator) drops out. The order is written with its AUTO_WAKE
+// entry (autoWake).
+func (a *automationAdapter) WakeWaiting(deploymentID uint, uuids []string, record map[string]any) ([]string, error) {
 	defer a.orders.Lock()()
 	dep, err := a.store.GetDeployment(deploymentID)
 	if err != nil {
@@ -281,7 +289,7 @@ func (a *automationAdapter) WakeWaiting(deploymentID uint, uuids []string) ([]st
 	if len(waiting) == 0 {
 		return nil, nil
 	}
-	woken, _, err := planning.OrderWake(a.store, dep, match, waiting, true, false)
+	woken, _, err := planning.OrderWake(a.store, dep, match, waiting, true, false, autoWake(record))
 	if err != nil {
 		return nil, err
 	}

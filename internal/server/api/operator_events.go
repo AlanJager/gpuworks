@@ -15,13 +15,18 @@ import (
 // which is not always the caller's: a node's eviction, a platform action,
 // writes on every deployment the node serves, whatever its tenant.
 func (a *apiHandlers) operatorEvent(r *http.Request, dep *store.Deployment, code string, params map[string]any) {
+	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, operatorEventKind(code), code, a.withActor(r, params))
+}
+
+// withActor is params with the user the request names as "actor".
+func (a *apiHandlers) withActor(r *http.Request, params map[string]any) map[string]any {
 	if params == nil {
 		params = map[string]any{}
 	}
 	if claims, ok := a.claimsFromRequest(r); ok && claims.Username != "" {
 		params["actor"] = claims.Username
 	}
-	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, operatorEventKind(code), code, params)
+	return params
 }
 
 // operatorEventKind is the kind the scheduling history's catalogue writes an
@@ -52,11 +57,10 @@ func (a *apiHandlers) sleepOrdered(r *http.Request, dep *store.Deployment, level
 	a.operatorEvent(r, dep, store.EventSleepOrdered, params)
 }
 
-// wakeOrdered records the instances an operator's wake order started waking;
-// an order that woke none (all of them wait for room) leaves no entry here,
-// since the wait has its own.
-func (a *apiHandlers) wakeOrdered(r *http.Request, dep *store.Deployment, instances []string) {
-	if len(instances) > 0 {
-		a.operatorEvent(r, dep, store.EventWakeOrdered, map[string]any{"instances": instances})
-	}
+// wakeOrdered is the entry an operator's wake order is written with
+// (planning.OrderWake): WAKE_ORDERED naming the instances it started waking,
+// in the same transaction as the order. An order that woke none (all of them
+// wait for room) leaves no entry here, since the wait has its own.
+func (a *apiHandlers) wakeOrdered(r *http.Request) store.WakeRecord {
+	return store.WakeRecord{Code: store.EventWakeOrdered, Params: a.withActor(r, nil)}
 }

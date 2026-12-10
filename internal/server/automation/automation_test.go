@@ -95,18 +95,33 @@ func (w *fakeWorld) Sleep(id uint, level int, held bool, instances []string) (Sl
 	}
 	return result, nil
 }
-func (w *fakeWorld) Wake(id uint, held bool) (WakeResult, error) {
+func (w *fakeWorld) Wake(id uint, held bool, record map[string]any) (WakeResult, error) {
 	// A schedule's wake is held: it wakes every sleeper, held or not.
 	order := fmt.Sprintf("wake %d", id)
 	if !held {
 		order += " (request)"
 	}
 	w.orders = append(w.orders, order)
+	if w.wakeErr == nil {
+		w.recordWake(id, record, w.wakeResult.Woken)
+	}
 	return w.wakeResult, w.wakeErr
 }
-func (w *fakeWorld) WakeWaiting(id uint, instances []string) ([]string, error) {
+func (w *fakeWorld) WakeWaiting(id uint, instances []string, record map[string]any) ([]string, error) {
 	w.orders = append(w.orders, fmt.Sprintf("wake-waiting %d %v", id, instances))
+	w.recordWake(id, record, w.fits[id])
 	return w.fits[id], nil
+}
+
+// recordWake is the AUTO_WAKE entry the adapter writes with a wake order
+// that woke instances, the automation's params and the instances woken.
+func (w *fakeWorld) recordWake(id uint, record map[string]any, woken []string) {
+	if len(woken) == 0 {
+		return
+	}
+	params := copyParams(record)
+	params["instances"] = woken
+	w.Record(id, EventAutoWake, params)
 }
 func (w *fakeWorld) EndWaiting(id uint, instances []string) error {
 	w.ended = append(w.ended, instances)

@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/automation"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
@@ -146,11 +147,17 @@ func TestAnOverlapTellsAWakeNotLanded(t *testing.T) {
 	if err := st.OrderInstancesSleep(batch.ID, []string{"batch-1"}, 0, ""); err != nil {
 		t.Fatal(err)
 	}
-	// With no wake order on the timeline it is past planning.WakeLandingLimit:
-	// not waking.
-	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 1 || overlaps[0].Holders[1].Waking {
-		t.Fatalf("overlaps with no wake order recorded = %+v err=%v, want batch not waking", overlaps, err)
+	// With no wake order on the timeline, missing evidence is not the limit
+	// passing: it is waking for the limit from when this server first saw it
+	// so, and not once it has seen it so for longer.
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 1 || !overlaps[0].Holders[1].Waking {
+		t.Fatalf("overlaps with no wake order recorded = %+v err=%v, want batch waking", overlaps, err)
 	}
+	seenWakingFor(res.orders, "batch-1", planning.WakeLandingLimit+time.Minute)
+	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 1 || overlaps[0].Holders[1].Waking {
+		t.Fatalf("overlaps with no wake order, seen waking past the limit = %+v err=%v, want batch not waking", overlaps, err)
+	}
+	res.orders.Sightings().Landed("batch-1")
 	st.AddDeploymentEventCode(batch.TenantID, batch.ID, store.EventKindLifecycle, store.EventWakeOrdered, map[string]any{"instances": []string{"batch-1"}})
 	overlaps, err := res.Overlaps(nil)
 	if err != nil || len(overlaps) != 1 || len(overlaps[0].Holders) != 2 || !overlaps[0].Holders[1].Waking || overlaps[0].Holders[0].Waking {

@@ -59,19 +59,18 @@ func wakeWaitParams(w http.ResponseWriter, r *http.Request) (wakeWaitHow, bool) 
 // they need to sleep. A yield whose occupants cannot all sleep changes
 // nothing (409). The caller holds the lifecycle lock.
 func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *store.Deployment, match planning.UnitMatch, named []store.Instance, whole bool, how wakeWaitHow) {
-	woken, refused, err := planning.OrderWake(a.d.Store, dep, match, named, true, whole)
+	woken, refused, err := planning.OrderWake(a.d.Store, dep, match, named, true, whole, a.wakeOrdered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	result := dto.WakeWaitResult{Status: "waking", Woken: uuidsOf(woken), Waiting: []string{}, Yielded: []string{}, YieldedHeld: []string{}}
-	a.wakeOrdered(r, dep, result.Woken)
 	if len(refused) == 0 {
 		writeJSON(w, http.StatusOK, result)
 		return
 	}
 	if how.yield {
-		targets, blockers, err := planning.YieldTargets(a.d.Store, refused)
+		targets, blockers, err := planning.YieldTargets(a.d.Store, a.d.Orders.Sightings(), refused)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -115,6 +114,7 @@ func (a *apiHandlers) wakeAndWait(w http.ResponseWriter, r *http.Request, dep *s
 			wakes := planning.OperatorSleepWakesOnRequest(target.Deployment)
 			ordered, refusal, err := planning.OrderSleep(a.d.Store, target.Deployment, planning.SleepOrder{
 				Pref: how.yieldPref, Mode: proto.SleepModeWait, Held: !wakes, Instances: uuidsOf(target.Members), Whole: true,
+				Sightings: a.d.Orders.Sightings(),
 			}, a.hostMemory)
 			if err != nil {
 				writeReplicaOrderErr(w, err)
@@ -173,7 +173,7 @@ func (a *apiHandlers) refuseYieldWhileWaking(w http.ResponseWriter, dep *store.D
 			writeErr(w, http.StatusInternalServerError, err)
 			return true
 		}
-		held, _, err := planning.WakesHeldBack(a.d.Store, target.Deployment.ID, insts, target.Members, now)
+		held, _, err := planning.WakesHeldBack(a.d.Store, a.d.Orders.Sightings(), target.Deployment.ID, insts, target.Members, now)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return true

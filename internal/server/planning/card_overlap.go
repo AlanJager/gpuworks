@@ -74,8 +74,9 @@ type CardOverlap struct {
 // at. deps are the deployments of insts, by id, and insts all their
 // instances (a member's wake is read against its deployment's). It reads a
 // ledger only for a node with such a card, and the timeline only for an
-// instance whose wake is in flight.
-func Overcommitted(st wakeOrderReads, deps map[uint]*store.Deployment, insts []store.Instance, ledger func(nodeID uint) (map[int]GPUAllocation, error), only map[Card]bool, now time.Time) ([]CardOverlap, error) {
+// instance whose wake is in flight; sightings is the server's
+// (lifecycle.Orders.Sightings).
+func Overcommitted(st wakeOrderReads, sightings WakeSightings, deps map[uint]*store.Deployment, insts []store.Instance, ledger func(nodeID uint) (map[int]GPUAllocation, error), only map[Card]bool, now time.Time) ([]CardOverlap, error) {
 	together := AwakeTogether(insts)
 	cards := make([]Card, 0, len(together))
 	for card := range together {
@@ -128,7 +129,7 @@ func Overcommitted(st wakeOrderReads, deps map[uint]*store.Deployment, insts []s
 			m.Instances = append(m.Instances, in.UUID)
 			m.Starting = m.Starting || InstanceStarting(in)
 			if !m.Waking {
-				waking, err := WakeHeldBack(st, dep.ID, byDeployment[dep.ID], in, now)
+				waking, err := WakeHeldBack(st, sightings, dep.ID, byDeployment[dep.ID], in, now)
 				if err != nil {
 					return nil, err
 				}

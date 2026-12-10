@@ -22,6 +22,16 @@ func wakeOrderedAgo(t *testing.T, st *store.Store, depID uint, ago time.Duration
 	}
 }
 
+// seenWakingFor makes the server have seen uuid's wake in flight for the
+// last ago, as repeated sleeps would: the guard counts the limit from the
+// later of the order and that first sighting.
+func seenWakingFor(h *apiHandlers, uuid string, ago time.Duration) {
+	now := time.Now()
+	for at := now.Add(-ago); !at.After(now); at = at.Add(4 * time.Minute) {
+		h.d.Orders.Sightings().Sighted(uuid, at)
+	}
+}
+
 // waitedOf reads waited_sec off a refusal body and checks it is the wake's
 // age, so the literal comparison can use it.
 func waitedOf(t *testing.T, body string, from, to int) int {
@@ -100,9 +110,11 @@ func TestASleepOfInstancesStillWakingHoldsThemBackAsWireJSON(t *testing.T) {
 		t.Fatalf("a sleep that held a replica back set the deployment level to %d", got.DesiredSleep)
 	}
 
-	// The limit passes with the wake still not landed: the replica's sleep
+	// The limit passes with the wake still not landed - past its order, and
+	// for as long since the server first saw it waking: the replica's sleep
 	// goes ahead.
 	wakeOrderedAgo(t, f.st, dep.ID, 11*time.Minute)
+	seenWakingFor(f.h, "plain-0", 11*time.Minute)
 	if rec := instanceRequest(f.h.sleepInstance, "plain-0", ""); rec.Code != http.StatusOK || sleepIntent(t, f.st, "plain-0") == 0 {
 		t.Fatalf("past the limit: %d %s", rec.Code, rec.Body)
 	}

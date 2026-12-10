@@ -104,6 +104,7 @@ func wakeOnRequestParam(w http.ResponseWriter, r *http.Request, dep *store.Deplo
 // storeErr. It writes the response unless the order was written, and
 // returns what was written.
 func (a *apiHandlers) orderSleep(w http.ResponseWriter, dep *store.Deployment, order planning.SleepOrder, storeErr func(http.ResponseWriter, error)) (planning.SleepOrdered, bool) {
+	order.Sightings = a.d.Orders.Sightings()
 	ordered, refusal, err := planning.OrderSleep(a.d.Store, dep, order, a.hostMemory)
 	if err != nil {
 		storeErr(w, err)
@@ -221,7 +222,7 @@ func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
 		a.wakeAndWait(w, r, dep, match, named, role == "", how)
 		return
 	}
-	woken, refused, err := planning.OrderWake(a.d.Store, dep, match, named, partial, role == "")
+	woken, refused, err := planning.OrderWake(a.d.Store, dep, match, named, partial, role == "", a.wakeOrdered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -230,7 +231,6 @@ func (a *apiHandlers) wakeDeployment(w http.ResponseWriter, r *http.Request) {
 		writeWakeRefusal(w, refused)
 		return
 	}
-	a.wakeOrdered(r, dep, uuidsOf(woken))
 	result := dto.WakeResult{Status: "waking"}
 	if partial {
 		result.Woken = uuidsOf(woken)

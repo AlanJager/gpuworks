@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/lifecycle"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
@@ -27,6 +28,22 @@ func stillWaking(t *testing.T, st *store.Store, dep *store.Deployment, uuid stri
 		Data: `{"instances":["` + uuid + `"]}`, CreatedAt: time.Now().UTC().Add(-ago)}).Error; err != nil {
 		t.Fatal(err)
 	}
+}
+
+// newSightings is a server's memory of the wakes it saw in flight, as
+// lifecycle.Orders keeps it.
+func newSightings() WakeSightings { return lifecycle.NewWakeSightings(proto.SleepOrderTimeout) }
+
+// seenWakingFor is a server that has seen uuid's wake in flight for the
+// last ago, looking again every few minutes, as a sleep retried by the
+// arbiter or a schedule does.
+func seenWakingFor(uuid string, ago time.Duration) WakeSightings {
+	seen := newSightings()
+	now := time.Now()
+	for at := now.Add(-ago); at.Before(now); at = at.Add(4 * time.Minute) {
+		seen.Sighted(uuid, at)
+	}
+	return seen
 }
 
 func sleepIntentOf(t *testing.T, st *store.Store, uuid string) int {
@@ -75,7 +92,10 @@ func TestOrderSleepRefusesAnInstanceStillWaking(t *testing.T) {
 		"a yield naming the instance":                {Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}, Whole: true},
 		"an idle sleep of the sleepers":              {Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeWait},
 	}
+	seen := newSightings()
 	for name, order := range orders {
+		order.Sightings = seen
+		orders[name] = order
 		ordered, refusal, err := OrderSleep(st, dep, order, nil)
 		if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight || ordered.Level != 0 {
 			t.Fatalf("%s: ordered %+v refusal %+v err %v", name, ordered, refusal, err)
@@ -103,7 +123,7 @@ func TestOrderSleepRefusesAnInstanceStillWaking(t *testing.T) {
 	if err := st.UpdateInstanceStatus(proto.InstanceStatus{UUID: "residue-1", State: proto.InstRunning, SleepLevel: 0}); err != nil {
 		t.Fatal(err)
 	}
-	ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil)
+	ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: seen}, nil)
 	if err != nil || refusal != nil || ordered.Level != proto.SleepLevelL2 || sleepIntentOf(t, st, "residue-1") != proto.SleepLevelL2 {
 		t.Fatalf("after the wake landed: %+v refusal %+v err %v intent %d", ordered, refusal, err, sleepIntentOf(t, st, "residue-1"))
 	}
@@ -112,16 +132,19 @@ func TestOrderSleepRefusesAnInstanceStillWaking(t *testing.T) {
 	}
 }
 
-// A wake not landed within WakeLandingLimit has failed: it holds nothing
+// A wake not landed within WakeLandingLimit of the later of its order and
+// the server's first sighting of it in flight has failed: it holds nothing
 // back, so the sleep goes ahead, and WAKE_NOT_LANDED is recorded once - with
 // waited_sec when the timeline says when the wake was ordered, without it
-// when no order is on the timeline at all (older than the lookback).
+// when no order is on the timeline (one older than the lookback, or written
+// before the order and its entry went together).
 func TestOrderSleepGoesAheadOverAWakeNotLandedWithinTheLimit(t *testing.T) {
 	for name, ago := range map[string]time.Duration{"past the limit": WakeLandingLimit + time.Minute, "no order on the timeline": 0} {
 		t.Run(name, func(t *testing.T) {
 			st, _, dep := residueFixture(t, 40<<30, "bfloat16")
 			stillWaking(t, st, dep, "residue-1", ago)
-			ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}, Whole: true}, nil)
+			seen := seenWakingFor("residue-1", WakeLandingLimit+time.Minute)
+			ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelAuto, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}, Whole: true, Sightings: seen}, nil)
 			if err != nil || refusal != nil || len(ordered.HeldBack) != 0 || ordered.Level == 0 || sleepIntentOf(t, st, "residue-1") != ordered.Level {
 				t.Fatalf("ordered %+v refusal %+v err %v intent %d", ordered, refusal, err, sleepIntentOf(t, st, "residue-1"))
 			}
@@ -138,13 +161,51 @@ func TestOrderSleepGoesAheadOverAWakeNotLandedWithinTheLimit(t *testing.T) {
 				t.Fatalf("waited_sec %v (%v), want it only from a wake order on the timeline", p["waited_sec"], known)
 			}
 			// Asleep now: a later order has no failed wake to record.
-			if _, _, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil); err != nil {
+			if _, _, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: seen}, nil); err != nil {
 				t.Fatal(err)
 			}
 			if got := wakesNotLanded(t, st, dep); len(got) != 1 {
 				t.Fatalf("WAKE_NOT_LANDED recorded again: %v", got)
 			}
 		})
+	}
+}
+
+// Missing evidence is never read as the limit having passed: a server that
+// has just begun to see a wake in flight holds the instance back for the
+// limit from then, whether the timeline names no order (the entry was lost:
+// a term ended, or a write failed, between the order and its entry, before
+// the two were written together) or an order older than the limit (a server
+// that took over). Once it has seen the wake in flight for the limit, the
+// sleep goes ahead with one WAKE_NOT_LANDED. Asked without the server's
+// sightings, the guard fails rather than guess.
+func TestOrderSleepCountsTheLimitFromTheLaterOfTheOrderAndTheFirstSighting(t *testing.T) {
+	for name, ago := range map[string]time.Duration{"no order on the timeline": 0, "an order past the limit": WakeLandingLimit + time.Minute} {
+		t.Run(name, func(t *testing.T) {
+			st, _, dep := residueFixture(t, 40<<30, "bfloat16")
+			stillWaking(t, st, dep, "residue-1", ago)
+			order := SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: newSightings()}
+			_, refusal, err := OrderSleep(st, dep, order, nil)
+			if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight || sleepIntentOf(t, st, "residue-1") != 0 {
+				t.Fatalf("first sighting: refusal %+v err %v intent %d, want SLEEP_WAKE_IN_FLIGHT and no sleep", refusal, err, sleepIntentOf(t, st, "residue-1"))
+			}
+			if got := wakesNotLanded(t, st, dep); len(got) != 0 {
+				t.Fatalf("WAKE_NOT_LANDED %v on the first sighting", got)
+			}
+			order.Sightings = seenWakingFor("residue-1", WakeLandingLimit+time.Minute)
+			ordered, refusal, err := OrderSleep(st, dep, order, nil)
+			if err != nil || refusal != nil || ordered.Level != proto.SleepLevelL2 || sleepIntentOf(t, st, "residue-1") != proto.SleepLevelL2 {
+				t.Fatalf("seen past the limit: %+v refusal %+v err %v", ordered, refusal, err)
+			}
+			if got := wakesNotLanded(t, st, dep); len(got) != 1 {
+				t.Fatalf("WAKE_NOT_LANDED = %v, want one", got)
+			}
+		})
+	}
+	st, _, dep := residueFixture(t, 40<<30, "bfloat16")
+	stillWaking(t, st, dep, "residue-1", time.Minute)
+	if _, _, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil); !errors.Is(err, errNoWakeSightings) {
+		t.Fatalf("without sightings: err %v, want errNoWakeSightings", err)
 	}
 }
 
@@ -170,7 +231,8 @@ func TestOrderSleepHoldsBackOnlyTheInstancesStillWaking(t *testing.T) {
 	}
 	stillWaking(t, st, dep, "residue-1", time.Minute)
 
-	whole := SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Instances: []string{"residue-1", "residue-2"}, Whole: true}
+	seen := newSightings()
+	whole := SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Instances: []string{"residue-1", "residue-2"}, Whole: true, Sightings: seen}
 	if _, refusal, err := OrderSleep(st, dep, whole, nil); err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight {
 		t.Fatalf("a whole order: refusal %+v err %v, want SLEEP_WAKE_IN_FLIGHT", refusal, err)
 	}
@@ -178,7 +240,7 @@ func TestOrderSleepHoldsBackOnlyTheInstancesStillWaking(t *testing.T) {
 		t.Fatal("a refused whole order put residue-2 to sleep")
 	}
 
-	ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil)
+	ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: seen}, nil)
 	if err != nil || refusal != nil {
 		t.Fatalf("refusal %+v err %v", refusal, err)
 	}

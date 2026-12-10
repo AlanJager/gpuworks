@@ -73,7 +73,7 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 		a.wakeAndWait(w, r, dep, match, members, false, how)
 		return
 	}
-	woken, refused, err := planning.OrderWake(a.d.Store, dep, match, members, false, false)
+	_, refused, err := planning.OrderWake(a.d.Store, dep, match, members, false, false, a.wakeOrdered(r))
 	if err != nil {
 		writeReplicaOrderErr(w, err)
 		return
@@ -82,7 +82,6 @@ func (a *apiHandlers) wakeInstance(w http.ResponseWriter, r *http.Request) {
 		writeWakeRefusal(w, refused)
 		return
 	}
-	a.wakeOrdered(r, dep, uuidsOf(woken))
 	writeJSON(w, http.StatusOK, dto.WakeResult{Status: "waking", Instances: uuidsOf(members)})
 }
 

@@ -74,10 +74,13 @@ type Actions interface {
 	// waiting for room. A held wake (a schedule's) wakes every sleeper and
 	// lifts their holds; one a request or a resume drives wakes only the
 	// sleepers a request wakes (store.Deployment.WakesOnRequest), and an
-	// operator's or a schedule's sleepers stay asleep.
-	Wake(deploymentID uint, held bool) (WakeResult, error)
-	// WakeWaiting wakes the named waiting instances that fit now.
-	WakeWaiting(deploymentID uint, instances []string) ([]string, error)
+	// operator's or a schedule's sleepers stay asleep. The order is written
+	// with its AUTO_WAKE entry, record and the instances woken, in one
+	// transaction: a sleep's guard reads when the wake was ordered from it.
+	Wake(deploymentID uint, held bool, record map[string]any) (WakeResult, error)
+	// WakeWaiting wakes the named waiting instances that fit now, written
+	// with their AUTO_WAKE entry as Wake is.
+	WakeWaiting(deploymentID uint, instances []string, record map[string]any) ([]string, error)
 	// EndWaiting gives up the named instances' wait.
 	EndWaiting(deploymentID uint, instances []string) error
 	// ScaleReplicas sets the deployment's replica count; of a PD deployment,
@@ -252,22 +255,21 @@ func (e *Evaluator) waitingWakesOf(now time.Time, only map[uint]bool) {
 			})
 			continue
 		}
-		woken, err := e.actions.WakeWaiting(w.DeploymentID, w.Instances)
+		trigger := TriggerWakeWaiting
+		if e.res != nil {
+			if why, ok := e.res.wakeTrigger[w.DeploymentID]; ok {
+				trigger = why
+			}
+		}
+		woken, err := e.actions.WakeWaiting(w.DeploymentID, w.Instances, map[string]any{"trigger": trigger})
 		if err != nil {
 			e.log.Warn("automation: wake waiting instances", "deployment", w.DeploymentID, "err", err)
 			continue
 		}
-		if len(woken) > 0 {
-			trigger := TriggerWakeWaiting
-			if e.res != nil {
-				if why, ok := e.res.wakeTrigger[w.DeploymentID]; ok {
-					trigger = why
-					delete(e.res.wakeTrigger, w.DeploymentID)
-				}
-				e.res.awakeAt[w.DeploymentID] = now
-				delete(e.res.preempted, w.DeploymentID)
-			}
-			e.actions.Record(w.DeploymentID, EventAutoWake, map[string]any{"trigger": trigger, "instances": woken})
+		if len(woken) > 0 && e.res != nil {
+			delete(e.res.wakeTrigger, w.DeploymentID)
+			e.res.awakeAt[w.DeploymentID] = now
+			delete(e.res.preempted, w.DeploymentID)
 		}
 	}
 }
@@ -341,12 +343,7 @@ func (e *Evaluator) carry(s Schedule, at time.Time) {
 		err = e.sleepScheduled(s, at, nil, params)
 	case "wake":
 		var result WakeResult
-		if result, err = e.actions.Wake(s.DeploymentID, true); err == nil {
-			if len(result.Woken) > 0 {
-				woke := copyParams(params)
-				woke["instances"] = result.Woken
-				e.actions.Record(s.DeploymentID, EventAutoWake, woke)
-			}
+		if result, err = e.actions.Wake(s.DeploymentID, true, copyParams(params)); err == nil {
 			if len(result.Waiting) > 0 {
 				waiting := copyParams(params)
 				waiting["instances"] = result.Waiting

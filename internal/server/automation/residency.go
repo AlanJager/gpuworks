@@ -310,14 +310,13 @@ func (e *Evaluator) orderWake(now time.Time, w waiting) bool {
 	if w.resume {
 		trigger = TriggerResume
 	}
-	result, err := e.actions.Wake(w.id, false)
+	result, err := e.actions.Wake(w.id, false, map[string]any{"trigger": trigger})
 	if err != nil {
 		e.log.Warn("automation: wake a deployment a request waits for", "deployment", w.id, "err", err)
 		return false
 	}
 	r.wokeAt[w.id] = now
 	if len(result.Woken) > 0 {
-		e.actions.Record(w.id, EventAutoWake, map[string]any{"trigger": trigger, "instances": result.Woken})
 		r.awakeAt[w.id] = now
 		delete(r.preempted, w.id)
 		return false
