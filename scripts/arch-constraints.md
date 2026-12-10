@@ -1854,7 +1854,7 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 收紧到 18：`logs.db`、`metrics.db` 由 `app.TestLogsAndMetricsAnOldLeaderTookInReadOnTheNewLeader`，`ux.db`、`diagnostics/bundles/`
 由 `app.TestRequestsAndBundlesAnOldLeaderKeptReadOnTheNewLeader` 覆盖（三成员真实数据库与成员通道，换主后在新 leader 上读，旧 leader 停下时读到的是缺口并点名它）。
 
-### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797）
+### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797；排除移到 serve 打开时的 `readyDataFiles`，2026-12-10，ADR 0136）
 
 意图：控制面集群上，日志（`logs.db`）、指标样本（`metrics.db`）与请求记录（`ux.db`）是成员本地数据，留在接收它的成员上；
 读取要经 `internal/server/obsfan` 问每个成员、按时间合并，并带出 `partial` 与 `unavailable_members`
@@ -1865,7 +1865,7 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 
 ```sh
 grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
-  | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+  | sed -E 's/^(internal\/server\/app\/monitor_requests\.go:[0-9]+:.*)readyDataFiles\(ctx, a\.store, a\.log, dataFile\{"ux\.db", a\.obs\.UX\(\)\}/\1readyDataFiles(ctx, a.store, a.log, /' \
   | grep -E '\.(TSDB|Logs|UX)\(\)' \
   | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
   | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
@@ -1876,8 +1876,14 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
 排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
 （`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`，直接调用或作为函数值交出去都算写入）；`app/diagnostics.go`
 （诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）；
-启动时数据文件租户检查 `checkDataFileTenancy(…)` 里交给它的 `tenancyFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：它只读本成员自己这份文件的租户记录，与数据库里的标记比对，同 `app/diagnostics.go` 的理由；
-只去掉这个参数后再按行计一次，同一行上别的读取、别处的 `tenancyFile` 照样计数；回落条件：`checkDataFileTenancy` 从这个存储读的不止租户记录时，去掉这条排除）。
+serve 打开时 `app/monitor_requests.go` 里 `readyDataFiles(…)` 交给它的 `dataFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：原先排除的是同一处启动检查 `checkDataFileTenancy` 的 `tenancyFile` 参数；
+[ADR 0136](../docs/adr/0136-tenant-accounts-sign-in-and-compatibility.md)「后果」2026-12-10 的修订要每个成员在 serve 打开时读出自己文件里点名的最大 id，以提升主库的自增序列，
+所以这一处现在读本成员自己这份文件的租户记录与最大 id，同 `app/diagnostics.go` 的理由，不是回答请求的读取。
+这条排除管两件事：一是 serve 打开时读租户记录与最大 id；二是 `readyDataFiles` 返回的提升函数，它只写同一条租户记录（含 `RaiseTenancy` 在同一事务里标的 `user_version`），
+只由建租户调用（`ServerSettings.RaiseDataFileTenancy`，ADR 0136 决策 11.6），所以请求路径 `POST /api/v1/tenants` 经它写本成员的文件是这条排除明说允许的，不是绕过计数；
+`app/data_file_raise_test.go` 的 `TestTheDataFileRaiseWritesOnlyTheTenancyRecord` 钉住它只改租户记录。
+只在这个文件的这次调用里去掉这个参数后再按行计一次，同一行上别的读取、别处对 `readyDataFiles` 的调用照样计数；
+回落条件：`readyDataFiles` 读的超出租户记录与最大 id，或者提升函数写了租户记录以外的任何东西，或者两者之一在 serve 打开与建租户以外的地方被调用时，去掉这条排除）。
 初值 13：改动前 master 上实测 17 处，第一个提交把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
 第二个提交把监控中心（指标与请求记录）、`MetricsLatest` 与主机内存、AI 助手的种子日志、体验环境的历史、PD 校验的 RDMA 读数、
 用户体验改进计划的请求计数与数据保留页的最早日期也改经 `obsfan`，并把写入函数当值交出去的 `UX().Observe` 从计数里排除（误报，修模式），收紧到 2。

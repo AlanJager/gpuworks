@@ -1,0 +1,40 @@
+{
+  "menu": "Tenants",
+  "title": "Tenants",
+  "description": "Each tenant has its own accounts, and its users sign in on its own page.",
+  "create": "Create tenant",
+  "loadFailed": "Could not load the tenants.",
+  "column": {
+    "name": "Name",
+    "slug": "Slug",
+    "signInPage": "Sign-in page",
+    "state": "State",
+    "created": "Created",
+    "actions": "Actions"
+  },
+  "state": {
+    "enabled": "Enabled"
+  },
+  "rename": "Rename",
+  "renameTenant": "Rename {{name}}",
+  "createDialog": {
+    "title": "Create tenant",
+    "slug": "Slug",
+    "slugHint": "Part of the tenant's sign-in page address. It cannot be changed later.",
+    "name": "Name",
+    "admin": "First administrator",
+    "adminHint": "Optional. Leave the username empty to add an administrator later.",
+    "username": "Username",
+    "password": "Password",
+    "passwordHint": "Optional. Without one, the administrator signs in through a linked identity.",
+    "displayName": "Display name",
+    "submit": "Create"
+  },
+  "created": "{{name}} created. Its users sign in at {{path}}.",
+  "renameDialog": {
+    "title": "Rename tenant",
+    "name": "Name",
+    "submit": "Save"
+  },
+  "renamed": "Tenant renamed."
+}

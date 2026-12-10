@@ -45,7 +45,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
 
-	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?}`",
+	"/api/v1/auth/sign-in-options": "登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式",
 
 	"/api/v1/auth/sign-in/start": "通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由",
 
@@ -346,6 +346,10 @@ var routeDocs = map[string]string{
 	"/api/v1/storages/{}/model-files": "存储里的模型文件：共享存储每个模型一行，本地存储与 `nfs_cache` 的节点缓存每台节点一行（含最近使用时间与绑定的部署）",
 
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
+
+	"/api/v1/tenants": "按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`）",
+
+	"/api/v1/tenants/{}": "读一个租户",
 
 	"/api/v1/terminal/sessions": "终端会话审计记录（仅元数据，不留终端内容）",
 

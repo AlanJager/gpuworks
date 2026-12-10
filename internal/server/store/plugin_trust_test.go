@@ -20,7 +20,7 @@ import (
 // database carries (migration 257, ADR 0094 decision 7.4; migration 261,
 // ADR 0100 decision 9).
 var (
-	tenancyMarker       = extapi.Marker{Name: TenancyMarker, Version: TenancyMarkerVersion, WrittenBy: version.Version}
+	tenancyMarker       = extapi.Marker{Name: TenancyMarker, Version: OneTenantMarkerVersion, WrittenBy: version.Version}
 	accountStatesMarker = extapi.Marker{Name: AccountStatesMarker, Version: AccountStatesMarkerVersion, WrittenBy: version.Version}
 )
 

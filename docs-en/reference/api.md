@@ -137,7 +137,7 @@ Changes to pull credentials, networks and their attachments, node labels, storag
 | POST | `/api/v1/auth/activity` | Report real activity and extend the idle timeout; no request body; returns 204 on success | Management session |
 | POST | `/api/v1/auth/password` | Change the signed-in user's own password; on success all of that user's management sessions end | Management session |
 | PUT | `/api/v1/auth/display-name` | Set the current account's own display name: `{display_name}`; returns the same shape as `auth/me`. Open only to an account linked to no external identity | Management session |
-| GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | None |
+| GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`; `?tenant=<slug>` gives those of the tenant sign-in page `/t/<slug>/login` | None |
 | GET | `/api/v1/auth/sign-in/start?source=<source>` | Start of a sign-in through an identity connector: sets the browser-binding cookie and redirects (302) to the connector's start route | None |
 | GET | `/api/v1/auth/complete?ticket=<ticket>` | Redeems the sign-in ticket in the browser that started the sign-in, creates the session and redirects (302) to the console | None (browser-binding cookie) |
 
@@ -150,6 +150,7 @@ There are no path or query parameters.
 |---|---|---|
 | `username` | String, required | Username; leading and trailing whitespace is trimmed for lookup; up to 256 characters; must not contain control characters |
 | `password` | String, required | The user's password, validated as provided without trimming whitespace |
+| `tenant` | String, optional | The slug of the account's tenant, from the sign-in page's path `/t/<slug>/login`; absent or `""` for the default tenant ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 3.1). The account is looked up in that tenant only; a slug no tenant has is answered `401 INVALID_CREDENTIALS`, as a wrong username or password, after hashing the password once as for an unknown username, so neither the answer nor its time tells whether the tenant exists; the throttle counts it against the account under that slug, as for an unknown username |
 
 The request body is limited to 1 MiB and must be a single JSON object, not multiple concatenated JSON values.
 Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Example response structure:
@@ -164,14 +165,15 @@ Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Examp
 `token` is the JWT for subsequent requests; `user` contains the user ID, username, and role (`admin` or `user`).
 For a complete request example, see [Set the Address and Log In](api-conventions.md#1-设置地址并登录).
 
-`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128}}`.
+`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`.
+`tenant` is the tenant the account is in, which is the tenant of the session whatever sign-in page it started from; the console shows from it which tenant the caller is signed in to. `tenant.sign_in_path` is that tenant's sign-in page (`/login` for the default tenant, `/t/<slug>/login` for any other), where the console returns after signing out.
 `display_name` is the account's [display name](#显示名), `""` when it has none. `can_set_display_name` says whether the current request can change its own display name with `PUT /api/v1/auth/display-name`: `true` for a login session of an account linked to no external identity; always `false` for a platform API token. The console offers the entry by it alone.
 `local_admin` says whether this request has the plugin host's local administrator floor (see [Installable extensions](../dev/extensions.md#本地管理员兜底)): it is `true` only for a user whose role is `admin`, who is marked a local administrator in the database, and who calls with a login session; a platform API token always reads `false`. It is for display only.
 The Cookie is set to `HttpOnly` and `SameSite=Lax` and stores an opaque session credential, not a JWT.
 When a request includes both Bearer and Cookie credentials, Bearer takes precedence; an invalid Bearer does not fall back to the Cookie.
 
 An incorrect username or password returns `401 INVALID_CREDENTIALS`; overly frequent login attempts return `429 LOGIN_THROTTLED`.
-Wait for the number of seconds specified by the `Retry-After` response header before retrying. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
+Wait for the number of seconds specified by the `Retry-After` response header before retrying. Failures count against the account in its tenant: guesses at one tenant's account do not slow another tenant's account of the same name, and the same account's password change (`POST /api/v1/auth/password`) shares the count with its sign-in. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
 `auth.local_password` in `server.yaml` is `local_admin` and the user is not a local administrator, it returns `403 LOCAL_PASSWORD_DISABLED`
 (all of these are judged only after the password checks out, so none tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
 
@@ -194,6 +196,7 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
 | `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
+| `tenant` | With `?tenant=<slug>`, the tenant this sign-in page signs in to, `{slug, name}`; the default tenant's `/login` (no parameter) has no such field. A slug no tenant has (an empty one included) returns `404 TENANT_NOT_FOUND` (`params.slug`), and the parameter given more than once returns `400 FIELD_INVALID`. Only someone who knows a slug sees the tenant's name; there is no list of tenants. Connector entries appear on every tenant's sign-in page, and a sign-in through a connector lands in the tenant its sign-in ticket names, whatever the page (ADR 0136 decision 4) |
 | `notice` | When `local_password` is `local_admin` and no connector is available now, why nobody but the local administrators can sign in, for the sign-in page to say: `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when connectors offer entries that are not available now (their feature is locked or hidden), `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}` when no connector offers one at all; absent otherwise |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
@@ -244,7 +247,7 @@ Both passwords are checked in the same request, and every error returns 400:
 | The new password has control characters or is not valid UTF-8 | `PASSWORD_CHARACTERS` | |
 | The new password is the current one | `PASSWORD_UNCHANGED` | Judged only when the current password is right |
 
-Checking the current password shares the login throttle (counted per source address and username); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
+Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
 
 ### When Sessions Expire
 
@@ -336,6 +339,42 @@ A display name is an optional, human-readable name on an account ([ADR 0135](../
 - Three sources write it: an administrator with `PUT /api/v1/users/{id}/display-name`; an identity connector from the identity source's profile when it creates an account and at directory sync (never an administrator's, see [installable extensions](../dev/extensions.md#身份连接器)); an account linked to no external identity changes its own with `PUT /api/v1/auth/display-name`.
 - An account linked to an external identity that changes its own display name gets `403 DISPLAY_NAME_SET_BY_IDENTITY_SOURCE`: the identity source decides it, and the next sync would write over it; an administrator can still change it.
 - Each change writes an `account changed` log line with `action` `display_name`, without the new or the old value.
+
+## Tenants (Tenants)
+
+A platform administrator creates tenants here, reads them and renames them ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 11). All four routes take the action `tenants.manage` (platform scope, administrator level), so only a platform administrator calls them: a member of the default tenant gets `403 ADMINISTRATOR_REQUIRED`, and a caller of another tenant (its administrators included) gets `403 ACTION_NOT_ALLOWED{action}`. Tenants are never deleted, and cannot be disabled yet.
+
+| Method | Path | Description | Authentication |
+|---|---|---|---|
+| GET | `/api/v1/tenants` | Every tenant in id order (the default tenant first): `{items:[tenant], total, actions:{can_create}, create_refusal}`. With `page` or `page_size` (1 to 200 a page, 50 by default) only that page: `{items, page, page_size, total, actions, create_refusal}`; `q` and `state` are not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
+| POST | `/api/v1/tenants` | Create a tenant: `{slug, name, admin?: {username, password?, display_name?}}`. With `admin`, the same transaction creates that account by the rules of `POST /api/v1/users` and makes it the new tenant's administrator; when any step is refused, nothing is created. Returns 201 with the tenant and `admin` (the account created, with the fields of the account list; `null` when none was asked for) | Administrator login session |
+| GET | `/api/v1/tenants/{id}` | Read one tenant | Administrator login session |
+| PATCH | `/api/v1/tenants/{id}` | Rename a tenant: `{name}`. Only `name` changes; `slug` never does once the tenant exists. The same name writes nothing. Returns the tenant as it is now | Administrator login session |
+
+The tenant's fields:
+
+| Field | Meaning |
+|---|---|
+| `id` | The tenant id; the default tenant's is 1 |
+| `slug` | Its name in the sign-in path; it never changes |
+| `name` | Its display name |
+| `state` | Always `enabled` for now: tenants cannot be disabled yet |
+| `created_at` | When the tenant was created (UTC) |
+| `sign_in_path` | The page where the tenant's users sign in: `/login` for the default tenant, `/t/<slug>/login` for another |
+| `actions` | What can be done now: `{can_rename, can_disable, can_enable}`; `can_rename` is `false` while the server is limited (read-only or locked); tenants cannot be disabled yet, so the last two are always `false` |
+
+The list's `actions.can_create` says whether `POST /api/v1/tenants` would create a tenant now; when it would not, `create_refusal` is the refusal it would answer, `{code, params?, message}`, and otherwise `null`. The console shows the refusal before anything is submitted.
+
+```json
+{"items":[{"id":1,"slug":"default","name":"Default","state":"enabled","created_at":"2026-12-10T08:00:00Z","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}},{"id":2,"slug":"acme","name":"Acme","state":"enabled","created_at":"2026-12-10T09:30:00Z","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}],"page":1,"page_size":50,"total":2,"actions":{"can_create":true},"create_refusal":null}
+```
+
+- A `slug` is 2 to 32 characters of `a-z`, `0-9` and `-`, starting with a letter and not ending with `-`; otherwise `400 TENANT_SLUG_INVALID{min, max}`. A slug another tenant has (`default` is the default tenant's) returns `409 TENANT_SLUG_TAKEN{slug}`. A `name`, trimmed, is not empty, at most 128 characters and free of control characters; otherwise `400 TENANT_NAME_INVALID{max}` (on creation and rename alike, and for a rename without `name`). The slug is checked first, then the name, then the administrator, whose refusals are those of `POST /api/v1/users` (`USERNAME_INVALID`, `DISPLAY_NAME_INVALID`, `PASSWORD_LENGTH` and the like); where only local administrators sign in with a password, an `admin.password` returns `409 LOCAL_PASSWORD_DISABLED`.
+- A missing tenant, or an id that is not a positive integer, returns `404 TENANT_NOT_FOUND` (with `tenant_id` when the id is a number).
+- How many tenants can be created is the tenant capacity a module compiled into the server pushes ([installable extensions](../dev/extensions.md#租户容量)): it counts every tenant, the default one included, and a creation past it returns `409` with the pushing side's notice as code and params. Lowering the capacity below the tenants there are touches none of them; it only stops new ones. Without a module that pushes one, there is no limit.
+- While the whole server is limited to read-only or locked, creating and renaming a tenant are refused as changes (`403 PLATFORM_READ_ONLY` or `PLATFORM_LOCKED`, or the limiting side's notice), and the list's `create_refusal` is that refusal; a limit that refuses only growth serves both: a tenant holds no resources.
+- Before answering 201, creating a tenant raises the tenancy records of this member's `ux.db` and `stats.db` to the version of the database's `tenancy` marker ([upgrade and compatibility](../how-to/upgrade-and-compatibility.md)); when that fails it answers 500, the tenant already exists, and the next start raises them from the marker; so after a 500 from creating a tenant, read the tenant list again instead of resending the request (a resend answers 409 `TENANT_SLUG_TAKEN`). The other members of a cluster raise theirs at their own next start.
+- Every creation and rename logs a `tenant changed` line: `action` (`create` or `rename`), `actor_user_id` and `tenant_id`, with `slug` on a creation and `admin_user_id` when it created an administrator.
 
 ## Nodes (Node Connection)
 
@@ -3103,6 +3142,10 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/telemetry/export` | `settings.read` | platform | member |
 | PUT | `/api/v1/telemetry/export` | `settings.manage` | platform | administrator |
 | POST | `/api/v1/telemetry/export/test` | `settings.manage` | platform | administrator |
+| GET | `/api/v1/tenants` | `tenants.manage` | platform | administrator |
+| POST | `/api/v1/tenants` | `tenants.manage` | platform | administrator |
+| GET | `/api/v1/tenants/{id}` | `tenants.manage` | platform | administrator |
+| PATCH | `/api/v1/tenants/{id}` | `tenants.manage` | platform | administrator |
 | GET | `/api/v1/terminal/sessions` | `nodes.terminal` | platform | administrator |
 | GET | `/api/v1/updates` | `server.upgrade` | platform | administrator |
 | PUT | `/api/v1/updates/auto-check` | `server.upgrade` | platform | administrator |
@@ -3216,13 +3259,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 
-<!-- translation-source-sha256: cb73c4ecb9ba1ffef8c69ff979dce6281481b2d2111c4448bd796ff162e7cabf ## Auth -->
+<!-- translation-source-sha256: 7ae8acca216279098a34525c80901b74f6492b544cc6d558c193896ba98ec6c6 ## Auth -->
 
-<!-- translation-source-sha256: aac88678af4e0d831bfd8b6ce8d330bb45e337384b9bb828fe2584f1aee96b5a ### Login Request and Response -->
+<!-- translation-source-sha256: 357f09270528a96d870430f97ebb9b2534147971a7d8016a837b752615dc1817 ### Login Request and Response -->
 
-<!-- translation-source-sha256: 038a391d376087aad076888e95560fd1346a443b6e88bf3d0204596e37fe2b6d ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 
-<!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
+<!-- translation-source-sha256: b26548164d91b2d41c179b5ef6fedb60752e9e7d8fec52834d2501a918c40e0a ### Change Password -->
 
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 
@@ -3233,6 +3276,8 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 <!-- translation-source-sha256: 64cb82b5aed1606268a6d9d2c37ff24a047302c08433e6d106c6aa83dbb9f163 ### The account's state fields -->
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
+
+<!-- translation-source-sha256: 908139367174de0a3fafb11d9940f3d55a7592c085f2a392ecb72170311d2b25 ## Tenants (Tenants) -->
 
 <!-- translation-source-sha256: 2993798ff6636f9f68d568ceeab4d687f0e1a64103eae0a012954479197ede12 ## Nodes (Node Connection) -->
 
@@ -3406,7 +3451,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: e34e2f2288299e66c079da46a3fef7c118babcb4be56c8ec2d4793179eb38ed5 ## Route Actions -->
+<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

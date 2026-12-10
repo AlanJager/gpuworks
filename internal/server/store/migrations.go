@@ -1430,6 +1430,7 @@ var migrations = []migration{
 	{Version: 314, Name: "model_files_node_index", Apply: createModelFileNodeIndex},
 	{Version: 315, Name: "image_nodes_node_index", Apply: createImageNodeNodeIndex},
 	{Version: 316, Name: "node_host_system_uuid_index", Apply: addNodeHostSystemUUIDIndex},
+	{Version: 317, Name: "pushed_state_tenant_capacity", Apply: createTenantCapacityTable},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

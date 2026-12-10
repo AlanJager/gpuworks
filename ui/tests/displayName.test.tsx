@@ -225,3 +225,18 @@ test("the keyboard opens the entry, submits with Enter and cancels with Escape",
   await waitFor(() => assert.ok(menuButton("Kai")));
   assert.deepEqual(sent.map((s) => s.body), [{ display_name: "Kai" }]);
 });
+
+test("the menu names the tenant the session is in, as /auth/me gives it, and nothing when it gives none", async () => {
+  const acme: Me = { ...linked, tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } };
+  render(<Shell initial={acme} />);
+  const user = userEvent.setup({ delay: null });
+  await user.click(menuButton("Mia Member"));
+  const menu = await screen.findByRole("menu");
+  assert.ok(within(menu).getByText("Tenant: Acme Labs"));
+  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, common.header.logout]);
+  await user.keyboard("{Escape}");
+  cleanup();
+  render(<Shell initial={linked} />);
+  await user.click(menuButton("Mia Member"));
+  assert.ok(within(await screen.findByRole("menu")).queryAllByText(/^Tenant: /).length === 0, "no tenant without one in /auth/me");
+});

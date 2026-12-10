@@ -58,10 +58,7 @@ func validUsername(name string) bool {
 // auth.ErrPasswordPolicy, and a username another account of the tenant has
 // ErrUsernameTaken; nothing is created then.
 func (t *TenantStore) CreateLocalUser(username, displayName, password string) (*User, error) {
-	if !validUsername(username) {
-		return nil, ErrUsernameInvalid
-	}
-	clean, err := displayname.Clean(displayName)
+	nu, err := checkLocalUser(username, displayName, password)
 	if err != nil {
 		return nil, err
 	}
@@ -76,26 +73,66 @@ func (t *TenantStore) CreateLocalUser(username, displayName, password string) (*
 		}
 		return nil, err
 	}
-	var hash string
-	if password != "" {
-		if err := auth.ValidatePassword(password); err != nil {
-			return nil, err
-		}
-		if hash, err = auth.HashPassword(password); err != nil {
-			return nil, err
-		}
+	if err := nu.hash(); err != nil {
+		return nil, err
 	}
-	u := User{TenantID: t.id, Username: username, DisplayName: clean, PasswordHash: hash, Role: memberRole}
+	var u *User
 	err = t.db().Transaction(func(tx *gorm.DB) error {
-		if taken, err := t.usernameTaken(tx, username); err != nil || taken {
-			if err == nil {
-				err = ErrUsernameTaken
-			}
-			return err
-		}
-		return createExternalUserRow(tx, &u)
+		u, err = t.insertLocalUserTx(tx, nu)
+		return err
 	})
 	if err != nil {
+		return nil, err
+	}
+	return u, nil
+}
+
+// newLocalUser is an account CreateLocalUser or CreateTenant is about to
+// insert, its rules checked (checkLocalUser) and its password hashed
+// (hash) before the write transaction.
+type newLocalUser struct {
+	username, displayName, password, passwordHash string
+}
+
+// checkLocalUser checks the username and display name rules of a new local
+// account: ErrUsernameInvalid or ErrDisplayNameInvalid. The password is
+// checked by hash.
+func checkLocalUser(username, displayName, password string) (newLocalUser, error) {
+	if !validUsername(username) {
+		return newLocalUser{}, ErrUsernameInvalid
+	}
+	clean, err := displayname.Clean(displayName)
+	if err != nil {
+		return newLocalUser{}, err
+	}
+	return newLocalUser{username: username, displayName: clean, password: password}, nil
+}
+
+// hash checks the password against the policy (auth.ErrPasswordPolicy) and
+// hashes it, when there is one.
+func (n *newLocalUser) hash() error {
+	if n.password == "" {
+		return nil
+	}
+	if err := auth.ValidatePassword(n.password); err != nil {
+		return err
+	}
+	h, err := auth.HashPassword(n.password)
+	n.passwordHash, n.password = h, ""
+	return err
+}
+
+// insertLocalUserTx inserts n as a member of the tenant in tx, refusing a
+// username another account of the tenant has (ErrUsernameTaken).
+func (t *TenantStore) insertLocalUserTx(tx *gorm.DB, n newLocalUser) (*User, error) {
+	if taken, err := t.usernameTaken(tx, n.username); err != nil || taken {
+		if err == nil {
+			err = ErrUsernameTaken
+		}
+		return nil, err
+	}
+	u := User{TenantID: t.id, Username: n.username, DisplayName: n.displayName, PasswordHash: n.passwordHash, Role: memberRole}
+	if err := createExternalUserRow(tx, &u); err != nil {
 		return nil, err
 	}
 	return &u, nil

@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ExtensionDeps are the hooks a separately built server hands the API. The
@@ -63,6 +64,12 @@ type ExtensionDeps struct {
 	// 0102): the deployment writes that ask for more are judged against
 	// them and GET /api/v1/limits shows them; nil limits nothing.
 	CountLimits CountLimits
+	// TenantCapacity is the tenant capacity the compiled modules push
+	// (tenant_capacity@1, ADR 0136 decision 11.4), read with one atomic
+	// load: creating a tenant is judged against it in the creating
+	// transaction, and the tenant list's create refusal shows it. Nil, or
+	// a nil answer, limits nothing.
+	TenantCapacity func() *store.TenantLimit
 }
 
 // Extension is a set of management routes a separately built server mounts.
