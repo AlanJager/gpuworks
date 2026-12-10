@@ -52,6 +52,7 @@ export type DeploymentListItem = Pick<
   | "node_uuid"
   | "node_name"
   | "node_names"
+  | "image_sources_outdated"
   | "runtime_nodes"
   | "runtime_node_names"
   | "desired_state"
@@ -196,6 +197,11 @@ export interface Deployment {
   // configuration, which a restart replaces. Both absent when nothing lags.
   launch_config_changed_at?: string;
   outdated_instances?: number;
+  // image_sources_outdated: the deployment pulls its image by the sources
+  // its template listed when it was created, and the template lists other
+  // ones now; refreshDeploymentImageSources takes the template's. Absent
+  // when they are current (ADR 0038, 2026-12-09 amendment).
+  image_sources_outdated?: boolean;
   // units lists a multi-node deployment's replicas (leader and follower
   // nodes, spent retry budget); scaleReplicas({units}) replaces the list.
   units?: DeploymentPdUnit[];

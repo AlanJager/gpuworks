@@ -59,6 +59,7 @@
       "createdAt": "Created"
     },
     "autoImage": "Resolved automatically",
+    "imageSourcesOutdated": "Image sources outdated",
     "openPlayground": "Open Playground",
     "copyCurl": "Copy curl",
     "runtimeUnavailable": "Unavailable until the runtime is running",
@@ -197,6 +198,13 @@
     "start": "Start",
     "started": "Start requested",
     "startFailed": "Failed to start: {{detail}}",
+    "imageSources": {
+      "outdated": "Still pulls its image from the sources the template listed when this deployment was created",
+      "outdatedFix": "The template's sources changed. Refresh to use its current ones from the next pull on; nothing restarts.",
+      "refresh": "Refresh sources",
+      "refreshed": "Image sources refreshed; the next pull uses them",
+      "refreshFailed": "Could not refresh the image sources: {{detail}}"
+    },
     "restart": {
       "strategyRolling": "One replica at a time (the others keep serving)",
       "strategyAll": "All at once",
@@ -496,9 +504,11 @@
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
       "NODE_DRAIN_MOVED": "{{what}} moved off a draining node",
       "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}",
-      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}"
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}",
+      "DEPLOYMENT_IMAGE_SOURCES_REFRESHED": "Image sources taken from the template: {{before}} → {{after}}; the next pull uses them"
     },
     "actorNote": " (by {{actor}})",
+    "imageSourcesNone": "none",
     "reasonNote": "; it failed with: {{reason}}",
     "pdTransport": {
       "rdma": "RDMA",

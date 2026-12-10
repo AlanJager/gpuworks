@@ -304,7 +304,7 @@ Inference templates declare image sources; system rewrite rules apply only to sy
 
 [Decision record](0038-template-image-sources.md) · 2026-10-08
 
-**Status** Accepted; adds image candidate sources to 0018; decision 5 superseded by 0048
+**Status** Accepted; adds image candidate sources to 0018; decision 5 superseded by 0048; 2026-12-09 amendment: existing deployments are marked sources outdated and can be refreshed explicitly
 
 ## ADR 0039
 
@@ -1146,7 +1146,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d0b40ee248031ef74132003359044133693e72b75020f66a6c98dec059f0f323 ## ADR 0037 -->
 
-<!-- translation-source-sha256: 08e94e6d2e1c838571826545ea09fd4fc7ed959470a3fe3ccd3314d4d2b097eb ## ADR 0038 -->
+<!-- translation-source-sha256: 28493d152e3b45c4cf40c07153326691825602f743fe3bdd8679429e8c4a873a ## ADR 0038 -->
 
 <!-- translation-source-sha256: 85c725ceeea22aef3dcafceb769b609adee44131d94caa9fb0700736edf92a95 ## ADR 0039 -->
 
