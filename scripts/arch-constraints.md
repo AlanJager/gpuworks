@@ -1947,6 +1947,7 @@ error 一律用 `errors.Is/As`。排除的是**调用外部系统的适配器**�
 | `internal/server/provider/compshare/api_error.go` | CompShare（UCloud）API 的错误消息 |
 | `internal/server/provider/vast/vast.go` | vast.ai 绑定 SSH 公钥的 "already associated" |
 | `internal/server/provision/ssh_failure.go` | x/crypto/ssh 未导出类型的认证耗尽错误 |
+| `internal/server/cluster/membership_change_refusal_linux.go` | go-dqlite 客户端的请求失败（`internal/protocol.ErrRequest` 在 internal 包里，`errors.As` 拿不到）：只认 leader 对「另一次成员变更进行中」的拒绝（RAFT_CANTCHANGE，SQLITE_BUSY），当场转成 `cluster.ErrMembershipChangeInProgress`；文本由真实数据库进程的用例钉住。go-dqlite 导出 ErrRequest，或 EE 补丁版客户端给出带类型的错误后，删除本行 |
 | `internal/server/provision/install_command.go`、`probe.go` | 远端主机上安装/探测命令的标准输出 |
 | `internal/server/inferencecatalog/package_tolerant.go` | gopkg.in/yaml 的解码错误：只取第一行作为跳过原因，不据此分类 |
 | `internal/server/hub/benchmark_failure_code.go` | 老 agent 的评测失败消息（混合版本集群的长期读入边界） |
