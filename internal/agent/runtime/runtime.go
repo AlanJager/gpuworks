@@ -45,7 +45,8 @@ func (e *SocketDeniedError) Unwrap() error { return ErrPermissionDenied }
 // and wrap this sentinel; callers use errors.Is.
 var ErrImageNotFound = errors.New("image is not in the local store")
 
-// ErrContainerNotFound is what InspectWorkload returns when the runtime
+// ErrContainerNotFound is what InspectWorkload, and opening a log
+// (StampedLogReader; kube's Logs and StampedLogs), return when the runtime
 // answered that no such container (or pod container) exists. Drivers
 // recognize the answer where they asked and wrap this sentinel.
 var ErrContainerNotFound = errors.New("no such container")
