@@ -125,9 +125,9 @@ func (w *world) rowCatalog() row {
 }
 
 // M5: a benchmark tokenizer is imported, before and after; the one imported
-// before is still the one a run loads afterwards. The run loads from the
-// peer node: K1's run holds the steady node as its load origin until it
-// finishes, after this row.
+// before is still the one a run loads afterwards. The server sends the load:
+// only a server reads a tokenizer it keeps (artifact://), and a node-origin
+// run with one is refused at creation (BENCHMARK_TOKENIZER_NOT_ON_NODE).
 func (w *world) rowMaterial() row {
 	importTokenizer := func(t *testing.T) string {
 		var out struct {
@@ -152,7 +152,7 @@ func (w *world) rowMaterial() row {
 			}
 			decode(t, w.call(t, w.admin, http.MethodPost, "/api/v1/benchmarks", map[string]any{
 				"name": "material from before", "target_kind": "external", "base_url": engine.URL, "model": "material-model",
-				"load_origin": w.node(peerNode).UUID, "tokenizer_source": "upload", "tokenizer_ref": before,
+				"load_origin": "server", "tokenizer_source": "upload", "tokenizer_ref": before,
 				"dataset": map[string]any{"kind": "random", "input_tokens": 4, "output_tokens": 2}, "mode": "grid",
 				"search": map[string]any{"concurrency": []int{1}, "isl": []int{4}, "osl": []int{2}, "requests_per_point_multiplier": 2},
 			}, http.StatusAccepted), &created)
