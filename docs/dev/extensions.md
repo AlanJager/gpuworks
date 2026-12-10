@@ -110,7 +110,7 @@ type LeaderHandover interface {
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
-路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。扩展路由还没有声明自己的范围，所以除 `AccessPublic` 外都按平台范围的动作经角色上限判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）：默认租户之外的账号，管理员也好成员也好，调用任何一条都回 403 `ACTION_NOT_ALLOWED`，控制台清单也不给他们列扩展的菜单项。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
+路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。除 `AccessPublic` 外，路由的动作按 `api.RouteSpec.Scope` 的范围经角色上限判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。零值 `RouteScopePlatform` 是平台范围：默认租户之外的账号，管理员也好成员也好，都回 403 `ACTION_NOT_ALLOWED`。`RouteScopeTenant` 是调用方自己租户的数据：任何租户的账号按访问级别都能调用，处理函数从 `auth.ClaimsFrom` 取调用方的租户，只给它这个租户的数据。缺的只是级别时（成员调用管理员的路由），在功能门之前回 403 `ADMINISTRATOR_REQUIRED`，与默认租户的成员相同；范围的拒绝在功能门之后，所以隐藏功能的路由先回 404。公开路由没有调用方，不能声明范围，否则挂载时 panic。控制台清单仍不给默认租户之外的账号列扩展的菜单项。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
 
 所有 `Init` 结束后，server 先释放本构建没有任何模块认领的扩展停止调度与卡的保持（换了构建或去掉了模块时，它们不会一直留着），有保持者（节点或卡）时再对全部节点及其卡应用一次保持，然后构建功能门（`featuregate.New`）并交给 API。
 
@@ -253,7 +253,7 @@ type LeaderHandover interface {
 
 开源代码只说可用性：功能来源对每个功能键给出完整、只读、锁定或隐藏，可附限额、链接与带码的说明。
 
-- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，登录路由在行末加 `[sign-in]`。
+- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，租户范围的路由在访问级别之后加 `[scope=tenant]`，登录路由在行末加 `[sign-in]`。
 - 完整：放行。只读：放行读，以及标记 `WriteWhenReadOnly` 的写（只做删除或放宽的写）；其他写返回 403 `FEATURE_READ_ONLY`。锁定：403 `FEATURE_UNAVAILABLE`。隐藏，或声明为隐藏呈现的功能被锁定：404。功能来源给了自己的说明时，返回它的码。
 - 没有模块提供功能来源时，所有声明过的功能都是锁定（`FEATURE_PROVIDER_ABSENT`）。
 - 社区路径从不查询功能门；正在运行的负载从不因可用性变化而中断。核心代码不以字面量点名功能键：交给功能门的键形字面量、`featuregate.Key("…")` 转换、赋给 `featuregate.Key` 常量的字面量、功能声明的 `Key: "…"`（`featuregate.Feature{Key: …}`）与路由的 `Feature: "…"`，在非测试代码里由架构预算 `feature_key_literals_in_core`（上限 0）守护。
@@ -510,10 +510,10 @@ server 的 cgroup 算作已委派，要求 cgroup v2、`cgroup.subtree_control` 
 
 1. **规范路径**：用原始路径（有 `RawPath` 时用它）。含 `.`、`..` 段、空段（`//`）、反斜杠，或转义的 `/`、反斜杠、`.`、`%`（`%2F`、`%5C`、`%2E`、`%25`，大小写不限）的请求回 400 `PLUGIN_ROUTE_PATH_INVALID`，不认证、不匹配、不调用插件。没有指明包的路径（`/api/v1/x`、`/api/v1/x/`，或以 `/api/v1/x//` 开头）不属于任何插件，回核心的 404，与没有挂载时相同。匹配和转发用同一个字符串，其他转义（如 `%20`）原样交给插件。
 2. **匹配**：没有这个路径回核心的 404（未登录时 401，与没有挂载时逐字节相同），有路径没有这个方法回核心的 405；插件都不会被调用。
-3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；除 `public` 外都按平台范围的动作经角色上限判断，默认租户之外的账号回 403 `ACTION_NOT_ALLOWED`（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
-4. **授权**：认证之后的一个接口点，今天总是通过；以后的授权层放在这里，隐藏功能的 404 仍然先于禁止动作的 403。
-5. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。随后按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时回 403 `ACTION_NOT_ALLOWED{action, extension}`，插件不被调用；`public` 路由没有调用方，不查。
-6. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；这里只拒绝缺级别的调用方（成员调用管理员的路由，403 `ADMINISTRATOR_REQUIRED`），范围留到功能门之后；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
+4. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。
+5. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+6. **动作**：先按路由的范围（未声明为平台）问角色上限：平台范围的路由对默认租户之外的账号回 403 `ACTION_NOT_ALLOWED{action, extension}`，租户范围的路由对每个租户的账号按级别放行（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。再按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时同样回 403 `ACTION_NOT_ALLOWED{action, extension}`。这些检查都在功能门之后，所以隐藏功能的路由先回 404，不暴露功能的存在；被拒绝时插件不被调用。`public` 路由没有调用方，不查。
 7. **请求体上限**：`Content-Length` 超过 `max_body` 时在调用插件之前回 413 `REQUEST_TOO_LARGE{max_bytes}`；没有长度的请求体读到超过上限时中止转发，同样回 413。
 8. **审计**：非 GET 请求结束后（包括被请求体上限拒绝的）写一条 `audit=true` 的结构化日志：包、版本、动作、方法、路由、调用方种类与用户、状态码、请求 id、耗时。
 9. **截止时间**：普通路由整个请求以 `timeout_s` 为限；`stream` 路由的 `timeout_s` 只限制等待响应头的时间，之后插件每次写出都重新计时，1 分钟没有写出就断开连接。`on_demand` 插件的冷启动算在 `timeout_s` 里。

@@ -218,7 +218,9 @@ func TestPriorityClassesAssignIsTheAdministratorsSecondAction(t *testing.T) {
 // ceiling says so: another tenant's administrator is not one (ADR 0101
 // decision 3).
 func TestPluginCallerIsAPlatformAdministratorByTheCeiling(t *testing.T) {
-	dyn := newFakeDynamic(t, dynRoute(http.MethodGet, "/who", DynamicMember))
+	// A route of tenant scope, so another tenant's administrator reaches
+	// the plugin and the flag it is sent can be read.
+	dyn := newFakeDynamic(t, dynRoute(http.MethodGet, "/who", DynamicMember, func(r *DynamicRoute) { r.Scope = RouteScopeTenant }))
 	a := &apiHandlers{d: Deps{Extensions: ExtensionDeps{Dynamic: dyn.ext()}}}
 	a.mountDynamic(chi.NewRouter())
 	route := &dyn.list()[0]
