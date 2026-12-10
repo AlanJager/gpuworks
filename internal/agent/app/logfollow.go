@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"errors"
 	"io"
 	"time"
 
@@ -207,8 +208,10 @@ func (f *logFollow) run(ctx context.Context) error {
 		}
 		if st, err := f.driver.Status(ctx, f.container); err == nil && (!st.Exists || !st.Running) {
 			f.state.quickEnds = 0
-			if err := f.readRest(ctx, stamped); err != nil {
-				return err
+			if st.Exists {
+				if err := f.readRest(ctx, stamped); err != nil {
+					return err
+				}
 			}
 			return &proto.LogtailEnd{Code: proto.ErrorLogFollowContainerStopped}
 		}
@@ -274,14 +277,22 @@ func (f *logFollow) open(ctx context.Context, stamped runtime.StampedLogReader) 
 // container stopping before the next one opened would otherwise lose its
 // last lines. A reader that reached the container's end leaves nothing to
 // deliver. Without stamps there is no position to read from, and nothing is
-// read.
+// read. A container removed since its status was read has no log left, and
+// the stop is the follow's end; a log the runtime cannot open ends the follow
+// as unavailable, as the first reader would.
 func (f *logFollow) readRest(ctx context.Context, stamped runtime.StampedLogReader) error {
 	if stamped == nil || f.state.pos.same == 0 {
 		return nil
 	}
 	rc, err := stamped.StampedLogs(ctx, f.container, false, 0, f.state.pos.at)
-	if err != nil {
-		return nil // the container may be gone already; the removal's drain reads what it can
+	switch {
+	case errors.Is(err, runtime.ErrContainerNotFound):
+		return nil
+	case err != nil:
+		if ctx.Err() != nil {
+			return ctx.Err()
+		}
+		return &proto.LogtailEnd{Code: proto.ErrorLogFollowUnavailable, Runtime: f.driver.Name()}
 	}
 	return firstErr(f.read(ctx, rc, true), ctx.Err())
 }

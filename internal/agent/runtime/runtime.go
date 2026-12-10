@@ -432,6 +432,9 @@ type ProcessRooter interface {
 // since set it returns only the lines written at or after since, which a
 // runtime may round down (tail is then 0). A follower that opens the log
 // again uses the times to skip what it already delivered and nothing more.
+// A runtime that answers, when asked for the log, that the container does
+// not exist returns an error wrapping ErrContainerNotFound (kube's 404). The
+// docker and nerdctl CLIs answer only by exiting, which ends the stream.
 type StampedLogReader interface {
 	StampedLogs(ctx context.Context, containerID string, follow bool, tail int, since time.Time) (io.ReadCloser, error)
 }

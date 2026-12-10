@@ -33,6 +33,7 @@ type stampedLogDriver struct {
 	appended chan struct{}
 	endNext  int // the next endNext readers end after writing what the log holds
 	stopped  bool
+	removed  bool // Status answers that the container does not exist
 	openErr  error
 	active   int           // follow readers whose writer goroutine still runs
 	cut      chan struct{} // closed by endOpenReaders
@@ -59,7 +60,7 @@ func (d *stampedLogDriver) Name() string { return d.name }
 func (d *stampedLogDriver) Status(context.Context, string) (runtime.Status, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	return runtime.Status{Exists: true, Running: !d.stopped}, nil
+	return runtime.Status{Exists: !d.removed, Running: !d.stopped && !d.removed}, nil
 }
 
 func (d *stampedLogDriver) add(at time.Time, texts ...string) {
@@ -161,6 +162,18 @@ func (d *stampedLogDriver) endOpenReaders() {
 func (d *stampedLogDriver) setStopped(stopped bool) {
 	d.mu.Lock()
 	d.stopped = stopped
+	d.mu.Unlock()
+}
+
+func (d *stampedLogDriver) setOpenErr(err error) {
+	d.mu.Lock()
+	d.openErr = err
+	d.mu.Unlock()
+}
+
+func (d *stampedLogDriver) setRemoved() {
+	d.mu.Lock()
+	d.removed = true
 	d.mu.Unlock()
 }
 

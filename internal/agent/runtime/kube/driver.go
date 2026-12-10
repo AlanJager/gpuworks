@@ -15,9 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -508,35 +506,6 @@ func (d *Driver) Status(ctx context.Context, id string) (runtime.Status, error) 
 		st.ExitCode = 1 // evicted or refused by the kubelet
 	}
 	return st, nil
-}
-
-// Logs implements runtime.Driver.
-func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	return d.o.API.Stream(ctx, kubeapi.PodPath(d.o.Namespace, id)+"/log?"+logQuery(follow, tail, false, time.Time{}).Encode())
-}
-
-// StampedLogs implements runtime.StampedLogReader: the kubelet's time of each
-// line (timestamps=true), from since on (sinceTime, whole seconds, so since
-// is rounded down).
-func (d *Driver) StampedLogs(ctx context.Context, id string, follow bool, tail int, since time.Time) (io.ReadCloser, error) {
-	return d.o.API.Stream(ctx, kubeapi.PodPath(d.o.Namespace, id)+"/log?"+logQuery(follow, tail, true, since).Encode())
-}
-
-func logQuery(follow bool, tail int, stamped bool, since time.Time) url.Values {
-	q := url.Values{"container": {ContainerName}}
-	if follow {
-		q.Set("follow", "true")
-	}
-	if tail > 0 {
-		q.Set("tailLines", strconv.Itoa(tail))
-	}
-	if stamped {
-		q.Set("timestamps", "true")
-	}
-	if !since.IsZero() {
-		q.Set("sinceTime", since.UTC().Truncate(time.Second).Format(time.RFC3339))
-	}
-	return q
 }
 
 // containerID is the pod's engine container in containerd.
