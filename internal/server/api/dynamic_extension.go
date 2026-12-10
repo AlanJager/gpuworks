@@ -52,7 +52,9 @@ const (
 	DynamicMethodNotAllowed
 )
 
-// DynamicAccess is who may call a plugin route.
+// DynamicAccess is who may call a plugin route. Every access but
+// DynamicPublic is an action of platform scope to the role ceiling (ADR 0101
+// decision 7), so only accounts of the default tenant reach the route.
 type DynamicAccess uint8
 
 const (
@@ -180,12 +182,15 @@ func (a *apiHandlers) mountDynamic(r chi.Router) {
 		})
 	}
 	serve := http.HandlerFunc(e.serveMatched)
-	// An administrator's plugin route is an administrator's action of
-	// platform scope, as a compiled one is (extensionChain).
+	// A plugin route is an action of platform scope, as a compiled one is
+	// (extensionChain): an administrator's for an administrator's route, a
+	// member's for a member's, so a caller outside the default tenant
+	// reaches none of them (ADR 0101 decision 7).
 	admin := ceilingGuard(auth.ScopePlatform, auth.LevelAdmin, dynamicActionNotAllowed, serve)
+	member := ceilingGuard(auth.ScopePlatform, auth.LevelMember, dynamicActionNotAllowed, serve)
 	e.chains[DynamicAdmin] = a.managementAuth(tokensWithinScope(admin))
 	e.chains[DynamicAdminSession] = a.managementAuth(sessionOnly(admin))
-	e.chains[DynamicMember] = a.managementAuth(tokensWithinScope(serve))
+	e.chains[DynamicMember] = a.managementAuth(tokensWithinScope(member))
 	e.chains[DynamicPublic] = http.HandlerFunc(e.servePublic)
 	r.Handle(extensionRoot+"/*", e)
 	a.dynamic = e

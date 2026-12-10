@@ -120,7 +120,7 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 | `method` | `GET`、`POST`、`PUT`、`PATCH` 或 `DELETE`；`method` 加 `pattern` 不重复 |
 | `pattern` | 以 `/` 开头，只由字面段（小写字母、数字、`_`、`.`、`-`）与不带正则的参数 `{name}` 组成；单独的 `/` 是包的根。拒绝正则参数（如 `{id:[0-9]+}`）、空段、`.` 与 `..` 段、百分号转义和同名的两个参数；同一 `method` 下只差参数名的两个 `pattern`（如 `/jobs/{id}` 与 `/jobs/{name}`）匹配同样的路径，算作重复。这样 server 与插件自己的路由器对同一路径的匹配不会不同 |
 | `action` | `<包 id>.<动词>`，授权时用的动作名 |
-| `access` | `admin`（管理员，会话或平台 token）、`admin_session`（仅管理员会话）、`member`（任何登录用户或平台 token）、`public`（不认证） |
+| `access` | `admin`（管理员，会话或平台 token）、`admin_session`（仅管理员会话）、`member`（任何登录用户或平台 token）、`public`（不认证）；除 `public` 外只对默认租户的账号开放（ADR 0101 决策 7） |
 | `feature` / `ungated` | 二者恰好设一个；`feature` 必须是本清单声明的键 |
 | `write_when_read_only` | 功能只读时仍放行这个非 GET 写入（只做删除或放宽的写）；要求有 `feature` |
 | `max_body` | 请求体上限，0 为 1 MiB，最大 1 GiB；超过 1 MiB 需要权限 `http:uploads` |

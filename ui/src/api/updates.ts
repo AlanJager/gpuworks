@@ -116,7 +116,7 @@ export interface ServerVersionChoice {
   commit?: string;
   built_at: string;
   sha256?: string;
-  reason?: "installed" | "arch" | "older" | "backup";
+  reason?: "installed" | "arch" | "older" | "backup" | "data";
   /** The release's database schema is older than this server's: it refuses to start and the upgrade rolls back. */
   downgrades_schema?: boolean;
 }

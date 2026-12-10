@@ -82,7 +82,7 @@ func TestDisablingAnAccountEndsItsAccessAndEnablingRestoresIt(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, memberSession := disabledAccountUser(t, rig, "member")
-	memberToken, _, err := rig.st.CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
+	memberToken, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

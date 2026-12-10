@@ -59,7 +59,8 @@
       "installed": "Installed",
       "arch": "No {{platform}} package",
       "older": "Older than running version",
-      "backup": "Cannot install this version directly"
+      "backup": "Cannot install this version directly",
+      "data": "Too old for this server's data"
     },
     "failed": "Could not install {{version}}. Check again and select a version."
   },
