@@ -285,6 +285,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.Install":                        memberCall, // installs the agent over SSH
 	"Providers.InstanceDetail":                 memberNone,
 	"Providers.KindCapabilities":               memberNone,
+	"Providers.ObservedAccountIssues":          memberNone,
 	"Providers.OnCreateFailed":                 memberNone,
 	"Providers.Power":                          memberNone,
 	"Providers.PreDeleteCheck":                 memberNone,

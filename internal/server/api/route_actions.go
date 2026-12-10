@@ -33,6 +33,7 @@ var routesWithoutAction = map[string]noActionReason{
 	"GET /api/v1/auth/sign-in-options": notManagementAuthenticated,
 	"GET /api/v1/auth/sign-in/start":   notManagementAuthenticated,
 	"GET /api/v1/auth/complete":        notManagementAuthenticated,
+	"POST /api/v1/kube/conflict":       notManagementAuthenticated,
 	"POST /api/v1/kube/enroll":         notManagementAuthenticated,
 	"POST /api/v1/slurm/enroll":        notManagementAuthenticated,
 	"POST /api/v1/slurm/gpu-nodes":     notManagementAuthenticated,

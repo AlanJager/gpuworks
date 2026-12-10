@@ -317,6 +317,9 @@ func (s *Store) RevokeKubeCluster(uuid string) error {
 			return err
 		}
 	}
+	if c, err := s.KubeClusterByUUID(uuid); err == nil && c != nil {
+		s.clearCrossSourceConflictCluster(c.ID)
+	}
 	return nil
 }
 
@@ -326,7 +329,8 @@ var ErrKubeClusterHasNodes = errors.New("the cluster still has nodes")
 
 // DeleteKubeCluster removes a cluster none of whose nodes remain.
 func (s *Store) DeleteKubeCluster(uuid string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+	var deletedID uint
+	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c KubeCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -345,8 +349,13 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err
 		}
+		deletedID = c.ID
 		return tx.Delete(&c).Error
 	})
+	if err == nil && deletedID != 0 {
+		s.clearCrossSourceConflictCluster(deletedID)
+	}
+	return err
 }
 
 // EnrollKubeNode trades a cluster's enrollment token for the node token of

@@ -160,6 +160,7 @@ served POST /api/v1/instances/{uuid}/sleep
 served POST /api/v1/instances/{uuid}/wake
 served POST /api/v1/kube/clusters/{uuid}/remove
 served POST /api/v1/kube/clusters/{uuid}/revoke
+served POST /api/v1/kube/conflict
 served POST /api/v1/kube/enroll
 served POST /api/v1/kube/precheck
 served POST /api/v1/mcp

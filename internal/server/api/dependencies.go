@@ -370,6 +370,9 @@ type apiHandlers struct {
 	// digests, its one-time setup codes and what was seen of its setup
 	// (slurmcluster.Memory, one Forget for a deleted entry).
 	slurm *slurmcluster.Memory
+	// kubeConflicts tracks recent Kubernetes node startup and enrollment
+	// conflicts in memory with a TTL (kube_conflicts.go).
+	kubeConflicts *kubeConflictTracker
 	// platformTokenCheckLog rate-limits the log of platform tokens the
 	// store could not check (platform_token_check.go).
 	platformTokenCheckLog platformTokenCheckLog

@@ -92,6 +92,9 @@ type storeState struct {
 	// admission is the enrollment guards and scheduling holders extensions
 	// registered on node writes (node_enrollment.go, node_hold.go).
 	admission nodeAdmission
+	// crossSourceConflicts records active cross-source GPU serial conflicts
+	// detected during UpdateNodeStatus (cross_source_conflict.go).
+	crossSourceConflicts crossSourceConflictTracker
 	// scheduleEvents counts the scheduling events written (ScheduleEventCount).
 	scheduleEvents atomic.Uint64
 	// priorityGen counts priority class changes (PriorityClassGeneration).
