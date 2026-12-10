@@ -90,6 +90,28 @@ def ha_guard_errors(path):
 # scope gets a base (which can skip suites) on pull requests only.
 CHANGE_BASE = ('          if [ "$EVENT" = pull_request ]; then\n'
                '            base=$(git merge-base HEAD "origin/$BASE_REF")\n')
+CHANGE_SCOPE_CALL = 'python3 -B scripts/ci_change_scope.py "$base" | tee -a "$GITHUB_OUTPUT"'
+# What a condition reads to tell a queue run from a pull request's.
+EVENT_MARKERS = ("github.event", "event_name", "github.ref", "head_ref", "base_ref")
+SKIPPED_BY_EVENT = "a job or step may not be skipped by event"
+QUEUE_BASE = 'the change scope may get a base only under [ "$EVENT" = pull_request ]'
+SCOPE_CALL = 'the change scope must be called once, as ci_change_scope.py "$base"'
+
+def conditions(lines):
+    """Each if: of a workflow, a folded or literal block joined onto it."""
+    found = []
+    for i, line in enumerate(lines):
+        match = re.match(r"(\s*)(- )?if:\s*(.*)$", line)
+        if not match:
+            continue
+        indent = len(match.group(1)) + len(match.group(2) or "")
+        parts = [match.group(3)]
+        for later in lines[i + 1:]:
+            if later.strip() and len(later) - len(later.lstrip()) <= indent:
+                break
+            parts.append(later.strip())
+        found.append(" ".join(parts))
+    return found
 
 def ci_merge_queue_errors(path):
     if not path.exists():
@@ -102,10 +124,13 @@ def ci_merge_queue_errors(path):
     code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
     if any("merge_group" in line for line in code if line != "  merge_group:"):
         errors.append("may not single out merge_group outside the trigger")
-    if any(re.match(r"\s*(- )?if:", line) and ("github.event" in line or "event_name" in line) for line in code):
-        errors.append("a job or step may not be skipped by event")
+    if any(marker in condition for condition in conditions(code) for marker in EVENT_MARKERS):
+        errors.append(SKIPPED_BY_EVENT)
     if CHANGE_BASE not in text or len(re.findall(r"(?m)^\s*base=", text)) != 2:
-        errors.append('the change scope may get a base only under [ "$EVENT" = pull_request ]')
+        errors.append(QUEUE_BASE)
+    calls = [line.strip() for line in code if "ci_change_scope.py" in line]
+    if calls != [CHANGE_SCOPE_CALL]:
+        errors.append(SCOPE_CALL)
     return errors
 
 import re
