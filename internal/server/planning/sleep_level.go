@@ -76,12 +76,12 @@ type SleepOrder struct {
 	Instances []string
 	// Whole says the order sleeps every instance it names or none: a yield,
 	// whose sleep makes room only when all of them sleep. Any other order
-	// is a batch of its instances: one whose wake has not landed is held
+	// holds back in-flight instances: one whose wake has not landed is held
 	// back (SleepOrdered.HeldBack) and the rest sleep.
 	Whole bool
 	// Sightings is when this server first saw each wake in flight
 	// (lifecycle.Orders.Sightings): how long the guard holds an instance
-	// back counts from it when it is later than the order.
+	// back counts from it when the timeline does not place the wake order.
 	Sightings WakeSightings
 }
 

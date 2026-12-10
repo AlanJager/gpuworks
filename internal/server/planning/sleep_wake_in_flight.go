@@ -20,14 +20,15 @@ import (
 // arbiter on its next look, a schedule on its next tick, an operator when
 // the console says so (ADR 0059, 2026-12-09 amendment).
 //
-// A wake has WakeLandingLimit to land, from the later of its order and the
-// first time this server saw it in flight (WakeSightings). Past that it has
+// A wake has WakeLandingLimit to land, from its order. Past that it has
 // failed: the agent gave the order up, or never got it. It holds nothing
 // back from then on, and the first sleep that goes ahead over it records
 // WAKE_NOT_LANDED; should the wake land after all, the arbiter's look at
 // cards charged more than they hold corrects what that leaves. A wake whose
 // order the timeline does not show is not taken as past the limit: it is
-// held back for the limit from its first sighting.
+// counted from the first time this server saw it in flight (WakeSightings),
+// a sighting kept until the wake is seen landed or for as long as the guard
+// looks back for an order, however seldom a sleep asks.
 //
 // The guard stands in for what the agent's report does not say: which order
 // it answers. Once a report carries the generation of the order it answers
@@ -77,10 +78,12 @@ const wakeOrderLookback = time.Hour
 // WakesHeldBack splits the instances of named whose wake is in flight
 // (WakeInFlight, read against all the deployment's instances insts) into
 // those the guard holds back and those whose wake has failed: not landed
-// within WakeLandingLimit of the later of its order (when the timeline,
-// looking back wakeOrderLookback, says) and its first sighting in seen. It
-// reads the timeline only for an instance whose wake is in flight, and
-// forgets in seen the named instances it finds with none.
+// within WakeLandingLimit of its order when the timeline, looking back
+// wakeOrderLookback, says when that was, and of its first sighting in seen
+// when it does not. It notes every in-flight instance in seen either way, so
+// one whose order drops out of the timeline's reach still has a sighting to
+// count from. It reads the timeline only for an instance whose wake is in
+// flight, and forgets in seen the named instances it finds with none.
 func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, named []store.Instance, now time.Time) (held, failed []WakingInstance, err error) {
 	if seen == nil {
 		return nil, nil, errNoWakeSightings
@@ -98,9 +101,7 @@ func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, nam
 		w := WakingInstance{Instance: named[i], Known: ok}
 		if ok {
 			w.Waited = max(now.Sub(at), 0)
-			if at.After(start) {
-				start = at
-			}
+			start = at
 		}
 		if now.Sub(start) <= WakeLandingLimit {
 			held = append(held, w)

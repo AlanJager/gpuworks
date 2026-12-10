@@ -8,10 +8,10 @@ import (
 )
 
 // A sighting is the server's memory of one wake: one seen with no wake in
-// flight is forgotten, and one not renewed for the limit starts again, since
-// the wake may have landed and another begun in the gap.
+// flight is forgotten, and one not renewed within the keep starts again,
+// since the wake may have landed unseen and another begun in the gap.
 func TestASightingStartsAgainAfterALandingOrAGap(t *testing.T) {
-	seen := NewWakeSightings(proto.SleepOrderTimeout)
+	seen := NewWakeSightings(WakeSightingsKeep)
 	t0 := time.Now()
 	if got := seen.Sighted("a", t0); !got.Equal(t0) {
 		t.Fatalf("first sighting %v", got)
@@ -23,9 +23,26 @@ func TestASightingStartsAgainAfterALandingOrAGap(t *testing.T) {
 	if got := seen.Sighted("a", t0.Add(6*time.Minute)); !got.Equal(t0.Add(6 * time.Minute)) {
 		t.Fatalf("after landing %v, want a new first sighting", got)
 	}
-	gap := t0.Add(6*time.Minute + proto.SleepOrderTimeout + time.Second)
+	gap := t0.Add(6*time.Minute + WakeSightingsKeep + time.Second)
 	if got := seen.Sighted("a", gap); !got.Equal(gap) {
 		t.Fatalf("after a gap %v, want a new first sighting", got)
+	}
+}
+
+// A sleep may ask about a waking instance seldom - an operator, a schedule
+// minutes apart - and every gap shorter than the keep leaves the first
+// sighting standing, even gaps longer than a wake has to land: otherwise a
+// wake that never lands would be counted afresh at every ask and held back
+// for good (rev-g5 B1).
+func TestASightingOutlastsGapsLongerThanTheLandingLimit(t *testing.T) {
+	var o Orders
+	t0 := time.Now()
+	o.Sightings().Sighted("a", t0)
+	for at := t0; at.Sub(t0) < WakeSightingsKeep-proto.SleepOrderTimeout; {
+		at = at.Add(proto.SleepOrderTimeout + time.Minute)
+		if got := o.Sightings().Sighted("a", at); !got.Equal(t0) {
+			t.Fatalf("ask at +%v: first sighting %v, want %v", at.Sub(t0), got, t0)
+		}
 	}
 }
 

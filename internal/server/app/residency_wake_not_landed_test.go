@@ -35,8 +35,8 @@ func batchWaking(t *testing.T, st *store.Store, batch *store.Deployment, ago tim
 
 // seenWakingFor makes the server behind orders have seen uuid's wake in
 // flight for the last ago, looking again every few minutes as the arbiter
-// does: how long the guard holds it counts from the later of its order and
-// that first sighting.
+// does: how long the guard holds it counts from that first sighting when the
+// timeline does not place its order.
 func seenWakingFor(orders *lifecycle.Orders, uuid string, ago time.Duration) {
 	now := time.Now()
 	for at := now.Add(-ago); !at.After(now); at = at.Add(4 * time.Minute) {
@@ -66,15 +66,10 @@ func TestAnOverlapWithAWakeNotLandedIsCorrectedOnceTheLimitPasses(t *testing.T) 
 		t.Fatalf("awake within the limit = %v, want both while batch's wake may still land", got)
 	}
 
-	// The limit passes with the wake still not landed: past its order, and
-	// for as long since this server first saw it waking.
+	// The limit passes from its order with the wake still not landed.
 	if err := st.DB().Model(ev).Update("created_at", time.Now().UTC().Add(-planning.WakeLandingLimit-time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if overlaps, err := res.Overlaps(nil); err != nil || len(overlaps) != 1 || !overlaps[0].Holders[1].Waking {
-		t.Fatalf("overlaps past the order's limit but seen waking only lately = %+v err=%v, want batch still waking", overlaps, err)
-	}
-	seenWakingFor(res.orders, "batch-1", planning.WakeLandingLimit+time.Minute)
 	overlaps, err := res.Overlaps(nil)
 	if err != nil || len(overlaps) != 1 || overlaps[0].Holders[0].Waking || overlaps[0].Holders[1].Waking {
 		t.Fatalf("overlaps past the limit = %+v err=%v, want the card with no member waking", overlaps, err)

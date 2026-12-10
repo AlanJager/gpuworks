@@ -6,8 +6,6 @@ package lifecycle
 
 import (
 	"sync"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // Orders is a server's order lock and placement hints. Its zero value is
@@ -26,14 +24,14 @@ type Orders struct {
 
 	sightingsOnce sync.Once
 	// sightings is when this server first saw each wake in flight, for a
-	// sleep's guard (Sightings). One not renewed for as long as a wake has
-	// to land (proto.SleepOrderTimeout) starts again.
+	// sleep's guard (Sightings). One not renewed within WakeSightingsKeep
+	// starts again.
 	sightings *WakeSightings
 }
 
 // Sightings is the server's WakeSightings, shared by every sleep order.
 func (o *Orders) Sightings() *WakeSightings {
-	o.sightingsOnce.Do(func() { o.sightings = NewWakeSightings(proto.SleepOrderTimeout) })
+	o.sightingsOnce.Do(func() { o.sightings = NewWakeSightings(WakeSightingsKeep) })
 	return o.sightings
 }
 

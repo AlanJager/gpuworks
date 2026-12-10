@@ -5,19 +5,25 @@ import (
 	"time"
 )
 
+// WakeSightingsKeep is how long a sighting not renewed is kept: as long as
+// a sleep's guard looks back in the timeline for a wake's order, so a wake
+// the timeline cannot place is still counted from its first sighting
+// however seldom a sleep asks about it.
+const WakeSightingsKeep = time.Hour
+
 // WakeSightings is when this server first saw each instance's wake in flight
-// (ADR 0059 decision 8). A sleep's guard holds an instance whose wake has
-// not landed back for WakeLandingLimit from the later of the wake order and
-// this first sighting: the order's time comes from the timeline, which may
-// not say (a row from before the order and its entry were written together,
-// a page of other entries), and missing evidence must never read as the
-// limit having passed. Each server sees for itself, so a server that took
-// over holds the instance back again before letting a sleep through.
+// (ADR 0059 decision 8). A sleep's guard counts the time a wake has had to
+// land from its order, read from the timeline; the timeline may not say (a
+// row from before the order and its entry were written together, an order
+// older than the guard looks back), and missing evidence must never read as
+// the limit having passed, so a wake it cannot place is counted from this
+// first sighting instead. Each server sees for itself, so a server that took
+// over holds such an instance back again before letting a sleep through.
 //
 // A sighting is dropped once the instance is seen with no wake in flight
-// (Landed), and one not renewed within forgetAfter starts again: in the gap
-// the wake may have landed and another begun. Its zero value forgets
-// nothing; New sets forgetAfter.
+// (Landed), and one not renewed within forgetAfter starts again: in so long
+// a gap the wake may have landed unseen and another begun. Its zero value
+// forgets nothing; New sets forgetAfter (WakeSightingsKeep for the server's).
 type WakeSightings struct {
 	mu          sync.Mutex
 	forgetAfter time.Duration

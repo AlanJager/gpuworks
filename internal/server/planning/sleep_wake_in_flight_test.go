@@ -30,9 +30,9 @@ func stillWaking(t *testing.T, st *store.Store, dep *store.Deployment, uuid stri
 	}
 }
 
-// newSightings is a server's memory of the wakes it saw in flight, as
-// lifecycle.Orders keeps it.
-func newSightings() WakeSightings { return lifecycle.NewWakeSightings(proto.SleepOrderTimeout) }
+// newSightings is a server's memory of the wakes it saw in flight, the one
+// lifecycle.Orders keeps.
+func newSightings() WakeSightings { return new(lifecycle.Orders).Sightings() }
 
 // seenWakingFor is a server that has seen uuid's wake in flight for the
 // last ago, looking again every few minutes, as a sleep retried by the
@@ -132,8 +132,9 @@ func TestOrderSleepRefusesAnInstanceStillWaking(t *testing.T) {
 	}
 }
 
-// A wake not landed within WakeLandingLimit of the later of its order and
-// the server's first sighting of it in flight has failed: it holds nothing
+// A wake not landed within WakeLandingLimit of its order (of the server's
+// first sighting of it in flight, when the timeline does not place the
+// order) has failed: it holds nothing
 // back, so the sleep goes ahead, and WAKE_NOT_LANDED is recorded once - with
 // waited_sec when the timeline says when the wake was ordered, without it
 // when no order is on the timeline (one older than the lookback, or written
@@ -171,41 +172,123 @@ func TestOrderSleepGoesAheadOverAWakeNotLandedWithinTheLimit(t *testing.T) {
 	}
 }
 
-// Missing evidence is never read as the limit having passed: a server that
-// has just begun to see a wake in flight holds the instance back for the
-// limit from then, whether the timeline names no order (the entry was lost:
-// a term ended, or a write failed, between the order and its entry, before
-// the two were written together) or an order older than the limit (a server
-// that took over). Once it has seen the wake in flight for the limit, the
-// sleep goes ahead with one WAKE_NOT_LANDED. Asked without the server's
-// sightings, the guard fails rather than guess.
-func TestOrderSleepCountsTheLimitFromTheLaterOfTheOrderAndTheFirstSighting(t *testing.T) {
-	for name, ago := range map[string]time.Duration{"no order on the timeline": 0, "an order past the limit": WakeLandingLimit + time.Minute} {
-		t.Run(name, func(t *testing.T) {
-			st, _, dep := residueFixture(t, 40<<30, "bfloat16")
-			stillWaking(t, st, dep, "residue-1", ago)
-			order := SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: newSightings()}
-			_, refusal, err := OrderSleep(st, dep, order, nil)
-			if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight || sleepIntentOf(t, st, "residue-1") != 0 {
-				t.Fatalf("first sighting: refusal %+v err %v intent %d, want SLEEP_WAKE_IN_FLIGHT and no sleep", refusal, err, sleepIntentOf(t, st, "residue-1"))
-			}
-			if got := wakesNotLanded(t, st, dep); len(got) != 0 {
-				t.Fatalf("WAKE_NOT_LANDED %v on the first sighting", got)
-			}
-			order.Sightings = seenWakingFor("residue-1", WakeLandingLimit+time.Minute)
-			ordered, refusal, err := OrderSleep(st, dep, order, nil)
-			if err != nil || refusal != nil || ordered.Level != proto.SleepLevelL2 || sleepIntentOf(t, st, "residue-1") != proto.SleepLevelL2 {
-				t.Fatalf("seen past the limit: %+v refusal %+v err %v", ordered, refusal, err)
-			}
-			if got := wakesNotLanded(t, st, dep); len(got) != 1 {
-				t.Fatalf("WAKE_NOT_LANDED = %v, want one", got)
-			}
-		})
-	}
+// Missing evidence is never read as the limit having passed: a wake whose
+// order the timeline does not name (the entry was lost: a term ended, or a
+// write failed, between the order and its entry, before the two were written
+// together) is held back for the limit from the server's first sighting of
+// it in flight. Once it has been seen in flight for the limit, the sleep
+// goes ahead with one WAKE_NOT_LANDED. Asked without the server's sightings,
+// the guard fails rather than guess.
+func TestOrderSleepCountsAWakeWithNoOrderOnTheTimelineFromItsFirstSighting(t *testing.T) {
 	st, _, dep := residueFixture(t, 40<<30, "bfloat16")
-	stillWaking(t, st, dep, "residue-1", time.Minute)
-	if _, _, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil); !errors.Is(err, errNoWakeSightings) {
-		t.Fatalf("without sightings: err %v, want errNoWakeSightings", err)
+	stillWaking(t, st, dep, "residue-1", 0)
+	order := SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: newSightings()}
+	_, refusal, err := OrderSleep(st, dep, order, nil)
+	if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight || sleepIntentOf(t, st, "residue-1") != 0 {
+		t.Fatalf("first sighting: refusal %+v err %v intent %d, want SLEEP_WAKE_IN_FLIGHT and no sleep", refusal, err, sleepIntentOf(t, st, "residue-1"))
+	}
+	if _, ok := refusal.Params["waited_sec"]; ok {
+		t.Fatalf("waited_sec %v with no wake order on the timeline", refusal.Params["waited_sec"])
+	}
+	if got := wakesNotLanded(t, st, dep); len(got) != 0 {
+		t.Fatalf("WAKE_NOT_LANDED %v on the first sighting", got)
+	}
+	order.Sightings = seenWakingFor("residue-1", WakeLandingLimit+time.Minute)
+	ordered, refusal, err := OrderSleep(st, dep, order, nil)
+	if err != nil || refusal != nil || ordered.Level != proto.SleepLevelL2 || sleepIntentOf(t, st, "residue-1") != proto.SleepLevelL2 {
+		t.Fatalf("seen past the limit: %+v refusal %+v err %v", ordered, refusal, err)
+	}
+	if got := wakesNotLanded(t, st, dep); len(got) != 1 {
+		t.Fatalf("WAKE_NOT_LANDED = %v, want one", got)
+	}
+
+	t.Run("without the server's sightings", func(t *testing.T) {
+		st, _, dep := residueFixture(t, 40<<30, "bfloat16")
+		stillWaking(t, st, dep, "residue-1", time.Minute)
+		if _, _, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true}, nil); !errors.Is(err, errNoWakeSightings) {
+			t.Fatalf("without sightings: err %v, want errNoWakeSightings", err)
+		}
+	})
+}
+
+// A wake the timeline places is counted from its order, however late this
+// server first saw it in flight: a server that took over, or one asked for
+// the first time, does not give a wake ordered past the limit another limit
+// to land. The sleep goes ahead at once with one WAKE_NOT_LANDED and the
+// order's waited_sec.
+func TestOrderSleepCountsAWakeOnTheTimelineFromItsOrder(t *testing.T) {
+	st, _, dep := residueFixture(t, 40<<30, "bfloat16")
+	stillWaking(t, st, dep, "residue-1", WakeLandingLimit+time.Minute)
+	ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeWait, Held: true, Sightings: newSightings()}, nil)
+	if err != nil || refusal != nil || ordered.Level != proto.SleepLevelL2 || sleepIntentOf(t, st, "residue-1") != proto.SleepLevelL2 {
+		t.Fatalf("first sighting of a wake ordered past the limit: %+v refusal %+v err %v", ordered, refusal, err)
+	}
+	got := wakesNotLanded(t, st, dep)
+	if len(got) != 1 {
+		t.Fatalf("WAKE_NOT_LANDED = %v, want one", got)
+	}
+	if waited, ok := got[0]["waited_sec"].(float64); !ok || waited < float64((WakeLandingLimit+time.Minute)/time.Second) {
+		t.Fatalf("waited_sec %v, want the time since the order", got[0]["waited_sec"])
+	}
+}
+
+// wakeOrderAt is a timeline that places one wake order, or none.
+type wakeOrderAt struct {
+	at time.Time
+	ok bool
+}
+
+func (w wakeOrderAt) LatestWakeOrderAt(uint, []string, time.Time) (time.Time, bool, error) {
+	return w.at, w.ok, nil
+}
+
+// A sleep may ask about a waking replica seldom - an operator now and again,
+// nothing else looking - with gaps longer than the limit. That neither
+// restarts the count of a wake the timeline places (counted from its order)
+// nor that of one it does not (counted from the first sighting, which a gap
+// shorter than the lookback does not reset): a wake that never lands is held
+// back for the limit, not for good (rev-g5 B1).
+func TestAWakePastTheLimitHoldsNothingBackHoweverSeldomASleepAsks(t *testing.T) {
+	in := store.Instance{UUID: "w-1", DeploymentID: 1, State: proto.InstRunning, SleepLevel: 2, DesiredStateJSON: `{"uuid":"w-1","desired_sleep":0}`}
+	insts := []store.Instance{in}
+	if !WakeInFlight(insts, &insts[0]) {
+		t.Fatal("fixture: wake not in flight")
+	}
+	t0 := time.Now()
+	asks := []time.Time{t0, t0.Add(11 * time.Minute), t0.Add(22 * time.Minute), t0.Add(33 * time.Minute)}
+
+	t.Run("an order on the timeline", func(t *testing.T) {
+		seen, order := newSightings(), wakeOrderAt{at: t0.Add(-15 * time.Minute), ok: true}
+		for _, now := range asks {
+			held, failed, err := WakesHeldBack(order, seen, 1, insts, insts, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(held) != 0 || len(failed) != 1 || failed[0].Waited != now.Sub(order.at) {
+				t.Fatalf("ask at order+%v: held %+v failed %+v, want the wake failed", now.Sub(order.at), held, failed)
+			}
+		}
+	})
+	t.Run("no order on the timeline", func(t *testing.T) {
+		seen := newSightings()
+		for i, now := range asks {
+			held, failed, err := WakesHeldBack(wakeOrderAt{}, seen, 1, insts, insts, now)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if wantHeld := i == 0; (len(held) == 1) != wantHeld || (len(failed) == 1) == wantHeld {
+				t.Fatalf("ask at first sighting+%v: held %+v failed %+v, want held only on the first ask", now.Sub(t0), held, failed)
+			}
+		}
+	})
+}
+
+// A sighting is kept for as long as the guard looks back for an order, so a
+// wake whose order has dropped out of that reach still has a first sighting
+// to count from.
+func TestSightingsAreKeptForAsLongAsTheGuardLooksBackForAnOrder(t *testing.T) {
+	if wakeOrderLookback != lifecycle.WakeSightingsKeep {
+		t.Fatalf("wake order lookback %v, sightings kept %v", wakeOrderLookback, lifecycle.WakeSightingsKeep)
 	}
 }
 
@@ -219,7 +302,7 @@ func anyStrings(v any) []string {
 	return out
 }
 
-// A sleep of several instances is a batch of them: one still waking is held
+// A sleep of several instances holds back the ones still waking: each is held
 // back with its own code and params, and the others sleep. A
 // deployment-wide order then names them, so the deployment as a whole is
 // not under it. A Whole order (a yield, a replica's members) sleeps all it

@@ -226,19 +226,14 @@ func TestYieldTargetsMarkAnOccupantWhoseWakeHasNotLanded(t *testing.T) {
 	if got := waking(); len(got) != 2 || !got["pair-1"] || got["pair-2"] {
 		t.Fatalf("waking by target = %v, want pair-1 waking and pair-2 not", got)
 	}
-	// Past WakeLandingLimit, from its order and from when this server first
-	// saw it waking, its wake has failed: it no longer holds a yield up. An
-	// order past the limit that the server has only begun to see still
-	// holds it.
+	// Past WakeLandingLimit from its order its wake has failed: it no longer
+	// holds a yield up, however lately this server first saw it waking.
 	if err := r.st.DB().Model(ordered).Update("created_at", time.Now().UTC().Add(-WakeLandingLimit-time.Minute)).Error; err != nil {
 		t.Fatal(err)
 	}
-	if got := waking(); len(got) != 2 || !got["pair-1"] {
-		t.Fatalf("waking by target, the order past the limit but first seen a moment ago = %v, want pair-1 still waking", got)
-	}
-	seen = seenWakingFor("pair-1", WakeLandingLimit+time.Minute)
+	seen = newSightings()
 	if got := waking(); len(got) != 2 || got["pair-1"] {
-		t.Fatalf("waking by target past the limit = %v, want pair-1 no longer waking", got)
+		t.Fatalf("waking by target, the order past the limit and first seen a moment ago = %v, want pair-1 no longer waking", got)
 	}
 	if err := r.st.DB().Model(ordered).Update("created_at", time.Now().UTC().Add(-time.Minute)).Error; err != nil {
 		t.Fatal(err)
