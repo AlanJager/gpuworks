@@ -14,10 +14,12 @@ type DeploymentDraft struct {
 	// a multi-node or PD deployment, the nodes it names rank by rank. Cloning
 	// changes them.
 	Locked []string `json:"locked"`
-	// TemplateParamKeys are the dictionary keys the deployment's template
-	// supplies from the arguments it launched with, kept apart from
-	// quick_params: the deployment runs with them though its request does not
-	// state them. Omitted when the template supplies none.
+	// TemplateParamKeys are the dictionary keys of the flags the deployment's
+	// template snapshot keeps whole - a flag several keys share, such as vLLM's
+	// --speculative-config - each one, including a key the flag's value does
+	// not set. quick_params states none of them, yet the deployment runs with
+	// the flag, so the deploy form does not read them as cleared. Omitted when
+	// the snapshot keeps no such flag.
 	TemplateParamKeys []string `json:"template_param_keys,omitempty"`
 }
 

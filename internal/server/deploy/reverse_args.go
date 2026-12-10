@@ -22,10 +22,12 @@ func ReverseArgs(engine string, args []string) (map[string]any, []string, error)
 	return params, residual, err
 }
 
-// TemplateParamKeys lists the dictionary keys a template's argv supplies: each
-// key it reads into a value, and every key of a flag it passes through - one
-// several keys share, such as vLLM's --speculative-config, stays whole in the
-// argv, yet the launch still runs with each key it carries.
+// TemplateParamKeys lists the dictionary keys of the flags a template's argv
+// keeps whole: a flag several keys share, such as vLLM's --speculative-config,
+// is never read into values, so it stays in the argv while the launch runs
+// with each key it carries - including a key its value does not set. A flag of
+// a single key is left out, even one whose value the reader cannot decode: a
+// key of its own is cleared and kept like any other key.
 func TemplateParamKeys(engine string, args []string) ([]string, error) {
 	if len(args) == 0 {
 		return nil, nil
@@ -34,19 +36,18 @@ func TemplateParamKeys(engine string, args []string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	params, _, residual, _, err := reverseArgs(adapter.Name(), args)
+	_, _, residual, _, err := reverseArgs(adapter.Name(), args)
 	if err != nil {
 		return nil, err
 	}
-	keys := map[string]struct{}{}
-	for key := range params {
-		keys[key] = struct{}{}
-	}
 	byFlag := flagIndex(adapter.Name())
+	keys := map[string]struct{}{}
 	for _, token := range residual {
 		flag, _, _ := splitInlineFlag(token)
-		for _, entry := range byFlag[flag] {
-			keys[entry.spec.Key] = struct{}{}
+		if entries := byFlag[flag]; len(entries) > 1 {
+			for _, entry := range entries {
+				keys[entry.spec.Key] = struct{}{}
+			}
 		}
 	}
 	return slices.Sorted(maps.Keys(keys)), nil

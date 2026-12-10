@@ -5,7 +5,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"slices"
 	"strings"
 	"testing"
 
@@ -86,15 +85,24 @@ func TestATemplatesSharedFlagSurvivesAnEditAndAClone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	draft, _ := getDraft(t, h, dep.ID)
+	draft, raw := getDraft(t, h, dep.ID)
 	for _, key := range []string{"speculative_algorithm", "speculative_draft_model", "speculative_tokens", "reasoning_parser"} {
 		if _, stated := draft.Deployment.QuickParams[key]; stated {
 			t.Fatalf("draft states %s: %v", key, draft.Deployment.QuickParams)
 		}
 	}
-	// The parser the deployer removed is not the template's any more.
-	if want := []string{"speculative_algorithm", "speculative_draft_model", "speculative_tokens"}; !slices.Equal(draft.TemplateParamKeys, want) {
-		t.Fatalf("template_param_keys = %v, want %v", draft.TemplateParamKeys, want)
+	// The wire form the deploy form reads: the shared flag's keys, the draft
+	// model's included though dspark does not set it, and not the parser,
+	// which is a key of its own.
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(raw), &wire); err != nil {
+		t.Fatal(err)
+	}
+	if got, want := string(wire["template_param_keys"]), `["speculative_algorithm","speculative_draft_model","speculative_tokens"]`; got != want {
+		t.Fatalf("template_param_keys = %s, want %s", got, want)
+	}
+	if empty, err := json.Marshal(dto.DeploymentDraft{}); err != nil || strings.Contains(string(empty), "template_param_keys") {
+		t.Fatalf("a draft whose template keeps no shared flag = %s (%v), want the field omitted", empty, err)
 	}
 
 	// The edit changes the context length and removes nothing.

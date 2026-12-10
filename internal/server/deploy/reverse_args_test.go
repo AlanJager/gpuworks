@@ -75,20 +75,26 @@ func TestReverseArgsRejectsUnknownEngine(t *testing.T) {
 	}
 }
 
-func TestTemplateParamKeysNamesEveryKeyTheTemplateSupplies(t *testing.T) {
+func TestTemplateParamKeysNamesTheKeysOfTheFlagsTheTemplateKeepsWhole(t *testing.T) {
 	for _, test := range []struct {
 		name string
 		args []string
 		want []string
 	}{
 		{
-			name: "a flag of its own and a flag the keys share",
+			// The draft model is named although a dspark value does not set it.
+			name: "a flag the keys share, beside a flag of its own and an unknown one",
 			args: []string{
 				"--reasoning-parser", "qwen3",
 				"--speculative-config", `{"method":"dspark","num_speculative_tokens":7}`,
 				"--upstream-only", "value",
 			},
-			want: []string{"reasoning_parser", "speculative_algorithm", "speculative_draft_model", "speculative_tokens"},
+			want: []string{"speculative_algorithm", "speculative_draft_model", "speculative_tokens"},
+		},
+		{
+			// The reader keeps 8K whole, yet the key is the context length's own.
+			name: "a flag of a single key the reader cannot decode",
+			args: []string{"--max-model-len", "8K"},
 		},
 		{
 			name: "the disk tier's flag, written inline",
