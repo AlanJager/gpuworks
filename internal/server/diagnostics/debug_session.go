@@ -181,8 +181,9 @@ type Manager struct {
 	// bundle is the collection being built, nil when none.
 	bundle *runningBundle
 	// finishing are the collections whose outcome is decided and not yet
-	// written: no longer in the slot, still owned here (finishBundle).
-	finishing map[string]bool
+	// written: no longer in the slot, still owned here (finishBundle), and
+	// waited for as the term ends (RunTerm).
+	finishing map[string]*runningBundle
 	// outcomeHook, set only by same-package tests, is told each outcome
 	// finishBundle writes, after the slot is free and before the manifest
 	// says how the collection ended.
