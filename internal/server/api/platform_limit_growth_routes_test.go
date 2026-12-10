@@ -129,6 +129,7 @@ served POST /api/v1/benchmarks/tokenizers/import
 served POST /api/v1/benchmarks/{id}/cancel
 served POST /api/v1/deployments/preflight
 served POST /api/v1/deployments/{id}/catalog-template
+served POST /api/v1/deployments/{id}/image-sources/refresh
 served POST /api/v1/deployments/{id}/schedule
 served POST /api/v1/deployments/{id}/sleep
 served POST /api/v1/deployments/{id}/stop
@@ -159,6 +160,7 @@ served POST /api/v1/instances/{uuid}/sleep
 served POST /api/v1/instances/{uuid}/wake
 served POST /api/v1/kube/clusters/{uuid}/remove
 served POST /api/v1/kube/clusters/{uuid}/revoke
+served POST /api/v1/kube/conflict
 served POST /api/v1/kube/enroll
 served POST /api/v1/kube/precheck
 served POST /api/v1/mcp
@@ -235,10 +237,14 @@ served POST /api/v1/telemetry/export/test
 served POST /api/v1/updates/prefetch
 served POST /api/v1/updates/server
 served POST /api/v1/updates/server/upload
+served POST /api/v1/users
 served POST /api/v1/users/{id}/disable
 served POST /api/v1/users/{id}/enable
+served POST /api/v1/users/{id}/grant-admin
 served POST /api/v1/users/{id}/identities
 served POST /api/v1/users/{id}/lock
+served POST /api/v1/users/{id}/password
+served POST /api/v1/users/{id}/revoke-admin
 served POST /api/v1/users/{id}/revoke-api-keys
 served POST /api/v1/users/{id}/unlock
 served POST /api/v1/x/sample/things

@@ -424,6 +424,21 @@ func awaitSSHCommand(ctx context.Context, closeSession func() error, done <-chan
 	}
 }
 
+// remoteCleanupWait bounds a clean-up command an install runs on the host
+// once its own work is done (removing what it uploaded there): a host whose
+// filesystem hangs must not keep the install from returning (GWKS-1037).
+var remoteCleanupWait = 15 * time.Second
+
+// cleanUpRemote runs cmd on the host on a context detached from ctx (the
+// clean-up runs even when the install was cancelled) and bounded by
+// remoteCleanupWait; a clean-up that fails or times out is given up, and
+// what it would have removed stays on the host.
+func cleanUpRemote(ctx context.Context, client *ssh.Client, cmd string) {
+	cleanupCtx, cancel := boundedDetached(ctx, remoteCleanupWait)
+	defer cancel()
+	_, _ = run(cleanupCtx, client, cmd)
+}
+
 // boundedDetached returns a context that survives parent's cancellation but
 // is still bounded by timeout. Use it for remote steps that must run to
 // completion once started - a cleanup/rollback command issued after ctx is

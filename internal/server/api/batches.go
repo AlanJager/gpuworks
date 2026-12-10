@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"mime"
@@ -27,12 +28,12 @@ type BatchService interface {
 	// CreateFromUpload reads a multipart form with a "file" (the JSONL input)
 	// and optionally an "endpoint" (inferred from the file when absent),
 	// validates the file while saving it and starts the batch.
-	CreateFromUpload(c BatchCaller, form *multipart.Reader) (dto.Batch, error)
+	CreateFromUpload(ctx context.Context, c BatchCaller, form *multipart.Reader) (dto.Batch, error)
 	// Dictionary is what a batch can be created with (dto.BatchDictionary).
 	Dictionary(c BatchCaller) (dto.BatchDictionary, error)
 	// Download opens the input, output or error file of a batch (kind "input",
 	// "output" or "error").
-	Download(c BatchCaller, id, kind string) (BatchDownload, error)
+	Download(ctx context.Context, c BatchCaller, id, kind string) (BatchDownload, error)
 }
 
 // BatchCaller is who a console request acts for: an account of a tenant
@@ -170,7 +171,7 @@ func (a *apiHandlers) createBatch(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorBatchRequestInvalid, "the multipart body cannot be read: "+err.Error(), map[string]any{"field": "file"})
 		return
 	}
-	b, err := a.d.Batches.CreateFromUpload(a.batchCaller(r), form)
+	b, err := a.d.Batches.CreateFromUpload(r.Context(), a.batchCaller(r), form)
 	if err != nil {
 		finishRejectedBatchUpload(w, r)
 		a.writeBatchError(w, err)
@@ -191,7 +192,7 @@ func (a *apiHandlers) downloadBatchFile(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorBatchRequestInvalid, "kind must be input, output or error", map[string]any{"field": "kind"})
 		return
 	}
-	file, err := a.d.Batches.Download(a.batchCaller(r), chi.URLParam(r, "id"), kind)
+	file, err := a.d.Batches.Download(r.Context(), a.batchCaller(r), chi.URLParam(r, "id"), kind)
 	if err != nil {
 		a.writeBatchError(w, err)
 		return

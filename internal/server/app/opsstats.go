@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/rollup"
 	"gpuworks.ai/gpuworks/internal/server/schedactivity"
 	"gpuworks.ai/gpuworks/internal/server/statsdb"
@@ -45,8 +46,10 @@ type opsStats struct {
 
 	// fallback is what the configuration asks for, used when the setting
 	// row is broken.
-	fallback  store.DataRetention
-	retention atomic.Pointer[store.DataRetention]
+	fallback store.DataRetention
+	// retention is the replicated setting; its Group follows it and
+	// OnChange applies it (apply).
+	retention *replicated.Setting[store.DataRetention]
 	// liveSinceMS is when live accumulation began (store.UsageRollupState):
 	// what ended before it is only known from the one-off fill.
 	liveSinceMS int64
@@ -59,16 +62,6 @@ type opsStats struct {
 	rolledThrough rollup.Day
 	mu            sync.Mutex
 	last          opsPasses
-
-	// The following of the setting (setting_follow.go): followEvery is how
-	// often the loop re-reads it (settingFollowEvery; tests shorten it);
-	// followFailing is whether the last re-read failed, so a database that
-	// does not answer for a while is logged once; applyMu orders putting a
-	// retention in effect, so a save and a follow that read before the save
-	// committed cannot leave the older value.
-	followEvery   time.Duration
-	followFailing atomic.Bool
-	applyMu       sync.Mutex
 }
 
 // opsPasses are the last maintenance results the status reports.
@@ -99,7 +92,7 @@ const (
 // configuration on a first start, records when live accumulation began (at
 // since on a first start, or now when since is zero) and hooks the GPU
 // samples of every metrics ingest batch.
-func newOpsStats(dataDir string, metricsRetention time.Duration, since time.Time, st, term *store.Store, obs *observability, log *slog.Logger) (*opsStats, error) {
+func newOpsStats(settings *replicated.Group, dataDir string, metricsRetention time.Duration, since time.Time, st, term *store.Store, obs *observability, log *slog.Logger) (*opsStats, error) {
 	stats, err := statsdb.Open(filepath.Join(dataDir, "stats.db"))
 	if err != nil {
 		return nil, err
@@ -119,8 +112,15 @@ func newOpsStats(dataDir string, metricsRetention time.Duration, since time.Time
 		log.Warn("metrics_retention is only the first start's default; the data retention setting decides",
 			"setting_hours", current.MetricsHours, "configured_hours", o.fallback.MetricsHours)
 	}
-	o.retention.Store(&current)
-	o.followEvery = settingFollowEvery
+	// Every member follows the setting and applies what another member
+	// saved (ADR 0120 background); a read that fails keeps the retention in
+	// effect rather than the configured default.
+	if o.retention, err = replicated.New(settings, st, replicated.Spec[store.DataRetention]{Key: string(store.SettingDataRetention), Fallback: o.fallback,
+		Codec: replicated.Codec[store.DataRetention]{Decode: store.DecodeDataRetention(o.fallback), Encode: store.EncodeDataRetention}}); err != nil {
+		stats.Close()
+		return nil, err
+	}
+	o.retention.OnChange(o.apply)
 	if since.IsZero() {
 		since = o.now()
 	}
@@ -161,18 +161,35 @@ func serverTimeZone() string {
 }
 
 // Retention is the setting in effect.
-func (o *opsStats) Retention() store.DataRetention { return *o.retention.Load() }
+func (o *opsStats) Retention() store.DataRetention { return o.retention.Get() }
 
 // SetRetention validates, stores and applies a new setting at once.
 func (o *opsStats) SetRetention(r store.DataRetention) error {
-	if err := o.store.SetDataRetention(r); err != nil {
-		return err
-	}
-	o.applyMu.Lock()
-	defer o.applyMu.Unlock()
-	o.apply(r)
-	return nil
+	ctx, cancel := context.WithTimeout(context.Background(), opsStatsFlushTime)
+	defer cancel()
+	return o.retention.Save(ctx, r)
 }
+
+// followRetention reads the setting now and applies it when another member
+// changed it: the settings page does before it shows the setting.
+func (o *opsStats) followRetention() { _ = o.retention.Refresh() }
+
+// apply puts r in effect (the setting's OnChange) and asks for a retention
+// pass by it.
+func (o *opsStats) apply(r store.DataRetention) {
+	o.applyRequestLogLimits(r)
+	for _, kick := range o.retentionKicks() {
+		select {
+		case kick <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// retentionKicks are the loops that retain by the setting and run a pass
+// when it changes: this member's stats.db maintenance and the leader's token
+// usage retention (runUsageMaintenance).
+func (o *opsStats) retentionKicks() []chan struct{} { return []chan struct{}{o.kick, o.usageKick} }
 
 func (o *opsStats) applyRequestLogLimits(r store.DataRetention) {
 	if o.obs != nil && o.obs.UX() != nil {
@@ -362,8 +379,6 @@ func (o *opsStats) run(ctx context.Context) {
 	statsTick := time.NewTicker(statsFlushEvery)
 	gpuTick := time.NewTicker(gpuTimeEvery)
 	maintainTick := time.NewTicker(maintainEvery)
-	followTick := time.NewTicker(o.followEvery)
-	defer followTick.Stop()
 	defer usageTick.Stop()
 	defer statsTick.Stop()
 	defer gpuTick.Stop()
@@ -397,8 +412,6 @@ func (o *opsStats) run(ctx context.Context) {
 			}
 		case <-maintainTick.C:
 			maintain(false)
-		case <-followTick.C:
-			o.followRetention()
 		case <-o.kick:
 			maintain(true)
 		}

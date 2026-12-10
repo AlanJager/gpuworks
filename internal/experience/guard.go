@@ -81,6 +81,9 @@ var allowedWrites = map[string]bool{
 	"PUT /api/v1/deployments/{id}/placement-mode":   true,
 	"POST /api/v1/instances/{uuid}/restart":         true,
 
+	// Only the deployment's record of its template's image sources changes.
+	"POST /api/v1/deployments/{id}/image-sources/refresh": true,
+
 	"POST /api/v1/evaluate": true,
 	// Evaluations of the environment's own deployments only (evaluable):
 	// an external endpoint would make the console a load generator.

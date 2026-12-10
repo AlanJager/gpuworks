@@ -1,0 +1,12 @@
+{
+  "nvidia": "NVIDIA",
+  "amd": "AMD",
+  "ascend": "昇腾",
+  "ppu": "平头哥",
+  "hygon": "海光",
+  "apple": "Apple",
+  "kunlunxin": "昆仑芯",
+  "mthreads": "摩尔线程",
+  "unknown": "未知厂商",
+  "unknownFramework": "未知框架"
+}

@@ -31,7 +31,8 @@ const knownInstanceEventCodes = new Set<string>(instanceEventCodes);
  * after its retry budget or being retried (ADR 0029) or rebuilt within it, and a rolling restart waiting on a replica that gave
  * up, and the shared storage the deployment reads its weights from becoming
  * unavailable on an instance's node or recovering, and a replica placed below
- * the driver floor of a user's CUDA image because no node met it. PD_GROUP_RESTARTED is
+ * the driver floor of a user's CUDA image because no node met it, and an
+ * operator taking the template's current image sources. PD_GROUP_RESTARTED is
  * what restarts wrote before they covered every deployment shape.
  */
 export const lifecycleEventCodes = [
@@ -53,6 +54,7 @@ export const lifecycleEventCodes = [
   "STORAGE_UNAVAILABLE",
   "STORAGE_RECOVERED",
   "DEPLOYMENT_DRIVER_BELOW_FLOOR",
+  "DEPLOYMENT_IMAGE_SOURCES_REFRESHED",
 ] as const;
 
 const knownLifecycleEventCodes = new Set<string>(lifecycleEventCodes);
@@ -95,6 +97,8 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     apply: paramText(event, "apply") ? t(`instance.editApply.${paramText(event, "apply")}`, { defaultValue: paramText(event, "apply") }) : "",
     state: storageStateLabel(t as unknown as TFunction, paramText(event, "state")),
     priorityReason: priorityReasonText(tCommon, event),
+    before: paramText(event, "before") || t("instance.imageSourcesNone"),
+    after: paramText(event, "after") || t("instance.imageSourcesNone"),
     defaultValue: "",
   });
   return text || event.message?.trim() || code;

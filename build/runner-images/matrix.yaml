@@ -835,6 +835,8 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
+    capabilities:
+      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -842,6 +844,10 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
+      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
+      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
+      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
+      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1

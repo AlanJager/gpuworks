@@ -220,6 +220,9 @@ evaluation warns with `MANUAL_COMMAND_PORT_UNSTATED` or `MANUAL_COMMAND_PORT_TAK
 | `docker_args` | Appended to `docker run` in order, after the template spec's own `docker_args`; the final arguments also include platform-appended RDMA options and `--ulimit memlock=-1:-1` from the template spec's `memlock_unlimited`; see "The three-layer order of docker run arguments" | See the table below |
 | `entrypoint_display`, `cmd_display`, `command_mode`, `command_includes_preparation` | See command modes | — |
 
+Declare extra mounts in `container_overrides.extra_mounts`. If NFS is already mounted on the compute node, set `host_path` to its absolute path on that node and `container_path` to the path inside the container.
+Preview, create and edit reject `container_overrides.mounts` or a mount row's `storage` with `REQUEST_FIELD_MISPLACED`. The `params.field` and `params.use` values give the rejected and supported paths. Edit drafts for existing deployments omit these ignored fields and keep the effective mount settings.
+
 ### `/dev/shm` Size
 
 vLLM puts the CPU memory tier (dictionary parameter `kv_offloading_size`, in GiB) in `/dev/shm`. The required space equals the entire memory tier
@@ -472,7 +475,7 @@ For example `docker ps -a --filter label=gpuworks.server=https://gpuworks.exampl
 
 <!-- translation-source-sha256: 536d15fca7a4b3981b4ac3936010f9e38fa801004d9afd0a2fdae6d800db4cbe ### Command Modes -->
 
-<!-- translation-source-sha256: 6ff242f687da796ded8d92c25a7446dd30ec4e438aae0c044e83c49272420f7b ### Container Override Fields -->
+<!-- translation-source-sha256: d1b10084dee37f3464b89b6431733bfeaf1b48124507a513139752e47d84b98c ### Container Override Fields -->
 
 <!-- translation-source-sha256: 7cc2b6f33347b0d9b66ba63c9c4a0fb6af8b5a417fdc665815d0d36051f8a48f ### `/dev/shm` Size -->
 

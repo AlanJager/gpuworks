@@ -66,3 +66,21 @@ func canRequest(r *http.Request, act auth.Action) bool {
 	id, ok := r.Context().Value(identityKey{}).(identity)
 	return ok && id.claims.Offers(act) && !isAssistantRead(r)
 }
+
+// offersCredential reports whether the caller is offered act, an action
+// that hands out a credential, so that an answer may carry it: the claims'
+// Offers - the role, the restrictions and the token's reach - and never the
+// assistant's read. The claims are the request's identity, read again when
+// a handler runs without the management middleware.
+func (a *apiHandlers) offersCredential(r *http.Request, act auth.Action) bool {
+	claims, ok := a.claimsFromRequest(r)
+	return ok && claims.Offers(act) && !isAssistantRead(r)
+}
+
+// enrollmentOffered reports whether the caller is offered a cluster's
+// enrollment token in an answer: offered clusters.manage, whose credential
+// reads are irreversible (credentialReads), so a write token or a login
+// session, never a read or a recoverable token, nor the assistant.
+func (a *apiHandlers) enrollmentOffered(r *http.Request) bool {
+	return a.offersCredential(r, auth.ActionClustersManage)
+}

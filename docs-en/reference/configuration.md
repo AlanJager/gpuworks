@@ -7,14 +7,19 @@ nohup command contain only `gpuworks serve --config <dir>/server.yaml`). It resi
 so that restoring the database to another machine does not carry over the old machine's addresses.
 
 **Normal installations do not configure the server through environment variables.** The operator-facing exceptions are
-`GPUWORKS_ADMIN_PASSWORD`, which supplies the initial password when the admin account is first created, `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` for emergency startup, and `GPUWORKS_USAGE_REPORT=off`, which disables usage reporting. Older installations also have the compatibility exception described below.
+`GPUWORKS_ADMIN_PASSWORD`, which supplies the initial password when the admin account is first created, `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` for emergency startup, and `GPUWORKS_USAGE_REPORT=off`, which disables usage reporting.
 
-The exception is
-older installations that predate `server.yaml`: their units passed configuration through three Environment entries, `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and
-`GPUWORKS_TRUSTED_PROXIES`. New versions still read these three variables as a compatibility bridge when neither the command line nor `server.yaml` provides
-the corresponding value, allowing the new binary installed by an older version's `upgrade` to start normally. Subsequently, the new binary's
-`upgrade`, `install`, or `restart` transfers the settings from `install.json` into `server.yaml`, rewrites the unit,
-and deletes `install.json`. The rewritten unit no longer carries these variables.
+A server installed by a release before v26.11.0 has no `server.yaml`: its settings are in `install.json` in the installation directory, and its unit passes them to `serve`
+through three Environment entries, `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GPUWORKS_TRUSTED_PROXIES`.
+This release no longer converts such an installation: when the directory holds `install.json` and no `server.yaml`, `install`, `upgrade`,
+`restart`, `stop`, and `uninstall` all fail with `INSTALLATION_PREDATES_SERVER_YAML`; `serve` without `--config` fails the same way, without starting,
+when one of the three variables is set (and its command-line flag is not given). The refusal changes and removes no file.
+To fix it, download a v26.11 or v26.12 release package and adopt the installation with the `gpuworks` binary in it:
+`gpuworks install --dir <installation directory>`, as root for a systemd installation (`sudo ./gpuworks install --dir <installation directory>`; it moves the settings into `server.yaml`, rewrites the unit and deletes
+`install.json`; the data stays as it is). Then upgrade to this release. Use the binary from the package: in those releases `upgrade`
+accepts only the installed binary, while `install` accepts any. If the installation's own old binary already ran `upgrade` to this release,
+the new version cannot start because of the refusal above; the data was not touched, and the same steps adopt it, then upgrade.
+`serve` with `--config` does not read the three variables; when one is set it logs a warning at start.
 
 Command-line arguments can temporarily override corresponding file values for development or recovery. Overridden listen
 addresses appear as read-only in the console, with the reason shown.
@@ -149,6 +154,18 @@ other keys and comments in the file; a restart is then required to apply the cha
 - nohup installations: run `gpuworks restart --dir <install-dir>` on the server.
 
 If an incorrect address prevents console access, edit `server.yaml` directly and run `gpuworks restart`; local `127.0.0.1` always remains available.
+
+On a member of a control plane cluster, saving and "Restart now" both answer 409 `SERVER_SETTING_PER_MEMBER`: the listen addresses and the restart are each member's own, so edit that member's `server.yaml` on its host and restart the members one at a time (see [Control Plane Cluster Behavior and Boundaries](../explanation/control-plane-cluster.md#边界)).
+
+### Update and Outbound Settings on a Control Plane Cluster
+
+On a control plane cluster, `update_channel`, `auto_check_updates`, `usage_report`, `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` are one set for the whole cluster, kept in the replicated database; the members' `server.yaml` values are not read for them:
+
+- When the cluster does not have one of them yet, the leader of the moment writes the value from its own `server.yaml` (a new cluster gets the values of the member that created it); a value the cluster has is never overwritten. Until then each member acts on its own `server.yaml`.
+- A change to them in Settings, saved through any member, is written to the replicated database and changes no member's `server.yaml`; the member that saved it applies it at once, the others within 5 seconds. A member that cannot read the database keeps the values in effect.
+- When a member starts with `server.yaml` values that differ from the cluster's, it logs one `WARN` line `server.yaml settings differ from the cluster's`, whose `settings` lists the differing keys (not their values); the cluster's values apply.
+- The outbound policy is one for the whole cluster, so every member must be able to reach the network through the same proxy, and the private-host allow list must hold for every member.
+- The automatic check on a cluster only checks and announces new versions; it upgrades no member: a cluster is upgraded with `gpuworks cluster upgrade`.
 
 "Listen addresses" specifies only which addresses the server binds on the local host. Nodes, users, and clients choose which address they actually
 connect to: a domain, reverse proxy, or NAT can forward to a listen address, and the server neither tracks nor records that choice. Changing the node access listen address affects
@@ -359,7 +376,7 @@ The server reads the environment variables listed below. Use `server.yaml` for i
 |---|---|---|---|
 | `GPUWORKS_ADMIN_PASSWORD` | None | Initial password when the admin account is first created; `gpuworks install` also uses it in the order `--password` > this variable > interactive input > random. Read only when creating the account | `gpuworks serve`, `gpuworks install` |
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | Emergency startup. An agent preparation failure normally stops the server before database migration. Set to `true` in the server process environment to start with the available platforms. The error log gives the affected agent, cause, recovery path and expected SHA256. Place the complete executable from the same build at `<data>/dl/<agent-name>` using an atomic rename. Downloads and verified upgrades recover on the next request without restarting. If the release manifest itself is unreadable, provide the matching operator manifest for verified upgrades. Remove the switch and restart after recovery. | `gpuworks serve` |
-| `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, `GPUWORKS_TRUSTED_PROXIES` | None | Retained only for old units predating `server.yaml`: take effect only when neither the command line nor `server.yaml` provides the corresponding value; no longer used after `install` takes over | `gpuworks serve` |
+| `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, `GPUWORKS_TRUSTED_PROXIES` | None | No longer read. Units from before v26.11.0 passed the configuration in them; `serve` without `--config` refuses to start with `INSTALLATION_PREDATES_SERVER_YAML` when one is set (and its command-line flag is not given) | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | `gpuworks-dqlite` beside the server executable | Read only in a Linux build with the `dqlite` tag: path of the database helper. A cluster installation puts the helper beside the server, so it does not need to be set. The cluster's storage tier is neither an environment variable nor a `server.yaml` key: it is settled at installation and recorded in the member's `cluster-enrollment/config.json`; see [Storage tiers](../explanation/control-plane-cluster.md#存储档位) | [Control-plane cluster behaviour and limits](../explanation/control-plane-cluster.md) |
 
 ### Agent Environment Variables
@@ -430,7 +447,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: ec3854cc95c2750b6460b00aa4eeed6ac22b7d1cae42d4cf20f9673d11a13894 ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 16aa55e13357c8ca794a46e32f6c0f066f61898dedddd6ac1c1817c6a449682d ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 
@@ -438,7 +455,9 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
 
-<!-- translation-source-sha256: cfd33528d96b4be5a0ad0895c30ab1f980c106fd779c64a46a84f6ef1a8aa68c ### Change Listen Addresses in the Console -->
+<!-- translation-source-sha256: de9fcabb98d71d021a236facc289586e42ca5ee4a06a069091b98ced03bdade3 ### Change Listen Addresses in the Console -->
+
+<!-- translation-source-sha256: 30c9a562f7e5b336297122b7a859aa320f9d3275a09b220b725d115f106f6b35 ### Update and Outbound Settings on a Control Plane Cluster -->
 
 <!-- translation-source-sha256: 38f2a3eb63ce4f3d0029359496132cf591f711703a30563e7c76a9921613b690 ### Command-Line-Only Tuning Arguments -->
 
@@ -456,7 +475,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
 
-<!-- translation-source-sha256: dc0e19553fae3ed8665f11f3ad1c9e8cc98f2fcfd27d721f9e64741dcc36b834 ### Variables Read by the Server -->
+<!-- translation-source-sha256: d5e7057011f3853e48650d4cefad8be28ee368e43afe13704769c55da393c5b4 ### Variables Read by the Server -->
 
 <!-- translation-source-sha256: 4f2f126bbf1cb3b480ad22f8383f9c389cb71bd49839b4d77d338b2ae1208a76 ### Agent Environment Variables -->
 

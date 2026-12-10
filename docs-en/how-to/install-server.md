@@ -214,7 +214,7 @@ If no upgrade action is available on the page:
 
 ### Upgrade from the Command Line
 
-Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. Older installations with only `install.json` must also use the installed binary in that directory.
+Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. An installation from before v26.11.0, with `install.json` and no `server.yaml`, is refused by this release (`INSTALLATION_PREDATES_SERVER_YAML`, no file changed): first adopt it with the `gpuworks` binary of a v26.11 or v26.12 release package, `gpuworks install --dir <installation directory>`, then upgrade as below; see the [Configuration Reference](../reference/configuration.md).
 
 1. Check for a new version and verify the target installation and version:
 
@@ -324,12 +324,12 @@ For installation directories, permissions, interactive defaults, and backup file
 <details>
 <summary>Console upgrade verification, confirmation, and rollback mechanisms</summary>
 
-Online upgrades and uploaded release packages use the same procedure: extract the new binary and test-run `version`, then check support for `console-upgrade-protocol`. Versions that do not support confirming or rolling back their own startup are rejected.
+Online upgrades and uploaded release packages use the same procedure: extract the new binary and test-run `version`, then check support for `console-upgrade-protocol`. Versions that do not support confirming or rolling back their own startup are rejected. When the new version answers protocol 3 or later, the server also starts it once with its own start arguments before stopping the service, as a preflight: the new version reads its arguments and `server.yaml` and exits before taking the lock. A version that does not get that far (an argument it does not know, a configuration it refuses, an error while it initialises) is rejected with `SERVER_UPGRADE_START_PREFLIGHT_FAILED`; nothing is changed and the service keeps running.
 
 After verification passes, `VACUUM INTO` creates a database snapshot. The snapshot, `master.key`, `server.yaml`, and the current binary are written to `<dir>/backups/<release_id>-<timestamp>.tar.gz`. The process writes `<dir>/tmp/upgrade-pending.json`, replaces the binary, and exits, allowing the service manager to start the new version.
 
 - If the new version responds as healthy within 15 minutes, the upgrade is confirmed, an audit record is written, the marker is deleted, and the 3 most recent backups are retained.
-- After 3 consecutive failed starts or persistent unhealthiness, the database, master key, configuration, and old binary are restored on a subsequent startup.
+- After 3 consecutive failed starts or persistent unhealthiness, the database, master key, configuration, and old binary are restored on a subsequent startup. The new version counts a start at the very beginning, before it reads its configuration, so a start that fails while reading the configuration is also rolled back (when the marker was written by this version or later).
 - If the target version in the marker differs from the version actually started (for example, because another upgrade method replaced the binary), the marker is deleted. Startup attempts are not counted, and no rollback is triggered by that marker.
 
 The page waits only 5 minutes, less than the server's confirmation window. You must therefore still check the actual version and logs after a page timeout.
@@ -362,7 +362,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: a7de64a2b3279a0b066ac3ea4f27f02788e4b6a047804607371f157e745ed392 ### Upgrade in the Console -->
 
-<!-- translation-source-sha256: 32e951f48cb69dce2b52d344d6baa4cf5152d343b4ff1331abfaaabf50c64483 ### Upgrade from the Command Line -->
+<!-- translation-source-sha256: 75130e53015a0e4a5313b84185c132ebabea2d5914a37dd402490e7f9258eeb0 ### Upgrade from the Command Line -->
 
 <!-- translation-source-sha256: 69e5b33511d86c750d9263b1f02898b2b1fd8aec17d0c17e732b720d9ca800b4 ### Offline Upgrade -->
 
@@ -370,7 +370,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: 72793c5ddfa604d466bc8ac89835403022d0f3a9720601170b73a9402c13bcd4 ## Troubleshooting -->
 
-<!-- translation-source-sha256: b6e9847e8d2812c82ef360f61834a9ba68b38412111a02250f61219795f8bb6c ## Additional Details -->
+<!-- translation-source-sha256: 19d2a7f00a841c12843d2759b133ef953e561b8aa54e04b93dee6b318d82ff60 ## Additional Details -->
 
 <!-- translation-localized-code-block: 5846ca9eedd24f71306cab5c0c641ac91d93017a204a10590d0da44869aca60c d30b290861df40db339879702ea834f9a0133c1811b5c3e1b4315db3810ae76b Translate the editorial arrow annotation for the password prompt; actual CLI prompt text unchanged. -->
 

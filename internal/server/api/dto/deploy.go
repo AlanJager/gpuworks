@@ -232,6 +232,8 @@ type Deployment struct {
 	// replaces. Both are omitted when there is nothing to report.
 	LaunchConfigChangedAt *time.Time `json:"launch_config_changed_at,omitempty"`
 	OutdatedInstances     int        `json:"outdated_instances,omitempty"`
+	// ImageSourcesOutdated: its template now lists other image sources (ADR 0038, 2026-12-09 amendment).
+	ImageSourcesOutdated bool `json:"image_sources_outdated,omitempty"`
 	// PlacementStatus is set while replicas of an ordinary single-node
 	// deployment have no instance.
 	PlacementStatus *DeploymentPlacementStatus `json:"placement_status,omitempty"`

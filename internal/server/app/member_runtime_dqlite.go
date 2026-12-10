@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
@@ -66,6 +67,10 @@ type memberRuntime struct {
 	// (member_forward_reach.go), borrowed the same way (GWKS-959). nil
 	// leaves each forwarder its own.
 	reach *memberReachVerdict
+	// clusterGeneration is the member process's cluster generation and whether a
+	// restore superseded its data (cluster_generation_dqlite.go), shared by
+	// every generation of its business. nil on a member without enrollment.
+	clusterGeneration *clustergeneration.Watch
 	// upgradeHold is what the member knows of a cluster upgrade it is part
 	// of, shared by its gate, its forwarder and its proof worker
 	// (cluster_upgrade_hold.go). nil on a member that never closes for one.
@@ -126,7 +131,7 @@ func newClosedMemberRuntime(member closedMember) (*memberRuntime, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(member.log), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict)}, nil
+	return &memberRuntime{member: member, bundle: bundle, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(member.log), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), clusterGeneration: newMemberGenerationWatch(bundle, member.log)}, nil
 }
 
 // newSingleMemberRuntime is the runtime of a single member whose business is
@@ -136,7 +141,7 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict)}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), clusterGeneration: newMemberGenerationWatch(bundle, nil)}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
@@ -220,6 +225,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 		}
 		r.forward.answers = a.memberAnswerer
 		r.forward.files = a.memberFileReceiver
+		r.forward.bundles = a.ownBundle
 		if r.route != nil {
 			r.route.current.Store(r.forward)
 		}
@@ -397,7 +403,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 // owner's accessor for the request set of the generation it serves.
 func (closed *memberRuntime) generationRuntime(bundle *enrollmentBundle, owner *enrollmentServer, holdScheduling bool, grace *proofGrace, gate *businessHandlerGate, admitted func() *requestdrain.Set) *memberRuntime {
 	return &memberRuntime{bundle: bundle, owner: owner, borrowed: true, holdScheduling: holdScheduling,
-		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, clock: closed.clock, reach: closed.reach, grace: grace, gate: gate, admitted: admitted}
+		refusals: closed.refusals, upgradeHold: closed.upgradeHold, certificates: closed.certificates, route: closed.route, clock: closed.clock, reach: closed.reach, clusterGeneration: closed.clusterGeneration, grace: grace, gate: gate, admitted: admitted}
 }
 
 // discardBusinessGeneration releases a generation that was assembled but

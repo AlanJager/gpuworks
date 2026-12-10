@@ -46,8 +46,22 @@ type Options struct {
 	// to the log store, so the fixture must produce them too. Nil disables.
 	Logf func(format string, args ...any)
 
-	// Dialect selects the metric and rerank response formats: vllm (default) or sglang.
+	// Dialect selects the metric, rerank and tokenizer endpoint formats: vllm
+	// (default) or sglang.
 	Dialect string
+	// Vocabulary, when above 256, is the size of the vocabulary detokenize
+	// knows: past the 256 byte tokens, each id below it decodes to a whole
+	// word of its own, as the merged entries of a BPE vocabulary do. Zero
+	// keeps the byte tokens alone. Tokenize stays byte-level either way.
+	Vocabulary int
+	// EmptyTokens are ids inside the vocabulary that decode to nothing, as a
+	// SentencePiece word-start piece on its own does, or a special token
+	// SGLang's detokenize skips by default.
+	EmptyTokens []int
+	// SlowTokenizer makes the sglang dialect's detokenize fail on an id past
+	// the vocabulary, as SGLang over a slow (SentencePiece) tokenizer does;
+	// a fast tokenizer drops such an id instead.
+	SlowTokenizer bool
 	// ReverseEmbeddings exercises consumers that must match batched rows by index.
 	ReverseEmbeddings bool
 	// MetricsObservationsPerScrape is how many identical-value observations

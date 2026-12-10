@@ -86,6 +86,16 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if len(versions) != 61 {
 		t.Fatalf("versions = %d, want 61", len(versions))
 	}
+	for name, version := range versions {
+		dgpu := version.Capabilities.DGPU
+		if name == "cann9.2-910b-vllm0.32.0rc1-r1" {
+			if dgpu == nil || *dgpu {
+				t.Errorf("%s: want explicit capabilities.dgpu=false", name)
+			}
+		} else if dgpu != nil {
+			t.Errorf("%s: want capabilities.dgpu absent", name)
+		}
+	}
 	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
 	// crash (GWKS-505). The build and the published tags stay; the catalog
@@ -318,6 +328,19 @@ func TestGenerateRejectsInconsistentMatrix(t *testing.T) {
 		"backend": {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    backend: cann\n",
 			want: "cuda13.0-vllm0.30.0",
+		},
+		// A key the generator does not declare is refused, not dropped.
+		"undeclared item key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    dgpu_memory_quota_unsupported: true\n",
+			want: "dgpu_memory_quota_unsupported",
+		},
+		"undeclared kv_offload key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n      disk_teir: supported\n",
+			want: "disk_teir",
+		},
+		"undeclared top-level key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\nimage_defaults:\n  dgpu: false\n",
+			want: "image_defaults",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

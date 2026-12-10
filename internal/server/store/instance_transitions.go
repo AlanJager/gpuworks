@@ -1,18 +1,20 @@
 package store
 
 import (
-	"errors"
 	"time"
 
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // ErrStateChanged reports a conditional write that found its rows no longer
 // in the state the caller read them in: another writer (the controller, a
 // concurrent request) got there first, and nothing was written.
-var ErrStateChanged = errors.New("state changed since it was read")
+//
+// It is the product code STATE_CHANGED wherever it reaches a client.
+var ErrStateChanged error = messages.NewProductError(messages.ErrorStateChanged, "state changed since it was read", nil)
 
 // ReplicaFillingStates are the instance states that fill a replica
 // (proto.InstanceFillsReplica), for conditional writes.

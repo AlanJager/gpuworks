@@ -1,7 +1,7 @@
 {
-  "schema_version": 6,
-  "catalog_version": "2026-12-09.beaf1754",
-  "sha256": "190be4240488350659c6bc33085e9fa5aacaf5d9d7c2326607681ef5ac186463",
+  "schema_version": 7,
+  "catalog_version": "2026-12-10.a48c1632",
+  "sha256": "22441b95eaa5526436c947d96dd07110b0ae1a5fa0ef38696b664fec2a55034e",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -645,7 +645,10 @@
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1"
           ],
           "registry_digest": "sha256:955886489dcf9d17b462c9f514feca89b121e74b1bdebe4f88de9360bf775783",
-          "notes": "910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。\nmodel: 910b"
+          "notes": "910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。 GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker 按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。 原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为 4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。\nmodel: 910b",
+          "capabilities": {
+            "dgpu": false
+          }
         },
         {
           "name": "cann9.2-950-vllm0.30.0rc2-r1",

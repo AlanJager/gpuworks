@@ -205,12 +205,12 @@ type accountChange struct {
 }
 
 // endSessionsTx deletes u's management sessions in tx and answers them.
-func endSessionsTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
+func (t *TenantStore) endSessionsTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
 	var sessions []ManagementSession
-	if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
+	if err := t.sessions(tx).Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 		return nil, err
 	}
-	return sessions, tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+	return sessions, t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
 }
 
 // disableUserTx disables u, read in tx, and deletes its sessions. An
@@ -228,7 +228,7 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error)
 		return accountChange{}, err
 	}
 	u.DisabledAt = &now
-	sessions, err := endSessionsTx(tx, u)
+	sessions, err := t.endSessionsTx(tx, u)
 	return accountChange{changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
 }
 
@@ -271,7 +271,7 @@ func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *tim
 		return accountChange{}, err
 	}
 	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
-	sessions, err := endSessionsTx(tx, u)
+	sessions, err := t.endSessionsTx(tx, u)
 	return accountChange{changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
 }
 
@@ -385,9 +385,13 @@ func (s *Store) accountChanged(tenant TenantID, id uint, c accountChange) {
 // them as they are: Lock unless the floor forbids it (a locked account can
 // be locked again with another reason or end), Unlock while a lock is in
 // force, Disable while enabled and the floor allows, Enable while disabled,
-// RevokeAPIKeys while the account has an unrevoked key.
+// RevokeAPIKeys while the account has an unrevoked key. GrantAdmin and
+// RevokeAdmin (ADR 0136 decision 1) are never open in the default tenant,
+// whose role is fixed; elsewhere GrantAdmin while the account is a member
+// and RevokeAdmin while it is an administrator.
 type AccountActions struct {
 	Lock, Unlock, Disable, Enable, RevokeAPIKeys bool
+	GrantAdmin, RevokeAdmin                      bool
 }
 
 // AccountView is an account's state as the administration shows it: the
@@ -431,6 +435,8 @@ func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
 			Disable:       state.DisabledSince == nil && keeps,
 			Enable:        state.DisabledSince != nil,
 			RevokeAPIKeys: keys[u.ID] > 0,
+			GrantAdmin:    t.id != DefaultTenantID && !u.IsAdmin(),
+			RevokeAdmin:   t.id != DefaultTenantID && u.IsAdmin(),
 		}}
 	}
 	return out, nil

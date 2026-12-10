@@ -674,8 +674,47 @@ test("the upgrade command is the server's: shown as sent for any blocker, and no
   }
 });
 
+// The supervise commands, and whether they apply, are the server's
+// (GWKS-975): the page shows and copies them as sent, and builds none from
+// the blocker and the install directory when the server sends none.
+test("the supervise commands are the server's: shown as sent, and none when the server sends none", async () => {
+  const host = "/srv/from-server/gpuworks restart --dir /srv/from-server --fixture";
+  const container = "/srv/from-server/gpuworks serve --supervise --config /srv/from-server/server.yaml --fixture";
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager", install_dir: "/opt/gpuworks/server",
+    supervise_host_command: host, supervise_container_command: container } })]);
+  try {
+    const user = userEvent.setup();
+    renderCard();
+    await waitFor(() => assert.ok(within(row(u.server)).getByText(host)));
+    assert.ok(within(row(u.server)).getByText(container));
+    assert.ok(within(row(u.server)).queryByText(/\/opt\/gpuworks\/server\/gpuworks/) === null, "the page builds no command from install_dir");
+    const copies = within(row(u.server)).getAllByRole("button", { name: commonLocale.gpuHealth.copyCommand });
+    assert.equal(copies.length, 2);
+    await user.click(copies[1]);
+    assert.equal(await navigator.clipboard.readText(), container);
+    await navigator.clipboard.writeText("");
+  } finally {
+    s.restore();
+  }
+  cleanup();
+  const none = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager", install_dir: "/opt/gpuworks/server" } })]);
+  try {
+    renderCard();
+    await waitFor(() => assert.ok(within(row(u.server)).getByText(u.blocker.no_service_manager)));
+    // The blocker's own text names "gpuworks serve --supervise"; a command
+    // is a path to the binary. assert.ok keeps a failure from printing the
+    // element, which node's assert would inspect for minutes.
+    assert.ok(within(row(u.server)).queryByText(/\/gpuworks (restart|serve) /) === null, "no supervise command when the server sends none");
+    assert.ok(within(row(u.server)).queryByRole("button", { name: commonLocale.gpuHealth.copyCommand }) === null, "nothing to copy");
+  } finally {
+    none.restore();
+  }
+});
+
 test("an installed server nothing would restart is told how to run it behind its supervisor", async () => {
-  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager", install_dir: "/opt/gpuworks/server" } })]);
+  const s = stub([statusFixture({ server: { ...selfUpgradable, self_upgrade: false, self_upgrade_blocker: "no_service_manager", install_dir: "/opt/gpuworks/server",
+    supervise_host_command: "/opt/gpuworks/server/gpuworks restart --dir /opt/gpuworks/server",
+    supervise_container_command: "/opt/gpuworks/server/gpuworks serve --supervise --config /opt/gpuworks/server/server.yaml" } })]);
   try {
     renderCard();
     const r = () => row(u.server);

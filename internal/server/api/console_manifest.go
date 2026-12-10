@@ -11,7 +11,9 @@ import (
 
 // consoleManifest answers GET /console/manifest: the edition, the declared
 // features' availability, the extensions' menu entries the viewer's features
-// leave visible, the banners for this viewer, and the core actions the
+// leave visible (none for a viewer outside the default tenant, who reaches
+// no extension route, ADR 0101 decision 7), the banners for this viewer,
+// and the core actions the
 // viewer may take (its role ceiling less the action restrictions, ADR 0101
 // decision 11).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
@@ -23,13 +25,16 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	for _, s := range ext.Features.States() {
 		out.Features = append(out.Features, consoleFeature(s))
 	}
+	claims, signedIn := a.claimsFromRequest(r)
 	for _, n := range a.extensionNav {
+		if signedIn && !claims.InDefaultTenant() {
+			break
+		}
 		if n.Feature != "" && ext.Features.Access(featuregate.Key(n.Feature)) == featuregate.Hidden {
 			continue
 		}
 		out.Nav = append(out.Nav, n)
 	}
-	claims, signedIn := a.claimsFromRequest(r)
 	if signedIn {
 		out.Actions = claims.Actions()
 	}

@@ -26,6 +26,10 @@ The server derives partition capability status/reason from hardware facts, asset
 ready on its own. When the capability requirements are not met, full GPU deployment remains available, but a request with a dGPU memory limit must fail explicitly (for example, the scheduler returns
 partition_unavailable), rather than silently dropping the quota. NVIDIA and AMD are exempt from behavioral probes but must still meet asset, architecture, and runtime requirements; Ascend, PPU, and Hygon must pass a per-GPU behavioral probe. For platform and environment boundaries, see the [Support Matrix](../reference/support-matrix.md).
 
+The image catalog declares that `cann9.2-910b-vllm0.32.0rc1-r1` does not support a dGPU memory quota. On an Ascend 910B4, the per-card probe passed, but the vLLM worker still calculated its budget from 29.49 GiB of device memory and used about 15 GiB with an 8 GiB quota. The probe checks the quota reported in its own container and does not exercise the inference worker's allocation path. [GWKS-666 / PR #374](https://github.com/flitai-io/gpuworks/pull/374) tracks ACL memory queries and accounting for this image. Its verification used the updated agent and slicing library. The catalog guard still covers older agents. Before removing it, validate inference within the quota, refusal above it, and probe coverage of the worker path on this image with the supported agent and library versions. If older agents remain supported, scope admission by the agent and library versions first.
+
+Instances already running continue to serve after the catalog update. A restart, recovery, scale-out, or edit that needs a new instance fails with `DGPU_QUOTA_IMAGE_UNSUPPORTED` if the image and quota still apply. Choose another image or disable the quota before creating new instances. The same image remains available for full-device deployments.
+
 ## Quota Changes: Immediate on the Platform, Engine-Dependent in Use
 
 HAMi reads the current limit from the instance's shared area on every allocation and every query for total GPU memory. Platform quota changes therefore take effect immediately: the instance's desired state and scheduling accounting
@@ -51,7 +55,7 @@ If one is specified, only that backend can be used. Automatic placement does not
 With automatic placement, the deployment form determines whether dGPU can be enabled from the backends available on candidate nodes, not from the node chosen by the scheduler:
 when every GPU already has an instance, full GPU deployment cannot find a node, which is exactly when partitioning is needed most.
 
-<!-- translation-source-sha256: 538d13b8bcb21474919545e065a806e222075986c41351e56f8b6f332de4884c # What dGPU Is and Is Not -->
+<!-- translation-source-sha256: 7c6914f2a3fcb5ce8498f1b266213ee57f56976a22770e81d0799dfc6914c446 # What dGPU Is and Is Not -->
 
 <!-- translation-source-sha256: 543be05d41f0c90eb1a9a4a2f57ddeac69a700a145fdaccd7a69bb56a34eac9d ## Quota Changes: Immediate on the Platform, Engine-Dependent in Use -->
 

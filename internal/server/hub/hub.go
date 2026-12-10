@@ -542,6 +542,6 @@ func (h *Hub) serverHello() proto.Hello {
 		ProtoMin: proto.ProtoMin,
 		ProtoMax: proto.ProtoMax,
 		Version:  version.Version,
-		Caps:     []string{proto.CapTelemetryStream, proto.CapInstanceCardRebind},
+		Caps:     []string{proto.CapTelemetryStream, proto.CapInstanceCardRebind, proto.CapLogtailEnd},
 	}
 }

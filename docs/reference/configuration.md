@@ -7,14 +7,19 @@ nohup 命令只有 `gpuworks serve --config <dir>/server.yaml`）。放在安装
 是为了数据库恢复到另一台机器时不会带着旧机器的地址。
 
 **正常安装不通过环境变量配置 server。** 面向运维的例外有
-`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）；旧安装另有下述兼容例外。
+`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）。
 
-例外是
-`server.yaml` 之前的老安装：那时的单元用 `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、
-`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传配置，新版本在命令行与 `server.yaml` 都没有提供
-对应值时仍读这三个变量作桥接，让老版本 `upgrade` 换上来的新二进制照常启动；此后新二进制的
-`upgrade`、`install` 或 `restart` 会把 `install.json` 里的设置转写成 `server.yaml`、重写单元
-并删除 `install.json`，重写后的单元不再携带这些变量。
+v26.11.0 之前的版本安装的 server 没有 `server.yaml`：设置在安装目录的 `install.json` 里，单元用
+`GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传给 `serve`。
+当前版本不再转换这种安装：目录里有 `install.json`、没有 `server.yaml` 时，`install`、`upgrade`、
+`restart`、`stop`、`uninstall` 都以 `INSTALLATION_PREDATES_SERVER_YAML` 报错；不带 `--config` 的
+`serve` 在这三个变量有值（且没有对应的命令行参数）时同样报错、不启动。报错不改、不删任何文件。
+处理办法：下载 v26.11 或 v26.12 的发布包，用包里的 `gpuworks` 执行
+`gpuworks install --dir <安装目录>` 接管这套安装，systemd 安装要以 root 执行，即 `sudo ./gpuworks install --dir <安装目录>`。
+接管会把设置转写成 `server.yaml`、重写单元并删除 `install.json`，数据原样保留；接管之后再升级到当前版本。这一步要用包里的程序：这些版本的 `upgrade`
+只接受由已安装的二进制执行，`install` 则不限。如果已经用旧安装自带的二进制直接 `upgrade` 到了当前版本，
+新版本会因上面的拒绝起不来，数据没有被动过，按同样的步骤接管后再升级即可。
+带 `--config` 的 `serve` 不读这三个变量，它们有值时在启动日志里记一条警告。
 
 命令行参数可以临时覆盖文件里的对应值（开发、救援用），被覆盖的监听
 地址在控制台里只读并注明原因。
@@ -148,6 +153,18 @@ peer_relay:
 - nohup 安装：在服务器上执行 `gpuworks restart --dir <安装目录>`。
 
 改错地址导致连不上控制台时，直接编辑 `server.yaml` 再 `gpuworks restart`；本机 `127.0.0.1` 始终可用。
+
+控制面集群的成员上，保存与「立即重启」都回 409 `SERVER_SETTING_PER_MEMBER`：监听地址和重启是每个成员自己的，要在该成员的主机上改它的 `server.yaml`，再逐台重启成员（见[控制面集群的行为与边界](../explanation/control-plane-cluster.md#边界)）。
+
+### 控制面集群上的更新与出站设置
+
+`update_channel`、`auto_check_updates`、`usage_report`、`outbound_restrict_private_hosts` 与 `outbound_allow_private_hosts` 在控制面集群上是全集群一份，存在复制数据库里，不读各成员的 `server.yaml`：
+
+- 集群里还没有某一项时，当时的 leader 用它自己 `server.yaml` 里的值写入（新建的集群由创建它的成员写入），已有的项不覆盖。写入之前，每个成员按自己的 `server.yaml` 生效。
+- 设置页对这几项的修改经任何成员保存都写进复制库，不改任何成员的 `server.yaml`；保存它的成员立即生效，其余成员最多 5 秒后跟上。读不到复制库时沿用正在生效的值。
+- 成员启动时，自己 `server.yaml` 里的值与集群的不同时，日志记一行 `WARN` 的 `server.yaml settings differ from the cluster's`，`settings` 列出不同的键（不含值）；这时生效的是集群的值。
+- 出站策略全集群一份，所以每个成员都要能经同一个代理出网，内网放行名单对每个成员都成立。
+- 自动检查在集群上只检查、只提示新版本，不升级任何成员：集群用 `gpuworks cluster upgrade` 升级。
 
 「监听地址」只表示 server 在本机绑定哪些地址；节点、用户和客户端实际用哪个地址连过来是他们自己的
 选择——域名、反代或 NAT 转发到监听地址都可以，server 不关心也不记录。改节点接入监听地址会影响
@@ -357,7 +374,7 @@ Server 只读取下表列出的环境变量，常规配置通过 `server.yaml` �
 |---|---|---|---|
 | `GPUWORKS_ADMIN_PASSWORD` | 无 | 首次创建 admin 账户时的初始密码；`gpuworks install` 也按 `--password` > 该变量 > 交互 > 随机 的顺序使用它。只在创建账户时读取 | `gpuworks serve`、`gpuworks install` |
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | 应急启动开关。默认在数据库迁移前因 Agent 准备失败退出。将 Server 进程环境变量设为 `true` 后，可用平台继续提供服务。错误日志给出失败平台、原因、恢复路径和预期 SHA256。将同一构建的完整 Agent 原子重命名为 `<data>/dl/<agent-name>`，下一次下载或升级读取即可恢复，无需重启。如果发布清单本身不可读，升级校验还需要配套的覆盖清单。修复后移除变量并重启。 | `gpuworks serve` |
-| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 仅为 `server.yaml` 之前的老单元保留：命令行与 `server.yaml` 都没提供对应值时才生效，`install` 接管后不再使用 | `gpuworks serve` |
+| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 不再读取。v26.11.0 之前的单元用它们传配置；不带 `--config` 的 `serve` 遇到其中有值（且没有对应的命令行参数）时以 `INSTALLATION_PREDATES_SERVER_YAML` 拒绝启动 | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | server 可执行文件旁边的 `gpuworks-dqlite` | 只在带 `dqlite` 标签的 Linux 构建里读取：数据库辅助程序的路径。集群安装把辅助程序放在 server 旁边，不需要设置。集群的存储档位不是环境变量或 `server.yaml` 的键：它在安装时确定并记录在成员的 `cluster-enrollment/config.json` 里，见[存储档位](../explanation/control-plane-cluster.md#存储档位) | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
 
 ### Agent 环境变量

@@ -53,6 +53,10 @@ func deploymentChanges(st *store.Store, dep *store.Deployment, reqs map[string][
 	objectChanges := func(prefix, before, after string) {
 		was, _ := storedObject(before)
 		now, _ := storedObject(after)
+		if prefix == "container_overrides" {
+			was = deployment.DraftContainerOverrides(was)
+			now = deployment.DraftContainerOverrides(now)
+		}
 		for _, key := range unionKeys(was, now) {
 			if prefix == "container_overrides" && key == "env" {
 				wasEnv, _ := was[key].(map[string]any)

@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -98,11 +99,16 @@ func TestMaterialInventoryLeavesAnUnreceivedModelLogoPending(t *testing.T) {
 	if err := os.Remove(filepath.Join(root, "model-logos", unreceived)); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Model{Source: "modelscope", SourceID: "pending/escape", Revision: "main", Name: "escape", LogoPath: "../escape.png"}).Error; err != nil {
+	escape := store.Model{Source: "modelscope", SourceID: "pending/escape", Revision: "main", Name: "escape", LogoPath: "../escape.png"}
+	if err := st.DB().Create(&escape).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Fatalf("an escaping logo reference was left pending: %v", err)
+	// A reference that leaves the logo directory is a fault of the row
+	// alone, the same on every member: left out and reported, not pending
+	// and no verdict (ADR 0095 decision 12, GWKS-792).
+	inventory, err = InspectRequiredMaterials(t.Context(), root, st)
+	if want := []MaterialRowFault{{Class: MaterialModelLogo, Row: fmt.Sprintf("model %d", escape.ID), Reason: "the reference is not a plain file name"}}; err != nil || !slices.Equal(inventory.RowFaults, want) || slices.Contains(inventory.Pending, "escape.png") {
+		t.Fatalf("an escaping logo reference: %+v %v, want only the row fault %+v", inventory, err, want)
 	}
 }
 

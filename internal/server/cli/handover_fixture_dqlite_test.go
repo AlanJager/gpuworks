@@ -162,6 +162,7 @@ func (c *handoverCluster) addAgent(t *testing.T, name string, cards int, ports p
 	t.Cleanup(func() { _ = agentLog.Close() })
 	a := &handoverAgent{name: name, uuid: created.Node.UUID, driver: driver, stateDir: state}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: c.entry.url(), Token: created.Token, StateDir: state, Driver: driver, ForceDriver: "docker",
 		Prober: &gpu.FixedProber{GPUs: gpus, VendorName: "nvidia"}, DataLane: true, EnginePorts: &ports,
 		NetworkInterfaceResolver: func(string) (string, error) { return "fake0", nil },

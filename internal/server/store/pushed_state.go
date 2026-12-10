@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -16,7 +17,8 @@ import (
 // Pushed state is the tables plugins push (ADR 0071 decision 8), kept in the
 // typed core tables of package pstate. Package pushstate is their only
 // writer: it batches every change of one writer tick into one
-// WritePushedState, and reads them all once at boot with LoadPushedState.
+// WritePushedState, and reads them all with LoadPushedState when a member's
+// business starts and again as each of its leadership terms begins.
 
 // createPushedStateTables creates the pushed state tables.
 func createPushedStateTables(db *gorm.DB) error {
@@ -95,12 +97,18 @@ func (s *Store) LoadPushedState(ctx context.Context) (pstate.Snapshot, error) {
 // WritePushedState commits b in one writer transaction. A table write whose
 // generation does not exceed the stored one is skipped and reported in
 // Result.Stale; any other failure rolls the whole batch back.
+//
+// Pushed state is written by the leader's term alone, so the batch carries
+// the scheduling generation's fence: a batch of a term another process's
+// term has superseded, or of a process that lost the role, is refused
+// whole, with an error wrapping pstate.ErrTermEnded and
+// ErrStaleSchedulingGeneration (ADR 0109 decision 2, GWKS-914).
 func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.Result, error) {
 	var res pstate.Result
 	if b.Empty() {
 		return res, nil
 	}
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := s.commitSchedulingDecision(ctx, func(tx *gorm.DB) error {
 		res = pstate.Result{}
 		for _, owner := range b.Uninstall {
 			if err := deleteOwnerRows(tx, owner); err != nil {
@@ -157,6 +165,9 @@ func (s *Store) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.R
 		}
 		return nil
 	})
+	if errors.Is(err, ErrStaleSchedulingGeneration) {
+		return pstate.Result{}, fmt.Errorf("%w: %w", pstate.ErrTermEnded, err)
+	}
 	if err != nil {
 		return pstate.Result{}, err
 	}

@@ -193,8 +193,9 @@ func (w *world) addNodes() {
 }
 
 // fixtureModel is a model every node holds a copy of. The steady and rotated
-// nodes' copies carry a tokenizer, which a server-sent benchmark fetches over
-// the data lane (file.large_read).
+// nodes' copies carry a tokenizer: a run from the steady node reads it there,
+// and a server-sent benchmark fetches the rotated node's over the data lane
+// (file.large_read).
 func (w *world) fixtureModel() *store.Model {
 	t := w.t
 	model, err := w.env.Store().UpsertModel(&store.Model{

@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -54,6 +55,16 @@ const memberStopLeaderWaitEnd = memberBusinessStopTimeout - memberStopDrainReser
 // and the steps that do not wait for a leader (accounting and metrics stop
 // on this member's own databases, the generation closes its own resources).
 const memberStopDrainReserve = 2 * time.Second
+
+// MemberStopTiming is what a stopping cluster member on tier gives its last
+// database calls: stopDeadline, how long after the stop begins a wait for a
+// database leader is given up (ADR 0112 decision 9), and termFinalWrite, how
+// long the last write of a leadership term that ends may take (ADR 0109
+// decision 2). A test of a member's stop measures what the member logged
+// against these rather than against copies of them.
+func MemberStopTiming(tier storagetier.Tier) (stopDeadline, termFinalWrite time.Duration) {
+	return memberStopWriteBudget, termFinalWriteFor(tier)
+}
 
 // errStoppedMemberRun refuses a second Run of a member whose stop began: its
 // store gives up every wait for a database leader from then on, so the

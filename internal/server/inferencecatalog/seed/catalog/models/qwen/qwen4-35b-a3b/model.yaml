@@ -1945,10 +1945,36 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
-  # The W4A8 repository ships no chat template; without this every chat request
-  # is rejected with 400. The asset is the official Qwen4 template.
-  - --chat-template
-  - /opt/gpuworks/qwen4-35b-a3b/chat_template.txt
+  # The pinned 910B image selects native Qwen4 chat encoding for
+  # Qwen4MoeForConditionalGeneration and rejects an explicit template in that
+  # mode. The older Qwen4ExpForConditionalGeneration checkpoint needs Jinja.
+  # GPUWorks may reuse either revision, so read the mounted checkpoint.
+  entrypoint: &qwen4_910b_chat_entrypoint
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   # Delivered as one archive unpacked to a directory: a single-file mount is not
   # reliable on udocker nodes.
   assets:
@@ -1986,8 +2012,8 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-# The same Ascend recipe with the community DFlash2 draft (RadixArk) instead
-# of MTP. The 0-day image registers the dflash method but refuses it for this
+# Use the community DFlash2 draft (RadixArk) with the 910B 0-day image.
+# The image registers the dflash method but refuses it for this
 # model and gives the drafter no KV bank of its own, so the recipe overlays four
 # files of the pinned image - the upstream patches ported to it. (The fifth
 # patch of the outer-image set has no counterpart here: this image's indexer has
@@ -2007,8 +2033,8 @@ specs:
     sources:
     - modelscope:
         repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
-        revision: f754bbe11ea036bd9f7860334b657d924e908c58
-  weight_bytes: 48891416680
+        revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+  weight_bytes: 48915313771
   # Measured on this image: 13.97 GiB of weights per card for the target plus the
   # draft. planning counts the draft again from its component weight_bytes, so
   # this states the target alone: 13.97 GiB less the draft's 0.37 GiB share.
@@ -2051,13 +2077,9 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
-  # The W4A8 repository ships no chat template; without this every chat request
-  # is rejected with 400. The asset is the official Qwen4 template.
-  - --chat-template
-  - /opt/gpuworks/qwen4-35b-a3b/chat_template.txt
-  # One archive, unpacked to a directory: the chat template, the four overlay
-  # files and the installer that puts them over the image's own sources. One
-  # single-file mount per overlay file would not survive udocker nodes, where
+  entrypoint: *qwen4_910b_chat_entrypoint
+  # Ship the chat template, four overlay files and installer in one directory.
+  # A single-file mount per overlay file would not survive udocker nodes, where
   # only directory mounts are reliable. The installer checks every
   # target against the digest the pinned image ships, so an image change fails
   # the start instead of running a half-patched engine.
@@ -2077,8 +2099,8 @@ specs:
       sources:
       - modelscope:
           repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
-          revision: f754bbe11ea036bd9f7860334b657d924e908c58
-    weight_bytes: 48891416680
+          revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+    weight_bytes: 48915313771
     mount_path: /model
   - name: draft
     role: speculative_draft
@@ -2088,7 +2110,7 @@ specs:
       sources:
       - modelscope:
           repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
-          revision: c26c07b19f3df0b45ca6bdf92b43ed3b2a102dd5
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
     weight_bytes: 790334473
     mount_path: /draft
   env:
@@ -2115,6 +2137,122 @@ specs:
           # (59,649 MiB on card 0, 59,593 MiB on card 1) because torch's reserved pool
           # fragments; the engine still runs.
           return accept(gpu_memory_mib_per_device=58900, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ascend 910B4 32 GiB DFlash2 profile for 128K context.
+- name: w4a8-vllm-ascend-910b-tp2-dflash2-32g
+  display_name_zh_cn: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 · 128K
+  display_name_en: 910B4 (A2) · 32 GiB × 2 · W4A8 · DFlash2 · 128K
+  scenario: latency
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+        revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+  weight_bytes: 48915313771
+  # Measured on this image: 13.97 GiB of weights per card for the target plus the
+  # draft. planning counts the draft again from its component weight_bytes, so
+  # this states the target alone: 13.97 GiB less the draft's 0.37 GiB share.
+  runtime_weight_bytes: 29210072580
+  gpus:
+    vendor: ascend
+    # Some agents report only the 910B family. Placement checks both cards' capacity.
+    name: (^|[^A-Za-z0-9])910B4?([^A-Za-z0-9]|$)
+  # The engine pins the offloaded n-gram table in host memory.
+  shm_bytes: 34359738368
+  memlock_unlimited: true
+  # The floor for the wait; the env below raises it to the engine's own deadline
+  # plus a 30 s probe margin (see the MTP tier above).
+  start_timeout_sec: 10800
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '16'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen4
+  - --reasoning-parser
+  - qwen4
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --speculative-config
+  - '{"method":"dflash","model":"/draft","num_speculative_tokens":7}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":false}'
+  - --additional-config
+  - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
+  entrypoint: *qwen4_910b_chat_entrypoint
+  pre_start_argv:
+  - /bin/bash
+  - /opt/gpuworks/qwen4-35b-a3b/install.sh
+  assets:
+  - file: assets/qwen4-35b-a3b-dflash2-runtime.tar.gz
+    sha256: 2bce1ab6fa9b827492ad07fc385230c9934fb0c8b3f7970b15573a365a669b45
+    size_bytes: 66640
+    unpack_to: /opt/gpuworks/qwen4-35b-a3b
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Qwen4-35B-A3B-w4a8
+          revision: 38624b4d86e3a9ee769016d2336d23a7b4851793
+    weight_bytes: 48915313771
+    mount_path: /model
+  - name: draft
+    role: speculative_draft
+    model_id: radixark/qwen4-35b-a3b-dflash2
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-Dflash2
+          revision: 16015839bf4aeba5744c1e8124d600c957d67210
+    weight_bytes: 790334473
+    mount_path: /draft
+  env:
+    HCCL_BUFFSIZE: '1024'
+    HCCL_OP_EXPANSION_MODE: AIV
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_EXECUTE_MODEL_TIMEOUT_SECONDS: '3000'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("this recipe runs on exactly 2 NPUs of one node")
+          if gpu.memories_gib != [32.0, 32.0]:
+              return reject("both NPUs must have 32 GiB")
+          # Keep the reservation below 90% of a 32 GiB device.
+          return accept(gpu_memory_mib_per_device=29400, variables={"GPU_COUNT": gpu.count, "TP_SIZE": 2, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
     operations:

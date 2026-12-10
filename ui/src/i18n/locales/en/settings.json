@@ -59,7 +59,8 @@
       "installed": "Installed",
       "arch": "No {{platform}} package",
       "older": "Older than running version",
-      "backup": "Cannot install this version directly"
+      "backup": "Cannot install this version directly",
+      "data": "Too old for this server's data"
     },
     "failed": "Could not install {{version}}. Check again and select a version."
   },
@@ -555,6 +556,9 @@
       "download": "Download",
       "item": "Content",
       "note": "Note",
+      "member": "Kept on",
+      "unavailableMembers": "Member {{members}} did not answer; the diagnostics collections kept on it are not listed.",
+      "itemsOmitted": "The list of contents did not fit in member {{member}}'s answer; the archive holds them all.",
       "bundleState": {
         "running": "Collecting",
         "ready": "Ready",
@@ -575,7 +579,9 @@
       "ended": {
         "deadline": "ended at its deadline",
         "size_limit": "ended at its size limit",
-        "stopped": "stopped"
+        "stopped": "stopped",
+        "leader_change": "ended with the leader change",
+        "server_stopped": "ended when the server stopped"
       },
       "node": "Node",
       "nodeStateTitle": "State",

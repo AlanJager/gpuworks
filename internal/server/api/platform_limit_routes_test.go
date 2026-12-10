@@ -226,6 +226,7 @@ recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/diagnostics/bundles
 recovery POST /api/v1/diagnostics/debug-session
+recovery POST /api/v1/kube/conflict
 recovery POST /api/v1/kube/enroll
 recovery POST /api/v1/plugins/overrides
 recovery POST /api/v1/plugins/{id}/disable
@@ -239,6 +240,7 @@ recovery POST /api/v1/updates/server
 recovery POST /api/v1/updates/server/upload
 recovery POST /api/v1/users/{id}/disable
 recovery POST /api/v1/users/{id}/lock
+recovery POST /api/v1/users/{id}/revoke-admin
 recovery POST /api/v1/users/{id}/revoke-api-keys
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel

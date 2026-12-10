@@ -11,6 +11,7 @@ import (
 	"io/fs"
 	"net/http"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/pkg/httpproxy"
 )
@@ -44,7 +45,8 @@ func (e *SocketDeniedError) Unwrap() error { return ErrPermissionDenied }
 // and wrap this sentinel; callers use errors.Is.
 var ErrImageNotFound = errors.New("image is not in the local store")
 
-// ErrContainerNotFound is what InspectWorkload returns when the runtime
+// ErrContainerNotFound is what InspectWorkload, and opening a log
+// (StampedLogReader; kube's Logs and StampedLogs), return when the runtime
 // answered that no such container (or pod container) exists. Drivers
 // recognize the answer where they asked and wrap this sentinel.
 var ErrContainerNotFound = errors.New("no such container")
@@ -423,6 +425,19 @@ type Driver interface {
 // progress; a driver without it leaves that unknown.
 type ProcessRooter interface {
 	RootPID(ctx context.Context, containerID string) (int, error)
+}
+
+// StampedLogReader is optional: a runtime that records when it wrote each line
+// of a container's log. StampedLogs reads the log like Driver.Logs, every
+// line preceded by that time (RFC 3339 with nanoseconds) and a space; with
+// since set it returns only the lines written at or after since, which a
+// runtime may round down (tail is then 0). A follower that opens the log
+// again uses the times to skip what it already delivered and nothing more.
+// A runtime that answers, when asked for the log, that the container does
+// not exist returns an error wrapping ErrContainerNotFound (kube's 404). The
+// docker and nerdctl CLIs answer only by exiting, which ends the stream.
+type StampedLogReader interface {
+	StampedLogs(ctx context.Context, containerID string, follow bool, tail int, since time.Time) (io.ReadCloser, error)
 }
 
 // PTYExecer is an optional runtime extension for opening a real terminal for

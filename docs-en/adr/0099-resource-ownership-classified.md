@@ -69,7 +69,7 @@ ADR 0094 decision 1 requires every row of tenant-owned data to store `tenant_id`
 
 5. **The separate stores gain no column in step 2.** For rows of `ux.db`, `stats.db`, `logs.db` and `metrics.db`, ownership is derived from the deployment, the instance or the key: a deployment's tenant is read from `deployments`, a deleted one's from `deleted_deployments`; the per-request records of `ux.db` also have the key and the account; instance logs of `logs.db` go by the instance (the instance row, or after its deletion the events that record this uuid and its deployment), and `metrics.db` by the `deployment` and `instance` labels of a series. The tables of nodes, cards and card models (`gpu_hourly`, `gpu_capacity_*`, `sched_card_*`, `sched_reason_*`), node logs and node and card series are platform-owned data.
    - For a read per tenant, the tenant handle produces the tenant's deployment ids (deleted ones included) and key ids as a type the store defines and only the handle can construct; the per-tenant read methods of these stores accept only that type and filter with `deployment_id IN`, served by the existing indexes led by `deployment_id`. They do not go through GORM, so the dynamic check of decision 5 cannot see them; the type stands in for it: a hand-written id list cannot reach a per-tenant read method. Methods that read the whole installation are named with the suffix `AcrossTenants` and listed among the cross-tenant handle's call sites.
-   - Why no column: these databases are not in snapshots and can be dropped and rebuilt whole (ADR 0055 decision 5), so changing their tables would buy no other guarantee; the risk of ids being issued again after a snapshot restore is handled by the `tenancy` marker that step 3 of ADR 0094 decision 7.4 writes into them.
+   - Why no column: these databases are not in snapshots and can be dropped and rebuilt whole (ADR 0055 decision 5), so changing their tables would buy no other guarantee; the risk of ids being issued again after a snapshot restore is handled by the `tenancy` marker that step 3 of ADR 0094 decision 7.4 writes into them. ([ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) adds: that marker only recognises a restore to a snapshot from before the second tenant was created; a restore to one from after it is handled by the auto-increment high-water marks kept in the same place, see ADR 0136 "Consequences".)
 
 6. **Cross-tenant call sites added in step 2, and endpoints moved to the tenant handle.** The following must see every tenant, are of kind (c), and are written into `scripts/arch-constraints.md` one by one with file and function:
    - the gateway route table: `RoutingDeployments` and `RoutingInstances` of `store/list_joins.go` (`proxy/route_table.go`);
@@ -189,7 +189,7 @@ Order:
 
 <!-- translation-source-sha256: 51b25fed247b169a9a2a8a8a77dbd7a3ddbe897f9b2f6b439708602e62d81274 ## Background -->
 
-<!-- translation-source-sha256: bee810c88e56019b69f7af6e64197a9dbdd022e3e6a0659c0179260c89a73282 ## Decision -->
+<!-- translation-source-sha256: d5ceeaf6478ea4c8b684ba6a7b1ad59d323d5695bcdef2f3f119850a02662dab ## Decision -->
 
 <!-- translation-source-sha256: 6cc2add327fcf658ad1ab4dbaef8d8500298737468f2fee2c88096cd658141fb ## Extension level -->
 

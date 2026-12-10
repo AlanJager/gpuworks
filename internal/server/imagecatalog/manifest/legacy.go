@@ -15,7 +15,7 @@ var publishedCatalogVersion = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}\.[
 // IsLegacyProjection recognizes the marked, lossy catalogs published for older readers.
 func (m Manifest) IsLegacyProjection() bool {
 	switch m.SchemaVersion {
-	case 3, SelectionSchema, KVOffloadSchema:
+	case 3, SelectionSchema, KVOffloadSchema, OmniSchema:
 	default:
 		return false
 	}
@@ -30,6 +30,11 @@ func (m Manifest) IsLegacyProjection() bool {
 	}
 	_, err := hex.DecodeString(suffix)
 	return err == nil
+}
+
+// OmniCatalog preserves the fields understood by schema 6 readers.
+func OmniCatalog(body []byte) ([]byte, error) {
+	return projectCatalog(body, OmniSchema)
 }
 
 // KVOffloadCatalog preserves the fields understood by schema 5 readers.
@@ -56,7 +61,10 @@ func projectCatalog(body []byte, schema int) ([]byte, error) {
 	for _, series := range m.Series {
 		for i := range series.Versions {
 			v := &series.Versions[i]
-			v.VLLMOmni = nil
+			v.Capabilities = ImageCapabilities{}
+			if schema < OmniSchema {
+				v.VLLMOmni = nil
+			}
 			if schema < KVOffloadSchema {
 				v.KVOffload = nil
 			}
