@@ -23,6 +23,7 @@ var tenantActions = [len(actionVocabulary)]bool{
 	ActionBenchmarksDelete:     true,
 	ActionBatchesRead:          true,
 	ActionBatchesSubmit:        true,
+	ActionBatchesCreate:        true,
 	ActionUsersRead:            true,
 	ActionUsersManage:          true,
 	ActionPlatformTokensManage: true,

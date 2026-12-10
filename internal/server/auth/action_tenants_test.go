@@ -46,6 +46,10 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/app/batch_tenant_http_test.go:TestBatchAPIStaysInTheKeysTenant",
 		"internal/server/store/tenant_store_batches_test.go:TestTenantBatchesStayInTheirTenant",
 	},
+	ActionBatchesCreate: {
+		"internal/server/app/batch_tenant_http_test.go:TestConsoleBatchCreateStaysInTheSessionsTenant",
+		"internal/server/batch/window_test.go:TestConsoleFormPriorityClass",
+	},
 	ActionUsersRead: {
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesActInTheCallersTenant",
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesTakeTheTenantFromAPlatformAdministratorOnly",
@@ -69,7 +73,7 @@ var tenantActionProofs = map[Action][]string{
 // them. An action leaves this list only by joining the allowlist with its
 // proofs; none is ever added back.
 var pendingTenantActions = []Action{
-	ActionBatchesReadAll, ActionBatchesCreate, ActionBatchesCancel,
+	ActionBatchesReadAll, ActionBatchesCancel,
 	ActionAPIKeysRead, ActionAPIKeysManage, ActionAPIKeysManageAll,
 	ActionUsageRead, ActionUsageReadKeys,
 	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
