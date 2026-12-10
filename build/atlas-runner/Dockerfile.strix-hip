@@ -5,6 +5,10 @@
 # embedded-HSACO `spark` binary, its three thin HIP shims (libcuda / libcudart /
 # libcublasLt), and the minimal ROCm 7.13 gfx1151 userspace runtime.
 #
+# Reference recipe only: GPUWorks does not build or publish this image, and the
+# built-in templates pull Atlas's published image. rustup and the ROCm apt
+# packages are not version-pinned, so rebuilds of one ATLAS_GIT_REF can differ.
+#
 # Build:
 #   docker build -f build/atlas-runner/Dockerfile.strix-hip \
 #     --build-arg ATLAS_GIT_REF=995265653937668f643eb88a521b6b0c8a6ee327 \

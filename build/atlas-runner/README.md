@@ -8,10 +8,17 @@ workstation accelerators:
   image published by Atlas CI:
   `ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`
   (source Dockerfile: `docker/gb10/Dockerfile` in `Atlas-Inf/atlas`).
-- **AMD Ryzen AI Max (Strix Halo, `gfx1151`, `linux/amd64`)** — native HIP
-  runtime built from [`Dockerfile.strix-hip`](Dockerfile.strix-hip) (~497 MB
-  compressed, zero Python, ROCm 7.13 `gfx1151` userspace + Atlas's three thin
-  HIP shims `libcuda.so` / `libcudart.so` / `libcublasLt.so`).
+- **AMD Ryzen AI Max (Strix Halo, `gfx1151`, `linux/amd64`)** — official
+  image published by Atlas: `ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656`
+  (~497 MB compressed, zero Python, ROCm 7.13 `gfx1151` userspace + Atlas's
+  three thin HIP shims `libcuda.so` / `libcudart.so` / `libcublasLt.so`).
+
+GPUWorks does not build, mirror or publish either image; the templates pull
+them from Atlas's registry. [`Dockerfile.strix-hip`](Dockerfile.strix-hip) is a
+reference recipe for building the AMD image yourself. It is not reproducible
+bit-for-bit: the base image is digest-pinned, but rustup and the ROCm packages
+from `repo.radeon.com` are fetched at build time, so two builds of the same
+`ATLAS_GIT_REF` can differ. Use the published digest for deployments.
 
 All four GPUWorks built-in profiles live under
 `internal/server/inferencecatalog/seed/catalog/models/qwen/qwen4-35b-a3b/model.yaml`:
@@ -113,11 +120,7 @@ python3 build/atlas-runner/verify_atlas_qwen4.py \
   --mode all
 ```
 
-## Licensing & Enterprise Support
+## License
 
-Atlas community builds are published under `AGPL-3.0-only` with reproducible
-commit-pinned container tags (`sha-<7>`). Commercial licensing and Long-Term
-Support (LTS) tracks for private-cloud / air-gapped deployments (pinned
-hardware-validated release branches, security/CVE backports, driver/ROCm/CUDA
-compatibility matrices, and enterprise SLA) are available through Atlas
-Inference (`azeez@atlasinference.dev`).
+Atlas is licensed `AGPL-3.0-only`; source and license text are at
+<https://github.com/Atlas-Inf/atlas>.

@@ -201,8 +201,13 @@ func TestAtlasQwen4MetricsMapRealExpositionFamilies(t *testing.T) {
 		t.Fatal(err)
 	}
 	exposed := map[string]bool{}
+	types := map[string]string{}
 	for _, line := range strings.Split(string(raw), "\n") {
 		line = strings.TrimSpace(line)
+		if fields := strings.Fields(line); len(fields) == 4 && fields[0] == "#" && fields[1] == "TYPE" {
+			types[fields[2]] = fields[3]
+			continue
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
@@ -226,8 +231,15 @@ func TestAtlasQwen4MetricsMapRealExpositionFamilies(t *testing.T) {
 			if !exposed[family] {
 				t.Errorf("%s maps %q, which is absent from atlas-qwen4.metrics", specName, source)
 			}
-			if _, ok := inferencemetrics.Lookup(target.To); !ok {
+			definition, ok := inferencemetrics.Lookup(target.To)
+			if !ok {
 				t.Errorf("%s maps %q to unknown platform metric %q", specName, source, target.To)
+				continue
+			}
+			// A ratio gauge such as atlas_prefix_cache_hit_rate must land on a
+			// gauge, never on a counter that the monitor would take a rate of.
+			if got := types[family]; got != string(definition.Kind) {
+				t.Errorf("%s maps %s family %q to %s metric %q", specName, got, source, definition.Kind, target.To)
 			}
 		}
 	}
