@@ -1,6 +1,10 @@
 package messages
 
-import "errors"
+import (
+	"errors"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
 
 // Peer transfer observation and outcome codes. PEER_RELAY_BUSY lives with its
 // sentinel error in error.go.
@@ -50,9 +54,10 @@ const (
 	// ErrorPeerTargetBusy is carried by transfer_error_code on an image copy
 	// whose target already runs another transfer of the same image.
 	ErrorPeerTargetBusy = "PEER_TARGET_BUSY"
-	// ErrorPeerArchiveTooLarge is carried by transfer_error_code on an image
-	// copy whose archive exceeded the peer transfer size limit.
-	ErrorPeerArchiveTooLarge = "PEER_ARCHIVE_TOO_LARGE"
+	// ErrorPeerArchiveTooLarge is carried by transfer_error_code on a peer
+	// copy whose archive exceeded the peer transfer size limit. The target
+	// gives it too, so it is defined in proto.
+	ErrorPeerArchiveTooLarge = proto.ErrorPeerArchiveTooLarge
 	// ErrorPeerTakeoverFailed is carried by transfer_error_code on an image
 	// copy whose coordinator stopped and which the server that took it over
 	// could not start again within the takeover grace, although its source
@@ -60,8 +65,9 @@ const (
 	ErrorPeerTakeoverFailed = "PEER_TAKEOVER_FAILED"
 	// ErrorPeerTransferFailed is carried by transfer_error_code on a peer
 	// copy that failed in a way none of the other peer transfer codes
-	// describes; message holds the error.
-	ErrorPeerTransferFailed = "PEER_TRANSFER_FAILED"
+	// describes; message holds the error. The target gives it too, so it is
+	// defined in proto.
+	ErrorPeerTransferFailed = proto.ErrorPeerTransferFailed
 	// ErrorImageRefetchFailed is carried by transfer_error_code on a present
 	// image row whose forced re-fetch failed: the node keeps the image it had,
 	// and message holds why the attempt failed.
@@ -95,23 +101,26 @@ func PeerTargetOffline() *ProductError {
 }
 
 // PeerTransferFailureCode is the transfer_error_code a failed peer copy
-// records for err: the peer transfer outcome err carries, or
+// records for err: the peer transfer outcome err carries, the code the
+// target's refusal carries (proto.IsPeerTargetErrorCode), or
 // PEER_TRANSFER_FAILED for a failure that carries none. A shared-network
 // refusal (NO_STORAGE_PATH) is the source being unavailable to this target.
-// A code an agent's refusal carries (STORAGE_REMOUNTING, say) is not a peer
-// transfer outcome and is not recorded from here: such a failure records
-// PEER_TRANSFER_FAILED with the refusal as its message.
+// Another code an agent's refusal carries is not a peer transfer outcome and
+// is not recorded from here: such a failure records PEER_TRANSFER_FAILED with
+// the refusal as its message.
 func PeerTransferFailureCode(err error) string {
 	if err == nil {
 		return ""
 	}
 	var outcome *ProductError
 	if errors.As(err, &outcome) {
-		switch outcome.Code() {
-		case ErrorPeerSourceDisconnected, ErrorPeerDirectConnectFailed, ErrorPeerSourceUnavailable, ErrorNodeOffline:
-			return outcome.Code()
-		case ErrorNoStoragePath:
+		switch code := outcome.Code(); {
+		case code == ErrorPeerSourceDisconnected, code == ErrorPeerDirectConnectFailed, code == ErrorPeerSourceUnavailable, code == ErrorNodeOffline:
+			return code
+		case code == ErrorNoStoragePath:
 			return ErrorPeerSourceUnavailable
+		case proto.IsPeerTargetErrorCode(code):
+			return code
 		}
 	}
 	return ErrorPeerTransferFailed
