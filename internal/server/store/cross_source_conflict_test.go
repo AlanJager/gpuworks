@@ -384,3 +384,66 @@ func TestNodeHostSystemUUIDIndexUsedByQueryPlan(t *testing.T) {
 		t.Fatalf("query plan = %+v, want index seek via idx_nodes_host_system_uuid", plans)
 	}
 }
+
+func TestCrossSourcePersistentConflictDoesNotInvalidateCleanNodeFastPath(t *testing.T) {
+	s, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+
+	hostNode, err := s.RegisterNode("host-incumbent-1", HashToken("tok-1"), "host-incumbent-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cleanNode, err := s.RegisterNode("host-clean-1", HashToken("tok-2"), "host-clean-1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-persistent"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubeNode, _, err := s.EnrollKubeNode(cluster.Token, "uid-persistent", "ack-node-conflict")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ok := true
+	conflictGPU := []proto.GPUInfo{{Index: 0, UUID: "GPU-99999999-1111-2222-3333-444444444444", Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}
+	cleanGPU := []proto.GPUInfo{{Index: 0, UUID: "GPU-88888888-1111-2222-3333-444444444444", Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true}}
+
+	if err := s.UpdateNodeStatus(hostNode.UUID, proto.NodeStatus{GPUProbeOK: &ok, Sys: proto.SysInfo{Hostname: "h1"}, GPUs: conflictGPU}); err != nil {
+		t.Fatal(err)
+	}
+	// First conflict report introduces the conflict (bumps topologyGen once).
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{GPUProbeOK: &ok, Sys: proto.SysInfo{Hostname: "k1", RuntimeDriver: "kube"}, GPUs: conflictGPU}); err != nil {
+		t.Fatal(err)
+	}
+	// Clean node reports and records its steady-state snapshot at the current gen.
+	if err := s.UpdateNodeStatus(cleanNode.UUID, proto.NodeStatus{GPUProbeOK: &ok, Sys: proto.SysInfo{Hostname: "c1"}, GPUs: cleanGPU}); err != nil {
+		t.Fatal(err)
+	}
+	cleanSig := crossSourceSignature("", cleanGPU)
+	if skip, _ := s.canSkipCrossSourceCheck(cleanNode.ID, cleanSig); !skip {
+		t.Fatalf("clean node should hit fast path immediately after recording clean snapshot")
+	}
+
+	// Persistent conflicting node reports again with the exact same conflict:
+	// refreshing ReportedAt alone must NOT invalidate cleanNode's fast path.
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{GPUProbeOK: &ok, Sys: proto.SysInfo{Hostname: "k1", RuntimeDriver: "kube"}, GPUs: conflictGPU}); err != nil {
+		t.Fatal(err)
+	}
+	if skip, _ := s.canSkipCrossSourceCheck(cleanNode.ID, cleanSig); !skip {
+		t.Fatalf("persistent unchanged conflict invalidated clean node's fast-path snapshot")
+	}
+
+	// Recording clean with a stale gen observed before a concurrent topology
+	// bump must not install a snapshot stamped with stale assumptions.
+	_, staleGen := s.canSkipCrossSourceCheck(hostNode.ID, "other-sig")
+	s.bumpCrossSourceTopology()
+	s.recordCrossSourceClean(hostNode.ID, "other-sig", staleGen)
+	if skip, _ := s.canSkipCrossSourceCheck(hostNode.ID, "other-sig"); skip {
+		t.Fatalf("recordCrossSourceClean cached a snapshot despite topologyGen advancing during check")
+	}
+}

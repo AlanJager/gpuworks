@@ -3,6 +3,7 @@ package store
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -55,35 +56,58 @@ func (t *crossSourceConflictTracker) genLocked() uint64 {
 	return t.topologyGen
 }
 
-func (t *crossSourceConflictTracker) canSkip(nodeID uint, sig string) bool {
-	if nodeID == 0 {
-		return false
-	}
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	if _, active := t.byNode[nodeID]; active {
-		return false
-	}
-	snap, ok := t.cleanByNode[nodeID]
-	return ok && snap.sig == sig && snap.gen == t.genLocked()
+func crossSourceConflictEqual(a, b CrossSourceGPUConflict) bool {
+	return a.NodeID == b.NodeID &&
+		a.NodeUUID == b.NodeUUID &&
+		a.KubeClusterID == b.KubeClusterID &&
+		a.KubeNodeName == b.KubeNodeName &&
+		a.ConflictingNodeUUID == b.ConflictingNodeUUID &&
+		a.ConflictingNodeName == b.ConflictingNodeName &&
+		a.ConflictingIsHost == b.ConflictingIsHost &&
+		slices.Equal(a.GPUUUIDs, b.GPUUUIDs)
 }
 
-func (t *crossSourceConflictTracker) recordClean(nodeID uint, sig string) {
+func (t *crossSourceConflictTracker) canSkip(nodeID uint, sig string) (bool, uint64) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	gen := t.genLocked()
+	if nodeID == 0 {
+		return false, gen
+	}
+	if _, active := t.byNode[nodeID]; active {
+		return false, gen
+	}
+	snap, ok := t.cleanByNode[nodeID]
+	return ok && snap.sig == sig && snap.gen == gen, gen
+}
+
+func (t *crossSourceConflictTracker) recordClean(nodeID uint, sig string, checkedAtGen uint64) {
 	if nodeID == 0 {
 		return
 	}
 	t.mu.Lock()
 	defer t.mu.Unlock()
+	_, wasConflicting := t.byNode[nodeID]
 	delete(t.byNode, nodeID)
+	curGen := t.genLocked()
+	if checkedAtGen != 0 && curGen != checkedAtGen {
+		if wasConflicting {
+			t.topologyGen = curGen + 1
+		}
+		delete(t.cleanByNode, nodeID)
+		return
+	}
 	if t.cleanByNode == nil {
 		t.cleanByNode = make(map[uint]crossSourceCleanSnap)
 	}
-	gen := t.genLocked()
-	if prev, ok := t.cleanByNode[nodeID]; !ok || prev.sig != sig {
-		gen++
-		t.topologyGen = gen
+	if wasConflicting {
+		curGen++
+		t.topologyGen = curGen
+	} else if prev, ok := t.cleanByNode[nodeID]; !ok || prev.sig != sig {
+		curGen++
+		t.topologyGen = curGen
 	}
-	t.cleanByNode[nodeID] = crossSourceCleanSnap{sig: sig, gen: gen}
+	t.cleanByNode[nodeID] = crossSourceCleanSnap{sig: sig, gen: curGen}
 }
 
 func (t *crossSourceConflictTracker) set(c CrossSourceGPUConflict) {
@@ -92,9 +116,13 @@ func (t *crossSourceConflictTracker) set(c CrossSourceGPUConflict) {
 	if t.byNode == nil {
 		t.byNode = make(map[uint]CrossSourceGPUConflict)
 	}
+	prev, existed := t.byNode[c.NodeID]
 	t.byNode[c.NodeID] = c
+	_, hadClean := t.cleanByNode[c.NodeID]
 	delete(t.cleanByNode, c.NodeID)
-	t.topologyGen = t.genLocked() + 1
+	if !existed || hadClean || !crossSourceConflictEqual(prev, c) {
+		t.topologyGen = t.genLocked() + 1
+	}
 }
 
 func (t *crossSourceConflictTracker) clearNode(nodeID uint) {
@@ -190,18 +218,18 @@ func (s *Store) KubeGPUConflictNodes() map[uint]map[string]bool {
 	return s.crossSourceConflicts.kubeCounts()
 }
 
-func (s *Store) canSkipCrossSourceCheck(nodeID uint, sig string) bool {
+func (s *Store) canSkipCrossSourceCheck(nodeID uint, sig string) (bool, uint64) {
 	if s == nil || s.storeState == nil {
-		return false
+		return false, 0
 	}
 	return s.crossSourceConflicts.canSkip(nodeID, sig)
 }
 
-func (s *Store) recordCrossSourceClean(nodeID uint, sig string) {
+func (s *Store) recordCrossSourceClean(nodeID uint, sig string, checkedAtGen uint64) {
 	if s == nil || s.storeState == nil {
 		return
 	}
-	s.crossSourceConflicts.recordClean(nodeID, sig)
+	s.crossSourceConflicts.recordClean(nodeID, sig, checkedAtGen)
 }
 
 func (s *Store) setCrossSourceConflict(c CrossSourceGPUConflict) {

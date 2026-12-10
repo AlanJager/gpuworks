@@ -293,3 +293,51 @@ func TestAgentImageCarriesWhatThePrecheckRuns(t *testing.T) {
 		t.Error("the agent image is no longer Debian-based: check that it has bash and timeout, which the pre-check runs")
 	}
 }
+
+func TestPrecheckNonStandardStateDirSkipsHostMount(t *testing.T) {
+	for _, stateDir := range []string{"/mnt/gpuworks/state", "/etc/gpuworks", "/home/ops/gpuworks", "/tmp/gpuworks"} {
+		t.Run(stateDir, func(t *testing.T) {
+			p := precheckSample()
+			p.StateDir = stateDir
+			script, err := Precheck(p)
+			if err != nil {
+				t.Fatal(err)
+			}
+			dsYAML := heredoc(t, script, "DAEMONSET_YAML")
+			if strings.Contains(dsYAML, "hostPath") {
+				t.Fatalf("unexpected hostPath in DaemonSet YAML for %s:\n%s", stateDir, dsYAML)
+			}
+			ds := docs(t, dsYAML)
+			if len(ds) != 1 || ds[0]["kind"] != "DaemonSet" {
+				t.Fatalf("want one valid DaemonSet, got %v", ds)
+			}
+			spec := dig(t, ds[0], "spec", "template", "spec").(map[string]any)
+			if spec["volumes"] != nil {
+				t.Errorf("volumes = %v, want nil for non-standard StateDir %s", spec["volumes"], stateDir)
+			}
+			c := dig(t, spec, "containers", 0).(map[string]any)
+			if c["volumeMounts"] != nil {
+				t.Errorf("volumeMounts = %v, want nil for non-standard StateDir %s", c["volumeMounts"], stateDir)
+			}
+			for _, e := range c["env"].([]any) {
+				if e.(map[string]any)["name"] == "GPUWORKS_CHECK_CONF_REL" {
+					t.Errorf("GPUWORKS_CHECK_CONF_REL should be omitted for %s", stateDir)
+				}
+			}
+		})
+	}
+
+	// /var/lib/gpuworks remains within the narrowed allow-list (/opt, /var/lib).
+	p := precheckSample()
+	p.StateDir = "/var/lib/gpuworks"
+	script, err := Precheck(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ds := docs(t, heredoc(t, script, "DAEMONSET_YAML"))
+	spec := dig(t, ds[0], "spec", "template", "spec").(map[string]any)
+	hp := dig(t, spec, "volumes", 0, "hostPath").(map[string]any)
+	if hp["path"] != "/var/lib" || hp["type"] != "Directory" {
+		t.Fatalf("hostPath = %v, want path=/var/lib type=Directory", hp)
+	}
+}

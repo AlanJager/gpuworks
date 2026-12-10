@@ -28,6 +28,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 	var crossConflict *CrossSourceGPUConflict
 	var updatedNodeID uint
 	var crossSig string
+	var crossCheckGen uint64
 	crossChecked := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
@@ -38,7 +39,9 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		now := time.Now().UTC()
 		if adoptCards(st) != adoptNothing {
 			crossSig = crossSourceSignature(n.HostSystemUUID, st.GPUs)
-			if !s.canSkipCrossSourceCheck(n.ID, crossSig) {
+			var skip bool
+			skip, crossCheckGen = s.canSkipCrossSourceCheck(n.ID, crossSig)
+			if !skip {
 				crossChecked = true
 				var filteredGPUs []proto.GPUInfo
 				var conflictErr error
@@ -188,7 +191,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 			"conflicting_node", crossConflict.ConflictingNodeUUID,
 			"gpu_uuids", crossConflict.GPUUUIDs)
 	} else if crossChecked && updatedNodeID != 0 {
-		s.recordCrossSourceClean(updatedNodeID, crossSig)
+		s.recordCrossSourceClean(updatedNodeID, crossSig, crossCheckGen)
 	}
 	// An agent that predates storages reports only its models root; record it
 	// as the default-directory local storage's state on the node. Newer agents

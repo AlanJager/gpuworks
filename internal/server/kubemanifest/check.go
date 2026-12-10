@@ -222,7 +222,7 @@ func precheckStateHostMount(stateDir string) (hostParent, confRel string) {
 		return "", ""
 	}
 	switch parent {
-	case "/opt", "/var/lib", "/var", "/etc", "/srv", "/home", "/tmp":
+	case "/opt", "/var/lib":
 		return parent, base + "/gpuworks-agent.conf"
 	default:
 		return "", ""
