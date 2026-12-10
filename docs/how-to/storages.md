@@ -62,6 +62,7 @@ NFS 上已经有按 `<组织>/<仓库名>/` 存放的模型时：
 #### 核对格式与文件完整性
 
 - Transformers safetensors/bin（含索引分片）、Sentence Transformers、Diffusers 管线、ModelScope 标准配置与权重、Mistral 原生格式和 GGUF 都在识别范围内。
+- 原生 Wan2.2-T2V-A14B 请选包含两个去噪专家、文本编码器、VAE 和 tokenizer 的根目录。高噪声和低噪声专家各自属于该模型。
 - ONNX 当前要求同目录 `config.json` 与 `model.onnx`；SavedModel 要求 `saved_model.pb` 和 `variables/variables.index`。
 - GGUF 会区分模型与 mmproj/controlvector 组件，并组合标准命名的分片。不同量化放在不同子目录时分别列出；同目录多个独立模型会提示分目录导入，不把它们合成一个模型。
 
