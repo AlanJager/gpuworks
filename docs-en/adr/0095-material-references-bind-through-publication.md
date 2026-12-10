@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted, implemented
 
 ## Background
 
@@ -219,7 +219,7 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 - When a join finishes, the new member has received the material of every source; when it cannot, the join fails and says which source it waited for and at which step.
 - Three new codes, `CLUSTER_JOIN_MATERIALS_PENDING`, `CLUSTER_JOIN_MATERIALS_CHECK_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
 
-<!-- translation-source-sha256: 078270991362084f017495d084cfd15c3762e7134b648426f4f0018ddb1c97d3 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+<!-- translation-source-sha256: a5088dbba3d95f36a0c24e2005418e91ae50510e2fafd88332716dc50920cdeb # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 

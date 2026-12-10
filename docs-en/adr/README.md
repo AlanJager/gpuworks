@@ -744,7 +744,7 @@ In a control-plane cluster a key file the database references becomes a requirem
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) proposed
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted, implemented
 
 ## ADR 0096
 
@@ -1264,7 +1264,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: dd50a908b0c2406f5f3a5b36edcaa96022f7cd1241802f252074090f672b5a2d ## ADR 0095 -->
+<!-- translation-source-sha256: 626ca5477bf18f509ae0c516107a467104016e6fa599ed98ec78d874b0a3bdd5 ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
