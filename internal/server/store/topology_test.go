@@ -119,7 +119,7 @@ func TestParseTopoJSONDoesNotEraseParsedNUMAWithUnknownReportedNUMA(t *testing.T
 	}
 }
 
-func TestParseTopoJSON950DTWithDerivedNUMAProducesTwoGroupsAndNoCrossCPUWarning(t *testing.T) {
+func TestParseTopoJSON950DTWithReportedNUMAProducesTwoGroupsAndNoCrossCPUWarning(t *testing.T) {
 	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "pkg", "topoparse", "testdata", "npu-smi-topo-950dt.txt"))
 	if err != nil {
 		t.Fatal(err)

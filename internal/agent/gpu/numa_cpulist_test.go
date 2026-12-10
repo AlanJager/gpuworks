@@ -201,3 +201,32 @@ func TestProbeWithTopologyEnrichesNonAscendKunlunP800(t *testing.T) {
 		t.Fatalf("Kunlun P800 GPUs = %+v, want NUMANode=0 on both cards from xpu-smi topo", gpus)
 	}
 }
+
+func TestFillNUMAFromTopoCachesHostSysfsCPULists(t *testing.T) {
+	const topo = "\tNPU0\tCPU Affinity\nNPU0\t X \t96-191\n"
+	prevRead := readHostNUMACPULists
+	resetHostNUMACPUListsCache()
+	calls := 0
+	readHostNUMACPULists = func() []numaNodeCPUs {
+		calls++
+		return []numaNodeCPUs{
+			{id: 0, cpus: []cpuRange{{0, 95}}},
+			{id: 1, cpus: []cpuRange{{96, 191}}},
+		}
+	}
+	t.Cleanup(func() {
+		readHostNUMACPULists = prevRead
+		resetHostNUMACPUListsCache()
+	})
+
+	for round := 0; round < 3; round++ {
+		gpus := []proto.GPUInfo{{Index: 0, NUMANode: -1}}
+		FillNUMAFromTopo(gpus, topo, "")
+		if gpus[0].NUMANode != 1 {
+			t.Fatalf("round %d: NUMANode = %d, want 1", round, gpus[0].NUMANode)
+		}
+	}
+	if calls != 1 {
+		t.Fatalf("readHostNUMACPULists called %d times across 3 reports, want 1", calls)
+	}
+}
