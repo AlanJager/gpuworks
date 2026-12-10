@@ -13,6 +13,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
 
 // MooreThreadsProber reads Moore Threads cards from `mthreads-gmi -q --json`.
@@ -262,12 +263,15 @@ func (p *MooreThreadsProber) Framework(context.Context) (string, string) {
 
 // Topology prefers `mthreads-gmi topo -m`, which reports the inter-card link
 // matrix (MT#, INT, SPB, MPB, HPB, NODE, SYS) plus CPU and NUMA affinity.
-// When `topo -m` fails or returns nothing (for example on an older driver),
+// When `topo -m` fails, returns nothing, or prints unparseable output (for
+// example on an older driver that prints a text notice with exit status 0),
 // it falls back to each card's PCI address and NUMA node so the server still
 // keeps NUMA groups without replacing any previously stored matrix.
 func (p *MooreThreadsProber) Topology(ctx context.Context) string {
-	if out, err := p.run(ctx, "topo", "-m"); err == nil && strings.TrimSpace(out) != "" {
-		return out
+	if out, err := p.run(ctx, "topo", "-m"); err == nil {
+		if topo, perr := topoparse.ParseAuto(out); perr == nil && len(topo.GPUs) > 0 {
+			return out
+		}
 	}
 	inv, err := p.inventory(ctx)
 	if err != nil {

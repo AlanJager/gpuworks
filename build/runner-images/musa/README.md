@@ -17,10 +17,11 @@ token=$(curl -s "https://registry.mthreads.com/service/token?service=harbor-regi
 curl -s -H "Authorization: Bearer $token" https://registry.mthreads.com/v2/mcconline/inference/vllm/vllm-openai/tags/list
 ```
 
-`mcconline/inference/vllm/vllm-openai` is the vendor's release channel.
-`presale/devtech/vllm_s4000` and `presale/devtech/vllm_musa` are its
-pre-sale/debug channels, with per-day S4000 and S5000 builds; they are not a
-release channel and are not used as a base here.
+`mcconline/inference/vllm/vllm-openai` is the vendor's release channel (currently
+built for MTT S5000 / `mp_31`). `presale/devtech/vllm_s4000` is the vendor's
+MTT S4000 (`mp_22`) image channel, used as the digest-pinned base for the
+hardware-validated S4000 runner recipes (`Dockerfile.vllm-s4000` and
+`Dockerfile.vllm-omni-s4000`).
 
 ## The first release gate: the image is compiled for one card generation
 
@@ -40,9 +41,9 @@ RuntimeError: MUSA error: invalid device function
 So before anything else, read the image's `TORCH_MUSA_ARCH_LIST` out of its
 config and compare it with the host's arch id, which the prober already reports
 (`mp_22` for an S4000). A mismatch is a failed verification; no model needs to
-be run. S4000 images come from the vendor's per-card channel
-(`presale/devtech/vllm_s4000`, whose `v0.24.1` states `TORCH_MUSA_ARCH_LIST=22`),
-which is a pre-sale channel and not a base for a published runner image.
+be run. S4000 runner images therefore pin the vendor's `presale/devtech/vllm_s4000`
+`mp_22` base by digest and carry the S4000-specific native extensions and
+compatibility patches under `musa/s4000/`.
 
 ## The second release gate: output quality, not startup
 
@@ -109,11 +110,13 @@ a numeric check against a reference that does not run on the card:
 Measured on eight MTT S4000 (driver 3.3.5-server, MUSA 4.3.6, the vendor's
 vLLM 0.24.1 build), 2026-12-02:
 
-- **Full CUDA-graph capture fails.** The vendor's flash-attention
-  `vllm_interface` calls `.item()` on a device tensor inside the capture, and
-  the capture aborts with `MUSA error: operation not permitted when stream is
-  capturing`. `cudagraph_mode=PIECEWISE` captures and serves. A template must
-  not leave the engine on its `FULL_AND_PIECEWISE` default.
+- **Full CUDA-graph capture in the unpatched vendor image fails.** The vendor's
+  unpatched flash-attention `vllm_interface` calls `.item()` on a device tensor
+  inside the capture, aborting with `MUSA error: operation not permitted when
+  stream is capturing`. `musa/s4000/patch_flash_attn.py` removes that capture-time
+  sync so single-card S4000 recipes can use `FULL_DECODE_ONLY` MUSA Graph;
+  unpatched bases must keep `cudagraph_mode=PIECEWISE`. Multi-GPU S4000 TP
+  models use `--enforce-eager` to avoid multi-rank MUSA Graph replay hangs.
 - **The default KV block size costs an order of magnitude of throughput.** The
   S4000's fused flash-attention accepts one page size only, 32, and vLLM's KV
   cache block size defaults to 16. On a mismatch the vendor's
@@ -149,6 +152,21 @@ vLLM 0.24.1 build), 2026-12-02:
   over the device nodes the container can see, in ascending PCI address order,
   so `MUSA_VISIBLE_DEVICES` inside a container is `0..n-1` and never the host
   indexes the scheduler chose.
+
+## S4000 runner recipes (`musa/s4000/`)
+
+- **`Dockerfile.vllm-s4000`** (`musa5.1.0-s4000-vllm0.28.1.dev29-r1`): layers
+  native `mp_22` C++/MUSA extensions (`cumem_allocator` for `engine_sleep` and
+  `_musa_fast_quant` for fused W4A16 GPTQ / FP8 block-scale kernels), the
+  `PyNccl` MCCL (`libmccl.so.2`) collective backend, `mooncake-transfer-engine-musa`
+  0.3.14 for PD disaggregation, Gloo CPU broadcast for pipeline parallelism,
+  and Qwen4Exp hybrid QSA/GDN support on top of the digest-pinned S4000 vLLM
+  0.28.1 base.
+- **`Dockerfile.vllm-omni-s4000`** (`musa5.1.0-s4000-vllm-omni0.30.0-r1`):
+  layers `vllm-omni==0.30.0`, CPU `torchaudio==2.9.1+cpu`, and MUSA diffusion
+  compatibility patches (`patch_omni_musa_028.py`) directly on top of
+  `musa5.1.0-s4000-vllm0.28.1.dev29-r1` so all base MUSA/vLLM layers deduplicate
+  across registries.
 
 ## Publication contract
 

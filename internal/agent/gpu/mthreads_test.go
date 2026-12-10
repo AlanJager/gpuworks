@@ -685,6 +685,18 @@ func TestMooreThreadsTopologyPrefersTopoMatrix(t *testing.T) {
 	}
 }
 
+func TestMooreThreadsTopologyFallsBackOnUnparseableTopoOutput(t *testing.T) {
+	p, host := mthreadsFixture(t)
+	host.topoAnswer = "mthreads-gmi: topo is not supported on this driver\n"
+	topology := p.Topology(t.Context())
+	if !strings.HasPrefix(topology, "GPU\tBDF\tNUMA\n") {
+		t.Fatalf("topology = %q, want GPU/BDF/NUMA fallback when topo -m output is unparseable", topology)
+	}
+	if lines := strings.Count(strings.TrimSpace(topology), "\n"); lines != 8 {
+		t.Errorf("topology has %d card rows, want 8", lines)
+	}
+}
+
 func TestMooreThreadsTopologyNamesEveryCardsAddress(t *testing.T) {
 	p, _ := mthreadsFixture(t)
 	topology := p.Topology(t.Context())

@@ -332,7 +332,7 @@ items:
     backend: musa
     engine: vllm-omni-s4000
     platforms: [linux/amd64]
-    base: registry.zstack.ai/gpuworks/gpuworks-runner@sha256:ad0c8368b000b6d987b769079620987a9de91a1bff7571b516e9f76ff2b7fb13
+    base: gpuworks/gpuworks-runner@sha256:ad0c8368b000b6d987b769079620987a9de91a1bff7571b516e9f76ff2b7fb13
     args:
       ENGINE_VERSION: "0.30.0"
       VLLM_ENGINE_VERSION: "0.28.1.dev29"
