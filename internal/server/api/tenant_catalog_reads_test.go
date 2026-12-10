@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -99,5 +100,71 @@ func TestTenantCatalogTemplatesAreReadWithoutANodeScope(t *testing.T) {
 	}
 	if code, body := index(rig.session, compat+"&node_uuid=missing"); code != http.StatusNotFound {
 		t.Errorf("the default tenant's index scoped to a missing node = %d %s, want 404", code, body)
+	}
+}
+
+// The models are the platform's catalog, the same for every tenant, but
+// where their files lie is the fleet's: a second tenant's administrator and
+// member read the full model list and a model without nodes[] and
+// storages[], the rest of the answer as the default tenant's callers get
+// it; the default tenant's keep both.
+func TestTenantCatalogModelsAreReadWithoutTheirFleetPresence(t *testing.T) {
+	rig := newCatalogTenantRig(t)
+	model, err := rig.st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "acme/fleet-model", Revision: "main", Name: "fleet-model"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nfs, err := rig.st.CreateStorage(&store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+		Path: "/mnt/gpuworks/models-nfs", Export: "nfs.example.com:/export/models"}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, file := range []store.ModelFile{
+		{ModelID: model.ID, NodeID: rig.node.ID, Path: "/data/models/fleet-model", State: proto.MFPresent, SizeBytes: 10, Downloaded: 10, TransferID: "transfer-1"},
+		{ModelID: model.ID, StorageID: nfs.ID, Path: store.SharedModelRelPath(model), State: proto.MFPresent, SizeBytes: 10},
+	} {
+		if _, err := rig.st.UpsertModelFile(&file); err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(bearer, path string) string {
+		t.Helper()
+		rec := rig.do(bearer, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
+		}
+		return strings.TrimSpace(rec.Body.String())
+	}
+	one := "/api/v1/models/" + itoa(model.ID)
+	var created struct {
+		CreatedAt string `json:"created_at"`
+	}
+	platform := read(rig.session, one)
+	if err := json.Unmarshal([]byte(platform), &created); err != nil {
+		t.Fatal(err)
+	}
+	head := `{"id":` + itoa(model.ID) + `,"source":"huggingface","source_id":"acme/fleet-model","revision":"main","name":"fleet-model","arch":"","quant_label":"","weight_gib":0,"operations":[],"input_modalities":[],"created_at":"` + created.CreatedAt + `"`
+	presence := `,"nodes":[{"node_uuid":"` + rig.node.UUID + `","node_name":"fleet-no","state":"present","path":"/data/models/fleet-model","progress":1,"size_bytes":10,"downloaded":10,"transferred_bytes":0,"rate_bps":0,"acquisition":"","transfer_id":"transfer-1","storage_id":1,"storage_name":"default","storage_type":"local","deletable":true}]` +
+		`,"storages":[{"storage_id":` + itoa(nfs.ID) + `,"storage_name":"models-nfs","storage_type":"nfs","path":"acme/fleet-model","state":"present","acquisition":"","size_bytes":10,"downloaded":0,"progress":0,"rate_bps":0,"ready_nodes":0,"cached_nodes":0,"writable":false}]`
+	if want := head + presence + `}`; platform != want {
+		t.Errorf("the default tenant's model = %s, want %s", platform, want)
+	}
+	if got, want := read(rig.session, "/api/v1/models"), `{"items":[`+head+presence+`}],"total":1}`; got != want {
+		t.Errorf("the default tenant's model list = %s, want %s", got, want)
+	}
+	for name, bearer := range map[string]string{"admin": rig.admin2, "member": rig.member2} {
+		if got, want := read(bearer, one), head+`}`; got != want {
+			t.Errorf("tenant 2 %s: model = %s, want %s", name, got, want)
+		}
+		if got, want := read(bearer, "/api/v1/models"), `{"items":[`+head+`}],"total":1}`; got != want {
+			t.Errorf("tenant 2 %s: model list = %s, want %s", name, got, want)
+		}
+		// The paged list and the presence summary already leave the rows
+		// out for everyone; they answer as for the default tenant.
+		for _, path := range []string{"/api/v1/models?page=1&page_size=20", "/api/v1/models/presence?ids=" + itoa(model.ID)} {
+			if got, want := read(bearer, path), read(rig.session, path); got != want {
+				t.Errorf("tenant 2 %s: GET %s = %s, want the default tenant's %s", name, path, got, want)
+			}
+		}
 	}
 }

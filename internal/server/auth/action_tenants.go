@@ -28,6 +28,7 @@ var tenantActions = [len(actionVocabulary)]bool{
 	ActionPlatformTokensManage: true,
 	ActionLimitsRead:           true,
 	ActionTemplatesRead:        true,
+	ActionModelsRead:           true,
 }
 
 // OpenToTenants reports whether a caller outside the default tenant may take

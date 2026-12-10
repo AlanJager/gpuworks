@@ -17,7 +17,7 @@ By default, the top bar title combines the product name with “Cluster Manageme
 
 Monitoring and analytics come first, then the compute and models that inference depends on, then inference, with administration last. New features are added at the end of their group, so existing entries keep their place. “Collapse menu” at the bottom folds the menu into an icon bar; the choice is saved in the browser.
 
-The menu lists only the pages the account can use: each entry names the actions its page reads with, and an entry none of whose actions the console manifest lists (`actions` of `GET /api/v1/console/manifest`) is not shown. For example, an account of a non-default tenant sees only Inference Templates, Inference Services, Batches, Evaluations and API Tokens, and the console opens on Inference Templates. When the manifest cannot be read, or does not answer within 10 seconds, these entries all show and each page says what it cannot read. Extension pages then also show without waiting, the notice of a limited server appears only once the manifest answers, and the start page may first be `/dashboard`; when the late answer (or a later successful reread) arrives the menu narrows to it, and a viewer still on a start page chosen that way moves to the one the answer gives. Either way, the server refuses every call the manifest would have hidden; the “Tenants” entry shows only when the manifest grants `tenants.manage`. An account without `apikeys.read` sees only the platform API tokens on the API Tokens page.
+The menu lists only the pages the account can use: each entry names the actions its page reads with, and an entry none of whose actions the console manifest lists (`actions` of `GET /api/v1/console/manifest`) is not shown. For example, an account of a non-default tenant sees only Model Repository, Inference Templates, Inference Services, Batches, Evaluations and API Tokens, and the console opens on Model Repository. When the manifest cannot be read, or does not answer within 10 seconds, these entries all show and each page says what it cannot read. Extension pages then also show without waiting, the notice of a limited server appears only once the manifest answers, and the start page may first be `/dashboard`; when the late answer (or a later successful reread) arrives the menu narrows to it, and a viewer still on a start page chosen that way moves to the one the answer gives. Either way, the server refuses every call the manifest would have hidden; the “Tenants” entry shows only when the manifest grants `tenants.manage`. An account without `apikeys.read` sees only the platform API tokens on the API Tokens page.
 
 | Entry | Location | Purpose |
 |---|---|---|
@@ -184,7 +184,7 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
 
-<!-- translation-source-sha256: 7298e5cf83ca195f060eed40eafc4dee0bb74f0ea4b4bb32b65f30468e8fa091 ## Global Shell -->
+<!-- translation-source-sha256: afb4b7ca6e9f4490bce999eff29164e522251eb925c7b88ffc0c001f159eeb09 ## Global Shell -->
 
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
 
