@@ -637,6 +637,18 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 - **Down and overrides**: limits never lapse. An administrator may delete one row by its entry or raise it (`State.Override`; lowering or keeping the value is refused); `gpuworks plugin pstate clear <id> count_limits` clears the whole table offline.
 - **Without rows**: the counter reads nothing, no write or launch is refused, and every answer is what it is without the kind.
 
+### Tenant capacity
+
+`tenant_capacity` is a restriction-class pushed table ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4) through which extensions set how many tenants this installation may have at most:
+
+- **Who pushes it**: as with `count_limits`, only compiled modules, through `Host.PushState` after declaring the kind in `Host.DeclarePushedState`; `pkg/extapi` defines its body `TenantCapacityV1` and lists it only in `extapi.ModuleTableKinds`, so a plugin package can neither ask for nor push it.
+- **Table**: one entry for the whole table: `{max_tenants, refuse}`. `max_tenants` is an integer from 1 to 2^53−1 and counts every tenant (the default tenant included); `null` or absent means this owner sets no capacity. `refuse` is the notice `{code, params}` given past it, using only codes the module declares (otherwise `PLUGIN_STATE_NOT_OWNER`). A field outside schema 1 is refused by the strict decoder; later versions only add fields.
+- **Merge**: across owners the lowest `max_tenants` wins (`mergeMin`) with that owner's `refuse`, the owner first by id on a tie; an owner that sets no capacity loosens no other's. With no capacity set the snapshot is nil.
+- **Persistence**: `pstate_tenant_capacity`, one row per owner (`max_tenants`, which may be NULL, and the notice code), with the notice parameters as rows of `pstate_notice_param`; migration 317 creates the table on existing databases.
+- **Hot path**: `State.TenantCapacity()` is one atomic load (`pushstate`'s `TestHooksDoNotAllocate`), and the refusal is a pre-built `*messages.ProductError`.
+- **Down and overrides**: the capacity never lapses. An administrator may delete the entry `max_tenants` or raise it (`State.Override`; lowering or keeping the value is refused), and the owner's push that changes the capacity supersedes the override; `gpuworks plugin pstate clear <id> tenant_capacity` clears the whole table offline.
+- **Enforcement**: no route creates a tenant yet, so the table is only stored and merged; it limits only the creation of tenants, and lowering it below the tenants that exist changes none of them.
+
 ## What the open-source code does not do
 
 - It interprets no feature key and never branches on the edition name; core code names no feature.
@@ -716,5 +728,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 9dcd9ef8ed51361cabc0019a26519a6d9cf57172efe3bcead3f34cedbfd05990 ### Action restrictions -->
 
 <!-- translation-source-sha256: 6f958fd3176422bc648f064b01f409b354b8e8f04d6ad85228f58fbfb5209fa7 ### Count limits -->
+
+<!-- translation-source-sha256: 9243b8e18614eb6af13ea82f779ff3cd54db76d12ac3e3ec63fd8cf97630f12b ### Tenant capacity -->
 
 <!-- translation-source-sha256: 3a9a24030110d056398b971f646b463c808967a03ef33c0b91a8c948e97d89ed ## What the open-source code does not do -->
