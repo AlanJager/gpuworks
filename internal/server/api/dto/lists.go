@@ -88,6 +88,9 @@ type DeploymentListItem struct {
 	NodeUUID         string             `json:"node_uuid"`
 	NodeName         string             `json:"node_name,omitempty"`
 	NodeNames        []string           `json:"node_names,omitempty"`
+	// ImageSourcesOutdated has the meaning and the value it has on
+	// Deployment: the row marks it, the drawer offers the refresh.
+	ImageSourcesOutdated bool `json:"image_sources_outdated,omitempty"`
 	// RuntimeNodes and RuntimeNodeNames are where the deployment's instances
 	// run now, as on Deployment. node_uuid/node_name/node_names beside them
 	// stay the placement target, so a row can show where a deployment was

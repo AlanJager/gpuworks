@@ -929,6 +929,7 @@
     "MODEL_INPUT_MODALITY_UNSUPPORTED": "该模型不支持 {{modality}} 输入（支持：{{supported}}）。请移除附件或选择兼容的模型。",
     "DEPLOYMENT_FIELD_NOT_EDITABLE": "已有部署不能修改 {{field}}，请克隆部署后修改。",
     "DEPLOYMENT_CHANGED": "部署在你打开之后已被修改，请重新载入后再核对变更。",
+    "DEPLOYMENT_IMAGE_SOURCES_CURRENT": "部署已按模板当前的镜像来源拉取，无需刷新。",
     "DEPLOYMENT_EDIT_APPLY_INVALID": "这次变更不能以 {{apply}} 方式生效，可选：{{options}}。",
     "WAKE_GPU_HELD_OUTSIDE": "节点 {{node}} 的 GPU {{gpu_indexes}} 被平台外的进程占用，休眠实例无法唤醒。请先停掉该进程。",
     "SLEEP_HOST_MEMORY_INSUFFICIENT": "节点 {{node}} 的空闲主机内存只有 {{available_gib}} GiB，而 L1 休眠需要 {{need_gib}} GiB。请改用深度休眠（L2）。",

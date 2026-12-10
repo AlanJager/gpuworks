@@ -70,6 +70,10 @@ export const deploymentsApi = {
       includeEnv.length ? { include_env: includeEnv } : {},
       signal,
     ),
+  // refreshDeploymentImageSources has the deployment pull by its template's
+  // current image sources from its next pull on; nothing restarts.
+  refreshDeploymentImageSources: (id: number) =>
+    sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/image-sources/refresh`),
   cloneDeployment: (id: number, name?: string) =>
     sendJSON<Deployment>(
       "POST",

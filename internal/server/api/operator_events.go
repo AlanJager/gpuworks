@@ -15,7 +15,14 @@ import (
 // which is not always the caller's: a node's eviction, a platform action,
 // writes on every deployment the node serves, whatever its tenant.
 func (a *apiHandlers) operatorEvent(r *http.Request, dep *store.Deployment, code string, params map[string]any) {
-	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, operatorEventKind(code), code, a.withActor(r, params))
+	a.operatorEventOfKind(r, dep, operatorEventKind(code), code, params)
+}
+
+// operatorEventOfKind is operatorEvent for an order whose kind the code does
+// not decide: one the scheduling history does not list and that is not a
+// placement outcome either, so it stays out of EventKindSchedule.
+func (a *apiHandlers) operatorEventOfKind(r *http.Request, dep *store.Deployment, kind, code string, params map[string]any) {
+	a.d.Store.AddDeploymentEventCode(dep.TenantID, dep.ID, kind, code, a.withActor(r, params))
 }
 
 // withActor is params with the user the request names as "actor".

@@ -189,7 +189,13 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
-	return dto.DeploymentDraft{Deployment: req, Revision: revision, Locked: lockedFields(shape)}, nil
+	templateKeys, err := deploy.TemplateParamKeys(dep.Engine, snapshot.ExtraArgs)
+	if err != nil {
+		return dto.DeploymentDraft{}, err
+	}
+	return dto.DeploymentDraft{
+		Deployment: req, Revision: revision, Locked: lockedFields(shape), TemplateParamKeys: templateKeys,
+	}, nil
 }
 
 // storedObject decodes a JSON object column; empty and null are no object.

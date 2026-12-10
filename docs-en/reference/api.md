@@ -926,6 +926,7 @@ This endpoint does not check whether a user spec with the same name already exis
 | PUT | `/api/v1/deployments/{id}/tokenize` | Enable or disable gateway forwarding of tokenization requests (`/v1/tokenize`, `/v1/detokenize`) to this deployment: `{"enabled": false}`. `enabled` is required; omitting it returns 400 `FIELD_INVALID` (`params.field` is `enabled`), and a non-boolean value returns 400. Returns 404 if the deployment does not exist. Does not restart instances; takes effect after the gateway routing table is rebuilt in response to the change event. Returns deployment details (including `tokenize_enabled`) | JWT |
 | GET | `/api/v1/deployments/{id}/events` | Deployment event timeline (newest first, cursor pagination, collapsed on read; `since`/`until` keep only the entries in a time window) | JWT |
 | POST | `/api/v1/deployments/{id}/clone` | Clone the saved deployment configuration, including node requirements and placement strategy. Saved container overrides are copied as they are. The snapshot remains available for cloning after the upstream catalog removes its original template or spec. The clone's served model name is the original name followed by `-` and 4 random lowercase letters or digits. The request body `{"name": ...}` sets both the deployment name and the served model name; returns 409 `SERVED_NAME_IN_USE` if a deployment of the same tenant takes the name. Returns 409 `LIMIT_EXCEEDED` and writes nothing when it would pass the tenant's [count limits](#计数上限). | JWT |
+| POST | `/api/v1/deployments/{id}/image-sources/refresh` | Have the deployment pull its image by its template spec's current image sources (only the snapshot's sources change; the next pull uses them, no instance restarts). Available only while the deployment's `image_sources_outdated` is `true`, otherwise 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`; 409 `DEPLOYMENT_DELETING` while the deployment is being deleted; 409 `DEPLOYMENT_CHANGED` when other writes keep changing the snapshot meanwhile; 404 when the deployment does not exist. Answers the deployment detail | JWT |
 | POST | `/api/v1/deployments/{id}/catalog-template` | Write a running deployment as an inference template: first send the smallest request each cheap operation (chat, completions, embeddings, System One decision) takes, then build flat YAML from the launch arguments, weight commit and GPUs the deployment actually ran. Nothing is written to the catalog. See [Save as an inference template](#另存为推理模板) | JWT |
 | POST | `/api/v1/deployments/{id}/stop` | Stop the deployment: delete all instances and retain the configuration | JWT |
 | POST | `/api/v1/deployments/{id}/start` | Start a stopped deployment and reschedule it using the retained configuration (resetting each replica's retry count). Does nothing if already running; returns 409 `DEPLOYMENT_DELETING` if the deployment is being deleted. A sleepable deployment is checked for host memory on its nodes as a create is: on a Hygon node that cannot back the sleep pool it returns 409 `SLEEP_HOST_BACKING_INSUFFICIENT` (same params as create) and stays stopped. Returns 409 `LIMIT_EXCEEDED` and writes nothing when it would pass the tenant's [count limits](#计数上限). | JWT |
@@ -1022,7 +1023,7 @@ With pagination, each deployment returns only the following list fields. See [Qu
 | Field Group | Fields |
 |---|---|
 | Identity and creation time | `id`, `name`, `created_at` |
-| Template and model | `template_id`, `template_deviated`, `engine`, `image`, `model_id`, `model_name`, `served_name` |
+| Template and model | `template_id`, `template_deviated`, `engine`, `image`, `image_sources_outdated`, `model_id`, `model_name`, `served_name` |
 | Nodes | `node_uuid`, `node_name`, `node_names`, `runtime_nodes`, `runtime_node_names` |
 | State and replicas | `desired_state`, `runtime_state`, `state`, `sleepable`, `asleep_replicas`, `sleep_level`, `replicas`, `ready_replicas`, `health`, `preparation` |
 | Operations | `operations` |
@@ -1105,6 +1106,7 @@ Do not uniformly treat absent optional fields as `0` or empty arrays. Use the fo
 - `placement_mode` appears only on multi-node and PD deployments: `auto` means the platform picks the nodes (at creation from free cards, and again when a unit starts and no longer fits), `manual` means the operator wrote them; deployments that existed before the upgrade are all `manual`. Single-node deployments do not carry this field; their placement is in the node requirements (`placement_mode` and `node_uuid` in `GET /deployments/{id}/draft`).
 - `max_replicas` is the upper limit when adjusting replica counts; `restart_requested_at` appears only while a rolling restart is in progress.
 - `launch_config_changed_at` is when the latest `restart`-layer edit wrote the configuration, omitted when there has been none. `outdated_instances` is the number of instances still running a configuration from before it (created earlier and not being retired, a retired row that has stopped and waits for deletion not counted either; sleeping instances and failed ones not yet removed count), omitted at 0; such instances in `instances[]` carry `launch_config_outdated: true`, otherwise it is omitted. A configuration saved with `apply: "none"` takes effect only when the instances are replaced; see [Edit a Deployment](#编辑部署) and [Restart Strategies](#重启策略).
+- `image_sources_outdated: true` means the deployment still pulls its image by the image sources its template spec declared when it was created, and the spec declares different ones now (the deployment still runs the spec's `image`; nothing is compared when the spec is gone, the deployment runs another image or it is being deleted). It is derived on read by comparing the deployment's snapshot with the template's current spec, not stored; omitted when `false`. `POST /api/v1/deployments/{id}/image-sources/refresh` replaces the snapshot's sources with the spec's current ones, which the next image pull uses (a new replica, a restart, a rebuild); no instance restarts. With nothing to refresh it returns 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`; the timeline records `DEPLOYMENT_IMAGE_SOURCES_REFRESHED{before,after}`. See [ADR 0038](../adr/0038-template-image-sources.md).
 - For regular deployments, `retry_exhausted{index,failed_attempts,last_failure,last_runtime_failure}` identifies replicas that have exhausted their retries; use `units/retry` to retry them. `last_runtime_failure` is the newest failed attempt's structured reason (the shape of an instance's `runtime_failure`; the console words it from its code), and `last_failure` is its English fallback; an older row without a structured reason has `last_failure` only. For multi-node deployments, `units[]` gives each replica's leader and `followers[]`. See [Adjust Replicas for Regular Deployments](#普通部署的副本调整) for adjustment methods.
 
 For a request example, see [Query Details of One Deployment](api-conventions.md#3-查询一个部署的详情).
@@ -1155,12 +1157,13 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 
 ### Edit a Deployment
 
-`GET /api/v1/deployments/{id}/draft` returns `{"deployment": {...}, "revision": "...", "locked": [...]}`:
+`GET /api/v1/deployments/{id}/draft` returns `{"deployment": {...}, "revision": "...", "locked": [...], "template_param_keys": [...]}`:
 
 - `deployment` has the same shape as the `POST /api/v1/deployments` request. `quick_params` is the complete launch configuration the deployment stores, less the keys a request states in a field of its own: the engine-name marker a deployment created without a served name keeps is not in the draft, and an edit keeps it. A manual placement of a single-node deployment is written as `placement_mode: "manual"` with `node_uuid`, and the vendor as `target_vendor`; neither appears in `node_requirements`.
 - For a template deployment, `model_source.provider` is the weight source the deployment mounted, provided the template spec declares it. A spec is satisfied by any ready copy of its repository, and a model imported into a storage has the source `local`, which is not a choice the spec offers: the draft then states no `provider` and the evaluation picks the ready copy again (stating it would have the evaluation refuse it with `ACQUISITION_CANDIDATE_STALE`, and the field cannot change in an edit).
 - `revision` identifies the configuration the draft was read from. Send it back as `base_revision` when editing. It is a fingerprint of the draft's content, not a version number: once the configuration returns to what it was when the draft was read, the old revision matches the current one again.
 - `locked` lists the request fields this deployment cannot edit: model, template, engine, vendor, name and served model name, weight source, and node count. Multi-node and PD deployments also lock the per-rank nodes, replica count, the nodes each replica runs on (`placement.units`), dGPU quota, and related fields (change them with [Replica Adjustment for Regular Deployments](#普通部署的副本调整) and the PD API, which rewrite the deployment's node list with them); a PD deployment's `placement` is locked too. To change these fields, clone the deployment.
+- `template_param_keys` lists the dictionary keys of the flags the deployment's template snapshot keeps whole. A flag several keys share (such as vLLM's `--speculative-config`) is not split into `quick_params`; it stays verbatim in the template snapshot and the deployment runs with it. Every key of such a flag is listed, including keys its value does not set (a dspark spec without a draft model still lists `speculative_draft_model`). The deploy page initializes its form from this and does not treat these keys as removed; a request may still name them in `quick_params_unset`, and the server judges the removal by its unset rules. A flag of a single key is not listed. Omitted when the snapshot keeps no such flag.
 
 `PUT /api/v1/deployments/{id}` request body:
 
@@ -2771,6 +2774,7 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/deployments/{id}/events` | `deployments.read` | tenant | member |
 | GET | `/api/v1/deployments/{id}/example` | `deployments.read` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/health-check` | `deployments.update` | tenant | member |
+| POST | `/api/v1/deployments/{id}/image-sources/refresh` | `deployments.update` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/node-replacement` | `deployments.update` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/pd` | `deployments.update` | tenant | member |
 | PUT | `/api/v1/deployments/{id}/placement-mode` | `deployments.update` | tenant | member |
@@ -3265,19 +3269,19 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
-<!-- translation-source-sha256: 961424e485ebcc95c5e3e2b2aac87c8e1b22f278c7e73c47bd6f38ee491c8141 ## Deployments / Instances (Deployments and Instances) -->
+<!-- translation-source-sha256: 954b2432ff0b400a29af281102eb8a70b727ee98683d8ba6cf2a44de338afef8 ## Deployments / Instances (Deployments and Instances) -->
 
 <!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
 
-<!-- translation-source-sha256: 54aa4b9eb13f4ad8f755935fe138e4c80c2170638285b249c48aa2327a414233 ### Deployment List Filters and Response Fields -->
+<!-- translation-source-sha256: cf44b0c7d1806c14036ee867b2e88ecc1a344af016a91a106376982380ae0086 ### Deployment List Filters and Response Fields -->
 
-<!-- translation-source-sha256: 0406b6ab266ff13da3bd998aba1371e5128b427a5253b314054cc95ae9579fa2 ### Query Deployment Details -->
+<!-- translation-source-sha256: 4fc0ec509fd4a7b532372d6495b1537d4781a49780592395da91ec3c1a85e024 ### Query Deployment Details -->
 
 <!-- translation-source-sha256: e3ce46f0914b9b3c2d279244d804da397e2cb12f7ac1d7b06ef98ff210c47f52 ### Deployment Sleep State (`state`, `asleep_replicas`, `sleep_level`) -->
 
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 
-<!-- translation-source-sha256: e73edb44ecf97091412f45f48c11bcf9e733eb82a06a928d325751317287ffef ### Edit a Deployment -->
+<!-- translation-source-sha256: 5243c7318d97b1f5f50a43bc3aeada3f76b3a9ffe7b7c0bc0a993f25da89fcff ### Edit a Deployment -->
 
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 
@@ -3389,7 +3393,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: eec7d03dc18f811e41c1cfee893a8835864e0a102eb61b25c786419e5276d1b1 ## Route Actions -->
+<!-- translation-source-sha256: dc5817b9c0d01e1a8a85b646392da7c71255d5f60ca19f3379677b39fa3e3ff5 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

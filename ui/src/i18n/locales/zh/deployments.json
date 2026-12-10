@@ -59,6 +59,7 @@
       "createdAt": "创建时间"
     },
     "autoImage": "自动解析",
+    "imageSourcesOutdated": "镜像来源已过期",
     "openPlayground": "打开试验场",
     "copyCurl": "复制 curl",
     "runtimeUnavailable": "运行时就绪后才能使用",
@@ -198,6 +199,13 @@
     "start": "启动",
     "started": "已发起启动",
     "startFailed": "启动失败：{{detail}}",
+    "imageSources": {
+      "outdated": "仍按创建部署时模板列出的镜像来源拉取",
+      "outdatedFix": "模板的来源已改。刷新后改用模板当前的来源，下次拉取生效，不重启实例。",
+      "refresh": "刷新来源",
+      "refreshed": "镜像来源已刷新，下次拉取生效",
+      "refreshFailed": "刷新镜像来源失败：{{detail}}"
+    },
     "restart": {
       "strategyRolling": "逐个替换副本（其余副本照常服务）",
       "strategyAll": "全部一起重启",
@@ -500,9 +508,11 @@
       "NODE_REPLACE_NO_CANDIDATE": "节点 {{nodes}} 持续离线，但没有别的节点能接收它们的副本",
       "NODE_DRAIN_MOVED": "{{what}} 已从排空中的节点迁走",
       "UNIT_PLACED": "自动放置：{{what}} 已放到 {{to}}{{from}}{{cause}}",
-      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "镜像 {{image}} 要求驱动 ≥ {{minimum_driver}}，没有节点满足，副本已放到驱动 {{driver}} 的节点 {{node}}"
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "镜像 {{image}} 要求驱动 ≥ {{minimum_driver}}，没有节点满足，副本已放到驱动 {{driver}} 的节点 {{node}}",
+      "DEPLOYMENT_IMAGE_SOURCES_REFRESHED": "镜像来源改为模板当前的：{{before}} → {{after}}，下次拉取生效"
     },
     "actorNote": "（操作人：{{actor}}）",
+    "imageSourcesNone": "无",
     "reasonNote": "；上次失败：{{reason}}",
     "pdTransport": {
       "rdma": "RDMA",

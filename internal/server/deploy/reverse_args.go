@@ -5,6 +5,8 @@
 package deploy
 
 import (
+	"maps"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -18,6 +20,37 @@ import (
 func ReverseArgs(engine string, args []string) (map[string]any, []string, error) {
 	params, _, residual, _, err := reverseArgs(engine, args)
 	return params, residual, err
+}
+
+// TemplateParamKeys lists the dictionary keys of the flags a template's argv
+// keeps whole: a flag several keys share, such as vLLM's --speculative-config,
+// is never read into values, so it stays in the argv while the launch runs
+// with each key it carries - including a key its value does not set. A flag of
+// a single key is left out, even one whose value the reader cannot decode: a
+// key of its own is cleared and kept like any other key.
+func TemplateParamKeys(engine string, args []string) ([]string, error) {
+	if len(args) == 0 {
+		return nil, nil
+	}
+	adapter, err := SelectEngine(engine)
+	if err != nil {
+		return nil, err
+	}
+	_, _, residual, _, err := reverseArgs(adapter.Name(), args)
+	if err != nil {
+		return nil, err
+	}
+	byFlag := flagIndex(adapter.Name())
+	keys := map[string]struct{}{}
+	for _, token := range residual {
+		flag, _, _ := splitInlineFlag(token)
+		if entries := byFlag[flag]; len(entries) > 1 {
+			for _, entry := range entries {
+				keys[entry.spec.Key] = struct{}{}
+			}
+		}
+	}
+	return slices.Sorted(maps.Keys(keys)), nil
 }
 
 // reverseArgs additionally reports which flag carried each key, which is what
