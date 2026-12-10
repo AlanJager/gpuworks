@@ -314,8 +314,9 @@ func TestRunnerDiscardResultsKeepsNoneButDeliversEach(t *testing.T) {
 // context.Canceled: net/http returns context.Cause. Wherever the request was
 // stopped, it counts as canceled and its error keeps the cause. A context
 // that ends at its deadline with a cause keeps what such a request counted as
-// before, not canceled; a request that fails on its own under a live context
-// is not canceled either (GWKS-1044).
+// before, not canceled; a request that fails on its own is not canceled
+// either, under a live context or one canceled just after the failure
+// (GWKS-1044).
 func TestARequestStoppedWithACauseIsCanceled(t *testing.T) {
 	cause := errors.New("benchmark canceled")
 	for _, tc := range []struct {
@@ -395,6 +396,29 @@ func TestARequestStoppedWithACauseIsCanceled(t *testing.T) {
 		res, err := (Client{BaseURL: srv.URL}).Do(ctx, Request{Model: "m"})
 		if err == nil || res.Metrics.HTTPStatus != http.StatusInternalServerError || res.Metrics.Canceled {
 			t.Fatalf("a failed request under a live context: canceled=%v status=%d err=%v", res.Metrics.Canceled, res.Metrics.HTTPStatus, err)
+		}
+	})
+	// The run is canceled with a cause once the endpoint has already
+	// answered 500, so the context has ended by the time the request's
+	// outcome is decided, but the error is the endpoint's, not the cause.
+	t.Run("a failure of its own as the run is canceled", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		client := Client{BaseURL: srv.URL, HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+			resp, err := http.DefaultTransport.RoundTrip(r)
+			cancel(cause)
+			return resp, err
+		})}}
+		res, err := client.Do(ctx, Request{Model: "m"})
+		if ctx.Err() == nil || err == nil || errors.Is(err, cause) {
+			t.Fatalf("want the endpoint's own error under a canceled context: ctx.Err()=%v err=%v", ctx.Err(), err)
+		}
+		if res.Metrics.Canceled || res.Metrics.HTTPStatus != http.StatusInternalServerError || res.Metrics.ErrorStage != "http" {
+			t.Fatalf("a request that failed on its own as the run was canceled: canceled=%v status=%d stage=%q err=%v", res.Metrics.Canceled, res.Metrics.HTTPStatus, res.Metrics.ErrorStage, err)
 		}
 	})
 }
