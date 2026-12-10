@@ -20,12 +20,13 @@ import (
 
 // getDeploymentDraft answers GET /deployments/{id}/draft.
 func (a *apiHandlers) getDeploymentDraft(w http.ResponseWriter, r *http.Request) {
-	dep, err := a.d.Store.GetDeployment(parseUint(chi.URLParam(r, "id")))
+	tenant := a.inTenant(r)
+	dep, err := tenant.Deployment(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	reqs, err := a.d.Store.DeploymentRequirements(dep.ID)
+	reqs, err := tenant.DeploymentRequirements(dep.ID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -93,9 +94,8 @@ func lockedFields(shape string) []string {
 // the edit compares what it is sent against it, and the deploy form fills
 // itself from it.
 //
-// The launch configuration is the stored one in full: an edit starts from
-// what the deployment runs (deploy.MaterializeInput.Base), not from what its
-// template says today, so nothing the edit does not touch can move.
+// The launch configuration comes from what the deployment runs
+// (deploy.MaterializeInput.Base), projected onto the write request.
 func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]string) (dto.DeploymentDraft, error) {
 	shape, err := deploymentShape(dep)
 	if err != nil {
@@ -135,9 +135,11 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if req.QuickParams == nil {
 		req.QuickParams = map[string]any{}
 	}
-	if req.ContainerOverrides, err = storedObject(dep.ContainerOverrides); err != nil {
+	storedOverrides, err := storedObject(dep.ContainerOverrides)
+	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
+	req.ContainerOverrides = deployment.DraftContainerOverrides(storedOverrides)
 	// The placement as it is read, not the column's text: a key or value no
 	// reader uses is not echoed into a draft the edit then sends back.
 	if req.Placement, err = planning.StoredPlacementDocument(dep.Placement); err != nil {
@@ -187,7 +189,13 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
-	return dto.DeploymentDraft{Deployment: req, Revision: revision, Locked: lockedFields(shape)}, nil
+	templateKeys, err := deploy.TemplateParamKeys(dep.Engine, snapshot.ExtraArgs)
+	if err != nil {
+		return dto.DeploymentDraft{}, err
+	}
+	return dto.DeploymentDraft{
+		Deployment: req, Revision: revision, Locked: lockedFields(shape), TemplateParamKeys: templateKeys,
+	}, nil
 }
 
 // storedObject decodes a JSON object column; empty and null are no object.

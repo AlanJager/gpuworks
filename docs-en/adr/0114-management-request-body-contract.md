@@ -100,8 +100,13 @@ Background: decision 5 listed `container_overrides` together with `quick_params`
    No entry point answers this kind of problem with `encoding/json`'s error text any more.
 
 <!-- translation-source-sha256: ba98f5c694d12b08a6deb5b642e7f11ba461edd52161c1428228dfadcb8d157b # ADR 0114: Management API Request Bodies Are Decoded Strictly, With Field Problems Reported by Path; Agent Bodies Are Exempt From Unknown Keys; Pinned Cards on One Node Are a Pool -->
+
 <!-- translation-source-sha256: d9d247ebf5ef24ef9d45fceff971ca21125d195be1f4ef1931d32dd50071f912 ## Background -->
+
 <!-- translation-source-sha256: 0d59f78f689d9e0b8d83cc7d55862b6e1163bdbb40f7958ec2680735707affc1 ## Decision -->
+
 <!-- translation-source-sha256: f80ccd853cda7794260dd2399a854a39c00adc4e9e3ba4337b1faa68743dd554 ## Trade-offs -->
+
 <!-- translation-source-sha256: 5c313439fabf0b771e567f61106c27aff419db015e046e9b21f74f51b16708c3 ## Consequences -->
+
 <!-- translation-source-sha256: 131879a38423e94cba4f12a059c9e1f6e53dcf8ebf99d0a3edfcbd21a28d06ef ## Amendment (2026-12-04): `container_overrides` Is Decoded Strictly as a Named Type -->

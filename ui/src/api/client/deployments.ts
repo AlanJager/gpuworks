@@ -5,7 +5,17 @@ import type { WakeOptions, WakeResult } from "../wake";
 import type { InstanceEvent } from "../instances";
 import type { Deployment, DeploymentCandidateStatus, DeploymentCandidates, DeploymentDraft, DeploymentEditBody, DeploymentEditPlan, DeploymentEditResult, DeploymentPage, NodeReplacement, PdScaleRequest, PdScaleUnitInput, UnitSuggestion, UnitsPlacementMode } from "../deployments";
 import type { DGPUQuotaResult } from "../dgpus";
+import type { OperationExample } from "../../inferenceApi";
 import { eventPageQuery } from "./transport";
+
+// deploymentEventQuery is a deployment timeline's page and time window.
+function deploymentEventQuery(page?: { limit?: number; before?: number; since?: string; until?: string }): string {
+  const query = new URLSearchParams(eventPageQuery(page).slice(1));
+  if (page?.since) query.set("since", page.since);
+  if (page?.until) query.set("until", page.until);
+  const qs = query.toString();
+  return qs ? `?${qs}` : "";
+}
 
 // wakeOnRequestQuery is a sleep order's wake_on_request parameter; none
 // leaves the choice to the server's default.
@@ -49,6 +59,9 @@ export const deploymentsApi = {
     sendJSON<Deployment>("PUT", `/api/v1/deployments/${id}/tokenize`, { enabled }),
   deploymentDraft: (id: number) =>
     getJSON<DeploymentDraft>(`/api/v1/deployments/${id}/draft`),
+  // The request that calls the deployment, addressed at baseURL.
+  deploymentExample: (id: number, baseURL: string) =>
+    getJSON<OperationExample>(`/api/v1/deployments/${id}/example?base_url=${encodeURIComponent(baseURL)}`),
   editDeployment,
   exportCatalogTemplate: (id: number, includeEnv: string[] = [], signal?: AbortSignal) =>
     sendJSON<CatalogTemplateExport>(
@@ -57,6 +70,10 @@ export const deploymentsApi = {
       includeEnv.length ? { include_env: includeEnv } : {},
       signal,
     ),
+  // refreshDeploymentImageSources has the deployment pull by its template's
+  // current image sources from its next pull on; nothing restarts.
+  refreshDeploymentImageSources: (id: number) =>
+    sendJSON<Deployment>("POST", `/api/v1/deployments/${id}/image-sources/refresh`),
   cloneDeployment: (id: number, name?: string) =>
     sendJSON<Deployment>(
       "POST",
@@ -162,8 +179,10 @@ export const deploymentsApi = {
       "/api/v1/deployments/preflight",
       body,
     ),
-  deploymentEvents: (id: number, page?: { limit?: number; before?: number }) =>
+  // since and until (RFC 3339, both ends included) cut the timeline to the
+  // entries written in that window; the server pages within it.
+  deploymentEvents: (id: number, page?: { limit?: number; before?: number; since?: string; until?: string }) =>
     getJSON<CursorPage<InstanceEvent>>(
-      `/api/v1/deployments/${id}/events${eventPageQuery(page)}`,
+      `/api/v1/deployments/${id}/events${deploymentEventQuery(page)}`,
     ),
 };

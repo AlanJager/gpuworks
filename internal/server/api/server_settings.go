@@ -55,6 +55,11 @@ type ServerSettings interface {
 	// who asked, for the install history.
 	RollbackResult(attempt, backup string) (dto.ServerUpgradeProgress, error)
 	Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error)
+	// ReleaseRefusedByData is why the data this server holds refuses a
+	// switch to release (built at builtAt): SERVER_RELEASE_TOO_OLD_FOR_DATA,
+	// or the error that kept the version markers from being read; nil when
+	// the data allows it (ADR 0094 decision 7.4). Upgrade asks the same.
+	ReleaseRefusedByData(release, builtAt string) error
 }
 
 // ServerSettingsError is a rejected change, carried to the client as a
@@ -118,6 +123,9 @@ func (s StaticServerSettings) Upgrade(context.Context, io.Reader, string, dto.Se
 		Params: map[string]any{"reason": "no_service_manager"}}
 }
 
+// ReleaseRefusedByData refuses nothing: these settings switch to no release.
+func (s StaticServerSettings) ReleaseRefusedByData(string, string) error { return nil }
+
 func (a *apiHandlers) serverSettings() ServerSettings {
 	if a.d.Server == nil {
 		return StaticServerSettings{}
@@ -163,7 +171,7 @@ func writeServerSettingsError(w http.ResponseWriter, err error) {
 		switch settingsErr.Code {
 		case ErrorServerListenReadOnly, ErrorServerRestartManual, ErrorServerUpgradeUnavailable, ErrorServerAlreadyAtRelease,
 			ErrorUpdateChannelReadOnly, ErrorUpdateAutoCheckReadOnly, ErrorServerNewerThanRelease, ErrorUsageReportReadOnly,
-			messages.ErrorServerEditionMismatch:
+			messages.ErrorServerEditionMismatch, ErrorServerSettingPerMember, messages.ErrorServerReleaseTooOldForData:
 			status = http.StatusConflict
 		}
 		writeProductError(w, status, settingsErr.Code, settingsErr.Fallback, settingsErr.Params)

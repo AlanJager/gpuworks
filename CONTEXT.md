@@ -466,6 +466,14 @@ _Avoid_: 从点位序列反推（启发式不可靠）
 GPUWorks OpenAI 兼容网关签发的访问凭证，用于调用 `/v1` 下的推理接口。与上游 AI/provider 配置中的 API Key 是两种不同凭证。
 _Avoid_: API Key（当指 GPUWorks 网关自身签发的凭证时）、节点 token（agent 身份凭证）
 
+**影响等级 — Effect**:
+ADR 0133。一个管理 API 请求对平台做了什么，按路由（及其 query）登记在 `route_effects.go`：`read`（不改状态，含预演、探测与测试）、`recoverable`（之后的请求能原样改回，不丢数据、不产生费用、不削弱安全）、`irreversible`（其余，含删除、卸载、升级、租机与退租、凭据与安全配置）。平台令牌的范围（`read`/`recoverable`/`write`）与 AI 助手的[[权限模式]]都按它判定。
+_Avoid_: 危险操作、写操作（当指等级时）、可逆
+
+**权限模式 — Permission Mode**:
+ADR 0133。AI 助手一次提问里能否自己修改平台：`read_only`（禁止执行修改操作）、`confirm`（所有修改需确认）、`auto_recoverable`（允许自动执行可恢复命令）、`auto_all`（允许所有命令）。修改总以提问者身份执行；等确认的修改不执行，由控制台在追问里以 `confirm_actions` 带回。
+_Avoid_: 授权级别、自动驾驶
+
 **节点 token — Node Token**:
 每节点唯一的长期凭证，token 即身份——server 凭它识别连接属于哪个节点。无 TTL，踢机器靠删节点。
 _Avoid_: bootstrap token（已退役的全局共享凭证）、api key（网关侧概念）
@@ -632,6 +640,10 @@ _Avoid_: 私有 SDK、定制 SDK
 **成员时钟偏差 — Member Clock Offset**:
 ADR 0109 决策 12。不是 leader 的成员的墙钟减 leader 墙钟，在成员通道探测上测量（误差不超过往返的一半），取最近 5 次探测里样本的中位数，至少 3 个样本；作出结论前不足 3 个时没有结论；已有结论在连续 3 次探测没有重新取中位数（或没有样本）时被忘掉，成员照常服务。超过 5 s 告警；超过 30 s 时这个成员的 readyz 与业务回 503 `CLUSTER_CLOCK_SKEW`，回到 5 s 以内自动重新开放。leader 是参照，不判断自己。
 _Avoid_: 时钟漂移（漂移是速率，这里是差值）、时间差（不说明参照）
+
+**集群代际 — Cluster Generation**:
+ADR 0137。集群 ID 之下的一个非负整数，只由 `cluster restore` 写入（复制库 `cluster_identities.generation` 与成员身份的 `generation`），从未恢复过的集群是 0。成员在资格确认里经注册监听器互问代际；看到同一集群 ID 下更高代际的成员判定自己的数据已被恢复取代，以 `cluster_data_superseded` 关闭业务直到进程停止。
+_Avoid_: 版本、纪元（epoch，易与 Raft term 混淆）、业务代际（那是业务装配的世代）
 
 **存储停顿告警 — Storage Stall Warning**:
 ADR 0125。成员自己的日志写或数据库主循环晚到，在最近 15 分钟里有 3 分钟超过本档位选举超时 ÷ 1.25 时成立，连续 15 分钟没有才解除；给出能盖住这些停顿的档位和逐个成员重启的步骤，超过 2.4 s 时说没有档位能盖住。只是提示，不影响就绪与业务准入。
@@ -949,6 +961,10 @@ _Avoid_: SSO 插件（连接器也做目录同步与停用）、身份提供方�
 ADR 0085。账号在某个身份源里的身份，`user_identities` 的一行 `(source, subject)`：source 是拥有它的扩展（插件包或编译模块）的来源名，`[a-z][a-z0-9_]{1,31}`，按扩展独占；subject 是身份源里不变的 id，不是用户名或邮箱。一对只链接一个账号。核心只按这一对找账号，从不按用户名或邮箱自动链接到已有账号；把已有账号链接到外部身份只能由管理员显式操作（`/api/v1/users/{id}/identities`），链接不创建账号，也不改角色。
 _Avoid_: 第三方账号、绑定账号（链接只由核心建立）、按登录名匹配
 
+**显示名 — Display Name**:
+ADR 0135。账号上一个可选的、给人看的名字（`users.display_name`，空为没有）：去掉首尾空白后最多 128 个字符、不含控制字符。不唯一，不参与登录、查找账号、链接[[外部身份]]或任何身份判断，这些只认账号 id、用户名与 `(source, subject)`；控制台以它称呼账号时也让人看得到用户名。管理员可以改任何账号的；[[身份连接器]]在建号时与目录同步（`Upsert`）时写，改不了管理员的；没有链接外部身份的账号可以改自己的。
+_Avoid_: 昵称、姓名（显示名不一定是姓名）、用户名（那是唯一的登录名）
+
 **租户 — Tenant**:
 ADR 0094（第 1 步已实施：账号与外部身份）。核心数据的归属边界：一行[[租户数据]]只属于一个租户，存在该行的 `tenant_id` 列上。账号按租户各自独立：同一个人在两个租户里是两个账号，用户名与[[外部身份]]都在租户内唯一。今天 `users`、`user_identities`、部署（`deployments`、删掉的部署 `deleted_deployments`）与实例带租户，store 经 `Store.InTenant` 的租户句柄读写它们，平台流程（调度、网关路由、收敛）经[[跨租户句柄]]读所有租户；只有[[默认租户]]存在，没有任何接口能建第二个租户。API key、批处理、基准测试、用量与会话还不带租户。[[平台数据]]不属于任何租户。
 _Avoid_: 使用方（只在说明来由时用）、组织（已指[[模型组织]]）、项目（尚未定义）、scope（`APIKeyScope` 指一个 key 能调用哪些部署）、workspace、空间
@@ -986,7 +1002,7 @@ ADR 0100。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当�
 _Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
 
 **登录限流 — Login Throttle**:
-ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。不落库，不是[[账号状态]]，也从不写锁定。
+ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。失败只指凭据被拒（`INVALID_CREDENTIALS`）与账号拒绝（`USER_DISABLED`、`ACCOUNT_LOCKED`）；服务端没能校验凭据（读不到账号、回 503）的尝试只结束，不计失败（ADR 0100 补充 2026-12-09）。不落库，不是[[账号状态]]，也从不写锁定。
 _Avoid_: 锁定、锁定账号
 
 **停用租户 — Disabled Tenant**:
@@ -1018,7 +1034,7 @@ ADR 0101（编译模块推送已实施，`internal/server/pushstate/kind_action_
 _Avoid_: 禁用动作、拒绝列表、权限授予
 
 **计数上限 — Count Limit**:
-ADR 0102（尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。
+ADR 0102（按租户的 `cards`、`gpu_memory_mib`、`deployments` 三个维度已实施，编译模块推送，`internal/server/countlimit` 与 `internal/server/pushstate/kind_count_limits.go`；按账号的行、其余维度与网关尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。超出时写入回 `409 LIMIT_EXCEEDED`，启动以调度原因 `count_limit_reached` 等待。
 _Avoid_: 配额（易与可用性的 limits 混淆）、限流（只指网关的两个维度）
 
 **资源范围 — Resource Scope**:
@@ -1026,8 +1042,12 @@ ADR 0102（尚未实施）。限制类推送表 `resource_scope`：一个租户�
 _Avoid_: 资源池、可见范围（它不决定谁看得见什么）
 
 **归属方 — Owning Party**:
-ADR 0102（尚未实施）。被[[计数上限]]限住的一方：租户，或（租户、账号）；部署按它的 `owner_account_id` 计入。与推送方（推表的扩展，`pushstate` 代码里叫 owner）区分。
+ADR 0102（今天只有租户这一级）。被[[计数上限]]限住的一方：租户，或（租户、账号）；部署按它的 `owner_account_id` 计入。与推送方（推表的扩展，`pushstate` 代码里叫 owner）区分。
 _Avoid_: 所有者（在 pushstate 里指推送方）、主体（ADR 0081 指登录主体）
+
+**待定用量 — Pending Usage**:
+ADR 0102（`internal/server/countlimit`）。控制器已放行、但用量的上一次读还没看到其行的启动所占的卡与显存；判断与记入在计数器的锁里一步完成，某次读看到这些行（或启动放弃）之后不再计入，所以两次读之间同一份额度不会被两个启动都用掉。
+_Avoid_: 预留（指平台为实例预留的外部资源）、占位
 
 **计量事实 — Metering Fact**:
 ADR 0103（尚未实施）。核心在主库里按使用时的归属记下的用量：token（`usage_hourly`、`usage_daily`）与[[卡时]]（`card_time_hourly`、`card_time_daily`）；口径由核心定义，扩展只读关闭的[[计量周期]]，定价不在核心。

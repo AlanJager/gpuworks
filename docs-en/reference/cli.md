@@ -41,7 +41,9 @@ To specify another installation directory, append `--dir /path/to/installation` 
 | | [`plugin`](#gpuworks-plugin) | Verify, install, list, enable, disable and uninstall plugin packages, show pushed state, import trust and package indexes, check compatibility before a downgrade, correct the plugin clock and release restriction tables offline | Operators; works with the server stopped; enable, disable, uninstall, clock reset and pstate clear require it |
 | | `version` | Print the version | Anyone |
 | | `edition` | Print the build edition (`community` for the community build); the `version` output does not include it | Anyone; to confirm which build is installed when troubleshooting |
-| | `console-upgrade-protocol` | Print the console upgrade protocol number supported by this version (currently `2`: the first start completes the snapshot of a single-member replicated database); versions predating console upgrades do not have this subcommand | Before a console upgrade, the server invokes it on the new binary to be installed |
+| | `console-upgrade-protocol` | Print the console upgrade protocol number supported by this version (currently `3`: 2 means the first start completes the snapshot of a single-member replicated database, 3 that the version supports the start preflight before an upgrade); versions predating console upgrades do not have this subcommand | Before a console upgrade, the server invokes it on the new binary to be installed |
+| | `database-migration` | Print the highest core migration version of this build | The publish script writes it into the channel index; cluster upgrade commands that predate `database-migrations` read it |
+| | `database-migrations` | Print every migration of this build as one line of JSON: the version lists of the core and of each extension module, with the digest of their markers (version and name). Migrations reach a build in the order they are merged, not in numbering order, so two builds with the same highest version can differ by a lower-numbered migration; only this list shows it. Earlier versions do not have this subcommand | A cluster upgrade compares the schema of the installed and the new server; the publish script writes it into the channel index |
 | `gpuworks-agent` | [`configure`](#gpuworks-agent-configure) | Write startup configuration to `<state>/gpuworks-agent.conf` | Called by the installation script; used for manually connected nodes |
 | | [`run`](#gpuworks-agent-run) | Connect to the server and provide node capabilities | Started by the installation script/unit; usually not run manually |
 | | [`smoke`](#gpuworks-agent-smoke) | Validate a single connection handshake, then exit | Validation before agent self-upgrade; connectivity troubleshooting |
@@ -93,7 +95,7 @@ Key behavior:
 
 - For the mapping between file keys and flags and for listening rules, see the [Configuration Reference](configuration.md). `--recovery-*`, `--stale-*`, `--proxy-max-body-bytes`, and `--server-dial-reconnect-interval` have no file keys; their defaults are the production values.
 - Logs are written to both stderr and a file, with size-based rotation. Logging is configured only through flags and `server.yaml`, with no environment variables.
-- The server reads the operator-facing `GPUWORKS_ADMIN_PASSWORD` variable (the initial password when admin is first created) and the `GPUWORKS_USAGE_REPORT=off` override (which disables usage reporting). There is also an internal marker, `GPUWORKS_SUPERVISED=1`, set by the supervisor for its child process (the server removes it from its own environment after reading it and does not pass it to processes it starts). `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GPUWORKS_TRUSTED_PROXIES` are used only as compatibility bridges for legacy units; see the Configuration Reference for details.
+- The server reads the operator-facing `GPUWORKS_ADMIN_PASSWORD` variable (the initial password when admin is first created) and the `GPUWORKS_USAGE_REPORT=off` override (which disables usage reporting). There is also an internal marker, `GPUWORKS_SUPERVISED=1`, set by the supervisor for its child process (the server removes it from its own environment after reading it and does not pass it to processes it starts). `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GPUWORKS_TRUSTED_PROXIES` are no longer read; `serve` without `--config` refuses to start when one is set; see the Configuration Reference for details.
 - On `SIGUSR1`, a loopback-only pprof listener is temporarily opened (first trying `127.0.0.1:6060`, then a random port if it is occupied) and automatically closed after 10 minutes. The actual address is recorded in the log.
 - When a log write, a database statement or the begin or commit of a transaction, or a write to the metrics, log or request record store waits longer than `--stall-report-after`, the server takes every goroutine's stack in memory and, once the disk can be written, stores it as `<data>/diagnostics/stalls/stall-<UTC time>.txt` (the newest 20 are kept, at least 1 minute apart), then writes one `process stall recorded` line with the duration and the report path when the stall ends. A process that was not scheduled at all for that long is recorded as `process pause recorded`. See [Troubleshooting](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈).
 - `SIGINT`/`SIGTERM` trigger graceful shutdown. When the process runs under systemd (`INVOCATION_ID` is present) or is started with `--supervise`, the console's "Restart now" action and console upgrades can make it exit and be restarted by `Restart=always` or the supervisor.
@@ -160,13 +162,13 @@ Fetch the current version from a [release channel](../adr/0040-signed-multi-sour
 
 Key behavior:
 
-- If `--dir` has no `server.yaml` but contains an `install.json` left by a version predating `server.yaml`, first write its listen address, data/log directories, log rotation, and trusted proxies to `server.yaml`; rewrite the unit that passes configuration through environment variables to use `serve --config`; delete `install.json`; then continue. Only the installed binary can perform this step (`<dir>/gpuworks upgrade` / `restart`); another binary exits with an error without making changes. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
+- If `--dir` has no `server.yaml` but contains an `install.json` left by a release before v26.11.0, exit with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file (`--check` too); first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package, then upgrade to this release. `install`, `restart`, `stop`, and `uninstall` fail the same way on such an installation. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
 - Without `--dir`, operate on the installation containing the binary being executed: `/opt/gpuworks1/gpuworks upgrade` upgrades `/opt/gpuworks1` without touching another installation in the default directory. A binary downloaded elsewhere still operates on the default installation directory. At startup, print `upgrading the installation at <dir> (<current-version>, <service-mode>)`.
 - After stopping the service, first confirm that the listen address in `server.yaml` has been released. If it is still occupied (for example, another installation on the same machine listens on the same port), fail immediately without backing up or replacing anything, and restart the stopped service unchanged. On Linux, report the occupying process's PID and command line; if it is another gpuworks installation, suggest `--dir <its-install-dir>`. If the process cannot be found, report the version returned by `/healthz` at that address.
 - Local builds (`dev` or `-dirty`) are rejected unless `--force` is supplied.
 - The edition does not change: the distribution channel accepts only signed indexes of this edition (an index that names no edition is community), and before the service is stopped the new binary is asked for its edition with the `edition` subcommand (an older release that does not know it counts as community). If it differs from the installed binary, the upgrade is refused and nothing is changed; with `--allow-edition-change` it is installed, followed by a reminder to run the new binary's `install` once more so its own install steps are applied. Console upgrades have no such switch and always refuse another edition (`SERVER_EDITION_MISMATCH`).
 - `--source`, `--base-url`, and `--archive` are mutually exclusive. `--channel` can only be used with release channels (the default or `--source`).
-- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚).
+- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚). Once a second tenant has existed (`tenancy` at version 2 or above), a target older than v26.12.0 (a nightly build by its build time, before 2026-11-26) reads no marker and would start as usual, so it is refused before the service is stopped (`SERVER_RELEASE_TOO_OLD_FOR_DATA`), `--force` and `--check` alike; it is refused too when the database's markers cannot be read (a single-member replicated database cannot be read while the service runs: run `./gpuworks stop` first), and not when there is no database.
 - Release channels: request `<channel>/index.json` from all sources simultaneously and use the first one whose signature passes verification (ed25519, with the public key compiled into the binary; the source itself does not need to be trusted). Download the archive from that source first. On failure or no new data for 30 seconds, switch to the next source and resume using Range. Finally, verify the size and sha256 against the index. The output identifies the source used. Built-in sources are Alibaba Cloud OSS (`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`), Huawei Cloud OBS (`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`), and Cloudflare R2 (`https://dl.gpuworks.ai`). An edition other than community that configures no sources of its own has no release channel: an upgrade without `--source` queries no source and fails, pointing to `--archive` or `--source`.
 - `--base-url`: the release site's manifest is unsigned; trust comes from the site's TLS. Verify the archive against the sha256 in the manifest. This mode is for internal release sites.
 - `--archive`: extract `gpuworks` from the archive to `<dir>/tmp/`, run its `version` once, and use the release ID in the output as the target version. Subsequent steps match the online path. Before stopping the service, reject archives that cannot be extracted, have the wrong architecture (check the ELF header first rather than attempting execution, so hosts with qemu binfmt installed are also protected), cannot run, or do not report a release ID (local builds). Keep the release archive unchanged. Integrity relies on gzip's built-in check; after copying the archive to the host, verify sha256 yourself against the release's `SHA256SUMS`.
@@ -183,7 +185,7 @@ Key behavior:
 
 - systemd installations use `systemctl stop` + `systemctl restart`. nohup installations first terminate the old supervisor (the server exits with it), then run `serve --supervise --config <dir>/server.yaml` in the background. The command is refused when the supervisor is PID 1 (the container startup command), because stopping it stops the container. `upgrade` and repeated `install` are also refused in this case.
 - Both modes first stop the service and confirm that the listen address has been released (if still occupied, report the occupant and fail as with `upgrade`, without restarting), then start the service and wait for `/healthz` to report the installed binary's version. A response from another server at that address does not count as recovery. Use this command after editing `server.yaml` to apply the configuration.
-- Installations predating `server.yaml` (with only `install.json`) are converted to `server.yaml` before restart; the installed binary must perform this operation. `install` also converts such installations first.
+- An installation from before v26.11.0 (with only `install.json`) fails with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file; first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package.
 - launchd installations (macOS) use `launchctl bootout`, then `bootstrap` the plist again, applying plist changes.
 
 ## gpuworks uninstall
@@ -278,6 +280,7 @@ Run migrations and seed the built-in catalogs in the main database (including sy
 | `--db PATH` | `<data>/gpuworks.db` | Main database path; a replicated database is the `<PATH>.dqlite` directory beside it |
 
 - SQLite: a missing database is created. Replicated: a missing database is refused, not created; the server creates it when it first starts.
+- After the migrations it makes the same check as the server's start: a core version marker this build does not know (written by a newer build) is refused with `PLUGIN_STATE_TOO_NEW`, and the command exits. `reset-password`, the `plugin` subcommands (except `compat`), `support-bundle` and extension commands make the same check after opening the database (which first applies missing migrations); when they refuse they exit, and the change the command was to make does not happen.
 
 ## gpuworks reset-password
 
@@ -330,6 +333,7 @@ In a build with the cluster runtime, the main database of a single server is a s
 - **No database is created.** A missing replicated database is refused. When a `gpuworks.db` is still beside it, convert it with the new release's `install`, as the refusal explains. Cluster members (enrolled, joining, with a second member, or with a transport identity) are maintained by the cluster commands; these commands refuse them.
 - **"Read-only" means no business data is written.** `plugin compat` and the uninstall checklist neither migrate nor check the schema version, but the database process still writes its own Raft records when it starts.
 - **A build without the cluster runtime** refuses a replicated database directory instead of creating a SQLite file beside it, and `plugin compat` refuses too instead of reporting "compatible". Older binaries treat a replicated database as no database, and their `compat` reports "compatible": before downgrading a replicated installation, run `compat` with a release that includes this change.
+- **No plugins on a database that became a cluster.** When the database has a cluster identity, `plugin install` and `plugin upgrade` refuse with `PLUGIN_CLUSTER_UNSUPPORTED` before reading the package, and change nothing ([ADR 0120](../adr/0120-member-local-data-in-a-cluster.md)'s amendment (2026-12-09)).
 - The host setup step of `install` and `upgrade` runs while the service is still running. When it cannot read the replicated database, it keeps the applied host setup as it is and prints a warning; run `sudo gpuworks plugin host-setup` once the server is stopped.
 
 ### Maintenance journal
@@ -684,36 +688,69 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 - Gated repositories require `export HF_TOKEN=…`. If it is not set, the tool displays a message and treats these repositories as returning 401. The product itself fetches metadata without a token, so predefined models must include their own facts required for estimation.
 
 <!-- translation-source-sha256: 201e0a433d652e54297fff0d12494ee8e9e067fc4a58c576efa1babb109cc7a2 # CLI Reference -->
+
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
-<!-- translation-source-sha256: 52f4088701931c0fafdc50062ea00e131b36e8c37a88e70512e2b001437bc2f4 ## Command Overview -->
-<!-- translation-source-sha256: 5ae0dfec1e1a6493031a0dc7fd01d470aaafd20f86319603523a9a54eb406593 ## gpuworks serve -->
+
+<!-- translation-source-sha256: 2d4451b1950a507532434a8616c3874860aed563b8018f00e6e77a154906ad02 ## Command Overview -->
+
+<!-- translation-source-sha256: a777464dcaa5ab2e801882ba260ce009faaad87d7306889e1f961d3171182231 ## gpuworks serve -->
+
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
+
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
-<!-- translation-source-sha256: 6b6f196ec27aa1166c2370d1e780a6af008a515e60530a45e0f50975c6b8c504 ## gpuworks upgrade -->
-<!-- translation-source-sha256: 018e02ade9c08795d554576964bc23aa4a51feb638e769236c5e241959890400 ## gpuworks restart -->
+
+<!-- translation-source-sha256: 5815b3d2279427228c11329148757478a6b859b4e701161dbb2f3be052e1eafc ## gpuworks upgrade -->
+
+<!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
+
 <!-- translation-source-sha256: f59aea9ba0fb73d5c7aa3e7b0ec67c9c183cbaee100b9ad0a4e6a776cdefa42b ## gpuworks uninstall -->
+
 <!-- translation-source-sha256: 79661a67f302a7a9b9e9329d2a0612cda8bd0b8f999fe7181b7c232ade5603a6 ## gpuworks stop -->
+
 <!-- translation-source-sha256: cbb992b64ad03aede3a5133878992ab0c28eecb41f8427845209e69388bfc07e ## gpuworks expose -->
-<!-- translation-source-sha256: 970096ac5eba1d8ae1061527a6abe0c2b1deec185cd2b49a92f92b52152ecd38 ## gpuworks migrate -->
+
+<!-- translation-source-sha256: a7440977cfb6892fcf1580b60c634f6fb932767e4764644dd177eb34ccf4cf05 ## gpuworks migrate -->
+
 <!-- translation-source-sha256: c643479e1e3e395cafd4a2c8a0a10aca48aa13cc4a48dcc91882302a99da085e ## gpuworks reset-password -->
+
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
-<!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
+
+<!-- translation-source-sha256: 7a23a1428c7c79f1645435aa352b7ff08437f18750aa32400d77e6b108251105 ### Maintenance commands on a replicated database -->
+
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
+
 <!-- translation-source-sha256: d4f68796006b655c9857cc4e05b8c33c2b527107c2b193c351d44d8ef3ca2e54 ## gpuworks support-bundle -->
+
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
+
 <!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->
+
 <!-- translation-source-sha256: 1bd943974d27c67cd4e548d103ddbac5430ee786325d1a8e0027dfe15bcb3ae9 ## gpuworks-agent smoke -->
+
 <!-- translation-source-sha256: 5731cc34927db6de988ad28f03ac7dbd4db006e51ac679d9b86172a80f079840 ## gpuworks-agent upgrade -->
+
 <!-- translation-source-sha256: aca0959be080b318b5542440d6379ee7084de5f9d4773c1ff29aa09af5cca0cf ## gpuworks-agent doctor -->
+
 <!-- translation-source-sha256: 6b9fac49d2172a7533468857d9496a0770a2a427bbbb4230a933f67a1dde4e37 ## gpuworks-agent grant-device-access -->
+
 <!-- translation-source-sha256: 55f8fa023f84f6c2b6c9fd99ff829a502261751011de7f439e4f84a29e093c06 ## gpuworks-agent bench -->
+
 <!-- translation-source-sha256: 4335e011b68e1ea97118f294ad73e72ed4accd74971a380c450f964f385066b4 ## gpuworks-agent runveil -->
+
 <!-- translation-source-sha256: 0c79f8b4998ff2bb1ced5f353f8a7c76d56a7bbc77a8d693c96e77bc57e33df5 ## gpuworks-agent install-service -->
+
 <!-- translation-source-sha256: aa89e7ece65dcf45b5f9ce4f83bb37d845cef29a98bd1654d77df1cb861fc91f ## gpuworks-agent uninstall -->
+
 <!-- translation-source-sha256: 1e41be4970bd2d73ce3f79aab2fd5cfe961379c19d28f17b30f480c49798ee94 ## Node Installation Script install.sh -->
+
 <!-- translation-source-sha256: a9d985c3ad4b30c8ba55f100bd0c05aed9ffe6938bcf955647daec83001aabf6 ## Other CLIs -->
+
 <!-- translation-source-sha256: 1aef641cd1b21706e2407379a8c7a698a092304e66f3b046047608156466ce3c ### gpuworks-dist -->
+
 <!-- translation-source-sha256: d7ac91dc2d516e46436bfc8c681d71ffda1fc25f77efaf669b999ef6604e6643 ### gpuworks-image-manifest -->
+
 <!-- translation-source-sha256: 08e8efd3ebc6584b3186f57ac2f417e31199000da630e50f46ae83751d306a8f ### template-probe -->
+
 <!-- translation-source-sha256: 5097e5778748599ee45f714e05adb57fd7c82829cc8b950352f5c2e642a8065e ### gpuworks-catalog-model-config -->
+
 <!-- translation-localized-code-block: 97428c61d0b0a154e15b86cb32f62698fe47be9a13f5d8d97870a67b551d77de ad2a948283214a4b9cf06c0fbf9e90995a5b4e623c49d1e33386cb49050b110a Translate uninstall command comments. -->

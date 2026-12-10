@@ -140,14 +140,6 @@ func writeCeilingRefusal(w http.ResponseWriter, ceiling auth.Ceiling, act auth.A
 	return false
 }
 
-// canRequest projects the current management identity onto a DTO's action
-// fields (ADR 0101 decision 11): whether it may take act, a write, now.
-// The route of the write checks the identity again when it is called.
-func canRequest(r *http.Request, act auth.Action) bool {
-	id, ok := r.Context().Value(identityKey{}).(identity)
-	return ok && id.claims.May(act) && tokenAllowsWrite(id.token) && !isAssistantRead(r)
-}
-
 // coreRoutes registers core routes under prefix, binding each to the check
 // of its action (withRouteAction) where its handler is: after every
 // middleware the route is registered with.

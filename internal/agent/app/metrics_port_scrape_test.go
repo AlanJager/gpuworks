@@ -119,6 +119,7 @@ func TestCollectorScrapesTheMetricsPortFromTheDesiredStateOnTheWire(t *testing.T
 		}
 		return nil
 	})
+	n.journal = NoNodeLogs
 	n.StartBackground(t.Context(), "node-metrics-port")
 	var batch proto.MetricBatch
 	select {

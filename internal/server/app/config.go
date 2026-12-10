@@ -48,6 +48,10 @@ type Config struct {
 	// ConfigPath is server.yaml; empty means the listen addresses cannot be
 	// edited from the console.
 	ConfigPath string
+	// ServeArgs are the arguments this server was started with, "serve"
+	// first: a console upgrade starts the new release once with them before
+	// it stops this one (selfinstall.Deps.ServeArgs).
+	ServeArgs []string
 	// Sections are server.yaml's extensions sections, by module name, raw;
 	// each module decodes its own strictly. Nil without server.yaml.
 	Sections map[string]yaml.Node
@@ -111,6 +115,8 @@ type Config struct {
 	OutboundAllowPrivateHosts    []string
 	OutboundRestrictPrivateHosts bool
 	StorageProbeRoots            []string
+	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
+	TrustedOrigins []string
 	// StorageDeniedPaths are the directories no storage may use; nil is the
 	// built-in list, and an empty list denies none beyond the path form rules.
 	StorageDeniedPaths []string
@@ -227,7 +233,7 @@ func masterSecret(cfg Config, policies ...securefile.Policy) (string, error) {
 func (cfg Config) sessionPolicy(proxies *auth.ProxyTrust) auth.SessionPolicy {
 	return auth.SessionPolicy{
 		IdleTimeout: cfg.SessionIdleTimeout, MaxLifetime: cfg.SessionMaxLifetime,
-		Proxies: proxies, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
+		Proxies: proxies, TrustedOrigins: cfg.TrustedOrigins, Cookie: cfg.sessionCookie(), LocalPassword: cfg.AuthLocalPassword,
 	}
 }
 

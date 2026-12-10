@@ -45,6 +45,7 @@
     "inferenceTemplateUnverified": "Saved as an unverified inference template because the deployment is not healthy yet",
     "inferenceTemplateFailed": "Failed to save inference template: {{detail}}",
     "curlCopied": "curl copied",
+    "curlFailed": "Could not copy curl: {{detail}}",
     "column": {
       "name": "Name",
       "servedName": "Served name",
@@ -58,6 +59,7 @@
       "createdAt": "Created"
     },
     "autoImage": "Resolved automatically",
+    "imageSourcesOutdated": "Image sources outdated",
     "openPlayground": "Open Playground",
     "copyCurl": "Copy curl",
     "runtimeUnavailable": "Unavailable until the runtime is running",
@@ -196,6 +198,13 @@
     "start": "Start",
     "started": "Start requested",
     "startFailed": "Failed to start: {{detail}}",
+    "imageSources": {
+      "outdated": "Still pulls its image from the sources the template listed when this deployment was created",
+      "outdatedFix": "The template's sources changed. Refresh to use its current ones from the next pull on; nothing restarts.",
+      "refresh": "Refresh sources",
+      "refreshed": "Image sources refreshed; the next pull uses them",
+      "refreshFailed": "Could not refresh the image sources: {{detail}}"
+    },
     "restart": {
       "strategyRolling": "One replica at a time (the others keep serving)",
       "strategyAll": "All at once",
@@ -468,6 +477,7 @@
       "DEPLOYMENT_DGPU_QUOTA_CHANGED": "dGPU memory limit {{from}} → {{to}}: {{live}} instances took it at once, {{pending}} take it at restart",
       "DEPLOYMENT_COMPONENT_DOWNLOAD": "Started downloading component {{component}} ({{model}}, {{bytes}}) into the shared storage \"{{storage}}\", written once by {{node}} and shared by the nodes",
       "DEPLOYMENT_EDITED": "Configuration edited ({{count}}: {{fields}}); applied: {{apply}}",
+      "DEPLOYMENT_UNSCHEDULABLE": "Cannot be placed: {{reason}}",
       "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "Priority scheduling stored off: this deployment's launch never ran with it. {{priorityReason}}",
       "REPLICA_RESTARTED": "Restart requested for the replica of instance {{instance}}",
       "UNIT_RETRY_EXHAUSTED": "Gave up after {{attempts}} failed attempts ({{reason}})",
@@ -488,14 +498,17 @@
       "SCHEDULE_ACTION_FAILED_preempt": "Failed to {{action}} to give up GPUs: {{reason}}",
       "SCHEDULE_ACTION_SKIPPED": "Scheduled {{action}} skipped: the server's limit refuses it now; the next occurrence is judged again",
       "YIELDED_FOR_WAKE": "Put to sleep (L{{level}}) to make room for waking {{deployment}}",
+      "YIELDED_FOR_WAKE_other_tenant": "Put to sleep (L{{level}}) to make room for waking a deployment of another tenant",
       "NODE_REPLACED": "Reschedule on node loss: node {{from}} stayed offline for over {{after}}, {{what}} {{target}}",
       "NODE_REPLACE_REVERTED": "Node {{to}} came back before {{what}} ran on {{from}}: the rescheduling is undone",
       "NODE_REPLACE_NO_CANDIDATE": "Nodes {{nodes}} stayed offline, but no other node can take their replicas",
       "NODE_DRAIN_MOVED": "{{what}} moved off a draining node",
       "UNIT_PLACED": "Automatic placement: {{what}} placed on {{to}}{{from}}{{cause}}",
-      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}"
+      "DEPLOYMENT_DRIVER_BELOW_FLOOR": "No node meets the driver image {{image}} needs (≥ {{minimum_driver}}); a replica was placed on {{node}}, driver {{driver}}",
+      "DEPLOYMENT_IMAGE_SOURCES_REFRESHED": "Image sources taken from the template: {{before}} → {{after}}; the next pull uses them"
     },
     "actorNote": " (by {{actor}})",
+    "imageSourcesNone": "none",
     "reasonNote": "; it failed with: {{reason}}",
     "pdTransport": {
       "rdma": "RDMA",

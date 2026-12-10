@@ -150,6 +150,9 @@ type Conn struct {
 	statusRunning       bool
 	statusTrailing      bool
 	statusCtx           context.Context // latest status request's; see requestStatus
+	// statusImagesDeferred is set for a connection's first status report,
+	// which goes without the image inventory (deferImageInventory).
+	statusImagesDeferred bool
 	// enginePorts is the server's engine port range from the last state sync.
 	enginePorts atomic.Pointer[proto.PortRange]
 
@@ -472,9 +475,10 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	imageRevision := c.imageRevision()
 	var images []proto.ImagePresence
 	var pathUsage []proto.PathUsage
+	deferImages := c.takeImageInventoryDeferral()
 	if h, ok := c.handlers.(interface {
 		StatusSnapshot(context.Context, []string) ([]proto.ImagePresence, []proto.PathUsage)
-	}); ok {
+	}); ok && !deferImages {
 		// ImageRefs are supplied by state sync and retained by the runtime. The
 		// optional callback uses the runtime's current catalog snapshot.
 		images, pathUsage = h.StatusSnapshot(ctx, nil)
@@ -521,6 +525,10 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	c.addHandlerFacts(ctx, &st)
 	if err := c.sendNodeStatus(st, imageRevision); err != nil {
 		c.log.Debug("status.node send failed", "err", safeConnectionError(err))
+		return
+	}
+	if deferImages {
+		c.requestStatus(ctx) // the full report follows right behind this one
 	}
 }
 

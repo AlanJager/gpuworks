@@ -32,7 +32,7 @@ func (a *apiHandlers) logAccountChange(r *http.Request, action string, target ui
 // userDTO is u as an administrator sees it, with its view (store.AccountViews).
 func userDTO(u store.User, v store.AccountView) dto.User {
 	out := dto.User{
-		ID: u.ID, Username: u.Username, Role: u.Role, LocalAdmin: u.IsLocalAdmin(),
+		ID: u.ID, Username: u.Username, DisplayName: u.DisplayName, Role: u.Role, LocalAdmin: u.IsLocalAdmin(),
 		Disabled: v.State == store.AccountDisabled, DisabledAt: v.DisabledSince,
 		State: string(v.State), APIKeysActive: v.APIKeysActive, APIKeysUsable: v.APIKeysUsable,
 		Actions: dto.UserActions{CanLock: v.Actions.Lock, CanUnlock: v.Actions.Unlock, CanDisable: v.Actions.Disable,
@@ -171,7 +171,8 @@ func (a *apiHandlers) listUserIdentities(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	if _, err := a.d.Store.UserByID(id); err != nil {
+	tenant := a.callerTenant(r)
+	if _, err := tenant.UserByID(id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeProductError(w, http.StatusNotFound, ErrorUserNotFound, "no account has this id", map[string]any{"id": id})
 			return
@@ -179,7 +180,7 @@ func (a *apiHandlers) listUserIdentities(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	rows, err := a.d.Store.ExternalIdentities(id)
+	rows, err := tenant.ExternalIdentities(id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -203,7 +204,7 @@ func (a *apiHandlers) linkUserIdentity(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	row, err := a.d.Store.LinkIdentity(id, req.Source, req.Subject)
+	row, err := a.callerTenant(r).LinkIdentity(id, req.Source, req.Subject)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorUserNotFound, "no account has this id", map[string]any{"id": id})
@@ -235,7 +236,7 @@ func (a *apiHandlers) unlinkUserIdentity(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	removed, err := a.d.Store.UnlinkIdentity(id, identityID)
+	removed, err := a.callerTenant(r).UnlinkIdentity(id, identityID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorExternalIdentityNotFound,

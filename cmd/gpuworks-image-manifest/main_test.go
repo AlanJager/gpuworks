@@ -83,8 +83,18 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 60 {
-		t.Fatalf("versions = %d, want 60", len(versions))
+	if len(versions) != 59 {
+		t.Fatalf("versions = %d, want 59", len(versions))
+	}
+	for name, version := range versions {
+		dgpu := version.Capabilities.DGPU
+		if name == "cann9.2-910b-vllm0.32.0rc1-r1" {
+			if dgpu == nil || *dgpu {
+				t.Errorf("%s: want explicit capabilities.dgpu=false", name)
+			}
+		} else if dgpu != nil {
+			t.Errorf("%s: want capabilities.dgpu absent", name)
+		}
 	}
 	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
@@ -166,8 +176,13 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 		t.Fatal(err)
 	}
 	var candidates []manifest.ManifestVersion
+	uncatalogued := map[string]bool{}
 	for _, item := range matrix.Items {
-		if item.ManualOnly || (item.Catalog != nil && !*item.Catalog) {
+		if item.Catalog != nil && !*item.Catalog {
+			uncatalogued[item.ID+"-"+item.Revision] = true
+			continue
+		}
+		if item.ManualOnly {
 			continue
 		}
 		version, _, err := versionFromItem(item, matrix.Defaults.Platforms, DefaultRegistry)
@@ -192,6 +207,12 @@ func checkTemplateRunnerSelection(t *testing.T, data []byte, versions map[string
 		t.Fatal("no GPUWorks runner tags found in the built-in templates")
 	}
 	for tag := range pins {
+		// Items with catalog: false stay out of catalog-seed.json on purpose;
+		// seed's TestBuiltinTemplateSystemImagesResolveToImageCatalogRows checks
+		// that their templates declare explicit public image_sources instead.
+		if uncatalogued[tag] {
+			continue
+		}
 		version, ok := versions[tag]
 		if !ok {
 			t.Errorf("generated catalog is missing template runner %q", tag)
@@ -307,6 +328,19 @@ func TestGenerateRejectsInconsistentMatrix(t *testing.T) {
 		"backend": {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    backend: cann\n",
 			want: "cuda13.0-vllm0.30.0",
+		},
+		// A key the generator does not declare is refused, not dropped.
+		"undeclared item key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    dgpu_memory_quota_unsupported: true\n",
+			want: "dgpu_memory_quota_unsupported",
+		},
+		"undeclared kv_offload key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n      disk_teir: supported\n",
+			want: "disk_teir",
+		},
+		"undeclared top-level key": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\nimage_defaults:\n  dgpu: false\n",
+			want: "image_defaults",
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -517,5 +551,55 @@ func TestGenerateRequiresAnISOCatalogDate(t *testing.T) {
 	}
 	if _, err := generate(matrix, options{Date: "2026-11-26"}); err != nil {
 		t.Fatalf("ISO date: %v", err)
+	}
+}
+
+func TestRunnerOmniSupportMatchesMatrix(t *testing.T) {
+	matrix, err := os.ReadFile(matrixPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := generate(matrix, options{Date: "2026-12-03"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := manifest.Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*bool{
+		"cuda13.0-vllm0.30.0-r4":      new(false),
+		"cuda13.0-vllm-omni0.30.0-r4": new(true),
+		"hggc13.0-vllm0.23.0-r2":      new(true),
+		"hggc13.0-vllm0.34.0-r1":      nil,
+	}
+	for _, series := range catalog.Series {
+		for _, version := range series.Versions {
+			if expected, ok := want[version.Name]; ok {
+				got := version.VLLMOmni
+				if (got == nil) != (expected == nil) || got != nil && *got != *expected {
+					t.Errorf("%s: unexpected Omni declaration", version.Name)
+				}
+				delete(want, version.Name)
+			}
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing catalog versions: %v", want)
+	}
+}
+
+func TestRunnerRejectsConflictingOmniDeclarations(t *testing.T) {
+	matrix := []byte(`items:
+  - id: cuda13.0-vllm0.30.0
+    revision: r4
+    backend: cuda
+    platforms: [linux/amd64]
+    requires: [omni]
+    vllm_omni: false
+`)
+	_, err := generate(matrix, options{Date: "2026-12-03"})
+	if err == nil || !strings.Contains(err.Error(), "requires omni") {
+		t.Fatalf("conflicting declarations: got %v", err)
 	}
 }

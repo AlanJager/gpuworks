@@ -112,7 +112,7 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 				}
 			}
 			if action == "materialize" {
-				installErr := materializeReceivedManifestWithProgress(r.Context(), receiver, manifest, receiver.onChange, consumerRoot, substageProgress)
+				installErr := materializeReceivedManifestWithProgress(r.Context(), receiver, manifest, consumerRoot, substageProgress)
 				if installErr != nil {
 					refuseMaterialManifest(w, manifestInstallFailed, installErr)
 					return
@@ -162,7 +162,7 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		name := filepath.Join(receiver.root, digest[:2], digest)
 		size, err := probeMaterialFile(r.Context(), name, digest)
 		if err != nil {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		w.Header().Set("Cache-Control", "no-store")
@@ -180,12 +180,12 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		path := filepath.Join(receiver.root, digest[:2], digest)
 		info, err := os.Lstat(path)
 		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxMaterialReplicaBytes {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		file, err := os.Open(path)
 		if err != nil {
-			http.Error(w, "material unavailable", http.StatusNotFound)
+			http.Error(w, materialReplicaAbsentBody, http.StatusNotFound)
 			return
 		}
 		defer file.Close()
@@ -197,6 +197,10 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 	router.Post(materialReplicaPath+"/{digest}", authorized(false, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength == 0 || r.ContentLength > maxMaterialReplicaBytes || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			http.Error(w, "invalid material transfer", http.StatusBadRequest)
+			return
+		}
+		if r.Header.Get(materialHeadroomHeader) == materialHeadroomReserve && !materialReceiverHasRoom(st, receiver.root, r.ContentLength) {
+			refuseMaterialReceiverFull(w)
 			return
 		}
 		receipt, err := receiver.receive(r.Context(), chi.URLParam(r, "digest"), r.Body)

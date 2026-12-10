@@ -2,6 +2,7 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"io"
 	"mime/multipart"
 	"net/http"
@@ -32,7 +33,7 @@ type fakeBatches struct {
 	err        error
 }
 
-func (f *fakeBatches) Dictionary() (dto.BatchDictionary, error) {
+func (f *fakeBatches) Dictionary(BatchCaller) (dto.BatchDictionary, error) {
 	if f.err != nil {
 		return dto.BatchDictionary{}, f.err
 	}
@@ -57,7 +58,7 @@ func (f *fakeBatches) Cancel(c BatchCaller, id string) (dto.Batch, error) {
 	return f.batch, f.err
 }
 
-func (f *fakeBatches) CreateFromUpload(c BatchCaller, form *multipart.Reader) (dto.Batch, error) {
+func (f *fakeBatches) CreateFromUpload(_ context.Context, c BatchCaller, form *multipart.Reader) (dto.Batch, error) {
 	f.caller = c
 	f.form = map[string]string{}
 	for {
@@ -71,7 +72,7 @@ func (f *fakeBatches) CreateFromUpload(c BatchCaller, form *multipart.Reader) (d
 	return f.batch, f.err
 }
 
-func (f *fakeBatches) Download(c BatchCaller, id, kind string) (BatchDownload, error) {
+func (f *fakeBatches) Download(_ context.Context, c BatchCaller, id, kind string) (BatchDownload, error) {
 	f.caller, f.id, f.kind = c, id, kind
 	if f.err != nil {
 		return BatchDownload{}, f.err

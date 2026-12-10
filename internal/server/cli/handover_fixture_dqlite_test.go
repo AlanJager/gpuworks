@@ -4,14 +4,10 @@ package cli
 
 import (
 	"bufio"
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -22,7 +18,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -35,8 +30,8 @@ import (
 )
 
 // handoverCluster is three `gpuworks serve` members (newThreeMemberServeCluster)
-// with agents in the test process that reach them through one entry, as
-// agents reach a cluster through its VIP or load balancer.
+// with agents in the test process that reach them through one entry, a load
+// balancer that removes members by readyz (handoverEntry).
 type handoverCluster struct {
 	// root is the test the cluster belongs to: a member started again
 	// during a subtest must outlive that subtest.
@@ -54,95 +49,45 @@ type handoverCluster struct {
 	hubModel uint
 	// engine is the fake engine binary the agents' runtimes start.
 	engine string
+	// ledAt is when the test last saw a member lead with its term after
+	// an event; an upper bound of when the new leader took over. led is
+	// closed at that moment, for work timed from it.
+	ledAt time.Time
+	led   chan struct{}
+	// extra are deployments besides the watched one that run through
+	// every event, with their replicas: every settled fleet counts them.
+	extra map[uint]int
+	// watched is the long-lived deployment every event scales; between
+	// events it runs one replica (steady).
+	watched uint
+	// handoverModelID is the model every deployment of the test serves.
+	handoverModelID uint
+	// sleeperOnce creates the deployment C3's in-flight order acts on.
+	sleeperOnce sync.Once
+	sleeperID   uint
+	// scheduledOnce creates the deployment C3's scheduled order acts on.
+	scheduledOnce sync.Once
+	scheduledID   uint
+	// file is the node file downloaded after an event.
+	file nodeFile
+	// bigFile is the node file C10 reads slowly across an event.
+	bigFile nodeFile
+	// armed are the in-flight rows' checks, in the order the rows began,
+	// that their work is still in flight just before the event (arm);
+	// notInFlight is what they found.
+	armed       []armedRow
+	notInFlight map[string]error
+	// cloudAccount is the fake DigitalOcean account C12 rents from.
+	cloudAccount cloudAccount
+	// refusals are the launches refused for a taken host port, each as it
+	// was first seen (fleetOf).
+	refusals portRefusals
 }
 
-// handoverEntry forwards each TCP connection to the first member in order
-// that accepts one: an entry in front of the members. A member that stops or
-// is frozen refuses or does not answer, and the agent's next dial reaches
-// another member.
-type handoverEntry struct {
-	listener net.Listener
-	order    atomic.Pointer[[]string]
-	mu       sync.Mutex
-	conns    map[net.Conn]string
-}
-
-func newHandoverEntry(t *testing.T, addresses []string) *handoverEntry {
-	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	e := &handoverEntry{listener: listener, conns: map[net.Conn]string{}}
-	e.prefer(addresses)
-	go e.serve()
-	t.Cleanup(func() {
-		_ = listener.Close()
-		e.mu.Lock()
-		for c := range e.conns {
-			_ = c.Close()
-		}
-		e.mu.Unlock()
-	})
-	return e
-}
-
-func (e *handoverEntry) url() string { return "http://" + e.listener.Addr().String() }
-
-// prefer sets the order in which the entry tries the members.
-func (e *handoverEntry) prefer(addresses []string) {
-	order := append([]string(nil), addresses...)
-	e.order.Store(&order)
-}
-
-func (e *handoverEntry) serve() {
-	for {
-		client, err := e.listener.Accept()
-		if err != nil {
-			return
-		}
-		go e.forward(client)
-	}
-}
-
-func (e *handoverEntry) forward(client net.Conn) {
-	var upstream net.Conn
-	var target string
-	for _, address := range *e.order.Load() {
-		conn, err := net.DialTimeout("tcp", address, time.Second)
-		if err == nil {
-			upstream, target = conn, address
-			break
-		}
-	}
-	if upstream == nil {
-		_ = client.Close()
-		return
-	}
-	e.mu.Lock()
-	e.conns[client], e.conns[upstream] = target, target
-	e.mu.Unlock()
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(upstream, client); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(client, upstream); done <- struct{}{} }()
-	<-done
-	_ = client.Close()
-	_ = upstream.Close()
-	e.mu.Lock()
-	delete(e.conns, client)
-	delete(e.conns, upstream)
-	e.mu.Unlock()
-}
-
-// cut closes every connection the entry forwards to address, as a member
-// whose process is gone ends them; a frozen process keeps its sockets open.
-func (e *handoverEntry) cut(address string) {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-	for c, target := range e.conns {
-		if target == address {
-			_ = c.Close()
-		}
+// logf logs to the cluster's test, when there is one.
+func (c *handoverCluster) logf(format string, args ...any) {
+	if c.root != nil {
+		c.root.Logf(format, args...)
 	}
 }
 
@@ -217,6 +162,7 @@ func (c *handoverCluster) addAgent(t *testing.T, name string, cards int, ports p
 	t.Cleanup(func() { _ = agentLog.Close() })
 	a := &handoverAgent{name: name, uuid: created.Node.UUID, driver: driver, stateDir: state}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: c.entry.url(), Token: created.Token, StateDir: state, Driver: driver, ForceDriver: "docker",
 		Prober: &gpu.FixedProber{GPUs: gpus, VendorName: "nvidia"}, DataLane: true, EnginePorts: &ports,
 		NetworkInterfaceResolver: func(string) (string, error) { return "fake0", nil },
@@ -239,13 +185,18 @@ func (c *handoverCluster) addAgent(t *testing.T, name string, cards int, ports p
 	go func() { defer close(done); _ = ag.Run(ctx) }()
 	t.Cleanup(func() { cancel(); <-done })
 	c.agents = append(c.agents, a)
+	var last error
 	c.eventually(t, name+" online with its cards", 2*time.Minute, func() bool {
 		var node struct {
 			State    string `json:"state"`
 			GPUCount int    `json:"gpu_count"`
 		}
-		return c.try(http.MethodGet, "/api/v1/nodes/"+a.uuid, nil, http.StatusOK, &node) == nil && node.State == "online" && node.GPUCount == cards
-	})
+		if last = c.try(http.MethodGet, "/api/v1/nodes/"+a.uuid, nil, http.StatusOK, &node); last != nil {
+			return false
+		}
+		last = fmt.Errorf("node %s is %q with %d cards", a.uuid, node.State, node.GPUCount)
+		return node.State == "online" && node.GPUCount == cards
+	}, func() error { return last })
 	return a
 }
 
@@ -266,126 +217,16 @@ func (c *handoverCluster) live() []*clusterServeMember {
 	return out
 }
 
-// try sends one API request through the first live member that answers
-// with want; any member forwards business to the leader.
-// The error, when no member does, holds every member's.
-func (c *handoverCluster) try(method, path string, body any, want int, out any) error {
-	var errs []error
-	for _, m := range c.live() {
-		err := c.tryOn(m, method, path, body, want, out)
-		if err == nil {
-			return nil
-		}
-		errs = append(errs, err)
-	}
-	if len(errs) == 0 {
-		return errors.New("no member is live")
-	}
-	return errors.Join(errs...)
-}
-
-// handoverStatusError is a member's answer with a status other than the one
-// asked for.
-type handoverStatusError struct {
-	method, path, member string
-	code                 int
-	body                 []byte
-}
-
-func (e *handoverStatusError) Error() string {
-	return fmt.Sprintf("%s %s through %s: %d %s", e.method, e.path, e.member, e.code, e.body)
-}
-
-// onlyAnswered reports whether every member that answered err's request
-// answered code, and at least one did; members that did not answer at all
-// are not counted.
-func onlyAnswered(err error, code int) bool {
-	var answers []*handoverStatusError
-	var walk func(error)
-	walk = func(err error) {
-		if joined, ok := err.(interface{ Unwrap() []error }); ok {
-			for _, e := range joined.Unwrap() {
-				walk(e)
-			}
-			return
-		}
-		var status *handoverStatusError
-		if errors.As(err, &status) {
-			answers = append(answers, status)
-		}
-	}
-	walk(err)
-	for _, a := range answers {
-		if a.code != code {
-			return false
-		}
-	}
-	return len(answers) > 0
-}
-
-// retryUnavailable is try repeated while the members that answer all
-// answer 503, for up to bound: right after a leadership change a member
-// answers 503 while its business generation starts, and the operator tries
-// again. Any other answer ends it.
-func (c *handoverCluster) retryUnavailable(method, path string, body any, want int, out any, bound time.Duration) error {
-	for deadline := time.Now().Add(bound); ; time.Sleep(2 * time.Second) {
-		err := c.try(method, path, body, want, out)
-		if err == nil || !onlyAnswered(err, http.StatusServiceUnavailable) || time.Now().After(deadline) {
-			return err
-		}
-	}
-}
-
-// tryOn sends one API request to member m; want 0 takes any 2xx.
-func (c *handoverCluster) tryOn(m *clusterServeMember, method, path string, body any, want int, out any) error {
-	var payload []byte
-	if body != nil {
-		payload, _ = json.Marshal(body)
-	}
-	req, err := http.NewRequest(method, "http://"+m.http+path, bytes.NewReader(payload))
-	if err != nil {
-		return err
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := handoverHTTP.Do(req)
-	if err != nil {
-		return err
-	}
-	data, _ := io.ReadAll(resp.Body)
-	_ = resp.Body.Close()
-	if want == 0 && (resp.StatusCode < 200 || resp.StatusCode > 299) || want != 0 && resp.StatusCode != want {
-		return &handoverStatusError{method: method, path: path, member: m.name, code: resp.StatusCode, body: bytes.TrimSpace(data)}
-	}
-	if out != nil && len(data) > 0 {
-		if err := json.Unmarshal(data, out); err != nil {
-			return fmt.Errorf("%s %s: %w: %s", method, path, err, data)
-		}
-	}
-	return nil
-}
-
-var handoverHTTP = &http.Client{Timeout: 30 * time.Second}
-
-// api is try repeated until it answers want, for up to a minute: it sets up
-// a scenario's state, not the work a cell judges, and around a leader change
-// a member can refuse until it observes the new leader.
-func (c *handoverCluster) api(t *testing.T, method, path string, body any, want int, out any) {
-	t.Helper()
-	var err error
-	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(250 * time.Millisecond) {
-		if err = c.try(method, path, body, want, out); err == nil {
-			return
-		}
-	}
-	t.Fatal(err)
-}
-
-func (c *handoverCluster) eventually(t *testing.T, what string, bound time.Duration, ok func() bool) {
+// eventually waits up to bound for ok; last, when given, says what the
+// final try saw, for the failure message.
+func (c *handoverCluster) eventually(t *testing.T, what string, bound time.Duration, ok func() bool, last ...func() error) {
 	t.Helper()
 	for deadline := time.Now().Add(bound); !ok(); time.Sleep(200 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			c.dumpTerms(t)
+			if len(last) > 0 {
+				t.Fatalf("%s did not happen within %s; the last try: %v", what, bound, last[0]())
+			}
 			t.Fatalf("%s did not happen within %s", what, bound)
 		}
 	}

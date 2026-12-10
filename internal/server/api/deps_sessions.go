@@ -76,6 +76,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Batches.List":                             memberNone, // model states through the shared lists and preparation
 	"Benchmarks.ArtifactDir":                   memberNone,
 	"Benchmarks.Executions.Cancel":             memberCall, // waits for the run's requests to instances to end
+	"Benchmarks.Tokenizers.Path":               memberNone, // a missing file comes from another control-plane member
+	"Benchmarks.Tokenizers.Store":              memberNone,
 	"Bus.Advance":                              memberNone,
 	"Bus.Generation":                           memberNone,
 	"Bus.Publish":                              memberNone,
@@ -98,10 +100,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.ReadDocumentation":        memberNone,
 	"CatalogPackages.Remove":                   memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
-	"Diagnostics.Bundle":                       memberNone,
-	"Diagnostics.Bundles":                      memberNone,
 	"Diagnostics.DebugStatus":                  memberNone,
+	"Diagnostics.ListBundles":                  memberNone, // asks the other control-plane members, no agent
+	"Diagnostics.LocateBundle":                 memberNone, // asks the other control-plane members, no agent
 	"Diagnostics.OpenBundle":                   memberNone,
+	"Diagnostics.OpenKeptBundle":               memberNone, // streams from another control-plane member
 	"Diagnostics.StartBundle":                  memberCall, // collects from nodes after the answer
 	"Diagnostics.StartDebug":                   memberCall, // calls each node to raise its log level
 	"Diagnostics.StopDebug":                    memberCall, // calls each node to end its debug logs
@@ -114,6 +117,10 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Accounts.RedeemSignInTicket":   memberNone,
 	"Extensions.Accounts.RefusalKey":           memberNone,
 	"Extensions.Banners":                       memberNone,
+	"Extensions.CountLimits.Check":             memberNone, // the counter's snapshot of what each tenant holds
+	"Extensions.CountLimits.DeploymentsCap":    memberNone,
+	"Extensions.CountLimits.Limited":           memberNone,
+	"Extensions.CountLimits.TenantLimits":      memberNone,
 	"Extensions.Dynamic":                       memberNone,
 	"Extensions.Edition":                       memberNone,
 	"Extensions.Extensions":                    memberNone,
@@ -311,6 +318,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
 	"Server.LoopbackURL":                       memberNone,
+	"Server.ReleaseRefusedByData":              memberNone,
 	"Server.Restart":                           memberNone,
 	"Server.RollbackResult":                    memberNone,
 	"Server.SelfUpgradeBlocker":                memberNone,

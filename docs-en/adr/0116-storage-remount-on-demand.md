@@ -128,7 +128,11 @@ Unmounting and remounting automatically would cut off instances that are reading
 - Older agents don't report `mount_options` and don't declare `storage.remount`: their check result is `skip`, and they cannot be remounted, with the reason `STORAGE_REMOUNT_AGENT_TOO_OLD`.
 
 <!-- translation-source-sha256: 5c21e1f1044d4aa5cdfe8fac74d579bd1f6ed573fdaf4b59ccdf36edc6537ca3 # ADR 0116: Outdated Mount Options of a Mounted Storage Are a Fact the Node Reports and a Check the Server Derives; a Remount Is Only Started by an Administrator, per Node -->
+
 <!-- translation-source-sha256: c4732ec7d5b4de62f4cecb1f7bb013b793527331a47e68857d14b1255267b0b4 ## Background -->
+
 <!-- translation-source-sha256: 3e6f1237860c1ecdf62dd4ff1c4b678046a180d8152cfb0c7d876207195e79d3 ## Decision -->
+
 <!-- translation-source-sha256: fec9f6396e197fe0406f8214f7059af2a90f9909e7ce55d240f958c72fb4ebdc ## Trade-offs -->
+
 <!-- translation-source-sha256: e7b05c358ab5be8e2b7dc3714edefe68ec56a9807325ac4336d72093e62fe421 ## Consequences -->

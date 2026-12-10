@@ -71,7 +71,11 @@ Neither of the two existing transports between members suits a file of a few hun
 - `ui/tests/clusterUpgradeScreen.test.tsx`: the "control plane is being upgraded" screen names `rolling` in the reader's language.
 
 <!-- translation-source-sha256: 6bf159aa246bd183087ed3bd0ee1a736abb731f8c6b8c4f05e438c86347b821f # ADR 0123: A Module Streams Large Files to the Other Members over the Member Route; a Rolling Upgrade Shows in the Progress Document -->
+
 <!-- translation-source-sha256: 27b7e03a516cae484b1c0682ace059b1a30d18fe36e82b53d2054e5c011afa63 ## Background -->
+
 <!-- translation-source-sha256: 077a2e684506c9f8b49aa27b9bac307d8064da4df466079c303bc0287132f826 ## Decision -->
+
 <!-- translation-source-sha256: 7897c83b59eef6b0560f7f703087cdc558d309e8b527604672496982337501ac ## Not done -->
+
 <!-- translation-source-sha256: 613ec114b9218f7b20697d3da2474101471e42f46679251f7f2c5ed7ae04bad8 ## Verification -->

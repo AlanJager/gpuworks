@@ -1,6 +1,6 @@
 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work
 
-Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling)
+Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling; how a platform administrator acts on another tenant's accounts is added by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2)
 
 ## Background
 
@@ -134,9 +134,25 @@ Step 1 is implemented; steps 2 and 3 are not. This ADR adds no pushed table kind
    - After changing the gateway and the controller's placement path, run the churn cases with `GPUWORKS_FLEET_NODES=200` and `TestFleetGatewayLoadAcrossProcesses` by the repository's scale rule, and compare the server's CPU time.
 3. `lock` and `unlock` in `host.accounts` for plugin packages, with step 3 of ADR 0085, with contract tests against a fake plugin process.
 
-<!-- translation-source-sha256: d2d99df5704b6ed14c6f7d6ab51a6f1764fb60907e91ebb925974850415891c2 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+## Amendment (2026-12-09): A Login Failure Is Only a Refused Credential or a Refused Account
+
+Decision 3 says the login throttle "stays as it is", and the background says it "counts failures by client address and account name", but neither says what a failure is. The implementation counted any error of the check as a failure, on sign-in and on a password change alike, including a server error while reading the account row (the control plane lost its majority, the storage errored or timed out). No password was checked then, yet the client was charged a failure; the address entry's failures do not clear on success, so failures counted during the outage kept answering new logins with 429 after recovery, for up to 15 minutes (GWKS-973).
+
+- A login failure is one of two results only: rejected credentials (`INVALID_CREDENTIALS`; `CURRENT_PASSWORD_INVALID` on a password change) and an account refusal (`USER_DISABLED`, `ACCOUNT_LOCKED`). The usage counter of the same handler (`login` `failed`) counts these too, with one exception: `LOCAL_PASSWORD_DISABLED` (the policy allows password sign-in for the local administrator only, and another account gave the right password) counts as `failed` there, while the throttle treats it as passed, because the password was proven.
+- An attempt whose credential the server could not check (the account read failed, answered 503) only ends: it releases its in-flight slot, adds no failure, changes no backoff, and is not a success either. The in-flight bound still applies to such attempts.
+- The result is judged in three values, given in one place by the store's `CheckOutcome` (accepted, refused, unchecked) and `PasswordCheckOutcome`; the throttle takes only that type, and no caller judges by `err == nil` itself.
+- The throttle is not loosened: an unchecked attempt checked no password, so it tells an attacker nothing; the counting and backoff of rejected credentials and account refusals, and "a success does not clear the address entry", are unchanged.
+
+<!-- translation-source-sha256: 26de62b80c06717811e5254d3311797c8c76728c4c8ec3cf7e0f74d9b5cd39ae # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+
 <!-- translation-source-sha256: f44e0e35e11a057a134a20fd66237a8f6de7eb6be6e66eeadbd16e6e6f8b1eb7 ## Background -->
+
 <!-- translation-source-sha256: 0514db129935f3da750e6c0fea2c9fd926bec35926bb98c3237f43b0ba87be6b ## Decision -->
+
 <!-- translation-source-sha256: 15975b793c7aa3e0d6ce082471abd7d548a1cff04aaf87cbce888142f1c87a70 ## Extension level -->
+
 <!-- translation-source-sha256: 0f9a709d22fe7e76bf299a6401666d1ef87d50c89d0678c9b71e656306045a57 ## Trade-offs -->
-<!-- translation-source-sha256: 207d3db7bfbc40a5be36aee9bba815d71f01cd8a78421a8417cea81a55772d88 ## Implementation status -->
+
+<!-- translation-source-sha256: 0ac6cf7015c3f3bbc3e4668d7503488c8077e3c1e42cf30ee6c3dbaace551484 ## Implementation status -->
+
+<!-- translation-source-sha256: 1758d9db1a3d17023c43a7d7228c2cccbf442e09fef715834f8ba077945e2ec0 ## Amendment (2026-12-09): A Login Failure Is Only a Refused Credential or a Refused Account -->

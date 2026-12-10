@@ -17,6 +17,7 @@ Participating installations send the publisher one anonymous report each day des
 - **Destinations**: two collectors: an Alibaba Cloud Simple Log Service (SLS) WebTracking Logstore in Shanghai (`gpuworks-usage.cn-shanghai.log.aliyuncs.com`, deflate compression), and a collector on Cloudflare (`usage.gpuworks.ai`, gzip compression). The addresses are compiled into the binary and cannot be configured.
 - **Routing**: before sending, the server simultaneously sends each collector an empty GET request to measure response time (they return only 4xx responses, write no data, and have a 5-second timeout). The report goes to the first to respond; SLS takes precedence, and Cloudflare moves ahead only if it is more than 50 ms faster. If delivery fails, the server tries the other collector. The measured milliseconds and final choice are recorded in the report's `delivery`. Normally, only one report reaches one collector each day.
 - **Failure**: no retries, no alerts, and no effect on any operations; that day's in-process counters are included in the next day's report. An offline environment cannot send reports and experiences no side effects. The Settings page displays the result of the latest delivery.
+- **Control-plane cluster**: `usage.gateway_requests` is the sum of every member's gateway counts. When a member does not give its counts, the day is deferred rather than reported short: it is built again after 10 minutes and sent once every member answers (by the new leader after a leader change), and the Settings page's next report time shows that retry. A deferred day is skipped in one case only: when the member still has not answered by the time the next day's report is due, the day gives way to the next one and is never sent, the same as a day a stopped server missed.
 - **New persisted data**: only one setting, `usage_report_last_day` (the day covered by the most recently delivered report).
 
 ## Never Sent
@@ -93,8 +94,13 @@ The bell in the page header lists notices the publisher sends to this installati
 For design tradeoffs, see [ADR 0054](../adr/0054-usage-report-and-notices.md).
 
 <!-- translation-source-sha256: fc02ebb78004c0694083706623926b5dfa7c606ef7087ba7a50dfa73f2628ad9 # User Experience Improvement Program -->
+
 <!-- translation-source-sha256: e47963636aa460a474d175766bf9766c61ccc45f4967883d2b2b82929132a5ec ## Toggle -->
-<!-- translation-source-sha256: 6adc1135ad2924704a5388371f9d7442477c219f08fe44b086171f66dbaee7a5 ## Delivery -->
+
+<!-- translation-source-sha256: f53d2859e18820e0e94b66551cfef8e932e37246b82d351f71a38e6abcc2ac92 ## Delivery -->
+
 <!-- translation-source-sha256: 7789f41d7e037afc3b815abf9c6e0b0fe50b61e2b3afbf1027f63ffa9a310dbb ## Never Sent -->
+
 <!-- translation-source-sha256: 24a2e74edda1246ffa07cd3f8a15c5fb2877c39e61d545f3e0b067414dabae02 ## Fields -->
+
 <!-- translation-source-sha256: ca9d04613cceffff57fb9f7ea48f9202cf0351a673ab0116f5d15a91ff809297 ## Publisher Notices -->

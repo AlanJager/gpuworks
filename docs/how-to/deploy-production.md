@@ -48,9 +48,7 @@ HTTPS 响应会带 HSTS，登录和退出 Cookie 使用 `Secure`；HTTP 本地�
 
 ### 反代配置要点（控制台）
 
-浏览器的控制台写请求（登录、退出、各类修改）带 `Origin` 头，server 拿它和自己看到的
-「协议 + 主机 + 端口」比对，不一致就拒绝，返回 403 `MANAGEMENT_ORIGIN_REJECTED`。反代必须把浏览器
-访问用的主机和端口原样转给 server。
+浏览器在登录、退出和修改设置时会发送 `Origin`。反代转发外部协议、主机和端口后，GPUWorks 可以直接比对它看到的入口与浏览器地址。可信 HTTP 代理改写了地址时，GPUWorks 还可以识别浏览器的同源标记。
 
 1. 在 Nginx 的 `http` 配置中定义后端，并配置下面的 TLS `server`；已有 TLS 虚拟主机时，把对应 `location` 合入现有块，避免重复创建同名入口。下例 `192.0.2.10:8800` 替换为 Nginx 能访问的控制台监听地址：
 
@@ -85,7 +83,16 @@ server {
 2. 在 GPUWorks 的 `server.yaml` 中把 Nginx 连接 server 时的源地址加入 `trusted_proxies`。同机 Nginx 可填其实际使用的回环地址；远端 Nginx 填其源 IP 或受控网段，不要填用户地址、域名解析地址或 `0.0.0.0/0`。
 3. 将明文 80 入口重定向到 HTTPS，并限制外部直接访问反代后的 HTTP 端口。需要推理入口时，先补齐下节 `/v1/` 配置，再应用和验证。
 
-保留 `$http_host` 可原样转发浏览器使用的端口，特别是 `https://<地址>:8808` 这类非默认端口。可信代理还会使用 `X-Forwarded-Proto`、`X-Forwarded-Port` 还原外部入口；配置错误时，登录或修改操作可能报 `MANAGEMENT_ORIGIN_REJECTED`。
+例如，浏览器访问 `https://console.example.com:18800`，Nginx 转到内网 HTTP 监听的 8800 端口。浏览器看到的页面和登录接口仍然同源。请让代理原样转发浏览器的 `Origin` 和 `Sec-Fetch-Site`。经过可信代理时，即使后端看到内网地址，浏览器的 `same-origin` 标记也可以通过来源校验。标记为 `cross-site` 或 `same-site` 的请求会被拒绝。
+
+如果浏览器未发送 `Sec-Fetch-Site`，且两个地址对不上，可在 `server.yaml` 中填写准确的控制台入口并重启 GPUWorks。填写浏览器地址并保留外部端口。通配符、账号密码、路径和 CIDR 网段无效。控制面集群需要在每个成员上配置。
+
+```yaml
+trusted_origins:
+  - "https://console.example.com:18800"
+```
+
+收到 403 `MANAGEMENT_ORIGIN_REJECTED` 时，在服务日志中对比 `browser_origin`（浏览器地址）和 `observed_origin`（服务端看到的地址）。缺失或格式无效的地址记为空字符串。
 
 ### 反代配置要点（/v1 网关）
 
@@ -145,7 +152,7 @@ server 自身对 HTTP 连接不设读写超时（agent WebSocket 与 SSE 都是�
 
 ### 入口要交出客户端地址
 
-登录限流按客户端地址计数（账号名另计一份）：同一个地址累计 5 次登录失败后（距最近一次未被拒绝的登录尝试 30 分钟后才清零），这个地址上的登录回 429 `LOGIN_THROTTLED`，退避随失败次数加倍，最长 15 分钟；进行中的登录加上未清零的失败达到 5 次也回 429，超过之后同一时刻只放行一次登录。登录成功不清除地址的计数，免得有人用一个已知账号掩护对其他账号的猜测。所以 server 在自己另开连接连 server（或做源地址转换）、使 server 看到入口地址的入口后面（反代、负载均衡、转发连接的 VIP，单机或控制面集群都一样）时，入口必须把真实的客户端地址交给 server，二选一：
+登录限流按客户端地址计数（账号名另计一份）：同一个地址累计 5 次登录失败（用户名或密码错误、账号停用或锁定；服务端出错、回 503 的登录不算）后（距最近一次未被拒绝的登录尝试 30 分钟后才清零），这个地址上的登录回 429 `LOGIN_THROTTLED`，退避随失败次数加倍，最长 15 分钟；进行中的登录加上未清零的失败达到 5 次也回 429，超过之后同一时刻只放行一次登录。登录成功不清除地址的计数，免得有人用一个已知账号掩护对其他账号的猜测。所以 server 在自己另开连接连 server（或做源地址转换）、使 server 看到入口地址的入口后面（反代、负载均衡、转发连接的 VIP，单机或控制面集群都一样）时，入口必须把真实的客户端地址交给 server，二选一：
 
 - 七层入口（Nginx、七层负载均衡）在 `X-Forwarded-For` 里带上客户端（上文 Nginx 配置的 `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for`），并把入口连接 server 时用的源地址列入 `trusted_proxies`（`--trusted-proxies`）。
 - 四层入口发 PROXY protocol 头，并把入口的源地址列入 `proxy_protocol_from`（`--proxy-protocol-from`），见上一节。
@@ -220,7 +227,7 @@ Environment="TMPDIR=/srv/gpuworks-tmp"
 3. 复测原来的负载，观察监听溢出、内存和磁盘占用，确认对应问题已改善。
 
 API key：网关对校验通过的 key 在内存缓存 5 分钟，其间每 5 秒重读一次 key 的记录、所属用户与授权范围。通过管理 API 吊销 key
-在处理请求的 server 上立即失效，在其他 server 进程（控制面集群的其他成员）与绕过 server 直接改数据库时最多 5 秒后失效。每个调用方使用独立的 key，便于吊销和按 `last_used`
+在处理请求的 server 上立即失效，在其他 server 进程（控制面集群的其他成员）与绕过 server 直接改数据库时最多 5 秒后失效；某个 server 读不到数据库时最多 30 秒：它 30 秒内没有成功重读过的 key 按暂时不可用拒绝（503 `SERVICE_UNAVAILABLE`，带 `Retry-After`，不是 401），重读成功后恢复，不重做完整校验。每个调用方使用独立的 key，便于吊销和按 `last_used`
 （分钟粒度）排查。
 
 `/v1` 默认要求 API key，生产环境保持这个默认。不带 key 的访问是管理员显式打开的例外：**设置 → 安全**里的

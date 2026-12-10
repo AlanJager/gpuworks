@@ -133,7 +133,9 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 - **不接受未知字段**：请求里有接口没有声明的键，回 400 `REQUEST_FIELD_UNKNOWN`，`params.field` 是这个键在请求体里的路径，
   对象键用 `.` 连接，数组元素写成 `[i]`，例如 `deployment.wake_on_request`、`roles.prefill.units[0].node`。
   键名大小写不敏感，和解码时一样。不会静默丢掉，也不会当成请求体不是 JSON。一个请求里有多个未知字段时，
-  只报按键名排序后的第一个。
+  只报按键名排序后的第一个。`params.accepted` 列出这个键所在对象接受的全部键（排序），有一个明显相近的键时
+  `params.did_you_mean` 给出它的完整路径（例如 `spec_name` 给出 `template_spec_name`：以它为完整词结尾或包含它的唯一一个键，
+  否则编辑距离在键长三分之一以内且不并列的那个），英文 fallback 末尾也会问一句；调用方据此改正请求，不必再查文档。
 - **类型不对的字段**同样带上路径：回 400 `REQUEST_FIELD_TYPE`，`params.field` 是路径，`params.expected` 是该处应有的 JSON 类型
   （`string`、`number`、`boolean`、`array`、`object`）；要整数的地方给了小数时为 `integer`。
 - **同一个键写两次**同样拒收，不取后一个值：回 400 `REQUEST_FIELD_DUPLICATE`，`params.field` 是第二次出现的路径，
@@ -207,6 +209,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 | `403` | `MANAGEMENT_ORIGIN_REJECTED` | 管理请求的来源校验失败，检查浏览器入口与反向代理配置 |
 | `404` / `405` | 具体码，或通用码 `NOT_FOUND` / `METHOD_NOT_ALLOWED` | 资源或路由不存在 / HTTP 方法不支持，核对地址、资源 ID 和方法 |
 | `409` | 由具体操作决定 | 资源当前状态或并发变化使操作不能执行，先读错误详情并重新查询资源状态 |
+| `409` | `LIMIT_EXCEEDED` | 创建、克隆、扩容或启动部署会超出扩展给调用方租户推的计数上限；`params` 有 `dimension`、`level`、`limit`、`used`、`asked`，按卡型的上限另有 `gpu_model`，推送方带了通知时另有 `notice`。什么都没写；先缩容或删除别的部署，或请推送上限的一方调高，见[计数上限](api.md#计数上限)。没有上限时不会出现 |
 | `413` | 使用通用 JSON 解码的接口返回 `FIELD_INVALID` | 请求体超过接口限制；通用管理 JSON 请求体上限为 1 MiB，上传等接口以各自约定为准 |
 | `429` | `LOGIN_THROTTLED` | 登录尝试过于频繁，按响应头 `Retry-After` 指定的秒数等待后重试 |
 | `500` / `503` | 由失败原因决定，没有具体原因时为 `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` | 服务内部出错 / 当前无法提供服务，保留错误内容并检查控制面日志；`AUTH_NOT_CONFIGURED` 表示管理鉴权未配置（`503`） |
@@ -215,7 +218,7 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 上述约定针对管理 API，推理网关的错误格式见 [OpenAI 兼容网关](openai-gateway.md)。错误码定义见
 `internal/server/api/errors.go`、`errors_<领域>.go`（如镜像目录与更新来源的 `errors_images.go`）与 `internal/server/messages`（通用码在 `messages/http.go`），具体接口还可能返回业务错误码。
 
-集群注册监听器另用这些码：`CLUSTER_TLS_REQUIRED`（426，注册必须走已完成握手的 HTTPS）、`CLUSTER_REQUEST_INVALID`（400）、`CLUSTER_INVITATION_REQUIRED`（401，注册要用邀请 bearer）、`CLUSTER_IDENTITY_MISMATCH`（409）、`CLUSTER_ADMISSION_REJECTED`（403）、`CLUSTER_UNAVAILABLE`（503）。成员续期证书的成员路由被拒绝时回 `CLUSTER_CERTIFICATE_RENEWAL_REFUSED`（403，成员已被吊销或接纳记录与出示的证书不符，重试无用，见 [ADR 0119](../adr/0119-member-certificate-renewal.md)）。邀请签发走现有管理会话，角色不足时仍是 `ADMINISTRATOR_REQUIRED`。控制面集群升级表结构期间，每个成员对业务请求（包括 `/api/v1/readyz`）回 503 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`；请求没有被处理，升级结束后成员自行恢复。不是 leader 的成员时钟与 leader 相差超过 30 秒时，它对业务请求、agent 接入与 `/api/v1/readyz` 回 503 `CLUSTER_CLOCK_SKEW`，带 `Retry-After`，参数 `offset_ms`、`limit_ms`；请求没有被处理，偏差回到 5 秒以内后成员自行恢复（见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 12）。
+集群注册监听器另用这些码：`CLUSTER_TLS_REQUIRED`（426，注册必须走已完成握手的 HTTPS）、`CLUSTER_REQUEST_INVALID`（400）、`CLUSTER_INVITATION_REQUIRED`（401，注册要用邀请 bearer）、`CLUSTER_IDENTITY_MISMATCH`（409）、`CLUSTER_ADMISSION_REJECTED`（403）、`CLUSTER_UNAVAILABLE`（503）。成员续期证书的成员路由被拒绝时回 `CLUSTER_CERTIFICATE_RENEWAL_REFUSED`（403，成员已被吊销或接纳记录与出示的证书不符，重试无用，见 [ADR 0119](../adr/0119-member-certificate-renewal.md)）。邀请签发走现有管理会话，角色不足时仍是 `ADMINISTRATOR_REQUIRED`。控制面集群升级表结构期间，每个成员对业务请求（包括 `/api/v1/readyz`）回 503 `CLUSTER_UPGRADE_IN_PROGRESS`，带 `Retry-After`；请求没有被处理，升级结束后成员自行恢复。不是 leader 的成员时钟与 leader 相差超过 30 秒时，它对业务请求、agent 接入与 `/api/v1/readyz` 回 503 `CLUSTER_CLOCK_SKEW`，带 `Retry-After`，参数 `offset_ms`、`limit_ms`；请求没有被处理，偏差回到 5 秒以内后成员自行恢复（见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 12）。成员的数据被集群恢复取代（看到同一集群更高的代际）时，它对业务请求、agent 接入与 `/api/v1/readyz` 回 503 `CLUSTER_DATA_SUPERSEDED`，不带 `Retry-After`，参数 `generation`、`superseding_generation`、`peer`；成员不会自行恢复，要停掉它、删除旧数据目录后重新加入（见 [ADR 0137](../adr/0137-membership-and-cluster-generation.md)）。
 
 控制面集群的成员在不能提交写入时返回 503（代码 `SERVICE_UNAVAILABLE`）：写入只有持有数据库 leader 的成员能提交而本成员不是，或本成员的业务写入已关闭。此时没有任何内容被提交，集群入口可以把请求改发给别的成员。尚未开放业务的成员对业务路径返回 503，正文是纯文本 `member business service is not ready`，不是 JSON。
 

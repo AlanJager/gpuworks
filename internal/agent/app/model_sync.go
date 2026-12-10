@@ -23,6 +23,9 @@ type activeModelSync struct {
 	receiver   *agentmodelsync.Receiver
 	canceled   atomic.Bool
 	relayDone  chan struct{}
+	// keptExisting is a transfer whose target already held the completed
+	// copy it carried: the copy was kept and the archive discarded.
+	keptExisting atomic.Bool
 }
 
 func (n *NodeRuntime) reportModelSyncStatus(active *activeModelSync, status proto.ModelFileStatus) {
@@ -82,6 +85,9 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 		return nil, err
 	}
 	defer leave()
+	if !n.storageWork().backedFor(proto.ModelFileTask{StorageID: p.StorageID}) {
+		return nil, errors.New("the target storage is not mounted on this node any more")
+	}
 	if p.ExpectedFileBytes > 0 {
 		if err := n.checkDownloadSpace(p.StorageID, absTarget, p.ExpectedFileBytes); err != nil {
 			return nil, err
@@ -97,7 +103,9 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 		BindHost: bindHost, AdvertiseHosts: advertiseHosts, Token: p.Token,
 		MaxBytes: modelArchiveLimit(p.ExpectedFileBytes),
 		Receive: func(ctx context.Context, r io.Reader) error {
-			return n.receiveModelArchiveAtomic(ctx, absTarget, r)
+			kept, err := n.receiveModelArchiveAtomic(ctx, absTarget, r)
+			active.keptExisting.Store(kept)
+			return err
 		},
 		Progress: func(done int64) {
 			seconds := time.Since(started).Seconds()
@@ -165,10 +173,18 @@ func (n *NodeRuntime) waitModelSync(active *activeModelSync, p proto.ModelSyncLi
 		})
 		return
 	}
+	// The message describes what is on disk: the archive's digest when the
+	// received copy was installed, and that the copy already there was kept
+	// when it was the same one (the archive's digest would describe bytes
+	// that were discarded).
+	message := fmt.Sprintf("peer sync verified: archive=%d sha256=%s", result.Bytes, result.SHA256)
+	if active.keptExisting.Load() {
+		message = fmt.Sprintf("peer sync verified: kept the identical completed copy already on this node; received archive=%d discarded", result.Bytes)
+	}
 	n.reportModelSyncStatus(active, proto.ModelFileStatus{
 		Key: p.Key, State: proto.MFPresent, Path: absTarget,
 		BytesTotal: fileBytes, BytesDone: fileBytes, TransferBytesDone: result.Bytes,
-		Message:    fmt.Sprintf("peer sync verified: archive=%d sha256=%s", result.Bytes, result.SHA256),
+		Message:    message,
 		TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer,
 	})
 }

@@ -181,6 +181,8 @@ button, input, textarea, select { letter-spacing: 0; }
 .app-header-start { display: flex; flex: 1 1 auto; min-width: 0; align-items: center; gap: 8px; }
 .app-header-actions { display: flex; flex: none; align-items: center; gap: 8px; white-space: nowrap; }
 .app-header-user { color: var(--fg-muted); }
+/* A display name can be long; the full name is in the button's label and title. */
+.app-header-name { display: inline-block; max-width: 18em; overflow: hidden; text-overflow: ellipsis; vertical-align: bottom; }
 /* The side menu (Zeron Sidebar, AppSidebar.tsx) and the page share this row. */
 .app-body { display: flex; min-width: 0; }
 .app-brand {
@@ -1171,6 +1173,10 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
+}
+/* A control-plane member that did not answer (MemberCoverageNotice). */
+.monitor-coverage-notice {
+  margin-bottom: 16px;
 }
 .monitor-latency-total,
 .monitor-health-replicas,
