@@ -47,6 +47,7 @@ import { useCopy } from "../components/CopyButton";
 import { useCopyDeploymentExample } from "./useCopyDeploymentExample";
 import { migrateDeploymentColumnPrefs } from "./deploymentColumnPrefs";
 import { HealthCheckHelp, HealthTag } from "../components/DeploymentHealth";
+import DeploymentBatchActions, { type DeploymentBatchTarget } from "./DeploymentBatchActions";
 
 export { actualNodesDiffer, DeploymentRuntimeNodeLinks } from "./DeploymentDetailOverview";
 
@@ -106,6 +107,11 @@ export default function DeploymentsPage() {
     intervalMs: 8000,
   });
   const filtered = search.trim() !== "" || states.length > 0 || nodes.length > 0;
+  // The batch scope is this page's checked rows; another page, order or
+  // filter starts it again.
+  const [selected, setSelected] = useState<DeploymentBatchTarget[]>([]);
+  const stateFilter = states.join(","), nodeFilter = nodes.join(",");
+  useEffect(() => setSelected([]), [search, stateFilter, nodeFilter, sort, pagination.current, pagination.pageSize]);
   const routingPolicies = usePolling(api.routingPolicies, 0);
   const requested = Number(searchParams.get("deployment"));
   const detailId = Number.isInteger(requested) && requested > 0 ? requested : null;
@@ -335,6 +341,16 @@ export default function DeploymentsPage() {
           sort={sort}
           onSortChange={setSort}
           onFiltersChange={setFilters}
+          toolbarExtra={<DeploymentBatchActions selected={selected} rows={data?.items ?? []} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
+          rowSelection={{
+            selectedRowKeys: selected.map((d) => d.id),
+            onChange: (keys, rows) => setSelected((previous) => {
+              const byId = new Map(previous.map((target) => [target.id, target]));
+              for (const { id, name, served_name } of rows) byId.set(id, { id, name, served_name });
+              return keys.flatMap((key) => byId.get(Number(key)) ?? []);
+            }),
+            getCheckboxProps: (d) => ({ "aria-label": t("batch.selectDeployment", { name: d.name }) }),
+          }}
           toolbar={
             <Input.Search
               allowClear

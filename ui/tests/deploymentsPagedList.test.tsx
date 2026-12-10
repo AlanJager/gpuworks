@@ -111,7 +111,8 @@ function renderPage(serve: (query: ListQuery) => Promise<DeploymentPage>, path =
   render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><TooltipProvider delayDuration={0}><DeploymentsPage /></TooltipProvider><LocationProbe /></MemoryRouter></I18nextProvider>);
 }
 
-const rowNames = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[0].textContent);
+// The first column is the rows' selection; the name follows it.
+const rowNames = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[1].textContent);
 
 // jsdom has no layout; change the available width independently of a field's text.
 function mockFieldWidths(t: TestContext, longValues: string[]) {
@@ -469,7 +470,7 @@ test("runtime node filter applies on the server with state and resets paging", a
   renderPage(server.serve);
   await screen.findByText("svc-45");
   const headers = screen.getAllByRole("columnheader").map((header) => header.textContent);
-  assert.ok(headers[1]?.includes("State"));
+  assert.ok(headers[2]?.includes("State"));
   assert.ok(headers.indexOf("Served name") > headers.findIndex((header) => header?.includes("Compute Node")));
   fireEvent.click(screen.getByRole("button", { name: "Next page" }));
   await screen.findByText("svc-25");
@@ -499,7 +500,7 @@ test("saved page size and widths keep the new default column order on upgrade", 
     renderPage(server.serve);
     await screen.findByText("svc-45");
     assert.equal(server.queries[0].page_size, 50);
-    assert.ok(screen.getAllByRole("columnheader")[1].textContent?.includes("State"));
+    assert.ok(screen.getAllByRole("columnheader")[2].textContent?.includes("State"));
     const saved = JSON.parse(localStorage.getItem(key)!);
     assert.deepEqual(saved.widths, { state: 180 });
     assert.deepEqual(saved.hidden, ["targetNode"]);
