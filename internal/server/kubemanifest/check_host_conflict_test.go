@@ -75,6 +75,26 @@ exit 0`
 		}
 	})
 
+	t.Run("verify reads GpuworksStateDirLocked event", func(t *testing.T) {
+		script, err := Verify("gpuworks-system")
+		if err != nil {
+			t.Fatal(err)
+		}
+		fake := `
+case "$*" in
+  "get --raw /version") echo '{"gitVersion":"v1.30.0"}'; exit 0 ;;
+  *"get daemonset gpuworks-agent") exit 0 ;;
+  *"get daemonset "*) echo "1"; exit 0 ;;
+  *"get pods "*) printf 'agent-pod-lock\x1fgpu-node-3\x1f\x1fCrashLoopBackOff\x1f1\x1f\x1f\n'; exit 0 ;;
+  *"get events "*reason=GpuworksStateDirLocked*) echo "another gpuworks agent already runs on /opt/gpuworks"; exit 0 ;;
+esac
+exit 0`
+		out, code := runWithFakeKubectl(t, script, fake)
+		if code == 0 || !strings.Contains(out, "gpu-node-3") || !strings.Contains(out, "HOST_AGENT_CONFLICT") {
+			t.Fatalf("verify locked event exit=%d out=%q, want non-zero with HOST_AGENT_CONFLICT", code, out)
+		}
+	})
+
 	t.Run("verify falls back to lastState terminated message", func(t *testing.T) {
 		script, err := Verify("gpuworks-system")
 		if err != nil {

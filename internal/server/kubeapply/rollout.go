@@ -140,6 +140,11 @@ func (c *Client) AgentRollout(ctx context.Context, namespace, name string) (kube
 			if s.HostConflict, err = c.longestEvent(ctx, ns, "Pod", s.Name, "GpuworksHostAgentConflict"); err != nil {
 				return out, err
 			}
+			if s.HostConflict == "" {
+				if s.HostConflict, err = c.longestEvent(ctx, ns, "Pod", s.Name, "GpuworksStateDirLocked"); err != nil {
+					return out, err
+				}
+			}
 		}
 		out.Pods = append(out.Pods, s)
 	}

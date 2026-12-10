@@ -112,7 +112,7 @@ report() {
 		fi
 		fail=1
 		if [ -n "$CONFLICT_EXIT" ] && [ "$code" = "$CONFLICT_EXIT" ]; then
-			say "$node" HOST_AGENT_CONFLICT "host-installed agent config found at ${STATE_DIR}/gpuworks-agent.conf; run gpuworks-agent uninstall and remove the standalone node, or configure a separate state directory"
+			say "$node" HOST_AGENT_CONFLICT "host-installed agent config found at ${STATE_DIR}/gpuworks-agent.conf; run gpuworks-agent uninstall and remove the standalone node, or delete the cluster entry and recreate it with a separate state directory"
 		elif [ -n "$UNREACHABLE_EXIT" ] && [ "$code" = "$UNREACHABLE_EXIT" ]; then
 			say "$node" SERVER_UNREACHABLE "$SERVER"
 		elif pull_failed "$reason"; then
@@ -125,6 +125,9 @@ report() {
 			say "$node" NOT_SCHEDULED "$sched"
 		elif [ -n "$code" ] || [ "$reason" = CrashLoopBackOff ]; then
 			detail=$(events Pod "$name" GpuworksHostAgentConflict | longest)
+			if [ -z "$detail" ]; then
+				detail=$(events Pod "$name" GpuworksStateDirLocked | longest)
+			fi
 			if [ -z "$detail" ]; then
 				tmsg=$(term_msg "$name")
 				case "$tmsg" in

@@ -318,7 +318,7 @@ func (s *Store) RevokeKubeCluster(uuid string) error {
 		}
 	}
 	if c, err := s.KubeClusterByUUID(uuid); err == nil && c != nil {
-		s.crossSourceConflicts.clearCluster(c.ID)
+		s.clearCrossSourceConflictCluster(c.ID)
 	}
 	return nil
 }
@@ -353,7 +353,7 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 		return tx.Delete(&c).Error
 	})
 	if err == nil && deletedID != 0 {
-		s.crossSourceConflicts.clearCluster(deletedID)
+		s.clearCrossSourceConflictCluster(deletedID)
 	}
 	return err
 }

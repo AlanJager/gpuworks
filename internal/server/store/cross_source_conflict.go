@@ -118,7 +118,7 @@ func (t *crossSourceConflictTracker) kubeCounts() map[uint]map[string]bool {
 // KubeGPUConflicts returns active cross-source GPU serial conflicts detected
 // during inventory reporting for the given Kubernetes cluster entry.
 func (s *Store) KubeGPUConflicts(clusterID uint) []CrossSourceGPUConflict {
-	if s == nil || clusterID == 0 {
+	if s == nil || s.storeState == nil || clusterID == 0 {
 		return nil
 	}
 	return s.crossSourceConflicts.kubeByCluster(clusterID)
@@ -127,10 +127,31 @@ func (s *Store) KubeGPUConflicts(clusterID uint) []CrossSourceGPUConflict {
 // KubeGPUConflictNodes returns the conflicting node names per Kubernetes
 // cluster ID so the API can merge them cleanly without double-counting.
 func (s *Store) KubeGPUConflictNodes() map[uint]map[string]bool {
-	if s == nil {
+	if s == nil || s.storeState == nil {
 		return nil
 	}
 	return s.crossSourceConflicts.kubeCounts()
+}
+
+func (s *Store) setCrossSourceConflict(c CrossSourceGPUConflict) {
+	if s == nil || s.storeState == nil {
+		return
+	}
+	s.crossSourceConflicts.set(c)
+}
+
+func (s *Store) clearCrossSourceConflictNode(nodeID uint) {
+	if s == nil || s.storeState == nil {
+		return
+	}
+	s.crossSourceConflicts.clearNode(nodeID)
+}
+
+func (s *Store) clearCrossSourceConflictCluster(clusterID uint) {
+	if s == nil || s.storeState == nil {
+		return
+	}
+	s.crossSourceConflicts.clearCluster(clusterID)
 }
 
 func nodeSourceKey(kubeClusterID, slurmClusterID uint) string {

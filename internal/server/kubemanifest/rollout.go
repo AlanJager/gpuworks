@@ -20,8 +20,9 @@ type PodState struct {
 	// PullError is the kubelet's event that says why the image was not
 	// pulled; the waiting message only says it backs off.
 	PullError string
-	// HostConflict is the pod's GpuworksHostAgentConflict event message when
-	// the agent refused startup because a host-installed agent owns StateDir.
+	// HostConflict is the pod's GpuworksHostAgentConflict or
+	// GpuworksStateDirLocked event message when the agent refused startup
+	// because another agent owns or locks StateDir.
 	HostConflict string
 }
 

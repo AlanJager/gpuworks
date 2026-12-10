@@ -173,7 +173,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		return err
 	}
 	if crossConflict != nil {
-		s.crossSourceConflicts.set(*crossConflict)
+		s.setCrossSourceConflict(*crossConflict)
 		slog.Warn("refused cross-source GPU claim on status report",
 			"node_uuid", crossConflict.NodeUUID,
 			"kube_cluster_id", crossConflict.KubeClusterID,
@@ -181,7 +181,7 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 			"conflicting_node", crossConflict.ConflictingNodeUUID,
 			"gpu_uuids", crossConflict.GPUUUIDs)
 	} else if updatedNodeID != 0 {
-		s.crossSourceConflicts.clearNode(updatedNodeID)
+		s.clearCrossSourceConflictNode(updatedNodeID)
 	}
 	// An agent that predates storages reports only its models root; record it
 	// as the default-directory local storage's state on the node. Newer agents
