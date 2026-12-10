@@ -16,6 +16,10 @@ import (
 const (
 	ConflictReasonHostAgentConf  = "host_agent_conf"
 	ConflictReasonStateDirLocked = "state_dir_locked"
+	// HostAgentConflictCode is the stable machine-readable first line written
+	// to /dev/termination-log on startup host-agent / state-dir conflicts so
+	// tooling can recognize the refusal without parsing English error prose.
+	HostAgentConflictCode = "HOST_AGENT_CONFLICT"
 )
 
 const conflictReportTimeout = 5 * time.Second

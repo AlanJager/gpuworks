@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strings"
@@ -35,9 +36,54 @@ type CrossSourceGPUConflict struct {
 	ReportedAt        time.Time
 }
 
+type crossSourceCleanSnap struct {
+	sig string
+	gen uint64
+}
+
 type crossSourceConflictTracker struct {
-	mu     sync.Mutex
-	byNode map[uint]CrossSourceGPUConflict
+	mu          sync.Mutex
+	topologyGen uint64
+	byNode      map[uint]CrossSourceGPUConflict
+	cleanByNode map[uint]crossSourceCleanSnap
+}
+
+func (t *crossSourceConflictTracker) genLocked() uint64 {
+	if t.topologyGen == 0 {
+		t.topologyGen = 1
+	}
+	return t.topologyGen
+}
+
+func (t *crossSourceConflictTracker) canSkip(nodeID uint, sig string) bool {
+	if nodeID == 0 {
+		return false
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	if _, active := t.byNode[nodeID]; active {
+		return false
+	}
+	snap, ok := t.cleanByNode[nodeID]
+	return ok && snap.sig == sig && snap.gen == t.genLocked()
+}
+
+func (t *crossSourceConflictTracker) recordClean(nodeID uint, sig string) {
+	if nodeID == 0 {
+		return
+	}
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	delete(t.byNode, nodeID)
+	if t.cleanByNode == nil {
+		t.cleanByNode = make(map[uint]crossSourceCleanSnap)
+	}
+	gen := t.genLocked()
+	if prev, ok := t.cleanByNode[nodeID]; !ok || prev.sig != sig {
+		gen++
+		t.topologyGen = gen
+	}
+	t.cleanByNode[nodeID] = crossSourceCleanSnap{sig: sig, gen: gen}
 }
 
 func (t *crossSourceConflictTracker) set(c CrossSourceGPUConflict) {
@@ -47,6 +93,8 @@ func (t *crossSourceConflictTracker) set(c CrossSourceGPUConflict) {
 		t.byNode = make(map[uint]CrossSourceGPUConflict)
 	}
 	t.byNode[c.NodeID] = c
+	delete(t.cleanByNode, c.NodeID)
+	t.topologyGen = t.genLocked() + 1
 }
 
 func (t *crossSourceConflictTracker) clearNode(nodeID uint) {
@@ -56,6 +104,8 @@ func (t *crossSourceConflictTracker) clearNode(nodeID uint) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	delete(t.byNode, nodeID)
+	delete(t.cleanByNode, nodeID)
+	t.topologyGen = t.genLocked() + 1
 }
 
 func (t *crossSourceConflictTracker) clearCluster(clusterID uint) {
@@ -69,6 +119,13 @@ func (t *crossSourceConflictTracker) clearCluster(clusterID uint) {
 			delete(t.byNode, id)
 		}
 	}
+	t.topologyGen = t.genLocked() + 1
+}
+
+func (t *crossSourceConflictTracker) bumpTopology() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.topologyGen = t.genLocked() + 1
 }
 
 func (t *crossSourceConflictTracker) pruneLocked(now time.Time) {
@@ -133,6 +190,20 @@ func (s *Store) KubeGPUConflictNodes() map[uint]map[string]bool {
 	return s.crossSourceConflicts.kubeCounts()
 }
 
+func (s *Store) canSkipCrossSourceCheck(nodeID uint, sig string) bool {
+	if s == nil || s.storeState == nil {
+		return false
+	}
+	return s.crossSourceConflicts.canSkip(nodeID, sig)
+}
+
+func (s *Store) recordCrossSourceClean(nodeID uint, sig string) {
+	if s == nil || s.storeState == nil {
+		return
+	}
+	s.crossSourceConflicts.recordClean(nodeID, sig)
+}
+
 func (s *Store) setCrossSourceConflict(c CrossSourceGPUConflict) {
 	if s == nil || s.storeState == nil {
 		return
@@ -154,6 +225,13 @@ func (s *Store) clearCrossSourceConflictCluster(clusterID uint) {
 	s.crossSourceConflicts.clearCluster(clusterID)
 }
 
+func (s *Store) bumpCrossSourceTopology() {
+	if s == nil || s.storeState == nil {
+		return
+	}
+	s.crossSourceConflicts.bumpTopology()
+}
+
 func nodeSourceKey(kubeClusterID, slurmClusterID uint) string {
 	switch {
 	case kubeClusterID > 0:
@@ -165,15 +243,79 @@ func nodeSourceKey(kubeClusterID, slurmClusterID uint) string {
 	}
 }
 
+// crossSourceSignature summarizes the inputs that affect cross-source GPU
+// ownership for one node so steady-state status reports with unchanged host
+// identity and usable card roster skip extra DB queries completely.
+func crossSourceSignature(hostSystemUUID string, cards []proto.GPUInfo) string {
+	var b strings.Builder
+	b.WriteString(strings.TrimSpace(hostSystemUUID))
+	for _, card := range cards {
+		if !accelerator.CardUsable(card.Ownership) {
+			continue
+		}
+		b.WriteByte('|')
+		b.WriteString(card.UUID)
+	}
+	return b.String()
+}
+
+type nodeBusyCards struct {
+	idents  map[string]bool
+	indexes map[int]bool
+}
+
+func (b nodeBusyCards) has(ident string, index int) bool {
+	return b.idents[ident] || b.indexes[index]
+}
+
+func loadNodeBusyCardsTx(tx *gorm.DB, nodeID uint) (nodeBusyCards, error) {
+	var rows []Instance
+	if err := liveInstancesQuery(tx).
+		Select("GPUIdents", "GPUIndexes").
+		Where("node_id = ?", nodeID).
+		Find(&rows).Error; err != nil {
+		return nodeBusyCards{}, err
+	}
+	out := nodeBusyCards{
+		idents:  make(map[string]bool),
+		indexes: make(map[int]bool),
+	}
+	for _, r := range rows {
+		if strings.TrimSpace(r.GPUIdents) != "" {
+			var idents []string
+			if err := json.Unmarshal([]byte(r.GPUIdents), &idents); err == nil && len(idents) > 0 {
+				for _, id := range idents {
+					out.idents[id] = true
+				}
+				continue
+			}
+		}
+		if strings.TrimSpace(r.GPUIndexes) != "" {
+			var indexes []int
+			if err := json.Unmarshal([]byte(r.GPUIndexes), &indexes); err == nil {
+				for _, idx := range indexes {
+					out.indexes[idx] = true
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // crossSourceGPUConflictTx checks whether self is attempting to claim physical
-// GPUs already owned by a node from a different onboarding source.
+// GPUs already owned by a node from a different onboarding source, and filters
+// out only the conflicting cards (leaving non-conflicting cards and GPUProbeOK
+// intact).
 //
 // Incumbency is decided by who already holds the card in the gpus table, not
 // by row creation order alone: a pending manual node created earlier (with no
 // GPUs yet) cannot evict an active Kubernetes node that already claimed the
-// card. Only when both nodes already hold the same card (for example, legacy
-// overlap) does the lower node ID win deterministically.
-func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now time.Time) (*CrossSourceGPUConflict, error) {
+// card. When both nodes already hold the same card (legacy overlap present
+// before upgrade), the lower node ID wins deterministically; if the higher-ID
+// node currently runs live instances on that conflicting card, the card is
+// retained so upgrading never drops busy workloads while the conflict is still
+// surfaced to the operator.
+func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now time.Time) ([]proto.GPUInfo, *CrossSourceGPUConflict, error) {
 	selfSource := nodeSourceKey(self.KubeClusterID, self.SlurmClusterID)
 	var serials []string
 	seenSerial := make(map[string]bool)
@@ -188,6 +330,16 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			serials = append(serials, serial)
 		}
 	}
+	if usableCount == 0 {
+		return cards, nil, nil
+	}
+
+	var conflict *CrossSourceGPUConflict
+	conflictingSerials := make(map[string]bool)
+	selfHeldConflicting := make(map[string]bool)
+	slotConflict := false
+	selfHeldSlotConflict := false
+
 	if len(serials) > 0 {
 		// Check which of these serials self already holds in the gpus table.
 		var selfHeldUUIDs []string
@@ -195,7 +347,7 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			Select("uuid").
 			Where("node_id = ? AND ownership = '' AND uuid IN ?", self.ID, serials).
 			Pluck("uuid", &selfHeldUUIDs).Error; err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		selfHeld := make(map[string]bool, len(selfHeldUUIDs))
 		for _, u := range selfHeldUUIDs {
@@ -217,9 +369,8 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			Where("gpus.ownership = '' AND gpus.uuid IN ? AND nodes.id <> ?", serials, self.ID).
 			Order("nodes.id ASC, gpus.uuid ASC").
 			Scan(&rows).Error; err != nil {
-			return nil, err
+			return nil, nil, err
 		}
-		var conflicting *CrossSourceGPUConflict
 		for _, r := range rows {
 			if nodeSourceKey(r.KubeClusterID, r.SlurmClusterID) == selfSource {
 				continue
@@ -229,8 +380,15 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			if selfHeld[r.GPUUUID] && r.NodeID > self.ID {
 				continue
 			}
-			if conflicting == nil {
-				conflicting = &CrossSourceGPUConflict{
+			if conflictingSerials[r.GPUUUID] {
+				continue
+			}
+			conflictingSerials[r.GPUUUID] = true
+			if selfHeld[r.GPUUUID] {
+				selfHeldConflicting[r.GPUUUID] = true
+			}
+			if conflict == nil {
+				conflict = &CrossSourceGPUConflict{
 					NodeID:              self.ID,
 					NodeUUID:            self.UUID,
 					KubeClusterID:       self.KubeClusterID,
@@ -241,18 +399,16 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 					ReportedAt:          now,
 				}
 			}
-			conflicting.GPUUUIDs = append(conflicting.GPUUUIDs, r.GPUUUID)
-		}
-		if conflicting != nil {
-			return conflicting, nil
+			conflict.GPUUUIDs = append(conflict.GPUUUIDs, r.GPUUUID)
 		}
 	}
 
 	// Auxiliary HostSystemUUID check for cards without hardware serials (e.g.
-	// slot-based IDs): only triggers across different onboarding sources so
-	// multiple logical nodes from the same source on one host remain allowed.
+	// slot-based IDs): uses idx_nodes_host_system_uuid and only triggers across
+	// different onboarding sources so multiple logical nodes from the same
+	// source on one host remain allowed.
 	hostUUID := strings.TrimSpace(self.HostSystemUUID)
-	if usableCount > 0 && len(serials) == 0 && hostUUID != "" {
+	if conflict == nil && len(serials) == 0 && hostUUID != "" {
 		type hostRow struct {
 			NodeID         uint
 			NodeUUID       string
@@ -266,7 +422,7 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			Where("host_system_uuid = ? AND gpu_count > 0 AND id <> ?", hostUUID, self.ID).
 			Order("id ASC").
 			Scan(&rows).Error; err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		for _, r := range rows {
 			if nodeSourceKey(r.KubeClusterID, r.SlurmClusterID) == selfSource {
@@ -275,7 +431,9 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 			if self.GPUCount > 0 && r.NodeID > self.ID {
 				continue
 			}
-			return &CrossSourceGPUConflict{
+			slotConflict = true
+			selfHeldSlotConflict = self.GPUCount > 0
+			conflict = &CrossSourceGPUConflict{
 				NodeID:              self.ID,
 				NodeUUID:            self.UUID,
 				KubeClusterID:       self.KubeClusterID,
@@ -284,8 +442,45 @@ func crossSourceGPUConflictTx(tx *gorm.DB, self Node, cards []proto.GPUInfo, now
 				ConflictingNodeName: r.NodeName,
 				ConflictingIsHost:   r.KubeClusterID == 0 && r.SlurmClusterID == 0,
 				ReportedAt:          now,
-			}, nil
+			}
+			break
 		}
 	}
-	return nil, nil
+
+	if conflict == nil {
+		return cards, nil, nil
+	}
+
+	var busy nodeBusyCards
+	var idents map[int]string
+	if len(selfHeldConflicting) > 0 || selfHeldSlotConflict {
+		var err error
+		busy, err = loadNodeBusyCardsTx(tx, self.ID)
+		if err != nil {
+			return nil, nil, err
+		}
+		idents = reportedCardIdents(cards)
+	}
+
+	filtered := make([]proto.GPUInfo, 0, len(cards))
+	for _, card := range cards {
+		if !accelerator.CardUsable(card.Ownership) {
+			filtered = append(filtered, card)
+			continue
+		}
+		if slotConflict {
+			if selfHeldSlotConflict && busy.has(idents[card.Index], card.Index) {
+				filtered = append(filtered, card)
+			}
+			continue
+		}
+		if serial, ok := accelerator.CardSerial(card.UUID); ok && conflictingSerials[serial] {
+			if selfHeldConflicting[serial] && busy.has(idents[card.Index], card.Index) {
+				filtered = append(filtered, card)
+			}
+			continue
+		}
+		filtered = append(filtered, card)
+	}
+	return filtered, conflict, nil
 }

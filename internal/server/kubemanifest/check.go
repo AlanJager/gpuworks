@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/url"
+	"path"
 	"sort"
 	"strings"
 	"text/template"
@@ -113,6 +114,7 @@ func Precheck(p Params) (string, error) {
 	if stateDir == "" {
 		stateDir = DefaultStateDir
 	}
+	hostParent, confRel := precheckStateHostMount(stateDir)
 	var ns, ds bytes.Buffer
 	if err := precheckNamespace.Execute(&ns, map[string]any{"P": p}); err != nil {
 		return "", err
@@ -121,6 +123,7 @@ func Precheck(p Params) (string, error) {
 		"P": p, "Name": PrecheckName, "Selector": sortedSelector(p.NodeSelector),
 		"Host": host, "Port": port, "Exit": precheckUnreachableExit,
 		"StateDir": stateDir, "ConflictExit": precheckHostConflictExit,
+		"HostStateParent": hostParent, "ConfRel": confRel,
 	}); err != nil {
 		return "", err
 	}
@@ -205,13 +208,34 @@ func sortedSelector(sel map[string]string) []selectorEntry {
 	return out
 }
 
+// precheckStateHostMount picks an existing standard parent directory to mount
+// with hostPath type=Directory (readOnly: true) so precheck never creates
+// StateDir on nodes that do not have it yet. For non-standard custom parents
+// where the parent itself may not exist on every node, precheck skips the
+// mount rather than creating host directories; verify and DaemonSet startup
+// still detect conflicts after apply.
+func precheckStateHostMount(stateDir string) (hostParent, confRel string) {
+	cleaned := path.Clean(stateDir)
+	parent := path.Dir(cleaned)
+	base := path.Base(cleaned)
+	if base == "" || base == "." || base == "/" {
+		return "", ""
+	}
+	switch parent {
+	case "/opt", "/var/lib", "/var", "/etc", "/srv", "/home", "/tmp":
+		return parent, base + "/gpuworks-agent.conf"
+	default:
+		return "", ""
+	}
+}
+
 // precheckProbe is the pre-check container's command: fails immediately with
 // GPUWORKS_CHECK_CONFLICT_EXIT if a host-installed gpuworks-agent.conf already
-// exists in the read-only mounted state directory; otherwise becomes ready once
-// its node opens a TCP connection to the server, or exits with
+// exists under the read-only mounted parent directory; otherwise becomes ready
+// once its node opens a TCP connection to the server, or exits with
 // GPUWORKS_CHECK_EXIT. Uses only what the agent image carries (bash, timeout).
 const precheckProbe = `rm -f /tmp/reachable; ` +
-	`if [ -f /host-state/gpuworks-agent.conf ]; then ` +
+	`if [ -n "$GPUWORKS_CHECK_CONF_REL" ] && [ -f "/host-state-parent/$GPUWORKS_CHECK_CONF_REL" ]; then ` +
 	`echo "host-installed gpuworks agent config found at $GPUWORKS_CHECK_STATE_DIR/gpuworks-agent.conf" >&2; ` +
 	`exit $GPUWORKS_CHECK_CONFLICT_EXIT; fi; ` +
 	`if timeout 10 bash -c 'exec 3<>"/dev/tcp/$GPUWORKS_CHECK_HOST/$GPUWORKS_CHECK_PORT"' 2>/dev/null; then ` +
@@ -284,10 +308,14 @@ spec:
               value: {{q .ConflictExit}}
             - name: GPUWORKS_CHECK_STATE_DIR
               value: {{q .StateDir}}
+{{- if .HostStateParent}}
+            - name: GPUWORKS_CHECK_CONF_REL
+              value: {{q .ConfRel}}
           volumeMounts:
-            - name: host-state
-              mountPath: /host-state
+            - name: host-state-parent
+              mountPath: /host-state-parent
               readOnly: true
+{{- end}}
           readinessProbe:
             exec:
               command: ["test", "-f", "/tmp/reachable"]
@@ -298,9 +326,11 @@ spec:
               memory: 16Mi
             limits:
               memory: 64Mi
+{{- if .HostStateParent}}
       volumes:
-        - name: host-state
+        - name: host-state-parent
           hostPath:
-            path: {{q .StateDir}}
-            type: DirectoryOrCreate
+            path: {{q .HostStateParent}}
+            type: Directory
+{{- end}}
 `))

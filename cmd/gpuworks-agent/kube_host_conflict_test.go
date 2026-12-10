@@ -109,8 +109,8 @@ func TestKubeDaemonSetRefusesHostInstalledAgentConf(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("read termination log: %v", readErr)
 	}
-	if !strings.Contains(string(gotTerm), agentconf.FileName) || strings.Contains(string(gotTerm), manualSecret) {
-		t.Fatalf("termination log = %q, want conflict explanation without secret", string(gotTerm))
+	if !strings.HasPrefix(string(gotTerm), kube.HostAgentConflictCode+"\n") || !strings.Contains(string(gotTerm), agentconf.FileName) || strings.Contains(string(gotTerm), manualSecret) {
+		t.Fatalf("termination log = %q, want %s prefix and conflict explanation without secret", string(gotTerm), kube.HostAgentConflictCode)
 	}
 
 	evs := k.Events("gpuworks-system")

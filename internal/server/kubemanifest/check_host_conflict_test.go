@@ -95,7 +95,7 @@ exit 0`
 		}
 	})
 
-	t.Run("verify falls back to lastState terminated message", func(t *testing.T) {
+	t.Run("verify falls back to HOST_AGENT_CONFLICT termination log code", func(t *testing.T) {
 		script, err := Verify("gpuworks-system")
 		if err != nil {
 			t.Fatal(err)
@@ -107,7 +107,7 @@ case "$*" in
   *"get daemonset "*) echo "1"; exit 0 ;;
   *"get pods "*) printf 'agent-pod-2\x1fgpu-node-2\x1f\x1fCrashLoopBackOff\x1f1\x1f\x1f\n'; exit 0 ;;
   *"get events "*) exit 0 ;;
-  *"get pod agent-pod-2"*) echo "state directory already belongs to a host-installed gpuworks agent (/opt/gpuworks/gpuworks-agent.conf exists)"; exit 0 ;;
+  *"get pod agent-pod-2"*) printf 'HOST_AGENT_CONFLICT\n/opt/gpuworks/gpuworks-agent.conf exists\n'; exit 0 ;;
 esac
 exit 0`
 		out, code := runWithFakeKubectl(t, script, fake)

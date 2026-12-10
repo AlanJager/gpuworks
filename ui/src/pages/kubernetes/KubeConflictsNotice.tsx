@@ -12,7 +12,9 @@ import { Notice } from "../../ui-kit/Notice";
 export default function KubeConflictsNotice({ conflicts }: { conflicts?: KubeNodeConflict[] }) {
   const { t } = useTranslation("kubernetes");
   if (!conflicts || conflicts.length === 0) return null;
-  const remediationCommand = conflicts.find((c) => c.remediation_command)?.remediation_command;
+  const firstCommand = conflicts[0]?.remediation_command;
+  const uniformCommand =
+    firstCommand && conflicts.every((c) => c.remediation_command === firstCommand) ? firstCommand : undefined;
   return (
     <Notice tone="warning" title={t("conflicts.title", { count: conflicts.length })}>
       <div className="flex flex-col gap-2">
@@ -22,14 +24,20 @@ export default function KubeConflictsNotice({ conflicts }: { conflicts?: KubeNod
               <code className="me-1.5 font-mono text-fg-default">{c.node_name}</code>
               <span>{t(`conflicts.reason.${c.reason}`, { entry: c.conflicting_entry, defaultValue: c.reason })}</span>
               {c.reported_at && <span className="ms-1.5 text-fg-subtle">({formatTime(c.reported_at)})</span>}
+              {!uniformCommand && c.remediation_command && (
+                <div className="mt-1 flex items-center gap-1">
+                  <code className="code-block m-0 px-2 py-0.5 text-label">{c.remediation_command}</code>
+                  <CopyButton size="small" label={t("conflicts.copyUninstall")} text={c.remediation_command} />
+                </div>
+              )}
             </li>
           ))}
         </ul>
-        <p className="m-0 text-label">{t(remediationCommand ? "conflicts.fixHost" : "conflicts.fixGeneral")}</p>
-        {remediationCommand && (
+        <p className="m-0 text-label">{t(uniformCommand ? "conflicts.fixHost" : "conflicts.fixGeneral")}</p>
+        {uniformCommand && (
           <div className="flex items-center gap-1">
-            <code className="code-block m-0 px-2 py-1 text-label">{remediationCommand}</code>
-            <CopyButton size="small" label={t("conflicts.copyUninstall")} text={remediationCommand} />
+            <code className="code-block m-0 px-2 py-1 text-label">{uniformCommand}</code>
+            <CopyButton size="small" label={t("conflicts.copyUninstall")} text={uniformCommand} />
           </div>
         )}
       </div>

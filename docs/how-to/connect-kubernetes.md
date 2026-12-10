@@ -122,8 +122,9 @@ agent 已知工具包属于 GPU Operator 还是装在节点上时，节点详情
 不会静默继承独立节点的令牌；原因会写入容器终止日志（`/dev/termination-log`），并在 Pod 上记一条 Warning 事件（原因 `GpuworksHostAgentConflict`）。
 如果状态目录里的 `agent.lock` 正被另一个进程持有（宿主机 agent 正在运行，或滚动更新 / 强制删 Pod 时旧 agent Pod 尚未退出），agent 也会拒绝启动并记一条 Warning 事件（原因 `GpuworksStateDirLocked`），
 后者在旧 Pod 退出后随 kubelet 重启自动恢复。这两条事件使用同一条 `events` 的 `create` 权限。使用接入令牌（`GPUWORKS_KUBE_ENROLL_TOKEN`）启动时，agent 还会把冲突原因（`host_agent_conf` / `state_dir_locked`）上报到管理节点；
-另外，即使改用了独立状态目录，当某台节点上报的物理加速卡序列号已被另一来源的节点（例如独立宿主机节点或其他集群条目）持有时，管理节点也会拒绝该次跨来源抢占并记为 `cross_source_gpu` 冲突。
+另外，即使改用了独立状态目录，当某台节点上报的物理加速卡序列号已被另一来源的节点（例如独立宿主机节点或其他集群条目）持有时，管理节点也会拒绝该次跨来源抢占（仅剔除冲突的卡，不影响同节点上的非冲突卡；若升级前已存在双持且高编号节点卡上正运行实例，会保留该忙卡不中断业务，同时照常上报冲突）并记为 `cross_source_gpu` 冲突。
 上述活跃冲突（10 分钟内）会直接显示在「外部平台」页对应集群条目的详情里（列出冲突节点、原因和处理命令），并解释为何条目处于「长时间未接入」；云账号折叠行也会汇总下属集群的节点冲突、凭证权限或连接告警，无需逐个展开才能发现。
+冲突记录保存在单个 server 进程的内存中（不落库，10 分钟过期）：在多成员高可用控制面下，上报到某一成员的冲突在控制台请求落到其他成员时可能看不到，成员重启后也会清空直至下一次上报。
 反之，在已有 `kube-node-token.json` 的节点上执行手动宿主机安装脚本（`install.sh`）或已有 agent 纳管时，也会拒绝覆盖并提示先卸载 Kubernetes agent 或改用独立状态目录。
 
 同一个 Kubernetes 集群接入两个条目时，**两个条目要用不同的命名空间**：manifest 里的对象按命名空间命名，同名命名空间下后应用的
@@ -247,7 +248,7 @@ agent 用节点自己的 DNS（`dnsPolicy: Default`），与直接装在主机�
    bash gpuworks-precheck.sh
    ```
 
-   脚本在每个要接入的节点上起一个临时 Pod（DaemonSet `gpuworks-precheck`，节点选择、容忍、拉取凭据、主机网络与 DNS 都与正式的 agent 一致，不需要特权，并以只读方式挂载所选状态目录检查是否存在宿主机 `gpuworks-agent.conf`），
+   脚本在每个要接入的节点上起一个临时 Pod（DaemonSet `gpuworks-precheck`，节点选择、容忍、拉取凭据、主机网络与 DNS 都与正式的 agent 一致，不需要特权；当状态目录位于 `/opt`、`/var/lib` 等标准目录之下时，以 `type: Directory` 只读挂载其父目录检查是否存在宿主机 `gpuworks-agent.conf`，不在节点上新建目录），
    检查节点是否有宿主机 agent 冲突（`HOST_AGENT_CONFLICT`）、能否拉到 agent 镜像、能否连上管理节点接入地址（TCP），最多等 3 分钟，然后每个节点输出一行“节点 状态码 详情”，例如：
 
    ```text

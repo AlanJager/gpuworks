@@ -74,7 +74,11 @@ func checkKubeHostAgentConfig(log *slog.Logger, stateDir, serverURL string, expl
 // (when enrolling via GPUWORKS_KUBE_ENROLL_TOKEN), and emits a Warning event on
 // the pod so `kubectl describe pod` and the console both surface why it exited.
 func reportKubeStartupWarning(log *slog.Logger, serverURL, eventReason, conflictReason, message string, explicitToken bool, getenv func(string) string) {
-	writeTerminationLog(message)
+	if conflictReason != "" {
+		writeTerminationLog(kube.HostAgentConflictCode + "\n" + message)
+	} else {
+		writeTerminationLog(message)
+	}
 	nodeName := strings.TrimSpace(getenv("GPUWORKS_KUBE_NODE_NAME"))
 	if !explicitToken {
 		enrollToken := strings.TrimSpace(getenv("GPUWORKS_KUBE_ENROLL_TOKEN"))

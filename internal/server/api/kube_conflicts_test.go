@@ -50,7 +50,7 @@ func TestKubeConflictTrackerDedupCapAndTTL(t *testing.T) {
 	if got := tracker.List(1); len(got) != 0 {
 		t.Fatalf("after TTL expiry: got %+v, want empty", got)
 	}
-	if counts := tracker.CountsByCluster(); len(counts) != 0 {
+	if counts := tracker.NodeNamesByCluster(); len(counts) != 0 {
 		t.Fatalf("counts after TTL expiry = %v, want empty", counts)
 	}
 }
@@ -94,11 +94,11 @@ func TestKubeConflictEndpointAndClusterDTOOverTheWire(t *testing.T) {
 	if rec := do(h, "", http.MethodPost, "/api/v1/kube/conflict", `{"token":"bad-tok","node_name":"gpu-1","reason":"host_agent_conf"}`); rec.Code != http.StatusForbidden {
 		t.Fatalf("unknown token = %d %s, want 403", rec.Code, rec.Body)
 	}
-	if rec := do(h, "", http.MethodPost, "/api/v1/kube/conflict", fmt.Sprintf(`{"token":%q,"node_name":"gpu-1","reason":"arbitrary_text"}`, c.Token)); rec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid reason = %d %s, want 400", rec.Code, rec.Body)
+	if rec := do(h, "", http.MethodPost, "/api/v1/kube/conflict", fmt.Sprintf(`{"token":%q,"node_name":"gpu-1","reason":"arbitrary_text"}`, c.Token)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) || !strings.Contains(rec.Body.String(), `"field":"reason"`) {
+		t.Fatalf("invalid reason = %d %s, want 400 FIELD_INVALID for reason", rec.Code, rec.Body)
 	}
-	if rec := do(h, "", http.MethodPost, "/api/v1/kube/conflict", fmt.Sprintf(`{"token":%q,"node_name":"bad node name!","reason":"host_agent_conf"}`, c.Token)); rec.Code != http.StatusBadRequest {
-		t.Fatalf("invalid node_name = %d %s, want 400", rec.Code, rec.Body)
+	if rec := do(h, "", http.MethodPost, "/api/v1/kube/conflict", fmt.Sprintf(`{"token":%q,"node_name":"bad node name!","reason":"host_agent_conf"}`, c.Token)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) || !strings.Contains(rec.Body.String(), `"field":"node_name"`) {
+		t.Fatalf("invalid node_name = %d %s, want 400 FIELD_INVALID for node_name", rec.Code, rec.Body)
 	}
 
 	// Valid report creates no node record and surfaces in GET /api/v1/kube/clusters

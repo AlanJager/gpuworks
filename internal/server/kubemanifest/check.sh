@@ -131,7 +131,11 @@ report() {
 			if [ -z "$detail" ]; then
 				tmsg=$(term_msg "$name")
 				case "$tmsg" in
-					*"host-installed gpuworks agent"* | *"another gpuworks agent already runs"*) detail=$tmsg ;;
+					"HOST_AGENT_CONFLICT "* | "HOST_AGENT_CONFLICT")
+						detail=${tmsg#HOST_AGENT_CONFLICT}
+						detail=${detail# }
+						detail=${detail:-HOST_AGENT_CONFLICT}
+						;;
 				esac
 			fi
 			if [ -n "$detail" ]; then

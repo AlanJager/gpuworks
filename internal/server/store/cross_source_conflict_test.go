@@ -1,8 +1,10 @@
 package store
 
 import (
+	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -210,5 +212,175 @@ func TestCrossSourcePendingEarlierNodeCannotEvictActiveHolder(t *testing.T) {
 	kn, err := s.NodeByUUID(kubeNode.UUID)
 	if err != nil || kn.GPUCount != 1 {
 		t.Fatalf("active kube holder must keep its GPU on next report: node=%+v err=%v", kn, err)
+	}
+}
+
+func TestCrossSourcePartialCardConflictKeepsNonConflictingCard(t *testing.T) {
+	s, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	hostNode, _, err := s.CreateNodePending("host-partial", "agent_dial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const card0 = "GPU-aaaaaaaa-0000-0000-0000-000000000000"
+	const card1 = "GPU-bbbbbbbb-1111-1111-1111-111111111111"
+	ok := true
+	if err := s.UpdateNodeStatus(hostNode.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "host-partial", RuntimeDriver: "docker"},
+		GPUs: []proto.GPUInfo{
+			{Index: 0, UUID: card0, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-partial", ServerURL: "https://gw.example:8800"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubeNode, _, err := s.EnrollKubeNode(cluster.Token, "uid-partial", "k8s-partial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// K8s node reports 2 cards: card0 conflicts with hostNode, card1 is free.
+	// Only card0 must be dropped; card1 stays adopted and GPUProbeOK is preserved.
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "host-partial", RuntimeDriver: "kube"},
+		GPUs: []proto.GPUInfo{
+			{Index: 0, UUID: card0, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true},
+			{Index: 1, UUID: card1, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	kn, err := s.NodeByUUID(kubeNode.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotGPUs []GPU
+	if err := s.DB().Where("node_id = ?", kubeNode.ID).Find(&gotGPUs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if kn.GPUCount != 1 || len(gotGPUs) != 1 || gotGPUs[0].UUID != card1 {
+		t.Fatalf("k8s node GPUs = %+v (count=%d), want only non-conflicting %s", gotGPUs, kn.GPUCount, card1)
+	}
+	conflicts := s.KubeGPUConflicts(cluster.ID)
+	if len(conflicts) != 1 || len(conflicts[0].GPUUUIDs) != 1 || conflicts[0].GPUUUIDs[0] != card0 {
+		t.Fatalf("conflicts = %+v, want conflict naming only %s", conflicts, card0)
+	}
+}
+
+func TestCrossSourceLegacyDualClaimUpgradePreservesBusyCard(t *testing.T) {
+	s, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	hostNode, _, err := s.CreateNodePending("host-legacy", "agent_dial")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-legacy", ServerURL: "https://gw.example:8800"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kubeNode, _, err := s.EnrollKubeNode(cluster.Token, "uid-legacy", "k8s-legacy")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const busyCard = "GPU-cccccccc-0000-0000-0000-000000000000"
+	const idleCard = "GPU-dddddddd-1111-1111-1111-111111111111"
+
+	// Simulate pre-upgrade legacy state where BOTH hostNode (lower ID) and
+	// kubeNode (higher ID) already hold busyCard and idleCard in gpus.
+	for _, nID := range []uint{hostNode.ID, kubeNode.ID} {
+		for idx, u := range []string{busyCard, idleCard} {
+			if err := s.DB().Create(&GPU{
+				NodeID: nID, Index: idx, Ident: accelerator.CardIdent(u, ""), UUID: u, Name: "NVIDIA H100", Vendor: "nvidia",
+			}).Error; err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := s.DB().Model(&Node{}).Where("id = ?", nID).Update("gpu_count", 2).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// Place a live instance on kubeNode's busyCard so upgrading must not drop it.
+	dep := Deployment{
+		TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "dep-legacy", Engine: "vllm",
+	}
+	if err := s.DB().Create(&dep).Error; err != nil {
+		t.Fatal(err)
+	}
+	inst := Instance{
+		TenantID: DefaultTenantID, UUID: "inst-legacy-1", DeploymentID: dep.ID,
+		NodeID: kubeNode.ID, State: proto.InstRunning,
+		GPUIndexes: "[0]", GPUIdents: `["` + accelerator.CardIdent(busyCard, "") + `"]`,
+	}
+	if err := s.DB().Create(&inst).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// First status report after upgrade on kubeNode (higher ID):
+	// busyCard stays (running instance protected), idleCard is dropped, and conflict is surfaced.
+	ok := true
+	if err := s.UpdateNodeStatus(kubeNode.UUID, proto.NodeStatus{
+		GPUProbeOK: &ok,
+		Sys:        proto.SysInfo{Hostname: "host-legacy", RuntimeDriver: "kube"},
+		GPUs: []proto.GPUInfo{
+			{Index: 0, UUID: busyCard, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true},
+			{Index: 1, UUID: idleCard, Name: "NVIDIA H100", Vendor: "nvidia", MemoryTotalBytes: 80 << 30, Healthy: true},
+		},
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	kn, err := s.NodeByUUID(kubeNode.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var gotGPUs []GPU
+	if err := s.DB().Where("node_id = ?", kubeNode.ID).Find(&gotGPUs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if kn.GPUCount != 1 || len(gotGPUs) != 1 || gotGPUs[0].UUID != busyCard {
+		t.Fatalf("after upgrade, kubeNode GPUs = %+v (count=%d), want busy %s preserved and idle %s dropped", gotGPUs, kn.GPUCount, busyCard, idleCard)
+	}
+	conflicts := s.KubeGPUConflicts(cluster.ID)
+	if len(conflicts) != 1 || len(conflicts[0].GPUUUIDs) != 2 {
+		t.Fatalf("conflicts = %+v, want conflict still surfacing both overlapping GPUs", conflicts)
+	}
+}
+
+func TestNodeHostSystemUUIDIndexUsedByQueryPlan(t *testing.T) {
+	s, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	var plans []struct {
+		Detail string `gorm:"column:detail"`
+	}
+	if err := s.DB().Raw(
+		`EXPLAIN QUERY PLAN SELECT id, uuid, name, kube_cluster_id, slurm_cluster_id FROM nodes WHERE host_system_uuid = ? AND gpu_count > 0 AND id <> ? ORDER BY id ASC`,
+		"11111111-2222-3333-4444-555555555555", 1,
+	).Scan(&plans).Error; err != nil {
+		t.Fatal(err)
+	}
+	used := false
+	for _, p := range plans {
+		if strings.Contains(p.Detail, "idx_nodes_host_system_uuid") {
+			used = true
+		}
+	}
+	if !used {
+		t.Fatalf("query plan = %+v, want index seek via idx_nodes_host_system_uuid", plans)
 	}
 }

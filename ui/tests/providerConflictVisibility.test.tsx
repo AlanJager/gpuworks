@@ -149,3 +149,27 @@ test("cloud managed ACK cluster group shows node conflict badge and details when
   assert.ok(screen.getByText("1 台节点因冲突未接入"));
   assert.ok(screen.getByText("gpuworks-agent uninstall"));
 });
+
+test("mixed conflict reasons show remediation command only on the node that needs it", async () => {
+  const mixed = kubeEntry({
+    id: 12,
+    uuid: "k-mixed-1",
+    name: "mixed-conflicts",
+    node_count: 1,
+    state: "active",
+    conflicts: [
+      { node_name: "gpu-host-dup", reason: "host_agent_conf", remediation_command: "gpuworks-agent uninstall", reported_at: "2026-12-08T06:00:00Z" },
+      { node_name: "gpu-other-entry", reason: "node_taken", conflicting_entry: "other-pool", reported_at: "2026-12-08T06:01:00Z" },
+    ],
+  });
+  servePlatforms(api, { providers: [], clusters: [mixed] });
+  renderPage("/providers?open=kk-mixed-1", "en");
+
+  const hostNodeEl = await screen.findByText("gpu-host-dup");
+  const otherNodeEl = screen.getByText("gpu-other-entry");
+  const hostItem = hostNodeEl.closest("li");
+  const otherItem = otherNodeEl.closest("li");
+  assert.ok(hostItem?.textContent?.includes("gpuworks-agent uninstall"));
+  assert.ok(!otherItem?.textContent?.includes("gpuworks-agent uninstall"));
+  assert.equal(screen.getAllByText("gpuworks-agent uninstall").length, 1);
+});

@@ -169,18 +169,22 @@ func (t *kubeConflictTracker) List(clusterID uint) []dto.KubeNodeConflict {
 	return out
 }
 
-// CountsByCluster returns active conflict node counts per cluster ID.
-func (t *kubeConflictTracker) CountsByCluster() map[uint]int {
+// NodeNamesByCluster returns active conflicting node names grouped by cluster ID.
+func (t *kubeConflictTracker) NodeNamesByCluster() map[uint]map[string]bool {
 	if t == nil {
 		return nil
 	}
 	now := t.currentTime()
 	t.mu.Lock()
 	defer t.mu.Unlock()
-	out := make(map[uint]int, len(t.byCluster))
+	out := make(map[uint]map[string]bool, len(t.byCluster))
 	for clusterID := range t.byCluster {
 		if nodes := t.pruneClusterLocked(clusterID, now); len(nodes) > 0 {
-			out[clusterID] = len(nodes)
+			set := make(map[string]bool, len(nodes))
+			for name := range nodes {
+				set[name] = true
+			}
+			out[clusterID] = set
 		}
 	}
 	return out
@@ -223,20 +227,9 @@ func (a *apiHandlers) mergedKubeConflicts(clusterID uint) []dto.KubeNodeConflict
 // mergedKubeConflictCounts counts unique conflicting nodes per cluster ID across
 // startup/enrollment conflicts and cross-source GPU serial conflicts.
 func (a *apiHandlers) mergedKubeConflictCounts() map[uint]int {
-	sets := make(map[uint]map[string]bool)
-	if a.kubeConflicts != nil {
-		now := a.kubeConflicts.currentTime()
-		a.kubeConflicts.mu.Lock()
-		for clusterID := range a.kubeConflicts.byCluster {
-			if nodes := a.kubeConflicts.pruneClusterLocked(clusterID, now); len(nodes) > 0 {
-				set := make(map[string]bool, len(nodes))
-				for name := range nodes {
-					set[name] = true
-				}
-				sets[clusterID] = set
-			}
-		}
-		a.kubeConflicts.mu.Unlock()
+	sets := a.kubeConflicts.NodeNamesByCluster()
+	if sets == nil {
+		sets = make(map[uint]map[string]bool)
 	}
 	if a.d.Store != nil {
 		for clusterID, names := range a.d.Store.KubeGPUConflictNodes() {
@@ -284,8 +277,6 @@ func validAgentKubeConflictReason(reason string) bool {
 // Kubernetes DaemonSet agent before it exits on a host-agent conflict. It
 // authenticates with the cluster's enrollment token, accepts only closed enum
 // reasons, stores no free-form client text, and creates no node record.
-var errKubeConflictInvalid = errors.New("token, valid node_name, and supported reason are required")
-
 func (a *apiHandlers) kubeReportConflict(w http.ResponseWriter, r *http.Request) {
 	var req dto.KubeConflictReportRequest
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 2048, FromAgent: true}) {
@@ -294,8 +285,16 @@ func (a *apiHandlers) kubeReportConflict(w http.ResponseWriter, r *http.Request)
 	req.Token = strings.TrimSpace(req.Token)
 	req.NodeName = strings.TrimSpace(req.NodeName)
 	req.Reason = strings.TrimSpace(req.Reason)
-	if req.Token == "" || !validKubeConflictNodeName(req.NodeName) || !validAgentKubeConflictReason(req.Reason) {
-		writeErr(w, http.StatusBadRequest, errKubeConflictInvalid)
+	if req.Token == "" {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "token is required", map[string]any{"field": "token", "detail": "token is required"})
+		return
+	}
+	if !validKubeConflictNodeName(req.NodeName) {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "node_name is invalid", map[string]any{"field": "node_name", "detail": "node_name is invalid"})
+		return
+	}
+	if !validAgentKubeConflictReason(req.Reason) {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "reason is unsupported", map[string]any{"field": "reason", "detail": "reason is unsupported"})
 		return
 	}
 	cluster, err := a.d.Store.KubeClusterByToken(req.Token)

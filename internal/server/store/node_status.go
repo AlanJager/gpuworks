@@ -27,6 +27,8 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 	cardHoldsChanged := false
 	var crossConflict *CrossSourceGPUConflict
 	var updatedNodeID uint
+	var crossSig string
+	crossChecked := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
 		if err := tx.Where("uuid = ?", uuid).First(&n).Error; err != nil {
@@ -34,17 +36,22 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 		}
 		updatedNodeID = n.ID
 		now := time.Now().UTC()
-		var conflictErr error
-		crossConflict, conflictErr = crossSourceGPUConflictTx(tx, n, st.GPUs, now)
-		if conflictErr != nil {
-			return conflictErr
-		}
-		if crossConflict != nil {
-			// Refuse to let a newcomer from a different onboarding source
-			// claim physical GPUs already owned by an earlier node.
-			st.GPUs = nil
-			probeOK := true
-			st.GPUProbeOK = &probeOK
+		if adoptCards(st) != adoptNothing {
+			crossSig = crossSourceSignature(n.HostSystemUUID, st.GPUs)
+			if !s.canSkipCrossSourceCheck(n.ID, crossSig) {
+				crossChecked = true
+				var filteredGPUs []proto.GPUInfo
+				var conflictErr error
+				filteredGPUs, crossConflict, conflictErr = crossSourceGPUConflictTx(tx, n, st.GPUs, now)
+				if conflictErr != nil {
+					return conflictErr
+				}
+				if crossConflict != nil {
+					// Refuse only the conflicting cards from another onboarding
+					// source; keep non-conflicting cards and GPUProbeOK intact.
+					st.GPUs = filteredGPUs
+				}
+			}
 		}
 		gpuVendor := nodeGPUVendor(st)
 		gpuDriver := accelerator.NormalizeDriverVersion(gpuVendor, nodeGPUDriver(st))
@@ -180,8 +187,8 @@ func (s *Store) UpdateNodeStatus(uuid string, st proto.NodeStatus) error {
 			"kube_node", crossConflict.KubeNodeName,
 			"conflicting_node", crossConflict.ConflictingNodeUUID,
 			"gpu_uuids", crossConflict.GPUUUIDs)
-	} else if updatedNodeID != 0 {
-		s.clearCrossSourceConflictNode(updatedNodeID)
+	} else if crossChecked && updatedNodeID != 0 {
+		s.recordCrossSourceClean(updatedNodeID, crossSig)
 	}
 	// An agent that predates storages reports only its models root; record it
 	// as the default-directory local storage's state on the node. Newer agents
