@@ -446,7 +446,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		AuthSigner:         jwtSigner,
 		AISecretbox:        box,
 		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Executions: a.benchmarks},
-		Recovery:           recoverer,
+		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
