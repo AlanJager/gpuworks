@@ -300,6 +300,17 @@ function manifestActionsOf(current: Snapshot): ManifestActions {
   return answered;
 }
 
+/**
+ * manifestGrants is whether a part of a page that needs action shows: when
+ * the manifest lists it, and when the manifest could not be read (the page
+ * then says what the server refused). Nothing shows while it is pending, so
+ * nothing appears and then vanishes. The server decides the actions; this
+ * only reads its answer.
+ */
+export function manifestGrants(manifest: ManifestActions, action: string): boolean {
+  return manifest.state === "unread" || (manifest.state === "answered" && manifest.actions.has(action));
+}
+
 /** useConsoleActions returns the viewer's core actions, reading the manifest if nothing has asked yet. */
 export function useConsoleActions(): ConsoleActions {
   const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
