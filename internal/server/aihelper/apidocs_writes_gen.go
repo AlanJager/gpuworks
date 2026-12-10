@@ -373,13 +373,21 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/updates/server/upload": "同上，但请求体是上传的发布压缩包（上限 512 MiB）；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive`",
 
+	"POST /api/v1/users": "在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号",
+
 	"POST /api/v1/users/{}/disable": "停用账号：删除其全部会话，登录、平台令牌与推理 API key 一律拒绝。返回更新后的账号",
 
 	"POST /api/v1/users/{}/enable": "恢复账号；数据与 key 照常可用，锁定不受影响。返回更新后的账号",
 
+	"POST /api/v1/users/{}/grant-admin": "让账号成为它所在租户的管理员，不带请求体；已是管理员原样返回。返回更新后的账号",
+
 	"POST /api/v1/users/{}/identities": "新增链接：`{source, subject}`，返回 201 与这条链接",
 
 	"POST /api/v1/users/{}/lock": "锁定账号：`{reason, until?}`，`reason` 为 `admin`、`policy` 或 `security`，`until`（RFC 3339，可省略）是自动解锁的时刻。删除其全部会话，登录与平台令牌以 `ACCOUNT_LOCKED` 拒绝，推理 API key 照常可用。已锁定的账号再锁定时换成新的原因与结束时间，锁定开始的时刻不变。返回更新后的账号",
+
+	"POST /api/v1/users/{}/password": "管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号",
+
+	"POST /api/v1/users/{}/revoke-admin": "让账号成为成员，不带请求体；已是成员原样返回。返回更新后的账号",
 
 	"POST /api/v1/users/{}/revoke-api-keys": "在一个事务里吊销该账号全部未吊销的 API key：`{revoked, user}`，`revoked` 是吊销的个数，`user` 是更新后的账号",
 

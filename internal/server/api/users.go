@@ -37,7 +37,8 @@ func userDTO(u store.User, v store.AccountView) dto.User {
 		Disabled: v.State == store.AccountDisabled, DisabledAt: v.DisabledSince,
 		State: string(v.State), APIKeysActive: v.APIKeysActive, APIKeysUsable: v.APIKeysUsable,
 		Actions: dto.UserActions{CanLock: v.Actions.Lock, CanUnlock: v.Actions.Unlock, CanDisable: v.Actions.Disable,
-			CanEnable: v.Actions.Enable, CanRevokeAPIKeys: v.Actions.RevokeAPIKeys},
+			CanEnable: v.Actions.Enable, CanRevokeAPIKeys: v.Actions.RevokeAPIKeys,
+			CanGrantAdmin: v.Actions.GrantAdmin, CanRevokeAdmin: v.Actions.RevokeAdmin},
 		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 	if v.Lock != nil {

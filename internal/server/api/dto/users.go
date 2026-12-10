@@ -82,6 +82,26 @@ type UserActions struct {
 	CanDisable       bool `json:"can_disable"`
 	CanEnable        bool `json:"can_enable"`
 	CanRevokeAPIKeys bool `json:"can_revoke_api_keys"`
+	// CanGrantAdmin and CanRevokeAdmin (ADR 0136 decision 1): never in the
+	// default tenant, whose roles are fixed; elsewhere grant for a member
+	// and revoke for an administrator.
+	CanGrantAdmin  bool `json:"can_grant_admin"`
+	CanRevokeAdmin bool `json:"can_revoke_admin"`
+}
+
+// CreateUserRequest is POST /api/v1/users (ADR 0136 decision 1.3):
+// username is required; password, when not empty, is the account's local
+// password; display_name, when given, as PUT …/display-name takes it.
+type CreateUserRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+// ResetPasswordRequest is POST /api/v1/users/{id}/password: the account's
+// new local password.
+type ResetPasswordRequest struct {
+	Password string `json:"password"`
 }
 
 // LockUserRequest is POST /api/v1/users/{id}/lock: reason is admin, policy

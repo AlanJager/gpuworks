@@ -37,7 +37,7 @@ func TestDisplayNameAdministratorWireJSON(t *testing.T) {
 	assertNoSecret(t, rec.Body.String())
 	fixAccountTimes(t, rig)
 	want := `{"id":2,"username":"member","display_name":"Mia Member","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
-		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":true,"can_enable":false,"can_revoke_api_keys":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}`
+		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":true,"can_enable":false,"can_revoke_api_keys":false,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}`
 	rec = rig.do(rig.session, http.MethodGet, "/api/v1/users", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("list after naming:\n got: %s\nwant item: %s", rec.Body, want)
