@@ -1,6 +1,6 @@
 # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions
 
-Date: 2026-12-08 · Status: Accepted, decisions 7 and 8 implemented, the rest not yet implemented (refines step 3 and decisions 6 and 7.4 of [ADR 0094](0094-tenant-as-ownership-scope.md), and revises its row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4; brings forward "platform by default" for extension routes from step 5 of the implementation order of [ADR 0101](0101-action-authorization.md); adds to [ADR 0100](0100-account-and-tenant-states.md) decision 4 and [ADR 0085](0085-external-identity-connectors.md) decision 5)
+Date: 2026-12-08 · Status: Accepted, decisions 7, 8 and 10 implemented, the rest not yet implemented (refines step 3 and decisions 6 and 7.4 of [ADR 0094](0094-tenant-as-ownership-scope.md), and revises its row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4; brings forward "platform by default" for extension routes from step 5 of the implementation order of [ADR 0101](0101-action-authorization.md); adds to [ADR 0100](0100-account-and-tenant-states.md) decision 4 and [ADR 0085](0085-external-identity-connectors.md) decision 5)
 
 ## Context
 
@@ -76,14 +76,15 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
 
 ## Implementation status
 
-- Decision 7 is implemented (2026-12-08): `api/extension.go` and `api/dynamic_extension.go` call `ceilingGuard` with `auth.ScopePlatform`, read routes at member level and write routes at administrator level; `console_manifest.go` lists no extension navigation entries for callers outside the default tenant. Contract test `internal/testenv/extmodule/contract_route_scope_test.go`.
+- Decision 7 is implemented (2026-12-08): `api/extension.go` and `api/dynamic_extension.go` call `ceilingGuard` with `auth.ScopePlatform`, read routes at member level and write routes at administrator level; `console_manifest.go` lists no extension navigation entries for callers outside the default tenant. Contract test `internal/testenv/extmodule/contract_route_scope_test.go`. Since ADR 0101 step 5 (2026-12-10), "platform by default" is still the zero value: a route that declares `api.RouteScopeTenant`, or `scope: tenant` in manifest schema 2, asks the ceiling function at tenant scope, with the contract test `contract_tenant_routes_test.go`; a refusal for the level alone comes before the feature gate, and one for the scope after it.
+- Decision 10 is implemented (2026-12-10): `Host.Tenants` and `Host.TenantBySlug` in `app/extension_host.go` read `store.TenantDirectory` and `store.TenantBySlug` (`store/tenant_directory.go`, on the reader connection, paged by primary key, at most `store.MaxTenantReadBatch` a page, with a query plan that neither scans the table nor builds a temporary B-tree). Contract test `TestAModuleReadsTheTenantsFromTheHost`.
 - Decision 8 is implemented (2026-12-08):
   1. `openMaintenanceStore` in `cli/maintenance_store.go` calls `compat.CheckStartup` after opening, and closes the database when it refuses.
   2. The one-row record in `internal/sqliteutil/tenancy.go`, added by `uxstore` and `statsdb` when they open without changing the schema version; when the record reaches 2 the same transaction marks the schema version 3 and 5 (`RaiseTenancy`); serve compares and raises it in `openRequestSinks` (`app/data_file_tenancy.go`). Raising it to 2 when the first non-default tenant is created comes with the tenant routes.
   3. `internal/server/datafloor` decides the floor and the refusal; `WithReleaseGuard` in `selfinstall` (`gpuworks upgrade`, after the at-target and ahead-of-channel answers, before `--force` and `--check` matter) and `InServiceDatabase.ReleaseGuard` (the console's upgrade); `reason: "data"` in `server_versions.go` (asking `ServerSettings.ReleaseRefusedByData`, the same check the console's upgrade makes); 409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`.
 - Decisions 1 to 6 are not yet implemented.
 
-<!-- translation-source-sha256: e2aa5b876edf44b3cec1c045f3c8eb8861b670fa4a3fba2445f9a469a106abad # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
+<!-- translation-source-sha256: 4f7c57e99981b9189e82504f0562b11da87fb1030f566d4b31ed375bd97e20d7 # ADR 0136: Core Routes Manage the Accounts of Non-Default Tenants, a Platform Administrator Acts in Any Tenant with `tenant_id`, and a Sign-In Lands in the Ticket's Tenant; Extension Routes Are Platform Scope by Default; Tenancy Compatibility Checks Compare Versions -->
 
 <!-- translation-source-sha256: 02084c2219c400e02ca7d2494843fc03d078d0cec2a9dc2899cf4c89e4ec5de9 ## Context -->
 
@@ -95,4 +96,4 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
 
 <!-- translation-source-sha256: 195390d92b6c0b6197f7b1932625e793c758d90e975ba692f265877dc6cbe233 ## Consequences -->
 
-<!-- translation-source-sha256: ea957a773a96ed3719551710bfb396342b5929692a4739a5dbc05ae6110b338b ## Implementation status -->
+<!-- translation-source-sha256: 49a6e5fb28ceca73a20aa5b0ab08ba975367e45ba14f361bdea3a5c56c1e43f5 ## Implementation status -->

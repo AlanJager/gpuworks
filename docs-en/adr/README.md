@@ -644,7 +644,7 @@ The cluster engine stays in the open-source repository in a package of its own a
 
 ## ADR 0081
 
-Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot in `authorizeDynamic`, refusing with 403 `PLUGIN_ACTION_FORBIDDEN`; core routes are out of scope
+Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot after the feature gate, refusing with 403 `ACTION_NOT_ALLOWED` (as ADR 0101 revises it); core routes are out of scope
 
 [Decision record](0081-role-gated-plugin-routes.md) · 2026-11-22
 
@@ -1240,7 +1240,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 33088d0696239593101ce7ad0e6c23ad1b945c9676868d5468a7139ae2d55a44 ## ADR 0080 -->
 
-<!-- translation-source-sha256: e43aeb639679966b8a62c1d945f6bfc4962580d88ddc63bb7379ee55eb4b1302 ## ADR 0081 -->
+<!-- translation-source-sha256: 52bc2f456cdf248ad73f59c2c30549d12151b427eeccc6a33676fba07800f712 ## ADR 0081 -->
 
 <!-- translation-source-sha256: be7232f842aef1ec8afd1b55d237b27086b8b66ca9dec468de2af2ae4f930992 ## ADR 0082 -->
 

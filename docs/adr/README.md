@@ -644,7 +644,7 @@ Slurm 计算节点上卡归 Slurm，实例启动前用占位作业借卡，借�
 
 ## ADR 0081
 
-插件路由按角色授权：路由在清单里声明 `access: role`（清单 schema 2），没有授予时只对平台管理员开放；角色与动作由两张特权授权表推送（`roles.bindings` 把用户 id 绑到角色，`roles.plugin_actions` 把角色绑到路由动作），角色名按键独占；在 `authorizeDynamic` 按快照执行，拒绝回 403 `PLUGIN_ACTION_FORBIDDEN`；核心路由不在内
+插件路由按角色授权：路由在清单里声明 `access: role`（清单 schema 2），没有授予时只对平台管理员开放；角色与动作由两张特权授权表推送（`roles.bindings` 把用户 id 绑到角色，`roles.plugin_actions` 把角色绑到路由动作），角色名按键独占；在功能门之后按快照执行，拒绝回 403 `ACTION_NOT_ALLOWED`（ADR 0101 修订）；核心路由不在内
 
 [决策原文](0081-role-gated-plugin-routes.md) · 2026-11-22
 
