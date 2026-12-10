@@ -40,7 +40,7 @@ func TestNativeABenchmarkDetailClosesNoMemberThroughTheReplicationLoop(t *testin
 		}
 	}
 	run := &store.BenchmarkRun{Name: "server-origin keep-detail", LoadOrigin: "server", KeepDetail: true, State: "running"}
-	if err := f.stores[0].DB().WithContext(ctx).Create(run).Error; err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	for i := range f.bundles {
@@ -99,7 +99,7 @@ func TestNativeABenchmarkDetailClosesNoMemberThroughTheReplicationLoop(t *testin
 		t.Fatal(err)
 	}
 	name := filepath.Base(detail)
-	if err := f.stores[0].DB().WithContext(ctx).Create(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: name}).Error; err != nil {
+	if err := f.stores[0].InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: run.ID, Seq: 1, DetailPath: name}); err != nil {
 		t.Fatal(err)
 	}
 	if ready, err := m.gate.Reprove(ctx); err != nil || !ready {

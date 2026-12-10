@@ -93,7 +93,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 		{Name: "unclean server upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts") + "/./tokenizer-x.json", State: "pending"},
 	}
 	for i := range runs {
-		if err := f.stores[0].DB().WithContext(ctx).Create(&runs[i]).Error; err != nil {
+		if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&runs[i], store.BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -135,7 +135,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 	if err := os.WriteFile(uploaded, body, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.stores[0].DB().WithContext(ctx).Create(&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "uploaded", LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-782.json", State: "completed"}).Error; err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "uploaded", LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-782.json", State: "completed"}, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	if err := pass(0, published[0]); err != nil {
