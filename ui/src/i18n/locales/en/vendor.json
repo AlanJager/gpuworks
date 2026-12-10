@@ -1,0 +1,11 @@
+{
+  "nvidia": "NVIDIA",
+  "amd": "AMD",
+  "ascend": "Ascend",
+  "ppu": "T-Head",
+  "hygon": "Hygon",
+  "apple": "Apple",
+  "kunlunxin": "Kunlunxin",
+  "unknown": "Unknown Vendor",
+  "unknownFramework": "Unknown Framework"
+}

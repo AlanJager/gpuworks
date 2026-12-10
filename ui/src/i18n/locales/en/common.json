@@ -5,17 +5,6 @@
     "proxies": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure proxies and source rules.",
     "credentials": "Setting “{{setting}}” has been removed; use Settings → Image & model pulls to configure host credentials."
   },
-  "vendor": {
-    "nvidia": "NVIDIA",
-    "ascend": "Ascend",
-    "ppu": "T-Head",
-    "hygon": "Hygon",
-    "kunlunxin": "Kunlunxin",
-    "apple": "Apple",
-    "unknown": "Unknown Vendor",
-    "unknownFramework": "Unknown Framework",
-    "amd": "AMD"
-  },
   "operation": {
     "all": "All capabilities",
     "chat": "Chat",

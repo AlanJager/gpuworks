@@ -188,6 +188,10 @@ node scripts/ui_copy_audit.mjs clauses  # 或 command；list 逐条列出
 全部见 `ui/src/i18n/locales/en/`），没有合适的文件就新建一个。存量记为基线，只降不升：把某个功能的 key 搬出
 `common` 时，在同一个 MR 里把限额收紧到新实测值。
 
+按一个会随产品增长的枚举取值的整张表（厂商 id、检查 id、原因码之类）放进以这个枚举命名的独立 namespace（厂商译名在
+`vendor.json`，加速卡能力名在 `acceleratorFeature.json`），不放进 `common`，也不在页面 namespace 里各留一份：
+否则每接入一个厂商、每加一个检查或原因码，`common` 就要涨一条，这个预算挡住的是正常的新增。例外只有下面排除的 `apiError.*`；`common` 里现存的其他按码取值的表是待搬的存量，搬出时同样收紧限额。
+
 计数对象是 `en/common.json` 里值为字符串的叶子 key（`zh` 与 `en` 的 key 一致，由 `make i18n-check` 保证，数一份即可）。
 
 ```sh

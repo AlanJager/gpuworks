@@ -17,6 +17,7 @@ import DeployNodeRefusals from "./DeployNodeRefusals";
 import AutoGroupPreview from "./DeployAutoGroupPreview";
 import { DeployEditContext, LockedGroup } from "./DeployEditContext";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { vendorName } from "../../vendorName";
 
 const ONLINE = { state: ["online"] };
 
@@ -156,7 +157,7 @@ export default function NodeSection({
             title={t("workbench.node.multi")}
             description={multiNodeSupported
               ? t("workbench.node.count", { count: Math.max(2, nnodes) })
-              : t("workbench.node.multiVendorUnsupported", { vendor: t(`basic.vendor.${targetVendor}`, { defaultValue: targetVendor?.toUpperCase() }) })}
+              : t("workbench.node.multiVendorUnsupported", { vendor: vendorName(targetVendor, t) })}
             onClick={() => onNodeMode("multi")}
           />
           <ChoiceCard
@@ -168,9 +169,7 @@ export default function NodeSection({
                 ? t("workbench.node.pdDescription")
                 : pdEngine
                   ? t("workbench.node.pdVendorUnsupported", {
-                      vendor: t(`basic.vendor.${targetVendor}`, {
-                        defaultValue: targetVendor?.toUpperCase(),
-                      }),
+                      vendor: vendorName(targetVendor, t),
                     })
                   : t("workbench.node.pdEngineUnsupported")
             }
