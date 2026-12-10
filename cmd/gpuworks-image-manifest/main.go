@@ -124,9 +124,10 @@ type matrixFile struct {
 }
 
 // matrixItem declares every key a matrix item may carry, including the ones
-// only build.sh reads, so that decodeMatrix can refuse any other key. A new
-// key is a change to this type, its comment and the runner-images README,
-// never a free-form addition to matrix.yaml.
+// only the build scripts or human readers use, so that decodeMatrix can
+// refuse any other key. A new key is a change to this type and its comment,
+// never a free-form addition to matrix.yaml; what an image can or cannot do
+// goes under capabilities (ADR 0098).
 type matrixItem struct {
 	RegistrySources []string          `yaml:"registry_sources"`
 	Builder         string            `yaml:"builder"`
@@ -140,8 +141,9 @@ type matrixItem struct {
 	Args            map[string]string `yaml:"args"`
 	Requires        []string          `yaml:"requires"`
 	Note            string            `yaml:"note"`
-	// Engine, BaseNote and BaseRequiresCleanHistory are build inputs that
-	// build.sh reads; the generator takes the engine from the id instead.
+	// Engine and BaseRequiresCleanHistory are build inputs that build.sh
+	// reads; the generator takes the engine from the id instead. BaseNote
+	// explains the choice of base to the reader and no script reads it.
 	Engine                   string `yaml:"engine"`
 	BaseNote                 string `yaml:"base_note"`
 	BaseRequiresCleanHistory bool   `yaml:"base_requires_clean_history"`
@@ -151,15 +153,26 @@ type matrixItem struct {
 	// has run on real hardware and an inference template names it. Absent
 	// means listed. The id is still validated either way.
 	Catalog *bool `yaml:"catalog"`
-	// KVOffload is what the item's engine build does with the engine's
-	// native KV offload (ADR 0098). Each declaration is backed by a run on
-	// real hardware the item's note names.
-	KVOffload *matrixKVOffload `yaml:"kv_offload"`
+	// Capabilities is what the image version can and cannot do (ADR 0098).
+	// Each declaration is backed by a run on real hardware or a check of
+	// the finished image that the item's note names.
+	Capabilities matrixCapabilities `yaml:"capabilities"`
+}
 
+// matrixCapabilities is the one place an item declares what its image can
+// do. The generator copies each declaration to the field the catalog has
+// carried it in since its schema version: vllm_omni and kv_offload on the
+// version, dgpu under the version's capabilities.
+type matrixCapabilities struct {
+	// DGPU false: the image cannot enforce a dGPU memory quota. Absent
+	// leaves admission to the node's capabilities.
+	DGPU *bool `yaml:"dgpu"`
+	// VLLMOmni says whether the finished image contains vLLM-Omni. Absent
+	// means unknown; an item that requires omni is declared true.
 	VLLMOmni *bool `yaml:"vllm_omni"`
-
-	// Capabilities carries optional runtime support declarations into the catalog.
-	Capabilities manifest.ImageCapabilities `yaml:"capabilities"`
+	// KVOffload is what the engine build does with the engine's native KV
+	// offload.
+	KVOffload *matrixKVOffload `yaml:"kv_offload"`
 }
 
 type matrixKVOffload struct {
@@ -235,18 +248,19 @@ func generate(data []byte, opt options) ([]byte, error) {
 			continue
 		}
 		requiresOmni := slices.Contains(item.Requires, "omni")
-		if requiresOmni && item.VLLMOmni != nil && !*item.VLLMOmni {
-			return nil, fmt.Errorf("%s declares vllm_omni false but requires omni", item.ID)
+		capabilities := item.Capabilities
+		if requiresOmni && capabilities.VLLMOmni != nil && !*capabilities.VLLMOmni {
+			return nil, fmt.Errorf("%s declares capabilities.vllm_omni false but requires omni", item.ID)
 		}
-		version.Capabilities = item.Capabilities
-		version.VLLMOmni = item.VLLMOmni
+		version.Capabilities = manifest.ImageCapabilities{DGPU: capabilities.DGPU}
+		version.VLLMOmni = capabilities.VLLMOmni
 		if requiresOmni {
 			version.VLLMOmni = new(true)
 		}
 		if item.ManualOnly {
 			version.AutoSelect = "manual"
 		}
-		if kv := item.KVOffload; kv != nil {
+		if kv := capabilities.KVOffload; kv != nil {
 			version.KVOffload = &manifest.KVOffload{MemoryTier: kv.MemoryTier, DiskTier: kv.DiskTier, NeedsHMAOff: kv.NeedsHMAOff, DiskMinKernel: kv.DiskMinKernel}
 		}
 		name := seriesName(tag.Engine, tag.Backend)
