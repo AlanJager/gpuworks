@@ -61,12 +61,16 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		loginThrottled(w, wait)
 		return
 	}
-	// A slug no tenant has is answered as a wrong password: the sign-in
-	// tells nobody whether the tenant exists.
+	// A slug no tenant has is answered as a wrong password, after the same
+	// password work as an unknown username in a tenant that exists: the
+	// sign-in tells nobody, by its answer or its time, whether the tenant
+	// exists.
 	var u *store.User
 	err = store.ErrNotFound
 	if found {
 		u, err = a.d.Store.InTenant(tenant.ID).AuthenticateUser(username, req.Password)
+	} else {
+		auth.RefusePassword(req.Password)
 	}
 	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {

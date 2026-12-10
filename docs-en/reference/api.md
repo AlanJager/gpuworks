@@ -150,7 +150,7 @@ There are no path or query parameters.
 |---|---|---|
 | `username` | String, required | Username; leading and trailing whitespace is trimmed for lookup; up to 256 characters; must not contain control characters |
 | `password` | String, required | The user's password, validated as provided without trimming whitespace |
-| `tenant` | String, optional | The slug of the account's tenant, from the sign-in page's path `/t/<slug>/login`; absent or `""` for the default tenant ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 3.1). The account is looked up in that tenant only; a slug no tenant has is answered `401 INVALID_CREDENTIALS`, as a wrong username or password, telling nobody whether the tenant exists |
+| `tenant` | String, optional | The slug of the account's tenant, from the sign-in page's path `/t/<slug>/login`; absent or `""` for the default tenant ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 3.1). The account is looked up in that tenant only; a slug no tenant has is answered `401 INVALID_CREDENTIALS`, as a wrong username or password, after hashing the password once as for an unknown username, so neither the answer nor its time tells whether the tenant exists; the throttle counts it against the account under that slug, as for an unknown username |
 
 The request body is limited to 1 MiB and must be a single JSON object, not multiple concatenated JSON values.
 Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Example response structure:
@@ -373,7 +373,7 @@ The list's `actions.can_create` says whether `POST /api/v1/tenants` would create
 - A missing tenant, or an id that is not a positive integer, returns `404 TENANT_NOT_FOUND` (with `tenant_id` when the id is a number).
 - How many tenants can be created is the tenant capacity a module compiled into the server pushes ([installable extensions](../dev/extensions.md#租户容量)): it counts every tenant, the default one included, and a creation past it returns `409` with the pushing side's notice as code and params. Lowering the capacity below the tenants there are touches none of them; it only stops new ones. Without a module that pushes one, there is no limit.
 - While the whole server is limited to read-only or locked, creating and renaming a tenant are refused as changes (`403 PLATFORM_READ_ONLY` or `PLATFORM_LOCKED`, or the limiting side's notice), and the list's `create_refusal` is that refusal; a limit that refuses only growth serves both: a tenant holds no resources.
-- Before answering 201, creating a tenant raises the tenancy records of this member's `ux.db` and `stats.db` to the version of the database's `tenancy` marker ([upgrade and compatibility](../how-to/upgrade-and-compatibility.md)); when that fails it answers 500, the tenant already exists, and the next start raises them from the marker. The other members of a cluster raise theirs at their own next start.
+- Before answering 201, creating a tenant raises the tenancy records of this member's `ux.db` and `stats.db` to the version of the database's `tenancy` marker ([upgrade and compatibility](../how-to/upgrade-and-compatibility.md)); when that fails it answers 500, the tenant already exists, and the next start raises them from the marker; so after a 500 from creating a tenant, read the tenant list again instead of resending the request (a resend answers 409 `TENANT_SLUG_TAKEN`). The other members of a cluster raise theirs at their own next start.
 - Every creation and rename logs a `tenant changed` line: `action` (`create` or `rename`), `actor_user_id` and `tenant_id`, with `slug` on a creation and `admin_user_id` when it created an administrator.
 
 ## Nodes (Node Connection)
@@ -3261,7 +3261,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 7ae8acca216279098a34525c80901b74f6492b544cc6d558c193896ba98ec6c6 ## Auth -->
 
-<!-- translation-source-sha256: b07d15756478e1d304ae36150ad51a09dc3f2b226ca74bad3b7fff621e15ff6c ### Login Request and Response -->
+<!-- translation-source-sha256: 357f09270528a96d870430f97ebb9b2534147971a7d8016a837b752615dc1817 ### Login Request and Response -->
 
 <!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 
@@ -3277,7 +3277,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
-<!-- translation-source-sha256: bc6a58e14dee61e88cbc7100212d98afd64bba4f84b70c5951247b236f90e622 ## Tenants (Tenants) -->
+<!-- translation-source-sha256: 908139367174de0a3fafb11d9940f3d55a7592c085f2a392ecb72170311d2b25 ## Tenants (Tenants) -->
 
 <!-- translation-source-sha256: 2993798ff6636f9f68d568ceeab4d687f0e1a64103eae0a012954479197ede12 ## Nodes (Node Connection) -->
 

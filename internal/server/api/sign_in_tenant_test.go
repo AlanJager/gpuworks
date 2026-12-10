@@ -1,10 +1,13 @@
 package api
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Run with the tag the server's tests take, as make test does:
@@ -156,5 +159,31 @@ func TestSignInOptionsNameTheTenantOfThePage(t *testing.T) {
 	}
 	if code, _ := rig.do(http.MethodPost, "/api/v1/auth/sign-in-options?tenant=second", anonymous, ""); code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST sign-in-options = %d, want 405", code)
+	}
+}
+
+// A sign-in under a slug no tenant has does the password work of one under
+// an unknown username in a tenant that exists, and of a wrong password: each
+// hashes the password once, so the time a refusal takes tells nobody
+// whether the tenant or the account exists. The count, not the clock, is
+// what is pinned.
+//
+//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestEveryRefusedSignInHashesThePasswordOnce' ./internal/server/api/
+func TestEveryRefusedSignInHashesThePasswordOnce(t *testing.T) {
+	rig := newTenantsRig(t)
+	for i, c := range []struct{ name, body string }{
+		{"a slug no tenant has", `{"username":"boss","password":"` + bossPassword + `","tenant":"nowhere"}`},
+		{"an unknown username in a tenant", `{"username":"nobody","password":"` + bossPassword + `","tenant":"second"}`},
+		{"an unknown username in the default tenant", `{"username":"nobody","password":"` + bossPassword + `"}`},
+		{"a wrong password", `{"username":"boss","password":"wrong-password-2026","tenant":"second"}`},
+	} {
+		before := auth.PasswordChecks()
+		rec := loginFrom(rig, fmt.Sprintf("198.51.100.%d", 40+i), c.body)
+		if checks := auth.PasswordChecks() - before; checks != 1 {
+			t.Errorf("%s hashed the password %d times, want once", c.name, checks)
+		}
+		if rec.Code != http.StatusUnauthorized || rec.Body.String() != invalidCredentials {
+			t.Errorf("%s = %d %s, want 401 %s", c.name, rec.Code, rec.Body, invalidCredentials)
+		}
 	}
 }
