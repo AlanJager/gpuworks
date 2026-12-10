@@ -187,13 +187,56 @@ Step 2 of decision 5 already says benchmark detail becomes a pending class and t
 - A source that is not the leader has one more condition on its receipts: with three members both the source and the leader must be in them; with two members nothing changes (a majority is both).
 - No new code: a refused publication uses the existing "too few receipts", and the log names the missing leader.
 
+## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material
+
+**Background.** When a fourth member joined a three-member cluster (a replacement that adds before it removes goes through this step), all three serving members closed business. Under load all three were unready at the same time, 23 seconds in total and about 13 seconds at the longest in one measurement, and the join reported success without waiting for its material (GWKS-453). What happened:
+
+1. After the new member joined, the member list had one more member. A serving member's full pass, remote probe and post-restart check read the member list again at their end and, finding it different from the start, returned an untyped error; the pass took it as a negative verdict and closed the member (`material_pass_rejected`). Yet the same loop already had a rule between passes: a changed member list does not close the member, only this member's own absence from it does.
+2. A serving member's proof saw a longer member list in its closing grant, or saw the just-joined member publish its first manifest. Only a shrunk list counted as an interruption; a grown one counted as "not ready" and voided the round. The previous proof could not be renewed before it ran out: first `proof_headroom`, then `proof_missing` or `proof_expired`.
+3. In the join's material step the new member received only the material of the member that invited it; the other sources send theirs in their own next full pass, once they see the new member. The join checked its material once, right after it saw its membership, stopped at `received_manifest` ("never received"), and returned success with `MaterialsReady=false`.
+
+The first two are the same class of problem as decisions 1 and 7: normal pending replication read as a negative verdict. A fourth, the new member's 404 counted as a negative vote, is already fixed under ADR 0137 decision 7: it casts no vote.
+
+16. **A member list that changes during a pass, probe, self-check or proof is the next round's work, not a negative verdict.** The rule is the one between passes:
+    - When the list read at the end still holds this member (the same ID and the same source address), the round's outcome is pending: it does not close the member, and the next round starts from the new list. When this member is absent from the list, or its source address changed, it still closes.
+    - When a proof's closing grant finds every member it already observed unchanged and only new members added, or only a source that just published its first manifest beside unchanged pointers it already read, the proof is interrupted (no answer): no negative verdict, and the next proof reads the new list and pointers. A list that only shrank is still an interruption. A known member whose key changed, a replaced member, or a pointer already read that changed is still a negative verdict.
+    - A round's failure falls into a closed set of typed outcomes: six pending outcomes (references newer than the publication, a skipped member that has not received the manifest, a checkpoint, an unreachable member, no verdict, a changed member list) do not close; this member's absence from the list, the caller's cancellation, a typed negative verdict, and a failure nothing classifies close. A failure nothing classifies still closes (the safe default), but under its own outcome id `unclassified`, which is logged and no longer mixed with negative verdicts. A new kind of failure first gets an outcome in this set.
+
+17. **A join waits within its own deadline for its material; when the deadline passes while it still waits, the join fails with a code.** After the join sees its membership it checks its material, and when that is not ready:
+    - It checks again only when the check stopped at a step that waits for replication: this member never received a source's manifest (`received_manifest` with "never received" as the cause), it sees fewer than two members, no source has published a manifest yet, or no answer (a leader change, or a member list or publication that changed during the check). It checks every 2 seconds.
+    - A stop at any other step (bytes that differ, wrong consumer paths, this member not in the list, an error nothing classifies) ends the join at once with `CLUSTER_JOIN_MATERIALS_NOT_READY`, with the step it stopped at and the source as parameters.
+    - When the join's deadline passes while it still waits, the join fails with `CLUSTER_JOIN_MATERIALS_PENDING`, with the step, the source it waited for and the seconds waited. It no longer returns success with `MaterialsReady=false`: a finished join has its material (as ADR 0137 decision 9 expects).
+
+**Trade-offs.**
+
+- **The join waits for its material, or returns first and a later step waits.** Returning first would mean "join finished" no longer says the new member can take one member's fault, and every caller would have to wait again; the join already has a deadline, and waiting within it adds no new wait.
+- **A new member is an interruption, or a negative verdict.** A new member has no material yet and has published no manifest the proof read; its arrival says nothing about any member's bytes. Treating it as negative is exactly what took the whole cluster down while a member joined. A known member whose key changed, or a replaced one, is different: a source or grant the proof read has changed, and that is still negative.
+- **A failure nothing classifies closes, or passes.** Passing would treat failures nobody has thought through as pending and could hide a real problem with the bytes; closing is the existing safe default, and this addendum only gives it a visible id.
+
+**Consequences.**
+
+- While a member joins, serving members no longer close business because the member list grew; only this member leaving the list closes it.
+- When a join finishes, the new member has received the material of every source; when it cannot, the join fails and says which source it waited for and at which step.
+- Two new codes, `CLUSTER_JOIN_MATERIALS_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
+
 <!-- translation-source-sha256: 078270991362084f017495d084cfd15c3762e7134b648426f4f0018ddb1c97d3 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
+
 <!-- translation-source-sha256: 8077c4bfee90d816c9b419d4eef8fd79c005638f2e9c726324a89d5564ae9fe0 ## Decision -->
+
 <!-- translation-source-sha256: a833e52955daccc0ec9e81a28eb970e70af3dff26220759f0ab236e87f2555e3 ## Trade-offs -->
+
 <!-- translation-source-sha256: 966e5aeed41fd6bab727d5645e1f9bb84ff7c4f74bc84da28223b626545b7495 ## Consequences -->
+
 <!-- translation-source-sha256: c54f9d4a5251175d511aff000e17d8819a7fbb90179b1a4643a2a0e2c61b4322 ## Addendum (2026-12-03): a member skipped during a publication is pending, and the receiver's refusals carry codes -->
+
 <!-- translation-source-sha256: dfa0994707f1933a742411b929e673a4baaa42bc153aa83840db6088f0c84152 ## Addendum (2026-12-04, ADR 0120): batch files and plugin packages are pending classes from the start -->
+
 <!-- translation-source-sha256: 3c7fe5225e62d23afecd1fed70b6e595910d5b928dc53b7d8aa263d2daab1ea6 ## Addendum (2026-12-05): of a benchmark's tokenizer references, only the managed kind is material -->
+
 <!-- translation-source-sha256: d4e2fe5770199f644925cf97b3acb6063262a0f26010fa2e2927114e53d15e6c ## Addendum (2026-12-07): benchmark detail is a pending class, and the reference check judges each source on its own -->
-<!-- translation-source-sha256: 93e74764d44823b8ea6270b4949af619bb2ff691bba2bb2ec07f832af1ebc3dd ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
+
+<!-- translation-source-sha256: 26927412e330efa5dbb26db93101eff8179316e5ca992233b8643a33b5e4ca4d ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
+
+<!-- translation-source-sha256: 22007d98c6b2e1c427ba3a358cbaefbc2020186ff495b2252ad67af59a163c70 ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->
