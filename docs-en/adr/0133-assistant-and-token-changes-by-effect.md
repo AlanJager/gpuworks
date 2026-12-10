@@ -70,6 +70,30 @@ Decision (definition change):
 
    Not covered: what a streamed answer (SSE, a log follow) writes after its first half second; the enterprise build's extension routes, which that build will cover the same way.
 
+## Supplement (2026-12-10): Each Action's Effect Is Declared, No Longer Derived from Its Routes (GWKS-1021)
+
+Context: decision 2 projects the DTO action fields and the console manifest's `actions` by "the highest effect among the action's routes", and decision 2 of the 2026-12-09 supplement adds the GETs that hand out a credential. The derivation looked only at the non-GET core routes and `credentialReads`, and came out too low in three places, so `read` and `recoverable` tokens were offered actions whose every request they would be refused:
+- Routes of any method (`*`) were skipped: `playground.use` is mounted only on `* /playground/v1/*` and derived as `read`, while its POST, judged by its route, is `irreversible`.
+- The routes do not show what the action does: the terminal of `nodes.terminal` takes a login session only, the `/v1` routes of `batches.submit` are not core routes, and `apikeys.manage_all` is only checked by handlers on part of a request.
+- Actions with no routes yet (`tenants.manage`, `held_actions.*`, `audit.read`, `audit.verify`) were all derived as `read`.
+
+How a request is judged by its route (`tokensWithinScope`) is not affected; these tokens never got those operations. What was wrong is what they were offered.
+
+Decision (definition change):
+
+1. **Each action declares its effect in `internal/server/api/action_effects.go`**; the DTO action fields, the console manifest's `actions` and `Claims.Offers` all read this table, replacing decision 2's "projected by the highest effect among the action's routes" and the last sentence of decision 2 of the 2026-12-09 supplement. An action with no row is treated as `irreversible`.
+2. **A declared effect is not below its core routes**: a route of any method (`*`) counts as a GET and as every method `route_effects.go` registers for the same path, and a GET that hands out a credential counts as `credentialReads` says. A row equal to its routes gives no reason; a row above its routes, or for an action with no core route, states the reason in the row.
+3. **Actions with no route of their own, or whose routes do not show what they do**, follow decision 1's "when in doubt, `irreversible`":
+   - `irreversible`: `playground.use` (the derived effect corrected, no reason needed), `nodes.terminal`, `batches.submit`, `apikeys.manage_all`, `tenants.manage`, `held_actions.decide`, `held_actions.collect`, `held_actions.cancel`.
+   - `read`: `batches.read_all`, `audit.read`, `audit.verify`, `held_actions.read`.
+   When a waiting route goes in, it is checked against decision 2: a route higher than the row means the row has to be raised.
+4. **Behaviour change**: `read` and `recoverable` tokens are no longer offered the eight `irreversible` actions above (the console manifest's `actions`, and the DTO fields projected from those actions). Login sessions and `write` tokens are unchanged; which requests pass is unchanged.
+5. **Guards**:
+   - `TestEveryActionHasADeclaredEffect`: every action of the vocabulary has a row, and the table has no row for anything outside it.
+   - `TestDeclaredActionEffectsAreNotBelowTheirRoutes`: checks each row against decision 2, and an action of a `/v1` batch write route cannot be `read`.
+   - `TestActionsBeyondTheirRoutesAreIrreversible`: the lists above written out by hand, so lowering a row back to `read` fails.
+   - `TestConsoleManifestActionsStayWithinTheTokensScope`: what the manifest offers for each action equals what its declared effect allows; the exemption it kept for these actions is removed.
+
 <!-- translation-source-sha256: 12ec270b71d7a0403ecabab2d27c49490ef13670adc13871e828d4c8c5d03bd0 # ADR 0133: The AI Assistant, MCP and Platform Tokens Change the Platform by Each Route's Effect; the Assistant Has Four Permission Modes, and Changes That Need Confirmation Go to the User Statelessly -->
 
 <!-- translation-source-sha256: 789a69fb93b2bb91ac330a586e539c1afa618a0840e753f083de770d2cb0d729 ## Context -->
@@ -80,4 +104,6 @@ Decision (definition change):
 
 <!-- translation-source-sha256: 9aa0cec20bf6f9bdff37b3709c9d87980f0f6ca6ae9a27dc1ad2d8d23a4a52c5 ## Verification -->
 
-<!-- translation-source-sha256: 6645526e2f736ee9669f8a5ff1391038e3f58b95a13aafa9adaabd4e9d9ee412 ## Supplement (2026-12-09): A GET That Hands Out a Credential or Opens a Session Is Not a Read (GWKS-1020) -->
+<!-- translation-source-sha256: f14227c5abe078e3cbcdaf1ae95aba6fc8b836c3a8d7b6b3c81e3cb5bcfe302f ## Supplement (2026-12-09): A GET That Hands Out a Credential or Opens a Session Is Not a Read (GWKS-1020) -->
+
+<!-- translation-source-sha256: 44487a8a870eee41d46f59a2e53660b30bb02fa650dc16bf6d16d28358727c3b ## Supplement (2026-12-10): Each Action's Effect Is Declared, No Longer Derived from Its Routes (GWKS-1021) -->
