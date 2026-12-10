@@ -904,7 +904,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0116-storage-remount-on-demand.md) · 2026-12-03
 
-**状态** 提议中
+**状态** 提议中；2026-12-10 补充决策 5（节点间模型复制遇到重新挂载只重试一次，GWKS-1048），随修复实施
 
 ## ADR 0117
 
