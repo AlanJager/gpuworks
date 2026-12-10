@@ -79,12 +79,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			seriesOf[version.Name] = series
 		}
 	}
-	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
+	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 61 {
-		t.Fatalf("versions = %d, want 61", len(versions))
+	if len(versions) != 62 {
+		t.Fatalf("versions = %d, want 62", len(versions))
 	}
 	for name, version := range versions {
 		dgpu := version.Capabilities.DGPU
@@ -114,6 +114,9 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	}
 	if basalt := seriesOf["cuda13.0-basalt0.7.0-r1"]; basalt.Engine != "callable" || basalt.Framework != "cuda" || basalt.Name != "Basalt · CUDA" || versions["cuda13.0-basalt0.7.0-r1"].EngineVersion != "0.7.0" {
 		t.Fatalf("basalt series = %+v, version %+v", basalt, versions["cuda13.0-basalt0.7.0-r1"])
+	}
+	if q4f := seriesOf["cuda12.8-qwen4fast0.4.0-r1"]; q4f.Engine != "callable" || q4f.Framework != "cuda" || q4f.Name != "qwen4_fast · CUDA" || versions["cuda12.8-qwen4fast0.4.0-r1"].EngineVersion != "0.4.0" {
+		t.Fatalf("qwen4_fast series = %+v, version %+v", q4f, versions["cuda12.8-qwen4fast0.4.0-r1"])
 	}
 	if llama := seriesOf["metal15.0-llama.cpp-b11617-r1"]; llama.Engine != "callable" || llama.Framework != "metal" || llama.Name != "llama.cpp · Metal" || versions["metal15.0-llama.cpp-b11617-r1"].EngineVersion != "b11617" {
 		t.Fatalf("llama.cpp series = %+v, version %+v", llama, versions["metal15.0-llama.cpp-b11617-r1"])

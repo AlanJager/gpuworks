@@ -113,7 +113,7 @@ The agent reports the vendor tool's topology output with each node status (every
 | Vendor | Source | Topology obtained |
 |---|---|---|
 | NVIDIA | `nvidia-smi topo -m` | Link matrix (NV# is high-speed; also PIX/PXB/NODE/PHB/SYS) and CPU affinity |
-| Ascend | `npu-smi info -t topo` | Link matrix (HCCS, and SIO between the two chips of a 910C card, are high-speed) |
+| Ascend | `npu-smi info -t topo` | Link matrix (HCCS, SIO between the two chips of a 910C card, and UB on the 950 series are high-speed) and CPU affinity |
 | PPU | `ppu-smi topo -m` | Link matrix (ICN# is high-speed) |
 | Kunlun | `xpu-smi topo -m` | Link matrix (XL, XPULink, is high-speed) and CPU affinity |
 | Hygon | The Link Type table and per-card NUMA lines of `hy-smi --showtopo` | Link matrix: XGMI and HSW (through the HSL switches, as on 8-card BW hosts) are high-speed; `PCIE` does not say the path, so it is classed by the two cards' NUMA nodes as within one NUMA node (NODE) or across CPUs (SYS). An hy-smi without `--showtopo` gives NUMA groups only |
@@ -121,7 +121,7 @@ The agent reports the vendor tool's topology output with each node status (every
 | AMD | No link matrix | The cards' NUMA groups only |
 | Apple | Not collected | One unified-memory card, no inter-card topology |
 
-Output that does not parse never replaces a stored link matrix; a node that has never produced a matrix keeps the NUMA groups its cards report.
+Output that does not parse never replaces a stored link matrix; a node that has never produced a matrix keeps the NUMA groups its cards report. When a card has no NUMA node from PCIe sysfs (`NUMANode < 0`, such as UB-attached 950DT cards or some VM/container setups), the agent first uses any `NUMA Affinity` column in the topology output; when that column is absent, it matches `CPU Affinity` against the host's `/sys/devices/system/node/node*/cpulist` and fills `NUMANode` only when the CPU set falls unambiguously within a single NUMA node (leaving multi-NUMA or missing-sysfs cases unknown).
 
 ## GPU Models and Architectures
 
@@ -173,6 +173,6 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
 
-<!-- translation-source-sha256: 0a4a398a893c180a841693c891af27453693c78f056a7bd867dc44fd78563a69 ## Inter-card Topology -->
+<!-- translation-source-sha256: 81e9ea82c7c583b54feb422656b04a1a39a2767481d94e8edb435ea0dac0acf2 ## Inter-card Topology -->
 
 <!-- translation-source-sha256: d00c2a58e70ba70b69cf9e58cacffd44dda830a3706a993446f26e49935a1520 ## GPU Models and Architectures -->

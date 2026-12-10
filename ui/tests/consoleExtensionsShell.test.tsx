@@ -413,3 +413,45 @@ test("an admin-only card is not shown to a viewer who is not an administrator", 
   assert.ok(await screen.findByRole("region", { name: "Audit clock" }));
   assert.equal(screen.queryByRole("region", { name: "Admin clock" }), null);
 });
+
+test("navGroupsFor keeps an entry that needs an action only when the viewer may take it, and drops a group left empty", async () => {
+  const { navGroupsFor } = await import("../src/navigation.tsx");
+  const groups = [
+    { id: "a", items: [{ key: "/free", icon: null, labelKey: "x" }, { key: "/gated", icon: null, labelKey: "y", action: "tenants.manage" }] },
+    { id: "b", labelKey: "z", items: [{ key: "/only-gated", icon: null, labelKey: "w", action: "tenants.manage" }] },
+  ];
+  assert.deepEqual(navGroupsFor(groups, new Set()).map((g) => [g.id, g.items.map((i) => i.key)]), [["a", ["/free"]]]);
+  assert.deepEqual(navGroupsFor(groups, new Set(["tenants.manage"])).map((g) => [g.id, g.items.map((i) => i.key)]),
+    [["a", ["/free", "/gated"]], ["b", ["/only-gated"]]]);
+});
+
+test("useConsoleActions lists no action until the manifest answers, and none when it cannot be read", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  const seen: string[] = [];
+  function Probe() {
+    const { actions, settled } = useConsoleActions();
+    seen.push(`${settled}:${[...actions].join(",")}`);
+    return <p>{settled ? `settled ${[...actions].join(",") || "none"}` : "pending"}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    render(<Probe />);
+    assert.ok(screen.getByText("pending"));
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] });
+    assert.ok(await screen.findByText("settled tenants.manage"));
+    assert.ok(seen.every((s) => s.startsWith("true:") || s === "false:"), `no action before the answer: ${seen.join(" ")}`);
+    cleanup();
+
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreadable"); };
+    render(<Probe />);
+    assert.ok(await screen.findByText("settled none"));
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});

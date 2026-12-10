@@ -1543,6 +1543,12 @@
       }
     },
     {
+      "term_en": "Tenant Capacity",
+      "translations": {
+        "zh": "租户容量"
+      }
+    },
+    {
       "term_en": "Account State",
       "translations": {
         "zh": "账号状态"

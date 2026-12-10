@@ -637,6 +637,18 @@ func TestConformance(t *testing.T) {
 - **掉线与覆盖**：上限永不失效。管理员可以按条目删除一行或调高它（`State.Override`，调低或不变被拒）；`gpuworks plugin pstate clear <id> count_limits` 离线清掉整张表。
 - **没有行时**：计数器什么都不读，没有任何写入或启动被拒，答案与没有这种表时相同。
 
+### 租户容量
+
+`tenant_capacity` 是一种限制类推送表（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11.4），扩展用它定下这台安装最多能有多少个租户：
+
+- **谁能推**：与 `count_limits` 相同，只有编译模块，在 `Host.DeclarePushedState` 里声明后经 `Host.PushState` 推；`pkg/extapi` 定义表体 `TenantCapacityV1`，只在 `extapi.ModuleTableKinds` 里，插件包既不能要求也不能推送它。
+- **表**：整张表一条：`{max_tenants, refuse}`。`max_tenants` 是 1 到 2^53−1 的整数，数的是全部租户（默认租户在内），`null` 或不给表示这一方不设上限；`refuse` 是超出时给出的通知 `{code, params}`，只能用模块声明的码（否则 `PLUGIN_STATE_NOT_OWNER`）。schema 1 之外的字段由严格解码拒绝；以后的版本只加字段。
+- **合并**：多个所有者取最小的 `max_tenants`（`mergeMin`），带上那一方的 `refuse`，相同时取所有者 id 在前的那一方；不设上限的一方放不松别的一方。没有人设上限时快照为 nil。
+- **持久化**：`pstate_tenant_capacity`，每个所有者一行（`max_tenants` 可为 NULL，通知码），通知参数是 `pstate_notice_param` 的行；迁移 317 给已有的库建表。
+- **热路径**：`State.TenantCapacity()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`），拒绝是预先建好的 `*messages.ProductError`。
+- **掉线与覆盖**：容量永不失效。管理员可以删除条目 `max_tenants` 或调高它（`State.Override`，调低或不变被拒），所有者再推并改了容量时覆盖被取代；`gpuworks plugin pstate clear <id> tenant_capacity` 离线清掉整张表。
+- **执行**：`POST /api/v1/tenants` 在建租户的写事务里数租户行，到了容量时回 409，码与参数就是 `refuse`（`store.CreateTenant` 的 `TenantLimit`）；`GET /api/v1/tenants` 的 `actions.can_create` 与 `create_refusal` 由同一个容量算出。它只限制新建租户，调低到已有的租户数之下不动任何已有的租户，读与改名照常。契约测试是 `internal/testenv/extmodule/contract_tenant_capacity_test.go` 的 `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest`。
+
 ## 开源代码不做的事
 
 - 不解释任何功能键，不按版本名分支；核心代码不点名任何功能。

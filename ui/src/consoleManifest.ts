@@ -58,7 +58,8 @@ export interface ConsoleManifest {
   platform?: ConsolePlatform;
   // The core actions ("deployments.create", ...) the viewer may take now,
   // computed by the server (its role ceiling less the action restrictions),
-  // for hiding the entries it may not use; no page reads it yet.
+  // for hiding the entries it may not use (a nav item's action, through
+  // useConsoleActions: the tenants page reads tenants.manage).
   actions: string[];
 }
 

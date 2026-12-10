@@ -164,7 +164,7 @@ func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, member := disabledAccountUser(t, rig, "member")
 	wantMe := func(name string, may bool) string {
-		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"can_set_display_name":%t,"password_policy":{"min_length":8,"max_length":128}}`, user.ID, name, may)
+		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"can_set_display_name":%t,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`, user.ID, name, may)
 	}
 	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantMe("", true) {
 		t.Fatalf("me = %d\n got: %s\nwant: %s", rec.Code, rec.Body, wantMe("", true))

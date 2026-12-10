@@ -112,7 +112,7 @@ agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 
 | 厂商 | 来源 | 得到的拓扑 |
 |---|---|---|
 | NVIDIA | `nvidia-smi topo -m` | 链路矩阵（NV# 为高速互联，另有 PIX/PXB/NODE/PHB/SYS）与 CPU 亲和性 |
-| 昇腾 | `npu-smi info -t topo` | 链路矩阵（HCCS、910C 同卡两芯片间的 SIO 为高速互联） |
+| 昇腾 | `npu-smi info -t topo` | 链路矩阵（HCCS、910C 同卡两芯片间的 SIO、950 系列的 UB 为高速互联）与 CPU 亲和性 |
 | PPU | `ppu-smi topo -m` | 链路矩阵（ICN# 为高速互联） |
 | 昆仑芯 | `xpu-smi topo -m` | 链路矩阵（XL 即 XPULink 为高速互联）与 CPU 亲和性 |
 | 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
@@ -120,7 +120,7 @@ agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 
 | AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
 | Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
 
-解析不了的输出不覆盖已存的链路矩阵；从未得到矩阵的节点保存上报的各卡 NUMA 分组。
+解析不了的输出不覆盖已存的链路矩阵；从未得到矩阵的节点保存上报的各卡 NUMA 分组。当某张卡未从 PCIe sysfs 读到 NUMA（`NUMANode < 0`，如 UB 直连的 950DT 或部分虚拟化/容器环境）时，agent 优先采用拓扑表中的 `NUMA Affinity`；若拓扑未提供 NUMA 列，则按拓扑中的 `CPU Affinity` 对照宿主 `/sys/devices/system/node/node*/cpulist` 推导，仅在亲和 CPU 严格落入唯一 NUMA 节点时补全（跨多 NUMA 或无 sysfs 时保持未知）。
 
 ## GPU 型号与架构
 

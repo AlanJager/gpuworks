@@ -10,6 +10,8 @@ export interface NavItem {
   also?: string[];
   /** Set on an extension's entry whose feature the server reports locked: it opens the locked page. */
   locked?: boolean;
+  /** The core action the entry's page needs; the menu shows the entry only when the console manifest lists it. */
+  action?: string;
 }
 
 export interface NavGroup {
@@ -65,8 +67,22 @@ export const navGroups: NavGroup[] = [
     { key: "/apikeys", icon: icon(ConsoleIcon.apiKeys), labelKey: "navigation.apiKeys" },
     { key: "/logs", icon: icon(ConsoleIcon.logs), labelKey: "navigation.logs" },
     { key: "/settings", icon: icon(ConsoleIcon.settings), labelKey: "navigation.settings" },
+    // Only a platform administrator manages tenants: the manifest lists
+    // tenants.manage to them alone (ADR 0136 decision 11.7).
+    { key: "/tenants", icon: icon(ConsoleIcon.tenants), labelKey: "tenants:menu", action: "tenants.manage" },
   ] },
 ];
+
+/**
+ * navGroupsFor drops the entries whose action the viewer may not take, as
+ * the console manifest lists them; a group left with no entries is dropped
+ * too.
+ */
+export function navGroupsFor(groups: readonly NavGroup[], actions: ReadonlySet<string>): NavGroup[] {
+  return groups
+    .map((group) => ({ ...group, items: group.items.filter((item) => !item.action || actions.has(item.action)) }))
+    .filter((group) => group.items.length > 0);
+}
 
 function pathSection(pathname: string) {
   return pathname.split("/")[1] || "";

@@ -149,6 +149,19 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
+  # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
+  # release binaries on the CUDA 12.8 runtime they are built against, with the
+  # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
+  # engines for Qwen4-35B-A3B: qwen4_fast (sm_120a) and qwen4_fast_iq
+  # (sm_86/sm_89/sm_120).
+  - id: cuda12.8-qwen4fast0.4.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:0cdb8b0983b348bb9d91b5e7aff9e7d7de5e302f8971c9e294744be0e545529f
+    platforms: [linux/amd64]
+    manual_only: true
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann

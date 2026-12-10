@@ -170,6 +170,8 @@ read GET /api/v1/storages/{id}/files
 read GET /api/v1/storages/{id}/files/download
 read GET /api/v1/storages/{id}/model-files
 read GET /api/v1/telemetry/export
+read GET /api/v1/tenants
+read GET /api/v1/tenants/{id}
 read GET /api/v1/terminal/sessions
 read GET /api/v1/usage-report
 read GET /api/v1/usage-report/preview

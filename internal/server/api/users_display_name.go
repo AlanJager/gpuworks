@@ -112,6 +112,11 @@ func (a *apiHandlers) meOf(r *http.Request, claims auth.Claims, session bool) (d
 			return dto.Me{}, err
 		}
 	}
+	tenant, err := a.d.Store.TenantByID(r.Context(), claimsTenant(claims))
+	if err != nil {
+		return dto.Me{}, err
+	}
 	return dto.Me{ID: claims.UserID, Username: claims.Username, DisplayName: claims.DisplayName, Role: claims.Role,
-		LocalAdmin: claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy()}, nil
+		LocalAdmin: claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy(),
+		Tenant: dto.MeTenant{ID: uint64(tenant.ID), Slug: tenant.Slug, Name: tenant.Name, SignInPath: tenantSignInPath(tenant)}}, nil
 }

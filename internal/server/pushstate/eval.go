@@ -64,6 +64,10 @@ type Combined struct {
 	// read; nil when no row is in force.
 	countRows   map[string]countlimit.Limit
 	countLimits *countlimit.Limits
+
+	// tenantCapacity is the lowest tenant capacity of every owner, which
+	// the creation of a tenant reads; nil when no owner sets one.
+	tenantCapacity *TenantCapacity
 }
 
 // capacitySnap is the core capacity selection's last outcome: the caps it
@@ -124,6 +128,7 @@ type Evaluator interface {
 	Banners(admin bool) []Banner
 	ActionRestrictions() *auth.ActionRestrictions
 	CountLimits() *countlimit.Limits
+	TenantCapacity() *TenantCapacity
 }
 
 var _ Evaluator = (*State)(nil)
@@ -139,6 +144,19 @@ func (s *State) ActionRestrictions() *auth.ActionRestrictions { return s.cur.Loa
 // path and the write checks read them through countlimit.Counter; nil
 // limits nothing.
 func (s *State) CountLimits() *countlimit.Limits { return s.cur.Load().countLimits }
+
+// TenantCapacity is the tenant capacity in force (ADR 0136 decision 11.4):
+// at most Max tenants, the default tenant counted, and the pre-built
+// refusal of a creation past it, the pushing owner's notice.
+type TenantCapacity struct {
+	Max    int64
+	Refuse *messages.ProductError
+}
+
+// TenantCapacity is the tenant capacity in force (ADR 0136 decision 11.4),
+// every owner's combined by the lowest: one atomic load. The creation of a
+// tenant and the tenant list read it; nil sets no capacity.
+func (s *State) TenantCapacity() *TenantCapacity { return s.cur.Load().tenantCapacity }
 
 // Availability answers featuregate.Source: one atomic load and one map
 // lookup. A key no installed package answers for is locked with

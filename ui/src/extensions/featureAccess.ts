@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useSyncExternalStore } from "react";
 import { consoleManifestApi, type ConsoleBanner, type ConsoleFeature, type ConsolePlatform, type FeatureAccess } from "../consoleManifest";
+import { subscribeSessionChanges } from "../session";
 
 /**
  * Availability is how the console shows one feature-keyed entry. "pending"
@@ -19,6 +20,8 @@ interface Snapshot {
   banners: readonly ConsoleBanner[];
   /** The limit on the whole server; absent while nothing is limited. */
   platform?: ConsolePlatform;
+  /** The core actions the viewer may take now, as the manifest lists them. */
+  actions: ReadonlySet<string>;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -27,7 +30,8 @@ const PENDING: Availability = { access: "pending" };
 const HIDDEN: Availability = { access: "hidden" };
 
 const NO_BANNERS: readonly ConsoleBanner[] = [];
-let snapshot: Snapshot = { status: "idle", features: new Map(), banners: NO_BANNERS };
+const NO_ACTIONS: ReadonlySet<string> = new Set();
+let snapshot: Snapshot = { status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS };
 let generation = 0;
 const listeners = new Set<() => void>();
 
@@ -63,12 +67,13 @@ export function loadConsoleManifest(): Promise<boolean> {
         features: new Map((manifest.features ?? []).map((feature) => [feature.key, feature])),
         banners: manifest.banners ?? NO_BANNERS,
         platform: knownPlatform(manifest.platform),
+        actions: new Set(manifest.actions ?? []),
       });
       return true;
     },
     () => {
       if (mine !== generation) return false;
-      if (snapshot.status !== "ready") publish({ status: "failed", features: new Map(), banners: NO_BANNERS });
+      if (snapshot.status !== "ready") publish({ status: "failed", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
       return false;
     },
   );
@@ -97,9 +102,10 @@ function pageVisible(): boolean {
 /**
  * watchManifest keeps the manifest fresh once something has read it: a read
  * when the page shows again, a read every MANIFEST_REFRESH_MS while it shows,
- * and a read when another page of this browser says it changed what the
- * server makes available (refreshConsoleManifest). A hidden page reads on
- * none of them until it shows.
+ * a read when another page of this browser says it changed what the server
+ * makes available (refreshConsoleManifest), and a read when someone signs in,
+ * in this page or another, since the manifest answers for the signed-in
+ * user. A hidden page reads on none of them until it shows.
  */
 function watchManifest() {
   if (stopWatching || typeof document === "undefined") return;
@@ -109,9 +115,11 @@ function watchManifest() {
   const peers = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(MANIFEST_CHANNEL);
   if (peers) peers.onmessage = reread;
   channel = peers;
+  const stopSessions = subscribeSessionChanges((change) => { if (change === "authenticated") reread(); });
   stopWatching = () => {
     document.removeEventListener("visibilitychange", reread);
     clearInterval(timer);
+    stopSessions();
     peers?.close();
     channel = undefined;
     stopWatching = undefined;
@@ -205,9 +213,40 @@ export function useConsolePlatform(): PlatformState {
   return { platform: current.platform, settled: current.status === "ready" || current.status === "failed" };
 }
 
+/**
+ * ConsoleActions are the core actions ("tenants.manage", ...) the viewer may
+ * take now, as the server's console manifest lists them. settled is false
+ * until the manifest has answered or failed; until then, and when it
+ * cannot be read, no action is listed, so an entry that needs one stays
+ * hidden: the server refuses the action either way.
+ */
+export interface ConsoleActions {
+  actions: ReadonlySet<string>;
+  settled: boolean;
+}
+
+/** useConsoleActions returns the viewer's core actions, reading the manifest if nothing has asked yet. */
+export function useConsoleActions(): ConsoleActions {
+  const current = useSyncExternalStore(subscribe, () => snapshot, () => snapshot);
+  useEffect(() => {
+    if (snapshot.status === "idle") void loadConsoleManifest();
+  }, []);
+  return { actions: current.actions, settled: current.status === "ready" || current.status === "failed" };
+}
+
+/**
+ * forgetConsoleManifest drops the signed-out user's answer, so nothing it
+ * granted shows to whoever signs in next before the server has answered for
+ * them (fail closed); the next reader, or the sign-in, reads it again.
+ */
+export function forgetConsoleManifest() {
+  generation++;
+  publish({ status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
+}
+
 /** resetConsoleManifestForTest forgets the manifest, so the next test reads it again. */
 export function resetConsoleManifestForTest() {
   stopWatching?.();
   generation++;
-  publish({ status: "idle", features: new Map(), banners: NO_BANNERS });
+  publish({ status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
 }
