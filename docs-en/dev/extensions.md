@@ -307,7 +307,7 @@ A banner source can give a banner an `AckKey` so that the people who see it can 
 
 The console reads the manifest when something first needs it, and the whole page shares that answer. From then on a visible page reads it again every 60 seconds, and once more when it goes from hidden to visible; a hidden page reads nothing. So when another browser or another user changes availability, or a limit begins or ends with time, an open page follows within a minute. After an overlay page does something that changes availability (for example, the limiting module's own page lifts the limit), it calls the SDK's `refreshConsoleManifest` to read it again: the menus, locked pages, banners and the notice above every page in that tab follow the new answer without a page reload; once the new answer shows, it tells the other tabs of the same browser through a `BroadcastChannel`, and a visible tab reads again at once while a hidden one reads when it shows again. The promise it returns resolves to `true` once the new answer is shown, and to `false` when the read failed (the last answer stays) or a newer read replaced it; it never rejects, and a read sent earlier that answers later never overwrites a newer one. Call it once the manifest has answered, as it always has while an overlay page shows: a call made while the first read is still out replaces that read, and if the call then fails the console has no answer and hides every feature-keyed entry.
 
-To pick one of a set of values (a few hundred options the server sends, for example), use the console's own searchable drop-down that the SDK re-exports: `Combobox` and its parts `ComboboxInput`, `ComboboxTrigger`, `ComboboxContent`, `ComboboxList`, `ComboboxItem` and `ComboboxEmpty`, rather than writing another one in the UI module.
+To pick one of a set of values (a few hundred options the server sends, for example), use the console's own searchable drop-down that the SDK re-exports: `Combobox` and its parts `ComboboxInput`, `ComboboxTrigger`, `ComboboxContent`, `ComboboxList`, `ComboboxItem` and `ComboboxEmpty`, rather than writing another one in the UI module. For a handful of options that need no search (a list filter, for example), use the plain `Select` and its parts `SelectTrigger`, `SelectContent` and `SelectItem`.
 
 The SDK carries a major version, `SDK_MAJOR` (1 for now), which goes up only when an export is removed or changes meaning; adding an export leaves it alone, and `ui/tests/consoleExtensionsSdk.test.ts` pins the export list. Files go through the SDK's `downloadFile`, `saveBlob` and `sendForm`:
 
@@ -689,7 +689,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: e53f9f4c8d2db5da9a4d787418507e185a29d95758a115aeb5a4707dcdc3ac89 ### Availability of the whole server -->
 
-<!-- translation-source-sha256: f4fc1af6b49c42a5a354500bff1756ba609dfce5438c37e8e3c1433d5ce8b2e0 ## Console overlay -->
+<!-- translation-source-sha256: 14215ac12db3c6602cabb1546a8555295e72ff423bddd906186763b76352601c ## Console overlay -->
 
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 
