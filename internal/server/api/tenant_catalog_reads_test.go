@@ -168,3 +168,112 @@ func TestTenantCatalogModelsAreReadWithoutTheirFleetPresence(t *testing.T) {
 		}
 	}
 }
+
+// The image catalog is the platform's and the same for every tenant, but
+// what uses an image and which nodes hold it are not: a second tenant's
+// administrator and member read reference_count over their tenant's own
+// deployments and unfinished instances (and the catalog's models bound to
+// the image), and no per-node rows. The default tenant's callers count
+// every tenant's and see every node.
+func TestTenantCatalogImagesCountOnlyTheTenantsReferences(t *testing.T) {
+	rig := newCatalogTenantRig(t)
+	const ref = "example/runner:1"
+	image, err := rig.st.UpsertImage(&store.Image{ImageRef: ref, Name: "runner", Engine: "vllm", Enabled: true, Source: "custom"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := rig.st.UpsertImageNode(&store.ImageNode{ImageVersionID: image.ID, NodeID: rig.node.ID, State: store.ImageStatePresent}); err != nil {
+		t.Fatal(err)
+	}
+	for i, tenant := range []store.TenantID{store.DefaultTenantID, store.DefaultTenantID, 2} {
+		if err := rig.st.DB().Create(&store.Deployment{TenantID: tenant, OwnerAccountID: 1, Name: "d" + itoa(uint(i)), State: "running", Image: ref}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	read := func(bearer, path string) string {
+		t.Helper()
+		rec := rig.do(bearer, http.MethodGet, path, "")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
+		}
+		return strings.TrimSpace(rec.Body.String())
+	}
+	series := "/api/v1/images/" + itoa(image.SeriesID)
+	platform := read(rig.session, series)
+	var held struct {
+		Versions []struct {
+			Nodes []struct {
+				UpdatedAt string `json:"updated_at"`
+			} `json:"nodes"`
+		} `json:"versions"`
+	}
+	if err := json.Unmarshal([]byte(platform), &held); err != nil || len(held.Versions) != 1 || len(held.Versions[0].Nodes) != 1 {
+		t.Fatalf("the default tenant's image = %s (%v)", platform, err)
+	}
+	version := func(references, nodes string) string {
+		return `{"id":` + itoa(image.ID) + `,"series_id":` + itoa(image.SeriesID) + `,"purpose":"inference","name":"runner","engine":"vllm","framework":"","image_ref":"example/runner:1","source":"custom","deprecated":false,"enabled":true,"rolling_tag":false,"upstream_gone":false,"effective_enabled":true,` +
+			`"reference_count":` + references + `,"local_runtime_size_bytes":0,"local_size_known_nodes":0,"present_nodes":1,"total_nodes":1` + nodes + `}`
+	}
+	seriesOf := func(versions string) string {
+		return `{"id":` + itoa(image.SeriesID) + `,"name":"runner","engine":"vllm","purpose":"inference","source":"custom","enabled":true,"version_count":1,"present_nodes":1,"total_nodes":1` + versions + `}`
+	}
+	nodes := `,"nodes":[{"node_uuid":"` + rig.node.UUID + `","node_name":"fleet-no","node_state":"online","state":"present","updated_at":"` + held.Versions[0].Nodes[0].UpdatedAt + `"}]`
+	for _, c := range []struct {
+		who, bearer, references, nodes string
+	}{
+		{"the default tenant's administrator", rig.session, "3", nodes},
+		{"tenant 2's administrator", rig.admin2, "1", ""},
+		{"tenant 2's member", rig.member2, "1", ""},
+	} {
+		if got, want := read(c.bearer, series), seriesOf(`,"versions":[`+version(c.references, c.nodes)+`]`); got != want {
+			t.Errorf("%s: image = %s, want %s", c.who, got, want)
+		}
+		if got, want := read(c.bearer, "/api/v1/images/versions"), `{"items":[`+version(c.references, "")+`],"total":1}`; got != want {
+			t.Errorf("%s: image versions = %s, want %s", c.who, got, want)
+		}
+		if got, want := read(c.bearer, "/api/v1/images"), `{"items":[`+seriesOf("")+`],"total":1}`; got != want {
+			t.Errorf("%s: images = %s, want %s", c.who, got, want)
+		}
+	}
+}
+
+// Every catalog read answers another tenant's callers as it answers the
+// default tenant's when the thing is missing, the method is wrong or no one
+// is signed in: a missing model, image or template is 404, a write on a
+// read route is 405, an anonymous read is 401.
+func TestTenantCatalogReadsRefuseAsForEveryone(t *testing.T) {
+	rig := newCatalogTenantRig(t)
+	const (
+		notFound      = `{"code":"NOT_FOUND","error":"not found"}`
+		notAllowed    = `{"code":"METHOD_NOT_ALLOWED","error":"Method Not Allowed"}`
+		authenticated = `{"code":"AUTHENTICATION_REQUIRED","error":"authentication required"}`
+	)
+	type refusal struct {
+		bearer, method, path string
+		code                 int
+		body                 string
+	}
+	var cases []refusal
+	// The default tenant's administrator and tenant 2's callers ask the same.
+	for _, bearer := range []string{rig.session, rig.admin2, rig.member2} {
+		cases = append(cases,
+			refusal{bearer, http.MethodGet, "/api/v1/models/999999", http.StatusNotFound, notFound},
+			refusal{bearer, http.MethodGet, "/api/v1/images/999999", http.StatusNotFound, notFound},
+			refusal{bearer, http.MethodGet, "/api/v1/inference-templates/model/acme/none", http.StatusNotFound, notFound},
+			refusal{bearer, http.MethodPut, "/api/v1/models/999999", http.StatusMethodNotAllowed, notAllowed},
+			refusal{bearer, http.MethodPut, "/api/v1/images/999999", http.StatusMethodNotAllowed, notAllowed},
+			refusal{bearer, http.MethodPut, "/api/v1/inference-templates/model/acme/none", http.StatusMethodNotAllowed, notAllowed},
+		)
+	}
+	cases = append(cases,
+		refusal{"", http.MethodGet, "/api/v1/models", http.StatusUnauthorized, authenticated},
+		refusal{"", http.MethodGet, "/api/v1/images", http.StatusUnauthorized, authenticated},
+		refusal{"", http.MethodGet, "/api/v1/inference-templates/index", http.StatusUnauthorized, authenticated},
+	)
+	for _, c := range cases {
+		rec := rig.do(c.bearer, c.method, c.path, "")
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != c.code || got != c.body {
+			t.Errorf("%s %s = %d %s, want %d %s", c.method, c.path, rec.Code, got, c.code, c.body)
+		}
+	}
+}

@@ -912,7 +912,7 @@ Failures leave the catalog unchanged. Handle the following errors:
 `POST /images/sync` over a catalog uploaded by hand, when the channel's catalog differs and `replace_uploaded=true` is absent, returns 409 `IMAGE_CATALOG_UPLOADED` (`params.current` and `params.latest` are the two catalog versions) and leaves the catalog unchanged.
 
 The version row's `rolling_tag`, `deprecated`, and `deprecated_since` describe rolling tags and deprecation status;
-`reference_count` counts deployments, unfinished instances, and models that reference the ref.
+`reference_count` counts deployments, unfinished instances, and models that reference the ref. The images are the platform's catalog and read the same in every tenant, but what uses an image and which nodes hold it do not: for a caller outside the default tenant, `reference_count` counts only its own tenant's deployments and unfinished instances (models, being the platform's catalog, count as before), and the version rows of a series' details carry no per-node `nodes`; `present_nodes` and `total_nodes` are unchanged.
 For the format and import rules, see [Image Catalog and Inference Image Families](image-families.md).
 
 ## Inference Templates (Inference Catalog/Templates)
@@ -3321,7 +3321,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 76495aa0a302fbe279f354b4207253de032639c11e8498c2041f1b8a373a248c ### Storage File Operation Scope and Errors -->
 
-<!-- translation-source-sha256: 76b6ce8b9decc9b2604f16ba3e4c717ab9ef6c3eda8d807391d4661ed1419371 ### Catalog Import Results -->
+<!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
 <!-- translation-source-sha256: 2cba2e26cb819bdaf3c15dd7db5aa284f2cbc2ff4ceff58f17581a7f57866e1e ## Inference Templates (Inference Catalog/Templates) -->
 

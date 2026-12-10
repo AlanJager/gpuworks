@@ -914,7 +914,7 @@ const importBody = {
 `POST /images/sync` 遇到手工上传的目录且渠道目录与它不同、又没带 `replace_uploaded=true` 时返回 409 `IMAGE_CATALOG_UPLOADED`（`params.current`、`params.latest` 是两个目录版本），目录不变。
 
 版本行的 `rolling_tag`、`deprecated`、`deprecated_since` 描述滚动 tag 与弃用状态；
-`reference_count` 统计引用该 ref 的部署、未结束实例与模型数。
+`reference_count` 统计引用该 ref 的部署、未结束实例与模型数。镜像是平台的目录，每个租户读到的相同，但谁在用、哪些节点上有不是：默认租户之外的调用方读到的 `reference_count` 只数自己租户的部署与未结束实例（模型是平台目录，照常计入），系列详情的版本行也不带逐节点的 `nodes`；`present_nodes`、`total_nodes` 照常。
 格式与导入规则见[镜像目录与推理镜像家族](image-families.md)。
 
 ## Inference Templates（推理目录/模板）
