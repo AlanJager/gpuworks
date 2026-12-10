@@ -470,30 +470,6 @@ func (d *Driver) Status(ctx context.Context, id string) (runtime.Status, error) 
 	return runtime.Status{Exists: true, Running: parts[0] == "true", ExitCode: exitCode}, nil
 }
 
-// Logs returns the container's log stream.
-func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	args := []string{"-n", d.ns, "logs"}
-	if follow {
-		args = append(args, "-f")
-	}
-	if tail > 0 {
-		args = append(args, "--tail", strconv.Itoa(tail))
-	}
-	args = append(args, id)
-	cmd := exec.CommandContext(ctx, "nerdctl", args...)
-	pr, pw := io.Pipe()
-	cmd.Stdout = pw
-	cmd.Stderr = pw
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	go func() {
-		err := cmd.Wait()
-		_ = pw.CloseWithError(err)
-	}()
-	return &procReadCloser{pr: pr, cmd: cmd}, nil
-}
-
 // Exec runs a command in the container.
 func (d *Driver) Exec(ctx context.Context, id string, cmd []string) ([]byte, error) {
 	args := append([]string{"-n", d.ns, "exec", id}, cmd...)

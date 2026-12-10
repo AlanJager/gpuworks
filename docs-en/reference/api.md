@@ -118,6 +118,7 @@ Every agent reports its status once a minute, which arrives as a `node` event wi
 the first in a window goes out at once and the rest collapse into one event, with an empty `key`, at the window's end. Other node changes (going online or offline, scheduling, deletion) are never coalesced.
 A new connection first gets a `node` event (`reason` `connected`) and a `ping`, then a `ping` (`event: ping`, `data: {}`) every 2 seconds. A `ping` names no resource and needs no refetch; it only shows that the connection still delivers. It is a named event rather than an SSE comment because an `EventSource` never hands comments to the page. On a connection that has sent a `ping`, the console treats about 4 seconds without any event as a dead connection (for example after the control-plane address moves to another member, when the old connection neither closes nor delivers), closes it and reconnects at once; a connection that has never sent a `ping` is not judged this way.
 `/api/v1/instances/{uuid}/logs` starts with the container's last 200 lines and then follows new output. While the agent of the instance's node is not connected it answers 503 with `Retry-After: 2`; clients wait that many seconds and open it again.
+When the follow ends (other than by the client leaving), the last event of the stream is `event: end` with `data` `{"code", "error", "params"?, "retry"}`: `code` says why, `error` is the English fallback, and `retry` is the server's decision on whether the client should open it again. `LOG_FOLLOW_CONTAINER_STOPPED` (the container is not running) and `LOG_FOLLOW_BROKEN` (the container runs but the runtime's log reader keeps ending right after it starts, `params` with `runtime` and `restarts`; the container's log file is most likely damaged, and only recreating the instance restores it) have `retry` `false`; `LOG_FOLLOW_UNAVAILABLE` (the agent could not open the container's log, `params.runtime`), `LOG_FOLLOW_NO_RUNTIME` (the node has no container runtime configured) and `LOG_STREAM_ENDED` (the agent gave no reason, as an older agent does) have `retry` `true`.
 
 For regular management resource endpoints that return `Content-Type: application/json`, send `Accept-Encoding: gzip` to enable gzip compression.
 Event streams, log streams, file transfers, and image transfers remain unchanged. WebSocket upgrades are unaffected.
@@ -3199,7 +3200,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
 
-<!-- translation-source-sha256: 3a990cb6219fe5d15c8f631f81f18a31ff63f7285c6fc31f992cf4bdd9907095 ### Real-Time Event Streams and Response Compression -->
+<!-- translation-source-sha256: 616b0c8cffdda9479be609ee90e3a5118004e4c7738ff0472d00d34e4cce472d ### Real-Time Event Streams and Response Compression -->
 
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 

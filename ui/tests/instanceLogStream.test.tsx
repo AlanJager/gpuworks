@@ -320,6 +320,47 @@ test("live: a refusal without Retry-After ends the stream, and Retry by keyboard
   await waitFor(() => assert.equal(screen.queryByText(i18n.t("instance.log.streamFailed"), { exact: false }), null));
 });
 
+// The reasons of an ended stream are product codes in the common namespace;
+// the other tests read instance events without it (their English fallbacks).
+function withCommonMessages(t: { after: (fn: () => void) => void }) {
+  i18n.addResourceBundle("en", "common", JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")));
+  t.after(() => i18n.removeResourceBundle("en", "common"));
+}
+
+test("live: an end the server says not to follow again shows its reason and a Retry, and is not asked again by itself", async (t) => {
+  withCommonMessages(t);
+  const server = serveLive();
+  const { container } = render(<I18nextProvider i18n={i18n}><LogStream uuid="inst-1" live={true} follow={true} /></I18nextProvider>);
+  await waitFor(() => assert.equal(server.connections.length, 1));
+  server.latest().send("last line");
+  server.latest().send(JSON.stringify({ code: "LOG_FOLLOW_BROKEN", error: "fallback", params: { runtime: "docker", restarts: 3 }, retry: false }), "end");
+  server.latest().end();
+  const reason = i18n.t("apiError.LOG_FOLLOW_BROKEN", { ns: "common", runtime: "docker", restarts: 3 });
+  assert.ok(reason.includes("docker") && reason.includes("3"), reason);
+  assert.ok(await screen.findByText(i18n.t("instance.log.streamEnded", { reason }), { exact: false }));
+  assert.ok(linesOf(container).includes("last line"), "what was shown stays");
+  const retry = screen.getByRole("button", { name: i18n.t("instance.log.retry") });
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.equal(server.requests.length, 1, "an ended stream is not asked again by itself");
+  retry.focus();
+  await userEvent.keyboard("{Enter}");
+  await waitFor(() => assert.equal(server.connections.length, 2));
+});
+
+test("live: an end the server says to follow again shows its reason while it reconnects", async (t) => {
+  withCommonMessages(t);
+  const server = serveLive();
+  render(<I18nextProvider i18n={i18n}><LogStream uuid="inst-1" live={true} follow={true} /></I18nextProvider>);
+  await waitFor(() => assert.equal(server.connections.length, 1));
+  server.latest().send(JSON.stringify({ code: "LOG_STREAM_ENDED", error: "fallback", retry: true }), "end");
+  server.latest().end();
+  const reason = i18n.t("apiError.LOG_STREAM_ENDED", { ns: "common" });
+  assert.ok(await screen.findByText(i18n.t("instance.log.streamRetryingBecause", { reason }), { exact: false }));
+  assert.equal(screen.queryByRole("button", { name: i18n.t("instance.log.retry") }), null, "it follows again by itself");
+  await waitFor(() => assert.equal(server.connections.length, 2), { timeout: 4000 });
+  await waitFor(() => assert.equal(screen.queryByText(reason, { exact: false }), null));
+});
+
 test("live: after a reconnect the replayed tail is not shown twice, and new lines still are", async () => {
   const server = serveLive();
   const { container } = render(
