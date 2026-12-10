@@ -269,16 +269,26 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 // finishBundle writes run's outcome once: the build's own, or the term's
 // end when the build did not stop within the final-write limit
 // (stopBundle). An outcome that comes second is dropped, and the archive a
-// late build packed with it. The manifest is written before run stops
-// owning the collection, so a reader that finds it running and unowned
-// reads it again to the outcome (Bundle).
+// late build packed with it. The slot is freed before the outcome is
+// written, so a caller that reads the collection ended can start the next
+// one at once (GWKS-1073); the collection stays owned here until its
+// manifest is written, so a reader that finds it running and unowned reads
+// it again to the outcome (Bundle).
 func (m *Manager) finishBundle(run *runningBundle, b Bundle, err error) {
 	m.mu.Lock()
 	second := run.finished
 	if !second {
 		run.finished, run.kept = true, err == nil
+		if m.bundle == run {
+			m.bundle = nil
+		}
+		if m.finishing == nil {
+			m.finishing = map[string]bool{}
+		}
+		m.finishing[b.ID] = true
 	}
 	kept := run.kept
+	hook := m.outcomeHook
 	m.mu.Unlock()
 	if second {
 		if !kept {
@@ -300,11 +310,12 @@ func (m *Manager) finishBundle(run *runningBundle, b Bundle, err error) {
 	} else if info, statErr := os.Stat(m.bundleArchive(b.ID)); statErr == nil {
 		b.SizeBytes = info.Size()
 	}
+	if hook != nil {
+		hook(b)
+	}
 	m.writeBundleManifest(b)
 	m.mu.Lock()
-	if m.bundle == run {
-		m.bundle = nil
-	}
+	delete(m.finishing, b.ID)
 	m.mu.Unlock()
 	m.log.Warn("diagnostics collection finished", "bundle", b.ID, "state", b.State, "code", b.Code, "size_bytes", b.SizeBytes, "err", b.Error)
 }
