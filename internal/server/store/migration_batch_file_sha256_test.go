@@ -12,7 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-// Migration 303 adds batch_files.sha256 (ADR 0120 decision 1). Existing rows
+// Migration 312 adds batch_files.sha256 (ADR 0120 decision 1). Existing rows
 // stay empty: nothing in the database knows their digest, and the member
 // holding the bytes fills it in. The column and marker commit together; a
 // failure leaves neither, and a restart after it applies the migration.
@@ -33,7 +33,7 @@ func TestBatchFileSHA256Migration(t *testing.T) {
 		}
 		return db
 	}
-	m := migrationByVersion(t, 303)
+	m := migrationByVersion(t, 312)
 
 	db := open("batch-file-sha256")
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -50,13 +50,13 @@ func TestBatchFileSHA256Migration(t *testing.T) {
 		t.Fatalf("existing file = %+v err=%v", row, err)
 	}
 	var marker SchemaMigration
-	if err := db.First(&marker, 303).Error; err != nil || marker.Name != "batch_file_sha256" {
+	if err := db.First(&marker, 312).Error; err != nil || marker.Name != "batch_file_sha256" {
 		t.Fatalf("marker = %+v err=%v", marker, err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("not idempotent: %v", err)
 	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 303").Error; err != nil {
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 312").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -78,7 +78,7 @@ func TestBatchFileSHA256Migration(t *testing.T) {
 		t.Fatal("the column survived the failed migration")
 	}
 	var count int64
-	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 303).Count(&count).Error; err != nil || count != 0 {
+	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 312).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("marker count = %d err=%v", count, err)
 	}
 	if err := migrateDB(rollback, []migration{m}); err != nil || !rollback.Migrator().HasColumn(&BatchFile{}, "SHA256") {

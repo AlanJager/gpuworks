@@ -1068,7 +1068,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0137
 
-成员关系与集群代际：更换控制面成员先加后删、全程不少于三个投票成员，不做永久缩容（`--force` 只用于救灾），被移除成员停服务、数据目录保留并标记；成员关系、角色与准入只经 `MembershipChange` 改动，先从数据库成员中移除再吊销准入，可重复执行（预算 `cluster_membership_mutations_outside_change`）。加入时：对端回 404 是「没有应答」（子原因 `holds_no_copy`、`serves_no_route`），不投票；探测容忍不应答的成员，只要投票成员的多数应答；在三个投票成员旁当 spare 满 10 秒即算加入完成；没完成就退出的加入先放弃投票角色（GWKS-453）。恢复写入新的集群代际（`cluster_identities.generation`，迁移 302，加成员身份的 `generation`）；成员在开放业务之前的资格确认里经注册监听器的 `POST /_cluster/generation` 互问代际，看到同一集群 ID 下更高代际的成员锁存判定，以 `cluster_data_superseded`（`CLUSTER_DATA_SUPERSEDED`）关闭业务；旧数据目录上的成员可以选出 leader，但不对外服务；问不到任何代际更高的成员时察觉不到，入口按代际选成员是企业版的后续单；移除、更换与列出成员是 enrollment 监听上的管理路由，吊销在运行中对新握手生效、等每个成员确认（`revocation_undelivered`）；被移除成员的旧目录由 raft 投票规则挡住（`RetiredByVoteRule`），从拷贝或快照启动是禁止的运维操作（GWKS-933、GWKS-997、GWKS-1009、GWKS-1010）
+成员关系与集群代际：更换控制面成员先加后删、全程不少于三个投票成员，不做永久缩容（`--force` 只用于救灾），被移除成员停服务、数据目录保留并标记；成员关系、角色与准入只经 `MembershipChange` 改动，先从数据库成员中移除再吊销准入，可重复执行（预算 `cluster_membership_mutations_outside_change`）。加入时：对端回 404 是「没有应答」（子原因 `holds_no_copy`、`serves_no_route`），不投票；探测容忍不应答的成员，只要投票成员的多数应答；在三个投票成员旁当 spare 满 10 秒即算加入完成；没完成就退出的加入先放弃投票角色（GWKS-453）。恢复写入新的集群代际（`cluster_identities.generation`，迁移 311，加成员身份的 `generation`）；成员在开放业务之前的资格确认里经注册监听器的 `POST /_cluster/generation` 互问代际，看到同一集群 ID 下更高代际的成员锁存判定，以 `cluster_data_superseded`（`CLUSTER_DATA_SUPERSEDED`）关闭业务；旧数据目录上的成员可以选出 leader，但不对外服务；问不到任何代际更高的成员时察觉不到，入口按代际选成员是企业版的后续单；移除、更换与列出成员是 enrollment 监听上的管理路由，吊销在运行中对新握手生效、等每个成员确认（`revocation_undelivered`）；被移除成员的旧目录由 raft 投票规则挡住（`RetiredByVoteRule`），从拷贝或快照启动是禁止的运维操作（GWKS-933、GWKS-997、GWKS-1009、GWKS-1010）
 
 [决策原文](0137-membership-and-cluster-generation.md) · 2026-12-09
 

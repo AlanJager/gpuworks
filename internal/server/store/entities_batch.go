@@ -57,7 +57,7 @@ type BatchFile struct {
 	// SHA256 is the SHA-256 of the file's bytes, lowercase hex: on a member
 	// of a control-plane cluster the bytes may be on other members only,
 	// and they are found and checked by it (ADR 0120 decision 1). Empty for
-	// a file written before the column (migration 303) that no member has
+	// a file written before the column (migration 312) that no member has
 	// taken over yet.
 	SHA256    string    `gorm:"column:sha256;size:64;not null;default:''"`
 	CreatedAt time.Time `gorm:"index:idx_batch_files_user_created,priority:2;index:idx_batch_files_created,priority:1;index:idx_batch_files_tenant_created,priority:2"`
