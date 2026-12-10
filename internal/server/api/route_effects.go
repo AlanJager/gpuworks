@@ -109,6 +109,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/deployments/preflight":                         effectRead,
 	"POST /api/v1/deployments/{id}/catalog-template":             effectRead,
 	"POST /api/v1/deployments/{id}/clone":                        effectRecoverable,
+	"POST /api/v1/deployments/{id}/image-sources/refresh":        effectRecoverable,
 	"POST /api/v1/deployments/{id}/restart":                      effectRecoverable,
 	"POST /api/v1/deployments/{id}/schedule":                     effectRecoverable,
 	"POST /api/v1/deployments/{id}/sleep":                        effectRecoverable,

@@ -237,6 +237,8 @@ export default function DeploymentsPage() {
         <>
           <ClippedText value={d.engine} fallback="—" />
           <ClippedText value={d.image} fallback={t("page.autoImage")} className="resource-table-sub" />
+          {/* The server's mark; the drawer explains it and offers the refresh. */}
+          {d.image_sources_outdated && <Typography.Text type="warning" className="resource-table-sub">{t("page.imageSourcesOutdated")}</Typography.Text>}
         </>
       ),
     },

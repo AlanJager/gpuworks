@@ -123,7 +123,7 @@ const (
 	ErrorProviderActionInvalid                  = "PROVIDER_ACTION_INVALID"
 	ErrorDigestImageUnsupported                 = "DIGEST_IMAGE_UNSUPPORTED"
 	ErrorDeploymentNotActive                    = "DEPLOYMENT_NOT_ACTIVE"
-	ErrorDeploymentDeleting                     = "DEPLOYMENT_DELETING"
+	ErrorDeploymentDeleting                     = messages.ErrorDeploymentDeleting
 	ErrorServedNameInUse                        = messages.ErrorServedNameInUse
 	ErrorRestartStrategyInvalid                 = "RESTART_STRATEGY_INVALID"
 	ErrorReplicasTooFew                         = messages.ErrorReplicasTooFew

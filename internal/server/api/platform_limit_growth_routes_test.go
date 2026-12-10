@@ -129,6 +129,7 @@ served POST /api/v1/benchmarks/tokenizers/import
 served POST /api/v1/benchmarks/{id}/cancel
 served POST /api/v1/deployments/preflight
 served POST /api/v1/deployments/{id}/catalog-template
+served POST /api/v1/deployments/{id}/image-sources/refresh
 served POST /api/v1/deployments/{id}/schedule
 served POST /api/v1/deployments/{id}/sleep
 served POST /api/v1/deployments/{id}/stop

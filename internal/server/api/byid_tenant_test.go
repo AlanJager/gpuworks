@@ -39,6 +39,7 @@ var byIDRoutes = []byIDRoute{
 	{"POST /deployments/{id}/stop", func(h *apiHandlers) http.HandlerFunc { return h.stopDeployment }, ""},
 	{"POST /deployments/{id}/start", func(h *apiHandlers) http.HandlerFunc { return h.startDeployment }, ""},
 	{"POST /deployments/{id}/restart", func(h *apiHandlers) http.HandlerFunc { return h.restartDeployment }, `{"strategy":"all"}`},
+	{"POST /deployments/{id}/image-sources/refresh", func(h *apiHandlers) http.HandlerFunc { return h.refreshDeploymentImageSources }, ``},
 	{"PUT /deployments/{id}", func(h *apiHandlers) http.HandlerFunc { return h.editDeployment }, `{"base_revision":"stale"}`},
 	{"PUT /deployments/{id}/replicas", func(h *apiHandlers) http.HandlerFunc { return h.scaleReplicas }, `{"replicas":3}`},
 	{"PUT /deployments/{id}/requirements", func(h *apiHandlers) http.HandlerFunc { return h.setDeploymentRequirements }, `{"node_requirements":{"zone":["z"]}}`},
