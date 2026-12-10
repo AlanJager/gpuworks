@@ -415,10 +415,14 @@ func stopLeaderWithoutAMajority(t *testing.T, tier storagetier.Tier, members []*
 	// last flush and the gateway's route table read the replicated database
 	// as they stop. Since the leader-only workers end with the leadership
 	// term (GWKS-784), the step-down ends the term, and the term's last
-	// writes end within its final-write limit: on a tier where that limit is
-	// shorter than the stop's deadline, no write is left for the stop to give
-	// up, and none may be; on a tier where it is longer, a term write may
-	// still wait when the deadline comes and is given up there.
+	// writes end within its final-write limit. This fixture has no agent, and
+	// no worker every member runs makes a replicated write at stop, so every
+	// write in the stop window would be a term write (decision 9 of ADR 0112
+	// gives up the every-member workers' stop writes too, and a fixture with
+	// an agent or such a write would have some). On a tier where the term's
+	// limit is shorter than the stop's deadline, then, no write is left for
+	// the stop to give up, and none may be; on a tier where it is longer, a
+	// term write may still wait when the deadline comes and is given up there.
 	stopDeadline, termFinalWrite := app.MemberStopTiming(tier)
 	last, followers := leaderWithTermRunning(t, members, 2*time.Minute)
 	second, third := followers[0], followers[1]
@@ -489,7 +493,9 @@ func stopLeaderWithoutAMajority(t *testing.T, tier storagetier.Tier, members []*
 		t.Fatalf("the stop gave its first call up %s after it began, want within [%s, %s]:\n%s",
 			first.Sub(stopAt), stopDeadline, stopDeadline+cluster.StopCutLateness+stopCutMargin, logged)
 	}
-	// Writes: where the term's final-write limit ends before the stop's
+	// Writes: every write in this fixture's stop window is a term write (no
+	// agent, and no every-member worker writes the replicated database at
+	// stop). Where the term's final-write limit ends before the stop's
 	// deadline, the term's writes were over before the deadline and none is
 	// left to give up; where it does not, one may be, and is allowed.
 	if termFinalWrite < stopDeadline && summary.writesNotSent+summary.writesOutcomeUnknown != 0 {
@@ -507,51 +513,6 @@ func stopLeaderWithoutAMajority(t *testing.T, tier storagetier.Tier, members []*
 		t.Fatalf("%s, stopped with a majority, gave up database calls:\n%s", second.name, orderly)
 	}
 	t.Logf("the member stopped without a majority exited 0 after %s", took)
-}
-
-// givenUpCalls is the stop's summary of the calls it gave up.
-type givenUpCalls struct {
-	writesNotSent, writesOutcomeUnknown, readsNotSent int
-}
-
-// stopSummary reads the stop's summary line from logged, and whether there
-// is one.
-func stopSummary(logged string) (givenUpCalls, bool) {
-	for _, line := range strings.Split(logged, "\n") {
-		if !strings.Contains(line, `msg="the stopping member gave up database calls`) {
-			continue
-		}
-		var calls givenUpCalls
-		for _, field := range strings.Fields(line) {
-			for prefix, count := range map[string]*int{"writes_not_sent=": &calls.writesNotSent,
-				"writes_outcome_unknown=": &calls.writesOutcomeUnknown, "reads_not_sent=": &calls.readsNotSent} {
-				if v, ok := strings.CutPrefix(field, prefix); ok {
-					*count, _ = strconv.Atoi(v)
-				}
-			}
-		}
-		return calls, true
-	}
-	return givenUpCalls{}, false
-}
-
-// firstGivenUp is the time of the first line of logged that carries the
-// error of a call the stop gave up waiting for a leader
-// (cluster.ErrStopNotSent), and whether there is one.
-func firstGivenUp(logged string) (time.Time, bool) {
-	for _, line := range strings.Split(logged, "\n") {
-		if !strings.Contains(line, cluster.ErrStopNotSent.Error()) {
-			continue
-		}
-		field, ok := strings.CutPrefix(strings.Fields(line)[0], "time=")
-		if !ok {
-			continue
-		}
-		if at, err := time.Parse(time.RFC3339Nano, field); err == nil {
-			return at, true
-		}
-	}
-	return time.Time{}, false
 }
 
 // steppedDown is a role event that says a member's database lost its

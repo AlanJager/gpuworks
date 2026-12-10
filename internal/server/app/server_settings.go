@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/storagerules"
 	"gpuworks.ai/gpuworks/internal/version"
+	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
 // serverSettings serves api.ServerSettings from the running configuration and
@@ -49,6 +50,10 @@ type serverSettings struct {
 	// replicated database instead of server.yaml (ADR 0120 decision 6);
 	// nil on a single server, which keeps them in server.yaml.
 	cluster *clustersettings.Settings
+	// markers reads the live database's version markers, which decide the
+	// releases a console upgrade may switch to (datafloor.CheckRelease); nil
+	// when there is no database.
+	markers func() ([]extapi.Marker, error)
 	// executablePath replaces os.Executable in tests.
 	executablePath string
 	// inSharedRoot is selfinstall.Layout.InSharedRoot; tests, which cannot

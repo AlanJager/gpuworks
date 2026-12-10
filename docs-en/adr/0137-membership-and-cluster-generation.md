@@ -1,6 +1,6 @@
 # ADR 0137: Membership and Cluster Generation: a Member Is Replaced by Adding Before Removing, Only Through One Membership Change, and a Join Completes with a Member Down and with Four Members; a Restore Writes a New Cluster Generation, and Old Data Directories No Longer Serve
 
-Date: 2026-12-09 · Status: accepted (the GWKS-453 plan and decisions 1–5 were accepted by the product owner on 2026-11-21; for the GWKS-933 cluster generation the product owner chose option A on 2026-12-09). `MembershipChange` of decision 6 and decisions 7–10 are implemented with this ADR; the transport half of decision 6 (GWKS-1009) and the management routes of decision 18 are implemented with this ADR; removed members are retired by option (c) (decision 17, GWKS-997, decided by the product owner on 2026-12-09); the role-rule patch of decision 4, the enterprise commands and the real-host verification are later steps, see "Consequences". The cluster generation (GWKS-933, decisions 11–17, migration 302) is implemented with this ADR, and the narrowing of the ticket's expectation 2 was accepted by the product owner the same day; decision 15 adds one condition to opening business under [ADR 0109](0109-member-serving-state.md); selecting members by cluster ID and generation at the entry is an enterprise follow-up.
+Date: 2026-12-09 · Status: accepted (the GWKS-453 plan and decisions 1–5 were accepted by the product owner on 2026-11-21; for the GWKS-933 cluster generation the product owner chose option A on 2026-12-09). `MembershipChange` of decision 6 and decisions 7–10 are implemented with this ADR; the transport half of decision 6 (GWKS-1009) and the management routes of decision 18 are implemented with this ADR; removed members are retired by option (c) (decision 17, GWKS-997, decided by the product owner on 2026-12-09); the role-rule patch of decision 4, the enterprise commands and the real-host verification are later steps, see "Consequences". The cluster generation (GWKS-933, decisions 11–17, migration 311) is implemented with this ADR, and the narrowing of the ticket's expectation 2 was accepted by the product owner the same day; decision 15 adds one condition to opening business under [ADR 0109](0109-member-serving-state.md); selecting members by cluster ID and generation at the entry is an enterprise follow-up.
 
 ## Background
 
@@ -86,7 +86,7 @@ The ticket's original expectation 2, "the restored member should not lose its ma
     - Nothing but a restore changes the generation. Running members never write it, and join, certificate renewal, upgrade and storage tier rewrites keep it. Removing and replacing members (`MembershipChange`, decision 6) does not change it for now; see "Known limits" and decision 17.
 
 12. **The generation is stored in two places: the replicated database and the member identity.**
-    - The replicated database stores it in `cluster_identities.generation`, a typed column (`INTEGER NOT NULL DEFAULT 0`, `CHECK (generation >= 0)`, added by migration 302 `cluster_generation`).
+    - The replicated database stores it in `cluster_identities.generation`, a typed column (`INTEGER NOT NULL DEFAULT 0`, `CHECK (generation >= 0)`, added by migration 311 `cluster_generation`).
       - It records which generation this data belongs to, and goes into the image with a backup.
       - It is not mapped into `store.ClusterIdentity`. The program has to open databases on earlier schemas (an image restored as it is, a cluster before its upgrade window), and a mapped column would make every read of the cluster identity on them fail.
       - It is read only through `Store.ClusterGeneration`, which reads 0 where the column does not exist.
@@ -183,7 +183,7 @@ The ticket's original expectation 2, "the restored member should not lose its ma
   - Missing fields, extra fields, negatives and non-decimal values are refused.
   - 404 means "question unknown".
 - `internal/server/store`:
-  - Migration 302: the schema, negatives refused, the marker, idempotent reruns, rollback on a mid-way failure, and a database without the identity table left alone.
+  - Migration 311: the schema, negatives refused, the marker, idempotent reruns, rollback on a mid-way failure, and a database without the identity table left alone.
   - A restore writes the larger of image plus 1 and the floor.
   - A refused restore leaves the generation unchanged, and revocation alone writes no generation.
   - An image without the column gets no generation and no error, and its cluster identity is still readable.
@@ -212,9 +212,9 @@ The ticket's original expectation 2, "the restored member should not lose its ma
   - Refuse members started from a copy or a snapshot (GWKS-1010, P2); require the leader to have committed an entry of its term before a configuration change (GWKS-1011, P2).
   - Enterprise: the `cluster replace-member`, `cluster remove-member` and `cluster members` commands, with receipts and resumption (the table of decision 6).
   - Verification on real hosts and the operating documentation; until then [Control-plane cluster](../explanation/control-plane-cluster.md) keeps the guidance of decision 5.
-- Migration 302 (`cluster_identities.generation`, decision 12); `cluster.HelperProtocolVersion` does not change.
+- Migration 311 (`cluster_identities.generation`, decision 12); `cluster.HelperProtocolVersion` does not change.
 - Code in this change (open source):
-  - migration 302 and `Store.ClusterGeneration`;
+  - migration 311 and `Store.ClusterGeneration`;
   - the restore computes and writes the new generation (replicated database and identity) and returns it in `ClusterRestoreResult.Generation`;
   - a join writes the replicated database's generation into the identity;
   - the `clustergeneration` package, the `enrollment` question and the handler on the enrollment listener;
@@ -228,12 +228,20 @@ The ticket's original expectation 2, "the restored member should not lose its ma
   - selecting members by cluster ID and generation at the entry (enterprise), covering "no member of a higher generation reachable";
   - the follow-ups for removed members and copies (GWKS-1010, GWKS-1011) are under "Later steps, each delivered on its own" above.
 
-<!-- translation-source-sha256: 2228d3a64f12404bbc48d82ef6fa7b70b33c91a7eca1e399463fdea4e182ae82 # ADR 0137: Membership and Cluster Generation: a Member Is Replaced by Adding Before Removing, Only Through One Membership Change, and a Join Completes with a Member Down and with Four Members; a Restore Writes a New Cluster Generation, and Old Data Directories No Longer Serve -->
+<!-- translation-source-sha256: 44cd9f980cfad1956d78e6b47f540d8629e1775b54a9783fc7212f2f1f8f5639 # ADR 0137: Membership and Cluster Generation: a Member Is Replaced by Adding Before Removing, Only Through One Membership Change, and a Join Completes with a Member Down and with Four Members; a Restore Writes a New Cluster Generation, and Old Data Directories No Longer Serve -->
+
 <!-- translation-source-sha256: 5942b460863ffd79afcc4a9b6fce0dbfe0c03bfba9de2832b2ddb0859cbb3362 ## Background -->
+
 <!-- translation-source-sha256: 413395cee6e02e09c6df18d430da6bd862ce6b0190a57d12a80c113d4ee4b628 ## Decision -->
-<!-- translation-source-sha256: 6300f072811cd713118eca2aba19049b02d2ea8eeb499999271c6e3ae7393c73 ## Cluster generation -->
+
+<!-- translation-source-sha256: a320c31c348bd1e45832a38ee42a02abba7a0001e038af4f6d588dac64b03eb7 ## Cluster generation -->
+
 <!-- translation-source-sha256: e3eaf3d9bd6db849d4f75252dbfea4ef111175900fb2dc24db423a7a085bd5bb ## Known limits -->
+
 <!-- translation-source-sha256: 97420bcc8225704f6fa29794d1e02efbe9998209a675f069746c91aa2d82ea7d ## Rejected alternatives -->
+
 <!-- translation-source-sha256: 7a883199f8499b8d88b32a13ee632e21bf0110077db15d2af0d037a1107f3992 ## Trade-offs and Cost (at 1000 Nodes / 3000 Instances) -->
-<!-- translation-source-sha256: 37f6f4a3bdc28da5c79a4df743b72d221cc0ea59891c0bbeaee757903b65ac9d ## Verification -->
-<!-- translation-source-sha256: 2e2026f541c7518550692fe1cc21f66e03d2e89463279008d80135c02f774224 ## Consequences -->
+
+<!-- translation-source-sha256: d21751e85b028dc9ffa50a4ab1462839a153229a277f1093746cb1f816a5c6bd ## Verification -->
+
+<!-- translation-source-sha256: e81a8b2d24353c9179c9859f7d4a966ad12800333600f2959b4438466a377aad ## Consequences -->

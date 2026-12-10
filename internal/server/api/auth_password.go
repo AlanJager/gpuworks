@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
@@ -15,10 +16,11 @@ type changePasswordRequest struct {
 	NewPassword     string `json:"new_password"`
 }
 
-// changePassword replaces the signed-in user's own password. The current
-// password is checked under the login throttle, so a borrowed session cannot
-// be used to guess it faster than the sign-in page allows. Every session of
-// the user ends, this one included; API keys and platform tokens stay.
+// changePassword replaces the signed-in user's own password, in the
+// tenant of the user's account. The current password is checked under the
+// login throttle, so a borrowed session cannot be used to guess it faster
+// than the sign-in page allows. Every session of the user ends, this one
+// included; API keys and platform tokens stay.
 func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 	if !a.requireManagementOrigin(w, r) {
 		return
@@ -36,12 +38,13 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 	// Both passwords are judged on every submission, so the form can mark
 	// both fields at once instead of revealing one problem per attempt.
 	policyErr := auth.ValidatePassword(req.NewPassword)
-	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), claims.Username)
+	account := a.callerTenant(r)
+	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), throttledAccount(claims))
 	if wait > 0 {
 		loginThrottled(w, wait)
 		return
 	}
-	_, err := a.d.Store.AuthenticateUser(claims.Username, req.CurrentPassword)
+	_, err := account.AuthenticateUser(claims.Username, req.CurrentPassword)
 	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		var params map[string]any
@@ -66,7 +69,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorPasswordUnchanged, "the new password is the current password", nil)
 		return
 	}
-	if err := a.d.Store.SetUserPassword(claims.Username, req.NewPassword); err != nil {
+	if err := account.SetUserPassword(claims.Username, req.NewPassword); err != nil {
 		if errors.Is(err, auth.ErrPasswordPolicy) {
 			writePasswordPolicyError(w, err)
 			return
@@ -74,14 +77,28 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		a.writeManagementAuthError(w, err)
 		return
 	}
-	// The install-time record now holds a password that no longer works.
-	if a.d.ForgetInitialCredentials != nil {
+	// The install-time record now holds a password that no longer works. It
+	// names an account of the default tenant only.
+	if a.d.ForgetInitialCredentials != nil && claims.InDefaultTenant() {
 		if err := a.d.ForgetInitialCredentials(claims.Username); err != nil && a.d.Log != nil {
 			a.d.Log.Warn("initial admin credentials file not removed after a password change; delete it by hand", "err", err)
 		}
 	}
 	http.SetCookie(w, &http.Cookie{Name: a.sessionCookie(), Value: "", Path: "/", HttpOnly: true, MaxAge: -1, SameSite: http.SameSiteLaxMode, Secure: a.managementCookieSecure(r)})
 	writeJSON(w, http.StatusOK, map[string]string{"status": "password_changed"})
+}
+
+// throttledAccount is the account name the login throttle counts a
+// password check against: the username in the default tenant, as the sign-in
+// page counts it, and the username qualified by its tenant elsewhere, so the
+// failures of another tenant's account never hold back a default-tenant
+// account of the same name. Usernames carry no control characters
+// (accounts refuse them), so the NUL keeps the two apart.
+func throttledAccount(claims auth.Claims) string {
+	if claims.InDefaultTenant() {
+		return claims.Username
+	}
+	return fmt.Sprintf("%d\x00%s", claims.TenantID, claims.Username)
 }
 
 // passwordPolicy is the rule a new password must meet, for the change form

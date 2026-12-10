@@ -1058,9 +1058,17 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0136
+
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9
+
+[Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
+
+**Status** Accepted, decisions 7 and 8 implemented
+
 ## ADR 0137
 
-Membership and cluster generation: a control-plane member is replaced by adding before removing, never below three voters, with no permanent shrink (`--force` only for disaster recovery); a removed member is stopped and its data directory kept and marked; the membership, roles and admissions change only through `MembershipChange`, which removes from the database membership before revoking the admission and can be run again (budget `cluster_membership_mutations_outside_change`). In a join: a peer's 404 is "unanswered" (sub-reasons `holds_no_copy`, `serves_no_route`) and does not vote; the probe tolerates members that do not answer as long as a majority of the voters answer; a spare beside three voters for 10 seconds has completed the join; a join that exits unfinished first gives up its voting role (GWKS-453). A restore writes a new cluster generation (`cluster_identities.generation`, migration 302, and `generation` in the member identity); before opening business, each member's eligibility proof asks the others for their generation over `POST /_cluster/generation` on the enrollment listener, and a member that sees a higher generation under the same cluster ID latches it and closes business with `cluster_data_superseded` (`CLUSTER_DATA_SUPERSEDED`); members on old data directories may elect a leader but do not serve; with no member of a higher generation reachable they cannot tell, and selection by generation at the entry is an enterprise follow-up; removing, replacing and listing members are management routes on the enrollment listener, and a revocation takes effect on new handshakes while members run, waiting for every member to confirm (`revocation_undelivered`); a removed member's old directory is refused by the raft vote rules (`RetiredByVoteRule`), and starting from a copy or a snapshot is a forbidden operator action (GWKS-933, GWKS-997, GWKS-1009, GWKS-1010)
+Membership and cluster generation: a control-plane member is replaced by adding before removing, never below three voters, with no permanent shrink (`--force` only for disaster recovery); a removed member is stopped and its data directory kept and marked; the membership, roles and admissions change only through `MembershipChange`, which removes from the database membership before revoking the admission and can be run again (budget `cluster_membership_mutations_outside_change`). In a join: a peer's 404 is "unanswered" (sub-reasons `holds_no_copy`, `serves_no_route`) and does not vote; the probe tolerates members that do not answer as long as a majority of the voters answer; a spare beside three voters for 10 seconds has completed the join; a join that exits unfinished first gives up its voting role (GWKS-453). A restore writes a new cluster generation (`cluster_identities.generation`, migration 311, and `generation` in the member identity); before opening business, each member's eligibility proof asks the others for their generation over `POST /_cluster/generation` on the enrollment listener, and a member that sees a higher generation under the same cluster ID latches it and closes business with `cluster_data_superseded` (`CLUSTER_DATA_SUPERSEDED`); members on old data directories may elect a leader but do not serve; with no member of a higher generation reachable they cannot tell, and selection by generation at the entry is an enterprise follow-up; removing, replacing and listing members are management routes on the enrollment listener, and a revocation takes effect on new handshakes while members run, waiting for every member to confirm (`revocation_undelivered`); a removed member's old directory is refused by the raft vote rules (`RetiredByVoteRule`), and starting from a copy or a snapshot is a forbidden operator action (GWKS-933, GWKS-997, GWKS-1009, GWKS-1010)
 
 [Decision record](0137-membership-and-cluster-generation.md) · 2026-12-09
 
@@ -1336,6 +1344,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
-<!-- translation-source-sha256: 4b23c5b8fa9248e2189cb042c21d72bcd099408953ee2718d0d0c0ea7cb2c59c ## ADR 0137 -->
+<!-- translation-source-sha256: 740c5cae4bf073139f20ac208a3c7afc8aede8ef0238386fdaa392aa66980525 ## ADR 0136 -->
+
+<!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

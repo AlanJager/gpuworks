@@ -410,3 +410,16 @@ func restoredClusterIdentity(ctx context.Context, db *cluster.Database, expected
 	}
 	return nil
 }
+
+// recordEnrollmentGeneration makes generation the cluster generation the
+// installation in dataDir records (docs/adr/0137-membership-and-cluster-generation.md).
+// A record never goes down: a lower generation leaves the file as it is.
+func recordEnrollmentGeneration(dataDir string, generation uint64) error {
+	return rewriteEnrollmentInfo(dataDir, "record cluster generation", func(settings *EnrollmentInfo) (bool, error) {
+		if generation <= settings.Generation {
+			return false, nil
+		}
+		settings.Generation = generation
+		return true, nil
+	})
+}

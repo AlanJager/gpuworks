@@ -1,6 +1,6 @@
 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work
 
-Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling)
+Date: 2026-12-02 · Status: Proposed (adds to [ADR 0085](0085-external-identity-connectors.md) decisions 4 and 7 and [ADR 0094](0094-tenant-as-ownership-scope.md) decisions 3 and 8; the tenant state is implemented with step 3 of ADR 0094 and depends on key ownership from [ADR 0099](0099-resource-ownership-classified.md) and the role ceiling of [ADR 0101](0101-action-authorization.md); "锁定账号" (locked account) in `CONTEXT.md` no longer means login throttling; how a platform administrator acts on another tenant's accounts is added by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2)
 
 ## Background
 
@@ -143,7 +143,7 @@ Decision 3 says the login throttle "stays as it is", and the background says it 
 - The result is judged in three values, given in one place by the store's `CheckOutcome` (accepted, refused, unchecked) and `PasswordCheckOutcome`; the throttle takes only that type, and no caller judges by `err == nil` itself.
 - The throttle is not loosened: an unchecked attempt checked no password, so it tells an attacker nothing; the counting and backoff of rejected credentials and account refusals, and "a success does not clear the address entry", are unchanged.
 
-<!-- translation-source-sha256: d2d99df5704b6ed14c6f7d6ab51a6f1764fb60907e91ebb925974850415891c2 # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
+<!-- translation-source-sha256: 26de62b80c06717811e5254d3311797c8c76728c4c8ec3cf7e0f74d9b5cd39ae # ADR 0100: Accounts Are Enabled, Disabled or Locked, and a Tenant Can Be Disabled; States Refuse Only New Use and Never Interrupt Running Work -->
 
 <!-- translation-source-sha256: f44e0e35e11a057a134a20fd66237a8f6de7eb6be6e66eeadbd16e6e6f8b1eb7 ## Background -->
 

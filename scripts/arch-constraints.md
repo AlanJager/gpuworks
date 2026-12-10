@@ -537,10 +537,10 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store/pstate -me
 ### store_tenant_tables_outside_handles（初值 0，2026-12-01）
 
 意图：生产代码只经租户句柄（`Store.InTenant`，`tenant_store.go`）或跨租户句柄（`cross_tenant.go`）读写租户数据表与租户子表（ADR 0094 决策 5 的静态一层，子表见 ADR 0099 决策 2）。
-表与实体类型写在 `check_architecture.sh` 的两组变量里：存 `tenant_id` 的 `tenant_handle_tables`、`tenant_handle_types` 与它们的租户辅助函数 `tenant_handle_helpers`；租户子表的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与子表辅助函数 `tenant_handle_child_helpers`（绑定句柄读出的父行的句柄方法，按 `类型:函数` 成对写，如 `InstanceEvent:eventsUnder`：一个子表的辅助函数不算作另一个子表的）。今天前一组是 `users`、`user_identities`、`deployments`、`deleted_deployments`、`instances`、`api_keys`、`batches`、`batch_files`、`benchmark_runs`、`usage_hourly` 与 `usage_daily`，子表一组是 `deployment_node_requirements`、`lifecycle_schedules`、`instance_events`、`instance_model_files`、`api_key_deployments`、`batch_metadata`、`benchmark_points` 与 `notice_reads`（ADR 0099 第 3 步的第一组，2026-12-04；API key、批处理、基准测试、用量与 `NoticeRead` 五组，2026-12-07）；之后的组与动态检查的清单（`entities_tenant.go` 的 `tenantOwnedTables`、`tenantChildTables`）在同一个提交里加入。跨租户句柄 `acrossTenants` 对每张表都算辅助函数：它的调用点按函数逐个列在下面的清单里（「跨租户句柄的调用点」），由 `make check-architecture` 比对；从它开始语句的查询构造函数（`tenant_handle_across_builders`，如 `liveInstancesQuery`）本身也在清单上，同样算。数两部分之和：
+表与实体类型写在 `check_architecture.sh` 的两组变量里：存 `tenant_id` 的 `tenant_handle_tables`、`tenant_handle_types` 与它们的租户辅助函数 `tenant_handle_helpers`；租户子表的 `tenant_handle_child_tables`、`tenant_handle_child_types` 与子表辅助函数 `tenant_handle_child_helpers`（绑定句柄读出的父行的句柄方法，按 `类型:函数` 成对写，如 `InstanceEvent:eventsUnder`：一个子表的辅助函数不算作另一个子表的）。今天前一组是 `users`、`user_identities`、`deployments`、`deleted_deployments`、`instances`、`api_keys`、`batches`、`batch_files`、`benchmark_runs`、`usage_hourly`、`usage_daily`，以及记下租户的三张凭证表 `management_sessions`、`platform_tokens`、`sign_in_tickets`（ADR 0094 第 3 步，2026-12-08），子表一组是 `deployment_node_requirements`、`lifecycle_schedules`、`instance_events`、`instance_model_files`、`api_key_deployments`、`batch_metadata`、`benchmark_points` 与 `notice_reads`（ADR 0099 第 3 步的第一组，2026-12-04；API key、批处理、基准测试、用量与 `NoticeRead` 五组，2026-12-07）；之后的组与动态检查的清单（`entities_tenant.go` 的 `tenantOwnedTables`、`tenantChildTables`）在同一个提交里加入。跨租户句柄 `acrossTenants` 对每张表都算辅助函数：它的调用点按函数逐个列在下面的清单里（「跨租户句柄的调用点」），由 `make check-architecture` 比对；从它开始语句的查询构造函数（`tenant_handle_across_builders`，如 `liveInstancesQuery`）本身也在清单上，同样算。数两部分之和：
 
 - 文本里点名这些表的地方：`Table("users"…)`，以及读写它们的 SQL 文本（关键字不分大小写，含 `FROM`、`JOIN` 列表里逗号之后的表）；落在跨租户句柄的某个调用点（清单上的函数）里的不算，那里的语句经这个句柄发出；
-- 经 GORM 模型或目标读、改、删这些实体的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这些实体（本身、指针、切片，或字段），而链上没有调用对应的辅助函数：存租户的实体要租户辅助函数（句柄的 `users`、`identities`，`tenantUsers`、`tenantIdentities`、`credentialOwners`、`credentialOwnerLinks`），子表的实体只认它自己的子表辅助函数（只加 `tenant_id = ?` 的租户辅助函数管不到没有这一列的表）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
+- 经 GORM 模型或目标读、改、删这些实体的语句（`First`、`Find`、`Count`、`Update`、`Delete`、`Save` 等）：目标或链上 `Model(…)` 的类型是这些实体（本身、指针、切片，或字段），而链上没有调用对应的辅助函数：存租户的实体要租户辅助函数（句柄的 `users`、`identities`、`sessions`、`platformTokens`，`tenantUsers`、`tenantIdentities`、`tenantSessions`、`tenantPlatformTokens`、`credentialOwners`、`credentialAccounts`、`credentialAccountLinks`），子表的实体只认它自己的子表辅助函数（只加 `tenant_id = ?` 的租户辅助函数管不到没有这一列的表）。链从局部变量开始时，追到赋给它的每一个值，有一个不经辅助函数就算；参数一律算作不经辅助函数。按 go/types 读，默认构建与 `dqlite` 构建各读一遍，同一处只算一次。
 
 ```sh
 skip='^(tenant_store[a-z_]*|cross_tenant[a-z_]*|tenant_guard[a-z_]*|migrations|migration[a-z0-9_]*|import_sqlite[a-z0-9_]*|uninstall_inventory)\.go$'
@@ -549,7 +549,8 @@ find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -vE "
   | xargs grep -nHiE "Table\(\"[\`\"]?($tables)([^a-z0-9_]|\$)|(FROM|INTO|UPDATE|JOIN)[[:space:]]+[\`\"]?($tables)([^a-z0-9_]|\$)|(FROM|JOIN)[^\"\`]*,[[:space:]]*[\`\"]?($tables)([^a-z0-9_]|\$)" \
   | grep -vE '^[^:]+:[0-9]+:[[:space:]]*//' | grep -c .
 CGO_ENABLED=0 go run ./scripts/structcount -dir internal/server/store -measure tenantqueries \
-  -type User,UserIdentity -helpers users,identities,tenantUsers,tenantIdentities,credentialOwners,credentialOwnerLinks \
+  -type User,UserIdentity,ManagementSession,PlatformToken,SignInTicket \
+  -helpers users,identities,sessions,platformTokens,tenantUsers,tenantIdentities,tenantSessions,tenantPlatformTokens,credentialAccounts,credentialAccountLinks \
   -child "" -childhelpers "" -tags dqlite -skip "$skip" -v
 ```
 
@@ -626,19 +627,18 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads
 
 `-v` 逐条打印位置。测不到的写法：运行时拼出的列名，以及换了名字的字段；评审按 ADR 0100 决策 7 核对。
 
-### store_credential_owner_reads（初值 6，2026-12-01）
+### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 
 意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。
-计数的是 `tenant_store.go` 之外对 `credentialOwners(`、`credentialOwnerLinks(` 的调用，5 处：`session.go` 的 `CreateManagementSession` 与 `managementSessionByHash`、`platform_tokens.go` `VerifyPlatformToken`、`sign_in_tickets.go` `RedeemSignInTicket` 的两处（账号与它记下最近登录的外部身份）。
+计数的是 `tenant_store.go` 之外对 `credentialOwners(`、`credentialOwnerLinks(` 的调用，今天 0 处，两个函数也已删掉。
 
 - 收紧（2026-12-07，ADR 0099 决策 4）：6 → 5。API key 存着租户，`auth.go` `apiKeyOwnerRefused` 按 key 的租户读属主，不再是默认租户读取。
+- 收紧（2026-12-08，ADR 0094 第 3 步）：5 → 0。管理会话、平台令牌与登录票据从迁移 310 起记下租户，按凭证读出账号改为在凭证的租户里读（`credentialAccounts`、`credentialAccountLinks`，按行上的租户加谓词，不计在这里）；`credentialOwners` 与 `credentialOwnerLinks` 随之删掉。预算留在 0，默认租户读取不会再回来。
 
 ```sh
 find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/tenant_store\.go$' \
   | xargs grep -hE 'credentialOwner(s|Links)\(' | grep -vE '^[[:space:]]*//' | grep -c .
 ```
-
-API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户读；会话、平台令牌与登录票据在第 3 步。
 
 ### 跨租户句柄的调用点（清单，不是预算，2026-12-01）
 
@@ -650,6 +650,8 @@ API key 在第 2 步带上租户，它的那一处随之改为按 key 的租户�
 - （c）整台安装的维护与平台流程，如启动时的种子、按时间的清扫。迁移与内存库的 schema 回放在两层检查之外，不用句柄。
 
 第 1 步只有账号与外部身份是租户数据，所以清单只含碰这两张表的调用点。凭证表还不是租户数据，按凭证找行不经这个句柄；按凭证读出账号是决策 4 的默认租户读取，由预算 `store_credential_owner_reads` 计数。ADR 0099 第 3 步的 API key 一组之后，API key 是租户数据：网关按前缀找 key 是（b）类（`apiKeyByPrefix`、`verifyAPIKey`），找到之后按 key 的租户经句柄读属主。
+
+ADR 0094 第 3 步让管理会话、平台令牌与登录票据记下租户，它们成了租户数据（2026-12-08）。按哈希找凭证行是（b）类，行上的租户决定账号在哪个租户里读；按过期时间清扫是（c）类。这些都在 `cross_tenant_credentials.go` 里，按租户的读写（列出、建、撤销、续期、停用与锁定时结束会话）经租户句柄。
 
 ADR 0099 第 3 步的第一组（部署、`DeletedDeployment`、实例与它们的子表：节点要求、计划、实例事件、实例的模型读取）把这些表的调用点加进来，都是（c）类：调度、规划与卡的占用、controller 的观察与收敛、agent 上报、agent 升级、保留期、平台数据删除时的引用检查、`Host.NodeFleetWork`，以及按 id 读写一个部署或实例的 `Store` 方法（调用方是平台流程，或已经在调用方租户里按 id 读出了部署的 API 处理器：处理器先经租户句柄读出请求点名的部署或实例，另一个租户的读作不存在，之后的写仍按 id 经这些方法，2026-12-07）。跨租户句柄不插入：平台流程在一个部署下写行（建实例、写事件、写节点要求与计划、删除部署时记下 `deleted_deployments`）时读出部署的租户，经那个租户的句柄写（`deploymentTenant`）。把整张租户数据表交给登录用户的接口（部署与实例列表、事件时间线、试验场的模型）与按 id 或 uuid 读一个部署或实例的接口（连同它的实例、节点要求与计划）经租户句柄读（`tenant_store_deployments.go`、`tenant_store_timeline.go`）。
 
@@ -695,6 +697,14 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `catalog_package_gc.go` `readCompleteCatalogPackageReferences`（c）：目录包回收在写屏障之后读所有租户的部署与实例引用的包。
 - `catalog_package_references.go` `ReferencedCatalogPackageDigests`（c）：目录包回收读所有部署与实例引用的包。
 - `catalog_package_references_complete.go` `CompleteCatalogPackageReferences`（c）：同上，完整清单。
+- `cross_tenant_credentials.go` `deleteSessionByHash`（b）：登出按出示的会话哈希删掉这一个会话。
+- `cross_tenant_credentials.go` `deleteSignInTicket`（b）：按哈希用掉一张登录票据（兑换与丢弃）。
+- `cross_tenant_credentials.go` `platformTokenByHash`（b）：按哈希找平台令牌，再在它的租户里读属主。
+- `cross_tenant_credentials.go` `sessionByHash`（b）：按哈希找活的管理会话，再在它的租户里读账号。
+- `cross_tenant_credentials.go` `signInTicketByHash`（b）：兑换时按哈希读登录票据，再在它的租户里读账号与外部身份。
+- `cross_tenant_credentials.go` `signInTicketSeen`（b）：兑换与丢弃前在读池上看票据在不在，不存在的票据不占写连接。
+- `cross_tenant_credentials.go` `sweepExpiredSessions`（c）：建会话时清扫所有租户过期的会话。
+- `cross_tenant_credentials.go` `sweepExpiredSignInTickets`（c）：签发票据时清扫所有租户过期的票据。
 - `deploy.go` `DeploymentEvents`（c）：诊断快照与监控按部署读事件。
 - `deploy.go` `DesiredStateForNode`（c）：给节点下发期望状态时读所有租户在这个节点发压的运行。
 - `deploy.go` `GetDeployment`（c）：调度、controller、平台视图（节点的副本与驱逐、调度看板）与 AI 助手的上下文（提问点名的部署已在提问者租户里读出）按 id 读部署；接口读请求点名的部署经租户句柄的 `Deployment`。
@@ -1614,6 +1624,16 @@ grep -v '^[[:space:]]*#' build/runner-images/matrix.yaml | grep -o 'legacy_reaso
 锚点与合并键（`<<: *x`）把一条声明复用到多个条目；矩阵里不用这种写法，评审里拦。发布脚本
 （`build/runner-images/tag_check.py`）读的是同一份声明，不另有名单。
 
+### template_recipes_without_readme（初值 5，2026-12-10）
+
+意图：`build/inference-templates/` 下每个目录都要有 `README.md`，写清它产出什么、给哪个模型用、怎么构建、在什么硬件上验证过（见该目录的 `CLAUDE.md`）。规则定下时有 5 个目录没有 README，`test_layout.py` 的 `WITHOUT_README` 列着它们。测试只能拦住“新目录没有 README”，拦不住把新目录名加进例外表；这条预算按目录实际状态计数，例外只能减少。计数单位是**没有 `README.md` 的直接子目录数**。
+
+```sh
+for d in build/inference-templates/*/; do [ "$d" = build/inference-templates/__pycache__/ ] || [ -f "${d}README.md" ] || echo "$d"; done | grep -c .
+```
+
+排除：`__pycache__/`（不带 `-B` 跑布局测试时 Python 生成的缓存目录，`.gitignore` 已忽略，`test_layout.py` 同样跳过）。
+
 ### pushstate_kind_refs_outside_descriptors（初值 0，2026-12-02）
 
 意图：推送表的每个种类在 `internal/server/pushstate` 里只有一份描述（`kind_<种类>.go`，
@@ -1839,6 +1859,8 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 
 ```sh
 grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
+  | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+  | grep -E '\.(TSDB|Logs|UX)\(\)' \
   | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
   | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
   | grep -vE '\.(TSDB|Logs|UX)\(\) [!=]= nil' \
@@ -1847,7 +1869,9 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
 
 排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
 （`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`，直接调用或作为函数值交出去都算写入）；`app/diagnostics.go`
-（诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）。
+（诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）；
+启动时数据文件租户检查 `checkDataFileTenancy(…)` 里交给它的 `tenancyFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：它只读本成员自己这份文件的租户记录，与数据库里的标记比对，同 `app/diagnostics.go` 的理由；
+只去掉这个参数后再按行计一次，同一行上别的读取、别处的 `tenancyFile` 照样计数；回落条件：`checkDataFileTenancy` 从这个存储读的不止租户记录时，去掉这条排除）。
 初值 13：改动前 master 上实测 17 处，第一个提交把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
 第二个提交把监控中心（指标与请求记录）、`MetricsLatest` 与主机内存、AI 助手的种子日志、体验环境的历史、PD 校验的 RDMA 读数、
 用户体验改进计划的请求计数与数据保留页的最早日期也改经 `obsfan`，并把写入函数当值交出去的 `UX().Observe` 从计数里排除（误报，修模式），收紧到 2。

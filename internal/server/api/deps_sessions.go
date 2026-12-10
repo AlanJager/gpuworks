@@ -319,6 +319,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
 	"Server.LoopbackURL":                       memberNone,
+	"Server.ReleaseRefusedByData":              memberNone,
 	"Server.Restart":                           memberNone,
 	"Server.RollbackResult":                    memberNone,
 	"Server.SelfUpgradeBlocker":                memberNone,

@@ -44,17 +44,3 @@ func (p *memberBundles) AskBundles(ctx context.Context, member memberdata.Member
 func (p *memberBundles) OpenBundle(ctx context.Context, member memberdata.Member, id string) (io.ReadCloser, int64, error) {
 	return p.app.streamMemberBundle(ctx, member.ID, id)
 }
-
-// answer is what this member tells another that asks for its collections.
-func (p *memberBundles) answer(_ context.Context, question []byte) ([]byte, error) {
-	return p.local.AnswerBundles(question, MemberQuestionLimit)
-}
-
-// ownBundleAnswerer is the server's own answerer for name, nil when it has
-// none: only a cluster member's diagnostics answer.
-func (a *App) ownBundleAnswerer(name string) MemberAnswerer {
-	if name != memberBundlesModule || a.bundles == nil || a.bundles.local == nil {
-		return nil
-	}
-	return a.bundles.answer
-}

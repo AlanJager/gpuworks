@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-// Migration 302 adds cluster_identities.generation: an existing cluster is
+// Migration 311 adds cluster_identities.generation: an existing cluster is
 // generation 0, a negative generation is refused, a re-run changes nothing,
 // and a failure part way rolls back the column and the marker together.
 //
@@ -29,9 +29,9 @@ func TestClusterGenerationMigration(t *testing.T) {
 		}
 		return db
 	}
-	m := migrationByVersion(t, 302)
+	m := migrationByVersion(t, 311)
 	if m.Name != "cluster_generation" {
-		t.Fatalf("migration 302 = %q", m.Name)
+		t.Fatalf("migration 311 = %q", m.Name)
 	}
 
 	db := open("cluster-generation")
@@ -59,13 +59,13 @@ func TestClusterGenerationMigration(t *testing.T) {
 		t.Fatalf("generation = %d", got)
 	}
 	var marker SchemaMigration
-	if err := db.First(&marker, 302).Error; err != nil || marker.Name != "cluster_generation" {
+	if err := db.First(&marker, 311).Error; err != nil || marker.Name != "cluster_generation" {
 		t.Fatalf("marker = %+v err=%v", marker, err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("not idempotent: %v", err)
 	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 302").Error; err != nil {
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 311").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -87,7 +87,7 @@ func TestClusterGenerationMigration(t *testing.T) {
 		t.Fatal("the column survived the failed migration")
 	}
 	var count int64
-	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 302).Count(&count).Error; err != nil || count != 0 {
+	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", 311).Count(&count).Error; err != nil || count != 0 {
 		t.Fatalf("marker count = %d err=%v", count, err)
 	}
 	if err := migrateDB(rollback, []migration{m}); err != nil || !rollback.Migrator().HasColumn("cluster_identities", "generation") {

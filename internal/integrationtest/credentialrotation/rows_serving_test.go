@@ -7,6 +7,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -307,20 +308,26 @@ func containerName(uuid string) string {
 // K1: a benchmark run from the steady node is in flight across the rotation
 // and finishes; afterwards a run the server sends against the deployment on
 // the rotated node fetches that node's tokenizer over its data lane and
-// finishes too.
+// finishes too. The run from the steady node reads the tokenizer in that
+// node's own copy of the model: a node cannot read one the server keeps
+// (BENCHMARK_TOKENIZER_NOT_ON_NODE).
 func (w *world) rowBenchmark() row {
 	var inflight uint
 	engine := newHTTPServer(w.t, fakehandler.New(fakehandler.Options{Model: "bench-model", ResponseText: "ab", PromptTokens: 4, CompletionTokens: 2,
 		TTFTDelay: 50 * time.Millisecond}))
 	tokenizer := func(t *testing.T) string {
-		var out struct {
-			Ref string `json:"tokenizer_ref"`
+		files, err := w.env.Store().ModelFilesForModel(w.model.ID)
+		if err != nil {
+			t.Fatal(err)
 		}
-		decode(t, w.call(t, w.admin, http.MethodPost, "/api/v1/benchmarks/tokenizers/import", `{"model":{"vocab":{"a":0,"b":1}}}`, http.StatusOK), &out)
-		if out.Ref == "" {
-			t.Fatal("tokenizer import gave no reference")
+		steady := w.nodeRow(t, steadyNode).ID
+		for _, f := range files {
+			if f.NodeID == steady {
+				return filepath.Join(f.Path, "tokenizer.json")
+			}
 		}
-		return out.Ref
+		t.Fatal("the steady node has no copy of the model")
+		return ""
 	}
 	return row{cell: "K1",
 		before: func(t *testing.T) {

@@ -205,12 +205,12 @@ type accountChange struct {
 }
 
 // endSessionsTx deletes u's management sessions in tx and answers them.
-func endSessionsTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
+func (t *TenantStore) endSessionsTx(tx *gorm.DB, u *User) ([]ManagementSession, error) {
 	var sessions []ManagementSession
-	if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
+	if err := t.sessions(tx).Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 		return nil, err
 	}
-	return sessions, tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+	return sessions, t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
 }
 
 // disableUserTx disables u, read in tx, and deletes its sessions. An
@@ -228,7 +228,7 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error)
 		return accountChange{}, err
 	}
 	u.DisabledAt = &now
-	sessions, err := endSessionsTx(tx, u)
+	sessions, err := t.endSessionsTx(tx, u)
 	return accountChange{changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
 }
 
@@ -271,7 +271,7 @@ func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *tim
 		return accountChange{}, err
 	}
 	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
-	sessions, err := endSessionsTx(tx, u)
+	sessions, err := t.endSessionsTx(tx, u)
 	return accountChange{changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
 }
 

@@ -51,7 +51,7 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 
 ## 代码规约
 
-- **评测信息与报告契约**：修改评测负载、采集、聚合、存储、API、UI、CLI 或导出前，必须阅读并遵守 [评测信息与报告规范](docs/dev/benchmark-reporting-standard.md)。区分计划、观测与推导，保留会话/轮次/请求关联，明确来源、统计分母、有效样本和未知值；相关改动须验证受影响的口径，不得把尚未采集的信息写成已实现能力。
+- **评测信息与报告契约**：修改评测负载、采集、聚合、存储、API、UI、CLI 或导出前，必须阅读并遵守 [评测信息与报告规范](docs/dev/benchmark-reporting-standard.md)。区分计划、观测与推导，保留会话/轮次/请求关联，明确来源、统计分母、有效样本和未知值；相关改动须验证受影响的口径，不得把尚未采集的信息写成已实现能力。主仓库只收产品评测功能（评测负载、`gpuworks-agent bench`）的代码，一次性压测脚本与结果不进主仓库。
 - **规模目标 1000 节点 / 3000 实例**，fleet 用例（`make test-fleet-perf-processes`、`test-fleet-log-scale-processes`、`test-fleet-benchmark-processes`，以及 `TestFleetGatewayLoadAcrossProcesses`）是它的守门人；server 进程里跑的负载（server 发压评测等）与控制面共享 CPU 和内存，同样要有带 RSS/CPU 预算的规模用例。会被逐节点、逐实例、逐事件或逐请求触发的路径（controller reconcile、部署创建/详情 API、bus 事件订阅者、状态/心跳写入、路由表、日志/指标读、评测压测的逐请求回调与进度上报）不得每次全量读节点、实例或目录，不得每次对已累积的全部历史重新汇总或排序（进度、统计按时间节流或增量维护），也不得每条事件一个写事务：钉住节点就只读这些节点，高频事件做合并或批量，派生索引按版本缓存，SQL 先看 `EXPLAIN QUERY PLAN` 有没有全表排序。改动这些路径后，用 `GPUWORKS_FLEET_NODES=200` 跑 churn 用例，对比 server CPU-seconds 与改动前（2026-10 的累积退化就是这样漏进来的，见 `artifacts/archive/2026-10-04-l2-fleet-register-timeout/`）。
 - **加速卡厂商与运行时接入规范**：新增或修改加速卡厂商、设备授予或容器运行时驱动前，必须阅读并遵守[接入一个新的加速卡厂商](docs/dev/add-accelerator-vendor.md)，评审按其中的「评审规范」逐条核对。厂商是什么、支持什么只写在 `internal/accelerator` 里它自己的定义中，没声明就是不支持；驱动只产出带类型的 `runtime.DeviceGrant`，不写容器命令行选项；按 `runtime.Target` 的设备视图判断，不比较驱动名；不在运行时驱动里加厂商分支。
 - **批量操作规范**：新增或修改对多个资源做同一动作的接口或界面（批量删除、批量升级等）前，必须阅读并遵守[批量操作的实现规则](docs/dev/batch-operations.md)。范围只有所选或本页的 id，以及由 server 按筛选条件重新求值的当前筛选结果（带上限和 `expected_total`）；单条是只有一条的批量，逐条复用单条实现；部分失败逐条返回码加参数，不整批回滚；一个写事务、条目间用 savepoint；只有远端 I/O、长时间等待或需要跨重启时才做异步批次。
@@ -77,6 +77,7 @@ make demo       # 起 server + agent，验证接入/心跳/重连
 - **特定模型/专用优化镜像不进系统镜像目录**：系统内置镜像目录（`catalog-seed.json`）只放面向一类硬件与引擎的通用底座镜像；专为某个特定模型或特定卡型打补丁/调优的镜像不应写进系统镜像目录，应在 `build/runner-images/matrix.yaml` 中标记 `catalog: false`，仅在对应推理模板里用 `image` 与公网 `image_sources`（Docker Hub / quay.io / 华为 SWR）直接引用。`seed` 的 `TestBuiltinTemplateSystemImagesResolveToImageCatalogRows` 会对 `catalog: false` 的镜像放行目录检查，并强制校验模板自身声明了 `image_sources`。
 - **内置推理模板的镜像必须能从公网直接拉取**：模板的 `image` 与 `image_sources` 只写 Docker Hub、quay.io、华为 SWR 这类普通用户无需内网即可拉取的地址，不写 `registry.zstack.ai` 等内网仓库（发布流程会推到那里，但不进模板；内网镜像由各站点自己配拉取源规则）。由 `seed` 的 `TestBuiltinTemplateImagesArePubliclyPullable` 守护。
 - **校验不过，改代码或数据，不改校验**：测试、lint、预算、生成器校验或 CI 门禁失败时，修被检查的东西，不放宽检查、不加绕过路径、不把约定改写成能通过的说法（`CLAUDE.md`、README 里的约定同样算）。确需放宽：单独一个提交，写明放宽了什么、为什么、什么条件下收回，并附决策记录；预算另按 `scripts/arch-constraints.md` 写 `- 放宽` 行。评审时把对校验、预算和约定文字的改动当作规则变更单独核对。
+- **目录内规约**：`build/runner-images/`（镜像矩阵的键与能力声明）与 `build/inference-templates/`（模板资产配方）各有自己的 `CLAUDE.md`，改这些目录前先读。
 - 敏感信息（云厂商 key、测试机地址等）放本地 `secrets/`（.gitignore），绝不进仓库。
 
 ## 文档与计划

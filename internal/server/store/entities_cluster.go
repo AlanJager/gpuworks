@@ -12,7 +12,7 @@ type ClusterIdentity struct {
 	CAFingerprint string `gorm:"size:64;not null"`
 	Protocol      uint   `gorm:"not null"`
 	CreatedAt     time.Time
-	// The table also has generation (migration 302), the cluster generation
+	// The table also has generation (migration 311), the cluster generation
 	// this data belongs to: 0 until a restore, then the higher one each
 	// restore writes (docs/adr/0137-membership-and-cluster-generation.md).
 	// It is not a field: this program opens databases of earlier schemas (a

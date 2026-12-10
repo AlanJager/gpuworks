@@ -121,38 +121,44 @@ func (c *platformTokenCache) dueLastUsed(id uint, now time.Time) bool {
 	return true
 }
 
-// CreatePlatformToken stores a new token for a user and returns it in full,
-// the only time it is ever shown.
-func (s *Store) CreatePlatformToken(userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+// CreatePlatformToken stores a new token for userID, an account of the
+// tenant, and returns it in full, the only time it is ever shown. The token
+// records the tenant (ADR 0094 decision 4), where every request with it
+// reads the account: a token written for an account of another tenant is
+// never accepted (VerifyPlatformToken), and the dynamic check refuses
+// writing one (tenant_guard_writes.go).
+func (t *TenantStore) CreatePlatformToken(userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
 	if !ValidPlatformTokenScope(scope) {
 		return "", nil, errors.New("scope must be read, recoverable or write")
 	}
 	full, prefix := auth.NewPlatformToken()
-	row := &PlatformToken{UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
-	if err := s.db.Create(row).Error; err != nil {
+	row := &PlatformToken{TenantID: t.id, UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
+	if err := t.db().Create(row).Error; err != nil {
 		return "", nil, err
 	}
 	return full, row, nil
 }
 
-// ListPlatformTokens returns a user's tokens, newest first.
-func (s *Store) ListPlatformTokens(userID uint) ([]PlatformToken, error) {
+// ListPlatformTokens returns the tokens of userID, an account of the tenant,
+// newest first (idx_platform_tokens_tenant_user, no sort).
+func (t *TenantStore) ListPlatformTokens(userID uint) ([]PlatformToken, error) {
 	var rows []PlatformToken
-	err := s.db.Where("user_id = ?", userID).Order("id desc").Find(&rows).Error
+	err := t.platformTokens(t.reader()).Where("user_id = ?", userID).Order("id desc").Find(&rows).Error
 	return rows, err
 }
 
-// DeletePlatformToken revokes one of a user's tokens. Another user's token
-// reads as not found.
-func (s *Store) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
+// DeletePlatformToken revokes one of userID's tokens. Another account's
+// token, or another tenant's, reads as not found.
+func (t *TenantStore) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
+	s := t.s
 	var row PlatformToken
-	if err := s.db.Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
+	if err := t.platformTokens(t.db()).Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, ErrNotFound
 		}
 		return nil, err
 	}
-	err := s.db.Delete(&row).Error
+	err := t.platformTokens(t.db()).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error
 	// Forget the token even when the delete errored: re-reading is always
 	// safe, trusting a possibly revoked token is not.
 	s.platformTokens.forget(row.Hash)
@@ -197,11 +203,11 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, er
 	v, ok := s.platformTokens.lookup(hash, now)
 	if !ok {
 		generation := s.platformTokens.snapshot()
-		if err := s.db.Where("hash = ?", hash).First(&v.token).Error; err != nil {
+		if err := platformTokenByHash(s.db, hash, &v.token); err != nil {
 			return nil, nil, platformTokenReadError("read platform token", err)
 		}
-		// A token does not record its tenant until step 3 of ADR 0094.
-		if err := credentialOwners(s.db).First(&v.user, v.token.UserID).Error; err != nil {
+		// The token names its tenant; its account is read there.
+		if err := credentialAccounts(s.db, v.token.TenantID).First(&v.user, v.token.UserID).Error; err != nil {
 			return nil, nil, platformTokenReadError("read platform token owner", err)
 		}
 		v.until = now.Add(platformTokenCacheTTL)
@@ -223,7 +229,7 @@ func (s *Store) VerifyPlatformToken(presented string) (*PlatformToken, *User, er
 		return nil, nil, fmt.Errorf("%w: %w", ErrInvalidPlatformToken, err)
 	}
 	if s.platformTokens.dueLastUsed(v.token.ID, now) {
-		s.db.Model(&PlatformToken{}).Where("id = ?", v.token.ID).Update("last_used_at", now)
+		tenantPlatformTokens(markTenant(s.db, v.token.TenantID), v.token.TenantID).Where("id = ?", v.token.ID).Update("last_used_at", now)
 		v.token.LastUsedAt = &now
 		s.platformTokens.usedAt(hash, now)
 	}

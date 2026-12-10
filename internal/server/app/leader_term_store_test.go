@@ -1,6 +1,7 @@
 package app
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -60,6 +61,42 @@ var leaderWorkerStores = map[string]leaderStore{
 	"replicated_settings_seed": termView(),
 }
 
+// leaderStoreProblem is what is wrong with the leaderWorkerStores entry of
+// the leader-only worker name (ok says it has one), or "".
+func leaderStoreProblem(name string, entry leaderStore, ok bool) string {
+	switch {
+	case !ok:
+		return fmt.Sprintf("leader-only worker %s has no entry in leaderWorkerStores: build it on App.termStore (termView), or record why it uses the member's store (memberStore)", name)
+	case entry.member != "" && strings.TrimSpace(entry.member) == "":
+		return fmt.Sprintf("%s uses the member's store without a reason", name)
+	}
+	return ""
+}
+
+// An entry passes when it names the term's view, or the member's store with
+// a reason; a missing entry, or the member's store with a blank reason,
+// fails. No worker uses the member's store today, so this is where the
+// memberStore form is checked.
+//
+//	go test ./internal/server/app -count=1 -run '^TestALeaderWorkerOnTheMemberStoreNeedsAReason$'
+func TestALeaderWorkerOnTheMemberStoreNeedsAReason(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		entry leaderStore
+		ok    bool
+		fails bool
+	}{
+		{"term view", termView(), true, false},
+		{"member store with a reason", memberStore("writes only this member's own counts"), true, false},
+		{"member store with a blank reason", memberStore(" \t"), true, true},
+		{"no entry", leaderStore{}, false, true},
+	} {
+		if got := leaderStoreProblem("w", tc.entry, tc.ok); (got != "") != tc.fails {
+			t.Errorf("%s: problem %q, want failing %v", tc.name, got, tc.fails)
+		}
+	}
+}
+
 // Every leader-only worker is built on the leadership term's view of the
 // store (ADR 0109 decision 2), so what it writes as a term ends stops with
 // the term's final-write limit instead of landing after another member's
@@ -92,11 +129,8 @@ func TestEveryLeaderWorkerIsBuiltOnTheTermStore(t *testing.T) {
 	}
 	for name := range leaders {
 		entry, ok := leaderWorkerStores[name]
-		switch {
-		case !ok:
-			t.Errorf("leader-only worker %s has no entry in leaderWorkerStores: build it on App.termStore (termView), or record why it uses the member's store (memberStore)", name)
-		case entry.member != "" && strings.TrimSpace(entry.member) == "":
-			t.Errorf("%s uses the member's store without a reason", name)
+		if problem := leaderStoreProblem(name, entry, ok); problem != "" {
+			t.Error(problem)
 		}
 	}
 	for name := range leaderWorkerStores {

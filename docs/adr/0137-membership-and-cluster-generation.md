@@ -1,6 +1,6 @@
 # ADR 0137: 成员关系与集群代际：更换成员先加后删、只经一个成员变更操作，加入在有成员宕机、四个成员时也能完成；恢复写入新的集群代际，旧数据目录不再对外服务
 
-日期：2026-12-09 · 状态：已接受（GWKS-453 的方案与决策 1–5 由产品负责人 2026-11-21 接受；GWKS-933 的集群代际选 A，由产品负责人 2026-12-09 选定）。决策 6 的 `MembershipChange` 与决策 7–10 随本 ADR 实施；决策 6 的传输一半（GWKS-1009）与决策 18 的管理入口随本 ADR 实施；被移除成员的退役选 (c)（决策 17，GWKS-997，产品负责人 2026-12-09 决定）；决策 4 的角色规则补丁、企业版命令和真机验证是后续步骤，见「后果」。集群代际（GWKS-933，决策 11–17，迁移 302）随本 ADR 实施，单子期望 2 的收窄由产品负责人同日接受；决策 15 为 [ADR 0109](0109-member-serving-state.md) 的开放业务条件补充一条；入口按集群 ID 与代际选择成员是企业版的后续单。
+日期：2026-12-09 · 状态：已接受（GWKS-453 的方案与决策 1–5 由产品负责人 2026-11-21 接受；GWKS-933 的集群代际选 A，由产品负责人 2026-12-09 选定）。决策 6 的 `MembershipChange` 与决策 7–10 随本 ADR 实施；决策 6 的传输一半（GWKS-1009）与决策 18 的管理入口随本 ADR 实施；被移除成员的退役选 (c)（决策 17，GWKS-997，产品负责人 2026-12-09 决定）；决策 4 的角色规则补丁、企业版命令和真机验证是后续步骤，见「后果」。集群代际（GWKS-933，决策 11–17，迁移 311）随本 ADR 实施，单子期望 2 的收窄由产品负责人同日接受；决策 15 为 [ADR 0109](0109-member-serving-state.md) 的开放业务条件补充一条；入口按集群 ID 与代际选择成员是企业版的后续单。
 
 ## 背景
 
@@ -79,7 +79,7 @@
     - 除恢复之外，没有任何操作改变代际：运行中的成员不写它；加入、证书续期、升级、存储档位的改写都保留它。成员的移除与更换（决策 6 的 `MembershipChange`）本次不改代际，见「已知限制」与决策 17。
 
 12. **代际存两处：复制库与成员身份。**
-    - 复制库：`cluster_identities.generation`。这是带类型的列，`INTEGER NOT NULL DEFAULT 0`、`CHECK (generation >= 0)`，迁移 302 `cluster_generation`。它记录这份数据属于哪一代，随备份进入镜像。它不映射进 `store.ClusterIdentity`：程序要打开更早表结构的库（原样恢复的镜像、升级窗口之前的集群），映射了的列会让这些库上每次读集群身份都失败。所以它只经 `Store.ClusterGeneration` 读，列不存在时读作 0；只有恢复写它，写在吊销其他准入的同一个事务里（`Store.TakeRestoredImage`）。
+    - 复制库：`cluster_identities.generation`。这是带类型的列，`INTEGER NOT NULL DEFAULT 0`、`CHECK (generation >= 0)`，迁移 311 `cluster_generation`。它记录这份数据属于哪一代，随备份进入镜像。它不映射进 `store.ClusterIdentity`：程序要打开更早表结构的库（原样恢复的镜像、升级窗口之前的集群），映射了的列会让这些库上每次读集群身份都失败。所以它只经 `Store.ClusterGeneration` 读，列不存在时读作 0；只有恢复写它，写在吊销其他准入的同一个事务里（`Store.TakeRestoredImage`）。
     - 成员身份：`cluster-enrollment/config.json` 的 `generation`（`EnrollmentInfo.Generation`，为 0 时不写）。恢复把它写进恢复出来的成员的身份；加入的成员在安装身份时从复制库读出代际，写进自己的身份。身份里的这一份让成员在数据库答不上来时（失去多数、启动时等待数据库）也知道自己的代际，能回答决策 13 的问题。
     - 成员的代际取身份里的值与本进程从复制库读到的值中较大的一个。进程第一次资格确认时读一次复制库，读到之后不再读，因为运行期间没有东西改它（决策 11）。
     - 只有恢复同时写两处。恢复的镜像表结构里没有这一列时（恢复更早版本的备份），两处都不写，代际保持 0，见「已知限制」。
@@ -155,7 +155,7 @@
 
 - `internal/server/clustergeneration`：锁存只认同一集群 ID 下更高的代际；相等、更低、别的集群 ID、没有答案，都不改变判定。一轮提问并发进行、按超时结束、同一时间至多一轮；判定之后再来更低的回答，不解除判定。
 - `internal/server/enrollment`：问答的字面 wire JSON，代际按字符串编码；缺字段、多字段、负数与非十进制都被拒绝；404 是「不认识这个问题」。
-- `internal/server/store`：迁移 302 的表结构、负数被拒、标记、重复执行幂等与中途失败回滚、没有身份表的库不动。恢复写入代际（取镜像加 1 与下限中的较大者）；被拒绝的恢复不改代际；只吊销不写代际；镜像没有这一列时不写、也不报错，集群身份照常可读。
+- `internal/server/store`：迁移 311 的表结构、负数被拒、标记、重复执行幂等与中途失败回滚、没有身份表的库不动。恢复写入代际（取镜像加 1 与下限中的较大者）；被拒绝的恢复不改代际；只吊销不写代际；镜像没有这一列时不写、也不报错，集群身份照常可读。
 - `internal/server/app`：问答处理器的鉴权（不是本集群 CA 签发的证书被拒；被吊销但证书有效的成员得到回答），以及从请求里看到更高代际时锁存。资格确认在被取代时以「本成员被拒绝」的结论失败，拒绝代码是 `cluster_data_superseded`，回答带产品码与参数、不带 `Retry-After`。恢复把代际写进身份；加入的成员把复制库里的代际写进身份；`cluster status` 的业务一列。
 - 带 `dqlite` 标签、用真实辅助程序的用例（`internal/server/cli` `TestMembersOnDataFromBeforeARestoreRefuseBusiness`）：备份 → 恢复 → 两个成员重新加入 → 停掉它们，换回旧数据目录启动 → 旧成员 readyz 回 503 `cluster_data_superseded`、产品码 `CLUSTER_DATA_SUPERSEDED`，并保持住；恢复出来的成员不认为自己被取代 → 停掉旧成员、重新加入的成员回来后，恢复出来的集群重新就绪。
 
@@ -172,8 +172,8 @@
   - 拒绝从拷贝或快照启动的成员（GWKS-1010，P2）；配置变更前要求 leader 已提交本任期日志（GWKS-1011，P2）。
   - 企业版：`cluster replace-member`、`cluster remove-member`、`cluster members` 命令，带回执和续跑（决策 6 的表）。
   - 真实主机上的验证与操作文档；在那之前[控制面集群](../explanation/control-plane-cluster.md)保留决策 5 的口径。
-- 迁移 302（`cluster_identities.generation`，决策 12）；不改 `cluster.HelperProtocolVersion`。
-- 本次代码（开源）：迁移 302 与 `Store.ClusterGeneration`；恢复计算并写入新代际（复制库与身份），由 `ClusterRestoreResult.Generation` 返回；加入时把复制库的代际写进身份；`clustergeneration` 包；`enrollment` 的问答；注册监听器上的处理器；资格确认里的一轮提问与锁存判定；拒绝代码 `cluster_data_superseded` 与产品码 `CLUSTER_DATA_SUPERSEDED`（en、zh 文案）；控制面集群说明里恢复一节与拒绝代码表。
+- 迁移 311（`cluster_identities.generation`，决策 12）；不改 `cluster.HelperProtocolVersion`。
+- 本次代码（开源）：迁移 311 与 `Store.ClusterGeneration`；恢复计算并写入新代际（复制库与身份），由 `ClusterRestoreResult.Generation` 返回；加入时把复制库的代际写进身份；`clustergeneration` 包；`enrollment` 的问答；注册监听器上的处理器；资格确认里的一轮提问与锁存判定；拒绝代码 `cluster_data_superseded` 与产品码 `CLUSTER_DATA_SUPERSEDED`（en、zh 文案）；控制面集群说明里恢复一节与拒绝代码表。
 - 恢复之后，用旧数据目录启动的成员只要能问到恢复出来的集群里任何一个成员，就在第一次开放业务之前带码拒绝业务（已经开放的在下一次资格确认时）；入口按 readyz 摘掉它。
 - 恢复之后，成员身份文件多一个 `generation` 字段。更早版本的程序读身份时拒绝未知字段，所以恢复之后不能把成员降级到不认识这个字段的版本。
 - 后续步骤：企业版 `cluster restore` 命令打印 `ClusterRestoreResult.Generation`；入口按集群 ID 与代际选择成员（企业版），覆盖「问不到任何代际更高的成员」的情形。被移除成员与拷贝的后续（GWKS-1010、GWKS-1011）见前面「后续步骤，各自单独交付」。

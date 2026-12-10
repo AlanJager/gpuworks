@@ -25,6 +25,15 @@ type upgradingServer struct {
 	err        error
 	archives   []string
 	by         []string
+	// refuseData is ReleaseRefusedByData's answer by release id; asked
+	// records each question as "<release>@<built at>".
+	refuseData map[string]error
+	asked      []string
+}
+
+func (s *upgradingServer) ReleaseRefusedByData(release, builtAt string) error {
+	s.asked = append(s.asked, release+"@"+builtAt)
+	return s.refuseData[release]
 }
 
 func (s *upgradingServer) SelfUpgradeBlocker() string { return s.blocker }
@@ -154,6 +163,13 @@ func TestUpgradeServerFromAnUpload(t *testing.T) {
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"SERVER_EDITION_MISMATCH"`) ||
 		!strings.Contains(rec.Body.String(), `"params":{"edition":"community","release":"v2.0.0","release_edition":"acme"}`) {
 		t.Fatalf("edition mismatch = %d %s", rec.Code, rec.Body.String())
+	}
+	server.err = &ServerSettingsError{Code: messages.ErrorServerReleaseTooOldForData, Fallback: "this server's data has had more than one tenant",
+		Params: map[string]any{"release": "v26.11.4", "needs": "v26.12.0", "marker": "tenancy", "version": 2}}
+	rec = run.do(http.MethodPost, "/api/v1/updates/server/upload", "application/gzip", "below the floor")
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"SERVER_RELEASE_TOO_OLD_FOR_DATA"`) ||
+		!strings.Contains(rec.Body.String(), `"params":{"marker":"tenancy","needs":"v26.12.0","release":"v26.11.4","version":2}`) {
+		t.Fatalf("release too old for the data = %d %s", rec.Code, rec.Body.String())
 	}
 	server.err = errors.New("disk full")
 	if rec = run.do(http.MethodPost, "/api/v1/updates/server/upload", "application/gzip", "x"); rec.Code != http.StatusInternalServerError {
