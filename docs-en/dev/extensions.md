@@ -97,6 +97,7 @@ A module's name is its only identity: its `extensions.<name>` section in `server
 | `NodeIdentity(ctx, ids, salt)` | The salted hardware identity of the named nodes (`store.NodeIdentity`); raw serials never leave the core. See [Node identity and node inventory](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | A page of the node inventory in enrollment order (`store.NodeInventoryPage`): names, enrollment times, each node's own cards (index, model, whether it has a serial) |
 | `NodeNamesByID(ctx, ids)` | The display names of the named nodes, keyed by ID (`map[uint]string`), in one query on the read pool |
+| `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | The tenants page by page in creation order (`store.TenantDirectoryPage`), and one tenant by its slug (`store.TenantSummary`); see [Tenants](#租户) |
 | `ClusterObservation(ctx, timeout)` | One observation of the control-plane cluster this server belongs to (`app.ClusterObservation`): the members, their roles, which of them answer, whether the cluster can lose another member, and each member's Raft progress as its own database node answered it (`RaftProgress`, empty when not known, with the reason code, a `ClusterProgressReason`, in `RaftProgressUnknown`; the members are asked at once, so a member that does not answer adds at most one deadline); it has the same source as the `cluster-status` report. A single server, or a build without the cluster runtime, answers `Clustered: false`. Read-only, and may be called after `Init`, while serving; each probe is bounded by `timeout` and they run one after the other, except the Raft progress question, which goes to every member at once and waits at most 5 seconds |
 | `HostIdentity(salt)` | The salted identity of the machine the management server runs on (`hostidentity.Salted`); see [The management server's host identity](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | Claims identity source names (`user_identities.source`, `[a-z][a-z0-9_]{1,31}`). A name belongs to one module; one another module claimed returns `IDENTITY_SOURCE_CONFLICT`. See [Identity connectors](#身份连接器) |
@@ -106,7 +107,7 @@ A module's name is its only identity: its `extensions.<name>` section in `server
 | `FinishSignIn(w, r, source, outcome)` | Ends a connector's callback with an outcome (`accounts.SignInOutcome`) the module had the core compute: `Accounts().Outcome(…)` handles an unlinked identity by `auth.external.provision`, `Accounts().OutcomeWithoutProvisioning(…)` never creates an account; then, as `CompleteSignIn` does, sends the browser on to redeem the ticket or to the sign-in page with the refusal. A connector picks the latter when it must not create accounts now (for example while its feature is read-only); the connector chooses by the availability it reads, the core does not judge that for it ([ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)). Only package `accounts` makes an outcome, so a module can make up neither a ticket nor a refusal; an outcome that does not belong to this source the module declared (another source's outcome, the zero outcome, a source the module did not declare) is logged as an error and shown as `SERVICE_UNAVAILABLE` without params |
 | `RefuseSignIn(w, r, source, cause)` | Ends a callback when the identity source refused or its result did not check out: the browser lands on the sign-in page with `IDENTITY_SIGN_IN_FAILED`, and `cause` is logged |
 
-The `Host` hands out neither the `*store.Store` nor a database handle. A registration after `Init` returns is refused (`ReapplySchedulingHolds`, `ReapplySchedulingHoldsFor`, `NodeFleet`, `NodeFleetWork`, `CardFleet`, `NodeIdentity`, `NodeInventory` `NodeNamesByID`, `HostIdentity` and `Accounts` are not registrations and may be called at any time; `PushState` and `WithdrawState` may be called only once every `Init` has run, and return `app.ErrStateNotOpen` before): methods with an error result return `app.ErrHostClosed`, the others panic. If `Init` fails, `New` fails and closes the database, so the same data directory starts again at once.
+The `Host` hands out neither the `*store.Store` nor a database handle. A registration after `Init` returns is refused (`ReapplySchedulingHolds`, `ReapplySchedulingHoldsFor`, `NodeFleet`, `NodeFleetWork`, `CardFleet`, `NodeIdentity`, `NodeInventory` `NodeNamesByID`, `Tenants`, `TenantBySlug`, `HostIdentity` and `Accounts` are not registrations and may be called at any time; `PushState` and `WithdrawState` may be called only once every `Init` has run, and return `app.ErrStateNotOpen` before): methods with an error result return `app.ErrHostClosed`, the others panic. If `Init` fails, `New` fails and closes the database, so the same data directory starts again at once.
 
 Extension routes live under `/api/v1/x/<name>/`: `api.RouteSpec.Pattern` is relative to `/api/v1` and is `/x/<name>` or starts with `/x/<name>/`, and is a clean path (no `.`, `..`, `//` or trailing `/`). A route outside the module's own namespace, an unclean pattern, or two patterns of one method that differ only in parameter names (`{id}` and `{name}`) panic while the router is built. The core registers no route under `/api/v1/x/`, so a module name may equal a core path segment (such as `nodes`) and never collides with a path the core adds later.
 
@@ -211,6 +212,14 @@ A module that needs to recognize "the same machine, the same cards" (an inventor
 - The root steps run only system tools on fixed paths, never the server binary ([ADR 0092](../adr/0092-host-identity-root-steps-run-system-tools.md)). Earlier releases had root run a copy of the server binary beside the drop-in, `host-identity-exec`, which wrote `/run/gpuworks/host-identity.json`; when this release or a later one runs the command-line `install` or `upgrade` as root, the hook first replaces the old drop-in with the new one and then removes that copy, and uninstall removes the drop-in and that copy. A console upgrade runs no hook, and the command-line `upgrade` runs the hooks of the binary that is running, so until then the old drop-in still writes that file, and `hostidentity.Load` still reads it after the copies (format version 1, trusted on the same terms as a copy; the file the old writer wrote belongs to root with mode 0440 and meets them). The new drop-in neither writes nor removes that file. Uninstall does not remove the copies in `/run/gpuworks/`: only root and the service group can read them, and a reboot clears them.
 - Plugins read the same facts through the host API, `POST /host/v1/host-identity` (wire format in the [plugin protocol](../reference/plugin-protocol.md#主机身份)), with the `read:host_identity` permission and the `host.host_identity@1` capability; `pluginhost.IdentityKey` binds the salt to the package id, as for the node reads.
 - Diagnostics collections (the console's and `gpuworks support-bundle`) carry `server/host-identity.json`: the same facts salted with the fixed key `core\0support_bundle`, so one machine has the same digests in every collection and no raw value goes into the archive.
+
+## Tenants
+
+A module reads the tenants with `Host.Tenants` and `Host.TenantBySlug`, to map its own accounts or settings to tenants (a directory connector signing each branch's people into their own tenant, for example, [ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 4). Tenants are created and disabled only through the core's routes; a module only reads them.
+
+- `Tenants(ctx, cursor, limit)` returns one page `store.TenantDirectoryPage{Tenants, Next}` by id (creation order, the default tenant first): each tenant's id, slug, display name and creation time (`store.TenantSummary`), nothing it owns. `cursor` is 0 for the first page and the previous page's `Next` after that; a `Next` of 0 means the last page. `limit` is 1 to 500, else `store.ErrTenantReadBatch`. Tenants are never deleted and ids are never reused, so a tenant created between pages neither shifts nor repeats the rest.
+- `TenantBySlug(ctx, slug)` returns one tenant by its slug; `store.ErrTenantNotFound` when there is none, and the read's own error when the read fails, which `errors.Is` tells apart.
+- Each is one indexed query on the read pool (the primary-key range and the slug's unique index); never call them from inside a hook.
 
 ## Tables and migrations
 
@@ -642,7 +651,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: b76a8e8851205efc202b60cc91feba41f2719c3a1457927d50ea88ed10913890 ## How a build composes -->
 
-<!-- translation-source-sha256: 445d354ea2636ab17796d173f4cd037c98b1b7b859e76631a9ae1d61561462d7 ## Modules and the Host -->
+<!-- translation-source-sha256: 870bc0b73b7faddba3ca22fbd32c725eb8765b5d38e4cb653aecff6ab41f1647 ## Modules and the Host -->
 
 <!-- translation-source-sha256: c89adc380d59271d17c059c3a87c79538801da45870c3927288a5fd861de9ac4 ## Identity connectors -->
 
@@ -653,6 +662,8 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
 
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
+
+<!-- translation-source-sha256: 475c684dd293d7f96e9877e07df0066e316974f8c77bf495737c46cf2e201536 ## Tenants -->
 
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
 

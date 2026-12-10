@@ -2,6 +2,7 @@ package extmodule
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"sync/atomic"
 	"testing"
@@ -115,5 +116,58 @@ func TestAModuleRouteOfTenantScopeAnswersEveryTenant(t *testing.T) {
 	}
 	if len(want) != 0 {
 		t.Fatalf("route inventory lacks %v", want)
+	}
+}
+
+// A module reads the tenants through its host: every tenant in creation
+// order, page by page, and one tenant by its slug. A bad limit, an unknown
+// slug and a read that fails are errors the module tells apart.
+//
+//	go test -tags tenantguard -run TestAModuleReadsTheTenantsFromTheHost ./internal/testenv/extmodule/
+func TestAModuleReadsTheTenantsFromTheHost(t *testing.T) {
+	mod := &scopedModule{name: "scoped"}
+	sv := newGateSite(t, mod).boot()
+	st := sv.a.Store()
+	for _, tn := range []store.Tenant{{ID: 2, Slug: "branch", Name: "Branch"}, {ID: 3, Slug: "lab", Name: "Lab"}} {
+		if err := st.DB().Create(&tn).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	ctx := context.Background()
+	var slugs []string
+	pages := 0
+	for cursor := store.TenantID(0); ; pages++ {
+		page, err := mod.host.Tenants(ctx, cursor, 2)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tn := range page.Tenants {
+			slugs = append(slugs, tn.Slug)
+		}
+		if page.Next == 0 {
+			break
+		}
+		cursor = page.Next
+	}
+	if pages != 1 || len(slugs) != 3 || slugs[1] != "branch" || slugs[2] != "lab" {
+		t.Fatalf("walked %v in %d further pages, want the default tenant, branch and lab in 1", slugs, pages)
+	}
+	if _, err := mod.host.Tenants(ctx, 0, store.MaxTenantReadBatch+1); !errors.Is(err, store.ErrTenantReadBatch) {
+		t.Fatalf("limit 501 = %v, want ErrTenantReadBatch", err)
+	}
+	lab, err := mod.host.TenantBySlug(ctx, "lab")
+	if err != nil || lab.ID != 3 || lab.Name != "Lab" {
+		t.Fatalf("lab = %+v, %v", lab, err)
+	}
+	if _, err := mod.host.TenantBySlug(ctx, "nobody"); !errors.Is(err, store.ErrTenantNotFound) {
+		t.Fatalf("unknown slug = %v, want ErrTenantNotFound", err)
+	}
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := mod.host.TenantBySlug(cancelled, "lab"); err == nil || errors.Is(err, store.ErrTenantNotFound) {
+		t.Fatalf("a failed read = %v, want the failure, not a missing tenant", err)
+	}
+	if _, err := mod.host.Tenants(cancelled, 0, 2); err == nil {
+		t.Fatal("a failed page read answered")
 	}
 }
