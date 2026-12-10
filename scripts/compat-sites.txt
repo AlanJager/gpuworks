@@ -22,6 +22,11 @@ internal/server/hub/rpc_remote_error.go legacyUpgradeStatusCode
 # Benchmarks on agents without a configurable request timeout.
 internal/server/api/benchmark_load.go legacyAgentRequestTimeout
 
+# Benchmark tokenizers stored and referenced before they were content-named
+# and referenced as artifact:// (ADR 0120).
+internal/server/benchexec/tokenizer_files.go legacyFetchedPrefix
+internal/benchrun/tokenizer_ref.go legacyArtifactTokenizerName
+
 # Install and upgrade over a shared application root in the older
 # installer's ownership.
 internal/server/selfinstall/shared_root_migrate.go legacySharedRootError
