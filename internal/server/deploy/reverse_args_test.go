@@ -75,6 +75,47 @@ func TestReverseArgsRejectsUnknownEngine(t *testing.T) {
 	}
 }
 
+func TestTemplateParamKeysNamesEveryKeyTheTemplateSupplies(t *testing.T) {
+	for _, test := range []struct {
+		name string
+		args []string
+		want []string
+	}{
+		{
+			name: "a flag of its own and a flag the keys share",
+			args: []string{
+				"--reasoning-parser", "qwen3",
+				"--speculative-config", `{"method":"dspark","num_speculative_tokens":7}`,
+				"--upstream-only", "value",
+			},
+			want: []string{"reasoning_parser", "speculative_algorithm", "speculative_draft_model", "speculative_tokens"},
+		},
+		{
+			name: "the disk tier's flag, written inline",
+			args: []string{"--kv-transfer-config=" + diskKVTransferConfig(LaunchConfig{
+				KVOffloadingSize: 16, KVDiskOffload: true, SharedKVDir: "/kv-cache",
+			})},
+			want: []string{"kv_disk_offload", "kv_offload_read_threads", "kv_offload_write_threads", "shared_kv_dir"},
+		},
+		{
+			name: "no template arguments",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			keys, err := TemplateParamKeys(EngineVLLM, test.args)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(keys, test.want) {
+				t.Fatalf("keys = %v, want %v", keys, test.want)
+			}
+		})
+	}
+	if _, err := TemplateParamKeys("not-an-engine", []string{"--dtype", "auto"}); err == nil {
+		t.Fatal("an unknown engine has no dictionary and must be an error")
+	}
+}
+
 func TestFormatArgsTextRoundTripsThroughParseArgsText(t *testing.T) {
 	for name, args := range map[string][]string{
 		"plain":       {"--foo", "bar"},

@@ -7,6 +7,8 @@ import { JSDOM } from "jsdom";
 import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
+import type { EngineProfile } from "../src/api.ts";
+import { engineProfiles } from "./helpers/engineFixture.ts";
 import { fakeFleet } from "./helpers/fakeFleet.ts";
 import { fakeModels } from "./helpers/fakeModels.ts";
 import { list } from "./helpers/listPage.ts";
@@ -301,4 +303,23 @@ test("clone and modify fills the same form, locks nothing and creates a new depl
   assert.equal(calls.creates[0].replicas, 2);
   assert.equal(calls.saves.length, 0);
   assert.equal(calls.dryRuns.length, 0);
+});
+
+test("a clone removes what the deployment does not state, except the keys its template supplies", async () => {
+  // The speculative keys as the server's dictionary publishes them; a dspark
+  // template's --speculative-config carries all three, and the draft lists them.
+  const vllm = engineProfiles.find((profile) => profile.name === "vllm") as EngineProfile;
+  const speculative = (vllm.param_specs ?? []).filter((spec) => spec.flag === "--speculative-config");
+  assert.deepEqual(speculative.map((spec) => spec.key), ["speculative_algorithm", "speculative_draft_model", "speculative_tokens"]);
+  const profile = engineProfile as unknown as EngineProfile;
+  stub("engines", async () => list([{ ...profile, param_specs: [...(profile.param_specs ?? []), ...speculative] }]));
+  draftAnswer = async () => ({ ...draft(), template_param_keys: speculative.map((spec) => spec.key) });
+  const user = await loaded("/deploy?from=5");
+  await waitFor(() => assert.ok(calls.evaluate.length > 0));
+  await waitFor(() => assert.equal((screen.getByRole("button", { name: deployLocale.page.deploy }) as HTMLButtonElement).disabled, false));
+  await user.click(screen.getByRole("button", { name: deployLocale.page.deploy }));
+  await waitFor(() => assert.equal(calls.creates.length, 1));
+  const removed = ["enable_prefix_caching", "max_num_seqs"];
+  assert.deepEqual(calls.creates[0].quick_params_unset, removed);
+  assert.deepEqual(calls.evaluate.at(-1)?.quick_params_unset, removed, "the preview asks for what the create does");
 });

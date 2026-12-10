@@ -260,10 +260,14 @@ export type UnitsPlacementMode = "auto" | "manual";
 // the create request that would make it (the deploy form fills itself from
 // it), the revision an edit sends back, and the request fields an edit cannot
 // change for this deployment's shape (the server's list, never a literal here).
+// template_param_keys are the dictionary keys the deployment's template
+// supplies outside quick_params: the deployment runs with them, so the form
+// does not read them as cleared.
 export interface DeploymentDraft {
   deployment: Record<string, unknown>;
   revision: string;
   locked: string[];
+  template_param_keys?: string[];
 }
 
 // live applies to the deployment at once; restart is read by a launch, so a

@@ -14,6 +14,11 @@ type DeploymentDraft struct {
 	// a multi-node or PD deployment, the nodes it names rank by rank. Cloning
 	// changes them.
 	Locked []string `json:"locked"`
+	// TemplateParamKeys are the dictionary keys the deployment's template
+	// supplies from the arguments it launched with, kept apart from
+	// quick_params: the deployment runs with them though its request does not
+	// state them. Omitted when the template supplies none.
+	TemplateParamKeys []string `json:"template_param_keys,omitempty"`
 }
 
 // DeploymentEditRequest is PUT /deployments/{id}: the draft with the edit
