@@ -3,7 +3,7 @@ import { Alert, Button, Form, Input, Typography } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api } from "../api";
-import { productMessageText } from "../apiError";
+import { APIError, apiErrorText, productMessageText } from "../apiError";
 import type { SignInOptions } from "../api";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
@@ -11,6 +11,21 @@ import { BrandMark, useBranding, useDocumentBranding } from "../branding";
 import { Button as ZButton } from "../components/ui/button";
 
 const { Title } = Typography;
+
+/**
+ * The slug of the tenant whose sign-in page this is, from /t/<slug>/login;
+ * undefined on /login and every other address, which sign in to the
+ * default tenant. Which tenant has the slug is the server's to say.
+ */
+export function signInPageTenant(pathname: string = window.location.pathname): string | undefined {
+  const match = /^\/t\/([^/]+)\/login\/?$/.exec(pathname);
+  if (!match) return undefined;
+  try {
+    return decodeURIComponent(match[1]);
+  } catch {
+    return match[1];
+  }
+}
 
 export default function LoginPage({ onLogin }: { onLogin: () => void }) {
   const { t } = useTranslation("auth");
@@ -38,7 +53,7 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
         <section className="auth-form-panel">
           <CloudServerOutlined style={{ color: "#005bd4", fontSize: 24, marginBottom: 16 }} aria-hidden="true" />
           <Title level={2} className="auth-title">{t("title")}</Title>
-          <SignInMethods onLogin={onLogin} />
+          <SignInMethods onLogin={onLogin} tenant={signInPageTenant()} />
         </section>
       </div>
     </main>
@@ -50,23 +65,37 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
  * GET /api/v1/auth/sign-in-options says. Until it answers, or if it fails,
  * the password form alone is shown: the server decides who may use it. A
  * failed read says so and can be retried, since the entries it would list
- * may be the only way in for most people.
+ * may be the only way in for most people. On a tenant's page (tenant is its
+ * slug) the server names the tenant, or answers that no tenant has the
+ * slug, and then the page offers no form, only the default tenant's page.
  */
-function SignInMethods({ onLogin }: { onLogin: () => void }) {
+function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: string }) {
   const { t } = useTranslation("auth");
   const { t: tCommon } = useTranslation("common");
   const [options, setOptions] = useState<SignInOptions | null>(null);
   const [failed, setFailed] = useState(false);
+  const [missing, setMissing] = useState<APIError | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
     let alive = true;
     setFailed(false);
-    api.signInOptions()
+    api.signInOptions(tenant)
       .then((o) => { if (alive) setOptions(o); })
-      .catch(() => { if (alive) setFailed(true); });
+      .catch((err: unknown) => {
+        if (!alive) return;
+        if (err instanceof APIError && err.status === 404) setMissing(err);
+        else setFailed(true);
+      });
     return () => { alive = false; };
-  }, [attempt]);
+  }, [attempt, tenant]);
+
+  if (missing) return (
+    <>
+      <p role="alert" className="mb-3 text-body text-fg-danger">{apiErrorText(tCommon, missing)}</p>
+      <ZButton asChild variant="tertiary" size="lg" className="w-full"><a href="/login">{t("defaultTenantSignIn")}</a></ZButton>
+    </>
+  );
 
   const entries = options?.entries ?? [];
   // The refusal of this browser's last sign-in through an identity source,
@@ -77,6 +106,7 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   const passwordFolded = options?.password_form === "folded" && !showPassword;
   return (
     <>
+      {options?.tenant && <p className="mb-3 text-body text-fg-default">{t("currentTenant", { name: options.tenant.name })}</p>}
       {failed && (
         <div role="alert" className="mb-3 flex items-center justify-between gap-2 text-body text-fg-danger">
           <span>{t("signInOptionsFailed")}</span>
@@ -85,7 +115,7 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
       )}
       {refusal && <p role="alert" className="mb-3 text-body text-fg-danger">{productMessageText(tCommon, refusal)}</p>}
       {options?.notice && <p role="status" className="mb-3 text-body text-fg-muted">{productMessageText(tCommon, options.notice)}</p>}
-      {passwordFolded ? null : <LoginForm onLogin={onLogin} />}
+      {passwordFolded ? null : <LoginForm onLogin={onLogin} tenant={tenant} />}
       {entries.length > 0 && (
         <nav aria-label={t("signInWithOthers")} className="mt-4 flex flex-col gap-2">
           {!passwordFolded && <p className="text-label text-fg-muted text-center">{t("signInWithOthers")}</p>}
@@ -103,7 +133,8 @@ function SignInMethods({ onLogin }: { onLogin: () => void }) {
   );
 }
 
-export function LoginForm({ onLogin }: { onLogin: () => void }) {
+/** The password form; tenant is the slug of the account's tenant, sent with the sign-in, none for the default tenant. */
+export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: string }) {
   const { t } = useTranslation("auth");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
@@ -117,7 +148,7 @@ export function LoginForm({ onLogin }: { onLogin: () => void }) {
         method: "POST",
         credentials: "include",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(values),
+        body: JSON.stringify(tenant === undefined ? values : { ...values, tenant }),
       });
       if (res.status === 429) {
         const retryAfter = res.headers.get("Retry-After") ?? "";

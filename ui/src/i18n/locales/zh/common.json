@@ -1253,7 +1253,7 @@
     "PROVIDER_AUTH_FAILED": "平台拒绝了这组凭据。",
     "PROVIDER_TEST_UNAVAILABLE": "连接测试未能完成，请稍后重试。",
     "USER_NOT_FOUND": "没有这个 id 的账号。",
-    "TENANT_NOT_FOUND": "没有这个 id 的租户。",
+    "TENANT_NOT_FOUND": "这个租户不存在。",
     "TENANT_SLUG_INVALID": "租户的 slug 是 {{min}}–{{max}} 个字符的 a–z、0–9 与 -，以字母开头，不以 - 结尾。",
     "TENANT_SLUG_TAKEN": "已有租户使用 slug {{slug}}。",
     "TENANT_NAME_INVALID": "租户名是 1–{{max}} 个字符，不能包含控制字符。",

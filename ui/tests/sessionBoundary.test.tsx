@@ -29,7 +29,7 @@ function Editor({ logout }: { logout: () => Promise<void> }) {
   const [draft, setDraft] = useState("");
   return <><input aria-label="Deployment name" value={draft} onChange={(event) => setDraft(event.target.value)} /><button onClick={() => void logout()}>Log out</button></>;
 }
-function mount(onLogout?: () => void) {
+function mount(onLogout?: (signInPath?: string) => void) {
   return render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><SessionBoundary onLogout={onLogout}>{(logout) => <Editor logout={logout} />}</SessionBoundary></ConfigProvider></I18nextProvider>);
 }
 
@@ -188,4 +188,33 @@ test("signing out and in as someone else never shows the previous user", async (
   releaseMe();
   assert.ok(await screen.findByText("bob"));
   assert.ok(!seen.includes("alice"), `rendered ${seen.join(", ")}`);
+});
+
+const acmeChief = { id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } };
+
+test("a confirmed sign-out hands on the sign-in page of the account's tenant, as /auth/me gave it", async () => {
+  globalThis.fetch = async (url) => String(url).endsWith("/logout") ? new Response(null, { status: 200 }) : Response.json(acmeChief);
+  const paths: (string | undefined)[] = [];
+  mount((path?: string) => { paths.push(path); });
+  await screen.findByRole("textbox", { name: "Deployment name" });
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await screen.findByRole("textbox", { name: "Username" });
+  assert.deepEqual(paths, ["/t/acme/login"]);
+});
+
+test("a session that expired signs back in to its own tenant", async () => {
+  const bodies: unknown[] = [];
+  globalThis.fetch = async (url, init) => {
+    if (String(url).endsWith("/auth/login")) { bodies.push(JSON.parse(String(init?.body))); return Response.json({ ok: true }); }
+    return Response.json(acmeChief);
+  };
+  mount();
+  await screen.findByRole("textbox", { name: "Deployment name" });
+  notifySessionExpired();
+  const dialog = await screen.findByRole("dialog");
+  const user = userEvent.setup();
+  await user.type(within(dialog).getByRole("textbox", { name: "Username" }), "chief");
+  await user.type(within(dialog).getByLabelText("Password"), "acme-chief-password{Enter}");
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(bodies, [{ username: "chief", password: "acme-chief-password", tenant: "acme" }]);
 });

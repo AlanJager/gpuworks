@@ -2,12 +2,17 @@ import { Alert, Button, Modal, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError, apiResponseError } from "../apiError";
-import LoginPage, { LoginForm } from "../pages/LoginPage";
+import LoginPage, { LoginForm, signInPageTenant } from "../pages/LoginPage";
 import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
 import { notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
 
-export default function SessionBoundary({ children, onLogout }: { children: (logout: () => Promise<void>) => ReactNode; onLogout?: () => void }) {
+/**
+ * SessionBoundary shows the sign-in page until a session exists and the
+ * console after. onLogout runs after a sign-out the server confirmed, with
+ * the sign-in page of the account's tenant as /auth/me gave it.
+ */
+export default function SessionBoundary({ children, onLogout }: { children: (logout: () => Promise<void>) => ReactNode; onLogout?: (signInPath?: string) => void }) {
   const { t } = useTranslation("auth");
   const [authenticated, setAuthenticated] = useState<boolean | null>(null);
   const [expired, setExpired] = useState(false);
@@ -65,7 +70,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
     try {
       const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
       if (!response.ok) throw await apiResponseError(response, "");
-      onLogout?.();
+      onLogout?.(user?.tenant?.sign_in_path);
       request.current?.abort();
       setUser(undefined);
       setAuthenticated(false);
@@ -99,7 +104,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
     <SessionUserUpdateContext.Provider value={setUser}><SessionUserContext.Provider value={user}>{children(logout)}</SessionUserContext.Provider></SessionUserUpdateContext.Provider>
     <Modal open={expired} title={t("sessionExpiredTitle")} footer={null} closable={false} maskClosable={false} keyboard={false} destroyOnHidden>
       <Typography.Paragraph>{t("sessionExpiredDescription")}</Typography.Paragraph>
-      <LoginForm onLogin={loggedIn} />
+      <LoginForm onLogin={loggedIn} tenant={user?.tenant?.slug ?? signInPageTenant()} />
     </Modal>
   </>;
 }

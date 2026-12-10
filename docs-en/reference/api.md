@@ -137,7 +137,7 @@ Changes to pull credentials, networks and their attachments, node labels, storag
 | POST | `/api/v1/auth/activity` | Report real activity and extend the idle timeout; no request body; returns 204 on success | Management session |
 | POST | `/api/v1/auth/password` | Change the signed-in user's own password; on success all of that user's management sessions end | Management session |
 | PUT | `/api/v1/auth/display-name` | Set the current account's own display name: `{display_name}`; returns the same shape as `auth/me`. Open only to an account linked to no external identity | Management session |
-| GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | None |
+| GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`; `?tenant=<slug>` gives those of the tenant sign-in page `/t/<slug>/login` | None |
 | GET | `/api/v1/auth/sign-in/start?source=<source>` | Start of a sign-in through an identity connector: sets the browser-binding cookie and redirects (302) to the connector's start route | None |
 | GET | `/api/v1/auth/complete?ticket=<ticket>` | Redeems the sign-in ticket in the browser that started the sign-in, creates the session and redirects (302) to the console | None (browser-binding cookie) |
 
@@ -150,6 +150,7 @@ There are no path or query parameters.
 |---|---|---|
 | `username` | String, required | Username; leading and trailing whitespace is trimmed for lookup; up to 256 characters; must not contain control characters |
 | `password` | String, required | The user's password, validated as provided without trimming whitespace |
+| `tenant` | String, optional | The slug of the account's tenant, from the sign-in page's path `/t/<slug>/login`; absent or `""` for the default tenant ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 3.1). The account is looked up in that tenant only; a slug no tenant has is answered `401 INVALID_CREDENTIALS`, as a wrong username or password, telling nobody whether the tenant exists |
 
 The request body is limited to 1 MiB and must be a single JSON object, not multiple concatenated JSON values.
 Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Example response structure:
@@ -164,14 +165,15 @@ Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Examp
 `token` is the JWT for subsequent requests; `user` contains the user ID, username, and role (`admin` or `user`).
 For a complete request example, see [Set the Address and Log In](api-conventions.md#1-设置地址并登录).
 
-`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128}}`.
+`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`.
+`tenant` is the tenant the account is in, which is the tenant of the session whatever sign-in page it started from; the console shows from it which tenant the caller is signed in to. `tenant.sign_in_path` is that tenant's sign-in page (`/login` for the default tenant, `/t/<slug>/login` for any other), where the console returns after signing out.
 `display_name` is the account's [display name](#显示名), `""` when it has none. `can_set_display_name` says whether the current request can change its own display name with `PUT /api/v1/auth/display-name`: `true` for a login session of an account linked to no external identity; always `false` for a platform API token. The console offers the entry by it alone.
 `local_admin` says whether this request has the plugin host's local administrator floor (see [Installable extensions](../dev/extensions.md#本地管理员兜底)): it is `true` only for a user whose role is `admin`, who is marked a local administrator in the database, and who calls with a login session; a platform API token always reads `false`. It is for display only.
 The Cookie is set to `HttpOnly` and `SameSite=Lax` and stores an opaque session credential, not a JWT.
 When a request includes both Bearer and Cookie credentials, Bearer takes precedence; an invalid Bearer does not fall back to the Cookie.
 
 An incorrect username or password returns `401 INVALID_CREDENTIALS`; overly frequent login attempts return `429 LOGIN_THROTTLED`.
-Wait for the number of seconds specified by the `Retry-After` response header before retrying. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
+Wait for the number of seconds specified by the `Retry-After` response header before retrying. Failures count against the account in its tenant: guesses at one tenant's account do not slow another tenant's account of the same name, and the same account's password change (`POST /api/v1/auth/password`) shares the count with its sign-in. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
 `auth.local_password` in `server.yaml` is `local_admin` and the user is not a local administrator, it returns `403 LOCAL_PASSWORD_DISABLED`
 (all of these are judged only after the password checks out, so none tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
 
@@ -194,6 +196,7 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
 | `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
+| `tenant` | With `?tenant=<slug>`, the tenant this sign-in page signs in to, `{slug, name}`; the default tenant's `/login` (no parameter) has no such field. A slug no tenant has (an empty one included) returns `404 TENANT_NOT_FOUND` (`params.slug`), and the parameter given more than once returns `400 FIELD_INVALID`. Only someone who knows a slug sees the tenant's name; there is no list of tenants. Connector entries appear on every tenant's sign-in page, and a sign-in through a connector lands in the tenant its sign-in ticket names, whatever the page (ADR 0136 decision 4) |
 | `notice` | When `local_password` is `local_admin` and no connector is available now, why nobody but the local administrators can sign in, for the sign-in page to say: `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when connectors offer entries that are not available now (their feature is locked or hidden), `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}` when no connector offers one at all; absent otherwise |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
@@ -244,7 +247,7 @@ Both passwords are checked in the same request, and every error returns 400:
 | The new password has control characters or is not valid UTF-8 | `PASSWORD_CHARACTERS` | |
 | The new password is the current one | `PASSWORD_UNCHANGED` | Judged only when the current password is right |
 
-Checking the current password shares the login throttle (counted per source address and username); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
+Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
 
 ### When Sessions Expire
 
@@ -3256,13 +3259,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 
-<!-- translation-source-sha256: cb73c4ecb9ba1ffef8c69ff979dce6281481b2d2111c4448bd796ff162e7cabf ## Auth -->
+<!-- translation-source-sha256: 7ae8acca216279098a34525c80901b74f6492b544cc6d558c193896ba98ec6c6 ## Auth -->
 
-<!-- translation-source-sha256: aac88678af4e0d831bfd8b6ce8d330bb45e337384b9bb828fe2584f1aee96b5a ### Login Request and Response -->
+<!-- translation-source-sha256: b07d15756478e1d304ae36150ad51a09dc3f2b226ca74bad3b7fff621e15ff6c ### Login Request and Response -->
 
-<!-- translation-source-sha256: 038a391d376087aad076888e95560fd1346a443b6e88bf3d0204596e37fe2b6d ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 
-<!-- translation-source-sha256: 0c5e5b2fbfc149bc9864e31a84b6c0bcf78d7b74a8bfeb0e3924ff0b27a78a43 ### Change Password -->
+<!-- translation-source-sha256: b26548164d91b2d41c179b5ef6fedb60752e9e7d8fec52834d2501a918c40e0a ### Change Password -->
 
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 

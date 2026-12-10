@@ -441,3 +441,47 @@ test("a successful password change keeps its notice visible after the shell sign
   const { message } = await import("../src/ui-kit/feedback/index.tsx");
   message.destroy();
 });
+
+/** The shell under a memory router whose address the test reads, signed in as /auth/me answers. */
+async function mountAt(path: string) {
+  const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
+  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  await screen.findByRole("complementary", { name: common.header.navigation });
+  return router;
+}
+
+async function signOut(account: string) {
+  const user = userEvent.setup({ delay: null });
+  await user.click(screen.getByRole("button", { name: `Account: ${account}` }));
+  await user.click(await screen.findByRole("menuitem", { name: common.header.logout }));
+  await screen.findByRole("textbox", { name: locale.auth.username });
+}
+
+test("a tenant's user who signs out lands on the tenant's sign-in page that /auth/me names", async () => {
+  serve({
+    "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
+    "/api/v1/auth/logout": () => Response.json({ ok: true }),
+    "/api/v1/auth/sign-in-options": () => Response.json({ local_password: "all", password_form: "shown", entries: [], tenant: { slug: "acme", name: "Acme Labs" } }),
+    "/api/v1/updates/prefetch": () => Response.json({}),
+  });
+  const router = await mountAt("/nodes/does-not-exist");
+  await signOut("chief");
+  assert.equal(router.state.location.pathname, "/t/acme/login");
+});
+
+test("the default tenant's user who signs out keeps the address, to come back to it", async () => {
+  serve({
+    "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin", tenant: { id: 1, slug: "default", name: "Default", sign_in_path: "/login" } }),
+    "/api/v1/auth/logout": () => Response.json({ ok: true }),
+    "/api/v1/auth/sign-in-options": () => Response.json({ local_password: "all", password_form: "shown", entries: [] }),
+    "/api/v1/updates/prefetch": () => Response.json({}),
+  });
+  const router = await mountAt("/nodes/does-not-exist");
+  await signOut("admin");
+  assert.equal(router.state.location.pathname, "/nodes/does-not-exist");
+});
+
+test("a signed-in visit to a tenant's sign-in page opens the dashboard", async () => {
+  const router = await mountAt("/t/acme/login");
+  await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
+});

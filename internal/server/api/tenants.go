@@ -29,12 +29,17 @@ import (
 
 // tenantDTO is t as a platform administrator sees it.
 func tenantDTO(t store.TenantSummary) dto.Tenant {
-	path := "/login"
-	if t.ID != store.DefaultTenantID {
-		path = "/t/" + t.Slug + "/login"
-	}
-	return dto.Tenant{ID: uint64(t.ID), Slug: t.Slug, Name: t.Name, State: "enabled", CreatedAt: t.CreatedAt, SignInPath: path,
+	return dto.Tenant{ID: uint64(t.ID), Slug: t.Slug, Name: t.Name, State: "enabled", CreatedAt: t.CreatedAt, SignInPath: tenantSignInPath(t),
 		Actions: dto.TenantActions{CanRename: true}}
+}
+
+// tenantSignInPath is the console page t's users sign in on: /login for the
+// default tenant and /t/<slug>/login for any other (ADR 0136 decision 3).
+func tenantSignInPath(t store.TenantSummary) string {
+	if t.ID == store.DefaultTenantID {
+		return "/login"
+	}
+	return "/t/" + t.Slug + "/login"
 }
 
 func tenantDTOs(rows []store.TenantSummary) []dto.Tenant {

@@ -29,6 +29,9 @@ func (a *apiHandlers) sessionCookie() string {
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	// Tenant is the slug of the account's tenant, from the sign-in page's
+	// path; absent or empty for the default tenant (ADR 0136 decision 3.1).
+	Tenant string `json:"tenant"`
 }
 
 func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
@@ -43,12 +46,28 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) || !validateTextField(w, "username", req.Username, deployment.MaxNameRunes) {
 		return
 	}
-	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), req.Username)
+	username := strings.TrimSpace(req.Username)
+	tenant, found, err := a.signInTenant(r.Context(), req.Tenant)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	account := tenantAccount(tenant.ID, username)
+	if !found {
+		account = unknownTenantAccount(req.Tenant, username)
+	}
+	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), account)
 	if wait > 0 {
 		loginThrottled(w, wait)
 		return
 	}
-	u, err := a.d.Store.AuthenticateUser(strings.TrimSpace(req.Username), req.Password)
+	// A slug no tenant has is answered as a wrong password: the sign-in
+	// tells nobody whether the tenant exists.
+	var u *store.User
+	err = store.ErrNotFound
+	if found {
+		u, err = a.d.Store.InTenant(tenant.ID).AuthenticateUser(username, req.Password)
+	}
 	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")

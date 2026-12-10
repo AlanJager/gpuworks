@@ -15,8 +15,8 @@ import UpdateNotice from "./components/UpdateNotice";
 import NoticeBell from "./components/NoticeBell";
 import AssistantPanel from "./assistant/AssistantPanel";
 import { AssistantProvider, useAssistant } from "./assistant/AssistantContext";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Suspense, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Suspense, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SessionBoundary from "./components/SessionBoundary";
 import ClusterUpgradeBoundary from "./components/ClusterUpgradeScreen";
@@ -76,13 +76,21 @@ const PlaygroundPage = lazyPage(() => import("./pages/playground/PlaygroundPage"
 
 
 export default function App() {
+  const navigate = useNavigate();
+  // After signing out, a tenant's user lands on their tenant's sign-in page,
+  // the path /auth/me gave; the default tenant's /login keeps the address.
+  const signedOut = useCallback((signInPath?: string) => {
+    signOutPlayground();
+    if (signInPath && signInPath !== "/login") navigate(signInPath, { replace: true });
+  }, [navigate]);
   return (
     <ClusterUpgradeBoundary>
       <FeedbackHost />
-      <SessionBoundary onLogout={signOutPlayground}>
+      <SessionBoundary onLogout={signedOut}>
         {(logout) => <AppErrorBoundary>
           <Routes>
             <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
             {/* The terminal uses the full viewport and shares the session gate. */}
             <Route path="/nodes/:uuid/terminal" element={<Suspense fallback={<PageLoading />}><TerminalPage /></Suspense>} />
             <Route path="*" element={<AuthenticatedShell onLogout={logout} />} />
@@ -135,6 +143,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/monitor" element={<MonitorPage />} />
             <Route path="/monitor/d/:id" element={<ServiceMonitorPage />} />
