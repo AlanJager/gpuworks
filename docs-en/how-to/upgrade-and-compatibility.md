@@ -140,6 +140,8 @@ With a **new server + old agent**, each feature uses the following conditions. I
 
 With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first. New agents have removed `model.register_path`, so a server that still calls that RPC cannot register node model directories or import shared-storage models. During a rolling control-plane upgrade, finish upgrading all control-plane members before upgrading agents; pause these registration and import operations while versions are mixed, and pause deleting the files of registered or imported models too: an older server does not check again before deleting, and would remove a parent directory registered with force as a whole.
 
+**A server or agent older than v26.11.0** is outside the support window ([ADR 0122](../adr/0122-compat-code-support-window.md)), and mixing it with the current release is not supported. The current server sends model file tasks with `path` or `rel_path` only, no longer with `target_path`, which only agents older than v26.11.0 read. The current agent checks the model name on an engine's port only against the `served_model_name` the server sends, and no longer parses `--served-model-name` out of the launch command; when the server gives no name (for example a `$variable` in the arguments, or a launch script the server cannot parse) it skips the check. Upgrade both sides to v26.11.0 or later first.
+
 The node list shows **Agent version** by default. Users with a saved layout can enable it in column settings. An offline Agent shows its stored version with a **Last known version** badge. If it has never reported a version, it shows only a **Not reported** badge. Reconnecting updates the classification.
 
 On **Compute nodes**, an eligible older Agent shows **Upgrade available**, a newer Agent shows **Pending alignment**, and unordered nightly or custom builds show **Different build**. Online Agents with a blocker such as a missing package appear under **Currently unavailable for upgrade**. Filter this group to see the reason. The notice at the top of the page gives the number of nodes whose Agent version differs from the server. An administrator selects **Upgrade all** to open the upgrade preview for every node; nothing starts before it is confirmed. **View these nodes** and **See why they cannot upgrade** filter the list to those nodes. The **Agent status** filter in the table toolbar does the same; select **All** to see the full list. **Dismiss this notice** hides the notice for this account and target version in the current browser.
@@ -209,7 +211,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
 
-<!-- translation-source-sha256: fd31523b37041693a516cad18ee34d5874bf0e74b2353559d6bc2b4628467a1e ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: fb3fc5d4eea24d8b6ae93599aecea83e219f3a6c31e710dc156e8951d3b4912f ## What Happens When Versions Differ -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 

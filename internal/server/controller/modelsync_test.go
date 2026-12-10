@@ -118,7 +118,8 @@ func TestPushModelFilePreservesSparseRepositoryIdentity(t *testing.T) {
 		t.Fatalf("updates=%+v", hub.updates)
 	}
 	task := hub.updates[0].ModelFiles[0]
-	if task.SourceID != model.SourceID || task.Revision != model.Revision || task.Subfolder != "FL2VA" || task.TargetPath != file.Path {
+	if task.SourceID != model.SourceID || task.Revision != model.Revision || task.Subfolder != "FL2VA" ||
+		task.RelPath != file.Path || task.Path != "" {
 		t.Fatalf("sparse model task=%+v", task)
 	}
 }

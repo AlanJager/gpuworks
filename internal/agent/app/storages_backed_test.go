@@ -59,7 +59,7 @@ func TestWriteTaskDoesNotFollowADroppedMountOntoTheLocalDisk(t *testing.T) {
 			tc.drop(r, shared)
 			source := filepath.Join(t.TempDir(), "source")
 			writeModel(t, source, "weights")
-			task := proto.ModelFileTask{Key: "f7", StorageID: 2, TargetPath: "Qwen/a", DesiredState: "present", Acquisition: proto.ModelAcquireCopy,
+			task := proto.ModelFileTask{Key: "f7", StorageID: 2, RelPath: "Qwen/a", DesiredState: "present", Acquisition: proto.ModelAcquireCopy,
 				SourcePath: source, Staging: proto.StagingRelPath("cp", "Qwen/a"), Source: "local", SourceID: "Qwen/a"}
 			r.reconcileModelFile(context.Background(), task)
 			if entries := writtenUnder(t, shared); len(entries) != 0 {
