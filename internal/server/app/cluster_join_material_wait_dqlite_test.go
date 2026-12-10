@@ -55,13 +55,14 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 
 	t.Run("material that arrives finishes the join", func(t *testing.T) {
 		check, calls := script(
+			stopAt(proofStageManifestCount, nil, nil), // the second member: the seed has published nothing yet
 			stopAt(proofStageReceivedManifest, notReceived, nil),
 			stopAt(proofStageClosingGrant, nil, context.DeadlineExceeded), // a member joined meanwhile: no answer
 			stopAt(proofStageMembershipTooSmall, nil, nil),
 			ready)
 		got, err := awaitJoinedMaterialsWith(context.Background(), check)
-		if !got || err != nil || *calls != 4 {
-			t.Fatalf("ready=%v err=%v after %d checks, want ready after 4", got, err, *calls)
+		if !got || err != nil || *calls != 5 {
+			t.Fatalf("ready=%v err=%v after %d checks, want ready after 5", got, err, *calls)
 		}
 	})
 
@@ -73,6 +74,7 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 		}{
 			{"bytes that differ", stopAt(proofStageReceivedManifest, &materialOfSource{source: 7, err: errors.New("material differs from its record")}, nil), "received_manifest"},
 			{"installed paths", stopAt(proofStageInstalledPaths, errors.New("source material consumer paths disagree on bytes"), nil), "installed_paths"},
+			{"manifests that cannot be counted", stopAt(proofStageManifestCount, errors.New("count failed"), nil), "manifest_count"},
 			{"not a member", stopAt(proofStageSelfNotMember, nil, nil), "self_not_member"},
 			{"an error nothing classifies", stopAt(proofStageJoinedStore, errors.New("unclassified"), errors.New("unclassified")), "joined_store"},
 		} {
@@ -102,6 +104,7 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 			check func(context.Context) (bool, error)
 			stage string
 		}{
+			{stopAt(proofStageManifestCount, nil, nil), "manifest_count"},
 			{stopAt(proofStageMembershipTooSmall, nil, nil), "membership_too_small"},
 			{stopAt(proofStagePointers, nil, nil), "pointers"},
 			{stopAt("", nil, context.DeadlineExceeded), "no_answer"},
