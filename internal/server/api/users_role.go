@@ -47,6 +47,6 @@ func (a *apiHandlers) setAdmin(w http.ResponseWriter, r *http.Request, admin boo
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, action, id, "")
+	a.logAccountChange(r, tenant, action, id, "")
 	writeUser(w, tenant, u)
 }

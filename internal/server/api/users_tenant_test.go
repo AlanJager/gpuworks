@@ -1,7 +1,9 @@
 package api
 
 import (
+	"bytes"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
@@ -250,5 +252,47 @@ func TestAccountRoutesTakeTheTenantFromAPlatformAdministratorOnly(t *testing.T) 
 	}
 	if after := accountRow(t, rig.st, 2, rig.worker.ID); after != before {
 		t.Fatalf("worker after the refused calls = %s, want %s", after, before)
+	}
+}
+
+// An account change records the tenant of the account it changed: a
+// platform administrator's change with ?tenant_id=2 names tenant 2 and the
+// administrator, a tenant administrator's names its own tenant.
+func TestAccountChangesNameTheTenant(t *testing.T) {
+	rig := newUsersTenantRig(t)
+	var logs bytes.Buffer
+	router := Router(Deps{Store: rig.st, Bus: rig.st.Bus, Log: slog.New(slog.NewJSONHandler(&logs, nil))})
+	worker := itoa(rig.worker.ID)
+	for _, c := range []struct {
+		caller *http.Cookie
+		path   string
+	}{
+		{rig.admin, "/api/v1/users/" + worker + "/disable?tenant_id=2"},
+		{rig.bossC, "/api/v1/users/" + worker + "/enable"},
+		{rig.admin, "/api/v1/users/" + itoa(rig.alice.ID) + "/disable"},
+	} {
+		if rec := tenantRequest(router, http.MethodPost, c.path, c.caller, ""); rec.Code != http.StatusOK {
+			t.Fatalf("%s = %d %s", c.path, rec.Code, rec.Body)
+		}
+	}
+	type entry struct {
+		Action string `json:"action"`
+		Actor  uint   `json:"actor_user_id"`
+		Target uint   `json:"target_user_id"`
+		Tenant uint   `json:"tenant_id"`
+	}
+	var got []entry
+	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+		var e struct {
+			Msg string `json:"msg"`
+			entry
+		}
+		if json.Unmarshal([]byte(line), &e) == nil && e.Msg == "account changed" {
+			got = append(got, e.entry)
+		}
+	}
+	want := []entry{{"disable", 1, rig.worker.ID, 2}, {"enable", rig.boss.ID, rig.worker.ID, 2}, {"disable", 1, rig.alice.ID, 1}}
+	if !reflect.DeepEqual(got, want) {
+		t.Fatalf("account change logs:\n got %+v\nwant %+v", got, want)
 	}
 }

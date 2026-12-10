@@ -76,7 +76,7 @@ func (a *apiHandlers) createUser(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.logAccountChange(r, "create", u.ID, "")
+	a.logAccountChange(r, tenant, "create", u.ID, "")
 	items, err := userDTOs(tenant, []store.User{*u})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -121,6 +121,6 @@ func (a *apiHandlers) resetUserPassword(w http.ResponseWriter, r *http.Request) 
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "reset_password", id, "")
+	a.logAccountChange(r, tenant, "reset_password", id, "")
 	writeUser(w, tenant, u)
 }

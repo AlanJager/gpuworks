@@ -550,6 +550,7 @@ func TestAccountChangesAreLoggedWithoutTheSubject(t *testing.T) {
 		Action string `json:"action"`
 		Actor  uint   `json:"actor_user_id"`
 		Target uint   `json:"target_user_id"`
+		Tenant uint   `json:"tenant_id"`
 		Source string `json:"source"`
 	}
 	var got []entry
@@ -560,10 +561,10 @@ func TestAccountChangesAreLoggedWithoutTheSubject(t *testing.T) {
 		}
 	}
 	want := []entry{
-		{"account changed", "link", admin.ID, user.ID, "acme_oidc"},
-		{"account changed", "disable", admin.ID, user.ID, ""},
-		{"account changed", "enable", admin.ID, user.ID, ""},
-		{"account changed", "unlink", admin.ID, user.ID, "acme_oidc"},
+		{"account changed", "link", admin.ID, user.ID, 1, "acme_oidc"},
+		{"account changed", "disable", admin.ID, user.ID, 1, ""},
+		{"account changed", "enable", admin.ID, user.ID, 1, ""},
+		{"account changed", "unlink", admin.ID, user.ID, 1, "acme_oidc"},
 	}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("account change logs:\n got %+v\nwant %+v", got, want)

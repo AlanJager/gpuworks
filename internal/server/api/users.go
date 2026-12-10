@@ -16,14 +16,15 @@ import (
 // outside identity source. Every change is logged with who made it.
 
 // logAccountChange records an account change: the acting administrator, the
-// account, the action and, for a link, its source. The subject is never
-// logged: it is an identity source's id for a person.
-func (a *apiHandlers) logAccountChange(r *http.Request, action string, target uint, source string) {
+// account, the tenant the account is in (a platform administrator may act
+// in another one with ?tenant_id=), the action and, for a link, its source.
+// The subject is never logged: it is an identity source's id for a person.
+func (a *apiHandlers) logAccountChange(r *http.Request, tenant *store.TenantStore, action string, target uint, source string) {
 	if a.d.Log == nil {
 		return
 	}
 	actor, _ := a.claimsFromRequest(r)
-	attrs := []any{"action", action, "actor_user_id", actor.UserID, "target_user_id", target}
+	attrs := []any{"action", action, "actor_user_id", actor.UserID, "target_user_id", target, "tenant_id", uint64(tenant.Tenant())}
 	if source != "" {
 		attrs = append(attrs, "source", source)
 	}
@@ -184,7 +185,7 @@ func (a *apiHandlers) setUserDisabled(w http.ResponseWriter, r *http.Request, di
 	if disabled {
 		action = "disable"
 	}
-	a.logAccountChange(r, action, id, "")
+	a.logAccountChange(r, tenant, action, id, "")
 	writeUser(w, tenant, u)
 }
 
@@ -268,7 +269,7 @@ func (a *apiHandlers) linkUserIdentity(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.logAccountChange(r, "link", id, row.Source)
+	a.logAccountChange(r, tenant, "link", id, row.Source)
 	writeJSON(w, http.StatusCreated, externalIdentityDTO(*row))
 }
 
@@ -297,7 +298,7 @@ func (a *apiHandlers) unlinkUserIdentity(w http.ResponseWriter, r *http.Request)
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.logAccountChange(r, "unlink", id, removed.Source)
+	a.logAccountChange(r, tenant, "unlink", id, removed.Source)
 	w.WriteHeader(http.StatusNoContent)
 }
 

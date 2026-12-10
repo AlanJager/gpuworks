@@ -45,7 +45,7 @@ func (a *apiHandlers) lockUser(w http.ResponseWriter, r *http.Request) {
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "lock", id, "")
+	a.logAccountChange(r, tenant, "lock", id, "")
 	writeUser(w, tenant, u)
 }
 
@@ -64,7 +64,7 @@ func (a *apiHandlers) unlockUser(w http.ResponseWriter, r *http.Request) {
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "unlock", id, "")
+	a.logAccountChange(r, tenant, "unlock", id, "")
 	writeUser(w, tenant, u)
 }
 
@@ -83,7 +83,7 @@ func (a *apiHandlers) revokeUserAPIKeys(w http.ResponseWriter, r *http.Request) 
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "revoke_api_keys", id, "")
+	a.logAccountChange(r, tenant, "revoke_api_keys", id, "")
 	items, err := userDTOs(tenant, []store.User{*u})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

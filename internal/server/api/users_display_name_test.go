@@ -252,6 +252,7 @@ func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 		Action string `json:"action"`
 		Actor  uint   `json:"actor_user_id"`
 		Target uint   `json:"target_user_id"`
+		Tenant uint   `json:"tenant_id"`
 	}
 	var got []entry
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -260,7 +261,7 @@ func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 			got = append(got, e)
 		}
 	}
-	want := []entry{{"account changed", "display_name", 1, user.ID}, {"account changed", "display_name", user.ID, user.ID}}
+	want := []entry{{"account changed", "display_name", 1, user.ID, 1}, {"account changed", "display_name", user.ID, user.ID, 1}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("logs:\n got %+v\nwant %+v", got, want)
 	}

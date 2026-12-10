@@ -55,7 +55,7 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "display_name", id, "")
+	a.logAccountChange(r, tenant, "display_name", id, "")
 	writeUser(w, tenant, u)
 }
 
@@ -72,7 +72,8 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	u, err := a.callerTenant(r).SetOwnDisplayName(claims.UserID, value)
+	tenant := a.callerTenant(r)
+	u, err := tenant.SetOwnDisplayName(claims.UserID, value)
 	switch {
 	case errors.Is(err, store.ErrDisplayNameInvalid):
 		writeDisplayNameInvalid(w)
@@ -88,7 +89,7 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.logAccountChange(r, "display_name", claims.UserID, "")
+	a.logAccountChange(r, tenant, "display_name", claims.UserID, "")
 	claims.DisplayName = u.DisplayName
 	me, err := a.meOf(r, claims, true)
 	if err != nil {
