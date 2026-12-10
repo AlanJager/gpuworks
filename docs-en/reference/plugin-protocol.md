@@ -724,10 +724,12 @@ Values of `rule`: `required` (missing or empty), `grammar` (does not match its g
 
 ## Golden files
 
-`pkg/extapi/testdata/golden/<kind>/v1/` is the frozen wire corpus:
+`pkg/extapi/testdata/golden/<kind>/v<N>/` is the frozen wire corpus, one directory per version:
 
 - every file under `valid/` decodes, validates and re-encodes to the same bytes;
 - every file under `invalid/<CODE>/` fails with exactly that code; a name `<field>--<rule>[--note].json` also gives the failing field and rule, and `_root` means the object itself;
+- a golden states what the reader of its version does; later readers keep accepting what it accepted and keep refusing what it refused. So every file is read by the reader of its version and by every later one: a valid file still round-trips byte for byte, and an invalid one still fails with the same code at the same field;
+- the one exception is a `*_TOO_NEW` file whose version a later reader can read, so that it fails on its content instead. Each such file is listed in the test's table (`goldenLaterReadings`) with the exact code and field that reader gives; an entry the table does not need fails the test too. A reader of an earlier version refuses a later version's valid files by version;
 - `principal/v1/signed/<name>.txt` holds the three headers `valid/<name>.json` signs to under the key of bytes 0 to 31, and `SignPrincipal` must give the same values byte for byte;
 - `testdata/golden/SHA256SUMS` may only grow: a released golden file is never edited or removed, which `make check-architecture` enforces against its baseline; a new version of an object gets its own `v2/` directory.
 
@@ -793,4 +795,4 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 
 <!-- translation-source-sha256: d96c495b834dadf07218106deb5d56f05c1ea07cd68bd3a807e62e4d36228b7f ## Error codes -->
 
-<!-- translation-source-sha256: 9a7cddd7f8fda7aa69021189a02513fed46d5acbdde7bd96eab859eee7248d4e ## Golden files -->
+<!-- translation-source-sha256: db5d4afd930290cfc25044900c907df01d66f1ffca1fd508e6f2dd3d16e3c03b ## Golden files -->
