@@ -2,10 +2,12 @@ package gpu
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/topoparse"
@@ -21,21 +23,62 @@ type numaNodeCPUs struct {
 	cpus []cpuRange
 }
 
-// loadHostNUMACPULists is the test seam for reading /sys/devices/system/node/node*/cpulist.
-var loadHostNUMACPULists = hostNUMACPULists
+type hostNUMACacheKey struct {
+	onHost bool
+	root   string
+}
+
+var (
+	hostNUMACPUListsMu     sync.Mutex
+	hostNUMACPUListsCached bool
+	hostNUMACPUListsKey    hostNUMACacheKey
+	hostNUMACPUListsVal    []numaNodeCPUs
+)
+
+// readHostNUMACPULists is the test seam for reading /sys/devices/system/node/node*/cpulist.
+var readHostNUMACPULists = hostNUMACPULists
+
+func resetHostNUMACPUListsCache() {
+	hostNUMACPUListsMu.Lock()
+	hostNUMACPUListsCached = false
+	hostNUMACPUListsVal = nil
+	hostNUMACPUListsMu.Unlock()
+}
+
+func cachedHostNUMACPULists() []numaNodeCPUs {
+	key := hostNUMACacheKey{onHost: cliOnHost.Load(), root: hostRoot}
+	hostNUMACPUListsMu.Lock()
+	if hostNUMACPUListsCached && hostNUMACPUListsKey == key {
+		nodes := hostNUMACPUListsVal
+		hostNUMACPUListsMu.Unlock()
+		return nodes
+	}
+	hostNUMACPUListsMu.Unlock()
+
+	nodes := readHostNUMACPULists()
+
+	hostNUMACPUListsMu.Lock()
+	hostNUMACPUListsCached = true
+	hostNUMACPUListsKey = key
+	hostNUMACPUListsVal = nodes
+	hostNUMACPUListsMu.Unlock()
+	return nodes
+}
 
 // ProbeWithTopology probes the node's accelerators and, when the vendor CLI
 // answered, reads the topology output and fills any unknown NUMANode (< 0)
-// fields before callers observe the inventory. Keeping probe, topology read,
-// and NUMA enrichment in one place ensures status reporting, health findings,
-// partition probes, and doctor all see the same NUMA assignments.
+// fields before callers observe the inventory. It is the shared entry point
+// for inventory paths that consume NUMA — conn status reporting (including the
+// health findings and partition probes evaluated during that report) and
+// doctor. Callers that do not read NUMA (such as engine card binding and
+// leases) call Probe directly.
 func ProbeWithTopology(ctx context.Context, p Prober) ([]proto.GPUInfo, string, error) {
 	gpus, err := p.Probe(ctx)
 	if err != nil {
 		return gpus, "", err
 	}
 	topoRaw := p.Topology(ctx)
-	FillNUMAFromTopo(gpus, topoRaw)
+	FillNUMAFromTopo(gpus, topoRaw, "")
 	return gpus, topoRaw, nil
 }
 
@@ -57,8 +100,18 @@ func NeedsNUMAFromTopo(gpus []proto.GPUInfo) bool {
 // PCIe BDF and whose `npu-smi info -t topo` omits NUMA Affinity), CPU Affinity
 // is matched against the host's /sys/devices/system/node/node*/cpulist only
 // when the affinity falls unambiguously inside a single NUMA node.
-func FillNUMAFromTopo(gpus []proto.GPUInfo, topoRaw string) {
-	fillNUMAFromTopo(gpus, topoRaw, loadHostNUMACPULists)
+//
+// sysfsRoot is where /sys is read from; empty uses the current host (or the
+// host mount namespace when RunCLIsOnHost is active) and caches the result
+// for the lifetime of the process.
+func FillNUMAFromTopo(gpus []proto.GPUInfo, topoRaw, sysfsRoot string) {
+	if sysfsRoot != "" {
+		fillNUMAFromTopo(gpus, topoRaw, func() []numaNodeCPUs {
+			return readNUMACPUListsUnder(sysfsRoot)
+		})
+		return
+	}
+	fillNUMAFromTopo(gpus, topoRaw, cachedHostNUMACPULists)
 }
 
 func fillNUMAFromTopo(gpus []proto.GPUInfo, topoRaw string, loadNodes func() []numaNodeCPUs) {
@@ -107,7 +160,15 @@ func fillNUMAFromTopo(gpus []proto.GPUInfo, topoRaw string, loadNodes func() []n
 }
 
 func hostNUMACPULists() []numaNodeCPUs {
-	paths := globTool("/sys/devices/system/node/node*/cpulist")
+	return parseNUMACPULists(globTool("/sys/devices/system/node/node*/cpulist"), readTool)
+}
+
+func readNUMACPUListsUnder(root string) []numaNodeCPUs {
+	paths, _ := filepath.Glob(filepath.Join(root, "sys", "devices", "system", "node", "node*", "cpulist"))
+	return parseNUMACPULists(paths, os.ReadFile)
+}
+
+func parseNUMACPULists(paths []string, read func(string) ([]byte, error)) []numaNodeCPUs {
 	if len(paths) == 0 {
 		return nil
 	}
@@ -122,7 +183,7 @@ func hostNUMACPULists() []numaNodeCPUs {
 		if err != nil || id < 0 {
 			continue
 		}
-		raw, err := readTool(p)
+		raw, err := read(p)
 		if err != nil {
 			continue
 		}
