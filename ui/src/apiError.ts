@@ -152,6 +152,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
+  // A refused deletion lists what still uses the thing by kind, each user
+  // {id, name} (ADR 0138): a text that names them reads their names.
+  if (error.code === "INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE" || error.code === "INFERENCE_SPEC_DEPLOYMENT_REFERENCE") {
+    params.deployments = referrerNames(params.deployments);
+  }
   // The server names the resource by its code (cpu, memory); the reader gets
   // its word.
   if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`deploy:containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
@@ -187,6 +192,16 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     return text + memoryContractHintNote(tDeploy as unknown as TFunction<"deploy">, params);
   }
   return text;
+}
+
+/** The names of the users a refused deletion lists ({id, name} each), joined
+ * for a sentence. */
+export function referrerNames(list: unknown): string {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map((item) => (item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string" ? (item as { name: string }).name : ""))
+    .filter((name) => name !== "")
+    .join(", ");
 }
 
 const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang", "image_driver_too_old"] as const;

@@ -949,6 +949,24 @@ measure() {
     # their number from growing.
     for d in build/inference-templates/*/; do [ "$d" = build/inference-templates/__pycache__/ ] || [ -f "${d}README.md" ] || echo "$d"; done | grep -c . || true
     ;;
+  delete_routes_pending)
+    # Delete routes whose resource is not in the deletion registry yet
+    # (ADR 0138 decision 7): the entries of deleteRoutesPending, which
+    # TestEveryDeleteRouteIsOnTheRule holds to the route inventory.
+    awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
+         inside && /^\}/ {exit}
+         inside && /^\t"/ {n++}
+         END {print n+0}' internal/server/api/delete_rule_routes_test.go
+    ;;
+  delete_tables_pending)
+    # Tables whose resource is not in the deletion registry yet (ADR 0138
+    # decision 7): the entries of deleteRegistryPending, which
+    # TestDeleteRegistryCoversEveryTable holds to the migrated tables.
+    awk '/^var deleteRegistryPending = \[\]string\{/ {inside=1; next}
+         inside && /^\}/ {exit}
+         inside && /^\t"/ {n++}
+         END {print n+0}' internal/server/store/deleters_test.go
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares

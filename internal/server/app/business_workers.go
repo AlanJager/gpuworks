@@ -107,6 +107,11 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			a.benchmarks.RunTerm),
 		leaderterm.Every("node_queues", "persists the reports of the agent sessions this member holds; a member without sessions has none queued",
 			func(ctx context.Context) { a.hub.RunNodeQueues(ctx) }),
+		// Whoever deleted a node, forget it here (ADR 0138 decision 6).
+		leaderterm.Every("node_forgetting", "drops what this member keeps in memory of deleted nodes: the agent sessions it holds and its card checks",
+			func(ctx context.Context) {
+				forgetDeletedNodes(ctx, a.store.Bus, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes)
+			}),
 	}
 	if a.obs != nil {
 		workers = append(workers,

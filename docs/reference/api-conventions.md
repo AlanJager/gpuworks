@@ -214,6 +214,24 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
 | `429` | `LOGIN_THROTTLED` | 登录尝试过于频繁，按响应头 `Retry-After` 指定的秒数等待后重试 |
 | `500` / `503` | 由失败原因决定，没有具体原因时为 `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` | 服务内部出错 / 当前无法提供服务，保留错误内容并检查控制面日志；`AUTH_NOT_CONFIGURED` 表示管理鉴权未配置（`503`） |
 
+### 「仍被使用」的拒绝
+
+删除一个仍被别的对象使用的资源时回 `409`，`code` 是这种资源自己的码（如 `NODE_IN_USE`、`MODEL_IN_USE`、`STORAGE_IN_USE`、`IMAGE_IN_USE`），`params` 按使用者的种类给出（[ADR 0138](../adr/0138-one-set-delete-per-resource.md) 决策 4）：
+
+| 参数 | 含义 |
+|---|---|
+| `<种类>s` | 调用方看得到的使用者，每项 `{id, name}`（部署另带 `state`、`instances`），至多 20 项；只列调用方租户的对象与平台对象。只计数的种类没有这一项 |
+| `<种类>_count` | 使用者总数，含所有租户；大于列表长度时说明还有调用方看不到的使用者 |
+| `deletable_with_<种类>s` | 调用方能否把这些使用者与资源一起删除（如节点、模型的已停止部署：全部已停止、没有实例记录，并且全在调用方的租户里或调用方是平台管理员），只在提供一起删除的码上出现 |
+
+例如模型仍被一个已停止的部署引用：
+
+```json
+{"error": "The model is referenced by a deployment. Delete the related deployments first.", "code": "MODEL_IN_USE", "params": {"count": 1, "deletable_with_deployments": true, "deployment_count": 1, "deployments": [{"id": 12, "instances": 0, "name": "chat", "state": "stopped"}]}}
+```
+
+`NODE_IN_USE`、`MODEL_IN_USE`、`SLURM_CLUSTER_NODES_IN_USE` 另保留 `count`（调用方租户的部署数，列表至多 20 项）和 `other_tenants`（别的租户的部署数，没有时不出现），供旧客户端读取。是否拒绝只在删除的写事务里判定。
+
 客户端先检查 HTTP 状态，再读取 `code` 和 `params`；遇到通用码或不认识的码时，仍须保留并显示 `error`。
 上述约定针对管理 API，推理网关的错误格式见 [OpenAI 兼容网关](openai-gateway.md)。错误码定义见
 `internal/server/api/errors.go`、`errors_<领域>.go`（如镜像目录与更新来源的 `errors_images.go`）与 `internal/server/messages`（通用码在 `messages/http.go`），具体接口还可能返回业务错误码。

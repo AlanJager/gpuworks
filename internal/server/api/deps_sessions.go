@@ -85,7 +85,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Bus.Subscribe":                            memberNone,
 	"CallNode":                                 memberCall,
 	"CardHealth.Detail":                        memberCall,
-	"CardHealth.ForgetNode":                    memberNone,
 	"CardHealth.LiveEpisodes":                  memberRead, // kept from the agents' status reports
 	"CardHealth.Node":                          memberRead, // kept from the agents' status reports
 	"CatalogPackages.Load":                     memberNone,
