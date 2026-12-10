@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strconv"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/filelock"
@@ -226,8 +227,13 @@ func TestADatabasePortInUseIsSkipped(t *testing.T) {
 func TestNoDatabasePortOutsideTheEphemeralRange(t *testing.T) {
 	for _, content := range []string{"1024 65535", "10000 65535"} {
 		withEphemeralRange(t, content)
-		if address, _, err := reserveDatabaseAddress(); err == nil {
+		address, _, err := reserveDatabaseAddress()
+		if err == nil {
 			t.Fatalf("with the ephemeral range %s reserved %s", content, address)
+		}
+		// The operator is told what to change, not only what is wrong.
+		if !strings.Contains(err.Error(), "net.ipv4.ip_local_port_range") {
+			t.Fatalf("with the ephemeral range %s the error names no remedy: %v", content, err)
 		}
 	}
 }
