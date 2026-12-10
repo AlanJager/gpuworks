@@ -13,7 +13,7 @@ export function consolePath(link: string | undefined): string | undefined {
 /**
  * opensPage reports whether a console link (its query aside) is the page at
  * pathname. Given the address's fragment too, a link that names a fragment
- * opens the page only at that fragment: /settings#license is one category of
+ * opens the page only at that fragment: /settings#acme is one category of
  * the settings page, not every one.
  */
 export function opensPage(link: string | undefined, pathname: string, hash?: string): boolean {

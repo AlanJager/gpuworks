@@ -28,14 +28,14 @@ import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
 import DebugSessionCard from "./settings/DebugSessionCard";
 import DiagnosticsBundleCard from "./settings/DiagnosticsBundleCard";
-import PullSettingsCard from "./settings/pull/PullSettingsCard";
+import { PullCredentialsSection, PullProxiesSection, PullRulesSection, SyncGroupsSection } from "./settings/pull/PullSettingsCard";
 import BrandingCard from "./settings/BrandingCard";
 import DataRetentionCard from "./settings/DataRetentionCard";
 import PrioritySettingsCard from "./settings/PrioritySettingsCard";
 import AICard, { externalHost } from "./settings/AIConfigCard";
-import ExperienceCard from "./settings/ExperienceCard";
+import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import SettingsSearch from "./settings/SettingsSearch";
-import { anchorsOf, SETTINGS_CARDS, type SearchItem } from "./settings/settingsSearch";
+import { anchorsOf, LEGACY_FRAGMENTS, SETTINGS_CARDS, type SearchItem } from "./settings/settingsSearch";
 import { SettingsActionsSlot } from "../extensions/settingsActions";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
 import { useExperienceAvailable } from "../extensions/featureAccess";
@@ -57,6 +57,11 @@ export { externalHost };
  * settings/settingsSearch.ts. Console extensions add categories or tabs
  * (ui/src/extensions), and cards after the own cards of a built-in category
  * or tab, each under its own fragment.
+ *
+ * The first group has no label: the settings people use most (general,
+ * network and security, inference services, integrations). Then where images
+ * and models come from, and last the platform's own system: its version,
+ * data and diagnostics.
  */
 
 /**
@@ -69,7 +74,10 @@ export function GeneralSettingsCards(_props: { active?: boolean }) {
   return <><BrandingCard />{experienceAvailable && <ExperienceCard />}</>;
 }
 
-export const SETTINGS_GROUPS = ["platform", "resources", "operations"] as const;
+export const SETTINGS_GROUPS = ["common", "sources", "system"] as const;
+
+/** UNLABELED_GROUP is the group the menu lists without a label. */
+const UNLABELED_GROUP: (typeof SETTINGS_GROUPS)[number] = "common";
 
 /**
  * A category or tab whose one card is the whole page is "lead": the card's
@@ -93,23 +101,25 @@ const category = (key: string, group: SettingsCategory["group"], cards: Settings
 const tab = (categoryKey: string, key: string, labelKey: string, cards: () => ReactNode): SettingsTab => ({ key, labelKey, anchors: anchorsOf(categoryKey, key), cards });
 
 const SETTINGS_CATEGORIES: SettingsCategory[] = [
-  category("general", "platform", () => <GeneralSettingsCards />),
-  // Updates reads the release index; only an open category asks for it.
-  { ...category("updates", "platform", (active) => (active ? <UpdatesCard /> : null)), lead: true },
-  category("access", "platform", () => <><Card$ id="listen"><ServerListenCard /></Card$><SecurityCard /><OutboundPolicyCard /><Card$ id="terminal"><TerminalCard /></Card$></>),
-  category("integrations", "platform", () => <><Card$ id="ai-services"><AICard /></Card$><Card$ id="mcp"><MCPCard /></Card$><TelemetryCard /></>),
+  category("general", "common", () => <GeneralSettingsCards />),
+  category("access", "common", () => <><Card$ id="listen"><ServerListenCard /></Card$><SecurityCard /><OutboundPolicyCard /><Card$ id="terminal"><TerminalCard /></Card$><Card$ id="ssh-key"><PlatformSSHKeyCard /></Card$></>),
+  category("inference", "common", () => <><Card$ id="deployment"><DeploymentPolicyCard /></Card$><PrioritySettingsCard /><Card$ id="orphan-cleanup"><OrphanCleanupCard /></Card$></>),
+  category("integrations", "common", () => <><Card$ id="ai-services"><AICard /></Card$><Card$ id="mcp"><MCPCard /></Card$><TelemetryCard /></>),
   {
-    key: "nodes",
-    group: "resources",
-    anchors: anchorsOf("nodes"),
+    key: "pull",
+    group: "sources",
+    anchors: anchorsOf("pull"),
     tabs: [
-      { ...tab("nodes", "pull", "page.tabs.pull", () => <PullSettingsCard />), lead: true },
-      tab("nodes", "node-access", "page.tabs.nodeAccess", () => <><Card$ id="ssh-key"><PlatformSSHKeyCard /></Card$><Card$ id="orphan-cleanup"><OrphanCleanupCard /></Card$></>),
+      { ...tab("pull", "pull-rules", "pull.tabs.rules", () => <PullRulesSection />), lead: true },
+      { ...tab("pull", "pull-proxies", "pull.tabs.proxies", () => <PullProxiesSection />), lead: true },
+      { ...tab("pull", "pull-credentials", "pull.tabs.credentials", () => <PullCredentialsSection />), lead: true },
     ],
   },
-  category("inference", "resources", () => <><Card$ id="deployment"><DeploymentPolicyCard /></Card$><PrioritySettingsCard /></>),
-  { ...category("data", "operations", () => <DataRetentionCard />), lead: true },
-  category("diagnostics", "operations", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
+  { ...category("sync", "sources", () => <SyncGroupsSection />), lead: true },
+  // Updates reads the release index; only an open category asks for it.
+  { ...category("updates", "system", (active) => (active ? <UpdatesCard /> : null)), lead: true },
+  { ...category("data", "system", () => <DataRetentionCard />), lead: true },
+  category("diagnostics", "system", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
 ];
 
 type Shown = ReturnType<typeof mergeSettingsTabs<SettingsCategory>>[number];
@@ -117,7 +127,8 @@ type ShownTab = SettingsTab | ResolvedSettingsTab;
 
 /** settingsPlaceFor returns the category and tab a URL fragment selects (the first category by default). */
 export function settingsPlaceFor<C extends { key: string; anchors: string[]; tabs?: readonly { key: string; anchors: string[] }[] }>(hash: string, categories: readonly C[]): { category: C; tab?: string } {
-  const fragment = hash.replace(/^#/, "");
+  const raw = hash.replace(/^#/, "");
+  const fragment = LEGACY_FRAGMENTS[raw] ?? raw;
   for (const item of categories) {
     if (item.key === fragment || item.anchors.includes(fragment)) return { category: item, tab: item.tabs?.[0]?.key };
     const tabHit = item.tabs?.find((tab) => tab.key === fragment || tab.anchors.includes(fragment));
@@ -194,15 +205,19 @@ export default function SettingsPage() {
   const lockedLabel = common("consoleExtension.locked.badge");
   const [actionsSlot, setActionsSlot] = useState<HTMLElement | null>(null);
 
+  // A card the server does not offer here is not found by the search either (the experience card on a
+  // control-plane cluster member or a build without a launcher; see GeneralSettingsCards).
+  const experienceAvailable = useExperienceAvailable();
   const searchItems = useMemo<SearchItem[]>(() => {
-    const pathOf = (entry: Shown, inner?: ShownTab) => [t(`page.groups.${entry.group}`), labelOf(t, entry), ...(inner ? [labelOf(t, inner)] : [])];
+    const shown = (anchor: string) => anchor !== EXPERIENCE_ANCHOR || experienceAvailable;
+    const pathOf = (entry: Shown, inner?: ShownTab) => [...(entry.group === UNLABELED_GROUP ? [] : [t(`page.groups.${entry.group}`)]), labelOf(t, entry), ...(inner ? [labelOf(t, inner)] : [])];
     const items: SearchItem[] = [];
     for (const entry of categories) {
       if (isExtensionTab(entry)) {
         items.push({ anchor: entry.key, title: labelOf(t, entry), path: pathOf(entry), terms: extensionTerms(t, entry) });
         continue;
       }
-      for (const card of SETTINGS_CARDS.filter((item) => item.category === entry.key)) {
+      for (const card of SETTINGS_CARDS.filter((item) => item.category === entry.key && shown(item.anchor))) {
         const inner = entry.tabs?.find((item) => item.key === card.tab);
         items.push({ anchor: card.anchor, title: t(card.titleKey), path: pathOf(entry, inner), terms: [...card.termKeys.map((key) => t(key)), ...t(`page.search.words.${card.anchor}`, { defaultValue: "" }).split("|").filter(Boolean)] });
       }
@@ -211,7 +226,13 @@ export default function SettingsPage() {
       }
     }
     return items;
-  }, [categories, t]);
+  }, [categories, t, experienceAvailable]);
+
+  // A fragment of a place that moved is replaced by where it opens now.
+  useEffect(() => {
+    const moved = LEGACY_FRAGMENTS[hash.replace(/^#/, "")];
+    if (moved) navigate({ hash: moved }, { replace: true });
+  }, [hash, navigate]);
 
   // A card's fragment opens its category; then bring the card into view once
   // the category has rendered it (the browser's own jump ran against an empty page).
@@ -248,20 +269,23 @@ export default function SettingsPage() {
           <div className="settings-search"><SettingsSearch key={hash} items={searchItems} onPick={open} /></div>
           <nav aria-label={t("page.nav")} className="settings-nav">
             {groupsOf.map(({ group, members }) => {
-              const label = t(`page.groups.${group}`);
+              const items = (
+                <NavMenu activeValue={active.key} keyboardNavigation="roving" className="settings-nav-items">
+                  {members.map((item) => (
+                    <NavItem key={item.key} value={item.key}>
+                      <NavItemTrigger render={<a href={`#${item.key}`} />} onClick={(event) => { event.preventDefault(); open(item.key); }}>
+                        <NavItemContent><NavItemLabel>{labelOf(t, item)}</NavItemLabel></NavItemContent>
+                        {isExtensionTab(item) && item.availability.access === "locked" && <NavItemTrailing><LockMark entry={item} label={lockedLabel} /></NavItemTrailing>}
+                      </NavItemTrigger>
+                    </NavItem>
+                  ))}
+                </NavMenu>
+              );
+              if (group === UNLABELED_GROUP) return <div key={group} className="settings-nav-group">{items}</div>;
               return (
                 <div key={group} role="group" aria-labelledby={`settings-group-${group}`} className="settings-nav-group">
-                  <div id={`settings-group-${group}`} className="settings-nav-group-label">{label}</div>
-                  <NavMenu activeValue={active.key} keyboardNavigation="roving" className="settings-nav-items">
-                    {members.map((item) => (
-                      <NavItem key={item.key} value={item.key}>
-                        <NavItemTrigger render={<a href={`#${item.key}`} />} onClick={(event) => { event.preventDefault(); open(item.key); }}>
-                          <NavItemContent><NavItemLabel>{labelOf(t, item)}</NavItemLabel></NavItemContent>
-                          {isExtensionTab(item) && item.availability.access === "locked" && <NavItemTrailing><LockMark entry={item} label={lockedLabel} /></NavItemTrailing>}
-                        </NavItemTrigger>
-                      </NavItem>
-                    ))}
-                  </NavMenu>
+                  <div id={`settings-group-${group}`} className="settings-nav-group-label">{t(`page.groups.${group}`)}</div>
+                  {items}
                 </div>
               );
             })}
@@ -272,7 +296,7 @@ export default function SettingsPage() {
               <SelectContent>
                 {groupsOf.map(({ group, members }) => (
                   <SelectGroup key={group}>
-                    <SelectLabel>{t(`page.groups.${group}`)}</SelectLabel>
+                    {group !== UNLABELED_GROUP && <SelectLabel>{t(`page.groups.${group}`)}</SelectLabel>}
                     {members.map((item) => <SelectItem key={item.key} value={item.key}>{labelOf(t, item)}</SelectItem>)}
                   </SelectGroup>
                 ))}

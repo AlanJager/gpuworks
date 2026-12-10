@@ -59,6 +59,6 @@ record digests and summaries of commands and environments so that results can be
 
 <!-- translation-source-sha256: dd90038a724192ba43396884d832e438107f66489bad5afeea31efebc59b54b5 ## Credential Visibility -->
 
-<!-- translation-source-sha256: 50192a02699d5056afb0b33166854160c4041ed457d96dadd9bf58d999079a75 ## Playground HTML Preview -->
+<!-- translation-source-sha256: 357ca2dbc9b6f4dc182d54092c3bed4f6711145f39b42148f03508b9749aa1d1 ## Playground HTML Preview -->
 
 <!-- translation-source-sha256: 3ae11131e03dbefe7d089f09a5fd85940b4fad5ea2c862dc1a6f8b28f59e63e9 ## Terminals and Instances -->

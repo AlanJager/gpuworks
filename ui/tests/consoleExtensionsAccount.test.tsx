@@ -125,7 +125,7 @@ async function mountApp(path: string) {
 const sideMenu = () => screen.getByRole("complementary", { name: common.header.navigation });
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(sideMenu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link").map((link) => link.textContent);
-const builtInTabs = ["general", "updates", "access", "integrations", "nodes", "inference", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+const builtInTabs = ["general", "access", "inference", "integrations", "pull", "sync", "updates", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
 // The settings page lists its categories in its own menu.
 const settingsNav = () => screen.queryByRole("navigation", { name: locale.settings.page.nav });
 const settingsCategories = () => { const nav = settingsNav(); return nav ? within(nav).getAllByRole("link").map((link) => link.textContent) : []; };

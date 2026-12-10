@@ -105,7 +105,7 @@ Afterwards, call `GET /v1/key` with the gateway's key to check (see [Key Informa
 
 <!-- translation-source-sha256: 0cbe3098670221077975fb0d59dc1994dd3810d41b38fc6bd0e64f49c655b47b ## The Switch on a Deployment -->
 
-<!-- translation-source-sha256: e68bb5553e31da8b61d16b83d68a2774087b167273eaee5b406fa2db9bda789c ## Priority Classes -->
+<!-- translation-source-sha256: cf7fa85f8454907413a41d6fdf37e67e3fde6bd976a4ed75eebba61f21df24c8 ## Priority Classes -->
 
 <!-- translation-source-sha256: 79a42ca4732c0d2c8691e80b541bd1984cd98117902a03aba80f9efe56474e29 ## Key Binding and Client Choice -->
 

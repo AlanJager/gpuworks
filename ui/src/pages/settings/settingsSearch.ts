@@ -20,25 +20,38 @@ export interface SettingsCard {
 export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "branding", category: "general", titleKey: "branding.title", termKeys: ["branding.logo", "branding.productName", "branding.consoleTitle", "branding.loginDescription"] },
   { anchor: "experience", category: "general", titleKey: "experience.title", termKeys: ["experience.reset", "experience.changePassword"] },
-  { anchor: "updates", category: "updates", titleKey: "updates.title", termKeys: ["updates.check", "updates.server", "updates.images", "updates.templates", "usageReport.title"] },
   { anchor: "listen", category: "access", titleKey: "listen.title", termKeys: ["listen.console", "listen.agent", "listen.gateway"] },
   { anchor: "security", category: "access", titleKey: "security.title", termKeys: ["security.previewNetwork", "security.inferenceOpenAccess"] },
   { anchor: "outbound-policy", category: "access", titleKey: "outboundPolicy.title", termKeys: ["outboundPolicy.restrict", "outboundPolicy.hosts"] },
   { anchor: "terminal", category: "access", titleKey: "terminal.title", termKeys: ["terminal.enabled", "terminal.idle", "terminal.nodeLimit", "terminal.globalLimit"] },
+  { anchor: "ssh-key", category: "access", titleKey: "sshKey.title", termKeys: ["sshKey.publicKey", "sshKey.fingerprint", "sshKey.authorizeCommand"] },
   { anchor: "ai-services", category: "integrations", titleKey: "ai.service", termKeys: ["ai.baseUrl", "ai.model", "ai.upstreamKey", "ai.proxy"] },
   { anchor: "mcp", category: "integrations", titleKey: "mcp.title", termKeys: ["mcp.endpoint"] },
   { anchor: "telemetry", category: "integrations", titleKey: "telemetry.title", termKeys: ["telemetry.endpoint", "telemetry.sampleRatio", "telemetry.traceLink"] },
-  { anchor: "pull-settings", category: "nodes", tab: "pull", titleKey: "pull.title", termKeys: ["pull.tabs.rules", "pull.tabs.proxies", "pull.tabs.groups", "pull.tabs.credentials"] },
-  { anchor: "ssh-key", category: "nodes", tab: "node-access", titleKey: "sshKey.title", termKeys: ["sshKey.publicKey", "sshKey.fingerprint", "sshKey.authorizeCommand"] },
-  { anchor: "orphan-cleanup", category: "nodes", tab: "node-access", titleKey: "orphanCleanup.title", termKeys: ["orphanCleanup.enabled"] },
   { anchor: "deployment", category: "inference", titleKey: "deployment.title", termKeys: ["deployment.startTimeout", "deployment.foreignHeadroom"] },
   { anchor: "request-priority", category: "inference", titleKey: "priority.title", termKeys: ["priority.class"] },
+  { anchor: "orphan-cleanup", category: "inference", titleKey: "orphanCleanup.title", termKeys: ["orphanCleanup.enabled"] },
+  { anchor: "pull-rules", category: "pull", tab: "pull-rules", titleKey: "pull.tabs.rules", termKeys: ["pull.fields.match", "pull.fields.endpoints"] },
+  { anchor: "pull-proxies", category: "pull", tab: "pull-proxies", titleKey: "pull.tabs.proxies", termKeys: ["pull.fields.http_proxy", "pull.fields.https_proxy", "pull.fields.no_proxy"] },
+  { anchor: "pull-credentials", category: "pull", tab: "pull-credentials", titleKey: "pull.tabs.credentials", termKeys: ["pull.fields.host", "pull.fields.username"] },
+  { anchor: "sync-groups", category: "sync", titleKey: "pull.tabs.groups", termKeys: ["pull.fields.name", "pull.fields.rate_limit"] },
+  { anchor: "updates", category: "updates", titleKey: "updates.title", termKeys: ["updates.check", "updates.server", "updates.images", "updates.templates", "usageReport.title"] },
   { anchor: "data-retention", category: "data", titleKey: "dataRetention.title", termKeys: ["dataRetention.groups.metrics.title", "dataRetention.groups.logs.title", "dataRetention.groups.requests.title", "dataRetention.groups.usage.title"] },
   { anchor: "diagnostics-bundle", category: "diagnostics", titleKey: "diagnostics.bundle.title", termKeys: [] },
   { anchor: "diagnostics", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: [] },
 ];
 
 /** anchorsOf lists the card fragments a category (without tab) or one of its tabs holds. */
+/**
+ * LEGACY_FRAGMENTS are fragments of places that moved, and where they open
+ * now, so links saved before the move keep working.
+ */
+export const LEGACY_FRAGMENTS: Readonly<Record<string, string>> = {
+  nodes: "pull",
+  "pull-settings": "pull",
+  "node-access": "ssh-key",
+};
+
 export function anchorsOf(category: string, tab?: string): string[] {
   return SETTINGS_CARDS.filter((card) => card.category === category && card.tab === tab).map((card) => card.anchor);
 }

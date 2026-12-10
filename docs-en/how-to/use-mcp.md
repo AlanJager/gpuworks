@@ -96,7 +96,7 @@ The MCP client sends the platform data it reads to its own configured model. The
 
 <!-- translation-source-sha256: cd9b8e5db076e1172203422d4ea3a008ee8fb3e701574c32e392fda507a7adb6 # Connect Through MCP -->
 
-<!-- translation-source-sha256: 54fd635222a5a05c550e08e4c3c9739a4583d96256c31374864e64c311835604 ## Enable the Service -->
+<!-- translation-source-sha256: 96a03a81defd40750d264ba2a24ad17faf5c0e50df340b803bb93b237e49f16c ## Enable the Service -->
 
 <!-- translation-source-sha256: 8f6bba8261840597d20f72301f3f4f9f49ad14036415d1d567bba3b11e8590c1 ## Platform API Tokens -->
 
@@ -108,7 +108,7 @@ The MCP client sends the platform data it reads to its own configured model. The
 
 <!-- translation-source-sha256: 755938d861b44a22c1d32f7bc36dd5d1ad32f7e6b2a96e5dfb8e779541499fe0 ## Where Data Goes -->
 
-<!-- translation-source-sha256: 28bd6985e22161495e274510a2d59329ecd28741cd4073e26198b6693a89a153 ## Troubleshooting -->
+<!-- translation-source-sha256: 1545a0904e47607970a9ebb4dfba4f99acfd61ef580798ac17d906b60e8440fa ## Troubleshooting -->
 
 <!-- translation-localized-code-block: 8a2b0addd4b234c1a3e1c263562caabd4ffa916daf5df56b1e4d955e2bd57e8d 3ba776d1fb4ba0682bc2b49859c7fae3017aed7443ce47b4903628cc977a5513 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 

@@ -134,7 +134,7 @@ test("filters in effect are listed by column above the table and clear one by on
   const chip = within(active).getByRole("button", { name: /^Clear filter: State Offline/ });
   assert.equal(chip.textContent, "State: Offline");
   await userEvent.setup().click(chip);
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "every row is back");
 });
 
@@ -271,7 +271,7 @@ test("server paging keeps selected stable IDs across pages and never treats a pa
 test("selectAll chooses every choosable row on every page, then clears them", async () => {
   const changes: unknown[][] = [];
   const view = renderTable({ data: rows, rowSelection: { selectedRowKeys: [], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } });
-  assert.equal(screen.queryByRole("checkbox", { name: "Select this page" }), null);
+  assert.equal(screen.queryByRole("checkbox", { name: "Select this page" }) === null, true);
   await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
   assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), rows.map((row) => row.id).filter((id) => id !== 2));
   view.rerender(tableElement({ data: rows, rowSelection: { selectedRowKeys: changes[0] as number[], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } }));
@@ -495,7 +495,7 @@ test("a filter its owner applies outside the columns is listed with the column c
   assert.equal(within(active).queryByRole("button", { name: "Clear filters" }), null, "one filter needs no clear-all");
   assert.ok(firstCells().length < 6);
   await user.click(chip);
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "the owner dropped its narrowing");
 });
 
@@ -515,7 +515,7 @@ test("Clear filters clears an owner's filter together with the column filters", 
   await waitFor(() => assert.ok(within(active).getByRole("button", { name: /^Clear filter: State Online/ })));
   assert.ok(within(active).getByRole("button", { name: "Clear filter: Signal Busy nodes" }));
   await user.click(within(active).getByRole("button", { name: "Clear filters" }));
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "every row is back");
 });
 

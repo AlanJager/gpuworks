@@ -192,7 +192,7 @@ peer_relay:
 
 敏感文件默认仅所有者可读写（`0600`）。明确绑定本安装二进制和非 root 服务账户的 Linux systemd 安装可使用可信服务组（`0660`）；该组成员等价于拥有平台凭据访问权。macOS 与独立运行默认不向普通用户组授权。启动、安装和升级会收紧存量凭据、数据库及其 sidecar、已识别备份；临时数据库快照仅所有者可读。无法保护文件时拒绝继续，按错误路径修复所有者与服务组后重试。生成口令不写入服务日志。
 
-- 模型下载镜像站：在设置 → 节点与资源 → 拉取来源里配置站点规则，不再有启动参数（`--model-endpoint` 只留给进程内测试夹具：每个站点一条指向该端点、不回源、用于管理节点的站点规则）。
+- 模型下载镜像站：在设置 → 在线拉取里配置站点规则，不再有启动参数（`--model-endpoint` 只留给进程内测试夹具：每个站点一条指向该端点、不回源、用于管理节点的站点规则）。
 
 ### 插件的信任与站点策略
 
@@ -227,7 +227,7 @@ plugins:
 
 ## 拉取代理与出站访问
 
-模型下载和镜像拉取使用的代理在设置 → 节点与资源 → 拉取来源 → 代理里配置，不再有「网络」设置、节点网络覆盖（`network`、`network:<nodeID>`、`/settings/network`、`/nodes/{uuid}/network`，后者返回 410）。代理是有序条目，字段、选择方式和 `no_proxy` 语法见[配置镜像与模型拉取](../how-to/configure-pull-settings.md#代理)：
+模型下载和镜像拉取使用的代理在设置 → 在线拉取 → 代理里配置，不再有「网络」设置、节点网络覆盖（`network`、`network:<nodeID>`、`/settings/network`、`/nodes/{uuid}/network`，后者返回 410）。代理是有序条目，字段、选择方式和 `no_proxy` 语法见[配置镜像与模型拉取](../how-to/configure-pull-settings.md#代理)：
 
 | 字段 | 说明 |
 |---|---|
@@ -317,7 +317,7 @@ server 同时请求三个源的签名索引
 
 `agent` 与 `gpu` 各最多 16 项，超出的合并为 `other`，名称最长 64 字节。不含主机名、IP、用户名、部署或模型信息。只发给内置的三个发布源：命令行 `--source` 或自建站点收到的是不带参数的普通请求。参数随检查发出，所以频率就是检查的频率（同一渠道每小时最多一次）。关闭 `usage_report` 后只剩 `id`、`v`、`agent`；关闭 `auto_check_updates` 后什么都不发送，手动「检查更新」也从不带参数。改进计划的日报另见[用户体验改进计划](usage-report.md)。
 
-**镜像的拉取地址**不再是一个设置项，由[拉取设置](../how-to/configure-pull-settings.md)决定：设置 → 节点与资源 → 拉取来源里的
+**镜像的拉取地址**不再是一个设置项，由[拉取设置](../how-to/configure-pull-settings.md)决定：设置 → 在线拉取里的
 来源规则（`/api/v1/pull/source-rules`，镜像规则与模型站点规则同表）、同步组（`/api/v1/pull/sync-groups`）、代理（`/api/v1/pull/proxies`）与凭据（`/api/v1/pull/credentials`；旧的 `/api/v1/pull/registry-credentials*` 返回 410）。
 `PUT /api/v1/settings/image_registry_rewrites`、`image_registry_mirrors` 及镜像加速预设设置返回 410 `SETTING_REMOVED`。
 系统镜像不再内置第三方 Docker Hub 加速器；官方镜像在 Docker Hub、quay.io 与华为云 SWR 各有一份，由节点按可达性排序。

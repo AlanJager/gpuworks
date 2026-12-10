@@ -191,7 +191,7 @@ Only spans with platform-side failures (`error`, `interrupted`) have Error statu
 
 Prompts and replies are **not exported**, and the platform itself does not store them.
 
-<!-- translation-source-sha256: 9e89ef83343678079720b4f353fa9f7cc83990d55189ccbf018ef9331542b96f # Export Request Traces to OpenTelemetry -->
+<!-- translation-source-sha256: 78dbdadcd302792e47c213e29a3fc945dd52dccc4c0d81800f9acd29d4c9155b # Export Request Traces to OpenTelemetry -->
 
 <!-- translation-source-sha256: 31d2c80f1e002158bf3f9ab59578aa9d8a6a5b8bd88961993f90e3ad1a74afb0 ## 1. View Your First Trace in Jaeger -->
 

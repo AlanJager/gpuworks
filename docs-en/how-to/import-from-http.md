@@ -100,7 +100,7 @@ After import, the image is `present` on the node and is used directly during dep
 - Terminology: “Model Sources and Downloads” and “Images” in [`CONTEXT.md`](../../CONTEXT.md)
 - Other acquisition methods and cache semantics: [Download, Cache, and Sync Models Between Nodes](download-and-sync-models.md)
 
-<!-- translation-source-sha256: af899cf664eb886631a58be2b9a68b545eae46de51406229183d04e5e45d9f42 # Import Models and Images from an HTTP File Server -->
+<!-- translation-source-sha256: 04276672da42697914955b66f5a9a4d2b35edd89d6fa6b9f89e73a8ed03659a1 # Import Models and Images from an HTTP File Server -->
 
 <!-- translation-source-sha256: ea5ad4fa5a71073ba6bc493a1233b9e57997859238362db873d5867a3a4d1b92 ## Register a Model from an HTTP Directory -->
 
@@ -110,6 +110,6 @@ After import, the image is `present` on the node and is used directly during dep
 
 <!-- translation-source-sha256: 081f4d42adb13b36ea24018e56ee2c2193d6ff95da643c7a54fd10b705a77639 ## Node Acquisition Methods: Direct Connection or Management Relay -->
 
-<!-- translation-source-sha256: e72e94ecbb1f9cb3218e9c21b7d48f6140bd6189e35c26875d7cd857035f39a8 ## Common Errors -->
+<!-- translation-source-sha256: 2212b854bf48eb996d0f19fcd23846c424be20f2502d0b92286b757e2bc65855 ## Common Errors -->
 
 <!-- translation-source-sha256: a7645b52988a03209f457b7d54f17af4a48d9723bb348af3395736d5a5d718e6 ## Related Information -->

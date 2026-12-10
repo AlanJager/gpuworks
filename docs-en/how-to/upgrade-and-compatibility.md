@@ -199,11 +199,11 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
 
-<!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
+<!-- translation-source-sha256: 96c845eb42de685c28ce3bc5de13b6212c5866b95f21776d7805b05883cc5412 ### Upgrade Through the Console -->
 
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 
-<!-- translation-source-sha256: e90327acb77fca6e3aa7955d4195c7cbd27106f7e0781aa5b0275184eb93df22 ### Upgrade With an Offline Package -->
+<!-- translation-source-sha256: d8f493ef5b2519ffee7c782f6744da3d7d6a504a912ba8e4073c89e4e3bb0d51 ### Upgrade With an Offline Package -->
 
 <!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
 

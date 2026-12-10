@@ -140,13 +140,13 @@ test("settings entries go to their group, before or after a category, or under a
   ];
   const entry = (key: string, more: Record<string, string>) => ({ key, labelKey: key, component: Page, ...more });
   const merged = registry.mergeSettingsTabs(base, GROUPS, [{ id: "x1", settingsTabs: [
-    entry("license", { group: "platform", after: "general" }),
+    entry("acme", { group: "platform", after: "general" }),
     entry("ha", { group: "operations", before: "data" }),
     entry("offline", { parent: "nodes" }),
     entry("misc", {}),
     entry("lost", { group: "platform", before: "nowhere" }),
   ] }], accessFrom({}));
-  assert.deepEqual(merged.map((category) => category.key), ["general", "license", "access", "lost", "nodes", "ha", "data", "diagnostics", "misc"],
+  assert.deepEqual(merged.map((category) => category.key), ["general", "acme", "access", "lost", "nodes", "ha", "data", "diagnostics", "misc"],
     "after and before place an entry in its group; an unknown neighbour means the group's end; no group means the last one");
   const nodes = merged.find((category) => category.key === "nodes");
   assert.ok(nodes && !registry.isExtensionTab(nodes));

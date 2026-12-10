@@ -353,7 +353,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 
-<!-- translation-source-sha256: bf2112990ff72534308b6e9ea75f231f34cc8bb032dc5262b7804aa026008fc6 ## Authentication -->
+<!-- translation-source-sha256: 47d916c9c5e307e635e91f8e0ea83cc1c1241349f1e457300cda5bd9ded7d665 ## Authentication -->
 
 <!-- translation-source-sha256: a1d82b3b7936c69bd6c58445fd026a45ceb02ea5bb4fbe603a7fae0e52496afd ## Supported Operations -->
 

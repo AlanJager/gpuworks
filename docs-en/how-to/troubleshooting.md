@@ -951,12 +951,12 @@ Check space at that path. Reserve **1 GiB** in addition to the download size, th
 **The site is unreachable, or all sources are forbidden**
 
 - `list files:` indicates a failure to retrieve the file list; HTTP errors include `http <status-code>`. `download <path> from <url>:` indicates a download failure; HTTP errors include `unexpected status <status-code>`. Check the host in the logs and network connectivity from the node to the site.
-- For networks in China, configure a proxy or site rule under **Settings → Nodes & resources → Pull sources** to direct `https://huggingface.co` to an available mirror or internal proxy. Use **Test connectivity** in the rule page to verify. See [Configuration Examples](configure-pull-settings.md#常见网络配置示例).
+- For networks in China, configure a proxy or site rule under **Settings → Online pulls** to direct `https://huggingface.co` to an available mirror or internal proxy. Use **Test connectivity** in the rule page to verify. See [Configuration Examples](configure-pull-settings.md#常见网络配置示例).
 - `weights_fetch_forbidden` / 409 `WEIGHTS_FETCH_FORBIDDEN` means the rules applicable to the node forbid every candidate (fallback to the original source is disabled and no alternative addresses are available). Adjust the rules, register a path on a node that already has the model, or use shared storage.
 
 **A private or gated repository returns 401 / 403**
 
-Add a token for `huggingface.co` under **Settings → Nodes & resources → Pull sources → [Credentials](configure-pull-settings.md#凭据)**.
+Add a token for `huggingface.co` under **Settings → Online pulls → [Credentials](configure-pull-settings.md#凭据)**.
 This method is verified only for Hugging Face; private ModelScope repositories are not yet verified. Without credentials, 401 / 403 puts the current address into cooldown and switches candidates; the status becomes `failed` only after all candidates fail.
 
 **Metadata is missing after registration**
@@ -1037,7 +1037,7 @@ Without public access, point source rules to an internal registry or archive URL
 
 ### Sources Are Forbidden, or Retry After Changing Settings
 
-Change the mirror under **Settings → Nodes & resources → Pull sources → Source rules**. Invalid rules return `PULL_SETTING_INVALID`.
+Change the mirror under **Settings → Online pulls → Source rules**. Invalid rules return `PULL_SETTING_INVALID`.
 If the rules applicable to the node have no alternative addresses and disable fallback to the original source, no candidates are available:
 
 - Image operations return `IMAGE_SOURCE_FORBIDDEN`.
@@ -1729,7 +1729,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 178536686b1efd8668c7e8d46049e9e86b9e70f96c29fb441228f7b2442ca5ff ### Check Completeness First -->
 
-<!-- translation-source-sha256: 013d23a93b7ad4aa7bca003a2fcbbfb97c6e17c6571ac8fa8df03ea0144fda27 ### Choose a Resolution Based on the Error -->
+<!-- translation-source-sha256: dad24a65cdc97daa605066740b6d87bb7e6ebc9cb8547f5c1c5a9622425f7298 ### Choose a Resolution Based on the Error -->
 
 <!-- translation-source-sha256: 94368dfd351ab7b7d77506dc1f74de9909e7769e9de5680d4c09e6fa4303814d ### A placed replica does not start -->
 
@@ -1741,7 +1741,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 99d6b5bf92e4ecb66476e5edc57763af51fdd33cdc42dca43de41335436208ad ### Identify the Failed Source First -->
 
-<!-- translation-source-sha256: 245924bb2ff899d48beaaf702668354fb4f077efeb4f3b231a540766744fb44f ### Sources Are Forbidden, or Retry After Changing Settings -->
+<!-- translation-source-sha256: f81edb550b7414ef956edda378bb5930b877b4901a2afb3a7a6ab779fae3d4e2 ### Sources Are Forbidden, or Retry After Changing Settings -->
 
 <!-- translation-source-sha256: 2e761edaeef85606c46762d1dc9680a3b996f61c30b4ae0b42ecf5b838256459 ### Why Candidates Switch and When Pulls Are Considered Stalled -->
 
@@ -1749,7 +1749,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 28cfb7773daaae60e9e0285d967cb43b45bf53b7839887598260df0fb59f32ed ### Additional Checks for Digest References -->
 
-<!-- translation-source-sha256: eb356a83f5b28b338ff540e3f1a8e9bbd0838ebc03c47565d54df8dbed46ccbb ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
+<!-- translation-source-sha256: 489bdf67e7b4d29391b435f6b20509e87b362cffb41368719c51c3ae5f757b8a ## Deployment Rejected, Insufficient Estimated GPU Memory, or No Suitable Node -->
 
 <!-- translation-source-sha256: b6d85798c7347370b799710bd36ca3bd36fc4830973089961d74d506bc75980b ## Instance Startup Failure, Repeated Restarts, or OOM -->
 
@@ -1757,7 +1757,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: e1d5d8802656ff8ba1315b1c00583c96ddad43bc3cc3b74b55dc91d2379525db ### Insufficient GPU Memory or an Incorrect Startup Command -->
 
-<!-- translation-source-sha256: 29b39160ec92c3f3d14b7054f3017365c1182710bc4442cffb190b1b6c5da517 ### Distinguish the Two Startup Timeouts -->
+<!-- translation-source-sha256: a8500622a26910b2a9e68112161e73a389f60a6434d476b2bb423090c5cfa44c ### Distinguish the Two Startup Timeouts -->
 
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 
@@ -1765,7 +1765,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
 
-<!-- translation-source-sha256: d10f944a98996a262008bf5b0b99a1bc75553a9e5a07cf37cefc3316f5d82886 ## Gateway Returns 401, 404, or 503 -->
+<!-- translation-source-sha256: 577551a224f879dc88b19154bfc487b77b3fde15d7c021f4751da7591c4cd015 ## Gateway Returns 401, 404, or 503 -->
 
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 

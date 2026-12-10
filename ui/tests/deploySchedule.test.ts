@@ -144,7 +144,7 @@ test("a source rule that forbids every image source names the node and the image
   const reason = { code: "image_source_forbidden", params: { node: "gpu-b-02", image: "docker.io/lmsysorg/sglang:v0.5.21" } };
   const en = scheduleText(i18n.getFixedT("en", "deploy"), reason);
   assert.match(en, /node gpu-b-02 forbid every source of image docker\.io\/lmsysorg\/sglang:v0\.5\.21/);
-  assert.match(en, /Settings → Nodes & resources → Pull sources → Source rules/);
+  assert.match(en, /Settings → Online pulls → Source rules/);
   const zh = scheduleText(i18n.getFixedT("zh", "deploy"), reason);
   assert.match(zh, /节点 gpu-b-02 适用的来源规则禁止了镜像 docker\.io\/lmsysorg\/sglang:v0\.5\.21/);
   assert.doesNotMatch(en + zh, /\{\{/);

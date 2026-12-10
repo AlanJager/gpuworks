@@ -95,7 +95,7 @@ For design tradeoffs, see [ADR 0054](../adr/0054-usage-report-and-notices.md).
 
 <!-- translation-source-sha256: fc02ebb78004c0694083706623926b5dfa7c606ef7087ba7a50dfa73f2628ad9 # User Experience Improvement Program -->
 
-<!-- translation-source-sha256: e47963636aa460a474d175766bf9766c61ccc45f4967883d2b2b82929132a5ec ## Toggle -->
+<!-- translation-source-sha256: 61f9bcfeeefe54fcd5cf22e6b4d487d84e6789830db6cafe0a69fcda3069f2fb ## Toggle -->
 
 <!-- translation-source-sha256: f53d2859e18820e0e94b66551cfef8e932e37246b82d351f71a38e6abcc2ac92 ## Delivery -->
 

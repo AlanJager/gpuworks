@@ -51,7 +51,7 @@ To change parameters such as the driver or state directory, see [Installation Sc
 4. Under **Advanced**, check **Installation directory** and **Start via systemd**, then click **Start precheck**. Resolve network, directory, and device permission issues according to the report, then click **Install Agent**.
 5. Review the installation results. If prompted to confirm replacement of an existing agent, first check which node is affected. **Installation command executed** does not mean the node is online; continue to [verify the connection](#确认接入结果).
 
-You can also view the platform public key on the **SSH Key** card under **Settings → Nodes & resources → Node access & cleanup**. Replace `<platform-public-key>` in the authorization command with the full public key shown on the page:
+You can also view the platform public key on the **SSH Key** card under **Settings → Network & security**. Replace `<platform-public-key>` in the authorization command with the full public key shown on the page:
 
 ```sh
 mkdir -p ~/.ssh && chmod 700 ~/.ssh && echo '<platform-public-key>' >> ~/.ssh/authorized_keys && chmod 600 ~/.ssh/authorized_keys
@@ -276,7 +276,7 @@ On Linux, the command stops the corresponding systemd service or nohup process, 
 
 <!-- translation-source-sha256: 7feb95596185afa128ca6aa21740e694e34aa0f732ccc5cd0e5c45c7f5a97147 ### Connect with a Manual Command -->
 
-<!-- translation-source-sha256: 2440d77e8f80e4bbb1ee0918b81667f5c2cbc59661bd74c8b8b122abf98be52b ### Connect with the SSH Wizard -->
+<!-- translation-source-sha256: 1b2051b9d590e80585d8fdb2e25e9ac01d0aaf0a7cab4653ae17f914bf9d62c1 ### Connect with the SSH Wizard -->
 
 <!-- translation-source-sha256: 46dacbe94ec794df78a1d102e2a306ae195d54987418a103bc76b1163e7cf2c8 ### Offline Package -->
 

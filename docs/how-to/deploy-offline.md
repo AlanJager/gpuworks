@@ -143,7 +143,7 @@ Docker 与 udocker 节点可以直接用 `.tar.gz`；nerdctl 节点请先解压�
 节点多、长期离线、镜像经常更新时，可以把镜像同步进内网 registry（Harbor 等），一次配置后部署就和在线时一样自动拉取：
 
 1. 同步镜像时保持原来的仓库路径，例如 `registry.corp.example/gpuworks/gpuworks-runner:<tag>`。
-2. 设置 → 节点与资源 → 拉取来源 → 来源规则，加一条 `gpuworks/` → `registry.corp.example/gpuworks/`，并关闭「允许回源」，节点就不会再去公网拉。
+2. 设置 → 在线拉取 → 来源规则，加一条 `gpuworks/` → `registry.corp.example/gpuworks/`，并关闭「允许回源」，节点就不会再去公网拉。
    仓库要登录时配[凭据](configure-pull-settings.md#凭据)，规则写法见[来源规则](configure-pull-settings.md#来源规则)。
 
 ### Kubernetes 集群的 agent 镜像

@@ -66,8 +66,8 @@ export interface ExtensionNavItem extends FeatureKeyed {
  * in the side list, or, with parent, a tab inside a built-in category.
  *
  * group names the side list group the category joins (the settings page's
- * groups: "platform", "resources", "operations"; an unknown or absent group
- * means the last one); before names the category it precedes in that
+ * groups: "common", the unlabeled first group; "sources", where images and
+ * models come from; "system"; an unknown or absent group means the last one); before names the category it precedes in that
  * group, after the one it follows, else it goes to the group's end. parent
  * names a built-in category that has tabs; the entry becomes its last tab,
  * and group, before and after are not used.
@@ -102,7 +102,7 @@ export type SettingsTabService = "cluster-upgrade";
 /**
  * ExtensionSettingsCard is a card on the settings page, after the own cards
  * of the built-in category or tab it names. tab names a category without
- * tabs ("general", "access", ...) or a tab ("pull", "node-access"); key is
+ * tabs ("general", "access", ...) or a tab ("pull-rules", "pull-proxies"); key is
  * the card's URL fragment: /settings#key opens that place and brings the
  * card into view. A tab has no room for a locked card, so a locked one is left
  * out like a hidden one.

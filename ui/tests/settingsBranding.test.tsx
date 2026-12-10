@@ -215,17 +215,25 @@ test("a fragment selects a settings category and tab: its own key or a card it h
   assert.equal(settingsTabFor("#security"), "access");
   assert.equal(settingsTabFor("#outbound-policy"), "access");
   assert.equal(settingsTabFor("#telemetry"), "integrations");
-  assert.equal(settingsTabFor("#pull-settings"), "nodes");
+  assert.equal(settingsTabFor("#pull-proxies"), "pull");
+  assert.equal(settingsTabFor("#sync-groups"), "sync");
+  assert.equal(settingsTabFor("#ssh-key"), "access");
+  assert.equal(settingsTabFor("#orphan-cleanup"), "inference");
+  // Fragments of places that moved open where they are now.
+  assert.equal(settingsTabFor("#pull-settings"), "pull");
+  assert.equal(settingsTabFor("#nodes"), "pull");
+  assert.equal(settingsTabFor("#node-access"), "access");
   assert.equal(settingsTabFor("#deployment"), "inference");
   assert.equal(settingsTabFor("#data-retention"), "data");
   const categories = [
     { key: "general", anchors: ["branding"] },
-    { key: "nodes", anchors: [], tabs: [{ key: "pull", anchors: ["pull-settings"] }, { key: "node-access", anchors: ["ssh-key"] }] },
+    { key: "pull", anchors: [], tabs: [{ key: "pull-rules", anchors: ["rule-card"] }, { key: "pull-proxies", anchors: ["proxy-card"] }] },
   ];
   const place = (hash: string) => { const found = settingsPage.settingsPlaceFor(hash, categories); return [found.category.key, found.tab]; };
-  assert.deepEqual(place("#nodes"), ["nodes", "pull"], "a category opens on its first tab");
-  assert.deepEqual(place("#node-access"), ["nodes", "node-access"], "a tab's key opens it");
-  assert.deepEqual(place("#ssh-key"), ["nodes", "node-access"], "a card opens the tab that holds it");
+  assert.deepEqual(place("#pull"), ["pull", "pull-rules"], "a category opens on its first tab");
+  assert.deepEqual(place("#pull-proxies"), ["pull", "pull-proxies"], "a tab's key opens it");
+  assert.deepEqual(place("#proxy-card"), ["pull", "pull-proxies"], "a card opens the tab that holds it");
+  assert.deepEqual(place("#pull-settings"), ["pull", "pull-rules"], "a fragment of a place that moved opens where it is now");
   assert.deepEqual(place("#branding"), ["general", undefined]);
 });
 
@@ -245,23 +253,27 @@ test("the settings page opens on General, lists its categories in groups and swi
     const page = locale.settings.page as Record<string, any>;
     const tabs = page.tabs as Record<string, string>;
     const nav = screen.getByRole("navigation", { name: page.nav });
-    // Each group is a list of its own, named by the group.
-    for (const group of ["platform", "resources", "operations"]) assert.ok(within(nav).getByRole("group", { name: page.groups[group] }));
-    assert.deepEqual(within(within(nav).getByRole("group", { name: page.groups.operations })).getAllByRole("link").map((element) => element.textContent), [page.tabs.data, page.tabs.diagnostics]);
+    // The first group has no label; the others are lists of their own, named by the group.
+    assert.deepEqual(Object.keys(page.groups), ["sources", "system"]);
+    for (const group of ["sources", "system"]) assert.ok(within(nav).getByRole("group", { name: page.groups[group] }));
+    assert.deepEqual(within(within(nav).getByRole("group", { name: page.groups.sources })).getAllByRole("link").map((element) => element.textContent), [tabs.pull, tabs.sync]);
+    assert.deepEqual(within(within(nav).getByRole("group", { name: page.groups.system })).getAllByRole("link").map((element) => element.textContent), [tabs.updates, tabs.data, tabs.diagnostics]);
     const link = (label: string) => within(nav).getAllByRole("link").find((element) => element.textContent === label)!;
     assert.deepEqual(within(nav).getAllByRole("link").map((element) => element.textContent),
-      [tabs.general, tabs.updates, tabs.access, tabs.integrations, tabs.nodes, tabs.inference, tabs.data, tabs.diagnostics]);
+      [tabs.general, tabs.access, tabs.inference, tabs.integrations, tabs.pull, tabs.sync, tabs.updates, tabs.data, tabs.diagnostics]);
     assert.equal(link(tabs.general).getAttribute("aria-current"), "page");
     assert.ok(await screen.findByText(b.title));
-    await user.click(link(tabs.nodes));
-    await waitFor(() => assert.equal(link(tabs.nodes).getAttribute("aria-current"), "page"));
+    await user.click(link(tabs.pull));
+    await waitFor(() => assert.equal(link(tabs.pull).getAttribute("aria-current"), "page"));
     // A category with tabs opens on its first; the others are a click away.
-    const nodeTabs = within(screen.getByRole("tablist", { name: tabs.nodes })).getAllByRole("tab");
-    assert.equal(nodeTabs.length, 2);
-    assert.ok(nodeTabs[0].textContent?.endsWith(tabs.pull) && nodeTabs[1].textContent?.endsWith(tabs.nodeAccess));
-    assert.equal(nodeTabs[0].getAttribute("aria-selected"), "true");
-    await user.click(nodeTabs[1]);
-    assert.ok(await screen.findByText(locale.settings.orphanCleanup.title));
+    const pullTabs = within(screen.getByRole("tablist", { name: tabs.pull })).getAllByRole("tab");
+    const pull = locale.settings.pull.tabs as Record<string, string>;
+    assert.deepEqual(pullTabs.map((element, index) => element.textContent?.endsWith([pull.rules, pull.proxies, pull.credentials][index])), [true, true, true]);
+    assert.equal(pullTabs[0].getAttribute("aria-selected"), "true");
+    await user.click(pullTabs[2]);
+    assert.ok(await screen.findByText(locale.settings.pull.credentials.intro));
+    await user.click(link(tabs.inference));
+    assert.ok(await screen.findByText(locale.settings.orphanCleanup.title), "orphan cleanup is an inference setting");
     link(tabs.integrations).focus();
     await user.keyboard("{Enter}");
     await waitFor(() => assert.equal(link(tabs.integrations).getAttribute("aria-current"), "page"));

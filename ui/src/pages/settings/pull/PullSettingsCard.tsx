@@ -1,39 +1,34 @@
-import { useState } from "react";
-import { Typography } from "antd";
-import { TabItem, TabPanel, Tabs, TabsList } from "@/components/ui/tabs";
 import { useTranslation } from "react-i18next";
 import PullProxies from "./PullProxies";
 import PullSourceRules from "./PullSourceRules";
 import Credentials from "./Credentials";
 import SyncGroups from "./SyncGroups";
-import { HelpTip } from "../../../ui-kit/HelpTip";
 import SettingsSection from "../SettingsSection";
 
 /**
- * PullSettingsCard is where an operator says how nodes get images and models:
- * source rules, the proxies nodes go out through, sync groups (shared by
- * images and models) and credentials. A
- * deployment carries no source of its own; every node reads these when it
- * pulls (ADR 0048).
+ * The pull settings say how nodes get images and models. Each kind is one
+ * block of the settings page: "Online pulls" holds the source rules, the
+ * proxies nodes go out through and the credentials for private registries and
+ * model sites; "Sync between nodes" holds the sync groups (shared by images
+ * and models). A deployment carries no source of its own; every node reads
+ * these when it pulls (ADR 0048).
  */
-const PULL_TABS = ["rules", "proxies", "groups", "credentials"] as const;
-
-export default function PullSettingsCard() {
+export function PullRulesSection() {
   const { t } = useTranslation("settings");
-  const [tab, setTab] = useState<(typeof PULL_TABS)[number]>("rules");
-  return (
-    <SettingsSection id="pull-settings" title={t("pull.title")}>
-      <Typography.Paragraph type="secondary">{t("pull.description")} <HelpTip content={t("pull.descriptionHelp")} /></Typography.Paragraph>
-      {/* The kinds of pull setting are a smaller choice inside the card: pills, not underlined tabs. Only the open one is mounted. */}
-      <Tabs value={tab} onValueChange={(value) => setTab(value as (typeof PULL_TABS)[number])} variant="pill" color="default">
-        <TabsList aria-label={t("pull.title")} className="mb-3">
-          {PULL_TABS.map((key) => <TabItem key={key} value={key} label={t(`pull.tabs.${key}`)} />)}
-        </TabsList>
-        <TabPanel value="rules">{tab === "rules" && <PullSourceRules />}</TabPanel>
-        <TabPanel value="proxies">{tab === "proxies" && <PullProxies />}</TabPanel>
-        <TabPanel value="groups">{tab === "groups" && <SyncGroups />}</TabPanel>
-        <TabPanel value="credentials">{tab === "credentials" && <Credentials />}</TabPanel>
-      </Tabs>
-    </SettingsSection>
-  );
+  return <SettingsSection id="pull-rules" title={t("pull.tabs.rules")}><PullSourceRules /></SettingsSection>;
+}
+
+export function PullProxiesSection() {
+  const { t } = useTranslation("settings");
+  return <SettingsSection id="pull-proxies" title={t("pull.tabs.proxies")}><PullProxies /></SettingsSection>;
+}
+
+export function PullCredentialsSection() {
+  const { t } = useTranslation("settings");
+  return <SettingsSection id="pull-credentials" title={t("pull.tabs.credentials")}><Credentials /></SettingsSection>;
+}
+
+export function SyncGroupsSection() {
+  const { t } = useTranslation("settings");
+  return <SettingsSection id="sync-groups" title={t("pull.tabs.groups")}><SyncGroups /></SettingsSection>;
 }

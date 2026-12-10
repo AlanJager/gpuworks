@@ -126,11 +126,11 @@ Access credentials, log search, and server-level settings.
 
 ### Settings
 
-Path: `/settings`. A second-level menu runs down the left side of the page: the “Settings” title and a search box at the top, then the categories listed flat in three groups, “Platform”, “Resources & deployment”, and “Operations”. The right side shows the cards of the selected category; the two columns scroll independently. Search matches card titles, their location, and the fields on a card; picking a result opens that category and scrolls to the card. On narrow screens the menu becomes a drop-down.
+Path: `/settings`. A second-level menu runs down the left side of the page: the “Settings” title and a search box at the top, then the most used categories without a group name, then two groups, “Image & model sources” and “System”. The right side shows the cards of the selected category; the two columns scroll independently. Search matches card titles, their location, and the fields on a card; picking a result opens that category and scrolls to the card. On narrow screens the menu becomes a drop-down.
 
-URL fragments select a category or tab: `#general`, `#updates`, `#access`, `#integrations`, `#nodes` (tabs `#pull` and `#node-access`), `#inference`, `#data`, and `#diagnostics`. A card's own fragment (such as `#security`, `#telemetry`, `#pull-settings`, `#ssh-key`, or `#data-retention`) opens the category and tab containing the card and scrolls to it.
+URL fragments select a category or tab: `#general`, `#access`, `#inference`, `#integrations`, `#pull` (tabs `#pull-rules`, `#pull-proxies` and `#pull-credentials`), `#sync`, `#updates`, `#data`, and `#diagnostics`. A card's own fragment (such as `#security`, `#telemetry`, `#ssh-key`, `#sync-groups`, or `#data-retention`) opens the category and tab containing the card and scrolls to it. Fragments of places that moved still work: `#nodes` and `#pull-settings` open “Online pulls”, and `#node-access` opens the SSH key under “Network & security”.
 
-#### Platform
+#### Most used
 
 **General**
 
@@ -140,6 +140,40 @@ URL fragments select a category or tab: `#general`, `#updates`, `#access`, `#int
   - **Display locations**: The product name (default `GPUWorks`) appears beside the sidebar logo. The top bar title appears at the upper left (defaults to the product name followed by “Cluster Management Platform”, localized to the interface language). The browser tab title and icon also follow the product name and logo. The left side of the sign-in page displays the logo, product name, and introduction. Custom text appears unchanged and is not translated when the interface language changes.
 - **Feature experience mode**: Starts or stops a separate console with simulated nodes and data on the console port +10.
 
+**Network & security**
+
+- **Listen addresses**: Written to `server.yaml`.
+- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
+- **Outbound access policy**: Whether the management node may reach private hosts, and which private hosts are allowed.
+- **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
+- **SSH key**: The platform SSH key.
+
+**Inference services**
+
+- **Deployment**: Cluster default for the instance startup timeout.
+- **Request priority**: See [Request Priority](../explanation/request-priority.md).
+- **Orphan container cleanup**.
+
+**Integrations**
+
+- **AI Services**.
+- **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
+- **Request trace export (OpenTelemetry)**: Collector address, encrypted headers, sampling ratio, trace links, test spans, and runtime status. Only administrators can change these settings; see [Export Request Traces to OpenTelemetry](../how-to/export-request-traces.md).
+
+#### Image & model sources
+
+**Online pulls**: The settings nodes use when they get images and models from outside registries and model sites, in three tabs:
+
+- **Source rules**: Image rules and model site rules; the site rule drawer offers “Test connectivity”.
+- **Proxies**: Ordered proxy entries and “Preview the proxy a node uses”.
+- **Credentials**: Image registry and model site credentials.
+
+**Sync between nodes**: Sync groups, which decide which nodes copy images and models from each other.
+
+See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
+
+#### System
+
 **Version & updates**
 
 View and update the server, system image catalog, and inference template catalog.
@@ -148,39 +182,6 @@ View and update the server, system image catalog, and inference template catalog
 - Current and latest values are displayed separately for the server, system image catalog, and inference template catalog.
 - Update either catalog with one click or by uploading a file. Upgrade the server from the console or upload an upgrade package; when this is unsupported, an upgrade command is provided.
 - **Header notification**: When automatic version checks are enabled, opening the sign-in page starts a server update check (the server checks externally at most once per hour per channel; the sign-in page itself does not show the results). After sign-in, “Update available” appears in the header when the server or an official catalog has an update. Click it to open “Version and updates” in Settings.
-
-**Network & security**
-
-- **Listen addresses**: Written to `server.yaml`.
-- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
-- **Outbound access policy**: Whether the management node may reach private hosts, and which private hosts are allowed.
-- **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
-
-**Integrations**
-
-- **AI Services**.
-- **MCP service**: Enable/disable, endpoint, and connection examples. Only administrators can change the toggle.
-- **Request trace export (OpenTelemetry)**: Collector address, encrypted headers, sampling ratio, trace links, test spans, and runtime status. Only administrators can change these settings; see [Export Request Traces to OpenTelemetry](../how-to/export-request-traces.md).
-
-#### Resources & deployment
-
-**Nodes & resources** has two tabs:
-
-- **Pull sources**: The “Pull settings” card, with a segmented switch between four kinds of setting:
-  - **Source rules**: Image rules and model site rules; the site rule drawer offers “Test connectivity”.
-  - **Proxies**: Ordered proxy entries and “Preview the proxy a node uses”.
-  - **Sync groups**.
-  - **Credentials**: Image registry and model site credentials.
-
-  See [Configure Image and Model Pulls](../how-to/configure-pull-settings.md).
-- **Node access & cleanup**: **SSH Key** (the platform SSH key) and **Orphan Container Cleanup**.
-
-**Inference services**
-
-- **Deployment**: Cluster default for the instance startup timeout.
-- **Request priority**: See [Request Priority](../explanation/request-priority.md).
-
-#### Operations
 
 **Data retention**
 
@@ -213,6 +214,6 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: e1d644ef4967138cd723db488ad87374ad5f0670649da36c2099526de83495a4 ## Administration -->
 
-<!-- translation-source-sha256: 1d09659cfaa03ab4944424332f76619332f2791e36633004af3f5d0b34444441 ### Settings -->
+<!-- translation-source-sha256: 7dd30c7147e9a699f03efa6649315c0ca83670c4b4abad4450ddb0780d87f0f5 ### Settings -->
 
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->

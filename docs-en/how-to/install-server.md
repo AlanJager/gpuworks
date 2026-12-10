@@ -340,7 +340,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: a01a622d0dbe44545ff49117231f8c0d2fc49023b36cae6feb804f705c1dd745 ## Prerequisites -->
 
-<!-- translation-source-sha256: 11939a84f84a3ba2459a11deede92420a868ba9a1423f80aadede6834a8c2b8b ## Replace an Existing Inference Platform -->
+<!-- translation-source-sha256: 6bd82f0326e8dca592ca26a1a6ef8aaef7aa67250648be87d090dffe44753635 ## Replace an Existing Inference Platform -->
 
 <!-- translation-source-sha256: 283dc47b83caaed2e53e1f59eaa05167b5d26010ef41dc7efa0ccff61adb6b52 ## Installation -->
 
@@ -360,7 +360,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: 4aaa59286e4f9c6e414bc95811809390476d8017c486979892599b99f2d13a05 ## Upgrade -->
 
-<!-- translation-source-sha256: a7de64a2b3279a0b066ac3ea4f27f02788e4b6a047804607371f157e745ed392 ### Upgrade in the Console -->
+<!-- translation-source-sha256: 052b1b2d742a3e28fa9bef7fec5394dc8e2b0ca53698f95d4ee8c461955d3d92 ### Upgrade in the Console -->
 
 <!-- translation-source-sha256: 75130e53015a0e4a5313b84185c132ebabea2d5914a37dd402490e7f9258eeb0 ### Upgrade from the Command Line -->
 

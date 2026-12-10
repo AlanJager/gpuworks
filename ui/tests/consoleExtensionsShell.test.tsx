@@ -133,7 +133,7 @@ const menu = () => screen.getByRole("complementary", { name: common.header.navig
 // The frame's top bar (a page header below it is a banner too).
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(menu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link");
-const builtInTabs = ["general", "updates", "access", "integrations", "nodes", "inference", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+const builtInTabs = ["general", "access", "inference", "integrations", "pull", "sync", "updates", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
 // The settings page lists its categories in its own menu.
 const settingsNav = () => screen.queryByRole("navigation", { name: locale.settings.page.nav });
 const settingsCategories = () => { const nav = settingsNav(); return nav ? within(nav).getAllByRole("link").map((link) => link.textContent) : []; };
@@ -369,7 +369,7 @@ const cardsExtension: ConsoleExtension = {
     { tab: "general", key: "audit-clock", component: AuditCard, feature: "audit.log" },
     { tab: "general", key: "admin-clock", component: AdminCard, admin: true },
     { tab: "access", key: "audit-access", component: AuditAccessCard, feature: "audit.log" },
-    { tab: "node-access", key: "node-clock", component: NodeCard, admin: true },
+    { tab: "pull-proxies", key: "node-clock", component: NodeCard, admin: true },
   ],
 };
 const { BRANDING_ANCHOR } = await import("../src/pages/settings/BrandingCard.tsx");
@@ -421,12 +421,13 @@ test("a card on a tab of a category with tabs opens that category and tab, after
   serve(manifestWith("full"));
   await mountApp("/settings#node-clock");
   const card = await screen.findByRole("region", { name: "Node clock" });
-  assert.equal(currentCategory(), locale.settings.page.tabs.nodes);
-  assert.equal(screen.getByRole("tab", { selected: true }).textContent, locale.settings.page.tabs.nodeAccess, "the card's fragment opens its tab");
+  const pull = locale.settings.pull.tabs;
+  assert.equal(currentCategory(), locale.settings.page.tabs.pull);
+  assert.equal(screen.getByRole("tab", { selected: true }).textContent, pull.proxies, "the card's fragment opens its tab");
   assert.ok(document.getElementById("node-clock")!.contains(card), "the console wraps the card under its fragment");
-  const ssh = document.getElementById("ssh-key")!;
-  assert.ok(ssh.compareDocumentPosition(card) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "after the tab's own cards");
-  assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), [locale.settings.page.tabs.pull, locale.settings.page.tabs.nodeAccess], "a card adds no tab");
+  const proxies = document.getElementById("pull-proxies")!;
+  assert.ok(proxies.compareDocumentPosition(card) & dom.window.Node.DOCUMENT_POSITION_FOLLOWING, "after the tab's own cards");
+  assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), [pull.rules, pull.proxies, pull.credentials], "a card adds no tab");
 });
 
 test("an admin-only card is not shown to a viewer who is not an administrator", async () => {

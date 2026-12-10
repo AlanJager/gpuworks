@@ -177,7 +177,7 @@ server 的拨号不绑定源地址，按本机路由表选择；同网段有服�
 
 ## 节点代理与下载地址
 
-节点出网用的代理（`http_proxy` / `https_proxy` / `no_proxy`）和模型、镜像的下载地址（镜像站、内网代理、禁止回源）不在这里配，它们与上面的存储同步 / 参数 / 服务网络是不同的东西：在设置 → 节点与资源 → 拉取来源里按节点标签配置，分别是「代理」和「来源规则」。节点详情有只读的「拉取代理」卡片，显示这台节点实际用的代理和 dockerd 状态。规则、代理、示例与排障见[配置镜像与模型拉取](configure-pull-settings.md)，docker 节点的 dockerd 代理见[其中的 dockerd 一节](configure-pull-settings.md#dockerd)。
+节点出网用的代理（`http_proxy` / `https_proxy` / `no_proxy`）和模型、镜像的下载地址（镜像站、内网代理、禁止回源）不在这里配，它们与上面的存储同步 / 参数 / 服务网络是不同的东西：在设置 → 在线拉取里按节点标签配置，分别是「代理」和「来源规则」。节点详情有只读的「拉取代理」卡片，显示这台节点实际用的代理和 dockerd 状态。规则、代理、示例与排障见[配置镜像与模型拉取](configure-pull-settings.md)，docker 节点的 dockerd 代理见[其中的 dockerd 一节](configure-pull-settings.md#dockerd)。
 
 agent 每 10 秒采集各网卡与 RDMA 端口的收发速率、错误与拥塞，以及按角色的节点流量。指标名称、标签和口径见[网络监控指标](../reference/network-metrics.md)。
 

@@ -953,12 +953,12 @@ message 为 `insufficient disk space at <path>: available=… required=…`。
 **站点不可达，或所有来源被禁止**
 
 - `list files:` 表示获取文件列表失败，HTTP 错误带 `http <状态码>`；`download <path> from <url>:` 表示下载失败，HTTP 错误带 `unexpected status <状态码>`。核对日志中的 host 和节点到站点的网络。
-- 国内网络可在 **设置 → 节点与资源 → 拉取来源** 配置代理或站点规则，将 `https://huggingface.co` 指向可用镜像站或内网代理；用规则抽屉的 **测试连通** 验证。见[配置示例](configure-pull-settings.md#常见网络配置示例)。
+- 国内网络可在 **设置 → 在线拉取** 配置代理或站点规则，将 `https://huggingface.co` 指向可用镜像站或内网代理；用规则抽屉的 **测试连通** 验证。见[配置示例](configure-pull-settings.md#常见网络配置示例)。
 - `weights_fetch_forbidden` / 409 `WEIGHTS_FETCH_FORBIDDEN` 表示适用于该节点的规则禁止了所有候选（关闭回源且无替代地址）。调整规则，或在已有模型的节点登记路径、使用共享存储。
 
 **私有或 gated 仓库返回 401 / 403**
 
-在 **设置 → 节点与资源 → 拉取来源 → [凭据](configure-pull-settings.md#凭据)** 为 `huggingface.co` 添加 token。
+在 **设置 → 在线拉取 → [凭据](configure-pull-settings.md#凭据)** 为 `huggingface.co` 添加 token。
 此方式只确认过 Hugging Face，ModelScope 私有仓库尚未验证。无凭据时，401 / 403 会使当前地址冷却并切换候选，全部失败才变为 `failed`。
 
 **登记后缺少元数据**
@@ -1039,7 +1039,7 @@ message 为 `insufficient disk space at <path>: available=… required=…`。
 
 ### 来源被禁止，或修改设置后重试
 
-在 **设置 → 节点与资源 → 拉取来源 → 来源规则** 修改镜像站；规则不合法返回 `PULL_SETTING_INVALID`。
+在 **设置 → 在线拉取 → 来源规则** 修改镜像站；规则不合法返回 `PULL_SETTING_INVALID`。
 适用于该节点的规则若没有替代地址、又关闭回源，就没有候选可用：
 
 - 镜像操作返回 `IMAGE_SOURCE_FORBIDDEN`。

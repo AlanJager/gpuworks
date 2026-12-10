@@ -193,7 +193,7 @@ New or changed administrator passwords must contain 8–128 Unicode characters a
 
 Sensitive files default to owner-only access (`0600`). A Linux systemd installation explicitly bound to this binary and a non-root service account may use its trusted service group (`0660`); group membership grants access to platform credentials. macOS and standalone servers do not implicitly trust ordinary primary groups. Startup, install and upgrade harden existing credentials, databases and sidecars, and recognized backups; temporary database snapshots are owner-only. Failure to protect a file stops the operation: repair the reported owner/service-group permissions and retry. Generated passwords are not written to service logs.
 
-- Model download mirrors: configure site rules under Settings → Nodes & resources → Pull sources; there is no longer a startup argument (`--model-endpoint` remains only for in-process test fixtures: one site rule per site, pointing to that endpoint, without origin fallback, for the management node).
+- Model download mirrors: configure site rules under Settings → Online pulls; there is no longer a startup argument (`--model-endpoint` remains only for in-process test fixtures: one site rule per site, pointing to that endpoint, without origin fallback, for the management node).
 
 ### Plugin Trust and Site Policy
 
@@ -228,7 +228,7 @@ plugins:
 
 ## Pull Proxies and Outbound Access
 
-Configure proxies for model downloads and image pulls under Settings → Nodes & resources → Pull sources → Proxies. The "Network" setting and node network overrides no longer exist (`network`, `network:<nodeID>`, `/settings/network`, `/nodes/{uuid}/network`; the last returns 410). Proxies are ordered entries; see [Configure Image and Model Pulls](../how-to/configure-pull-settings.md#代理) for fields, selection behavior, and `no_proxy` syntax:
+Configure proxies for model downloads and image pulls under Settings → Online pulls → Proxies. The "Network" setting and node network overrides no longer exist (`network`, `network:<nodeID>`, `/settings/network`, `/nodes/{uuid}/network`; the last returns 410). Proxies are ordered entries; see [Configure Image and Model Pulls](../how-to/configure-pull-settings.md#代理) for fields, selection behavior, and `no_proxy` syntax:
 
 | Field | Description |
 |---|---|
@@ -319,7 +319,7 @@ Requests prefer the management node's outbound proxy (the first proxy selected i
 
 `agent` and `gpu` each allow at most 16 entries; excess entries are merged into `other`, and names are limited to 64 bytes. No hostnames, IPs, usernames, deployment information, or model information is included. Parameters are sent only to the three built-in release sources: command-line `--source` or self-hosted sites receive ordinary requests without parameters. Parameters accompany checks, so their frequency is the check frequency (at most once per hour for the same channel). With `usage_report` disabled, only `id`, `v`, and `agent` remain. With `auto_check_updates` disabled, no parameters are sent; manual "Check for updates" also never includes parameters. See [User Experience Improvement Program](usage-report.md) for the program's separate daily reports.
 
-**Image pull addresses** are no longer a single setting. They are determined by [Pull Settings](../how-to/configure-pull-settings.md): under Settings → Nodes & resources → Pull sources,
+**Image pull addresses** are no longer a single setting. They are determined by [Pull Settings](../how-to/configure-pull-settings.md): under Settings → Online pulls,
 source rules (`/api/v1/pull/source-rules`, where image rules and model site rules share a table), sync groups (`/api/v1/pull/sync-groups`), proxies (`/api/v1/pull/proxies`), and credentials (`/api/v1/pull/credentials`; the old `/api/v1/pull/registry-credentials*` returns 410).
 `PUT /api/v1/settings/image_registry_rewrites`, `image_registry_mirrors`, and image acceleration preset settings return 410 `SETTING_REMOVED`.
 System images no longer include built-in third-party Docker Hub accelerators; official images have a copy on Docker Hub, quay.io, and Huawei Cloud SWR, ordered by reachability on each node.
@@ -461,17 +461,17 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 38f2a3eb63ce4f3d0029359496132cf591f711703a30563e7c76a9921613b690 ### Command-Line-Only Tuning Arguments -->
 
-<!-- translation-source-sha256: f8e933bddbacb1864e73c7bd90ecc1da1229c953a296baddf8d4863003201dcf ### Initial Administrator and Keys -->
+<!-- translation-source-sha256: 4244b59151ad591a160fcb8d314b5f640a898e7663deaacd48ea53f69d856825 ### Initial Administrator and Keys -->
 
 <!-- translation-source-sha256: 8395807f1cadf9e74b9ed36e0dd6a06dadf66f3436029ccb338b7615a9c4d127 ### Plugin Trust and Site Policy -->
 
-<!-- translation-source-sha256: b42ea9a8f10360bca1babf453ffc4c366a45fb89d67e8b04f3870749a6e3b0c1 ## Pull Proxies and Outbound Access -->
+<!-- translation-source-sha256: a5f81e1550f85ae4c195c11b5a8641094a93167df7392d8029ac158b0881ad4e ## Pull Proxies and Outbound Access -->
 
-<!-- translation-source-sha256: 1290325d6e81db318ea2c530721200a00935ff53cb7e96f7389d775c5b4d5f8c ### Outbound HTTP Proxy Policy -->
+<!-- translation-source-sha256: 029d1154c2a040d18c5a665a30b58d21ec808eb7d706518befd6dd2871ae4cb5 ### Outbound HTTP Proxy Policy -->
 
-<!-- translation-source-sha256: 211f27db95ac706484c7a7e5c28ddbbd60014773881d2ff1d10ff0e1b7457389 ## Image Catalog and Image Pulls -->
+<!-- translation-source-sha256: 9d7153a42bda0900943f83bd62cde43204a4d19b5c3baaa9d7f03b8cc3542cfb ## Image Catalog and Image Pulls -->
 
-<!-- translation-source-sha256: 4700eefb151c9a99fec158543dee215422bdfcc3888626c4bf4ddf25b9b1fbdc ## Deployment Policy -->
+<!-- translation-source-sha256: b0816746b36ad044b94c1d07153be577ff0236cd0e6ac663008dcf3fc670211a ## Deployment Policy -->
 
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
 

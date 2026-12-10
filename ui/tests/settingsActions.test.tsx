@@ -13,7 +13,7 @@ test("a settings category's actions go to the title row the page provides", () =
   slot.dataset.testid = "title-row";
   document.body.append(slot);
   render(<SettingsActionsSlot.Provider value={slot}><main><SettingsActions><button type="button">Import</button></SettingsActions></main></SettingsActionsSlot.Provider>);
-  assert.equal(screen.getByRole("button", { name: "Import" }).parentElement, slot);
+  assert.equal(screen.getByRole("button", { name: "Import" }).parentElement === slot, true);
   assert.equal(screen.getByRole("main").textContent, "", "nothing stays where it was rendered");
   slot.remove();
 });

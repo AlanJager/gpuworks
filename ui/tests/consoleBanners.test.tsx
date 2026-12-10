@@ -105,7 +105,7 @@ test("banners render in the server's order with their code's text and severity",
   assert.equal(notes.length, 2);
   const strip = screen.getByRole("region", { name: reminders });
   assert.ok(strip.textContent?.includes("Plain English fallback"));
-  assert.equal(strip.querySelector("a"), null);
+  assert.equal(strip.querySelector("a") === null, true);
   assert.equal(notes[0].getAttribute("data-status"), "warning");
   assert.equal(notes[1].getAttribute("data-status"), "danger");
   assert.equal(notes[1].getAttribute("role"), "alert");
@@ -128,7 +128,7 @@ test("a banner's console link is reached and followed with the keyboard", async 
   await user.keyboard("{Enter}");
   await waitFor(() => assert.equal(screen.getByTestId("where").textContent, "/settings"));
   // The page it opened states the matter itself, so the banner steps aside there.
-  await waitFor(() => assert.equal(region(), null));
+  await waitFor(() => assert.equal(region() === null, true));
 });
 
 test("a banner is left out on the page its link opens and shown everywhere else", async () => {
@@ -165,9 +165,9 @@ test("a banner that only informs is a strip above the console on every page, its
   renderBanners(i18n, "/dashboard");
   const strip = await screen.findByRole("region", { name: reminders });
   assert.ok(strip.textContent?.includes("Renew soon"));
-  assert.equal(region(), null, "it is not a notice over the page");
+  assert.equal(region() === null, true, "it is not a notice over the page");
   assert.equal(strip.querySelector("a")?.getAttribute("href"), "/x/renew");
-  assert.equal(strip.querySelector("button"), null, "a banner without an ack_key cannot be closed");
+  assert.equal(strip.querySelector("button") === null, true, "a banner without an ack_key cannot be closed");
   // The strip's height is part of the chrome over the page.
   await waitFor(() => assert.match(document.documentElement.style.getPropertyValue("--app-banner-height"), /^\d+px$/));
   cleanup();
@@ -175,7 +175,7 @@ test("a banner that only informs is a strip above the console on every page, its
   renderBanners(i18n, "/x/renew");
   const here = await screen.findByRole("region", { name: reminders });
   assert.ok(here.textContent?.includes("Renew soon"), "it still shows on the page it links to");
-  assert.equal(here.querySelector("a"), null, "without a link to where the viewer already is");
+  assert.equal(here.querySelector("a") === null, true, "without a link to where the viewer already is");
 });
 
 test("a strip with an ack_key closes for this user and stays closed", async () => {
@@ -183,12 +183,12 @@ test("a strip with an ack_key closes for this user and stays closed", async () =
   const user = renderBanners();
   const strip = await screen.findByRole("region", { name: reminders });
   await user.click(within(strip).getByRole("button", { name: ack }));
-  await waitFor(() => assert.equal(screen.queryByRole("region", { name: reminders }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("region", { name: reminders }) === null, true));
   assert.equal(window.localStorage.getItem(bannerAckStorageKey(7, "soon:30")) !== null, true);
   cleanup();
   renderBanners();
   await act(async () => {});
-  assert.equal(screen.queryByRole("region", { name: reminders }), null);
+  assert.equal(screen.queryByRole("region", { name: reminders }) === null, true);
 });
 
 test("banners render in Chinese", async () => {
@@ -262,7 +262,7 @@ test("an acknowledgement made elsewhere, in this tab or another, hides the banne
   );
   assert.ok(await screen.findByText("Renew soon"));
   await user.click(screen.getByRole("button", { name: "elsewhere" }));
-  await waitFor(() => assert.equal(region(), null));
+  await waitFor(() => assert.equal(region() === null, true));
   cleanup();
   window.localStorage.clear();
   renderBanners();
@@ -272,7 +272,7 @@ test("an acknowledgement made elsewhere, in this tab or another, hides the banne
     window.localStorage.setItem(bannerAckStorageKey(7, "soon:30"), "1");
     window.dispatchEvent(new window.StorageEvent("storage", { key: bannerAckStorageKey(7, "soon:30"), newValue: "1" }));
   });
-  await waitFor(() => assert.equal(region(), null));
+  await waitFor(() => assert.equal(region() === null, true));
 });
 
 test("a banner is acknowledged with the keyboard, and in Chinese", async () => {
@@ -284,7 +284,7 @@ test("a banner is acknowledged with the keyboard, and in Chinese", async () => {
   await user.tab();
   assert.equal(document.activeElement, button);
   await user.keyboard("{Enter}");
-  await waitFor(() => assert.equal(region(), null));
+  await waitFor(() => assert.equal(region() === null, true));
 });
 
 // The shell after a sign-in: the session's user is unknown until /auth/me
@@ -365,7 +365,7 @@ test("with storage refusing reads and writes a banner still shows and an acknowl
     assert.ok(breakStorage.counts().reads > 0, "the read was attempted");
     await user.click(screen.getByRole("button", { name: ack }));
     // The write threw; the acknowledgement holds in memory for this visit.
-    await waitFor(() => assert.equal(screen.queryByText("Renew soon"), null));
+    await waitFor(() => assert.equal(screen.queryByText("Renew soon") === null, true));
     assert.equal(breakStorage.counts().writes, 1);
     assert.ok(screen.getByText("Other matter"));
     cleanup();
@@ -402,7 +402,7 @@ test("after an acknowledgement focus moves to the next banner's control, or past
   await user.tab();
   assert.equal(document.activeElement, button);
   await user.keyboard("{Enter}");
-  await waitFor(() => assert.equal(screen.queryByText("Renew soon"), null));
+  await waitFor(() => assert.equal(screen.queryByText("Renew soon") === null, true));
   assert.equal(document.activeElement, screen.getByRole("link", { name: c.consoleBanners.details }), "the next banner's control");
   cleanup();
   window.localStorage.clear();
@@ -421,7 +421,7 @@ test("after an acknowledgement focus moves to the next banner's control, or past
   );
   (await screen.findByRole("button", { name: ack })).focus();
   await user.keyboard("{Enter}");
-  await waitFor(() => assert.equal(region(), null));
+  await waitFor(() => assert.equal(region() === null, true));
   assert.equal(document.activeElement, screen.getByRole("button", { name: "page control" }));
   assert.notEqual(document.activeElement, document.body);
 });
