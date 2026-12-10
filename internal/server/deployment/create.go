@@ -254,7 +254,7 @@ func (c *createState) persist() error {
 		HealthCheckThresholdSec: c.healthThreshold,
 		TokenizeDisabled:        c.req.TokenizeEnabled != nil && !*c.req.TokenizeEnabled,
 		PriorityScheduling:      c.priorityScheduling,
-		VRAMLimitBytes:          int64(c.req.VRAMLimitGiB * (1 << 30)),
+		VRAMLimitBytes:          requestVRAMLimitBytes(c.req),
 		StartTimeoutSec:         c.req.StartTimeoutSec,
 		CPULimitMillis:          RequestResourceLayer(c.req).CPUMillis,
 		MemoryLimitBytes:        RequestResourceLayer(c.req).MemoryBytes,

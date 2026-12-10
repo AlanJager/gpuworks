@@ -102,8 +102,13 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	if index.ImageCatalogV5 == nil || index.ImageCatalogV4 == nil || index.ImageCatalogV5.Path == index.ImageCatalogV4.Path {
 		t.Fatalf("index catalogs = v5 %+v v4 %+v", index.ImageCatalogV5, index.ImageCatalogV4)
 	}
-	if index.ImageCatalogV6 == nil || index.CurrentImageCatalog() != index.ImageCatalogV6 {
-		t.Fatal("new readers must receive the full schema 6 catalog")
+	if index.ImageCatalogV7 == nil || index.CurrentImageCatalog() != index.ImageCatalogV7 || index.ImageCatalogV6 == nil {
+		t.Fatal("signed index must offer the full catalog and its schema 6 projection")
+	}
+	v6 := readTree(t, in.OutDir, index.ImageCatalogV6.Path)
+	if old, err := manifest.Parse(v6); err != nil || old.SchemaVersion != manifest.OmniSchema || !old.IsLegacyProjection() ||
+		bytes.Contains(v6, []byte("\"capabilities\"")) || !bytes.Contains(v6, []byte("\"vllm_omni\"")) {
+		t.Fatalf("schema 6 projection lost compatibility: %v", err)
 	}
 	v5 := readTree(t, in.OutDir, index.ImageCatalogV5.Path)
 	if old, err := manifest.Parse(v5); err != nil || old.SchemaVersion != 5 || !old.IsLegacyProjection() || bytes.Contains(v5, []byte("\"vllm_omni\"")) || !bytes.Contains(v5, []byte("\"kv_offload\"")) {

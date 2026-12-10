@@ -104,7 +104,7 @@ There are only two update paths for the system catalog, both on the Images page'
   `UPDATE_SOURCES_UNAVAILABLE`. If the index is usable but no source provides a catalog file matching it, it returns 502 `UPDATE_DOWNLOAD_FAILED`
   (both include each source's reason in `detail`). If the channel has not published an image catalog, it returns 404 `UPDATE_NOT_PUBLISHED`. The database remains unchanged in all these cases.
 - **Upload manifest**: `POST /api/v1/images/import`, with the manifest JSON itself as the request body. Use this when the server cannot access the internet:
-  On a connected machine, download the file at `image_catalog_v6.path` in the signed channel index. Schema 5 servers use `image_catalog_v5.path`. Servers that read schema 4 (v26.12.0 and earlier) use `image_catalog_v4.path`, and schema 3 servers use `<channel>/manifest.json`.
+  On a connected machine, download the file at `image_catalog_v7.path` in the signed channel index. Schema 6 servers use `image_catalog_v6.path`. Schema 5 servers use `image_catalog_v5.path`. Servers that read schema 4 (v26.12.0 and earlier) use `image_catalog_v4.path`, and schema 3 servers use `<channel>/manifest.json`.
   Published compatibility catalogs have versions such as `2026-12-02.0123abcd-schema4` and `2026-12-02.0123abcd-schema3`. Uploading one to a current server returns 400 `IMAGE_MANIFEST_LEGACY_PROJECTION` and preserves the active catalog and its update source. Use `params.path` to locate the current catalog in the signed index, then download and upload that file.
 
 Both paths record the imported `catalog_version` as the current catalog version. The settings page's Version and updates section uses it to show whether updates are available.
@@ -136,7 +136,7 @@ Omni declarations from the system catalog are stored with the image rows in the 
 
 ### Manifest Format
 
-The embedded seed uses schema 6 and the server also imports schemas 2 through 5. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
+The embedded seed uses schema 7 and the server also imports schemas 2 through 6. Schema 7 adds per-image `capabilities`. Setting `dgpu: false` disables dGPU quotas for that image, while omitting `dgpu` leaves admission to the node capabilities. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 6, 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
 `IMAGE_MANIFEST_INVALID`. `catalog_version` is required, takes the form `<date>.<first-8-content-hash-characters>` with the date as `YYYY-MM-DD` (the generator refuses any other format), and is used for display, logging and equality checks. The optional `sha256` is a content integrity hash (calculated over canonical JSON with the `sha256` field set to an empty value); if present, a mismatch causes rejection.
 
 ```json
@@ -261,9 +261,9 @@ runtime explanation.
 
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
 
-<!-- translation-source-sha256: 44da4d03f0fdf2954910dad439ef763ecf153d02c4f3ef541aa61922e0c03c57 ### Updating the Catalog -->
+<!-- translation-source-sha256: 87511fe0959cbe6df217b6f56879221b8d8b27a56c150eeedd956c2abd25ddda ### Updating the Catalog -->
 
-<!-- translation-source-sha256: 88aa1ffe6ec6e32882b855e890c4e36935d390bb633a275d8c2307a5c8e83d7c ### Manifest Format -->
+<!-- translation-source-sha256: 535b5798dbd3ca56d00a322d2b72654d5183504b17cfab058ae52a82edf57654 ### Manifest Format -->
 
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 
