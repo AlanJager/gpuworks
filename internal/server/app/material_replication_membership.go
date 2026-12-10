@@ -2,7 +2,12 @@
 
 package app
 
-import "gpuworks.ai/gpuworks/internal/server/store"
+import (
+	"context"
+	"errors"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
 
 // materialMembershipChanged is a pass, a probe or a restart check that found
 // the live member list different at its end from the list it started from.
@@ -38,4 +43,31 @@ func localMaterialMemberAbsent(sourceID uint64, publicURL string, members []stor
 		}
 	}
 	return true
+}
+
+// materialPeerStillCurrent checks, after a transfer to member, that the live
+// list still holds it as it was when the transfer started. A peer that left
+// or moved meanwhile is the next pass's work (decision 16).
+func materialPeerStillCurrent(ctx context.Context, st *store.Store, expected store.ClusterIdentity, localKey string, sourceID uint64, publicURL string, member store.ClusterTransportMember) error {
+	_, current, err := st.GrantClusterMembership(ctx, expected, localKey)
+	if err != nil {
+		return err
+	}
+	for _, candidate := range current {
+		if candidate.ID == member.ID && candidate.KeyFingerprint == member.KeyFingerprint && candidate.EnrollmentOrigin == member.EnrollmentOrigin {
+			return nil
+		}
+	}
+	return materialMembershipChangedDuring("manifest transfer", sourceID, publicURL, current)
+}
+
+// materialPublicationFailure is a publication's refusal as the pass sees it:
+// a membership that changed since the peers were verified is the next pass's
+// work (decision 16). The store refused it in the same grant that found this
+// member live and admitted, so it is never this member's absence.
+func materialPublicationFailure(err error) error {
+	if errors.Is(err, store.ErrMaterialManifestMembershipChanged) {
+		return &materialMembershipChanged{during: "publication"}
+	}
+	return err
 }
