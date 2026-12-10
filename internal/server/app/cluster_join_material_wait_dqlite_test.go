@@ -3,11 +3,13 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -161,5 +163,74 @@ func TestAJoinWaitingForAManifestNamesItsSource(t *testing.T) {
 	if got || !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsPending ||
 		product.Params()["stage"] != "received_manifest" || product.Params()["source"] != uint64(11) {
 		t.Fatalf("ready=%v, %v", got, err)
+	}
+}
+
+// GWKS-453: the third member's join stopped at received_manifest while its
+// inviting member was still sending it files: a file's bytes had arrived
+// and its index row, which the receiver writes after the bytes, had not.
+// The check answered with an error the join took for a verdict. The join
+// now waits for the row, through the production verifier: here the row is
+// written on the third check, as a transfer finishing.
+func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
+	saved := joinMaterialRetry
+	joinMaterialRetry = time.Millisecond
+	t.Cleanup(func() { joinMaterialRetry = saved })
+	root := t.TempDir()
+	st, err := store.Open(filepath.Join(root, "proof.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	body := []byte("private master material")
+	master := filepath.Join(root, "master.key")
+	if err := os.WriteFile(master, body, 0600); err != nil {
+		t.Fatal(err)
+	}
+	replicaRoot := filepath.Join(root, "material-replicas")
+	if err := os.Mkdir(replicaRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := newMaterialReceiver(replicaRoot, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
+	key := strings.Repeat("b", 64)
+	digest := materialTestDigest(body)
+	raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: master, SHA256: digest}}}, map[string]string{digest: master}, expected, 11, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Both arrive; only the manifest's row is written so far.
+	for _, data := range [][]byte{body, raw} {
+		if _, err := receiver.receive(t.Context(), materialTestDigest(data), bytes.NewReader(data)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record := func(data []byte) {
+		t.Helper()
+		sum := materialTestDigest(data)
+		if err := st.RecordLocalMaterialReplicaReference(t.Context(), sum, receiver.memberID, filepath.Join(replicaRoot, sum[:2], sum)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	record(raw)
+	pointer := store.MaterialManifestRecord{SourceMemberID: 11, ClusterID: expected.ClusterID, SourceKey: key, Digest: materialTestDigest(raw), Bytes: int64(len(raw))}
+	calls := 0
+	check := func(ctx context.Context) (bool, error) {
+		calls++
+		if calls == 3 {
+			record(body)
+		}
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+			return false, nil // as the proof: "not ready"
+		}
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+	defer cancel()
+	if got, err := awaitJoinedMaterialsWith(ctx, check); !got || err != nil || calls != 3 {
+		t.Fatalf("ready=%v err=%v after %d checks, want ready after 3", got, err, calls)
 	}
 }
