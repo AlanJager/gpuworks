@@ -42,6 +42,14 @@ func TestDynamicRouteCarriesTheDeclaration(t *testing.T) {
 			t.Errorf("dynamicAccess(%s) = %v", access, got)
 		}
 	}
+	// A route that declares no scope, as every schema 1 route, is of
+	// platform scope.
+	for scope, want := range map[string]api.RouteScope{"": api.RouteScopePlatform, extapi.RouteScopePlatform: api.RouteScopePlatform,
+		extapi.RouteScopeTenant: api.RouteScopeTenant} {
+		if got := dynamicScope(scope); got != want {
+			t.Errorf("dynamicScope(%q) = %v", scope, got)
+		}
+	}
 }
 
 // A plugin's error body passes only as a valid gwx/1 error, with its code,

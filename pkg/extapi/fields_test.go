@@ -335,6 +335,9 @@ type laterWireField struct {
 // of its object, by the line TestWireFieldsAreFrozen prints for them.
 var laterWireFields = map[string]laterWireField{
 	"RouteDecl.scope string": {version: "manifest schema 2", refused: "manifest/v1/invalid/PLUGIN_WIRE_UNKNOWN_FIELD/routes.0.scope--unknown.json"},
+	// A plugin decodes the principal strictly, so the server writes the
+	// tenant only to a package whose manifest is schema 2.
+	"Principal.tenant_id uint64": {version: "manifest schema 2", sentOnlyTo: "internal/server/pluginbridge/forward_test.go:TestThePrincipalNamesTheTenantOnlyToASchemaTwoPackage"},
 }
 
 // Each later field names what keeps an earlier reader from meeting it, and

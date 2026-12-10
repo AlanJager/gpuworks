@@ -121,7 +121,7 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 | `pattern` | 以 `/` 开头，只由字面段（小写字母、数字、`_`、`.`、`-`）与不带正则的参数 `{name}` 组成；单独的 `/` 是包的根。拒绝正则参数（如 `{id:[0-9]+}`）、空段、`.` 与 `..` 段、百分号转义和同名的两个参数；同一 `method` 下只差参数名的两个 `pattern`（如 `/jobs/{id}` 与 `/jobs/{name}`）匹配同样的路径，算作重复。这样 server 与插件自己的路由器对同一路径的匹配不会不同 |
 | `action` | `<包 id>.<动词>`，授权时用的动作名 |
 | `access` | `admin`（管理员，会话或平台 token）、`admin_session`（仅管理员会话）、`member`（任何登录用户或平台 token）、`public`（不认证）；schema 2 另有 `role`（任何登录用户或平台 token，读 token 只能读，其中持有被授予了这条路由 `action` 的角色的，以及平台管理员；还没有包授予角色，所以只有平台管理员能调用，其余调用方在功能门控之后回 403 `ACTION_NOT_ALLOWED`，[ADR 0081](../adr/0081-role-gated-plugin-routes.md) 决策 1，ADR 0101 决策 7），不能设 `html` |
-| `scope` | schema 2，可选：`platform`（缺省）或 `tenant`。平台范围的路由只对默认租户的账号开放；租户范围的路由对每个租户的账号开放，级别照旧，插件只给调用方自己租户的数据。`public` 路由不能设。调用方缺的只是范围时回 403 `ACTION_NOT_ALLOWED`，在功能门控之后，所以隐藏的功能仍先回 404（ADR 0101 决策 7） |
+| `scope` | schema 2，可选：`platform`（缺省）或 `tenant`。平台范围的路由只对默认租户的账号开放；租户范围的路由对每个租户的账号开放，级别照旧，插件只给调用方自己租户的数据（主体的 `tenant_id`）。`public` 路由不能设。调用方缺的只是范围时回 403 `ACTION_NOT_ALLOWED`，在功能门控之后，所以隐藏的功能仍先回 404（ADR 0101 决策 7） |
 | `feature` / `ungated` | 二者恰好设一个；`feature` 必须是本清单声明的键 |
 | `write_when_read_only` | 功能只读时仍放行这个非 GET 写入（只做删除或放宽的写）；要求有 `feature` |
 | `max_body` | 请求体上限，0 为 1 MiB，最大 1 GiB；超过 1 MiB 需要权限 `http:uploads` |
@@ -381,6 +381,7 @@ server 提供 `routes@1`，不提供 `routes.websocket`。转发的请求：路�
 | `roles` | 用户的角色，已排序，至少一个；当前只有核心角色一个 |
 | `scope_projects` | 可选：用户能读的数据所限的项目，已排序；为空表示不限 |
 | `api_key_id` | 平台令牌的 id；`kind` 为 `token` 时必填，其余不带 |
+| `tenant_id` | 用户所在的租户；server 只发给清单 schema 2 及以上的包，那时除 `public` 外都带，`public` 不带。schema 1 的包收到的主体不带它，与以前逐字节相同：它的路由都是平台范围，只有默认租户的账号能到达。租户范围的路由只给这个租户的数据（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。server 不会给 schema 2 的包发出非 `public` 而没有租户的主体；插件读到缺少 `tenant_id` 的这种主体，应当拒绝，不能当作「不按租户过滤」 |
 | `request_id` | server 的请求 id，用来关联日志，至多 128 字节 |
 | `route_action` | server 匹配到的路由的 `action`（`<包 id>.<动词>`） |
 | `route` | server 匹配到的路由在清单里的 `pattern` |

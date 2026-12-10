@@ -156,7 +156,10 @@ type DynamicCaller struct {
 	// LocalAdmin is the effective break-glass flag (auth.Claims).
 	LocalAdmin bool
 	// APIKeyID is the platform token's id for kind token.
-	APIKeyID  uint
+	APIKeyID uint
+	// TenantID is the tenant of the caller's account, the default tenant
+	// for claims that name none; zero for kind public.
+	TenantID  uint
 	RequestID string
 	// Access is the route's feature access now (full or read_only);
 	// empty for an ungated route.

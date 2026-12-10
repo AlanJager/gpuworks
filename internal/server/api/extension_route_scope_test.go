@@ -97,6 +97,19 @@ func TestExtensionRoutesOfTenantScopeAnswerEveryTenant(t *testing.T) {
 			t.Fatalf("%s %s %s was refused but reached the handler or the plugin", tc.who, tc.method, tc.path)
 		}
 	}
+	// The plugin host is handed the caller's tenant, which a schema 2
+	// package's principal names; the default tenant's callers carry 1.
+	for _, c := range []struct {
+		bearer string
+		tenant uint
+	}{{rig.dave, 2}, {rig.member, 1}} {
+		if rec := rig.do(c.bearer, http.MethodGet, "/api/v1/x/acme_fake/mine", ""); rec.Code != http.StatusOK {
+			t.Fatalf("GET /x/acme_fake/mine = %d %s", rec.Code, rec.Body)
+		}
+		if got := rig.dyn.last.Load().caller.TenantID; got != c.tenant {
+			t.Fatalf("plugin caller's tenant = %d, want %d", got, c.tenant)
+		}
+	}
 	code, params := refusalOf(t, rig.do(rig.carol, http.MethodGet, "/api/v1/x/acme_fake/fleet", ""))
 	if code != ErrorActionNotAllowed || params["action"] != "acme_fake.fleet" || params["extension"] != "acme_fake" {
 		t.Fatalf("platform plugin route to tenant 2 = %s %v, want ACTION_NOT_ALLOWED naming acme_fake.fleet", code, params)
