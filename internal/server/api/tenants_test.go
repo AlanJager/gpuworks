@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -323,12 +324,16 @@ func TestALimitedPlatformRefusesTenantChanges(t *testing.T) {
 				t.Errorf("%s under %v = %d %s", r.method, c.access, code, got)
 			}
 		}
+		// The rename the limit refuses is not offered either.
+		frozen := func(tenant string) string {
+			return strings.Replace(tenant, `"can_rename":true`, `"can_rename":false`, 1)
+		}
 		code, got := rig.do(http.MethodGet, "/api/v1/tenants/2", rig.admin, "")
-		if code != http.StatusOK {
+		if code != http.StatusOK || got != frozen(secondTenantJSON)+"\n" {
 			t.Fatalf("reading a tenant under %v = %d %s", c.access, code, got)
 		}
 		code, got = rig.do(http.MethodGet, "/api/v1/tenants?page=1&page_size=1", rig.admin, "")
-		want := `{"items":[` + defaultTenantJSON + `],"page":1,"page_size":1,"total":2,"actions":{"can_create":false},"create_refusal":{"code":"` + c.code + `","message":"` + c.text + `"}}` + "\n"
+		want := `{"items":[` + frozen(defaultTenantJSON) + `],"page":1,"page_size":1,"total":2,"actions":{"can_create":false},"create_refusal":{"code":"` + c.code + `","message":"` + c.text + `"}}` + "\n"
 		if code != http.StatusOK || got != want {
 			t.Fatalf("the list under %v = %d %s, want %s", c.access, code, got, want)
 		}
@@ -341,7 +346,7 @@ func TestALimitedPlatformRefusesTenantChanges(t *testing.T) {
 		t.Fatalf("a growth limit refused a rename: %d %s", code, got)
 	}
 	if code, got := rig.do(http.MethodGet, "/api/v1/tenants?page=1&page_size=1", rig.admin, ""); code != http.StatusOK ||
-		!regexp.MustCompile(`"actions":\{"can_create":true\},"create_refusal":null\}`).MatchString(got) {
+		got != `{"items":[`+defaultTenantJSON+`],"page":1,"page_size":1,"total":3,"actions":{"can_create":true},"create_refusal":null}`+"\n" {
 		t.Fatalf("the list under a growth limit = %d %s", code, got)
 	}
 }

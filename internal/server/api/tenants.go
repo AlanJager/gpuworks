@@ -27,10 +27,11 @@ import (
 // renaming are changes; a limit that refuses only growth serves them, since
 // a tenant holds nothing (decision 11.5).
 
-// tenantDTO is t as a platform administrator sees it.
-func tenantDTO(t store.TenantSummary) dto.Tenant {
-	return dto.Tenant{ID: uint64(t.ID), Slug: t.Slug, Name: t.Name, State: "enabled", CreatedAt: t.CreatedAt, SignInPath: tenantSignInPath(t),
-		Actions: dto.TenantActions{CanRename: true}}
+// tenantDTO is t as a platform administrator sees it; changes says whether
+// the server's limit lets a tenant be changed now (platformChangeRefusal).
+func tenantDTO(t store.TenantSummary, changes bool) dto.Tenant {
+	return dto.Tenant{ID: uint64(t.ID), Slug: t.Slug, Name: t.Name, State: dto.TenantEnabled, CreatedAt: t.CreatedAt, SignInPath: tenantSignInPath(t),
+		Actions: dto.TenantActions{CanRename: changes}}
 }
 
 // tenantSignInPath is the console page t's users sign in on: /login for the
@@ -42,10 +43,10 @@ func tenantSignInPath(t store.TenantSummary) string {
 	return "/t/" + t.Slug + "/login"
 }
 
-func tenantDTOs(rows []store.TenantSummary) []dto.Tenant {
+func tenantDTOs(rows []store.TenantSummary, changes bool) []dto.Tenant {
 	out := make([]dto.Tenant, len(rows))
 	for i, row := range rows {
-		out[i] = tenantDTO(row)
+		out[i] = tenantDTO(row, changes)
 	}
 	return out
 }
@@ -63,13 +64,23 @@ func (a *apiHandlers) tenantCapacity() *store.TenantLimit {
 // limit, which refuses it before the handler as a change, then the tenant
 // capacity; nil when a tenant can be created.
 func (a *apiHandlers) tenantCreateRefusal(tenants int64) *messages.ProductError {
+	if refusal := a.platformChangeRefusal(); refusal != nil {
+		return refusal
+	}
+	if c := a.tenantCapacity(); c != nil && tenants >= c.Max {
+		return c.Refuse
+	}
+	return nil
+}
+
+// platformChangeRefusal is the refusal the server's limit gives every
+// change to a tenant before its handler (ADR 0102), nil while it is not
+// limited. Creating and renaming are both changes.
+func (a *apiHandlers) platformChangeRefusal() *messages.ProductError {
 	if limiter := a.d.Extensions.Platform; limiter != nil {
 		if limit := limiter.PlatformLimit(); limit.Access != featuregate.Full {
 			return platformRefusal(limit)
 		}
-	}
-	if c := a.tenantCapacity(); c != nil && tenants >= c.Max {
-		return c.Refuse
 	}
 	return nil
 }
@@ -110,7 +121,7 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, dto.TenantPage{
-			ListPage:        dto.ListPage[dto.Tenant]{Items: tenantDTOs(rows), Page: q.page, PageSize: q.pageSize, Total: int(total)},
+			ListPage:        dto.ListPage[dto.Tenant]{Items: tenantDTOs(rows, a.platformChangeRefusal() == nil), Page: q.page, PageSize: q.pageSize, Total: int(total)},
 			TenantListState: a.tenantListState(total)})
 		return
 	}
@@ -127,7 +138,7 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 		}
 		cursor = page.Next
 	}
-	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows)), TenantListState: a.tenantListState(int64(len(rows)))})
+	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows, a.platformChangeRefusal() == nil)), TenantListState: a.tenantListState(int64(len(rows)))})
 }
 
 // createTenant creates a tenant and, when the body names one, its first
@@ -193,7 +204,7 @@ func (a *apiHandlers) createTenant(w http.ResponseWriter, r *http.Request) {
 		}
 		a.d.Log.Info("tenant changed", attrs...)
 	}
-	out := dto.CreatedTenant{Tenant: tenantDTO(created.Tenant)}
+	out := dto.CreatedTenant{Tenant: tenantDTO(created.Tenant, a.platformChangeRefusal() == nil)}
 	if created.Admin != nil {
 		tenant := a.d.Store.InTenant(created.Tenant.ID)
 		items, err := userDTOs(tenant, []store.User{*created.Admin})
@@ -212,7 +223,7 @@ func (a *apiHandlers) getTenant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	writeJSON(w, http.StatusOK, tenantDTO(t))
+	writeJSON(w, http.StatusOK, tenantDTO(t, a.platformChangeRefusal() == nil))
 }
 
 // renameTenant sets a tenant's name: {name}.
@@ -249,7 +260,7 @@ func (a *apiHandlers) renameTenant(w http.ResponseWriter, r *http.Request) {
 		actor, _ := a.claimsFromRequest(r)
 		a.d.Log.Info("tenant changed", "action", "rename", "actor_user_id", actor.UserID, "tenant_id", uint64(t.ID))
 	}
-	writeJSON(w, http.StatusOK, tenantDTO(t))
+	writeJSON(w, http.StatusOK, tenantDTO(t, a.platformChangeRefusal() == nil))
 }
 
 // tenantFromPath reads the tenant the path's id names, answering 404

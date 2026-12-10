@@ -361,7 +361,7 @@ The tenant's fields:
 | `state` | Always `enabled` for now: tenants cannot be disabled yet |
 | `created_at` | When the tenant was created (UTC) |
 | `sign_in_path` | The page where the tenant's users sign in: `/login` for the default tenant, `/t/<slug>/login` for another |
-| `actions` | What can be done now: `{can_rename, can_disable, can_enable}`; tenants cannot be disabled yet, so the last two are always `false` |
+| `actions` | What can be done now: `{can_rename, can_disable, can_enable}`; `can_rename` is `false` while the server is limited (read-only or locked); tenants cannot be disabled yet, so the last two are always `false` |
 
 The list's `actions.can_create` says whether `POST /api/v1/tenants` would create a tenant now; when it would not, `create_refusal` is the refusal it would answer, `{code, params?, message}`, and otherwise `null`. The console shows the refusal before anything is submitted.
 
@@ -3277,7 +3277,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
-<!-- translation-source-sha256: fd2971fe6ce2213043dec91c3c00d4bce4657157ff80ab9860f2d8ee1c3cf321 ## Tenants (Tenants) -->
+<!-- translation-source-sha256: bc6a58e14dee61e88cbc7100212d98afd64bba4f84b70c5951247b236f90e622 ## Tenants (Tenants) -->
 
 <!-- translation-source-sha256: 2993798ff6636f9f68d568ceeab4d687f0e1a64103eae0a012954479197ede12 ## Nodes (Node Connection) -->
 

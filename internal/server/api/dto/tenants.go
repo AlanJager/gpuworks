@@ -9,7 +9,7 @@ type Tenant struct {
 	// Slug names the tenant in its sign-in path; it never changes.
 	Slug string `json:"slug"`
 	Name string `json:"name"`
-	// State is "enabled": a tenant cannot be disabled yet (ADR 0100).
+	// State is TenantEnabled: a tenant cannot be disabled yet (ADR 0100).
 	State     string    `json:"state"`
 	CreatedAt time.Time `json:"created_at"`
 	// SignInPath is where the tenant's users sign in: /login for the
@@ -18,8 +18,12 @@ type Tenant struct {
 	Actions    TenantActions `json:"actions"`
 }
 
+// TenantEnabled is the state of a tenant whose users can sign in.
+const TenantEnabled = "enabled"
+
 // TenantActions are what a platform administrator may do to the tenant
-// now. CanDisable and CanEnable are false until tenants can be disabled.
+// now. CanRename is false while the server's limit refuses changes;
+// CanDisable and CanEnable are false until tenants can be disabled.
 type TenantActions struct {
 	CanRename  bool `json:"can_rename"`
 	CanDisable bool `json:"can_disable"`

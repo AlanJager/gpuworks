@@ -363,7 +363,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `state` | 现在总是 `enabled`：租户还不能停用 |
 | `created_at` | 建租户的时间（UTC） |
 | `sign_in_path` | 这个租户的用户登录的页面：默认租户是 `/login`，别的租户是 `/t/<slug>/login` |
-| `actions` | 此刻能做的动作 `{can_rename, can_disable, can_enable}`；租户还不能停用，后两者总是 `false` |
+| `actions` | 此刻能做的动作 `{can_rename, can_disable, can_enable}`：server 被限制（只读或锁定）时 `can_rename` 为 `false`；租户还不能停用，后两者总是 `false` |
 
 列表的 `actions.can_create` 说此刻 `POST /api/v1/tenants` 能不能建租户；不能时 `create_refusal` 是建租户会得到的拒绝 `{code, params?, message}`，能时为 `null`。控制台据此在提交之前显示拒绝。
 
