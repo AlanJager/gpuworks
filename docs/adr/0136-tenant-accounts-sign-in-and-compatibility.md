@@ -1,6 +1,6 @@
 # ADR 0136: 非默认租户的账号由核心路由管理，平台管理员按 `tenant_id` 作用于各租户，登录落在工单的租户；扩展路由缺省为平台范围；租户兼容检查按版本比较
 
-日期：2026-12-08 · 状态：已接受，决策 7、8 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
+日期：2026-12-08 · 状态：已接受，决策 7、8、10 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
 
 ## 背景
 
@@ -44,9 +44,12 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
    2. 第 3 步不从 `settings` 拆出任何东西。登录策略在 `server.yaml`，是整台安装的；租户各自的登录策略要有需求时另行决定。
    3. `Host.Bus()` 不做租户隔离。携带租户数据的主题在事件里带租户 id（决策 9.4 与 ADR 0100 决策 8 已经这样要求），订阅方按租户过滤。
 
+10. **模块经 `Host` 只读租户。** 编译模块用 `Host.Tenants(ctx, cursor, limit)` 按创建顺序分页读全部租户，用 `Host.TenantBySlug(ctx, slug)` 按 slug 读一个，得到的只有 id、slug、显示名与创建时间，没有租户拥有的任何东西。模块不建、不停用、不改租户：这些只经核心路由（决策 5、ADR 0100），所以一个模块出错不会让租户消失或换名。两个方法都读 Store，不能在钩子里调用；租户状态随 ADR 0100 加进同一个结果。插件的宿主读取（`host.tenants`）等第一个需要它的插件包。
+
 ## 扩展等级
 
 - 决策 6 只增加 `host.accounts` 的操作与 `Host` 的方法，已有操作保持签名与行为（ADR 0085「扩展等级」第 7 条）。
+- 决策 10 只给 `Host` 增加两个读方法，以后增加字段（如租户状态）只加在结果里，不改签名。
 - 决策 7 收紧扩展路由在非默认租户上的可达性；默认租户的调用方不受影响，非默认租户在第 3 步之前不存在，所以没有已有调用方的行为变化。扩展要对租户开放路由，等 ADR 0101 第 5 步的 `Scope`。
 
 ## 取舍
@@ -73,7 +76,8 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
 
 ## 实施状态
 
-- 决策 7 已实施（2026-12-08）：`api/extension.go` 与 `api/dynamic_extension.go` 以 `auth.ScopePlatform` 调 `ceilingGuard`，读路由要成员级别、写路由要管理员级别；`console_manifest.go` 对非默认租户的调用方不列扩展导航项。契约测试 `internal/testenv/extmodule/contract_route_scope_test.go`。
+- 决策 7 已实施（2026-12-08）：`api/extension.go` 与 `api/dynamic_extension.go` 以 `auth.ScopePlatform` 调 `ceilingGuard`，读路由要成员级别、写路由要管理员级别；`console_manifest.go` 对非默认租户的调用方不列扩展导航项。契约测试 `internal/testenv/extmodule/contract_route_scope_test.go`。ADR 0101 第 5 步（2026-12-10）之后，「缺省为平台」仍是零值：路由声明 `api.RouteScopeTenant` 或清单 schema 2 的 `scope: tenant` 时按租户范围问上限函数，契约测试 `contract_tenant_routes_test.go`；只缺级别的拒绝在功能门之前，范围的拒绝在功能门之后。
+- 决策 10 已实施（2026-12-10）：`app/extension_host.go` 的 `Host.Tenants` 与 `Host.TenantBySlug`，读 `store.TenantDirectory` 与 `store.TenantBySlug`（`store/tenant_directory.go`，走读连接，按主键分页，每页至多 `store.MaxTenantReadBatch` 个，查询计划不扫表、不建临时 B 树）。契约测试 `TestAModuleReadsTheTenantsFromTheHost`。
 - 决策 8 已实施（2026-12-08）：
   1. `cli/maintenance_store.go` 的 `openMaintenanceStore` 在打开之后调 `compat.CheckStartup`，拒绝时关库。
   2. `internal/sqliteutil/tenancy.go` 的一行记录，`uxstore` 与 `statsdb` 打开时附加，不改 schema 版本；记录升到 2 时同一事务把 schema 版本标为 3 与 5（`RaiseTenancy`）；serve 在 `openRequestSinks` 里比较并提升（`app/data_file_tenancy.go`）。建第一个非默认租户时提到 2 的一步随租户接口实施。

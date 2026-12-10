@@ -644,7 +644,7 @@ The cluster engine stays in the open-source repository in a package of its own a
 
 ## ADR 0081
 
-Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot in `authorizeDynamic`, refusing with 403 `PLUGIN_ACTION_FORBIDDEN`; core routes are out of scope
+Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot after the feature gate, refusing with 403 `ACTION_NOT_ALLOWED` (as ADR 0101 revises it); core routes are out of scope
 
 [Decision record](0081-role-gated-plugin-routes.md) · 2026-11-22
 
@@ -1060,7 +1060,7 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 ## ADR 0136
 
-Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`
 
 [Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
@@ -1240,7 +1240,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 33088d0696239593101ce7ad0e6c23ad1b945c9676868d5468a7139ae2d55a44 ## ADR 0080 -->
 
-<!-- translation-source-sha256: e43aeb639679966b8a62c1d945f6bfc4962580d88ddc63bb7379ee55eb4b1302 ## ADR 0081 -->
+<!-- translation-source-sha256: 52bc2f456cdf248ad73f59c2c30549d12151b427eeccc6a33676fba07800f712 ## ADR 0081 -->
 
 <!-- translation-source-sha256: be7232f842aef1ec8afd1b55d237b27086b8b66ca9dec468de2af2ae4f930992 ## ADR 0082 -->
 
@@ -1344,7 +1344,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
-<!-- translation-source-sha256: 740c5cae4bf073139f20ac208a3c7afc8aede8ef0238386fdaa392aa66980525 ## ADR 0136 -->
+<!-- translation-source-sha256: 665568018d80132023b946bce1e116bb47d397549f6110308cae79d4999b1236 ## ADR 0136 -->
 
 <!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
 

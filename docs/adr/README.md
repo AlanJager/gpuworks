@@ -644,7 +644,7 @@ Slurm 计算节点上卡归 Slurm，实例启动前用占位作业借卡，借�
 
 ## ADR 0081
 
-插件路由按角色授权：路由在清单里声明 `access: role`（清单 schema 2），没有授予时只对平台管理员开放；角色与动作由两张特权授权表推送（`roles.bindings` 把用户 id 绑到角色，`roles.plugin_actions` 把角色绑到路由动作），角色名按键独占；在 `authorizeDynamic` 按快照执行，拒绝回 403 `PLUGIN_ACTION_FORBIDDEN`；核心路由不在内
+插件路由按角色授权：路由在清单里声明 `access: role`（清单 schema 2），没有授予时只对平台管理员开放；角色与动作由两张特权授权表推送（`roles.bindings` 把用户 id 绑到角色，`roles.plugin_actions` 把角色绑到路由动作），角色名按键独占；在功能门之后按快照执行，拒绝回 403 `ACTION_NOT_ALLOWED`（ADR 0101 修订）；核心路由不在内
 
 [决策原文](0081-role-gated-plugin-routes.md) · 2026-11-22
 
@@ -1060,7 +1060,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0136
 
-非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处
+非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处；模块经 `Host` 只读租户
 
 [决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 

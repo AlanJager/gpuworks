@@ -381,6 +381,24 @@ func (h *Host) NodeNamesByID(ctx context.Context, ids []uint) (map[uint]string, 
 	return h.st.NodeNamesByID(ctx, ids)
 }
 
+// Tenants is one page of every tenant in creation order, the default
+// tenant first (store.TenantDirectory): id, slug, display name and creation
+// time, nothing a tenant owns. cursor is 0 for the first page and the
+// previous page's Next after that; limit is 1 to 500
+// (store.ErrTenantReadBatch). It is a read on the read pool, for a module
+// that maps its own accounts or settings to tenants; never from inside a
+// hook. Tenants are created and disabled only through the core's routes.
+func (h *Host) Tenants(ctx context.Context, cursor store.TenantID, limit int) (store.TenantDirectoryPage, error) {
+	return h.st.TenantDirectory(ctx, cursor, limit)
+}
+
+// TenantBySlug is the tenant whose slug is slug (store.TenantBySlug), as a
+// sign-in page names it; store.ErrTenantNotFound when there is none. It is
+// one indexed read on the read pool; never from inside a hook.
+func (h *Host) TenantBySlug(ctx context.Context, slug string) (store.TenantSummary, error) {
+	return h.st.TenantBySlug(ctx, slug)
+}
+
 func (h *Host) mustBeOpen(method string) {
 	if h.reg.closed {
 		panic(fmt.Sprintf("extension %s: %s: %v", h.name, method, ErrHostClosed))
