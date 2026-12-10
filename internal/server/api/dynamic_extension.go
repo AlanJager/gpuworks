@@ -70,6 +70,12 @@ const (
 	// DynamicPublic: anyone, without signing in, rate-limited per client
 	// address.
 	DynamicPublic
+	// DynamicRole: any signed-in user or platform token one of whose roles
+	// is granted the route's action, and every platform administrator (ADR
+	// 0081 decision 1); a read token only reads. No package grants roles
+	// yet, so only platform administrators pass; anyone else gets 403
+	// ACTION_NOT_ALLOWED after the feature gate (ADR 0101 decision 7).
+	DynamicRole
 )
 
 func (a DynamicAccess) String() string {
@@ -80,6 +86,8 @@ func (a DynamicAccess) String() string {
 		return "member"
 	case DynamicPublic:
 		return "public"
+	case DynamicRole:
+		return "role"
 	}
 	return "admin"
 }
@@ -166,7 +174,7 @@ type dynamicEndpoint struct {
 	compiled chi.Router
 	names    map[string]bool
 	// chains authenticate a matched route by access level, then serve it.
-	chains [DynamicPublic + 1]http.Handler
+	chains [DynamicRole + 1]http.Handler
 	limits *publicLimiter
 }
 
@@ -201,6 +209,9 @@ func (a *apiHandlers) mountDynamic(r chi.Router) {
 	e.chains[DynamicAdminSession] = a.managementAuth(sessionOnly(admin))
 	e.chains[DynamicMember] = a.managementAuth(tokensWithinScope(member))
 	e.chains[DynamicPublic] = http.HandlerFunc(e.servePublic)
+	// A role route's level is a member's: who else passes is the grants'
+	// to decide, after the feature gate (serve).
+	e.chains[DynamicRole] = a.managementAuth(tokensWithinScope(member))
 	r.Handle(extensionRoot+"/*", e)
 	a.dynamic = e
 }
@@ -226,9 +237,10 @@ func dynamicLevelGuard(level auth.ActionLevel, next http.Handler) http.Handler {
 }
 
 // level is the level of the route's action: an administrator's for an
-// administrator's route, a member's for a member's.
+// administrator's route, a member's for a member's or a role route (whose
+// grants, not the level, decide who else passes).
 func (r *DynamicRoute) level() auth.ActionLevel {
-	if r.Access == DynamicMember {
+	if r.Access == DynamicMember || r.Access == DynamicRole {
 		return auth.LevelMember
 	}
 	return auth.LevelAdmin

@@ -37,7 +37,7 @@ func TestDynamicRouteCarriesTheDeclaration(t *testing.T) {
 		t.Fatalf("dynamic route = %+v", d)
 	}
 	for access, want := range map[string]api.DynamicAccess{extapi.RouteAdmin: api.DynamicAdmin, extapi.RouteAdminSession: api.DynamicAdminSession,
-		extapi.RouteMember: api.DynamicMember, extapi.RoutePublic: api.DynamicPublic} {
+		extapi.RouteMember: api.DynamicMember, extapi.RoutePublic: api.DynamicPublic, extapi.RouteRole: api.DynamicRole} {
 		if got := dynamicAccess(access); got != want {
 			t.Errorf("dynamicAccess(%s) = %v", access, got)
 		}

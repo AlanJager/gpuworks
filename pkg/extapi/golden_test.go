@@ -73,16 +73,24 @@ func tableDecoder(kind string) func([]byte) (any, error) {
 
 // goldenCurrentVersion is, per kind, the version goldenDecoders reads; a
 // kind not listed is at version 1.
-var goldenCurrentVersion = map[string]int{}
+var goldenCurrentVersion = map[string]int{
+	"manifest": ManifestSchema2,
+}
 
 // goldenEarlierReaders are, per kind, readers of each version before the
 // current one, as a release that read no further read: version N's reader
 // refuses version N+1 by version.
-var goldenEarlierReaders = map[string]map[int]func([]byte) (any, error){}
+var goldenEarlierReaders = map[string]map[int]func([]byte) (any, error){
+	"manifest": {
+		ManifestSchema: func(b []byte) (any, error) { return decodeManifestUpTo(b, ManifestSchema) },
+	},
+}
 
 // goldenTooNew is, per kind with an earlier reader, the code with which an
 // earlier reader refuses a later version's valid golden.
-var goldenTooNew = map[string]string{}
+var goldenTooNew = map[string]string{
+	"manifest": ErrorManifestTooNew,
+}
 
 // goldenLaterReading is the exact failure a later reader gives for an
 // invalid golden of an earlier version when it is not the golden's own: a
@@ -94,7 +102,11 @@ type goldenLaterReading struct {
 // goldenLaterReadings: per golden (path under goldenRoot) and reader
 // version, the failure that reader gives instead of the golden's code. Every
 // entry must name a file, a later reader and a different failure.
-var goldenLaterReadings = map[string]map[int]goldenLaterReading{}
+var goldenLaterReadings = map[string]map[int]goldenLaterReading{
+	"manifest/v1/invalid/PLUGIN_MANIFEST_TOO_NEW/schema2.json": {
+		ManifestSchema2: {code: ErrorWireUnknownField, field: "policies"},
+	},
+}
 
 // goldenReader is one reader of a kind's goldens.
 type goldenReader struct {

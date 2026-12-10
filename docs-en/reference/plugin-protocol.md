@@ -18,7 +18,7 @@ The golden corpus `pkg/extapi/testdata/golden/` is the authority on the formats.
 
 | Object | Where its version comes from | Current version | When a reader meets a newer one |
 |---|---|---|---|
-| Package manifest | `schema` | 1 | `PLUGIN_MANIFEST_TOO_NEW`, with the manifest's `min_core_hint` among its parameters |
+| Package manifest | `schema` | 2 | `PLUGIN_MANIFEST_TOO_NEW`, with the manifest's `min_core_hint` among its parameters |
 | Publisher certificate, trust update, revocation list | `format` | 1 | `PLUGIN_SCHEMA_TOO_NEW` |
 | Envelope, handshake, health, error, push and acknowledgement | Protocol major | 1 | `PLUGIN_PROTOCOL_UNSUPPORTED` at the handshake |
 | Rows of a pushed table | The push's `schema`, the negotiated capability version `table.<kind>@<n>` | 1 | `PLUGIN_SCHEMA_TOO_NEW` |
@@ -77,11 +77,11 @@ A key id matches `^[a-z0-9][a-z0-9._-]{1,63}$` and names one key forever; it is 
 {"created":"2026-11-17T00:00:00Z","files":[{"exec":true,"path":"bin/linux_amd64/acme-backup","sha256":"51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a","size":4096}],"id":"acme_backup","protocol":{"max":1,"min":1},"publisher":"acme","schema":1,"version":"1.0.0"}
 ```
 
-An example that uses every field is `manifest/v1/valid/full.json` in the corpus.
+An example that uses every field is `manifest/v1/valid/full.json` in the corpus. Schema 2 is schema 1 plus a route's `scope` and the access level `role`, with the example `manifest/v2/valid/tenant_routes.json`; a schema 1 manifest that carries either is refused, as a server that reads only schema 1 refuses it.
 
 | Field | Rules |
 |---|---|
-| `schema` | 1 |
+| `schema` | 1 or 2 |
 | `id` | The package id, `^[a-z][a-z0-9_]{1,31}$`; also the route segment `/api/v1/x/<id>/` and a directory name. It must belong to `publisher`: a third party's ids start with `<publisher>_`, and the project publisher's have no `_` or start with `gpuworks_`, so a project id never equals a third party's; which prefixes it may use is a grant of its certificate |
 | `publisher` | `^[a-z][a-z0-9]{1,15}$` (no underscore, so `<publisher>_` splits a package id unambiguously; `gwroot` is reserved for the root keys); must equal the subject of the signing certificate |
 | `version` | A semantic version without a leading `v` |
@@ -120,7 +120,8 @@ Routes are served at `/api/v1/x/<id><pattern>`:
 | `method` | `GET`, `POST`, `PUT`, `PATCH` or `DELETE`; `method` plus `pattern` is unique |
 | `pattern` | Starts with `/` and has only literal segments (lowercase letters, digits, `_`, `.` and `-`) and parameters `{name}` without a regular expression; `/` alone is the package's root. Regular-expression parameters (such as `{id:[0-9]+}`), empty segments, `.` and `..` segments, percent-escapes and a parameter named twice are refused; two patterns of one `method` that differ only in parameter names (such as `/jobs/{id}` and `/jobs/{name}`) match the same paths and count as duplicates. So the server and the plugin's own router never match a path differently |
 | `action` | `<package id>.<verb>`, the action name an authorizer grants |
-| `access` | `admin` (administrators, by session or platform token), `admin_session` (administrator sessions only), `member` (any signed-in user or platform token), `public` (no authentication); all but `public` are open only to accounts of the default tenant (ADR 0101 decision 7) |
+| `access` | `admin` (administrators, by session or platform token), `admin_session` (administrator sessions only), `member` (any signed-in user or platform token), `public` (no authentication); schema 2 adds `role` (any signed-in user or platform token, a read token only reading, that holds a role granted the route's `action`, and platform administrators; no package grants roles yet, so only platform administrators may call it and everyone else gets 403 `ACTION_NOT_ALLOWED` after the feature gate, [ADR 0081](../adr/0081-role-gated-plugin-routes.md) decision 1, ADR 0101 decision 7), which may not set `html` |
+| `scope` | Schema 2, optional: `platform` (the default) or `tenant`. A route of platform scope is open only to accounts of the default tenant; a route of tenant scope is open to the accounts of every tenant at the same level, and the plugin gives only the caller's own tenant's data. A `public` route may not set it. A caller who lacks only the scope gets 403 `ACTION_NOT_ALLOWED` after the feature gate, so a hidden feature still answers 404 first (ADR 0101 decision 7) |
 | `feature` / `ungated` | Exactly one is set; `feature` must be a key this manifest declares |
 | `write_when_read_only` | Lets this non-GET write through while the feature is read-only (a write that only removes or relaxes); needs `feature` |
 | `max_body` | Request body limit; 0 means 1 MiB, at most 1 GiB; above 1 MiB the package needs the permission `http:uploads` |
@@ -729,7 +730,7 @@ Values of `rule`: `required` (missing or empty), `grammar` (does not match its g
 - every file under `valid/` decodes, validates and re-encodes to the same bytes;
 - every file under `invalid/<CODE>/` fails with exactly that code; a name `<field>--<rule>[--note].json` also gives the failing field and rule, and `_root` means the object itself;
 - a golden states what the reader of its version does; later readers keep accepting what it accepted and keep refusing what it refused. So every file is read by the reader of its version and by every later one: a valid file still round-trips byte for byte, and an invalid one still fails with the same code at the same field;
-- the one exception is a `*_TOO_NEW` file whose version a later reader can read, so that it fails on its content instead. Each such file is listed in the test's table (`goldenLaterReadings`) with the exact code and field that reader gives; an entry the table does not need fails the test too. A reader of an earlier version refuses a later version's valid files by version;
+- the one exception is a `*_TOO_NEW` file whose version a later reader can read, so that it fails on its content instead. Each such file is listed in the test's table (`goldenLaterReadings`) with the exact code and field that reader gives, for example `PLUGIN_WIRE_UNKNOWN_FIELD` at `policies` for `manifest/v1/invalid/PLUGIN_MANIFEST_TOO_NEW/schema2.json` read by the schema 2 reader; an entry the table does not need fails the test too. A reader of an earlier version refuses a later version's valid files by version;
 - `principal/v1/signed/<name>.txt` holds the three headers `valid/<name>.json` signs to under the key of bytes 0 to 31, and `SignPrincipal` must give the same values byte for byte;
 - `testdata/golden/SHA256SUMS` may only grow: a released golden file is never edited or removed, which `make check-architecture` enforces against its baseline; a new version of an object gets its own `v2/` directory.
 
@@ -739,13 +740,13 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 
 <!-- translation-source-sha256: e9b5a7bf20292b136e80cf55be445d96c675de7e4b6148ff7281dc52645b86f7 ## General rules -->
 
-<!-- translation-source-sha256: 204d881cd9d434a6d81d5c2d9f9bddc1a3430a4298c0331396f3ec9153962633 ### Versions and compatibility -->
+<!-- translation-source-sha256: 3646e210c5bb83ae0b99063be7d5df557f101049d277ee395938d548be52fbef ### Versions and compatibility -->
 
 <!-- translation-source-sha256: a5f9b8f0d6a6953f9c61c29c9e4580b68a3514f9258d084b5d3bf2ede552cb6f ## Canonical JSON and digests -->
 
 <!-- translation-source-sha256: 6a1c40c3d1a7c4be25ea4270c3dad3578f8bd3151b9c3f039ae98e76756b9799 ## Signature envelope -->
 
-<!-- translation-source-sha256: d5314da6401ebd5b1c04df445ca05f8a98291c2e332f42819f15e7f76aa9c7ae ## Package manifest -->
+<!-- translation-source-sha256: 14c9b3203af076f417ffb96427eca2eeedcfb56a24adcd5d78b7c0dfd09f5d1c ## Package manifest -->
 
 <!-- translation-source-sha256: b4623ce7398e720066aaeedddf5b810e745b126eb11943f5c7ef791d44027b4d ### Permissions -->
 
@@ -795,4 +796,4 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 
 <!-- translation-source-sha256: d96c495b834dadf07218106deb5d56f05c1ea07cd68bd3a807e62e4d36228b7f ## Error codes -->
 
-<!-- translation-source-sha256: db5d4afd930290cfc25044900c907df01d66f1ffca1fd508e6f2dd3d16e3c03b ## Golden files -->
+<!-- translation-source-sha256: 50e0fe50eb8cf98c55f514f9aedf0b3152143c821b149a3ca4724677ab261c25 ## Golden files -->

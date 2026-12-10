@@ -140,6 +140,8 @@ func dynamicAccess(access string) api.DynamicAccess {
 		return api.DynamicMember
 	case extapi.RoutePublic:
 		return api.DynamicPublic
+	case extapi.RouteRole:
+		return api.DynamicRole
 	}
 	return api.DynamicAdmin
 }

@@ -333,7 +333,9 @@ type laterWireField struct {
 
 // laterWireFields are the fields added to a frozen type by a later version
 // of its object, by the line TestWireFieldsAreFrozen prints for them.
-var laterWireFields = map[string]laterWireField{}
+var laterWireFields = map[string]laterWireField{
+	"RouteDecl.scope string": {version: "manifest schema 2", refused: "manifest/v1/invalid/PLUGIN_WIRE_UNKNOWN_FIELD/routes.0.scope--unknown.json"},
+}
 
 // Each later field names what keeps an earlier reader from meeting it, and
 // that pin exists: the golden file, or the test function in its file.

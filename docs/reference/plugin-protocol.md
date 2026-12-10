@@ -18,7 +18,7 @@
 
 | 对象 | 版本从哪里来 | 当前版本 | 读到更高版本时 |
 |---|---|---|---|
-| 包清单 | `schema` | 1 | `PLUGIN_MANIFEST_TOO_NEW`，参数带清单的 `min_core_hint` |
+| 包清单 | `schema` | 2 | `PLUGIN_MANIFEST_TOO_NEW`，参数带清单的 `min_core_hint` |
 | 发布者证书、信任更新、吊销列表 | `format` | 1 | `PLUGIN_SCHEMA_TOO_NEW` |
 | 信封、握手、健康、错误、推送与确认 | 协议主版本 | 1 | 握手时 `PLUGIN_PROTOCOL_UNSUPPORTED` |
 | 推送表的行 | 推送的 `schema`，即协商好的能力版本 `table.<kind>@<n>` | 1 | `PLUGIN_SCHEMA_TOO_NEW` |
@@ -77,11 +77,11 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 {"created":"2026-11-17T00:00:00Z","files":[{"exec":true,"path":"bin/linux_amd64/acme-backup","sha256":"51a1f05af85e342e3c849b47d387086476282d5f50dc240c19216d6edfb1eb5a","size":4096}],"id":"acme_backup","protocol":{"max":1,"min":1},"publisher":"acme","schema":1,"version":"1.0.0"}
 ```
 
-用到全部字段的例子是语料里的 `manifest/v1/valid/full.json`。
+用到全部字段的例子是语料里的 `manifest/v1/valid/full.json`。schema 2 与 schema 1 相同，只多了路由的 `scope` 与访问级别 `role`，例子是 `manifest/v2/valid/tenant_routes.json`；schema 1 的清单带其中任何一个都被拒绝，与只认 schema 1 的 server 一样。
 
 | 字段 | 规则 |
 |---|---|
-| `schema` | 1 |
+| `schema` | 1 或 2 |
 | `id` | 包 id，`^[a-z][a-z0-9_]{1,31}$`；也是路由段 `/api/v1/x/<id>/` 与目录名。必须属于 `publisher`：第三方的 id 以 `<发布者>_` 开头，项目发布者的 id 不含 `_` 或以 `gpuworks_` 开头，所以项目的 id 永远不会与第三方的相同；可用哪些前缀由证书授予 |
 | `publisher` | `^[a-z][a-z0-9]{1,15}$`（不含下划线，`<发布者>_` 因而能无歧义地切开包 id；`gwroot` 留给根密钥，不能用）；必须等于签名证书的主体 |
 | `version` | 语义化版本，不带前导 `v` |
@@ -120,7 +120,8 @@ key id 符合 `^[a-z0-9][a-z0-9._-]{1,63}$`，永远只指一把密钥，从不�
 | `method` | `GET`、`POST`、`PUT`、`PATCH` 或 `DELETE`；`method` 加 `pattern` 不重复 |
 | `pattern` | 以 `/` 开头，只由字面段（小写字母、数字、`_`、`.`、`-`）与不带正则的参数 `{name}` 组成；单独的 `/` 是包的根。拒绝正则参数（如 `{id:[0-9]+}`）、空段、`.` 与 `..` 段、百分号转义和同名的两个参数；同一 `method` 下只差参数名的两个 `pattern`（如 `/jobs/{id}` 与 `/jobs/{name}`）匹配同样的路径，算作重复。这样 server 与插件自己的路由器对同一路径的匹配不会不同 |
 | `action` | `<包 id>.<动词>`，授权时用的动作名 |
-| `access` | `admin`（管理员，会话或平台 token）、`admin_session`（仅管理员会话）、`member`（任何登录用户或平台 token）、`public`（不认证）；除 `public` 外只对默认租户的账号开放（ADR 0101 决策 7） |
+| `access` | `admin`（管理员，会话或平台 token）、`admin_session`（仅管理员会话）、`member`（任何登录用户或平台 token）、`public`（不认证）；schema 2 另有 `role`（任何登录用户或平台 token，读 token 只能读，其中持有被授予了这条路由 `action` 的角色的，以及平台管理员；还没有包授予角色，所以只有平台管理员能调用，其余调用方在功能门控之后回 403 `ACTION_NOT_ALLOWED`，[ADR 0081](../adr/0081-role-gated-plugin-routes.md) 决策 1，ADR 0101 决策 7），不能设 `html` |
+| `scope` | schema 2，可选：`platform`（缺省）或 `tenant`。平台范围的路由只对默认租户的账号开放；租户范围的路由对每个租户的账号开放，级别照旧，插件只给调用方自己租户的数据。`public` 路由不能设。调用方缺的只是范围时回 403 `ACTION_NOT_ALLOWED`，在功能门控之后，所以隐藏的功能仍先回 404（ADR 0101 决策 7） |
 | `feature` / `ungated` | 二者恰好设一个；`feature` 必须是本清单声明的键 |
 | `write_when_read_only` | 功能只读时仍放行这个非 GET 写入（只做删除或放宽的写）；要求有 `feature` |
 | `max_body` | 请求体上限，0 为 1 MiB，最大 1 GiB；超过 1 MiB 需要权限 `http:uploads` |
@@ -729,7 +730,7 @@ server 存储并转交给同一发布者其他包的不透明声明，server 从
 - `valid/` 下的每个文件都能解码、通过校验，并重新编码成相同的字节；
 - `invalid/<码>/` 下的每个文件都恰好以该码失败；文件名 `<字段>--<规则>[--说明].json` 同时给出失败的字段与规则，`_root` 表示对象本身；
 - 一个黄金文件写的是它那个版本的读者怎么做；之后的读者继续接受它接受过的，继续拒绝它拒绝过的。所以每个文件都由它那个版本的读者和之后的每个读者各读一遍：有效的文件仍逐字节往返，无效的文件仍以同样的码在同样的字段失败；
-- 唯一的例外是 `*_TOO_NEW` 的文件，它的版本后来的读者读得懂，于是在内容上失败：这样的文件逐个列在测试的表里（`goldenLaterReadings`），写明那个读者给出的确切码与字段；表里多余的条目同样让测试失败。早先版本的读者读到后来版本的有效文件，以版本拒绝；
+- 唯一的例外是 `*_TOO_NEW` 的文件，它的版本后来的读者读得懂，于是在内容上失败：这样的文件逐个列在测试的表里（`goldenLaterReadings`），写明那个读者给出的确切码与字段，例如 `manifest/v1/invalid/PLUGIN_MANIFEST_TOO_NEW/schema2.json` 在 schema 2 的读者那里是 `policies` 处的 `PLUGIN_WIRE_UNKNOWN_FIELD`；表里多余的条目同样让测试失败。早先版本的读者读到后来版本的有效文件，以版本拒绝；
 - `principal/v1/signed/<名字>.txt` 是 `valid/<名字>.json` 在字节 0 到 31 这把密钥下签出的三个请求头，`SignPrincipal` 必须逐字节给出同样的值；
 - `testdata/golden/SHA256SUMS` 只能追加：已发布的黄金文件永不修改或删除，`make check-architecture` 与基线比对强制这一点；对象的新版本放进自己的 `v2/` 目录。
 

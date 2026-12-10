@@ -89,6 +89,13 @@ func (e *dynamicEndpoint) serve(w http.ResponseWriter, r *http.Request, c Dynami
 			writeErr(w, http.StatusForbidden, actionNotAllowed(route.Action, route.Plugin))
 			return
 		}
+		// A role route's action is granted by roles a package pushes (ADR
+		// 0081); none does yet, so only a platform administrator, who needs
+		// no grant, takes it (ADR 0101 decision 7).
+		if route.Access == DynamicRole && !id.claims.PlatformAdministrator() {
+			writeErr(w, http.StatusForbidden, actionNotAllowed(route.Action, route.Plugin))
+			return
+		}
 		if !id.claims.MayExtension(route.Plugin, route.Action) {
 			writeErr(w, http.StatusForbidden, actionNotAllowed(route.Action, route.Plugin))
 			return

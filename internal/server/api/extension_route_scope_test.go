@@ -1,6 +1,7 @@
 package api
 
 import (
+	"bytes"
 	"net/http"
 	"testing"
 
@@ -10,7 +11,7 @@ import (
 
 // Run with the tag the server's tests take, as make test does:
 //
-//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestExtensionRoutesOfTenantScope|TestAHiddenFeature' ./internal/server/api/
+//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestExtensionRoutesOfTenantScope|TestAHiddenFeature|TestARoleRoute' ./internal/server/api/
 
 // scopeRig mounts the compiled extension acme and the plugin acme_fake,
 // each with a member and an administrator route of tenant scope, a platform
@@ -138,5 +139,98 @@ func TestAHiddenFeatureAnswersNotFoundBeforeTheScope(t *testing.T) {
 	}
 	if rig.ext.calls.Load() != 0 || rig.dyn.calls.Load() != 0 {
 		t.Fatal("a route behind the hidden feature reached its handler or plugin")
+	}
+}
+
+// Until a package grants roles, a role route is taken only by platform
+// administrators (ADR 0101 decision 7, revising ADR 0081 step 1): their
+// answers are byte for byte an administrator's route's, and everyone else
+// who passes authentication and the feature gate gets 403
+// ACTION_NOT_ALLOWED naming the action, members and tenant 2's
+// administrator included, whatever the route's scope. A hidden feature
+// still answers 404 first, and a read token still only reads.
+func TestARoleRouteTakesOnlyPlatformAdministrators(t *testing.T) {
+	var routes []DynamicRoute
+	for _, scope := range []RouteScope{RouteScopePlatform, RouteScopeTenant} {
+		for _, feature := range []featuregate.Key{"acme.backup", "acme.hidden"} {
+			for _, access := range []DynamicAccess{DynamicAdmin, DynamicRole} {
+				for _, method := range []string{http.MethodGet, http.MethodPost} {
+					routes = append(routes, dynRoute(method, "/"+access.String()+"/"+scope.String()+"/"+string(feature), access, func(r *DynamicRoute) {
+						r.Scope, r.Feature, r.Action = scope, feature, "acme_fake.guarded"
+					}))
+				}
+			}
+		}
+	}
+	rig := newDynamicRig(t, routes)
+	rig.src.set(map[featuregate.Key]featuregate.Availability{"acme.backup": {Access: featuregate.Full}, "acme.hidden": {Access: featuregate.Hidden}})
+	rig.dyn.serve(func(w http.ResponseWriter, _ *http.Request) { writeJSON(w, http.StatusOK, map[string]any{"ok": true}) })
+	callers := []struct {
+		who, bearer   string
+		platformAdmin bool
+	}{
+		{"anonymous", "", false},
+		{"default member", rig.member, false},
+		{"read token", rig.read, true},
+		{"write token", rig.write, true},
+		{"default admin", rig.session, true},
+		{"tenant 2 admin", secondTenantSession(t, rig.st, rig.signer, "carol", auth.RoleAdmin), false},
+		{"tenant 2 member", secondTenantSession(t, rig.st, rig.signer, "dave", "user"), false},
+	}
+	for _, c := range callers {
+		for _, scope := range []RouteScope{RouteScopePlatform, RouteScopeTenant} {
+			for _, feature := range []string{"acme.backup", "acme.hidden"} {
+				for _, method := range []string{http.MethodGet, http.MethodPost} {
+					tail := "/" + scope.String() + "/" + feature
+					calls := rig.dyn.calls.Load()
+					rec := rig.do(c.bearer, method, "/api/v1/x/acme_fake/role"+tail, "{}")
+					called := rig.dyn.calls.Load() > calls
+					status, code := http.StatusForbidden, ErrorActionNotAllowed
+					switch {
+					case c.bearer == "":
+						status, code = http.StatusUnauthorized, ErrorAuthenticationRequired
+					case c.who == "read token" && method == http.MethodPost:
+						code = ErrorPlatformTokenReadOnly
+					case feature == "acme.hidden":
+						status, code = http.StatusNotFound, ""
+					case c.platformAdmin:
+						status, code = http.StatusOK, ""
+					}
+					if rec.Code != status || called != (status == http.StatusOK) {
+						t.Fatalf("%s %s role%s = %d %s (plugin %t), want %d %s", c.who, method, tail, rec.Code, rec.Body, called, status, code)
+					}
+					if code != "" {
+						got, params := refusalOf(t, rec)
+						if got != code || (code == ErrorActionNotAllowed && (params["action"] != "acme_fake.guarded" || params["extension"] != "acme_fake")) {
+							t.Fatalf("%s %s role%s = %s %v, want %s", c.who, method, tail, got, params, code)
+						}
+					}
+					if !c.platformAdmin {
+						continue
+					}
+					// A platform administrator's answer is the administrator
+					// route's, and the plugin hears the same caller.
+					var roleCaller DynamicCaller
+					if called {
+						roleCaller = rig.dyn.last.Load().caller
+					}
+					admin := rig.do(c.bearer, method, "/api/v1/x/acme_fake/admin"+tail, "{}")
+					if admin.Code != rec.Code || !bytes.Equal(admin.Body.Bytes(), rec.Body.Bytes()) {
+						t.Fatalf("%s %s role%s = %d %s, the admin route %d %s", c.who, method, tail, rec.Code, rec.Body, admin.Code, admin.Body)
+					}
+					if called {
+						adminCaller := rig.dyn.last.Load().caller
+						roleCaller.RequestID, adminCaller.RequestID = "", ""
+						if roleCaller != adminCaller {
+							t.Fatalf("%s %s role%s: plugin heard %+v, the admin route %+v", c.who, method, tail, roleCaller, adminCaller)
+						}
+					}
+				}
+			}
+		}
+	}
+	route := dynRoute(http.MethodPost, "/jobs", DynamicRole, func(r *DynamicRoute) { r.Scope = RouteScopeTenant })
+	if line, want := route.inventoryLine(), "POST /api/v1/x/acme_fake/jobs [access=role] [scope=tenant] [action=acme_fake.x] [ungated] [x=acme_fake@1.0.0]"; line != want {
+		t.Fatalf("inventory line %q, want %q", line, want)
 	}
 }
