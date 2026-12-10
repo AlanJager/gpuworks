@@ -276,7 +276,7 @@ The only account is the administrator created at installation by default. Admini
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/users` | Every account of the tenant, disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
+| GET | `/api/v1/users` | Every account of the tenant (a platform administrator may name one with `?tenant_id=`), disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below | Administrator login session |
 | POST | `/api/v1/users/{id}/disable` | Disables the account: deletes all of its sessions, and sign-in, platform tokens and inference API keys are refused. Returns the updated account | Administrator login session |
 | PUT | `/api/v1/users/{id}/display-name` | Sets the account's [display name](#显示名): `{display_name}`, `""` clears it. Administrators and accounts linked to an external identity can be changed too. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again, and a lock stays. Returns the updated account | Administrator login session |
@@ -292,6 +292,7 @@ The only account is the administrator created at installation by default. Admini
 - `source` is the identity connector's source name and must match `[a-z][a-z0-9_]{1,31}`; `subject` is the identity source's immutable id, 1 to 256 bytes. A violation returns `400 EXTERNAL_IDENTITY_INVALID`, and a pair that is already linked returns `409 EXTERNAL_IDENTITY_TAKEN`.
 - While the whole server is limited (read-only or locked), disabling an account and removing a link still work: they only take access away. Enabling an account and adding a link give access and are refused as changes (`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`).
 - A missing account, an id that is not a positive integer, or an account of another tenant returns `404 USER_NOT_FOUND` from `lock`, `unlock`, `revoke-api-keys` and `display-name`.
+- Tenants ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decisions 1 and 2): every one of these routes acts on the accounts of one tenant, the caller's own without a parameter. A platform administrator may add `?tenant_id=<id>` to read and write that tenant's accounts without changing its own tenant; a value that is not exactly one positive integer without leading zeros (at most 4294967295) returns `404 TENANT_NOT_FOUND` without params, and such an integer that names no tenant returns it with `{tenant_id}`. Any other caller that adds the parameter gets `403 ACTION_NOT_ALLOWED{action}` (`action` is the route's action, `users.read` or `users.manage`), even when it names the caller's own tenant.
 - A lock's input: a `reason` outside `admin`, `policy` and `security` (an omitted one included) returns `400 STATE_REASON_INVALID{reason}`; an `until` that is not after now returns `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`; the input is checked before the account.
 - While the whole server is limited, locking an account and revoking all of its keys still work (they only take access away); unlocking gives access and is refused as a change. Setting a display name (the administrator's and the account's own) is refused as a change.
 - The last local administrator who can sign in (an administrator whose `local_admin` is true, enabled and not locked now) can be neither disabled nor locked; that returns `403 LAST_LOCAL_ADMIN`. The platform keeps one account that can sign in while the identity source is unreachable, and this also keeps an administrator from shutting themselves out. A lock with `until` counts until it ends; a local administrator who already cannot sign in is not on this floor. Disabling or locking an ordinary administrator or a member is unrestricted.
@@ -3217,7 +3218,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 
-<!-- translation-source-sha256: 3432fd7f56359a52c6f0cb401bed32eceb4b0ab6ce47252df729bb2cc5534449 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: 85fbed0b2785b1a4ff173430394a752cffd5e84c8328cabab74a16e022ae17d2 ## Accounts (Accounts and External Identities) -->
 
 <!-- translation-source-sha256: 3b546dd1d3ee4838dadc68530d51d620249ae99b0e7294f45e09038a3f926078 ### The account's state fields -->
 

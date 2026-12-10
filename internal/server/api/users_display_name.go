@@ -39,11 +39,14 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
+	if !ok {
+		return
+	}
 	value, ok := displayNameRequest(w, r)
 	if !ok {
 		return
 	}
-	tenant := a.callerTenant(r)
 	u, err := tenant.SetUserDisplayName(id, value)
 	if errors.Is(err, store.ErrDisplayNameInvalid) {
 		writeDisplayNameInvalid(w)

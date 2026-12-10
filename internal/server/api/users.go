@@ -7,6 +7,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -94,7 +95,10 @@ func (a *apiHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
 		return
 	}
-	tenant := a.callerTenant(r)
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersRead)
+	if !ok {
+		return
+	}
 	rows, err := tenant.ListUsers()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -127,11 +131,14 @@ func (a *apiHandlers) setUserDisabled(w http.ResponseWriter, r *http.Request, di
 	if !ok {
 		return
 	}
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
+	if !ok {
+		return
+	}
 	var (
 		u   *store.User
 		err error
 	)
-	tenant := a.callerTenant(r)
 	if disabled {
 		u, err = tenant.DisableUser(id)
 	} else {
@@ -171,7 +178,10 @@ func (a *apiHandlers) listUserIdentities(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	tenant := a.callerTenant(r)
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersRead)
+	if !ok {
+		return
+	}
 	if _, err := tenant.UserByID(id); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeProductError(w, http.StatusNotFound, ErrorUserNotFound, "no account has this id", map[string]any{"id": id})
@@ -200,11 +210,15 @@ func (a *apiHandlers) linkUserIdentity(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
+	if !ok {
+		return
+	}
 	var req dto.ExternalIdentityRequest
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	row, err := a.callerTenant(r).LinkIdentity(id, req.Source, req.Subject)
+	row, err := tenant.LinkIdentity(id, req.Source, req.Subject)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorUserNotFound, "no account has this id", map[string]any{"id": id})
@@ -236,7 +250,11 @@ func (a *apiHandlers) unlinkUserIdentity(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	removed, err := a.callerTenant(r).UnlinkIdentity(id, identityID)
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
+	if !ok {
+		return
+	}
+	removed, err := tenant.UnlinkIdentity(id, identityID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorExternalIdentityNotFound,

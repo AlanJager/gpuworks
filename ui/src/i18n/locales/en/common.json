@@ -1253,6 +1253,7 @@
     "PROVIDER_AUTH_FAILED": "The platform rejected the credentials.",
     "PROVIDER_TEST_UNAVAILABLE": "The connection test could not be completed. Try again later.",
     "USER_NOT_FOUND": "No account has this id.",
+    "TENANT_NOT_FOUND": "No tenant has this id.",
     "DISPLAY_NAME_INVALID": "A display name is text of at most {{max}} characters without control characters, or empty to clear it.",
     "DISPLAY_NAME_SET_BY_IDENTITY_SOURCE": "This account is linked to an identity source, which decides its display name. An administrator can change it.",
     "USER_DISABLED": "This account is disabled. An administrator can enable it again.",
