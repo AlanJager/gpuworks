@@ -4160,7 +4160,7 @@ specs:
   display_name_en: MTT S4000 · FP8 · 2 GPUs
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1
+  image: gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2
   weights:
     quantization: fp8
     sources:

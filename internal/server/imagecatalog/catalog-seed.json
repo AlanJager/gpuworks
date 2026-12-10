@@ -1,7 +1,7 @@
 {
   "schema_version": 7,
-  "catalog_version": "2026-12-10.a48c1632",
-  "sha256": "22441b95eaa5526436c947d96dd07110b0ae1a5fa0ef38696b664fec2a55034e",
+  "catalog_version": "2026-12-10.32c95100",
+  "sha256": "82f3cd9ef4e1270f3e5b55c3cf2b11420ba909aeb999aa6ef2168a45002ad1b0",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -503,14 +503,14 @@
       "framework": "musa",
       "versions": [
         {
-          "name": "musa5.1.0-s4000-vllm-omni0.30.0-r1",
-          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1",
+          "name": "musa5.1.0-s4000-vllm-omni0.30.0-r2",
+          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2",
           "engine_version": "0.30.0",
           "framework_version": "5.1.0",
           "arch": "amd64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1",
-            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1"
+            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2"
           ],
           "notes": "vLLM-Omni 0.30.0 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on 4x MTT S4000 (host driver 5.2.0-server) running MiniMax-H3 (FL2VA 64B joint video+audio generation via /v1/videos/sync: 640x360, 4s, 24fps H.264 + 32kHz stereo AAC in 344s, peak VRAM 25,105 MiB/GPU). Includes MUSAOmniPlatform torch_musa detection, vLLM 0.30-\u003e0.28.1 shims, Python 3.10 duplex slots fix, CPU AudioVAE fallback, and blocking MUSA SequentialOffloadHook D2H.\nrequires: engine, omni, mooncake\nmodel: s4000",
           "vllm_omni": true
@@ -860,16 +860,16 @@
       "framework": "musa",
       "versions": [
         {
-          "name": "musa5.1.0-s4000-vllm0.28.1.dev29-r1",
-          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1",
+          "name": "musa5.1.0-s4000-vllm0.28.1.dev29-r2",
+          "image_ref": "gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2",
           "engine_version": "0.28.1.dev29",
           "framework_version": "5.1.0",
           "arch": "amd64",
           "registry_sources": [
-            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1",
-            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1"
+            "quay.io/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2"
           ],
-          "notes": "vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4, Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3.5-122B-A10B-GPTQ-Int4, Qwen3.8-Flash-Next-FP8, Qwen3-Embedding-8B, and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph), vllm-mooncake PD disaggregation, and 2-node distributed mp inference. Carries native mp_22 cumem_allocator and _musa_fast_quant extensions, PyNccl libmccl.so.2 backend, mooncake-transfer-engine-musa 0.3.14, and Qwen4Exp support.\nrequires: engine, mooncake\nmodel: s4000",
+          "notes": "vLLM 0.28.1.dev29 on MUSA 5.1.0 for MTT S4000 (arch mp_22 / Chunxiao), Linux amd64. Hardware-validated on MTT S4000 (host driver 5.2.0-server) across Qwen3.5-27B-GPTQ-Int4, Qwen3.8-27B-FP8, Qwen3.5-35B-A3B-GPTQ-Int4, Qwen4-35B-A3B-FP8, Qwen3.5-122B-A10B-GPTQ-Int4, Qwen3.8-Flash-Next-FP8, Qwen3-Embedding-8B, and Qwen3.5-0.8B, plus TP, PP, engine_sleep (with FULL_DECODE_ONLY MUSA Graph), and vllm-mooncake PD disaggregation. Carries native mp_22 cumem_allocator and _musa_fast_quant extensions, PyNccl libmccl.so.2 backend, mooncake-transfer-engine-musa 0.3.14, and Qwen4Exp support.\nrequires: engine, mooncake\nmodel: s4000",
           "vllm_omni": false
         }
       ]

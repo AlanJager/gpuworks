@@ -21,6 +21,8 @@ ARG IMAGE_ID
 ARG IMAGE_REVISION
 ARG MOONCAKE_VERSION="0.3.14"
 ARG REQUIRES="engine mooncake"
+ARG PYPI_INDEX_URL="https://pypi.org/simple"
+ARG GITHUB_RAW_BASE="https://raw.githubusercontent.com"
 
 ENV PIP_DISABLE_PIP_VERSION_CHECK=1 \
     GPUWORKS_EXPECT_ENGINE=vllm \
@@ -37,7 +39,9 @@ COPY musa/s4000/cumem_allocator.cpp \
      musa/s4000/musa_fast_quant.mu \
      /tmp/musa_native/
 
-RUN python3 -m pip install --no-deps --no-cache-dir \
+RUN unset PIP_INDEX_URL \
+    && python3 -m pip install --no-deps --no-cache-dir \
+        --index-url "${PYPI_INDEX_URL}" \
         "mooncake-transfer-engine-musa==${MOONCAKE_VERSION}" \
     && g++ -O3 -shared -fPIC \
        -I/usr/include/python3.10 -I/usr/local/musa/include \
@@ -52,16 +56,21 @@ RUN python3 -m pip install --no-deps --no-cache-dir \
        -o /usr/local/lib/python3.10/dist-packages/vllm/_musa_fast_quant.so \
     && rm -rf /tmp/musa_native
 
-# Layer 2: Python patches, mp_22 kernel bindings, and Qwen4Exp backport.
+# Layer 2: Python patches, mp_22 kernel bindings, and pinned upstream Qwen4Exp backport.
 COPY musa/s4000/musa_mp22_kernels.py \
+     musa/s4000/qsa_prepare_musa.py \
+     musa/s4000/qwen4_upstream_manifest.json \
+     musa/s4000/qwen4_musa_mp22.patch \
+     musa/s4000/fetch_qwen4_upstream.py \
      musa/s4000/patch_flash_attn.py \
      musa/s4000/patch_sleep_and_pp.py \
      musa/s4000/patch_quant_and_qwen4.py \
      musa/s4000/patch_qwen4_028_compat.py \
      /tmp/musa_patches/
-COPY musa/s4000/qwen4_backport /tmp/musa_patches/qwen4_backport
 
-RUN python3 /tmp/musa_patches/patch_flash_attn.py \
+RUN GITHUB_RAW_BASE="${GITHUB_RAW_BASE}" \
+    python3 /tmp/musa_patches/fetch_qwen4_upstream.py /tmp/musa_patches/qwen4_backport \
+    && python3 /tmp/musa_patches/patch_flash_attn.py \
     && python3 /tmp/musa_patches/patch_sleep_and_pp.py \
     && python3 /tmp/musa_patches/patch_quant_and_qwen4.py \
     && python3 /tmp/musa_patches/patch_qwen4_028_compat.py \

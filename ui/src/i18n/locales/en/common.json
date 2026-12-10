@@ -1452,6 +1452,10 @@
     "message": "This looks like a Cloudflare quick tunnel address",
     "detail": "A quick tunnel's hostname changes whenever the connector restarts, and this node will stop reconnecting. Use the server's own stable address here (an internal IP or a domain name)."
   },
+  "routingPolicy": {
+    "helpLabel": "Explain routing policies",
+    "loading": "Loading routing policies"
+  },
   "storageType": {
     "local": "Local storage",
     "nfs": "NFS",

@@ -2495,5 +2495,6 @@
       "min": 1,
       "step": 1
     }
-  ]
+  ],
+  "multi_node_supported": false
 }

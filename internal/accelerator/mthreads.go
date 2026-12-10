@@ -16,12 +16,11 @@ package accelerator
 // and 0328 all "MTT S4000", so there is no pciModels entry to add.
 //
 // Its cards are given out whole (no dGPU backend). Features declared below
-// were verified on MTT S4000 (mp_22, driver 5.2.0-server, custom S4000 vLLM
-// 0.28.1 runner image): engine sleep/wake with MUSA Graph (reused MemPool),
-// pipeline parallelism (Gloo CPU broadcast), MooncakeConnector PD
-// disaggregation (1P+1D SynthesizedHandoff), and two-node mp headless
-// inference (PP=2 and TP=2 over TCP with GLOO_SOCKET_IFNAME and
-// MCCL_SOCKET_IFNAME).
+// were verified end-to-end through gpuworks server + agent on MTT S4000
+// (mp_22, driver 5.2.0-server, S4000 vLLM 0.28.1 runner image): engine
+// sleep/wake with MUSA Graph (reused MemPool), pipeline parallelism (Gloo
+// CPU broadcast), and MooncakeConnector PD disaggregation (1P+1D).
+// Multi-node is withheld until verified across two L3-reachable S4000 hosts.
 var mthreadsVendor = vendorSpec{
 	id:         VendorMooreThreads,
 	brand:      "Moore Threads",
@@ -47,7 +46,6 @@ var mthreadsVendor = vendorSpec{
 	explicitDevices: true,
 	supports: []Feature{
 		FeatureEngineSleep,
-		FeatureMultiNode,
 		FeaturePD,
 		FeaturePipelineParallel,
 	},

@@ -924,7 +924,7 @@ specs:
   display_name_en: MTT S4000 · BF16 · 4 GPUs
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r1
+  image: gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm-omni0.30.0-r2
   weights:
     quantization: bf16
     sources:

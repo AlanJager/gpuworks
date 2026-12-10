@@ -1,5 +1,5 @@
 # vLLM-Omni 0.30.0 on MUSA (Moore Threads MTT S4000, arch mp_22 / Chunxiao),
-# layered directly on gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r1 so
+# layered directly on gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2 so
 # all 11.7 GB of base layers deduplicate in the registry.
 #
 # Additions over the S4000 vLLM base:
@@ -36,20 +36,20 @@ RUN unset PIP_INDEX_URL \
         "vllm-omni==${VLLM_OMNI_VERSION}" \
         diffusers==0.40.0 \
         accelerate==1.12.0 \
-        "janus>=1.0.0" \
-        "gguf>=0.10.0" \
-        "torchsde>=0.2.6" \
-        "x-transformers>=2.12.2" \
-        trampoline \
-        einx \
+        janus==2.0.0 \
+        gguf==0.19.0 \
+        torchsde==0.2.6 \
+        x-transformers==2.34.4 \
+        trampoline==0.1.2 \
+        einx==0.4.3 \
     && python3 -m pip install --no-cache-dir \
         --index-url "${PYPI_INDEX_URL}" \
-        "msgpack>=1.0.0" \
-        imageio \
-        imageio-ffmpeg \
-        soundfile \
-        einops \
-        ftfy \
+        msgpack==1.2.4 \
+        imageio==2.38.0 \
+        imageio-ffmpeg==0.8.2 \
+        soundfile==0.14.0 \
+        einops==0.8.2 \
+        ftfy==6.3.1 \
     && python3 -m pip install --no-cache-dir --no-deps \
         --index-url https://download.pytorch.org/whl/cpu \
         torchaudio==2.9.1 \

@@ -1261,9 +1261,5 @@
   },
   "runtimeFailure": {
     "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。"
-  },
-  "routingPolicy": {
-    "helpLabel": "解释路由策略",
-    "loading": "正在加载路由策略"
   }
 }

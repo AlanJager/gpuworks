@@ -155,17 +155,19 @@ vLLM 0.24.1 build), 2026-12-02:
 
 ## S4000 runner recipes (`musa/s4000/`)
 
-- **`Dockerfile.vllm-s4000`** (`musa5.1.0-s4000-vllm0.28.1.dev29-r1`): layers
+- **`Dockerfile.vllm-s4000`** (`musa5.1.0-s4000-vllm0.28.1.dev29-r2`): layers
   native `mp_22` C++/MUSA extensions (`cumem_allocator` for `engine_sleep` and
   `_musa_fast_quant` for fused W4A16 GPTQ / FP8 block-scale kernels), the
   `PyNccl` MCCL (`libmccl.so.2`) collective backend, `mooncake-transfer-engine-musa`
   0.3.14 for PD disaggregation, Gloo CPU broadcast for pipeline parallelism,
-  and Qwen4Exp hybrid QSA/GDN support on top of the digest-pinned S4000 vLLM
-  0.28.1 base.
-- **`Dockerfile.vllm-omni-s4000`** (`musa5.1.0-s4000-vllm-omni0.30.0-r1`):
-  layers `vllm-omni==0.30.0`, CPU `torchaudio==2.9.1+cpu`, and MUSA diffusion
-  compatibility patches (`patch_omni_musa_028.py`) directly on top of
-  `musa5.1.0-s4000-vllm0.28.1.dev29-r1` so all base MUSA/vLLM layers deduplicate
+  and Qwen4Exp hybrid QSA/GDN support (fetched at build time from digest-pinned
+  upstream vLLM/Transformers commits in `qwen4_upstream_manifest.json` plus
+  `qwen4_musa_mp22.patch`) on top of the digest-pinned S4000 vLLM 0.28.1 base.
+- **`Dockerfile.vllm-omni-s4000`** (`musa5.1.0-s4000-vllm-omni0.30.0-r2`):
+  layers `vllm-omni==0.30.0`, CPU `torchaudio==2.9.1+cpu`, pinned pure-Python
+  diffusion/audio dependencies, and MUSA diffusion compatibility patches
+  (`patch_omni_musa_028.py`) directly on top of
+  `musa5.1.0-s4000-vllm0.28.1.dev29-r2` so all base MUSA/vLLM layers deduplicate
   across registries.
 
 ## Publication contract
