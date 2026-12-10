@@ -42,7 +42,11 @@ type TokenizerFiles struct {
 const tokenizerDigestDigits = 16
 
 // legacyFetchedPrefix named the copies pulled back from a node before upload
-// and fetch shared one name; they are content-named the same way.
+// and fetch shared one name; they are content-named the same way. v26.11 and
+// v26.12 servers wrote them into the artifact directory, where they stay
+// after an upgrade.
+//
+// compat: until v26.12 tokenizer-fetched-<digest> files older servers stored
 const legacyFetchedPrefix = "tokenizer-fetched-"
 
 // TokenizerName is the name a tokenizer with these bytes is stored under,

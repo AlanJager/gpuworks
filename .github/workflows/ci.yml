@@ -241,6 +241,10 @@ jobs:
           path: bin/seed-catalog/manifest.yaml
       - run: ./scripts/check_time_policy.sh
       - run: ./scripts/check_architecture.sh
+      # Compatibility markers inside the support window (ADR 0122). The
+      # lists are compared with the merge base with origin/master, which the
+      # full-history checkout above has; strict mode fails without it.
+      - run: GPUWORKS_TEST_STRICT=1 make check-compat-markers
       - run: make check-ci-yaml
       - run: CGO_ENABLED=0 go run ./scripts/artifactsindex
       # make test runs these two; CI ran neither, so a broken doc link or an

@@ -952,7 +952,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0122-compat-code-support-window.md) · 2026-12-04
 
-**状态** 提议中；修订 0067
+**状态** 已接受（2026-12-04）；修订 0067
 
 ## ADR 0123
 

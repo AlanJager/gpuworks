@@ -129,6 +129,12 @@ If you can sign in to the node, you can also rerun `/install.sh` to update the a
 
 The server and agent currently enforce no minimum release version check. **Being able to connect does not mean all features are compatible.** You can handle nodes individually during an upgrade, but all should use the target version when finished.
 
+**Support window**: a release line is the `YY.M` part of a version. A version keeps compatibility only for its own release line and the two release lines before it (N-2, [ADR 0122](../adr/0122-compat-code-support-window.md)). This applies between server and agent, to installation shapes (service units, the agent's installation directory and configuration, the installer's directory layout), and to the starting point of an upgrade:
+
+- For example, the server of the next release line supports agents of its own line, 26.12, and 26.11; from the line after that, 26.11 is no longer supported. Builds earlier than v26.11.0 are outside every version's support window.
+- To upgrade from a version outside the window, first upgrade to a version inside it, then to the target version. The upgrader does not enforce this.
+- A server or agent outside the window is not refused a connection, but the compatibility kept for it is removed with a later release line. After that, some failures it reports show only the English text without a code, some check results may show as skipped or failed, and some operations are refused with a prompt to upgrade.
+
 With a **new server + old agent**, each feature uses the following conditions. If prompted to upgrade, update the relevant node first:
 
 - **Web terminal**: The agent must declare host terminal capability; container terminals also require container terminal capability for the relevant runtime. Without the corresponding capability, the terminal cannot open and prompts that it is unsupported or that you must upgrade the agent.
@@ -211,7 +217,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
 
-<!-- translation-source-sha256: 2847d9e12c13dc1002bf0bbd714200c3398f658244651047e7a9c9d09471b52f ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: c00cedc7adcea1a5d0819b8017283821ccd0f8d0ffc591f6fbf86a7930cddebf ## What Happens When Versions Differ -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 

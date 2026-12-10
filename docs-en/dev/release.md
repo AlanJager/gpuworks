@@ -81,6 +81,13 @@ Releases use calendar versions `YY.M.PATCH`, tagged as `vYY.M.PATCH`, for exampl
   each later bug-fix-only patch version increments it by one.
 - Each release line has one branch, `release/YY.M`, cut from a chosen commit on master. Only bug fixes go onto the branch: a fix is merged into master first, then
   applied to the release branch with `git cherry-pick -x`.
+- Register the release line when cutting the branch ([ADR 0122](../adr/0122-compat-code-support-window.md)). First run
+  `go run ./scripts/compatmarkers -preview vYY.M` and delete the compatibility code it lists as expiring once the line is registered, together with its lines in `scripts/compat-sites.txt`;
+  then merge into master the pull request that appends `vYY.M` to `scripts/release-lines.txt`, where `make check-compat-markers` fails every expired marker.
+  Cut `release/YY.M` from a commit that contains that line; the first commit on the branch changes `building: next` to `building: vYY.M`. When the chosen commit is older,
+  the registered line and the `building:` change together form the branch's first commit. The registering commit is not cherry-picked onto existing release branches.
+  When a `release` channel build packages a version tag, `scripts/package_release.sh` checks that the tag's release line is registered and equals `building:`, and fails before the build otherwise;
+  a tree without the file (a branch cut before registration) skips this check and says so.
 - Before tagging, add the version's release notes under `docs/releases/` (`vYY.M.PATCH.md`, with upgrade notes, additions, changes, fixes, security, and download checksums),
   add a row at the top of the version list in `docs/releases/README.md`, and update the translation under `docs-en/releases/`; merge into master first, then backport to the release branch. A `release` channel build has `scripts/package_release.sh` check that both language pages exist and the version list has the row; if any is missing, the build fails before it starts.
 - Create an annotated tag on the release branch and push it (`git tag -a v26.11.0 -m "GPUWorks 26.11.0"`, `git push origin v26.11.0`).
@@ -265,7 +272,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 42932b93632fa7546204b34d9107d978394aecabb5dea1d91d77f4aecd28097e ## Release Documentation PDFs -->
 
-<!-- translation-source-sha256: 92549e86298548097b01b5143a11749f2f5b1871caaf622d2be7463e06adab29 ## Version Numbers -->
+<!-- translation-source-sha256: 92e171b2b7db164d9097cb626f7f3648a3ba23ea977b4e37d5ba644f4dd8ae81 ## Version Numbers -->
 
 <!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
 

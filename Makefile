@@ -238,7 +238,7 @@ test-unit: check-change-record
 # A recursive boundary keeps even make -j from starting UI or tests before
 # the change-record gate succeeds.
 .PHONY: test-unit-checked
-test-unit-checked: ui test-seed-catalog-build check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links check-translations test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
+test-unit-checked: ui test-seed-catalog-build check-time-policy check-architecture check-api-conventions check-ci-yaml check-artifacts githooks check-doc-links check-compat-markers check-translations test-host-env-adapters test-e2e-coverage-check test-inference-template-assets test-strata-queue-assets test-sglang-video-cancel-assets test-runner-image-scripts
 	CGO_ENABLED=0 $(GO) test -tags='$(TEST_TAGS)' -timeout $(UNIT_TIMEOUT) $(GO_TEST_FLAGS) ./...
 	@# The suite compiles the tenant check in; this test runs only without
 	@# it and proves the tenant marks cost nothing there (ADR 0099 decision 2).
@@ -656,6 +656,16 @@ githooks:
 ## and reject [[wiki]] references under docs/.
 check-doc-links:
 	CGO_ENABLED=0 $(GO) run ./scripts/doclinks
+
+.PHONY: check-compat-markers
+## check-compat-markers: every compatibility site carries a `compat: until vYY.M` marker naming a
+## registered release line inside the N-2 support window, every declaration listed in
+## scripts/compat-sites.txt exists and is marked, and neither that list nor
+## scripts/release-lines.txt lost a line it may not lose since the merge base with
+## origin/master (ADR 0122). `go run ./scripts/compatmarkers -preview vYY.M` lists what
+## registering a new release line would expire.
+check-compat-markers:
+	CGO_ENABLED=0 $(GO) run ./scripts/compatmarkers
 
 .PHONY: check-translations
 ## check-translations: every section of a docs-en/ page must match the reviewed
