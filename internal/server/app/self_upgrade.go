@@ -121,14 +121,20 @@ func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by stri
 	if s.snapshot == nil && !s.replicated {
 		return dto.ServerUpgradeStarted{}, errors.New("no database to snapshot")
 	}
-	installer := selfinstall.New(layout, selfinstall.NewDeps(io.Discard), &selfinstall.IO{Out: io.Discard, Err: io.Discard, Quiet: true})
+	deps := selfinstall.NewDeps(io.Discard)
+	deps.ServeArgs = s.cfg.ServeArgs
+	installer := selfinstall.New(layout, deps, &selfinstall.IO{Out: io.Discard, Err: io.Discard, Quiet: true})
 	db := selfinstall.InServiceDatabase{Snapshot: s.snapshot, Replicated: s.replicated}
 	up, err := installer.StageSelectedInService(ctx, version.Version, archive, db, strings.TrimSpace(by), target.Version, target.Attempt)
 	var archiveErr *selfinstall.ArchiveError
 	var tooLarge *http.MaxBytesError
 	var editionErr *selfinstall.EditionMismatchError
 	var protocolErr *selfinstall.ConsoleProtocolError
+	var preflightErr *selfinstall.StartPreflightError
 	switch {
+	case errors.As(err, &preflightErr):
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeStartPreflightFailed, Fallback: err.Error(),
+			Params: map[string]any{"release": preflightErr.Release, "detail": preflightErr.Detail}}
 	case errors.As(err, &protocolErr):
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeConsoleProtocolTooOld, Fallback: err.Error(),
 			Params: map[string]any{"release": protocolErr.Release, "required": protocolErr.Required}}

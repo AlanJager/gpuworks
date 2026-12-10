@@ -15,4 +15,10 @@ const (
 	// Nothing was changed; `gpuworks upgrade --archive <file>` on the server
 	// host installs it.
 	ErrorServerUpgradeConsoleProtocolTooOld = "SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD"
+	// ErrorServerUpgradeStartPreflightFailed: {release}, started once with
+	// this server's arguments and configuration before the upgrade, did not
+	// get to its start guard ({detail}: its exit and what it printed). It
+	// would not have come up; nothing was changed and this server keeps
+	// running (docs/adr/0040 amendment 2026-12-09).
+	ErrorServerUpgradeStartPreflightFailed = "SERVER_UPGRADE_START_PREFLIGHT_FAILED"
 )

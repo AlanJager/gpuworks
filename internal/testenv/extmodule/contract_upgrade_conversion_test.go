@@ -211,7 +211,11 @@ func conversionFixtureFor(layout selfinstall.Layout, archive string, opt cli.Opt
 		dir:  filepath.Dir(layout.Dir),
 	}
 	deps := selfinstall.Deps{
-		Run:            f.run,
+		Run: f.run,
+		// The running server's command line, as the unit above starts it:
+		// a console upgrade starts the staged release with it once before
+		// it stops this one (the start preflight, docs/adr/0040).
+		ServeArgs:      []string{"serve", "--config", layout.ConfigPath()},
 		Now:            func() time.Time { return time.Date(2026, 12, 3, 4, 5, 6, 0, time.UTC) },
 		Sleep:          func(context.Context, time.Duration) {},
 		Euid:           os.Geteuid,
@@ -457,6 +461,9 @@ func TestAcmeConsoleUploadRollsBackFromTheSnapshotWithTheHint(t *testing.T) {
 	up, err := f.installer.StageSelectedInService(context.Background(), "v1.0.0", archive, selfinstall.InServiceDatabase{Snapshot: snapshot}, "admin", "", "attempt-1")
 	if err != nil {
 		t.Fatalf("stage: %v", err)
+	}
+	if !f.run.ran(filepath.Join(f.layout.TmpDir(), "gpuworks.new") + " serve --config " + f.layout.ConfigPath()) {
+		t.Fatalf("the staged release was not started once with the server's arguments: %q", f.run.cmds)
 	}
 	if err := os.WriteFile(filepath.Join(f.layout.DataDir, "gpuworks.db-wal"), []byte("written after staging"), 0o600); err != nil {
 		t.Fatal(err)

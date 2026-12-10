@@ -2258,6 +2258,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 在线更新检查、候选列表与安装请求使用同一排序规则，不因跨渠道而放行旧版本。两边都是正式版本号 `vX.Y.Z` 时比较版本号，否则比较构建时间；时间无法解析时沿用原有更新检测行为，将不同版本视为可更新。签名索引中的数据库迁移编号与迁移列表不作为在线安装门槛；它只在候选版本上作为事实给出（`downgrades_schema`）。安装一个数据库结构比本机旧的版本时，它无法在这份数据库上启动（启动时报「数据库结构比本版本支持的更新」），连续启动 3 次仍未起来后，启动守卫恢复升级前的快照（数据库、`server.yaml`、主密钥与旧二进制）并记下这次升级失败。分支构建的数据库可能包含渠道版本没有的迁移，所以这条在从 `unpublished_build` 的构建换回渠道版本时最常见。上传发布包保持原有验证方式，不受这项在线排序限制。当前构建不是该渠道发布的版本（`server.unpublished_build`）时没有可比的顺序：候选列表列出渠道的全部版本，安装请求指明 `version` 即可安装其中任意一个，不指明版本的请求仍按下面的 409 拒绝。
 
 - 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`：目标版本不支持所需的控制台升级协议 `required`（SQLite 主库要求 1，单成员副本库要求 2），什么都没改；改用主机上的 `gpuworks upgrade --archive`。
+- 400 `SERVER_UPGRADE_START_PREFLIGHT_FAILED`：目标版本支持协议 3，但用本服务端的启动参数和配置预检启动时没有走到启动守卫（参数不认识、配置被拒绝、初始化出错等）。`release` 是目标版本，`detail` 是它的退出状态和 stderr 的开头与结尾；什么都没改，服务继续运行。
 - 409 `SERVER_UPGRADE_UNAVAILABLE`：不能自升级，`reason` 为 `no_service_manager`、`not_installed`、`not_installed_binary`、`cluster_member`（控制面集群的成员不在控制台升级）、`shared_root`（装在 agent 的共享根目录 `/opt/gpuworks`，见[安装布局](install-layout.md#控制面装在-agent-共享根目录时)；`GET /api/v1/updates` 同时给出 `install_dir` 与 `upgrade_command`）或 `not_writable`（其他安装目录服务账户写不进）。
 - 409 `SERVER_ALREADY_AT_RELEASE`：已是目标版本；409 `SERVER_NEWER_THAN_RELEASE`：目标构建不比当前版本更新。
 - 404 `UPDATE_NOT_PUBLISHED`：渠道没有本平台的包。

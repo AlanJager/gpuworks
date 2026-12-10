@@ -48,6 +48,10 @@ type Config struct {
 	// ConfigPath is server.yaml; empty means the listen addresses cannot be
 	// edited from the console.
 	ConfigPath string
+	// ServeArgs are the arguments this server was started with, "serve"
+	// first: a console upgrade starts the new release once with them before
+	// it stops this one (selfinstall.Deps.ServeArgs).
+	ServeArgs []string
 	// Sections are server.yaml's extensions sections, by module name, raw;
 	// each module decodes its own strictly. Nil without server.yaml.
 	Sections map[string]yaml.Node
