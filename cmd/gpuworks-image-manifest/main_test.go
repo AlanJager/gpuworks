@@ -86,6 +86,16 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if len(versions) != 59 {
 		t.Fatalf("versions = %d, want 59", len(versions))
 	}
+	for name, version := range versions {
+		dgpu := version.Capabilities.DGPU
+		if name == "cann9.2-910b-vllm0.32.0rc1-r1" {
+			if dgpu == nil || *dgpu {
+				t.Errorf("%s: want explicit capabilities.dgpu=false", name)
+			}
+		} else if dgpu != nil {
+			t.Errorf("%s: want capabilities.dgpu absent", name)
+		}
+	}
 	checkTemplateRunnerSelection(t, matrix, versions)
 	// Out of the catalog: sglang 0.5.23 serves MiniCPM-V 4.6 models with a
 	// crash (GWKS-505). The build and the published tags stay; the catalog

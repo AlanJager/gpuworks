@@ -1422,6 +1422,7 @@ var migrations = []migration{
 	{Version: 295, Name: "user_display_name", Apply: addUserDisplayName},
 	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 	{Version: 301, Name: "instance_replaces", Apply: addInstanceReplaces},
+	{Version: 302, Name: "image_dgpu_memory_quota", Apply: migrateImageDGPUMemoryQuota},
 	{Version: 310, Name: "credential_tenants", Apply: addCredentialTenants},
 	{Version: 311, Name: "cluster_generation", Apply: addClusterGeneration},
 	{Version: 312, Name: "batch_file_sha256", Apply: addBatchFileSHA256},

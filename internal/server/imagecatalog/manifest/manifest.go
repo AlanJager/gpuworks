@@ -24,7 +24,9 @@ const (
 	// OmniSchema carries the optional vLLM-Omni declaration on each image version.
 	OmniSchema = 6
 	// RunnerSchema is the schema the runner catalog generator writes.
-	RunnerSchema = OmniSchema
+	RunnerSchema = CapabilitiesSchema
+	// CapabilitiesSchema adds per-image capabilities, starting with dGPU.
+	CapabilitiesSchema = 7
 )
 
 type Manifest struct {
@@ -76,7 +78,14 @@ type ManifestVersion struct {
 	// engine's native KV offload (ADR 0098); nil declares nothing.
 	KVOffload *KVOffload `json:"kv_offload,omitempty"`
 
-	VLLMOmni *bool `json:"vllm_omni,omitempty"` // nil means the catalog has no evidence for this version.
+	VLLMOmni     *bool             `json:"vllm_omni,omitempty"` // nil means the catalog has no evidence for this version.
+	Capabilities ImageCapabilities `json:"capabilities,omitzero"`
+}
+
+// ImageCapabilities declares optional capabilities of one image version.
+type ImageCapabilities struct {
+	// DGPU is nil when admission should rely on the node's capabilities.
+	DGPU *bool `json:"dgpu,omitempty" yaml:"dgpu,omitempty"`
 }
 
 // KVOffload is one image version's KV offload declaration (ADR 0098). Each
@@ -139,6 +148,9 @@ func (m Manifest) Validate() error {
 		for _, v := range s.Versions {
 			if m.SchemaVersion < SelectionSchema && (v.AutoSelect != "" || v.RegistryDigest != "") {
 				return fmt.Errorf("%s: selection policy and registry digest require schema %d", v.ImageRef, SelectionSchema)
+			}
+			if v.Capabilities.DGPU != nil && m.SchemaVersion < CapabilitiesSchema {
+				return fmt.Errorf("%s: capabilities.dgpu requires schema %d", v.ImageRef, CapabilitiesSchema)
 			}
 			if v.VLLMOmni != nil && m.SchemaVersion < OmniSchema {
 				return fmt.Errorf("%s: vllm_omni requires schema %d", v.ImageRef, OmniSchema)

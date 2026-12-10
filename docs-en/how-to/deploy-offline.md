@@ -191,7 +191,7 @@ For images, the equivalent is a source rule with “Allow upstream” disabled.
 
 ### Update the Image Catalog and Inference Templates
 
-To use system image and inference template catalogs newer than those embedded in the server, download the file at `image_catalog_v6.path` in the signed index (use `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` for a server of v26.12.0 or earlier, and `<channel>/manifest.json` for an older one)
+To use system image and inference template catalogs newer than those embedded in the server, download the file at `image_catalog_v7.path` in the signed index (use `image_catalog_v6.path` for schema 6, `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` for a server of v26.12.0 or earlier, and `<channel>/manifest.json` for an older one)
 and the `catalog/templates/<sha256>.tar.gz` listed in `<channel>/index.json` from any release source (such as `https://dl.gpuworks.ai`) on the online machine. Under “Version and updates” on the Settings page, click “Upload manifest” and “Upload catalog package.”
 For the rules, see [Image Catalog](../reference/image-families.md#更新目录). In an offline environment, “Check for updates” returns 502 `UPDATE_SOURCES_UNAVAILABLE` because release sources cannot be reached; the database is unchanged.
 
@@ -239,7 +239,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 2b52ee21896a93065c94e0d039ec0f784fb9abc4ba4a9d37c828086bfd5e0aa9 ### Immediately Report Why an Image or Model Is Missing -->
 
-<!-- translation-source-sha256: 12fa0c36e0cff4fac11ecdf9fc09c0c0012f57415bd504d3a24b8a8510e2bfef ### Update the Image Catalog and Inference Templates -->
+<!-- translation-source-sha256: 71633aae75314f88b052808289e2ab720cb07b49d246c9419b458490e5ba64c5 ### Update the Image Catalog and Inference Templates -->
 
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 

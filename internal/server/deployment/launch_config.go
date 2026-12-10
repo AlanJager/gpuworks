@@ -377,5 +377,5 @@ func requestTargetCards(node *store.Node, req *dto.DeployRequest) []deploy.CardF
 	if node == nil {
 		return cards
 	}
-	return deploy.SleepSliceCards(node.GPUVendor, req.Sleepable, int64(req.VRAMLimitGiB*(1<<30)), cards)
+	return deploy.SleepSliceCards(node.GPUVendor, req.Sleepable, requestVRAMLimitBytes(req), cards)
 }

@@ -157,6 +157,9 @@ type matrixItem struct {
 	KVOffload *matrixKVOffload `yaml:"kv_offload"`
 
 	VLLMOmni *bool `yaml:"vllm_omni"`
+
+	// Capabilities carries optional runtime support declarations into the catalog.
+	Capabilities manifest.ImageCapabilities `yaml:"capabilities"`
 }
 
 type matrixKVOffload struct {
@@ -235,6 +238,7 @@ func generate(data []byte, opt options) ([]byte, error) {
 		if requiresOmni && item.VLLMOmni != nil && !*item.VLLMOmni {
 			return nil, fmt.Errorf("%s declares vllm_omni false but requires omni", item.ID)
 		}
+		version.Capabilities = item.Capabilities
 		version.VLLMOmni = item.VLLMOmni
 		if requiresOmni {
 			version.VLLMOmni = new(true)

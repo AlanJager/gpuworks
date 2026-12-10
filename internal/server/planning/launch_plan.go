@@ -226,6 +226,11 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
 	req.ImageKV = req.catalogImage.kvOffload()
+	if refusal := targetLaunchRefusal(deploy.ValidateImageDGPUMemoryQuota(req.Source.Image, req.catalogImage.capabilities(), req.VRAMLimitBytes)); refusal != nil {
+		return LaunchPlan{Output: Output{Result: scheduler.Result{
+			Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}},
+		}}, Topology: req.Topology, Source: req.Source}, nil
+	}
 	if req.Preview && req.NeedsMetricsPort() {
 		req.MetricsPort = PreviewMetricsPort
 	}
@@ -329,7 +334,7 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		Host:               deploy.RuntimeBindHost(req.Node.RuntimeDriver),
 		ImplicitServedName: req.ImplicitServedName,
 		RuntimeDriver:      req.Node.RuntimeDriver, VRAMLimitBytes: req.VRAMLimitBytes, Partitioned: req.PartitionBackend != "", PartitionBackend: req.PartitionBackend,
-		ImageKV: req.ImageKV,
+		ImageKV: req.ImageKV, ImageCapabilities: req.catalogImage.capabilities(),
 	}
 	if params.PD != nil && LoadConfig(req.Model).HasRecurrentLayers() {
 		// A copy: the PD launch is the rank's, shared with the request.
