@@ -786,7 +786,7 @@ measure() {
     # new directory needs one (build/inference-templates/test_layout.py); the
     # ones that predate the rule are the exceptions, and this budget keeps
     # their number from growing.
-    for d in build/inference-templates/*/; do [ -f "${d}README.md" ] || echo "$d"; done | grep -c . || true
+    for d in build/inference-templates/*/; do [ "$d" = build/inference-templates/__pycache__/ ] || [ -f "${d}README.md" ] || echo "$d"; done | grep -c . || true
     ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image

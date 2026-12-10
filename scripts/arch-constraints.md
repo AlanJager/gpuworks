@@ -1616,8 +1616,10 @@ grep -v '^[[:space:]]*#' build/runner-images/matrix.yaml | grep -o 'legacy_reaso
 意图：`build/inference-templates/` 下每个目录都要有 `README.md`，写清它产出什么、给哪个模型用、怎么构建、在什么硬件上验证过（见该目录的 `CLAUDE.md`）。规则定下时有 5 个目录没有 README，`test_layout.py` 的 `WITHOUT_README` 列着它们。测试只能拦住“新目录没有 README”，拦不住把新目录名加进例外表；这条预算按目录实际状态计数，例外只能减少。计数单位是**没有 `README.md` 的直接子目录数**。
 
 ```sh
-for d in build/inference-templates/*/; do [ -f "${d}README.md" ] || echo "$d"; done | grep -c .
+for d in build/inference-templates/*/; do [ "$d" = build/inference-templates/__pycache__/ ] || [ -f "${d}README.md" ] || echo "$d"; done | grep -c .
 ```
+
+排除：`__pycache__/`（不带 `-B` 跑布局测试时 Python 生成的缓存目录，`.gitignore` 已忽略，`test_layout.py` 同样跳过）。
 
 ### pushstate_kind_refs_outside_descriptors（初值 0，2026-12-02）
 
