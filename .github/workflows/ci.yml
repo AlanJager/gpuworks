@@ -126,6 +126,10 @@ jobs:
         if: matrix.shard == 1
       - run: make test-runner-image-scripts
         if: matrix.shard == 1
+      - run: make test-inference-template-assets
+        if: matrix.shard == 1
+      - run: make test-sglang-video-cancel-assets
+        if: matrix.shard == 1
       - run: npm ci --no-audit --no-fund
         working-directory: ui
       - run: npm test

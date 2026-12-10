@@ -1048,7 +1048,8 @@ var migrations = []migration{
 		return db.AutoMigrate(&cloudstore.CloudResourceLease{})
 	}},
 	{Version: 137, Name: "platform_tokens", Apply: func(db *gorm.DB) error {
-		return db.AutoMigrate(&PlatformToken{})
+		// The frozen shape: migration 310 gives the table its tenant.
+		return db.AutoMigrate(&platformTokensV137{})
 	}},
 	{Version: 138, Name: "deployment_health_check", Apply: func(db *gorm.DB) error {
 		// The health check is opt-in: existing deployments are not checked
@@ -1075,7 +1076,8 @@ var migrations = []migration{
 		}
 		return db.Where("key = ?", "monitor.rules").Delete(&Setting{}).Error
 	}},
-	{Version: 140, Name: "management_sessions", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&ManagementSession{}) }},
+	// The frozen shape: migration 310 gives the table its tenant.
+	{Version: 140, Name: "management_sessions", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&managementSessionsV140{}) }},
 	{Version: 141, Name: "node_gpu_init_failures", Apply: func(db *gorm.DB) error {
 		// Added here and dropped again by 145, which gave those cards rows
 		// of their own. The shape is declared locally because Node no
@@ -1423,6 +1425,7 @@ var migrations = []migration{
 	{Version: 302, Name: "cluster_generation", Apply: addClusterGeneration},
 	{Version: 303, Name: "batch_file_sha256", Apply: addBatchFileSHA256},
 	{Version: 304, Name: "debug_session_records", Apply: createDebugSessionRecords},
+	{Version: 310, Name: "credential_tenants", Apply: addCredentialTenants},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

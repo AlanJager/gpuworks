@@ -359,6 +359,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings.replicated = st.RuntimeBackend().Replicated()
 	a.settings.clusterMember = ha != nil && ha.clusterMember()
 	a.settings.cluster = memberSettings
+	a.settings.markers = st.PluginMarkers
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)

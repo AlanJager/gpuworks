@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/datafloor"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -117,6 +119,22 @@ func (s *serverSettings) RollbackResult(attempt, backup string) (dto.ServerUpgra
 	return unknown, nil
 }
 
+// ReleaseRefusedByData refuses a switch to release (built at builtAt) when the
+// live database is too new for it (datafloor.CheckRelease, ADR 0094 decision
+// 7.4): the console's upgrade and its list of releases both ask it. Markers
+// that cannot be read refuse a release below datafloor.ReleaseFloor.
+func (s *serverSettings) ReleaseRefusedByData(release, builtAt string) error {
+	target := datafloor.Release{ID: release, BuiltAt: builtAt}
+	if s.markers == nil || !datafloor.BelowReleaseFloor(target) {
+		return nil
+	}
+	markers, err := s.markers()
+	if err != nil {
+		return fmt.Errorf("read the version markers before switching to %s: %w", release, err)
+	}
+	return datafloor.CheckRelease(markers, target)
+}
+
 func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error) {
 	layout, blocker := s.installLayout()
 	if blocker != "" {
@@ -130,17 +148,20 @@ func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by stri
 	deps := selfinstall.NewDeps(io.Discard)
 	deps.ServeArgs = s.cfg.ServeArgs
 	installer := selfinstall.New(layout, deps, &selfinstall.IO{Out: io.Discard, Err: io.Discard, Quiet: true})
-	db := selfinstall.InServiceDatabase{Snapshot: s.snapshot, Replicated: s.replicated}
+	db := selfinstall.InServiceDatabase{Snapshot: s.snapshot, Replicated: s.replicated, ReleaseGuard: s.ReleaseRefusedByData}
 	up, err := installer.StageSelectedInService(ctx, version.Version, archive, db, strings.TrimSpace(by), target.Version, target.Attempt)
 	var archiveErr *selfinstall.ArchiveError
 	var tooLarge *http.MaxBytesError
 	var editionErr *selfinstall.EditionMismatchError
 	var protocolErr *selfinstall.ConsoleProtocolError
 	var preflightErr *selfinstall.StartPreflightError
+	var tooOld *messages.ProductError
 	switch {
 	case errors.As(err, &preflightErr):
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeStartPreflightFailed, Fallback: err.Error(),
 			Params: map[string]any{"release": preflightErr.Release, "detail": preflightErr.Detail}}
+	case errors.As(err, &tooOld) && tooOld.Code() == messages.ErrorServerReleaseTooOldForData:
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: tooOld.Code(), Fallback: tooOld.Error(), Params: tooOld.Params()}
 	case errors.As(err, &protocolErr):
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeConsoleProtocolTooOld, Fallback: err.Error(),
 			Params: map[string]any{"release": protocolErr.Release, "required": protocolErr.Required}}

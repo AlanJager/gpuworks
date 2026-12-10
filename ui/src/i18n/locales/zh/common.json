@@ -1128,6 +1128,8 @@
     "PLUGIN_STATE_REJECTED": "插件推送的 {{kind}} 状态无效：字段 {{field}} 违反规则 {{rule}}。",
     "PLUGIN_STATE_TOO_LARGE": "插件推送的 {{kind}} 状态过大：{{field}} 超过 {{max}}。",
     "PLUGIN_STATE_TOO_NEW": "已存储的 {{marker}} 版本为 {{version}}，此构建最高只能读取版本 {{known}}。请运行 {{needs}} 或更新的版本。",
+    "DATA_FILE_AHEAD_OF_DATABASE": "{{file}} 是在租户版本 {{version}} 下写入的，而数据库处于版本 {{database_version}}：数据库是从更早的快照恢复的。请移开 {{file}} 后重新启动服务端。",
+    "SERVER_RELEASE_TOO_OLD_FOR_DATA": "{{release}} 早于此服务端数据所需的版本：{{marker}} 记录处于版本 {{version}}（曾存在多个租户），只有 {{needs}} 或更新的版本可以在这份数据上运行。请选择 {{needs}} 或更新的版本。",
     "PLUGIN_PACKAGE_MALFORMED": "插件包在“{{member}}”处格式错误（{{reason}}）。",
     "PLUGIN_PACKAGE_TOO_LARGE": "插件包成员“{{member}}”使包超过 {{max}} 字节的上限。",
     "PLUGIN_CERT_REVOKED": "签署此包的发布者 {{publisher}} 的证书（序号 {{serial}}，密钥 {{keyid}}）已被吊销。",

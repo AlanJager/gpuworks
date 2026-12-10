@@ -1058,6 +1058,14 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 **状态** 提议中
 
+## ADR 0136
+
+非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处
+
+[决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
+
+**状态** 已接受，决策 7、8 已实施
+
 ## ADR 0137
 
 成员关系与集群代际：更换控制面成员先加后删、全程不少于三个投票成员，不做永久缩容（`--force` 只用于救灾），被移除成员停服务、数据目录保留并标记；成员关系、角色与准入只经 `MembershipChange` 改动，先从数据库成员中移除再吊销准入，可重复执行（预算 `cluster_membership_mutations_outside_change`）。加入时：对端回 404 是「没有应答」（子原因 `holds_no_copy`、`serves_no_route`），不投票；探测容忍不应答的成员，只要投票成员的多数应答；在三个投票成员旁当 spare 满 10 秒即算加入完成；没完成就退出的加入先放弃投票角色（GWKS-453）。恢复写入新的集群代际（`cluster_identities.generation`，迁移 302，加成员身份的 `generation`）；成员在开放业务之前的资格确认里经注册监听器的 `POST /_cluster/generation` 互问代际，看到同一集群 ID 下更高代际的成员锁存判定，以 `cluster_data_superseded`（`CLUSTER_DATA_SUPERSEDED`）关闭业务；旧数据目录上的成员可以选出 leader，但不对外服务；问不到任何代际更高的成员时察觉不到，入口按代际选成员是企业版的后续单；移除、更换与列出成员是 enrollment 监听上的管理路由，吊销在运行中对新握手生效、等每个成员确认（`revocation_undelivered`）；被移除成员的旧目录由 raft 投票规则挡住（`RetiredByVoteRule`），从拷贝或快照启动是禁止的运维操作（GWKS-933、GWKS-997、GWKS-1009、GWKS-1010）
