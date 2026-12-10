@@ -68,7 +68,7 @@ func (f serverFiles) close(t *testing.T) {
 func (f serverFiles) ready(t *testing.T, db dataFileDatabase) {
 	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
-	if err := readyDataFiles(context.Background(), db, log, dataFile{"ux.db", f.ux}, dataFile{"stats.db", f.stats}); err != nil {
+	if _, err := readyDataFiles(context.Background(), db, log, dataFile{"ux.db", f.ux}, dataFile{"stats.db", f.stats}); err != nil {
 		t.Fatalf("ready the data files: %v", err)
 	}
 }
@@ -254,16 +254,26 @@ func TestReadyDataFilesRaisesToEveryFilesHighestIDs(t *testing.T) {
 	ux := &fakeDataFile{ids: sqliteutil.NamedIDs{Deployment: 7, APIKey: 12, User: 3}}
 	stats := &fakeDataFile{ids: sqliteutil.NamedIDs{Deployment: 9}}
 	db := &fakeDataFileDatabase{markers: tenancyAt(2)}
-	if err := readyDataFiles(ctx, db, log, dataFile{"ux.db", ux}, dataFile{"stats.db", stats}); err != nil {
+	raise, err := readyDataFiles(ctx, db, log, dataFile{"ux.db", ux}, dataFile{"stats.db", stats})
+	if err != nil {
 		t.Fatal(err)
 	}
 	if fmt.Sprint(db.floors) != "[{9 12 3}]" || fmt.Sprint(ux.raised, stats.raised) != "[2] [2]" {
 		t.Fatalf("floors %v, tenancy %v %v", db.floors, ux.raised, stats.raised)
 	}
+	// The answered function raises both records later, as creating a
+	// tenant does, and a failed write is its error.
+	if err := raise(3); err != nil || fmt.Sprint(ux.raised, stats.raised) != "[2 3] [2 3]" {
+		t.Fatalf("a later raise = %v, tenancy %v %v", err, ux.raised, stats.raised)
+	}
+	stats.raiseErr = errors.New("injected record failure")
+	if err := raise(3); !errors.Is(err, stats.raiseErr) {
+		t.Fatalf("a failed later raise = %v", err)
+	}
 
 	ahead := &fakeDataFile{fakeTenancyFile: fakeTenancyFile{version: 2}}
 	db = &fakeDataFileDatabase{markers: tenancyAt(1)}
-	err := readyDataFiles(ctx, db, log, dataFile{"ux.db", ahead})
+	_, err = readyDataFiles(ctx, db, log, dataFile{"ux.db", ahead})
 	var refusal *messages.ProductError
 	if !errors.As(err, &refusal) || refusal.Code() != messages.ErrorDataFileAheadOfDatabase || ahead.reads != 0 || len(db.floors) != 0 {
 		t.Fatalf("a file ahead of the database = %v, read %d times, raised %v", err, ahead.reads, db.floors)
@@ -271,15 +281,15 @@ func TestReadyDataFilesRaisesToEveryFilesHighestIDs(t *testing.T) {
 
 	injected := errors.New("injected failure")
 	db = &fakeDataFileDatabase{markersErr: injected}
-	if err := readyDataFiles(ctx, db, log, dataFile{"ux.db", &fakeDataFile{}}); !errors.Is(err, injected) {
+	if _, err := readyDataFiles(ctx, db, log, dataFile{"ux.db", &fakeDataFile{}}); !errors.Is(err, injected) {
 		t.Fatalf("a failed marker read = %v", err)
 	}
 	db = &fakeDataFileDatabase{markers: tenancyAt(2)}
-	if err := readyDataFiles(ctx, db, log, dataFile{"stats.db", &fakeDataFile{idsErr: injected}}); !errors.Is(err, injected) || len(db.floors) != 0 {
+	if _, err := readyDataFiles(ctx, db, log, dataFile{"stats.db", &fakeDataFile{idsErr: injected}}); !errors.Is(err, injected) || len(db.floors) != 0 {
 		t.Fatalf("a failed id read = %v, raised %v", err, db.floors)
 	}
 	db = &fakeDataFileDatabase{markers: tenancyAt(2), raiseErr: injected}
-	if err := readyDataFiles(ctx, db, log, dataFile{"ux.db", &fakeDataFile{}}); !errors.Is(err, injected) {
+	if _, err := readyDataFiles(ctx, db, log, dataFile{"ux.db", &fakeDataFile{}}); !errors.Is(err, injected) {
 		t.Fatalf("a failed raise = %v", err)
 	}
 }

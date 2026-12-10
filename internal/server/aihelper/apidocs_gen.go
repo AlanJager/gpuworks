@@ -347,6 +347,10 @@ var routeDocs = map[string]string{
 
 	"/api/v1/telemetry/export": "网关 trace 的 OTLP 导出配置与状态：`enabled/endpoint/headers/sample_ratio/trace_link`，header 仅返回名称。`status` 含自 server 启动累计的 `exported/dropped/failed`、当前 `queued`、最近错误 `last_error` 和配置错误 `setting_error`。见[Trace 导出设置与状态](#trace-导出设置与状态)",
 
+	"/api/v1/tenants": "按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`）",
+
+	"/api/v1/tenants/{}": "读一个租户",
+
 	"/api/v1/terminal/sessions": "终端会话审计记录（仅元数据，不留终端内容）",
 
 	"/api/v1/updates": "检查 server、镜像目录和模板目录的更新；`refresh=true` 强制重查，未强制且 `auto_check=false` 时只读上次结果。返回 `update_available`，server 另有 `self_upgrade`、`self_upgrade_blocker`。无可用源仍返回 200、`available=false`，`unavailable_reason` 为 `unpublished/invalid/unreachable`；版本类型没有在线渠道时为 `no_channel`，不查询任何源。见[更新检查结果](#更新检查结果)",

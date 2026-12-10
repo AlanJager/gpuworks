@@ -339,6 +339,42 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 - 链接了外部身份的账号改自己的显示名返回 `403 DISPLAY_NAME_SET_BY_IDENTITY_SOURCE`：显示名由身份源决定，下一次同步会覆盖它；管理员仍可以改。
 - 每次修改写一行 `account changed` 日志，`action` 为 `display_name`，不记新值与旧值。
 
+## Tenants（租户）
+
+平台管理员在这里建租户、读租户与改租户的名字（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11）。四条路由都属于动作 `tenants.manage`（平台范围、管理员级别），只有平台管理员能调：默认租户的成员返回 `403 ADMINISTRATOR_REQUIRED`，别的租户的调用方（管理员在内）返回 `403 ACTION_NOT_ALLOWED{action}`。租户不删除，也还不能停用。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/tenants` | 按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| POST | `/api/v1/tenants` | 建租户：`{slug, name, admin?: {username, password?, display_name?}}`。给了 `admin` 时，在同一个事务里按 `POST /api/v1/users` 的规则建这个账号并让它成为新租户的管理员；任何一步被拒都什么也不建。返回 201 与租户，另带 `admin`（建出的账号，字段同账号列表；没有要求时为 `null`） | 管理员登录会话 |
+| GET | `/api/v1/tenants/{id}` | 读一个租户 | 管理员登录会话 |
+| PATCH | `/api/v1/tenants/{id}` | 改租户的名字：`{name}`，只有 `name` 能改，`slug` 建好之后不变。名字与原来相同时什么也不写。返回改后的租户 | 管理员登录会话 |
+
+租户的字段：
+
+| 字段 | 含义 |
+|---|---|
+| `id` | 租户 id，默认租户是 1 |
+| `slug` | 登录路径里的名字，建好之后不变 |
+| `name` | 显示的名字 |
+| `state` | 现在总是 `enabled`：租户还不能停用 |
+| `created_at` | 建租户的时间（UTC） |
+| `sign_in_path` | 这个租户的用户登录的页面：默认租户是 `/login`，别的租户是 `/t/<slug>/login` |
+| `actions` | 此刻能做的动作 `{can_rename, can_disable, can_enable}`；租户还不能停用，后两者总是 `false` |
+
+列表的 `actions.can_create` 说此刻 `POST /api/v1/tenants` 能不能建租户；不能时 `create_refusal` 是建租户会得到的拒绝 `{code, params?, message}`，能时为 `null`。控制台据此在提交之前显示拒绝。
+
+```json
+{"items":[{"id":1,"slug":"default","name":"Default","state":"enabled","created_at":"2026-12-10T08:00:00Z","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}},{"id":2,"slug":"acme","name":"Acme","state":"enabled","created_at":"2026-12-10T09:30:00Z","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}],"page":1,"page_size":50,"total":2,"actions":{"can_create":true},"create_refusal":null}
+```
+
+- `slug` 是 2 到 32 个字符的 `a-z`、`0-9` 与 `-`，以字母开头、不以 `-` 结尾，不合规返回 `400 TENANT_SLUG_INVALID{min, max}`；已有租户用这个 slug（`default` 是默认租户的）返回 `409 TENANT_SLUG_TAKEN{slug}`。`name` 去掉首尾空白后不能为空、最多 128 个字符、不含控制字符，否则返回 `400 TENANT_NAME_INVALID{max}`（建租户与改名都一样，改名时省略 `name` 也是这个码）。依次检查 slug、名字、管理员；管理员的拒绝码与 `POST /api/v1/users` 相同（`USERNAME_INVALID`、`DISPLAY_NAME_INVALID`、`PASSWORD_LENGTH` 等），服务端配置为只有本地管理员能用密码登录时，带 `admin.password` 返回 `409 LOCAL_PASSWORD_DISABLED`。
+- 租户不存在或 id 不是正整数返回 `404 TENANT_NOT_FOUND`（id 是数字时带 `tenant_id`）。
+- 能建多少个租户由编译进服务端的模块推送的租户容量决定（[可安装扩展](../dev/extensions.md#租户容量)）：数的是全部租户（默认租户在内），超出时返回 `409`，码与参数是推送方给出的通知。容量调低到已有的租户数之下时，已有的租户一个也不动，只是不能再建。没有模块推送时不设上限。
+- 整台服务端被限制为只读或锁定时，建租户与改名按改动拒绝（`403 PLATFORM_READ_ONLY` 或 `PLATFORM_LOCKED`，或限制方给出的通知），列表的 `create_refusal` 就是这条拒绝；只拒绝增长写入时两者照常：租户不占任何资源。
+- 建租户在回答 201 之前把本成员 `ux.db` 与 `stats.db` 的租户记录提到数据库 `tenancy` 标记的版本（[升级与兼容](../how-to/upgrade-and-compatibility.md)）；这一步失败时回答 500，租户已经建好，下一次启动按标记补上。集群里的其他成员在各自下一次启动时提升。
+- 每次建租户与改名写一行 `tenant changed` 日志：`action`（`create` 或 `rename`）、`actor_user_id`、`tenant_id`，建租户另带 `slug` 与给了管理员时的 `admin_user_id`。
+
 ## Nodes（节点接入）
 
 | Method | Path | 说明 | 鉴权 |
@@ -3115,6 +3151,10 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/telemetry/export` | `settings.read` | 平台 | 成员 |
 | PUT | `/api/v1/telemetry/export` | `settings.manage` | 平台 | 管理员 |
 | POST | `/api/v1/telemetry/export/test` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/tenants` | `tenants.manage` | 平台 | 管理员 |
+| POST | `/api/v1/tenants` | `tenants.manage` | 平台 | 管理员 |
+| GET | `/api/v1/tenants/{id}` | `tenants.manage` | 平台 | 管理员 |
+| PATCH | `/api/v1/tenants/{id}` | `tenants.manage` | 平台 | 管理员 |
 | GET | `/api/v1/terminal/sessions` | `nodes.terminal` | 平台 | 管理员 |
 | GET | `/api/v1/updates` | `server.upgrade` | 平台 | 管理员 |
 | PUT | `/api/v1/updates/auto-check` | `server.upgrade` | 平台 | 管理员 |

@@ -1,0 +1,280 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/featuregate"
+	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// Tenants (ADR 0136 decision 11), all tenants.manage, a platform
+// administrator's:
+//
+//   - GET /api/v1/tenants lists every tenant, the default tenant first, or
+//     one page of them with page or page_size, with the list's actions and,
+//     when no tenant can be created now, the refusal POST would answer;
+//   - POST /api/v1/tenants {slug, name, admin?} creates one, with its first
+//     administrator when admin is given, all or nothing (201);
+//   - GET /api/v1/tenants/{id} reads one;
+//   - PATCH /api/v1/tenants/{id} {name} renames one: the slug never changes.
+//
+// A tenant is created against the tenant capacity compiled modules push
+// (tenant_capacity@1, decision 11.4). Under a server limit creating and
+// renaming are changes; a limit that refuses only growth serves them, since
+// a tenant holds nothing (decision 11.5).
+
+// tenantDTO is t as a platform administrator sees it.
+func tenantDTO(t store.TenantSummary) dto.Tenant {
+	path := "/login"
+	if t.ID != store.DefaultTenantID {
+		path = "/t/" + t.Slug + "/login"
+	}
+	return dto.Tenant{ID: uint64(t.ID), Slug: t.Slug, Name: t.Name, State: "enabled", CreatedAt: t.CreatedAt, SignInPath: path,
+		Actions: dto.TenantActions{CanRename: true}}
+}
+
+func tenantDTOs(rows []store.TenantSummary) []dto.Tenant {
+	out := make([]dto.Tenant, len(rows))
+	for i, row := range rows {
+		out[i] = tenantDTO(row)
+	}
+	return out
+}
+
+// tenantCapacity is the tenant capacity in force, nil for none.
+func (a *apiHandlers) tenantCapacity() *store.TenantLimit {
+	if a.d.Extensions.TenantCapacity == nil {
+		return nil
+	}
+	return a.d.Extensions.TenantCapacity()
+}
+
+// tenantCreateRefusal is what POST /api/v1/tenants would answer now
+// instead of creating a tenant, given the tenants there are: the server's
+// limit, which refuses it before the handler as a change, then the tenant
+// capacity; nil when a tenant can be created.
+func (a *apiHandlers) tenantCreateRefusal(tenants int64) *messages.ProductError {
+	if limiter := a.d.Extensions.Platform; limiter != nil {
+		if limit := limiter.PlatformLimit(); limit.Access != featuregate.Full {
+			return platformRefusal(limit)
+		}
+	}
+	if c := a.tenantCapacity(); c != nil && tenants >= c.Max {
+		return c.Refuse
+	}
+	return nil
+}
+
+// tenantListState is the list's actions and create refusal.
+func (a *apiHandlers) tenantListState(tenants int64) dto.TenantListState {
+	refusal := a.tenantCreateRefusal(tenants)
+	out := dto.TenantListState{Actions: dto.TenantListActions{CanCreate: refusal == nil}}
+	if refusal != nil {
+		out.CreateRefusal = &dto.ProductMessage{Code: refusal.Code(), Params: refusal.Params(), Message: refusal.Error()}
+	}
+	return out
+}
+
+// listTenants answers every tenant, or the page q asks for, reading only
+// that page and the count. No filter is taken: q and state are refused.
+func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
+	if a.d.Store == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
+		return
+	}
+	q, err := parseListQuery(r, nil)
+	if err == nil && r.URL.Query().Has("q") {
+		err = listFilterError("q", r.URL.Query().Get("q"))
+	}
+	if err == nil && r.URL.Query().Has("state") {
+		err = listFilterError("state", r.URL.Query().Get("state"))
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	ctx := r.Context()
+	if q.paged {
+		rows, total, err := a.d.Store.TenantPage(ctx, q.offset(), q.pageSize)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, dto.TenantPage{
+			ListPage:        dto.ListPage[dto.Tenant]{Items: tenantDTOs(rows), Page: q.page, PageSize: q.pageSize, Total: int(total)},
+			TenantListState: a.tenantListState(total)})
+		return
+	}
+	var rows []store.TenantSummary
+	for cursor := store.TenantID(0); ; {
+		page, err := a.d.Store.TenantDirectory(ctx, cursor, store.MaxTenantReadBatch)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		rows = append(rows, page.Tenants...)
+		if page.Next == 0 {
+			break
+		}
+		cursor = page.Next
+	}
+	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows)), TenantListState: a.tenantListState(int64(len(rows)))})
+}
+
+// createTenant creates a tenant and, when the body names one, its first
+// administrator. The refusals of the administrator are those of POST
+// /api/v1/users; the tenancy records of this server's data files are raised
+// before the answer (decision 11.6).
+func (a *apiHandlers) createTenant(w http.ResponseWriter, r *http.Request) {
+	if a.d.Store == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
+		return
+	}
+	var req dto.CreateTenantRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	n := store.NewTenant{Slug: req.Slug, Name: req.Name}
+	if req.Admin != nil {
+		if req.Admin.Password != "" && a.localPasswordRefused(w) {
+			return
+		}
+		n.Admin = &store.NewTenantAdmin{Username: req.Admin.Username, DisplayName: req.Admin.DisplayName, Password: req.Admin.Password}
+	}
+	created, err := a.d.Store.CreateTenant(r.Context(), n, a.tenantCapacity)
+	var refusal *messages.ProductError
+	switch {
+	case errors.Is(err, store.ErrTenantSlugInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorTenantSlugInvalid,
+			"a slug is 2 to 32 characters of a-z, 0-9 and -, starting with a letter and not ending with -",
+			map[string]any{"min": store.MinTenantSlug, "max": store.MaxTenantSlug})
+		return
+	case errors.Is(err, store.ErrTenantNameInvalid):
+		writeTenantNameInvalid(w)
+		return
+	case errors.Is(err, store.ErrUsernameInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorUsernameInvalid,
+			"username must be 1 to 64 characters of plain text without surrounding white space", map[string]any{"max": store.MaxUsername})
+		return
+	case errors.Is(err, store.ErrDisplayNameInvalid):
+		writeDisplayNameInvalid(w)
+		return
+	case errors.Is(err, auth.ErrPasswordPolicy):
+		writePasswordPolicyError(w, err)
+		return
+	case errors.Is(err, store.ErrTenantCapacityReached) && errors.As(err, &refusal):
+		writeErr(w, http.StatusConflict, refusal)
+		return
+	case errors.Is(err, store.ErrTenantSlugTaken):
+		writeProductError(w, http.StatusConflict, ErrorTenantSlugTaken, "another tenant has this slug", map[string]any{"slug": req.Slug})
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if err := a.serverSettings().RaiseDataFileTenancy(store.TenancyMarkerVersion); err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if a.d.Log != nil {
+		actor, _ := a.claimsFromRequest(r)
+		attrs := []any{"action", "create", "actor_user_id", actor.UserID, "tenant_id", uint64(created.Tenant.ID), "slug", created.Tenant.Slug}
+		if created.Admin != nil {
+			attrs = append(attrs, "admin_user_id", created.Admin.ID)
+		}
+		a.d.Log.Info("tenant changed", attrs...)
+	}
+	out := dto.CreatedTenant{Tenant: tenantDTO(created.Tenant)}
+	if created.Admin != nil {
+		tenant := a.d.Store.InTenant(created.Tenant.ID)
+		items, err := userDTOs(tenant, []store.User{*created.Admin})
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		out.Admin = &items[0]
+	}
+	writeJSON(w, http.StatusCreated, out)
+}
+
+// getTenant reads one tenant.
+func (a *apiHandlers) getTenant(w http.ResponseWriter, r *http.Request) {
+	t, ok := a.tenantFromPath(w, r)
+	if !ok {
+		return
+	}
+	writeJSON(w, http.StatusOK, tenantDTO(t))
+}
+
+// renameTenant sets a tenant's name: {name}.
+func (a *apiHandlers) renameTenant(w http.ResponseWriter, r *http.Request) {
+	if a.d.Store == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
+		return
+	}
+	id, ok := pathID(w, r, "id", ErrorTenantNotFound)
+	if !ok {
+		return
+	}
+	var req dto.RenameTenantRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.Name == nil {
+		writeTenantNameInvalid(w)
+		return
+	}
+	t, err := a.d.Store.RenameTenant(r.Context(), store.TenantID(id), *req.Name)
+	switch {
+	case errors.Is(err, store.ErrTenantNameInvalid):
+		writeTenantNameInvalid(w)
+		return
+	case errors.Is(err, store.ErrTenantNotFound):
+		writeTenantNotFound(w, id)
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if a.d.Log != nil {
+		actor, _ := a.claimsFromRequest(r)
+		a.d.Log.Info("tenant changed", "action", "rename", "actor_user_id", actor.UserID, "tenant_id", uint64(t.ID))
+	}
+	writeJSON(w, http.StatusOK, tenantDTO(t))
+}
+
+// tenantFromPath reads the tenant the path's id names, answering 404
+// TENANT_NOT_FOUND when there is none.
+func (a *apiHandlers) tenantFromPath(w http.ResponseWriter, r *http.Request) (store.TenantSummary, bool) {
+	if a.d.Store == nil {
+		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
+		return store.TenantSummary{}, false
+	}
+	id, ok := pathID(w, r, "id", ErrorTenantNotFound)
+	if !ok {
+		return store.TenantSummary{}, false
+	}
+	t, err := a.d.Store.TenantByID(r.Context(), store.TenantID(id))
+	if errors.Is(err, store.ErrTenantNotFound) {
+		writeTenantNotFound(w, id)
+		return store.TenantSummary{}, false
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return store.TenantSummary{}, false
+	}
+	return t, true
+}
+
+func writeTenantNotFound(w http.ResponseWriter, id uint) {
+	writeProductError(w, http.StatusNotFound, ErrorTenantNotFound, "no tenant has this id", map[string]any{"tenant_id": id})
+}
+
+func writeTenantNameInvalid(w http.ResponseWriter) {
+	writeProductError(w, http.StatusBadRequest, ErrorTenantNameInvalid,
+		"name is required: 1 to 128 characters without control characters", map[string]any{"max": store.MaxTenantName})
+}

@@ -647,7 +647,7 @@ func TestConformance(t *testing.T) {
 - **持久化**：`pstate_tenant_capacity`，每个所有者一行（`max_tenants` 可为 NULL，通知码），通知参数是 `pstate_notice_param` 的行；迁移 317 给已有的库建表。
 - **热路径**：`State.TenantCapacity()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`），拒绝是预先建好的 `*messages.ProductError`。
 - **掉线与覆盖**：容量永不失效。管理员可以删除条目 `max_tenants` 或调高它（`State.Override`，调低或不变被拒），所有者再推并改了容量时覆盖被取代；`gpuworks plugin pstate clear <id> tenant_capacity` 离线清掉整张表。
-- **执行**：今天还没有建租户的路由，这张表只被存下与合并；它只限制新建租户，调低到已有的租户数之下不动任何已有的租户。
+- **执行**：`POST /api/v1/tenants` 在建租户的写事务里数租户行，到了容量时回 409，码与参数就是 `refuse`（`store.CreateTenant` 的 `TenantLimit`）；`GET /api/v1/tenants` 的 `actions.can_create` 与 `create_refusal` 由同一个容量算出。它只限制新建租户，调低到已有的租户数之下不动任何已有的租户，读与改名照常。契约测试是 `internal/testenv/extmodule/contract_tenant_capacity_test.go` 的 `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest`。
 
 ## 开源代码不做的事
 

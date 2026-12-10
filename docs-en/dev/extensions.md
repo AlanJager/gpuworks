@@ -647,7 +647,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 - **Persistence**: `pstate_tenant_capacity`, one row per owner (`max_tenants`, which may be NULL, and the notice code), with the notice parameters as rows of `pstate_notice_param`; migration 317 creates the table on existing databases.
 - **Hot path**: `State.TenantCapacity()` is one atomic load (`pushstate`'s `TestHooksDoNotAllocate`), and the refusal is a pre-built `*messages.ProductError`.
 - **Down and overrides**: the capacity never lapses. An administrator may delete the entry `max_tenants` or raise it (`State.Override`; lowering or keeping the value is refused), and the owner's push that changes the capacity supersedes the override; `gpuworks plugin pstate clear <id> tenant_capacity` clears the whole table offline.
-- **Enforcement**: no route creates a tenant yet, so the table is only stored and merged; it limits only the creation of tenants, and lowering it below the tenants that exist changes none of them.
+- **Enforcement**: `POST /api/v1/tenants` counts the tenant rows in the transaction that creates the tenant and answers 409 at the capacity, with `refuse` as the code and parameters (the `TenantLimit` of `store.CreateTenant`); the `actions.can_create` and `create_refusal` of `GET /api/v1/tenants` come from the same capacity. It limits only the creation of tenants: lowering it below the tenants that exist changes none of them, and they are read and renamed as before. The contract test is `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest` in `internal/testenv/extmodule/contract_tenant_capacity_test.go`.
 
 ## What the open-source code does not do
 
@@ -729,6 +729,6 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 6f958fd3176422bc648f064b01f409b354b8e8f04d6ad85228f58fbfb5209fa7 ### Count limits -->
 
-<!-- translation-source-sha256: 9243b8e18614eb6af13ea82f779ff3cd54db76d12ac3e3ec63fd8cf97630f12b ### Tenant capacity -->
+<!-- translation-source-sha256: d8e429fadcaeea395768b80475bb10e3c6dc54048cd2decbe71991175f4dd4c4 ### Tenant capacity -->
 
 <!-- translation-source-sha256: 3a9a24030110d056398b971f646b463c808967a03ef33c0b91a8c948e97d89ed ## What the open-source code does not do -->

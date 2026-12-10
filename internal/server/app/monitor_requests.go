@@ -172,9 +172,11 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	// check exempts this one ux.db argument from
 	// member_local_reads_outside_fanout (scripts/arch-constraints.md).
 	ctx := context.Background()
-	if err := readyDataFiles(ctx, a.store, a.log, dataFile{"ux.db", a.obs.UX()}, dataFile{"stats.db", a.ops.stats}); err != nil {
+	raise, err := readyDataFiles(ctx, a.store, a.log, dataFile{"ux.db", a.obs.UX()}, dataFile{"stats.db", a.ops.stats})
+	if err != nil {
 		return err
 	}
+	a.dataFileTenancy = raise
 	a.proxy.SetRequestSink(requestSink(a.obs.UX().Observe, a.ops.observeRequest, a.telemetry.exporter))
 	return nil
 }
