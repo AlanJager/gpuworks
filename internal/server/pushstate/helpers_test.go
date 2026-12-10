@@ -28,10 +28,14 @@ var errInjected = errors.New("injected failure")
 type faultyStore struct {
 	*store.Store
 	failWrites atomic.Int32
-	failLoad   atomic.Bool
-	writes     atomic.Int32
-	mu         sync.Mutex
-	batches    []*pstate.Batch
+	// failTable fails the next write whose batch writes this table, and
+	// only that one: a tick's own records (the term's first version
+	// markers, down records) do not take it.
+	failTable atomic.Pointer[pstate.OwnerKind]
+	failLoad  atomic.Bool
+	writes    atomic.Int32
+	mu        sync.Mutex
+	batches   []*pstate.Batch
 }
 
 func (f *faultyStore) WritePushedState(ctx context.Context, b *pstate.Batch) (pstate.Result, error) {
@@ -39,11 +43,23 @@ func (f *faultyStore) WritePushedState(ctx context.Context, b *pstate.Batch) (ps
 	f.mu.Lock()
 	f.batches = append(f.batches, b)
 	f.mu.Unlock()
+	if k := f.failTable.Load(); k != nil && writesTable(b, *k) && f.failTable.CompareAndSwap(k, nil) {
+		return pstate.Result{}, errInjected
+	}
 	if f.failWrites.Load() > 0 {
 		f.failWrites.Add(-1)
 		return pstate.Result{}, errInjected
 	}
 	return f.Store.WritePushedState(ctx, b)
+}
+
+func writesTable(b *pstate.Batch, k pstate.OwnerKind) bool {
+	for _, tw := range b.Tables {
+		if tw.Record.Owner == k.Owner && tw.Record.Kind == k.Kind {
+			return true
+		}
+	}
+	return false
 }
 
 func (f *faultyStore) LoadPushedState(ctx context.Context) (pstate.Snapshot, error) {
