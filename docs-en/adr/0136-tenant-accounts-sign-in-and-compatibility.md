@@ -44,9 +44,12 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
    2. Step 3 splits nothing out of `settings`. The sign-in policy is in `server.yaml` and belongs to the whole installation; per-tenant sign-in policies are decided separately when there is a need.
    3. `Host.Bus()` gets no tenant isolation. Topics that carry tenant-owned data put the tenant id on their events (as decision 9.4 and ADR 0100 decision 8 already require), and subscribers filter by tenant.
 
+10. **Modules read tenants through `Host`, and only read them.** A compiled module reads every tenant page by page in creation order with `Host.Tenants(ctx, cursor, limit)`, and one tenant by its slug with `Host.TenantBySlug(ctx, slug)`; it gets the id, slug, display name and creation time, nothing a tenant owns. Modules do not create, disable or rename tenants: that goes only through core routes (decision 5, ADR 0100), so a faulty module cannot make a tenant disappear or change its name. Both methods read the Store and must not be called from hooks; the tenant's state joins the same result with ADR 0100. A host read for plugins (`host.tenants`) waits for the first plugin package that needs it.
+
 ## Extension levels
 
 - Decision 6 only adds operations to `host.accounts` and methods to `Host`; existing operations keep their signatures and behaviour (ADR 0085 "Extension levels", item 7).
+- Decision 10 only adds two read methods to `Host`; later fields (such as the tenant's state) are added to the result, never to the signatures.
 - Decision 7 narrows which extension routes non-default tenants can reach; callers in the default tenant are not affected, and non-default tenants do not exist before step 3, so no existing caller's behaviour changes. An extension opens routes to tenants with the `Scope` of ADR 0101 step 5.
 
 ## Trade-offs
@@ -84,9 +87,9 @@ Step 3 of ADR 0094 gives sessions, credentials and sign-in a tenant, and lets th
 
 <!-- translation-source-sha256: 02084c2219c400e02ca7d2494843fc03d078d0cec2a9dc2899cf4c89e4ec5de9 ## Context -->
 
-<!-- translation-source-sha256: c6743c304e71688c225120b6f521b20dd170edb962089603e33da64f955d2817 ## Decision -->
+<!-- translation-source-sha256: 1d4e2d12be0c30791905a5e582a1b044736331b922395eb3391473e1d2b39897 ## Decision -->
 
-<!-- translation-source-sha256: 834e60a97a47c44eadab43aa086713695426a65236d50dab126ed201c824eea8 ## Extension levels -->
+<!-- translation-source-sha256: 0ab0000ad411d36216bdd6ed2cca3ae7138533875010d8d439dc69db2abaa298 ## Extension levels -->
 
 <!-- translation-source-sha256: e95e7db9da62afa2c160a6e6da17c3d247de3017ea804f157e3178a1e1c64da8 ## Trade-offs -->
 
