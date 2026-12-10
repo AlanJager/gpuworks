@@ -6,6 +6,8 @@ import {
   buildPayload,
   deploymentQuery,
   draftToFormValues,
+  kvBackendKey,
+  memoryTierEnabledField,
 } from "../src/pages/deploy/deployHelpers.ts";
 import { cloneIdentity, templateSpecKey } from "../src/pages/deploy/deployDraftValues.ts";
 import {
@@ -74,6 +76,82 @@ test("a dictionary key the deployment does not state is removed explicitly, not 
   for (const key of Object.keys(manualDraft.quick_params)) assert.ok(!unset.includes(key), key);
   // without the profile nothing is guessed
   assert.equal(draftToFormValues(manualDraft).max_num_seqs, undefined);
+});
+
+// The keys of vLLM's --speculative-config as a dspark template states it: the
+// draft lists them in template_param_keys, and quick_params names none of them.
+const speculativeKeys = ["speculative_algorithm", "speculative_draft_model", "speculative_tokens"];
+
+test("a key the template supplies stays unstated, so neither an edit nor a clone removes it", () => {
+  for (const key of speculativeKeys) assert.equal(draftToFormValues(manualDraft, vllm)[key], "", key);
+  const values = draftToFormValues(manualDraft, vllm, [], speculativeKeys);
+  for (const key of speculativeKeys) assert.equal(values[key], undefined, key);
+  assert.equal(values.max_num_seqs, "", "a key the template does not supply is cleared as before");
+  const clone = buildPayload(cloneIdentity(values), vllm).payload.quick_params_unset as string[];
+  for (const key of speculativeKeys) assert.ok(!clone.includes(key), key);
+  values.max_model_len = 4096;
+  const edit = editPayload(values, [], vllm, [], { request: manualDraft, locked: identity }) as Record<string, unknown>;
+  assert.equal((edit.quick_params as Record<string, unknown>).max_model_len, 4096);
+  for (const key of speculativeKeys) assert.ok(!(edit.quick_params_unset as string[]).includes(key), key);
+});
+
+test("a key the template supplies is still removed when the deployer clears it", () => {
+  const values = draftToFormValues(manualDraft, vllm, [], speculativeKeys);
+  values.speculative_algorithm = "";
+  const edit = editPayload(values, [], vllm, [], { request: manualDraft, locked: identity }) as Record<string, unknown>;
+  assert.ok((edit.quick_params_unset as string[]).includes("speculative_algorithm"));
+});
+
+test("a clone still removes a template parameter the deployment removed", () => {
+  // The deployer cleared the template's reasoning parser when creating, so the
+  // template snapshot no longer supplies it; a clone reads the template again.
+  const values = draftToFormValues(manualDraft, vllm, [], speculativeKeys);
+  const unset = buildPayload(cloneIdentity(values), vllm).payload.quick_params_unset as string[];
+  assert.ok(unset.includes("reasoning_parser"));
+});
+
+// A deployment on the disk tier whose request does not store the thread counts.
+const diskDraft = {
+  ...manualDraft,
+  quick_params: { ...manualDraft.quick_params, kv_offloading_size: 4, kv_disk_offload: true, shared_kv_dir: "/kv", kv_disk_limit_gib: 16 },
+};
+const diskTierKeys = ["kv_disk_offload", "shared_kv_dir", "kv_offload_read_threads", "kv_offload_write_threads", "kv_disk_limit_gib"];
+// The keys of a disk-tier --kv-transfer-config a template states.
+const templateDiskKeys = ["kv_disk_offload", "kv_offload_read_threads", "kv_offload_write_threads", "shared_kv_dir"];
+
+test("an edit that switches the disk tier off removes the whole tier, the keys it never stored included", () => {
+  for (const templateKeys of [[], templateDiskKeys]) {
+    const values = draftToFormValues(diskDraft, vllm, [], templateKeys);
+    values.kv_disk_offload = false;
+    const edit = editPayload(values, [], vllm, [], { request: diskDraft, locked: identity }) as Record<string, unknown>;
+    const unset = edit.quick_params_unset as string[];
+    for (const key of diskTierKeys) assert.ok(unset.includes(key), `${key}, template keys [${templateKeys}]`);
+  }
+});
+
+test("an edit that leaves the disk tier alone does not remove the thread counts the template supplies", () => {
+  const values = draftToFormValues(diskDraft, vllm, [], templateDiskKeys);
+  values.max_model_len = 4096;
+  const edit = editPayload(values, [], vllm, [], { request: diskDraft, locked: identity }) as Record<string, unknown>;
+  const unset = (edit.quick_params_unset as string[] | undefined) ?? [];
+  for (const key of diskTierKeys) assert.ok(!unset.includes(key), key);
+});
+
+test("an edit that switches the memory tier off removes every tier key", () => {
+  const values = draftToFormValues(diskDraft, vllm);
+  values[memoryTierEnabledField] = false;
+  const edit = editPayload(values, [], vllm, [], { request: diskDraft, locked: identity }) as Record<string, unknown>;
+  const unset = edit.quick_params_unset as string[];
+  for (const key of ["kv_offloading_size", ...diskTierKeys]) assert.ok(unset.includes(key), key);
+});
+
+test("an edit that selects a KV backend removes the native keys it replaces", () => {
+  const values = draftToFormValues(diskDraft, vllm);
+  values[kvBackendKey] = "lmcache";
+  const edit = editPayload(values, [], vllm, [], { request: diskDraft, locked: identity }) as Record<string, unknown>;
+  assert.equal((edit.quick_params as Record<string, unknown>)[kvBackendKey], "lmcache");
+  const unset = edit.quick_params_unset as string[];
+  for (const key of ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir"]) assert.ok(unset.includes(key), key);
 });
 
 test("a stored key the form stopped stating travels as an unset", () => {

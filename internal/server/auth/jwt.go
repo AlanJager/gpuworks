@@ -42,6 +42,11 @@ type Claims struct {
 	// server like TenantID and never signed; nil restricts nothing.
 	// Decide reads them.
 	Restrictions *ActionRestrictions `json:"-"`
+	// Reach is how far the request's credential reaches past what the
+	// user may (ActionReach), filled by the server for a platform token
+	// narrower than write and never signed; nil reaches everything the
+	// user may. Offers reads it; Decide does not.
+	Reach ActionReach `json:"-"`
 }
 
 // TokenSigner creates and validates compact HMAC-SHA256 bearer tokens.

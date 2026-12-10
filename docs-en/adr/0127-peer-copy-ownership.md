@@ -1,6 +1,6 @@
 # ADR 0127: A Peer Copy Is Held by the Process That Coordinates It; When the Coordinator Is Gone, the Server Holding the Target Node's Session Takes It Over, Keeps the Original Transfer, and Judges It Alive by the Receiver's Progress
 
-Date: 2026-12-05 · Status: accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented (#599)
+Date: 2026-12-05 · Status: accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented (#599); 2026-12-09 amendment (decision 5: the other endings use other codes instead of none, GWKS-1016) chosen by the product owner on 2026-12-09, proposed, implemented with the fix
 
 ## Background
 
@@ -33,7 +33,9 @@ One more fact shapes the takeover: agents handle RPCs on `context.Background()`,
 
 4. **A kept receiver is judged alive by its progress.** Once a receiver is kept, this process cannot know whether the source is still sending. The confirmation wait counts from the receiver's last progress: while its received bytes keep changing, the timer restarts; after a whole confirmation wait (`imageTransferConfirmWait` for images, `modelSyncConfirmationTimeout` for models, both 2 minutes) with no change and no verdict, the receiver is stopped, and the transfer ends with `PEER_TRANSFER_INTERRUPTED`. The stop is there so that a later retry starts from scratch; the agent releases the receiver only once its receive returns, so a retry that comes right after it and meets a receiver still stopping keeps it again, sees no progress, and ends with the code again after one confirmation wait. For models this rule applies to every kept receiver, not only at a takeover: no run of this term drives it, so its coordinator is not in this term either.
 
-5. **A source that does not come back ends the transfer with a code, and it can be retried.** If the row's recorded source node is offline at takeover, it gets 1 minute to come back (for a model, counted per row from when this term first saw it waiting). If it is still away, an image becomes `failed` and a model becomes `download_required`, both with `transfer_error_code` `PEER_TRANSFER_INTERRUPTED`, keeping the original source and rate for a retry. An operator's manual retry does not wait. Under this decision the code is used only when the source node really is offline; a source that is online but no longer has the image, or a takeover that keeps failing for the whole grace, gets wording without this code.
+5. **A source that does not come back ends the transfer with a code, and it can be retried.** If the row's recorded source node is offline at takeover, it gets 1 minute to come back (for a model, counted per row from when this term first saw it waiting). If it is still away, an image becomes `failed` and a model becomes `download_required`, both with `transfer_error_code` `PEER_TRANSFER_INTERRUPTED`, keeping the original source and rate for a retry. An operator's manual retry does not wait. Under this decision the code is used only when the source node really is offline; the other endings use other codes (amended 2026-12-09, GWKS-1016; the original said "wording without this code"): a source that is online but no longer has the image records `PEER_SOURCE_UNAVAILABLE`, and a takeover that keeps failing for the whole grace records `PEER_TAKEOVER_FAILED`.
+   - `PEER_SOURCE_DISCONNECTED` and `PEER_SOURCE_UNAVAILABLE` divide on whether the source started sending: a source whose session with the server coordinating the copy ends after the transfer started is `PEER_SOURCE_DISCONNECTED`; a source that was already offline, no longer held a complete copy or shared no storage-sync network with the target when it was chosen or before the copy started, or that went away between two relay-busy attempts, is `PEER_SOURCE_UNAVAILABLE`. A source that is offline at takeover still records `PEER_TRANSFER_INTERRUPTED` under this decision; a target node that goes offline between two attempts records `NODE_OFFLINE` on the target's row.
+   - Every peer transfer ending the server writes carries a code, with the English text only as the fallback ([ADR 0067](0067-runtime-outcomes-as-codes.md)); an unexpected failure records the fallback code `PEER_TRANSFER_FAILED`, whose reason is the English text. Failures the target node reports itself are outside this: they carry the node's own text, and the protocol has no code for them yet.
 
 6. **A coordinator that has ended writes nothing and starts no new transfer.**
    - Models: `cancelAll` forgets all of the term's runs as it cancels them and records that the term has ended (cleared when the next term begins), so a confirmation timer it left finds no run and cannot fail a transfer that the next term resumed under the same transfer id. The transfer loop checks that mark and the term's context under the `modelSyncRuns` lock; an operator's start does not carry the term's context, and it too cannot register a run after `cancelAll`.
@@ -67,10 +69,16 @@ One more fact shapes the takeover: agents handle RPCs on `context.Background()`,
 - If the target node never comes back, an image row ends by the existing 15-minute silence rule; a model row stays `syncing` until the target returns or an operator cancels, as other model states do while the target is offline.
 - New kinds of peer transfer follow the same rule: liveness is whether a coordinator in this process or term holds it, the server holding the target's session takes it over, and it keeps the original receiver and watches its progress.
 
-<!-- translation-source-sha256: e4f44847a4ff3e75a430ff99a1771d3edb2ddf8db25a5045074d8bbb8445809b # ADR 0127: A Peer Copy Is Held by the Process That Coordinates It; When the Coordinator Is Gone, the Server Holding the Target Node's Session Takes It Over, Keeps the Original Transfer, and Judges It Alive by the Receiver's Progress -->
+<!-- translation-source-sha256: 49ff5f9dbcd6fe51f4fa126019c0b1c32fc22d7a7737728b93ac32f927d0238f # ADR 0127: A Peer Copy Is Held by the Process That Coordinates It; When the Coordinator Is Gone, the Server Holding the Target Node's Session Takes It Over, Keeps the Original Transfer, and Judges It Alive by the Receiver's Progress -->
+
 <!-- translation-source-sha256: 22224950db2352068186ff9c5dc9a15dc36a37f626c8e2ac60bb78dd20aa3661 ## Background -->
-<!-- translation-source-sha256: 83bc03f924c1669fc7d7dfaf42eaab8974b0b927ae4ba5a6f6e60bb0c82130ab ## Decision -->
+
+<!-- translation-source-sha256: 8c72dada57aad6bcea385afb6b2ccb40e4c4b7eeaecd37c6a5a9499b0edb32c9 ## Decision -->
+
 <!-- translation-source-sha256: cbd004cdd87a898c3f53ba583853926e410c0c8f5643ff96091520aa1cb4fe2f ## Options Not Taken -->
+
 <!-- translation-source-sha256: b74d1b3f228c5f02e4129da07ac5a5556cd7d4db5a3fd69ec561def46dad4468 ## Cost (at 1000 Nodes / 3000 Instances) -->
+
 <!-- translation-source-sha256: 036f94d36eacbff1603411708bf48ad24982193a265e7709363fa8efb2a7ce89 ## Verification -->
+
 <!-- translation-source-sha256: 9a06e36f7a4870255b99c53cee3909784cc684c50ad5a5ff99da0d2601c61df8 ## Consequences -->

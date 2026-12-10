@@ -13,11 +13,14 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
 
 // ClusterBackupFormat is the archive layout this executable writes and reads.
@@ -40,14 +43,17 @@ const clusterBackupEnrollment = "cluster-enrollment"
 // the replication cache's copy (material-replicas), because a restored member
 // reads it there. They are copied as found; each is checked
 // against the manifest on restore, so a file that changed while it was read
-// is detected.
-var clusterBackupMaterialDirectories = []string{"benchmark-artifacts", "catalog-packages", "dl", "images", "material-replicas", "model-logos"}
+// is detected. Both lists are the registry's (memberdata.BackupUnderData).
+var clusterBackupMaterialDirectories, clusterBackupMaterialFiles = memberdata.BackupUnderDataNames()
 
-var clusterBackupMaterialFiles = []string{"ssh-hostkeys.json"}
+// clusterBackupOwnDirectories and clusterBackupOwnFiles are archived under
+// their own names, outside data/, and a restore puts them back there: the
+// master key and the cluster enrollment directory (memberdata.BackupOwnName).
+var clusterBackupOwnDirectories, clusterBackupOwnFiles = memberdata.BackupOwnNames()
 
 // clusterBackupExcluded names what an archive deliberately leaves out.
 var clusterBackupExcluded = []string{
-	"batch-files: batch inputs and results stay on the member that holds them",
+	"batch-files: the partial results of running batches and unfinished uploads",
 	"logs.db, metrics.db, stats.db, ux.db: per-member history that is not replicated",
 	"agent-upgrades: rebuilt from the executable",
 	"the other members' keys: they join the restored cluster again",
@@ -117,11 +123,13 @@ func validClusterBackupName(name string) bool {
 	if name == "" || name == clusterBackupManifestName || path.Clean(name) != name || path.IsAbs(name) || strings.HasPrefix(name, "../") || name == ".." || strings.ContainsRune(name, 0) {
 		return false
 	}
-	switch {
-	case name == clusterBackupDatabaseName, name == "master.key", name == "server.yaml":
+	if name == clusterBackupDatabaseName || name == "server.yaml" || slices.Contains(clusterBackupOwnFiles, name) {
 		return true
-	case strings.HasPrefix(name, clusterBackupEnrollment+"/"):
-		return path.Dir(name) == clusterBackupEnrollment
+	}
+	for _, directory := range clusterBackupOwnDirectories {
+		if strings.HasPrefix(name, directory+"/") {
+			return path.Dir(name) == directory
+		}
 	}
 	for _, directory := range clusterBackupMaterialDirectories {
 		if strings.HasPrefix(name, "data/"+directory+"/") {
@@ -170,6 +178,12 @@ func clusterBackupMaterial(dataDir string) ([]clusterBackupEntry, error) {
 			}
 			if directory == "model-logos" && api.IsModelLogoTemporary(entry.Name()) {
 				return nil // a crashed logo writer's leftover; no model refers to it
+			}
+			if directory == batchFileDirectory && !batch.IsFileID(entry.Name()) {
+				// A running batch's partial results change while they are
+				// read, and an unfinished upload is referenced by no row:
+				// only the committed files are material (ADR 0120 decision 1.7).
+				return nil
 			}
 			if !entry.Type().IsRegular() {
 				return fmt.Errorf("cluster backup refuses %s: not a regular file", current)

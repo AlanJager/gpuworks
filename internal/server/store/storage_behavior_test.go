@@ -340,7 +340,7 @@ func TestModelFileTasksForNodeIncludeWriterRowsWithStaging(t *testing.T) {
 	}
 	task := tasks[0]
 	identity := controlPlaneIdentityOf(t, st)
-	if task.Key != ModelFileKey(row.ID) || task.StorageID != f.nfs.ID || task.TargetPath != "Qwen/Qwen3-8B" ||
+	if task.Key != ModelFileKey(row.ID) || task.StorageID != f.nfs.ID || task.RelPath != "Qwen/Qwen3-8B" ||
 		task.Staging != ".gpuworks/incoming/"+identity.ID+"/Qwen/Qwen3-8B" || task.Cache {
 		t.Fatalf("writer task = %+v", task)
 	}

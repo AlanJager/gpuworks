@@ -49,7 +49,7 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	u, err := a.d.Store.AuthenticateUser(strings.TrimSpace(req.Username), req.Password)
-	finish(err == nil, time.Now().UTC())
+	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
@@ -412,7 +412,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, TenantID: uint(user.TenantID),
-			Restrictions: a.actionRestrictions()}, token: token}, nil
+			Restrictions: a.actionRestrictions(), Reach: newTokenReach(token, a.extensionEffects)}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
 	if err == nil {

@@ -84,7 +84,19 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 - The deploy form does not yet grey out an unsupported tier before evaluate: the field error evaluate returns already points at the key. Warning earlier would need the image DTO to carry these declarations, handled separately.
 - The endless rebuild when a startup failure cause repeats (the GWKS-592 comment) is not handled. That is general behaviour and is handled separately.
 
+## 2026-12-03 amendment: dGPU memory quotas
+
+1. `capabilities.dgpu: false` means an identified image version failed to enforce a dGPU memory quota during inference on real hardware. The runner matrix carries the declaration into the system catalog. Migration 302 adds a nullable boolean image column. Existing rows default to no declaration. An absent field leaves admission to the node capabilities, and an explicit `true` still requires the node checks. Schema 6 Omni declarations are persisted in the image column added by migration 290. Record the image, hardware, kernel source, date, and outcome as in decision 9. The per-card probe establishes the behavior of the path it exercises. Worker logs or allocation evidence establish an inference quota failure.
+2. Evaluation, creation, and instance launch read the same catalog fact. A refused request with a memory quota receives `DGPU_QUOTA_IMAGE_UNSUPPORTED`, and scheduling records `dgpu_quota_image_unsupported`. Running instances continue serving. The check applies when restart, recovery, scale-out, or editing creates an instance. Automatic image selection still follows release ordering and hardware compatibility. If the selected version declares a quota failure, evaluation asks the operator to choose another image or disable the quota. Undeclared older images have unknown quota behavior.
+3. The generator retains a superseded version with the declaration as `manual`, so a deployment that references the old version or one of its declared mirrors still sees the quota restriction. Each other version requires its own evidence.
+4. Schema 6 is the catalog with `vllm_omni`. Schema 7 adds `capabilities` and publishes the full catalog at `image_catalog_v7` in the signed index. The `image_catalog_v6` projection drops `capabilities` and preserves the Omni and KV declarations. Schema 5 also removes Omni, schema 4 removes KV offload, and schema 3 retains its existing selection behavior. Every projection is resealed with its own integrity hash and marked with its target schema. Schema 7 servers reject uploads of marked older projections to preserve the full declarations.
+
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
+
 <!-- translation-source-sha256: dd7a339445365b5d7bce308abccefb8ca5837c8483129a2b1214e0aa57216090 ## Background -->
+
 <!-- translation-source-sha256: 7cd92186d8866a454e9524274871640d6d904c19d87fd461af5aa69ee16ef290 ## Decision -->
-<!-- translation-source-sha256: dd701bcce00ce228cb3edd47cdcde64d894f8bafa32bdb2dd21323a3bc8589b7 ## Consequences -->
+
+<!-- translation-source-sha256: b118505c8fe1d9e3510f3318ba7a57efbf06395db4beaabe75655b1dd24b9b90 ## Consequences -->
+
+<!-- translation-source-sha256: 56d95888ec048abec960f061fe175212be627fd9dbb67f7b5431fde04c78eed2 ## 2026-12-03 amendment: dGPU memory quotas -->

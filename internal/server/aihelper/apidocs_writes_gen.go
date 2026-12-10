@@ -43,7 +43,7 @@ var writeRouteDocs = map[string]string{
 
 	"DELETE /api/v1/platform-tokens/{}": "吊销（删除）自己的令牌，立即生效，返回 204；不存在或属于别人回 404",
 
-	"DELETE /api/v1/plugins/overrides/{}": "撤回覆盖，所有者最后推送的限制重新生效，返回 204；不存在回 404 `PLUGIN_OVERRIDE_NOT_FOUND`",
+	"DELETE /api/v1/plugins/overrides/{}": "撤回覆盖，所有者最后推送的限制重新生效，返回 204；不存在回 404 `PLUGIN_OVERRIDE_NOT_FOUND`；本服务器的 leader 任期在提交前结束时回 503 `PLUGIN_STATE_TERM_ENDED`，覆盖仍生效",
 
 	"DELETE /api/v1/plugins/{}": "停止并卸载，删掉它推送的全部内容并重新应用保持，返回 204；`purge=true` 连数据目录（含快照）一起移到 `.trash/`，并删掉数据标记。`confirm` 必须是此刻卸载影响（`GET …/impact`）的 `confirm`：没带、带错，或预览之后影响变了（插件又推送了、换了版本），都回 409 `PLUGIN_UNINSTALL_CONFIRM_REQUIRED`，`params` 为 `{id, confirm, held_nodes, users_affected, caps_lifted, features_locked, banners, overrides}`（除 `id`、`confirm` 外都是计数），应答体另带 `impact`（与 `GET …/impact` 相同），什么都不删。不带 purge 卸载后包目录与数据仍在，此时再带 `purge=true` 卸载即清除它们",
 
@@ -125,7 +125,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/batches/{}/cancel": "取消任务，返回带 `cancelling` 状态的任务对象；只有 `validating` 和 `in_progress` 的任务可以取消（对象的 `cancellable` 为 `true`），已结束的或正在 `finalizing`（写结果文件）的任务返回 409 `BATCH_NOT_CANCELLABLE`",
 
-	"POST /api/v1/benchmarks": "创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的路径，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`（参数 `tokenizer_ref`）；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队)",
+	"POST /api/v1/benchmarks": "创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的 `artifact://` 引用（本成员还没有这个文件时从持有它的集群成员取回）或本 server 评测物料目录里已有的上传文件，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；从节点发压用 `artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`（参数均为 `tokenizer_ref`）；`search` 没有 `request_rates`（按并发发压）却设了只对按到达率发压生效的 `burstiness`、`max_in_flight` 或 `point_duration_s` 时 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE`（参数 `field`、`load_model`），什么都不写；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队)",
 
 	"POST /api/v1/benchmarks/datasets/import": "导入评测数据集（JSONL，最大 5 MiB）。每行可以是纯文本、`{\"prompt\":...}`、消息数组或 `{\"messages\":...}`，都转成消息格式返回；返回的数据集原样放进创建评测的 `dataset`（创建评测的请求体上限 15 MiB）。返回会超过 15 MiB 减 256 KiB 时不返回数据集，回 400 `BENCHMARK_DATASET_TOO_LARGE`（`params.bytes` 为转换后的字节数，`limit` 为上限，`samples` 为样本数），保证导入成功的数据集一定能创建评测",
 
@@ -133,7 +133,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/benchmarks/probe": "探测外部评测目标（连通性/鉴权）",
 
-	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer",
+	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer（`tokenizer.json` 或 tiktoken 词表，最大 20 MiB）；按内容命名保存，返回 `{\"tokenizer_ref\":\"artifact://<name>\",\"name\":\"<name>\"}`，同样的内容得到同样的名字",
 
 	"POST /api/v1/benchmarks/{}/cancel": "取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行",
 
@@ -144,6 +144,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/deployments/{}/catalog-template": "把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板)",
 
 	"POST /api/v1/deployments/{}/clone": "克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{\"name\": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。",
+
+	"POST /api/v1/deployments/{}/image-sources/refresh": "让部署按模板档位当前的镜像来源拉取镜像（只改部署快照里的来源，下次拉取生效，不重启实例）。只在部署的 `image_sources_outdated` 为 `true` 时可用，否则 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`；部署正在删除时 409 `DEPLOYMENT_DELETING`；期间快照被别的写入连续改动时 409 `DEPLOYMENT_CHANGED`；部署不存在 404。成功返回部署详情",
 
 	"POST /api/v1/deployments/{}/restart": "按当前配置重建部署，重置副本重试次数；请求体可选 `strategy`（默认 `rolling`，`all` 会中断服务）；见[重启策略](#重启策略)",
 
@@ -163,15 +165,15 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/deployments/{}/wake-on-request": "允许请求唤醒：解除该部署全部实例的保持休眠，不唤醒任何实例（休眠意图不变），并撤销部署整体的睡眠命令；返回 `{\"released\":[实例 UUID]}`，没有被保持的实例时为空列表。有解除时时间线记 `SLEEP_HOLD_RELEASED`（`instances`、`actor`）。部署不可睡 400（同休眠的码），部署不存在 404",
 
-	"POST /api/v1/diagnostics/bundles": "开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: \"running\"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING`",
+	"POST /api/v1/diagnostics/bundles": "开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: \"running\"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING`，本服务器此刻不在领导任期内（换主进行中或正在停止）503 `DIAGNOSTICS_COLLECTION_TERM_ENDED`。收集在发起时的领导任期内运行，不随请求结束",
 
 	"POST /api/v1/diagnostics/debug-session": "开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE`",
 
 	"POST /api/v1/evaluate": "显存估算、调度试算与获取预估（不创建部署）：响应的 `acquisition` 含 `present`（已持有模型、目标节点读得到的存储）、`targets`（节点取模型时可保存到的存储）、`providers`（模板的权重来源）、`image`，请求指定了节点时的 `nodes[]`，以及目标节点已知时模板组件的 `components[]`（见「评估请求与获取预估」）",
 
-	"POST /api/v1/experience/password": "为运行中的体验环境生成新密码，旧密码的会话随即失效；未运行时 409 `EXPERIENCE_FAILED`",
+	"POST /api/v1/experience/password": "为运行中的体验环境生成新密码，旧密码的会话随即失效；未运行时 409 `EXPERIENCE_FAILED`，集群上 409 `EXPERIENCE_CLUSTER_MEMBER`",
 
-	"POST /api/v1/experience/reset": "清空运行中体验环境的数据并重新启动，密码不变；未运行时 409 `EXPERIENCE_FAILED`",
+	"POST /api/v1/experience/reset": "清空运行中体验环境的数据并重新启动，密码不变；未运行时 409 `EXPERIENCE_FAILED`，集群上 409 `EXPERIENCE_CLUSTER_MEMBER`",
 
 	"POST /api/v1/images/import": "两种请求体：带 `schema_version` 的系统目录 manifest（schema 2/3，其他值 400），或社区/自定义添加用的 `{\"series\":[...]}`（不能写 `source=official`）。自定义添加的 JSON 按[请求体](api-conventions.md#请求体)规则读，未知键、类型错误、重复键回 `REQUEST_FIELD_*`；旧版导出文件里的旧键照收不用：系列的 `vendors`，每个版本的 `vendors`、`supported_gpus`、`unsupported_gpus` 与已移出目录的启动默认值（`command_mode`、`model_mount_path`、`entrypoint_display`、`cmd_display`、`env`、`docker_args`、`extra_mounts`，ADR 0031）；响应在 `{items, total}` 之外带 `ignored_keys`，按文件顺序列出收下未用的每个旧键的路径（如 `series[0].versions[1].env`），没有时为 `[]`。这些键保留到 ADR 0031 之前的版本不再支持为止，之后与其他未声明的键一样回 `REQUEST_FIELD_UNKNOWN`。YAML（`Content-Type` 为 YAML，或不是 JSON 的请求体）按同样的规则读：未知键、重复键、类型不对（含该写文本的地方写了列表或映射）回同样的 `REQUEST_FIELD_*` 与路径；YAML 只报出错的行，按值的种类、原文与目标类型仍定不下是同一行里哪一个（flow 写法）时，`params.field` 为 `body`，不带 `expected`",
 
@@ -287,9 +289,9 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/platform-tokens": "创建令牌：`{name, scope?: read|recoverable|write（默认 read；分别对应读操作、可恢复操作、所有操作）, expires_in_days?: 0–3650（0 不过期）}`，返回 201 `{token, item}`；`scope` 非法回 400 `PLATFORM_TOKEN_SCOPE_INVALID`",
 
-	"POST /api/v1/plugins/install": "请求体是 `.gwpkg` 本身（`application/octet-stream`）。没带或带错 `approve` 时回 409 `PLUGIN_APPROVAL_REQUIRED`，`params` 给出 `id`、`version`、`approve_hash` 以及它涵盖的 `permissions`、`roles`（逗号分隔），另有它与当前已装版本相比的差异（首次安装时相对于空）：`from_version`，`permissions_added`/`permissions_removed`（`权限=风险等级`），`roles_*`、`capabilities_*`（`名称@版本`）、`features_*`、`routes_*`（`方法 路径 访问级别`）、`host_setup_*`（`类型 vendor_id:product_id`）、`devices_*` 各一对 `_added`/`_removed`，以及 `ui_mode`、`isolation`（变了才是 `旧->新`），每个键都在、没有内容时为空串；什么都不装；带对了返回 `{plugin, previous?, unchanged}`。`enable` 缺省为 `false`；装在已启用的版本之上时保持启用",
+	"POST /api/v1/plugins/install": "请求体是 `.gwpkg` 本身（`application/octet-stream`）。没带或带错 `approve` 时回 409 `PLUGIN_APPROVAL_REQUIRED`，`params` 给出 `id`、`version`、`approve_hash` 以及它涵盖的 `permissions`、`roles`（逗号分隔），另有它与当前已装版本相比的差异（首次安装时相对于空）：`from_version`，`permissions_added`/`permissions_removed`（`权限=风险等级`），`roles_*`、`capabilities_*`（`名称@版本`）、`features_*`、`routes_*`（`方法 路径 访问级别`）、`host_setup_*`（`类型 vendor_id:product_id`）、`devices_*` 各一对 `_added`/`_removed`，以及 `ui_mode`、`isolation`（变了才是 `旧->新`），每个键都在、没有内容时为空串；什么都不装；带对了返回 `{plugin, previous?, unchanged}`。`enable` 缺省为 `false`；装在已启用的版本之上时保持启用。控制面集群上回 409 `PLUGIN_CLUSTER_UNSUPPORTED`（`params` 为 `{action:\"install\", id:\"\"}`），不读请求体、什么都不装（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 的修订（2026-12-09））",
 
-	"POST /api/v1/plugins/overrides": "请求体 `{owner, kind, entry, action, value?, reason}`：放松插件 `owner` 推送的一条限制，返回 201 与覆盖本身。`kind` 为 `node_holds`（`entry` 是十进制节点 id，`action` 只能是 `delete`）或 `fleet_capacity`（`entry` 是 `max_nodes_with_cards` 或 `max_cards`，`action` 为 `delete`，或带调高后上限 `value` 的 `loosen`）；`reason` 必填，最多 1024 字节。字段缺失或格式不对回 400 `FIELD_INVALID`；不满足覆盖规则回 422 `PLUGIN_OVERRIDE_REJECTED`（`params.rule`：`not_restrict`、`no_entry`、`action`、`not_looser`，`reason` 超过 1024 字节为 `reason`，提交前插件又推送改了这一条为 `superseded`）",
+	"POST /api/v1/plugins/overrides": "请求体 `{owner, kind, entry, action, value?, reason}`：放松插件 `owner` 推送的一条限制，返回 201 与覆盖本身。`kind` 为 `node_holds`（`entry` 是十进制节点 id，`action` 只能是 `delete`）或 `fleet_capacity`（`entry` 是 `max_nodes_with_cards` 或 `max_cards`，`action` 为 `delete`，或带调高后上限 `value` 的 `loosen`）；`reason` 必填，最多 1024 字节。字段缺失或格式不对回 400 `FIELD_INVALID`；不满足覆盖规则回 422 `PLUGIN_OVERRIDE_REJECTED`（`params.rule`：`not_restrict`、`no_entry`、`action`、`not_looser`，`reason` 超过 1024 字节为 `reason`，提交前插件又推送改了这一条为 `superseded`）；本服务器的 leader 任期在提交前结束时回 503 `PLUGIN_STATE_TERM_ENDED`，什么都没写，向当前的 leader 重新提交",
 
 	"POST /api/v1/plugins/{}/disable": "停止并不再启动，返回该包；它推送的表照常执行，并按掉线计算宽限",
 
@@ -299,7 +301,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/plugins/{}/rollback": "回到上一版本（列表的 `previous`）并在启用时启动它，返回该包。`restore_state=true` 同时从该版本的快照恢复数据与数据标记",
 
-	"POST /api/v1/plugins/{}/upgrade": "请求体是新版本的 `.gwpkg`。没带或带错 `approve` 时回 409 `PLUGIN_APPROVAL_REQUIRED`，`params` 与安装相同，另带与已安装版本的差异 `from_version`、`permissions_added`/`_removed`（`权限=风险`）以及角色、能力、功能、路由、主机步骤、设备各一对 `_added`/`_removed` 和 `ui_mode`、`isolation`（变了时为 `旧->新`），什么都不变；批准值未变且站点设了 `plugins.policy.auto_approve_unchanged` 时不需要 `approve`。批准后停止旧版本、快照数据、启动新版本，新版本在线满 60 秒后返回 `{plugin, previous, auto_approved, unchanged}`；没通过时自动回滚，回 422 `PLUGIN_UPGRADE_ROLLED_BACK{id, version, previous, cause_code}`（`cause_code` 是失败的码，被停用、卸载或 server 停止提前结束时为 `PLUGIN_UPGRADE_CANCELLED`）。同步返回，最长约 80 秒",
+	"POST /api/v1/plugins/{}/upgrade": "请求体是新版本的 `.gwpkg`。没带或带错 `approve` 时回 409 `PLUGIN_APPROVAL_REQUIRED`，`params` 与安装相同，另带与已安装版本的差异 `from_version`、`permissions_added`/`_removed`（`权限=风险`）以及角色、能力、功能、路由、主机步骤、设备各一对 `_added`/`_removed` 和 `ui_mode`、`isolation`（变了时为 `旧->新`），什么都不变；批准值未变且站点设了 `plugins.policy.auto_approve_unchanged` 时不需要 `approve`。批准后停止旧版本、快照数据、启动新版本，新版本在线满 60 秒后返回 `{plugin, previous, auto_approved, unchanged}`；没通过时自动回滚，回 422 `PLUGIN_UPGRADE_ROLLED_BACK{id, version, previous, cause_code}`（`cause_code` 是失败的码，被停用、卸载或 server 停止提前结束时为 `PLUGIN_UPGRADE_CANCELLED`）。同步返回，最长约 80 秒。控制面集群上回 409 `PLUGIN_CLUSTER_UNSUPPORTED{action:\"upgrade\", id}`，不读请求体、什么都不改",
 
 	"POST /api/v1/priority-classes": "新建优先级 `{\"name\":\"gold\",\"display_name\":\"Gold\",\"description\":\"\",\"value\":30}`：`name` 为小写字母、数字和连字符并以字母开头、最多 32 个字符，`value` 必填且在范围内，否则 400 `PRIORITY_CLASS_INVALID`（`params.field`）；同名 409 `PRIORITY_CLASS_EXISTS`。返回 201 与新的优先级",
 
@@ -332,6 +334,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/pull/sync-groups": "新建同步组（节点条件选择成员，限速可选）",
 
 	"POST /api/v1/server/outbound-policy/check": "只读检查 `{hosts:[]}` 中的纯主机名或 IP，返回 `{items:[{host,status}],total}`，状态为 `allowed` / `needs_allow` / `blocked` / `unresolved`。最多 32 项、每项 253 字节、请求体 16 KiB，总超时 10 秒；拒绝 URL、端口、CIDR 和嵌入凭据。只做 DNS 与当前出站策略检查，不连接上游、不写白名单，也不证明来源可达。非法请求返回 400 `SERVER_OUTBOUND_POLICY_INVALID`；不返回 DNS 地址或解析细节",
+
+	"POST /api/v1/server/restart": "让服务管理器重启 server，202 `{\"status\":\"restarting\"}`；没有服务管理器时 409 `SERVER_RESTART_MANUAL`（`command`）。控制面集群的成员上 409 `SERVER_SETTING_PER_MEMBER`（`setting` 为 `restart`，`config_path`）：成员经自己的服务单元逐台重启，不重启任何成员",
 
 	"POST /api/v1/slurm/clusters": "创建条目：`{name, server_url, run_as?(root), account_user?, install_dir?(/var/lib/gpuworks), script_dir?(/opt/gpuworks-slurm), sbatch_args?, idle_return_seconds?(60), pending_timeout_seconds?(600), provider_id?, provider_cluster_id?}`，`provider_*` 要同时给（云账号的 HPC 集群，同一集群只能建一个条目，否则 409 `SLURM_CLUSTER_SOURCE_TAKEN`）；参数不可用回 400 `SLURM_CLUSTER_INVALID`（`params.field`、`params.reason`），重名回 409 `SLURM_CLUSTER_NAME_TAKEN`；返回 201 与列表里的一项（含三条命令）",
 
@@ -413,7 +417,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/deployments/{}/yield-policy": "设置出让策略与参数：请求体 `{\"policy\":\"timeslice\",\"idle_sec\":30,\"sleep_level\":\"auto\",\"max_serve_sec\":120,\"unfinished\":\"wait\",\"unfinished_wait_sec\":30,\"hold_max_sec\":600}`，`policy`（`never` / `idle` / `timeslice` / `anytime`）必填，其余都可省略，省略的取该策略的默认值，不适用的被忽略。200 返回存下的策略，不适用的参数不出现；设为 `idle` 而卡上已有另一个 `idle` 部署时多一个 `idle_neighbours`。没有 `policy`（`{}`，或只带参数）、取值不合法或越界 400 `YIELD_POLICY_INVALID`（`params.field`、`reason`：`required` / `invalid_value` / `out_of_range`，越界另带 `minimum`、`maximum`）；策略不是 `never` 而部署不可休眠 400 `SLEEP_NOT_ENABLED` / `SLEEP_ENGINE_UNSUPPORTED`；多机或 PD 部署设 `never` 以外的策略 400 `YIELD_POLICY_SHAPE`；见[出让策略](#出让策略)",
 
-	"PUT /api/v1/experience/enabled": "开关体验环境 `{\"enabled\":true|false}`：开启时清空上次数据、生成新密码并启动，已在运行则不变；关闭时停止进程。返回状态；缺少、为 null 或请求体不是合法 JSON 时 400 `EXPERIENCE_INVALID`，不是布尔值时 400 `REQUEST_FIELD_TYPE`（`params.field` 为 `enabled`），端口被其他程序占用时 409 `EXPERIENCE_PORT_IN_USE`（`params.port`），其他启动失败 409 `EXPERIENCE_FAILED`（`params.reason`）",
+	"PUT /api/v1/experience/enabled": "开关体验环境 `{\"enabled\":true|false}`：开启时清空上次数据、生成新密码并启动，已在运行则不变；关闭时停止进程。返回状态；缺少、为 null 或请求体不是合法 JSON 时 400 `EXPERIENCE_INVALID`，不是布尔值时 400 `REQUEST_FIELD_TYPE`（`params.field` 为 `enabled`），端口被其他程序占用时 409 `EXPERIENCE_PORT_IN_USE`（`params.port`），其他启动失败 409 `EXPERIENCE_FAILED`（`params.reason`）；集群上 409 `EXPERIENCE_CLUSTER_MEMBER`",
 
 	"PUT /api/v1/kube/clusters/{}": "修改条目：请求体字段都可选，省略表示不改，空字符串表示清空：`name, node_selector, agent_image, agent_image_source, image_pull_secret, runtime_class, containerd_socket, api_server, engine_ports, idle_return_seconds, priority, allow_preemption`，另可带 `confirm_drop_instances`（布尔，默认 false，不是条目的设置）；未知字段回 400，`namespace`、`server_url`、`state_dir` 创建后固定，不能改；云条目按节点池选节点，改动 `node_selector` 回 400 `KUBE_CLUSTER_INVALID`（改节点池用 `PUT …/pools`）。`node_selector` 改了、让仍有实例运行的节点退出选择时，server 请条目里一个在线 agent 读取这些节点判断，未确认回 409 `KUBE_SELECTION_DROPS_INSTANCES`（参数同 `PUT …/pools`），带 `confirm_drop_instances: true` 重发才保存，server 先请求停止退出节点上的实例再保存（语义同 `PUT …/pools`）；选择没变不询问、不停任何实例。校验同创建：回 400 `KUBE_CLUSTER_INVALID`（`field`、`reason`），重名回 409 `KUBE_CLUSTER_NAME_TAKEN`，uuid 不存在回 404。返回 `{cluster, changed, reapply, commands, stopped_instances, warnings}`：`cluster` 同 GET 列表的一项，`changed` 是改动了的字段的 JSON 名（升序），`reapply` 为 true 表示 manifest 变了、集群里仍跑旧的，要再应用一次才生效；`commands`（只给管理员，手动建且未吊销的条目）是一行 kubectl 命令：`kubectl delete priorityclass gpuworks-inference-<命名空间> --ignore-not-found && <apply 命令>`（Kubernetes 不能原地改 PriorityClass 的数值与 `preemptionPolicy`，之前的优先级改动也可能还没应用）；manifest 没变时为空；`stopped_instances` 是确认后被请求停止的实例（`instance_uuid`、`deployment`、`node_uuid`），没有时为空数组；`warnings` 是允许保存但需要知道的事（每项 `code`、`params`，没有时为空数组）：改 `engine_ports` 后若运行中实例占用的端口落在新范围之外，带一条 `KUBE_ENGINE_PORTS_OUTSIDE`（`range`：新范围；`instances`：每项 `instance_uuid`、`deployment`、落在范围外的 `ports`），保存照常成功、这些实例保留原端口。云条目用 `POST …/apply` 应用，server 自己先删后建变了的 PriorityClass。`runtime_class`、`engine_ports`、`idle_return_seconds` 不在 manifest 里：保存后 server 立即把它们发给条目的在线 agent（离线的重连时取到），不用重新应用、不重启 agent，所以只改这三项时 `reapply` 为 false、`commands` 为空；新值对之后起的实例 Pod、之后分配的实例端口与之后的归还判断生效，已经在跑的实例不变（含端口落在新范围之外的实例，见 `warnings`）",
 
@@ -460,6 +464,8 @@ var writeRouteDocs = map[string]string{
 	"PUT /api/v1/pull/source-rules/{}": "整体替换一条规则",
 
 	"PUT /api/v1/pull/sync-groups/{}": "整体替换同步组",
+
+	"PUT /api/v1/server/listen": "保存监听地址 `{console, agent, gateway}` 到 server.yaml，重启后生效，返回同 GET。不合法 400 `SERVER_LISTEN_INVALID`，不是本机地址 400 `SERVER_LISTEN_NOT_LOCAL`，保存后本次请求所用的地址不再提供控制台 400 `SERVER_LISTEN_LOCKOUT`，没有 server.yaml 或被 `--addr` 覆盖 409 `SERVER_LISTEN_READ_ONLY`。控制面集群的成员上 409 `SERVER_SETTING_PER_MEMBER`（`setting` 为 `listen`，`config_path` 为本成员的 server.yaml）：监听地址是每个成员自己的，请求落在哪个成员由集群决定，所以在该成员主机上改它的 server.yaml，再逐台重启成员；什么都不改",
 
 	"PUT /api/v1/server/outbound-policy": "原子保存全部必填的 `restrict_private_hosts`、`allow_private_hosts` 与 `revision`，返回更新后的策略；写入 server.yaml 后立即生效。400 `SERVER_OUTBOUND_POLICY_INVALID`，409 `SERVER_OUTBOUND_POLICY_CONFLICT` / `SERVER_OUTBOUND_POLICY_READ_ONLY`，503 `SERVER_OUTBOUND_POLICY_UNAVAILABLE`；保留其他配置及注释，不支持安全编辑的文件保持原样",
 

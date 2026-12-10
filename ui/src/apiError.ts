@@ -166,10 +166,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
-  const text = t(`apiError.${error.code}`, {
-    ...params,
-    defaultValue: error.fallback || error.code,
-  });
+  const key = `apiError.${error.code}`;
+  // Deploy-scoped codes must reach this renderer. Direct common lookups in
+  // instance events and schedule history still require common translations.
+  const text = t(key, { ...params, defaultValue: "" })
+    || t(`deploy:${key}`, { ...params, defaultValue: error.fallback || error.code });
   if (error.code === "DEPLOYMENT_NEVER_FITS") {
     // The server decides whether the estimate alone is what refused the node.
     const tDeploy = (key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options });

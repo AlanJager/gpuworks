@@ -76,6 +76,8 @@ When the agent can tell whether the toolkit belongs to the GPU Operator or is in
 
 When enrollment is refused, besides logging it the agent records a Warning event on its own Pod (reason `GpuworksEnrollRefused`) stating the refusal reason and what to do about it; it appears in the Events section of `kubectl describe pod -n <namespace> <agent Pod>`, so there is no need to dig through the agent log. While the same refusal persists the event is refreshed every 10 minutes, and a changed reason (for example another entry now holding the node) is written at once. Writing events needs `create` on `events` in the manifest's Role (in the agent's own namespace only); a cluster connected with an older manifest gets this permission only after `kubectl apply` again, and without it the event is simply missing while enrollment retries are unaffected.
 
+At startup, if the state directory already contains a host-installed `gpuworks-agent.conf` (or inspecting that path fails), the DaemonSet agent refuses to start instead of silently inheriting the standalone node's token, writes the reason to `/dev/termination-log`, and records a Warning event on its Pod (reason `GpuworksHostAgentConflict`). If `agent.lock` in the state directory is held by another process (a running host agent, or a previous agent Pod still shutting down during a rolling update or forced deletion), the agent also refuses to start and records a Warning event (reason `GpuworksStateDirLocked`); when it is only a previous Pod exiting, the new Pod recovers on the kubelet's next restart. Both events use the same `create` permission on `events`.
+
 When one Kubernetes cluster is connected through two entries, **give the two entries different namespaces**: the manifest's objects are named by namespace, so in the same namespace the later apply overwrites the earlier one and the first entry's nodes quietly move to the second. Entries that may be of the same cluster and use the same namespace are marked “Shared namespace”: a cluster connected on its own next to its name in its row of the list, a cluster connected from a cloud account in its group's header (an entry no node has joined yet may be of any cluster and counts; entries known to be of different clusters are not marked). The namespace cannot change after creation: delete one of the entries and create it again with another namespace.
 
 ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits
@@ -129,7 +131,7 @@ The agent uses the node's own DNS (`dnsPolicy: Default`), like an agent installe
 
 1. On the “External Platforms” page, click “Add External Platform” at the top right and, under “External platform”, choose “Kubernetes cluster” (a self-managed cluster, and a cluster on a cloud that has no account to connect, both go this way); the “Kubernetes cluster” card under “Quick Connect” (shown to administrators only) opens the same dialog with this already chosen. In the dialog, fill in the name and the “Management node address” (the address the agents in the cluster connect to the GPUWorks management node at; it must be reachable from the cluster's Pods, and is not the Kubernetes API server's address), and optionally the node selector (for example `nvidia.com/gpu.present=true`; empty means all nodes). There is no vendor field: the agent on each node detects its accelerator itself, so one entry is enough for a cluster with nodes from several vendors; nodes with no accelerator, or one of an unsupported vendor, stay in stand-by and do not become platform nodes.
 2. Options under “Advanced”:
-   - State directory: the agent's directory on the node, `/opt/gpuworks` by default. When a gpuworks agent is already installed on the node, use a different directory (for example `/opt/gpuworks-kube`) so the two do not interfere.
+   - State directory: the agent's directory on the node, `/opt/gpuworks` by default. When a host gpuworks agent is already installed on the node, use a different directory (for example `/opt/gpuworks-kube`), or uninstall the host agent first (`gpuworks-agent uninstall` — or, if it is no longer used and its binary was removed, delete the leftover `gpuworks-agent.conf` directly) and remove the standalone node in the console: a DaemonSet agent starting with a connect token refuses to start and records `GpuworksHostAgentConflict` whenever `gpuworks-agent.conf` is present in its state directory, rather than reusing the standalone token. On a node that shares a state directory with a host agent and previously inherited its token, the agent refuses startup and goes offline immediately on start (including right after an in-place upgrade) without rolling back automatically, and recovers once cleaned up or moved to a separate state directory.
    - containerd socket: when empty, the agent finds it itself (the default locations of containerd, k3s, RKE2, and microk8s); fill it in if it is installed elsewhere.
    - API server address: only for clusters where nothing on the node provides Service addresses (no kube-proxy or replacement, such as KubeEdge or OpenYurt edge nodes). Write it as `https://host:port`; the address must be in the API server's certificate. When empty, the agent reaches the API server through the cluster's `kubernetes` Service.
    - Agent image registry: new manual connections default to Huawei Cloud SWR; Docker Hub and quay.io remain available, and cloud-account connections retain their regional suggestion. Existing entries keep their saved source, historical blank sources still mean Docker Hub, and custom images take precedence. The image's tag is the version of the agent's runtime (such as `r1`) and does not follow the server's version; see "Upgrade the agent" below.
@@ -227,12 +229,21 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 - The agent runs privileged with hostNetwork and hostPID (required for probing and for running nerdctl and mount through the node's mount namespace).
 
 <!-- translation-source-sha256: c107c9747310435f7034ddb2b3d00d1996c7517337d7cddcaca80a26d1fc7cd1 # Connect a Kubernetes Cluster -->
+
 <!-- translation-source-sha256: 11e9890c7d7304cdf9f689086fd1be86f5a1001add2d4d1821c457ee33afd050 ## How It Works -->
+
 <!-- translation-source-sha256: c3dac868c063bf015effc769d973ca3fbe8a0315b8bdb143f4f466dbc88891c2 ## Coexisting with Other Workloads in the Cluster -->
-<!-- translation-source-sha256: d1c772d60d54cab145763c6464f7e7666a10676b3be6d75c241e5244c9f5f255 ## Accelerator Vendor: Detected Automatically -->
+
+<!-- translation-source-sha256: 1e04230dbb81b39519c50441df969f7fdb404f68579cd689615b6726b1aa953d ## Accelerator Vendor: Detected Automatically -->
+
 <!-- translation-source-sha256: ee5ae6f24d432ac574c798552019a95644537fcf4671396768e1b21ceab9347e ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits -->
-<!-- translation-source-sha256: d20d4c0f8c2e78319ae50701aa6d97613735563741ce32fe46b1b986dae880ed ## Connect -->
+
+<!-- translation-source-sha256: 95b69056124824a105521a2da06c554401120e672af9addff08b21c72af3e25f ## Connect -->
+
 <!-- translation-source-sha256: 2cd82a06ab10cbcdbf13958d7e2f92b75b15ca98c8018657e47c1af757310e38 ## Edit a Cluster Entry -->
+
 <!-- translation-source-sha256: 59a9c21dc813c1598734993676ca61a02fba23151864bf705b6c1b4b2c08927d ## Uninstall -->
+
 <!-- translation-source-sha256: 19553e4acd988f22407a83aa797aa8c672d0a8ebc7974ed4b653c6c426ff23ab ## Day-to-Day Operations -->
+
 <!-- translation-source-sha256: 1f4eb435d659b31009373d29f14146f7923ad4aadb2e8102b102933db8df9e77 ## Limitations -->

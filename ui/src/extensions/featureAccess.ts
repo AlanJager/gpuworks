@@ -52,6 +52,7 @@ function subscribe(listener: () => void) {
  * rejects.
  */
 export function loadConsoleManifest(): Promise<boolean> {
+  watchManifest();
   const mine = ++generation;
   if (snapshot.status !== "ready") publish({ ...snapshot, status: "loading" });
   return consoleManifestApi.manifest().then(
@@ -71,6 +72,62 @@ export function loadConsoleManifest(): Promise<boolean> {
       return false;
     },
   );
+}
+
+/**
+ * MANIFEST_REFRESH_MS is how often a visible console reads the manifest again,
+ * so what the server makes available reaches a page that is left open:
+ * another tab, another browser or another user changed it, or a limit ended
+ * or began with time. A hidden page does not read; it reads once on showing
+ * again.
+ */
+export const MANIFEST_REFRESH_MS = 60_000;
+
+/** MANIFEST_CHANNEL links the console's pages in one browser. */
+export const MANIFEST_CHANNEL = "gpuworks-console-manifest";
+
+let stopWatching: (() => void) | undefined;
+/** channel is the open link to the other pages while the manifest is watched. */
+let channel: BroadcastChannel | undefined;
+
+function pageVisible(): boolean {
+  return typeof document === "undefined" || document.visibilityState !== "hidden";
+}
+
+/**
+ * watchManifest keeps the manifest fresh once something has read it: a read
+ * when the page shows again, a read every MANIFEST_REFRESH_MS while it shows,
+ * and a read when another page of this browser says it changed what the
+ * server makes available (refreshConsoleManifest). A hidden page reads on
+ * none of them until it shows.
+ */
+function watchManifest() {
+  if (stopWatching || typeof document === "undefined") return;
+  const reread = () => { if (pageVisible()) void loadConsoleManifest(); };
+  document.addEventListener("visibilitychange", reread);
+  const timer = setInterval(reread, MANIFEST_REFRESH_MS);
+  const peers = typeof BroadcastChannel === "undefined" ? undefined : new BroadcastChannel(MANIFEST_CHANNEL);
+  if (peers) peers.onmessage = reread;
+  channel = peers;
+  stopWatching = () => {
+    document.removeEventListener("visibilitychange", reread);
+    clearInterval(timer);
+    peers?.close();
+    channel = undefined;
+    stopWatching = undefined;
+  };
+}
+
+/**
+ * refreshConsoleManifest reads the manifest again after this page changed what
+ * the server makes available, and once the new answer is shown tells the other
+ * pages of this browser to read it too. It resolves as loadConsoleManifest.
+ */
+export function refreshConsoleManifest(): Promise<boolean> {
+  return loadConsoleManifest().then((shown) => {
+    if (shown) channel?.postMessage("changed");
+    return shown;
+  });
 }
 
 const knownPlatformAccess: ReadonlySet<string> = new Set<ConsolePlatform["access"]>(["growth_refused", "read_only", "locked"]);
@@ -150,6 +207,7 @@ export function useConsolePlatform(): PlatformState {
 
 /** resetConsoleManifestForTest forgets the manifest, so the next test reads it again. */
 export function resetConsoleManifestForTest() {
+  stopWatching?.();
   generation++;
   publish({ status: "idle", features: new Map(), banners: NO_BANNERS });
 }

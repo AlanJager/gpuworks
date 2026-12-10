@@ -29,6 +29,8 @@ The `tenantguard` build tag (`TEST_TAGS` in the Makefile) compiles the store's d
 
 The cluster engine's tagged tests (`make test-dqlite-engine`, `-tags dqlite,nosqlite3`) need `GPUWORKS_DQLITE_BIN` to name the database helper. A few cases in `internal/server/cluster` verify the behaviour of the patched go-dqlite client, while this repository's `go.mod` uses the unpatched release. Those cases first run a probe, which needs no helper, to tell which client is linked: with the patched client they run as usual; with the unpatched one and `GPUWORKS_DQLITE_CLIENT=upstream` they skip and state the reason; with the unpatched one and no such setting they fail, whatever `GPUWORKS_TEST_STRICT` says. `make test-dqlite-engine` sets `upstream` by default (`DQLITE_CLIENT=` removes it), runs with `-v`, reports the number of such skips at the end and keeps the full output in `bin/test-dqlite-engine.log`; these cases really run in the CI of the build with the cluster runtime, where such a skip fails the job. CI's `make test-dqlite-client` runs only the probe, in seconds, and checks that it reaches a verdict and finds the unpatched client under this repository's `go.mod` (the amendment to ADR 0080 decision 6).
 
+`make test-ha-guards` runs the high-availability guards: the cases only a build with the cluster runtime has, that is every case in a file the `dqlite` tag brings in, the control-plane handover matrix among them (`hamatrix` tag, over an hour per run). It adds `tenantguard` and runs against the helper `GPUWORKS_DQLITE_BIN` names and the patched go-dqlite client in the directory `GPUWORKS_DQLITE_CLIENT_MODULE` (a workspace replace takes the place of the release in `go.mod`), with `GPUWORKS_TEST_STRICT=1`, so a missing helper, client or host capability fails. A guard that skipped proves nothing: `scripts/ha_guards.py` fails the whole run when any guard skipped (top-level or subtest) or reported no result; cells of the handover matrix judged NO-DATA pass as usual and are only listed (see "HA Matrix: Launches Refused for a Taken Host Port" below). `HA_GUARDS_PART=matrix` runs only the handover matrix's files, `rest` the other guards, and the default `all` both. The host needs Linux, a non-root account, a non-loopback IPv4 address and `ss`. GitHub's merge queue runs the two parts on two self-hosted runners labelled `ha-helper` (`.github/workflows/ha-guards.yml`), with the helper and the client fetched from a private location by this tree's helper protocol version (`cluster.HelperProtocolVersion`; `python3 scripts/ha_guards.py fetch`, the location in a repository secret); CI on pull requests uses no secret and no self-hosted runner and does not run it. `make check-ci-yaml` guards the job: its trigger, runner label, both parts, the fetch step and the target cannot be removed, and the job cannot be made optional or allowed to fail.
+
 Before committing, also run `go test -race` for relevant packages, perform compile-only checks (compile without executing) for test suites with explicit build tags, and run
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
@@ -331,6 +333,7 @@ triggered by pull requests that touch the docs; it fetches the OINK theme from t
 `ui-check.yml` (the UI walk, triggered by pull requests that touch the UI and nightly, with the report
 uploaded as an artifact) and `release.yml` (release packages, see the
 [release guide](release.md#github-actions-发布)). L4 still runs only in GitLab.
+`ha-guards.yml` has no GitLab counterpart: it runs the high-availability guards (`make test-ha-guards`, see above) in the merge queue only, with a repository secret and self-hosted runners labelled `ha-helper`.
 
 The scripts read CI-neutral variable names: `GPUWORKS_BUILD_COMMIT` (the commit built), `GPUWORKS_BUILT_AT`
 (one build time shared by every job of a run) and `GPUWORKS_ARCH_BASELINE` (the merge request's base commit,
@@ -550,20 +553,37 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 `artifacts/archive/` when the work is closed out). Current documentation only links to this evidence.
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
-<!-- translation-source-sha256: a572ddc1a1f8c6a527179a436644ea702bad6bee064db27f1fea4ee65d3cb804 ## L1–L4 -->
+
+<!-- translation-source-sha256: fbb4319ad988423e013b6443c01a4c4e26a9f5412fcd62dbd4fca719329ba2dd ## L1–L4 -->
+
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
+
 <!-- translation-source-sha256: e51a7efca10d6542f3ba712e63f0ddee60bb9cf02af942428729ef828901ec18 ## Load Tests (Outside the Default Suite) -->
+
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
+
 <!-- translation-source-sha256: c79d7d79f17001e4b3619e346b8d86284cd5eaef6a1f150cb33a50890d0b4bda ### Disconnects and Reconnects -->
+
 <!-- translation-source-sha256: 2d40e123b208041b994b40e1cee382787be77291c0ab8c8f14c38eb24f432e15 ### Single-Process Teardown -->
+
 <!-- translation-source-sha256: 5c3e60a90cab0e3fbfb98c31b738915fd326f9056c1c12c2f97956fef4febd32 ### List Responses During Onboarding -->
+
 <!-- translation-source-sha256: 86a7d492ecd7cba3c0d779343b3d51cdcd2187b7075ea9457ac6ddb1578ec2c3 ### Scaling and Prerequisites -->
+
 <!-- translation-source-sha256: 79d788f9b325de50911bbacf523a0afcf302fb0dc53149802e23a6235b44e64b ## Public Access (expose) -->
+
 <!-- translation-source-sha256: 0426b0c7a4ab427bc3185f1dc5d7816fb14148afee8b203704dfb8d892842c04 ## HA Matrix: Launches Refused for a Taken Host Port -->
+
 <!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
+
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
-<!-- translation-source-sha256: c89370c750fe3b52e5de358ab0f7b805685a573ea39ee7060f7096b48de0c1c5 ## GitHub Actions Mirror Gates -->
+
+<!-- translation-source-sha256: 6f6bfd2165be4e0d7fade0e1daedf111a7a290e12ca72e41d5482f9bfd8d1a1f ## GitHub Actions Mirror Gates -->
+
 <!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
+
 <!-- translation-source-sha256: 28e38a75599bd1817d3814cfe51fe861536e28931c10233529dd45a328e07e95 ## Cost and Caching -->
+
 <!-- translation-source-sha256: 7c1af2ddf010d809320c9632f09535598f2492152eee78f5d37742a4f8619b59 ### Alibaba Cloud ECS -->
+
 <!-- translation-source-sha256: c25b0c9497a51fad3f04b547935b0ff2f420a925369f0e3d35e0623f1e8a3568 ## Evidence -->

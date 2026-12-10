@@ -315,6 +315,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Put("/deployments/{id}/tokenize", a.setTokenize)
 			r.Put("/deployments/{id}/dgpu", a.setDeploymentDGPUQuota)
 			r.Post("/deployments/{id}/clone", a.cloneDeployment)
+			r.Post("/deployments/{id}/image-sources/refresh", a.refreshDeploymentImageSources)
 			r.Post("/deployments/{id}/catalog-template", a.exportCatalogTemplate)
 			r.Post("/deployments/{id}/stop", a.stopDeployment)
 			r.Post("/deployments/{id}/start", a.startDeployment)
@@ -418,8 +419,10 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			// Web terminal (nodes.terminal, an administrator's) in both
 			// branches: a host terminal is a root shell on a GPU node, and the
 			// container branch is not worth a separate per-deployment
-			// authorization model yet.
-			r.Get("/nodes/{uuid}/terminal", a.nodeTerminal)
+			// authorization model yet. It takes a login session only: a GET
+			// that opens a shell is no read, and no platform token, whatever
+			// its scope, opens one.
+			r.With(sessionOnly).Get("/nodes/{uuid}/terminal", a.nodeTerminal)
 			r.Get("/nodes/{uuid}/terminal/settings", a.terminalSettings)
 			r.Get("/terminal/sessions", a.terminalSessionsList)
 

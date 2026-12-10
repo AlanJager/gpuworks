@@ -278,10 +278,10 @@ func (t *TenantStore) RevokeLinkedAccountSessions(source, subject string) (*User
 			return err
 		}
 		out = u
-		if err := tx.Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
+		if err := t.sessions(tx).Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 			return err
 		}
-		return tx.Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+		return t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
 	})
 	if err != nil {
 		return nil, 0, err

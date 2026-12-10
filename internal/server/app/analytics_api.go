@@ -131,7 +131,9 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	)
 	requests := dto.DataRetentionStore{Kind: "requests", File: "ux.db", FileBytes: fileSize(filepath.Join(a.dataDir, "ux.db"))}
 	if a.obs != nil && a.obs.UX() != nil {
-		if start, ok, err := a.obs.UX().EarliestDayMS(); err != nil {
+		// The earliest day any member keeps; a member that does not answer
+		// can only make it later.
+		if start, ok, _, err := a.obs.fan.EarliestRequestDay(ctx); err != nil {
 			return out, err
 		} else if ok {
 			requests.EarliestMS = &start

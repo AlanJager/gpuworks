@@ -641,6 +641,10 @@ _Avoid_: 私有 SDK、定制 SDK
 ADR 0109 决策 12。不是 leader 的成员的墙钟减 leader 墙钟，在成员通道探测上测量（误差不超过往返的一半），取最近 5 次探测里样本的中位数，至少 3 个样本；作出结论前不足 3 个时没有结论；已有结论在连续 3 次探测没有重新取中位数（或没有样本）时被忘掉，成员照常服务。超过 5 s 告警；超过 30 s 时这个成员的 readyz 与业务回 503 `CLUSTER_CLOCK_SKEW`，回到 5 s 以内自动重新开放。leader 是参照，不判断自己。
 _Avoid_: 时钟漂移（漂移是速率，这里是差值）、时间差（不说明参照）
 
+**集群代际 — Cluster Generation**:
+ADR 0137。集群 ID 之下的一个非负整数，只由 `cluster restore` 写入（复制库 `cluster_identities.generation` 与成员身份的 `generation`），从未恢复过的集群是 0。成员在资格确认里经注册监听器互问代际；看到同一集群 ID 下更高代际的成员判定自己的数据已被恢复取代，以 `cluster_data_superseded` 关闭业务直到进程停止。
+_Avoid_: 版本、纪元（epoch，易与 Raft term 混淆）、业务代际（那是业务装配的世代）
+
 **存储停顿告警 — Storage Stall Warning**:
 ADR 0125。成员自己的日志写或数据库主循环晚到，在最近 15 分钟里有 3 分钟超过本档位选举超时 ÷ 1.25 时成立，连续 15 分钟没有才解除；给出能盖住这些停顿的档位和逐个成员重启的步骤，超过 2.4 s 时说没有档位能盖住。只是提示，不影响就绪与业务准入。
 _Avoid_: 慢盘告警（主循环晚到不一定是盘）、存储延迟告警（量的是停顿，不是平均延迟）
@@ -998,7 +1002,7 @@ ADR 0100。`users.locked_at` 不为空、且 `locked_until` 为空或晚于当�
 _Avoid_: 登录限流（那是 `LOGIN_THROTTLED`）、冻结、暂停
 
 **登录限流 — Login Throttle**:
-ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。不落库，不是[[账号状态]]，也从不写锁定。
+ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle`：进程内按客户端地址与账号名计失败次数，超过就回 429 `LOGIN_THROTTLED`，30 分钟不活动就忘掉。失败只指凭据被拒（`INVALID_CREDENTIALS`）与账号拒绝（`USER_DISABLED`、`ACCOUNT_LOCKED`）；服务端没能校验凭据（读不到账号、回 503）的尝试只结束，不计失败（ADR 0100 补充 2026-12-09）。不落库，不是[[账号状态]]，也从不写锁定。
 _Avoid_: 锁定、锁定账号
 
 **停用租户 — Disabled Tenant**:

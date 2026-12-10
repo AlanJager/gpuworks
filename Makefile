@@ -48,7 +48,20 @@ PLATFORMS := linux/arm64 linux/amd64 darwin/arm64
 # Build the lint tool with the same Go version that loads this module. A
 # globally installed binary can be too old to analyze the repo's Go syntax.
 GOLANGCI_LINT_VERSION := v1.64.8
-LINT_GO_VERSION := $(shell $(GO) env GOVERSION)
+# Keep the cache key to one Make word. Only canonical Go release names can be
+# downloaded as toolchains; custom/devel builds use the installed toolchain.
+# GOVERSION is quoted data to printf, never part of the shell command text.
+LINT_GO_METADATA := $(shell \
+	version=$$($(GO) env GOVERSION 2>/dev/null) || { printf '%s\n' 'unknown local'; exit 0; }; \
+	test -n "$$version" || { printf '%s\n' 'unknown local'; exit 0; }; \
+	printf '%s\n' "$$version" | LC_ALL=C sed -E \
+		-e 's/^(go[0-9]+\.[0-9]+(\.[0-9]+|beta[0-9]+|rc[0-9]+)?)$$/\1 \1/' \
+		-e t \
+		-e 's/[^A-Za-z0-9._-]/_/g' \
+		-e 's/^$$/unknown/' \
+		-e 's/$$/ local/')
+LINT_GO_VERSION := $(word 1,$(LINT_GO_METADATA))
+LINT_GO_TOOLCHAIN := $(word 2,$(LINT_GO_METADATA))
 LINT_BIN := $(CURDIR)/$(BIN)/tools/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(LINT_GO_VERSION)/golangci-lint
 
 .PHONY: all
@@ -288,6 +301,7 @@ test-runner-image-scripts:
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
+	python3 -B build/inference-templates/test_layout.py
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910b -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
@@ -332,6 +346,39 @@ test-dqlite-engine:
 	else \
 		echo "test-dqlite-engine: SKIP, GPUWORKS_DQLITE_BIN does not name the gpuworks-dqlite executable; no clustered engine test ran"; \
 	fi
+
+## test-ha-guards: the high-availability guards, strict. A guard is a test
+## only the clustered build has: every test in a file the dqlite tag brings
+## in, the control-plane handover matrix (hamatrix, over an hour) among them.
+## They run with tenantguard, against GPUWORKS_DQLITE_BIN and the patched
+## go-dqlite client in the directory GPUWORKS_DQLITE_CLIENT_MODULE (a
+## workspace replace; ADR 0080, decision 6), with GPUWORKS_TEST_STRICT=1, so a
+## missing helper, client or host capability fails. A guard that skipped
+## proves nothing: scripts/ha_guards.py fails the run on any skip of one,
+## top-level or subtest, and on any guard that reported no result.
+## HA_GUARDS_PART splits the run for two machines: matrix (the hamatrix
+## files), rest (every other guard) or all. The host needs Linux, a non-root
+## account, a non-loopback IPv4 address and ss. The merge queue runs both parts
+## (.github/workflows/ha-guards.yml); `python3 scripts/ha_guards.py fetch DIR`
+## gets the helper and the client for this tree's helper protocol version.
+HA_GUARDS_PART ?= all
+HA_GUARDS_TAGS := dqlite,nosqlite3,tenantguard,hamatrix
+HA_GUARDS_TIMEOUT ?= 180m
+HA_GUARDS_DIR ?= bin/ha-guards
+.PHONY: test-ha-guards
+test-ha-guards:
+	@[ -n "$$GPUWORKS_DQLITE_CLIENT_MODULE" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_CLIENT_MODULE must name the patched go-dqlite module directory" >&2; exit 1; }
+	@[ -x "$$GPUWORKS_DQLITE_BIN" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_BIN must name the gpuworks-dqlite executable" >&2; exit 1; }
+	rm -rf '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'
+	python3 -B scripts/ha_guards.py work '$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' "$$GPUWORKS_DQLITE_CLIENT_MODULE"
+	GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GO='$(GO)' python3 -B scripts/ha_guards.py select '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)' '$(HA_GUARDS_PART)' '$(HA_GUARDS_TAGS)' $(DQLITE_ENGINE_PKGS)
+	@out='$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'; status=$$(mktemp) || exit 1; \
+	{ GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GPUWORKS_TEST_STRICT=1 GPUWORKS_DQLITE_CLIENT= CGO_ENABLED=0 \
+		$(GO) test -json -count=1 -timeout $(HA_GUARDS_TIMEOUT) $(GO_TEST_FLAGS) -tags='$(HA_GUARDS_TAGS)' \
+		-run "$$(cat "$$out/run.txt")" $$(cat "$$out/packages.txt") 2>&1; echo $$? >"$$status"; } | tee "$$out/test.json" | python3 -B scripts/ha_guards.py follow; \
+	code=$$(cat "$$status"); rm -f "$$status"; \
+	python3 -B scripts/ha_guards.py check "$$out/test.json" "$$out/guards.tsv" || exit 1; \
+	exit "$$code"
 
 ## test-dqlite-client: the probe that tells the patched go-dqlite client from
 ## the unmodified one, without the database process: it must reach a verdict
@@ -574,13 +621,14 @@ check-api-conventions:
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
 ## Also unit-tests the CI helper scripts (shard split, DinD image seeding,
-## change scope and its guard).
+## change scope and its guard, the HA guards' fetch, selection and verdict).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
+	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across
@@ -1029,7 +1077,7 @@ lint: $(LINT_BIN)
 
 $(LINT_BIN):
 	mkdir -p $(dir $(LINT_BIN))
-	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_VERSION) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_TOOLCHAIN) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: tidy
 ## tidy: sync go.mod/go.sum

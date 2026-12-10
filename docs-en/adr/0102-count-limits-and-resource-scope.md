@@ -146,8 +146,13 @@ Original order:
 6. The DTOs, the read route and the Host read operation: the route inventory golden file in `internal/server/api/router_inventory_test.go`, `docs/reference/api.md`, the deploy form's evaluation carrying the check result, and the console showing only the DTO.
 
 <!-- translation-source-sha256: 7d1df01707b305ae02ec21671813c38eaa4491de9609ac5622eb60048c752840 # ADR 0102: Count Limits and Resource Scope per Tenant and Account: Extensions Push Tables, the Core Enforces Them at Admission and at the Gateway, and Never Evicts -->
+
 <!-- translation-source-sha256: f503e6f0128a29eaeb536077b06afa7950c41d71768ad3298c61ff8415f5618d ## Background -->
+
 <!-- translation-source-sha256: a61e48f1c6cc2751630c4ec784570d2e4dec027bc04a9c5ee02314b2ca97186e ## Decision -->
+
 <!-- translation-source-sha256: c822609855ff41537df0d918966d0ecdce60713dd20a962ee4e862c145a1b291 ## Extension level -->
+
 <!-- translation-source-sha256: 5be216219b14ec1896de8db4047336c9fa660a38c29f6d8902d8ad03b3ecbf56 ## Trade-offs -->
+
 <!-- translation-source-sha256: 7c6230b2243e742d30e5574176066bbbccd6a1af112b767599599e554802b776 ## Implementation status -->

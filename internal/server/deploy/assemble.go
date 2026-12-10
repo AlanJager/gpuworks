@@ -389,6 +389,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if err := validateKVBackendLaunch(input.Engine, params); err != nil {
 		return ResolvedLaunch{}, nil, err
 	}
+	if err := ValidateImageDGPUMemoryQuota(input.Image, params.ImageCapabilities, params.VRAMLimitBytes); err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	launch.RequestedFeatures = ResolveRequestedFeatures(input.Engine.Name(), launch, params)
 	var targetErr error
 	if input.TargetValidation == CollectTargetCapabilities {

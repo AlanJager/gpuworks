@@ -179,9 +179,9 @@ type NodeRuntime struct {
 	// that is changed (accelerator_choice.go).
 	accelerator acceleratorChoice
 
-	// journal streams node infrastructure logs (journald); nil disables the
-	// node-log follower (non-systemd nodes, tests).
-	journal journalStreamer
+	// journal streams node infrastructure logs: Config.NodeLogs, or the
+	// host's journald when that is nil.
+	journal NodeLogSource
 
 	// debugLog opens debug sessions (debug_session.go); nil answers them as
 	// unsupported.

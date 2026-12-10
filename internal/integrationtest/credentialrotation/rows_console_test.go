@@ -125,15 +125,22 @@ func (w *world) rowCatalog() row {
 }
 
 // M5: a benchmark tokenizer is imported, before and after; the one imported
-// before is still the one a run loads afterwards. The run loads from the
-// peer node: K1's run holds the steady node as its load origin until it
-// finishes, after this row.
+// before is still the one a run loads afterwards. The server sends the load:
+// only a server reads a tokenizer it keeps (artifact://), and a node-origin
+// run with one is refused at creation (BENCHMARK_TOKENIZER_NOT_ON_NODE).
+// Imports are named by their content (ADR 0120 decision 2.1): the import
+// after sends other bytes and gets another reference, and the bytes from
+// before, sent again, still name the same one.
 func (w *world) rowMaterial() row {
-	importTokenizer := func(t *testing.T) string {
+	const (
+		beforeBytes = `{"model":{"vocab":{"a":0,"b":1,"c":2}}}`
+		afterBytes  = `{"model":{"vocab":{"a":0,"b":1,"c":2,"d":3}}}`
+	)
+	importTokenizer := func(t *testing.T, body string) string {
 		var out struct {
 			Ref string `json:"tokenizer_ref"`
 		}
-		decode(t, w.call(t, w.admin, http.MethodPost, "/api/v1/benchmarks/tokenizers/import", `{"model":{"vocab":{"a":0,"b":1,"c":2}}}`, http.StatusOK), &out)
+		decode(t, w.call(t, w.admin, http.MethodPost, "/api/v1/benchmarks/tokenizers/import", body, http.StatusOK), &out)
 		if out.Ref == "" {
 			t.Fatal("tokenizer import gave no reference")
 		}
@@ -142,17 +149,20 @@ func (w *world) rowMaterial() row {
 	engine := newHTTPServer(w.t, fakehandler.New(fakehandler.Options{Model: "material-model", ResponseText: "ab", PromptTokens: 4, CompletionTokens: 2}))
 	var before string
 	return row{cell: "M5",
-		before: func(t *testing.T) { before = importTokenizer(t) },
+		before: func(t *testing.T) { before = importTokenizer(t, beforeBytes) },
 		after: func(t *testing.T, _ rotation) {
-			if after := importTokenizer(t); after == "" || after == before {
-				t.Fatalf("tokenizer references %q before, %q after", before, after)
+			if after := importTokenizer(t, afterBytes); after == before {
+				t.Fatalf("tokenizer references %q before, %q after for other bytes", before, after)
+			}
+			if again := importTokenizer(t, beforeBytes); again != before {
+				t.Fatalf("the bytes imported before named %q then, %q after the rotation", before, again)
 			}
 			var created struct {
 				ID uint `json:"id"`
 			}
 			decode(t, w.call(t, w.admin, http.MethodPost, "/api/v1/benchmarks", map[string]any{
 				"name": "material from before", "target_kind": "external", "base_url": engine.URL, "model": "material-model",
-				"load_origin": w.node(peerNode).UUID, "tokenizer_source": "upload", "tokenizer_ref": before,
+				"load_origin": "server", "tokenizer_source": "upload", "tokenizer_ref": before,
 				"dataset": map[string]any{"kind": "random", "input_tokens": 4, "output_tokens": 2}, "mode": "grid",
 				"search": map[string]any{"concurrency": []int{1}, "isl": []int{4}, "osl": []int{2}, "requests_per_point_multiplier": 2},
 			}, http.StatusAccepted), &created)

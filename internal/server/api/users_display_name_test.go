@@ -185,7 +185,7 @@ func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
 	}
 
 	// A platform token reads the name but cannot name the account.
-	token, _, err := rig.st.CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
+	token, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(user.ID, "member-ci", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

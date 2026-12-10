@@ -48,3 +48,45 @@ for (const language of ["en", "zh"] as const) {
     screen.getByText("image archive loaded", { exact: true });
   });
 }
+
+// Every ending of a peer image copy carries a code (GWKS-1016): a known one
+// reads as its own copy without the server's English, and the fallback
+// PEER_TRANSFER_FAILED keeps the original text as its reason.
+for (const language of ["en", "zh"] as const) {
+  test(`peer image copy endings read by code (${language})`, async () => {
+    const { i18n, locale } = await createI18n(["images"], language);
+    const expand = locale.common.resourceTable.expandRow;
+    const unconfirmed = "image archive transferred, but target docker load did not confirm completion";
+    const reset = "send peer image archive: target reset the connection";
+    const version = {
+      id: 9, series_id: 3, name: "runner", image_ref: "canonical.example/team/runner:v1",
+      source: "custom", enabled: true, reference_count: 0, registry_sources: [],
+      nodes: [
+        { node_uuid: "n-unconfirmed", node_name: "host-unconfirmed", node_state: "online", state: "failed", source: "peer",
+          transfer_error_code: "PEER_TARGET_UNCONFIRMED", message: unconfirmed },
+        { node_uuid: "n-failed", node_name: "host-failed", node_state: "online", state: "failed", source: "peer",
+          transfer_error_code: "PEER_TRANSFER_FAILED", message: reset },
+      ],
+    } as ImageCatalogEntry;
+    render(React.createElement(I18nextProvider, { i18n }, React.createElement(ImageNodeTable, {
+      selectedVersion: version, inspecting: null, availablePeer: () => false,
+      modeFor: () => "direct", setMode: () => {}, pullVersion: () => {},
+      probeImage: async () => {}, syncFromPeer: async () => {}, pullFromURL: async () => {},
+      inspectVersion: () => {}, cancelTransfer: () => {}, removeFromNode: () => {},
+      repullVersion: () => {},
+    })));
+
+    fireEvent.click(within(screen.getByRole("row", { name: /(^|\s)host-unconfirmed / })).getByRole("button", { name: expand }));
+    const wantUnconfirmed = language === "en"
+      ? "The source sent the copy, but this node did not report in time that it installed it. Retry from the selected source or choose a download."
+      : "源节点已发出副本，但该节点没有及时上报已装好。可重试原来源或选择下载。";
+    screen.getByText(wantUnconfirmed, { exact: true });
+    assert.equal(screen.queryByText(unconfirmed, { exact: true }), null, "the server's English is only the fallback");
+
+    fireEvent.click(within(screen.getByRole("row", { name: /(^|\s)host-failed / })).getByRole("button", { name: expand }));
+    const wantFailed = language === "en"
+      ? `The peer transfer failed. Reason: ${reset}`
+      : `节点间传输失败。原因：${reset}`;
+    screen.getByText(wantFailed, { exact: true });
+  });
+}

@@ -496,7 +496,7 @@ func (r *rig) batchOf(n int) Batch {
 
 func (r *rig) batchFrom(content string) Batch {
 	r.t.Helper()
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(content))
+	f, err := r.svc.Upload(r.t.Context(), testOwner, "in.jsonl", strings.NewReader(content))
 	if err != nil {
 		r.t.Fatalf("upload: %v", err)
 	}

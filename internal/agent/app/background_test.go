@@ -62,6 +62,7 @@ func TestStartBackgroundCollectsWithoutContainerEngine(t *testing.T) {
 		}
 		return nil
 	})
+	n.journal = NoNodeLogs
 	n.StartBackground(t.Context(), "node-no-runtime")
 
 	select {

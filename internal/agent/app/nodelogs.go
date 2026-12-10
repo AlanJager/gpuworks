@@ -26,9 +26,26 @@ const (
 	nodeLogRatePerMin = 120
 )
 
-// journalStreamer is the single OS touchpoint, injected for tests.
-type journalStreamer interface {
+// NodeLogSource streams the node's infrastructure log lines for the given
+// systemd units: the single OS touchpoint of the node-log follower.
+// Config.NodeLogs injects one; nil follows the host's journal (journald).
+type NodeLogSource interface {
 	Stream(ctx context.Context, units []string) (io.ReadCloser, error)
+}
+
+// NoNodeLogs is the node-log source of an agent that does not stand for the
+// machine it runs on (a test or process-test agent): a stream that carries no
+// line and ends with ctx, so the follower neither ships the host's journal
+// nor starts a process. Several such agents share one machine; following
+// its journal from each started one journalctl per agent.
+var NoNodeLogs NodeLogSource = noNodeLogs{}
+
+type noNodeLogs struct{}
+
+func (noNodeLogs) Stream(ctx context.Context, _ []string) (io.ReadCloser, error) {
+	pr, pw := io.Pipe()
+	context.AfterFunc(ctx, func() { _ = pw.Close() })
+	return pr, nil
 }
 
 // journald tails systemd journal units via journalctl. A missing or

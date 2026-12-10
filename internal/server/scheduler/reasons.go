@@ -20,6 +20,7 @@ const (
 	ReasonLaunchFeaturesUnknown              = "launch_features_unknown"
 	ReasonRuntimeUnreported                  = "runtime_unreported"
 	ReasonAcceleratorFeatureUnsupported      = "accelerator_feature_unsupported"
+	ReasonDGPUQuotaImageUnsupported          = "dgpu_quota_image_unsupported"
 	ReasonAcceleratorDeviceSelectionRequired = "accelerator_device_selection_required"
 	ReasonServingUnavailable                 = "serving_unavailable"
 	ReasonDtypeUnsupported                   = "dtype_unsupported"
@@ -198,3 +199,16 @@ const (
 	// read-only, so nothing can be put there.
 	ReasonStorageDisabled = "storage_disabled"
 )
+
+// CardsTaken reports whether a node's refusal is for want of cards that
+// instances on it hold: none free, too few empty or shared, none with the
+// memory left, or the card a whole-card grant took. Cards given back by an
+// instance that leaves the node can lift it; nothing else about the node
+// changes.
+func CardsTaken(code string) bool {
+	switch code {
+	case ReasonNoFreeGPU, ReasonNoFit, ReasonInsufficientEmptyGPUs, ReasonInsufficientSharedGPUs, ReasonGPUWholeAllocated:
+		return true
+	}
+	return false
+}

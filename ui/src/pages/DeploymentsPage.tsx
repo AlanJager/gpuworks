@@ -1,4 +1,5 @@
 import { Button as DialogButton } from "../components/ui/button";
+import ClippedText from "../ui-kit/ClippedText";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 import { Notice } from "../ui-kit/Notice";
@@ -227,12 +228,25 @@ export default function DeploymentsPage() {
         </>;
       },
     },
-    { key: "model", title: t("page.column.model"), width: 220, serverSort: true, render: (_: unknown, d: DeploymentListItem) => d.model_name || "—" },
+    {
+      key: "model",
+      title: t("page.column.model"),
+      width: 220,
+      serverSort: true,
+      render: (_: unknown, d: DeploymentListItem) => <ClippedText value={d.model_name} fallback="—" />,
+    },
     {
       key: "runtime",
       title: t("page.column.runtime"),
       width: 220,
-      render: (_: unknown, d: DeploymentListItem) => <><span>{d.engine || "—"}</span><Typography.Text type="secondary" className="resource-table-sub">{d.image || t("page.autoImage")}</Typography.Text></>,
+      render: (_: unknown, d: DeploymentListItem) => (
+        <>
+          <ClippedText value={d.engine} fallback="—" />
+          <ClippedText value={d.image} fallback={t("page.autoImage")} className="resource-table-sub" />
+          {/* The server's mark; the drawer explains it and offers the refresh. */}
+          {d.image_sources_outdated && <Typography.Text type="warning" className="resource-table-sub">{t("page.imageSourcesOutdated")}</Typography.Text>}
+        </>
+      ),
     },
     {
       key: "node",

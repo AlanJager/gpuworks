@@ -145,5 +145,43 @@ class CIGateTests(unittest.TestCase):
                 self.assertFalse(pathlib.Path(directory, "work-started").exists(), result.stdout)
 
 
+class HAGuardsWorkflowTests(unittest.TestCase):
+    """The merge queue's HA guards job cannot be dropped or weakened."""
+
+    WORKFLOW = ROOT / ".github/workflows/ha-guards.yml"
+
+    def check(self, text):
+        with tempfile.TemporaryDirectory(prefix="gpuworks-ci-ha-") as directory:
+            workflows = pathlib.Path(directory, ".github/workflows")
+            workflows.mkdir(parents=True)
+            if text is not None:
+                (workflows / "ha-guards.yml").write_text(text)
+            return subprocess.run([str(CHECK)], cwd=directory, text=True,
+                                  capture_output=True, check=False)
+
+    def test_current_workflow_passes(self):
+        result = self.check(self.WORKFLOW.read_text())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_weakened_workflows_are_rejected(self):
+        text = self.WORKFLOW.read_text()
+        cases = {
+            "removed": (None, "missing"),
+            "no merge queue trigger": (text.replace("  merge_group:\n", "", 1), "must run on merge_group"),
+            "hosted runner": (text.replace("[self-hosted, linux, x64, ha-helper]", "ubuntu-24.04"), "runs-on"),
+            "one part": (text.replace("part: [matrix, rest]", "part: [rest]"), "parts matrix and rest"),
+            "no fetch": (text.replace("python3 -B scripts/ha_guards.py fetch ", "true "), "must fetch the helper"),
+            "another target": (text.replace("run: make test-ha-guards HA_GUARDS_PART=", "run: make test-dqlite-engine HA_GUARDS_PART="), "must run make test-ha-guards"),
+            "conditional": (text.replace("    runs-on:", "    if: false\n    runs-on:", 1), "may not be conditional"),
+            "allowed to fail": (text.replace("    timeout-minutes: 200", "    timeout-minutes: 200\n    continue-on-error: true", 1), "may not be conditional"),
+        }
+        for name, (mutated, message) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(mutated, text)
+                result = self.check(mutated)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn(message, result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
