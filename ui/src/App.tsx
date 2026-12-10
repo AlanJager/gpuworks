@@ -6,6 +6,7 @@ import AppSidebar from "./app/AppSidebar";
 import ConsoleBanners from "./app/ConsoleBanners";
 import ChangeStreamNotice from "./app/ChangeStreamNotice";
 import ConsoleManifestWait from "./app/ConsoleManifestWait";
+import FirstPage, { LandingCorrection } from "./app/FirstPage";
 import { lazyPage } from "./app/lazyPage";
 import { ConsoleIcon } from "./ui-kit/consoleIcons";
 import { Spinner } from "./ui-kit/Spinner";
@@ -92,8 +93,8 @@ export default function App() {
       <SessionBoundary onLogout={signedOut}>
         {(logout) => <AppErrorBoundary>
           <Routes>
-            <Route path="/login" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/login" element={<Navigate to="/" replace />} />
+            <Route path="/t/:slug/login" element={<Navigate to="/" replace />} />
             {/* The terminal uses the full viewport and shares the session gate. */}
             <Route path="/nodes/:uuid/terminal" element={<Suspense fallback={<PageLoading />}><TerminalPage /></Suspense>} />
             <Route path="*" element={<AuthenticatedShell onLogout={logout} />} />
@@ -141,12 +142,13 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
         <main className="app-content"><div className="app-page">
           <ChangeStreamNotice />
           <ConsoleBanners />
+          <LandingCorrection />
           <ConsoleManifestWait>
           <Suspense fallback={<PageLoading />}>
           <Routes>
-            <Route path="/" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/login" element={<Navigate to="/dashboard" replace />} />
-            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/" element={<FirstPage />} />
+            <Route path="/login" element={<FirstPage />} />
+            <Route path="/t/:slug/login" element={<FirstPage />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/monitor" element={<MonitorPage />} />
             <Route path="/monitor/d/:id" element={<ServiceMonitorPage />} />
