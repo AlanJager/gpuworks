@@ -88,6 +88,33 @@ test("the page lists the tenants the server answers, with their sign-in pages, a
   assert.ok(screen.queryByRole("alert") === null, "no refusal while a tenant can be created");
 });
 
+test("until the manifest answers the page waits and reads nothing", async () => {
+  let answer: () => void = () => {};
+  manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => {
+    answer = () => resolve({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] });
+  });
+  const asked = serveList(listOf([defaultTenant, acme]));
+  mount();
+  assert.equal((await screen.findByRole("status")).textContent, tenantsText.title);
+  assert.ok(screen.queryByRole("table") === null, "no list before the manifest");
+  assert.deepEqual(asked, []);
+  answer();
+  assert.ok(await screen.findByText("Acme"));
+  assert.deepEqual(asked, ["1/20"]);
+});
+
+test("the list is paged by the server: another page asks for that page", async () => {
+  allow(["tenants.manage"]);
+  const first = Array.from({ length: 20 }, (_, i) => tenant(i + 1, `t${i + 1}`, `Tenant ${i + 1}`));
+  const asked = serveList(listOf(first, { total: 25 }), listOf([tenant(21, "t21", "Tenant 21")], { page: 2, total: 25 }));
+  const user = mount();
+  assert.ok(await screen.findByText("Tenant 20"));
+  await user.click(screen.getByRole("button", { name: common.resourceTable.nextPage }));
+  assert.ok(await screen.findByText("Tenant 21"));
+  assert.ok(screen.queryByText("Tenant 20") === null, "the first page is gone");
+  assert.deepEqual(asked, ["1/20", "2/20"]);
+});
+
 test("without tenants.manage in the manifest the page is not found and nothing is read", async () => {
   allow(["deployments.read"]);
   const asked = serveList(listOf([defaultTenant]));
