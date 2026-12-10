@@ -83,13 +83,40 @@ def ha_guard_errors(path):
         errors.append("ha-guards may not be conditional or allowed to fail")
     return errors
 
+# ci.yml's gates must also run in the merge queue: a check the queue
+# requires that no workflow runs on merge_group never reports, and the
+# queue waits on it until it times out. A required job the queue skips
+# counts as passed, so no condition may single out an event, and the change
+# scope gets a base (which can skip suites) on pull requests only.
+CHANGE_BASE = ('          if [ "$EVENT" = pull_request ]; then\n'
+               '            base=$(git merge-base HEAD "origin/$BASE_REF")\n')
+
+def ci_merge_queue_errors(path):
+    if not path.exists():
+        return ["missing"]
+    text = path.read_text()
+    errors = []
+    on = re.search(r"(?ms)^on:\n(.*?)(?=^\S)", text)
+    if not on or not re.search(r"(?m)^  merge_group:", on.group(1)):
+        errors.append("must run on merge_group")
+    code = [line for line in text.splitlines() if not line.lstrip().startswith("#")]
+    if any("merge_group" in line for line in code if line != "  merge_group:"):
+        errors.append("may not single out merge_group outside the trigger")
+    if any(re.match(r"\s*(- )?if:", line) and ("github.event" in line or "event_name" in line) for line in code):
+        errors.append("a job or step may not be skipped by event")
+    if CHANGE_BASE not in text or len(re.findall(r"(?m)^\s*base=", text)) != 2:
+        errors.append('the change scope may get a base only under [ "$EVENT" = pull_request ]')
+    return errors
+
 import re
 guards = pathlib.Path(".github/workflows/ha-guards.yml")
+ci = pathlib.Path(".github/workflows/ci.yml")
 if pathlib.Path(".github/workflows").is_dir():
-    errors = ha_guard_errors(guards)
-    if errors:
-        for error in errors:
-            print("%s: %s" % (guards, error), file=sys.stderr)
+    failed = [(ci, error) for error in ci_merge_queue_errors(ci)]
+    failed += [(guards, error) for error in ha_guard_errors(guards)]
+    for workflow, error in failed:
+        print("%s: %s" % (workflow, error), file=sys.stderr)
+    if failed:
         raise SystemExit(1)
 
 if not path.exists():

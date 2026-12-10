@@ -145,19 +145,29 @@ class CIGateTests(unittest.TestCase):
                 self.assertFalse(pathlib.Path(directory, "work-started").exists(), result.stdout)
 
 
+HA_WORKFLOW = ROOT / ".github/workflows/ha-guards.yml"
+CI_WORKFLOW = ROOT / ".github/workflows/ci.yml"
+
+
+def check_workflows(ha_guards, ci):
+    """Run the check on a tree holding these two workflows; None leaves one out."""
+    with tempfile.TemporaryDirectory(prefix="gpuworks-ci-ha-") as directory:
+        workflows = pathlib.Path(directory, ".github/workflows")
+        workflows.mkdir(parents=True)
+        for name, text in (("ha-guards.yml", ha_guards), ("ci.yml", ci)):
+            if text is not None:
+                (workflows / name).write_text(text)
+        return subprocess.run([str(CHECK)], cwd=directory, text=True,
+                              capture_output=True, check=False)
+
+
 class HAGuardsWorkflowTests(unittest.TestCase):
     """The merge queue's HA guards job cannot be dropped or weakened."""
 
-    WORKFLOW = ROOT / ".github/workflows/ha-guards.yml"
+    WORKFLOW = HA_WORKFLOW
 
     def check(self, text):
-        with tempfile.TemporaryDirectory(prefix="gpuworks-ci-ha-") as directory:
-            workflows = pathlib.Path(directory, ".github/workflows")
-            workflows.mkdir(parents=True)
-            if text is not None:
-                (workflows / "ha-guards.yml").write_text(text)
-            return subprocess.run([str(CHECK)], cwd=directory, text=True,
-                                  capture_output=True, check=False)
+        return check_workflows(text, CI_WORKFLOW.read_text())
 
     def test_current_workflow_passes(self):
         result = self.check(self.WORKFLOW.read_text())
@@ -182,6 +192,35 @@ class HAGuardsWorkflowTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(message, result.stderr)
 
+
+
+class CIMergeQueueTests(unittest.TestCase):
+    """ci.yml's gates run, unskipped, in the merge queue."""
+
+    def check(self, ci):
+        return check_workflows(HA_WORKFLOW.read_text(), ci)
+
+    def test_current_ci_passes(self):
+        result = self.check(CI_WORKFLOW.read_text())
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_weakened_ci_is_rejected(self):
+        ci = CI_WORKFLOW.read_text()
+        cases = {
+            "removed": (None, "missing"),
+            "no merge queue trigger": (ci.replace("  merge_group:\n", "", 1), "must run on merge_group"),
+            "job skipped in the queue": (ci.replace("  ui:\n    runs-on:", "  ui:\n    if: github.event_name != 'merge_group'\n    runs-on:", 1), "single out merge_group"),
+            "job skipped by event": (ci.replace("  ui:\n    runs-on:", "  ui:\n    if: github.event_name == 'pull_request'\n    runs-on:", 1), "skipped by event"),
+            "queue base for the change scope": (ci.replace('if [ "$EVENT" = pull_request ]; then', 'if [ -n "$BASE_REF" ]; then', 1), "base only under"),
+            "second base": (ci.replace('          python3 -B scripts/ci_change_scope.py', '          base=HEAD~1\n          python3 -B scripts/ci_change_scope.py', 1), "base only under"),
+        }
+        for name, (mutated, message) in cases.items():
+            with self.subTest(name):
+                self.assertNotEqual(mutated, ci)
+                result = self.check(mutated)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("ci.yml: ", result.stderr)
+                self.assertIn(message, result.stderr)
 
 if __name__ == "__main__":
     unittest.main()
