@@ -54,16 +54,3 @@ func requestScope(st *store.Store) obsfan.RequestScope {
 		return deployments, keys, err
 	}
 }
-
-// ownObservabilityAnswerer is this member's answer to another member's
-// question about its logs, metrics or request records; nil for any other
-// name.
-func (a *App) ownObservabilityAnswerer(name string) MemberAnswerer {
-	if a.obs == nil || (name != obsfan.LogsModule && name != obsfan.MetricsModule && name != obsfan.RequestsModule) {
-		return nil
-	}
-	fan := a.obs.fan
-	return func(ctx context.Context, question []byte) ([]byte, error) {
-		return fan.Answer(ctx, name, question, MemberQuestionLimit)
-	}
-}
