@@ -48,7 +48,20 @@ PLATFORMS := linux/arm64 linux/amd64 darwin/arm64
 # Build the lint tool with the same Go version that loads this module. A
 # globally installed binary can be too old to analyze the repo's Go syntax.
 GOLANGCI_LINT_VERSION := v1.64.8
-LINT_GO_VERSION := $(shell $(GO) env GOVERSION)
+# Keep the cache key to one Make word. Only canonical Go release names can be
+# downloaded as toolchains; custom/devel builds use the installed toolchain.
+# GOVERSION is quoted data to printf, never part of the shell command text.
+LINT_GO_METADATA := $(shell \
+	version=$$($(GO) env GOVERSION 2>/dev/null) || { printf '%s\n' 'unknown local'; exit 0; }; \
+	test -n "$$version" || { printf '%s\n' 'unknown local'; exit 0; }; \
+	printf '%s\n' "$$version" | LC_ALL=C sed -E \
+		-e 's/^(go[0-9]+\.[0-9]+(\.[0-9]+|beta[0-9]+|rc[0-9]+)?)$$/\1 \1/' \
+		-e t \
+		-e 's/[^A-Za-z0-9._-]/_/g' \
+		-e 's/^$$/unknown/' \
+		-e 's/$$/ local/')
+LINT_GO_VERSION := $(word 1,$(LINT_GO_METADATA))
+LINT_GO_TOOLCHAIN := $(word 2,$(LINT_GO_METADATA))
 LINT_BIN := $(CURDIR)/$(BIN)/tools/golangci-lint-$(GOLANGCI_LINT_VERSION)-$(LINT_GO_VERSION)/golangci-lint
 
 .PHONY: all
@@ -1030,7 +1043,7 @@ lint: $(LINT_BIN)
 
 $(LINT_BIN):
 	mkdir -p $(dir $(LINT_BIN))
-	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_VERSION) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
+	GOMAXPROCS=4 GOTOOLCHAIN=$(LINT_GO_TOOLCHAIN) GOBIN=$(dir $(LINT_BIN)) $(GO) install -p=4 github.com/golangci/golangci-lint/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)
 
 .PHONY: tidy
 ## tidy: sync go.mod/go.sum
