@@ -278,7 +278,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段) | 管理员登录会话 |
+| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时按 id 顺序只返回那一页：`{items, page, page_size, total}`，`total` 是租户的账号数；不带这两个参数时返回租户的全部账号（为脚本保留），控制台应分页读取；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
 | POST | `/api/v1/users` | 在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/password` | 管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/grant-admin` | 让账号成为它所在租户的管理员，不带请求体；已是管理员原样返回。返回更新后的账号 | 管理员登录会话 |

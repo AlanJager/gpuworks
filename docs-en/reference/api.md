@@ -3228,7 +3228,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 
-<!-- translation-source-sha256: c3029f44eae2ecc334ca74a36766eeba4fd4e74b2c70dff45dcf5c563b7af232 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: 82ae948650e085c1ecc0a7cc208f13f736d1dcc9f7b138c927463c0976a0d387 ## Accounts (Accounts and External Identities) -->
 
 <!-- translation-source-sha256: 64cb82b5aed1606268a6d9d2c37ff24a047302c08433e6d106c6aa83dbb9f163 ### The account's state fields -->
 

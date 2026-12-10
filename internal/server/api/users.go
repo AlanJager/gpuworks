@@ -89,8 +89,12 @@ func externalIdentityDTO(i store.UserIdentity) dto.ExternalIdentity {
 	}
 }
 
-// listUsers answers every account, disabled ones included: an administrator
-// manages accounts, and a console has to show what it has disabled.
+// listUsers answers the tenant's accounts, disabled ones included: an
+// administrator manages accounts, and a console has to show what it has
+// disabled. With page or page_size it answers one dto.ListPage read from the
+// store a page at a time, as the console reads it; without them, every
+// account (the original response, kept for scripts). No other filter is
+// taken, so q and state are refused rather than ignored.
 func (a *apiHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 	if a.d.Store == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
@@ -98,6 +102,18 @@ func (a *apiHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, ok := a.accountTenant(w, r, auth.ActionUsersRead)
 	if !ok {
+		return
+	}
+	q, err := parseListQuery(r, nil)
+	if err == nil && r.URL.Query().Has("q") {
+		err = listFilterError("q", r.URL.Query().Get("q"))
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
+	if q.paged {
+		a.listUsersPage(w, tenant, q)
 		return
 	}
 	rows, err := tenant.ListUsers()
@@ -111,6 +127,22 @@ func (a *apiHandlers) listUsers(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(items))
+}
+
+// listUsersPage answers the page q asks for, reading only that page's
+// accounts and the tenant's count.
+func (a *apiHandlers) listUsersPage(w http.ResponseWriter, tenant *store.TenantStore, q listQuery) {
+	rows, total, err := tenant.UserPage(q.offset(), q.pageSize)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	items, err := userDTOs(tenant, rows)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, dto.ListPage[dto.User]{Items: items, Page: q.page, PageSize: q.pageSize, Total: int(total)})
 }
 
 // disableUser disables an account: its sessions end at once, and its sign-in,
