@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Layout of the inference template recipe directories (see CLAUDE.md here).
 
-Each directory rebuilds a small asset of a built-in template from source kept
-in the repository. It holds source, patches and its own description, never
-built output, weights, screenshots or measurement results.
+Each directory is an asset recipe or an optional import package. This test
+checks what can be checked mechanically: file suffixes, file sizes and a
+README in each directory. What a README says, and keeping one-off scripts
+and results out, is left to review.
 """
 from pathlib import Path
 import unittest
@@ -13,9 +14,10 @@ OWN_FILES = {"CLAUDE.md", "AGENTS.md", "test_layout.py"}
 ALLOWED_SUFFIXES = {".py", ".sh", ".patch", ".md", ".txt", ".json", ".yaml", ".yml"}
 MAX_FILE_BYTES = 256 * 1024
 
-# Directories that predate the README rule. The list only shrinks: a
-# directory that gains a README must leave it, and a new directory never
-# joins it.
+# Directories that predate the README rule. A directory that gains a README
+# must leave the list. The template_recipes_without_readme budget in
+# scripts/arch-constraints.txt counts the directories themselves, so the
+# list cannot grow without a recorded relaxation.
 WITHOUT_README = {
     "ernie-image",
     "flash-next-sleep-pool",

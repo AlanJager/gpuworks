@@ -781,6 +781,13 @@ measure() {
     grep -rnE '\.(SetModelSyncDownloadRequired|FailImageSyncIfActive)\(' internal pkg cmd --include='*.go' 2>/dev/null \
       | grep -v '_test\.go:' | grep -c . || true
     ;;
+  template_recipes_without_readme)
+    # Directories under build/inference-templates with no README.md. Every
+    # new directory needs one (build/inference-templates/test_layout.py); the
+    # ones that predate the rule are the exceptions, and this budget keeps
+    # their number from growing.
+    for d in build/inference-templates/*/; do [ -f "${d}README.md" ] || echo "$d"; done | grep -c . || true
+    ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image
     # manifest generator rejects such a tag unless its matrix entry declares
