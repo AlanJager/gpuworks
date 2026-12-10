@@ -7,9 +7,12 @@ const objectManifest = "manifest"
 // Manifest is a package's manifest at schema 1: manifest.json in the
 // package, in canonical form, which is the exact payload of manifest.sig.
 //
-// Schema 1 is frozen. A field that changes what the server enforces is
-// added only in a new schema, as a new type; display-only additions go in
-// Display.
+// Schema 1 is frozen: a schema 1 manifest decodes, validates and serves as
+// it always did, and one that carries a field of a later schema is refused
+// as a schema 1 reader refuses it (an unknown field, or a value outside its
+// enum). A field that changes what the server enforces is added only in a
+// new schema, whose number an older reader refuses; display-only additions
+// go in Display.
 type Manifest struct {
 	// Schema is 1.
 	Schema int `json:"schema"`

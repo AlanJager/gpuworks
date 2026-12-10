@@ -25,7 +25,7 @@ The golden corpus `pkg/extapi/testdata/golden/` is the authority on the formats.
 
 - Protocol major 1 is frozen: the shapes of the envelope, handshake, error and push envelope never change.
 - Capabilities (`routes`, `table.availability` and so on) carry their own versions; a capability version released within major 1 is never removed.
-- A field that changes what the core enforces can only arrive as a new version of its object (in Go, a new type beside the old one), so an older reader refuses it instead of silently dropping a restriction.
+- A field that changes what the core enforces can only arrive as a new version of its object, so an older reader refuses it instead of silently dropping a restriction. In Go the new version may be new fields on the same type: decoding looks at the version first, and an object of the old version that carries a field of the new one is refused as the old version's reader refuses it (an unknown field, or a value outside its enum).
 - A released golden file is never edited or removed (see [Golden files](#黄金文件)).
 
 ## Canonical JSON and digests
@@ -739,7 +739,7 @@ From the repository root, `make test-extapi` runs the format check, vet and test
 
 <!-- translation-source-sha256: e9b5a7bf20292b136e80cf55be445d96c675de7e4b6148ff7281dc52645b86f7 ## General rules -->
 
-<!-- translation-source-sha256: 8b136dc0debcdfbbdca9200785c639fa215682a293534e151bd8e07a460462bf ### Versions and compatibility -->
+<!-- translation-source-sha256: 204d881cd9d434a6d81d5c2d9f9bddc1a3430a4298c0331396f3ec9153962633 ### Versions and compatibility -->
 
 <!-- translation-source-sha256: a5f9b8f0d6a6953f9c61c29c9e4580b68a3514f9258d084b5d3bf2ede552cb6f ## Canonical JSON and digests -->
 
