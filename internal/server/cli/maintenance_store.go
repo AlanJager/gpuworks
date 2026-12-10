@@ -57,6 +57,13 @@ func (o Options) openMaintenanceStore(dbPath string, policy securefile.Policy, l
 // release below datafloor.ReleaseFloor reads the markers, on the backend this
 // build serves; a database that is not there has none. A marker that cannot
 // be read refuses such a release: the switch is not known to be safe.
+//
+// A build that serves the replicated database refuses to open the SQLite
+// file of an installation not yet converted (store.SQLiteConversionRequiredError),
+// yet that file is the data the switch would run on: the upgrade converts
+// it, or the release switched to reads it as it is (docs/adr/0093
+// amendment R4). The guard then reads its markers from the file as SQLite,
+// without writing.
 func (o Options) releaseGuard(_ context.Context, dataDir, release, builtAt string) error {
 	target := datafloor.Release{ID: release, BuiltAt: builtAt}
 	if !datafloor.BelowReleaseFloor(target) {
@@ -64,6 +71,10 @@ func (o Options) releaseGuard(_ context.Context, dataDir, release, builtAt strin
 	}
 	db := filepath.Join(dataDir, "gpuworks.db")
 	markers, err := o.readPluginMarkers(&pluginPaths{db: db})
+	var convert *store.SQLiteConversionRequiredError
+	if errors.As(err, &convert) {
+		markers, err = store.ReadPluginMarkers(db)
+	}
 	var none *store.NoDatabaseError
 	switch {
 	case errors.Is(err, os.ErrNotExist), errors.As(err, &none):

@@ -214,6 +214,19 @@ test("draftsFromExample, questionsBody, and criteriaProblem handle score_values 
     instructions: "Pick.",
     criteria: "speech: A\nmusic: B",
   }]), undefined);
+  // Jev rejects an empty Choice description, and Intern-Decision would put
+  // the empty string into its prompt: a line without one sends its name.
+  assert.deepEqual(questionsBody([{
+    key: "c3",
+    name: "kind",
+    type: "choice",
+    instructions: "Pick.",
+    criteria: "speech\nmusic:\nnoise: Background noise",
+  }]).kind, {
+    type: "choice",
+    instructions: "Pick.",
+    criteria: { speech: "speech", music: "music", noise: "Background noise" },
+  });
 });
 
 test("Server-declared audio contract drives required state, 1<->2 clip role defaults, max_items limit, keyboard actions, and mapped_score", async () => {
@@ -259,6 +272,12 @@ test("Server-declared audio contract drives required state, 1<->2 clip role defa
 
   assert.equal(screen.queryByLabelText("Add images"), null);
   assert.ok(screen.getByText("Upload up to 2 WAV clip(s), mapped in order to audio_0, audio_1"));
+  // The role help is built from the declared defaults_by_count, not a fixed sentence.
+  await userEvent.setup().hover(screen.getByRole("button", { name: "Audio role help" }));
+  assert.equal(
+    (await screen.findByRole("tooltip")).textContent,
+    "Unless you pick a role, each clip uses the model's default for the number of clips: 1 clip(s): input; 2 clip(s): reference / comparison",
+  );
   assert.ok(screen.getByText("Upload an audio clip before running Decide"));
   const decideBtn = screen.getByRole("button", { name: "Decide" }) as HTMLButtonElement;
   assert.equal(decideBtn.disabled, true, "required audios disables Decide when empty");

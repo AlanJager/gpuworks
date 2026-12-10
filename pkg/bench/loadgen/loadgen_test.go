@@ -3,6 +3,7 @@ package loadgen
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -308,3 +309,96 @@ func TestRunnerDiscardResultsKeepsNoneButDeliversEach(t *testing.T) {
 		t.Fatalf("follow-up turn body = %q, want the previous answer and the next question", bodies)
 	}
 }
+
+// A context canceled with a cause ends a request with that cause, not
+// context.Canceled: net/http returns context.Cause. Wherever the request was
+// stopped, it counts as canceled and its error keeps the cause. A context
+// that ends at its deadline with a cause keeps what such a request counted as
+// before, not canceled; a request that fails on its own under a live context
+// is not canceled either (GWKS-1044).
+func TestARequestStoppedWithACauseIsCanceled(t *testing.T) {
+	cause := errors.New("benchmark canceled")
+	for _, tc := range []struct {
+		name     string
+		stream   bool
+		headers  bool   // the response has begun when the context ends
+		deadline bool   // the context ends at its deadline instead of a cancel
+		stage    string // where the request is stopped
+		canceled bool
+	}{
+		{name: "before the response", stream: true, stage: "transport", canceled: true},
+		{name: "mid-stream", stream: true, headers: true, stage: "stream", canceled: true},
+		{name: "reading a whole response", headers: true, stage: "decode", canceled: true},
+		{name: "at a deadline with a cause", stream: true, deadline: true, stage: "transport"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			// reached closes once the request is where the case stops it:
+			// at the server before a response, or at the client once the
+			// response headers are in.
+			reached := make(chan struct{})
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				_, _ = io.Copy(io.Discard, r.Body)
+				if !tc.headers {
+					close(reached)
+				} else {
+					w.WriteHeader(http.StatusOK)
+					if tc.stream {
+						_, _ = w.Write([]byte("data: {\"choices\":[{\"delta\":{\"content\":\"a\"}}]}\n\n"))
+					} else {
+						_, _ = w.Write([]byte(`{"choices":[{"message":{"content":`))
+					}
+					w.(http.Flusher).Flush()
+				}
+				<-r.Context().Done()
+			}))
+			defer srv.Close()
+			client := Client{BaseURL: srv.URL, HTTP: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+				resp, err := http.DefaultTransport.RoundTrip(r)
+				if err == nil && tc.headers {
+					close(reached)
+				}
+				return resp, err
+			})}}
+			var ctx context.Context
+			if tc.deadline {
+				var cancel context.CancelFunc
+				ctx, cancel = context.WithTimeoutCause(t.Context(), 200*time.Millisecond, cause)
+				defer cancel()
+			} else {
+				var cancel context.CancelCauseFunc
+				ctx, cancel = context.WithCancelCause(t.Context())
+				defer cancel(nil)
+				go func() {
+					<-reached
+					cancel(cause)
+				}()
+			}
+			res, err := client.Do(ctx, Request{Model: "m", Stream: tc.stream})
+			if !errors.Is(err, cause) || !errors.Is(res.Metrics.Error, cause) {
+				t.Fatalf("err = %v, want the context's cause", err)
+			}
+			if res.Metrics.Canceled != tc.canceled {
+				t.Fatalf("canceled = %v, want %v: stage %q err %v", res.Metrics.Canceled, tc.canceled, res.Metrics.ErrorStage, err)
+			}
+			if res.Metrics.ErrorStage != tc.stage {
+				t.Fatalf("stopped at stage %q, want %q", res.Metrics.ErrorStage, tc.stage)
+			}
+		})
+	}
+	t.Run("a failure of its own", func(t *testing.T) {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			http.Error(w, "boom", http.StatusInternalServerError)
+		}))
+		defer srv.Close()
+		ctx, cancel := context.WithCancelCause(t.Context())
+		defer cancel(nil)
+		res, err := (Client{BaseURL: srv.URL}).Do(ctx, Request{Model: "m"})
+		if err == nil || res.Metrics.HTTPStatus != http.StatusInternalServerError || res.Metrics.Canceled {
+			t.Fatalf("a failed request under a live context: canceled=%v status=%d err=%v", res.Metrics.Canceled, res.Metrics.HTTPStatus, err)
+		}
+	})
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
