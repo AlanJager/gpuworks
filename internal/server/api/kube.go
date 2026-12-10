@@ -68,7 +68,7 @@ func kubeClusterDTO(c store.KubeCluster, v kubeEntryView) dto.KubeCluster {
 	out.State = string(enrollment.State(now))
 	out.Category, out.Resources = kubeClusterCategory()
 	out.CanApply, out.CanRemove, out.OperationBlocked = kubeClusterOperations(c, v.privateAPI)
-	if v.admin && c.RevokedAt == nil {
+	if v.enrollment && c.RevokedAt == nil {
 		out.ApplyCommand = "kubectl apply -f '" + kubeManifestURL(c) + "'"
 		out.VerifyCommand = kubeVerifyCommand(c)
 	}
@@ -134,9 +134,10 @@ func (a *apiHandlers) listKubeClusters(w http.ResponseWriter, r *http.Request) {
 	rows := kubeClustersIn(all, filter, time.Now().UTC())
 	claims, _ := a.claimsFromRequest(r)
 	// The assistant reads this list as the asking administrator but never
-	// gets the apply command: it carries the enrollment token.
+	// gets the apply command: it carries the enrollment token, which goes
+	// only to whoever is offered it (enrollmentOffered).
 	admin := claims.May(auth.ActionClustersManage) && !isAssistantRead(r)
-	views, err := a.kubeEntryViews(r.Context(), rows, admin)
+	views, err := a.kubeEntryViews(r.Context(), rows, admin, a.enrollmentOffered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -242,7 +243,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if a.d.Log != nil {
 		a.d.Log.Info("kubernetes cluster created", "cluster", created.Name, "uuid", created.UUID)
 	}
-	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*created}, true)
+	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*created}, true, a.enrollmentOffered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -265,7 +266,7 @@ func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*c}, true)
+	views, err := a.kubeEntryViews(r.Context(), []store.KubeCluster{*c}, true, a.enrollmentOffered(r))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
