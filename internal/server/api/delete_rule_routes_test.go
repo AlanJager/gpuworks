@@ -20,6 +20,7 @@ var deleteRoutesOnTheRule = map[string]string{
 var deleteRoutesNotResources = map[string]string{
 	"DELETE /*":                                    "the console's fallback route; it serves files and deletes nothing",
 	"DELETE /v1/*":                                 "the inference gateway; the request goes to a deployment",
+	"DELETE /serve/*":                              "a deployment's own address on the gateway; the request goes to the deployment",
 	"DELETE /api/v1/playground/v1/*":               "the playground's gateway; the request goes to a deployment",
 	"DELETE /api/v1/diagnostics/debug-session":     "stops the debug session in memory; no rows",
 	"DELETE /api/v1/deployments/{id}/wake-waiting": "withdraws the deployment's waiting wakes; it deletes no resource",

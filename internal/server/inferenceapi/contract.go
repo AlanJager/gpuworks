@@ -6,8 +6,14 @@ package inferenceapi
 // spec. It is deliberately small: protocol details live in the operation
 // registry rather than being copied into every catalog entry.
 type Contract struct {
-	HealthEndpoint string      `yaml:"health_endpoint,omitempty" json:"health_endpoint,omitempty"`
-	Operations     []Operation `yaml:"operations" json:"operations"`
+	HealthEndpoint string `yaml:"health_endpoint,omitempty" json:"health_endpoint,omitempty"`
+	// HealthProbe is how readiness reads the health endpoint: empty wants
+	// 200, HealthProbeResponds any answer below 500 (routes.go).
+	HealthProbe string      `yaml:"health_probe,omitempty" json:"health_probe,omitempty"`
+	Operations  []Operation `yaml:"operations" json:"operations"`
+	// Routes are the engine's own HTTP interfaces outside the registered
+	// operations (routes.go). Only a callable engine declares them.
+	Routes []Route `yaml:"routes,omitempty" json:"routes,omitempty"`
 	// TokenizerRef names a verified, commit-pinned tokenizer repository when
 	// the served weights do not include an independent tokenizer vocabulary.
 	// Benchmark auto resolution prefers an available node copy to this source.

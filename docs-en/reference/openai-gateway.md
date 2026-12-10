@@ -41,9 +41,29 @@ When a request presents a key but the server cannot read the key's record right 
 Each spec's API contract declares the operations and endpoints available for that deployment. The two entry points apply different checks:
 
 - The console Playground (`/api/v1/playground/v1/*`) enforces the contract and returns 404 for paths outside it. The exception is the [tokenization](#分词tokenize) routes `/v1/tokenize` and `/v1/detokenize`: they are not part of a contract, and the Playground serves them as public `/v1` does (a server-origin evaluation gets the engine's tokenizer through the Playground).
-- The public `/v1` entry point does not check the contract. It selects a replica by `model` and forwards the request. The engine itself responds to unsupported paths, usually with 404.
+- The public `/v1` entry point does not check the contract. It selects a replica by `model` and forwards the request. The engine itself responds to unsupported paths, usually with 404. A path that matches a route a callable template declares has its upstream path rewritten by the route; see [Deployment addresses](#部署地址).
 
 Asynchronous video tasks also provide `GET /v1/videos/{id}`, `GET /v1/videos/{id}/content`, and `DELETE /v1/videos/{id}`.
+
+## Deployment Addresses
+
+Besides the shared `/v1`, every deployment has an address by path: `/serve/<served name>/<path>` ([ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)). The second path segment is the deployment's served name, which picks the deployment, so the request needs no model name; a `/` in the served name is written as `%2F` (`/serve/Qwen%2FQwen3-8B/v1/chat/completions`).
+
+- `/v1/...` can be called under a deployment address and is handled exactly as on the shared address, which gives every deployment an OpenAI base URL of its own (`base_url = http://<server>/serve/<served name>/v1`).
+- A deployment address also reaches the interfaces a callable template declares in [`api.routes`](inference-catalog-spec.md#apiroutescallable-引擎的自带接口), at the original service's paths: `POST /serve/bianque/api/v4/bianque-inference`. A route whose `path` is under `/v1/` is reachable on the shared address too, where the model name (the `X-GPUWorks-Model` header or `?model=`) picks the deployment.
+- A request on a declared route is forwarded as it came: the gateway neither reads nor changes the request body or the reply (fields such as `model`, `priority` and `kv_transfer_params` arrive unchanged), and picks a replica, retries before an upstream reply, accounts and records the request as usual; token usage is recorded as unknown.
+- Authentication, tenants and a key's deployment scope are those of `/v1`.
+
+Errors on a deployment address:
+
+| Case | Status | Code |
+|---|---|---|
+| No served name after `/serve/`, or no path after the name | 404 | `ROUTE_NOT_FOUND` |
+| The served name does not exist in the key's tenant | 404 | `MODEL_NOT_FOUND` |
+| The path is neither under `/v1/` nor a route the deployment declares | 404 | `MODEL_ROUTE_NOT_EXPOSED` |
+| The route does not take the method | 405, with an `Allow` header | `METHOD_NOT_ALLOWED` |
+
+Like `/v1`, `/serve/` belongs to the gateway function: with listeners split by function it answers only on gateway addresses (see `listen.gateway` in [Configuration](configuration.md)).
 
 ## Replica Selection and Retries
 
@@ -331,7 +351,9 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 1e59f18e5fa0e5ae8dff2072373e5d48532847280bb82cd5ef277a8e3bc7f40d ## Authentication -->
 
-<!-- translation-source-sha256: b59a2230b66f0d92b0ed852698b861d987f0dc947a92f06be43e5b89863fc1c7 ## Supported Operations -->
+<!-- translation-source-sha256: a1d82b3b7936c69bd6c58445fd026a45ceb02ea5bb4fbe603a7fae0e52496afd ## Supported Operations -->
+
+<!-- translation-source-sha256: b4dee871be7007e13647d91e9a8b699be1a57f3fe5695f003531ff87409b0c3b ## Deployment Addresses -->
 
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 

@@ -624,6 +624,39 @@ When a template creates a deployment, if the deployment's model does not yet hav
 on the model. Existing nonempty operations are not overwritten by subsequent deployments, except that type-only operations inferred from the repository's tasks at registration count as unconfigured and are replaced by the template's declaration. An empty list, including `[]` explicitly cleared on the model page, is populated from the next deployed template that declares operations.
 Preview (evaluate) does not write to the model.
 
+### api.routes: A Callable Engine's Own Interfaces
+
+When an `engine: callable` service has HTTP interfaces of its own (paths outside `/v1`, or none of the operations above), declare them in `routes` instead of writing another path-mapping layer into the container ([ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)). An `api` block may hold `routes` and no `operations`.
+
+```yaml
+api:
+  health_probe: responds           # optional: any 2xx-4xx from the health path is ready, for a service without a health endpoint
+  routes:
+  - name: inference                # unique in the spec, lower_snake
+    path: /api/v4/bianque-inference  # the path clients call
+  - name: inference_v1             # an alias under /v1 as well, called by model name
+    path: /v1/bianque-inference
+    upstream: /api/v4/bianque-inference  # the engine path; the path when omitted
+  - name: threshold
+    path: /api/v4/bianque-threshold
+    methods: [GET, POST]           # [POST] when omitted
+  - name: files                    # prefix route: /files/a/b -> /data/a/b
+    path: /files/*
+    upstream: /data/*
+    methods: [GET]
+```
+
+- Every deployment can be called at its own address: `/serve/<served name><path>`, for example `POST /serve/bianque/api/v4/bianque-inference`; a `/` in the served name is written as `%2F`. A route whose `path` is under `/v1/` is also reachable on the shared `/v1` address (the model name picks the deployment). See [deployment addresses in the OpenAI-compatible gateway](openai-gateway.md#部署地址) for the address and its error codes.
+- Only declared paths are reachable; of the undeclared paths, a deployment address reaches only `/v1/...`.
+- Paths hold only characters a URL carries unescaped (not `$` or `!`), with no empty, `.` or `..` segment and no `?` or `#`; `*` only as a trailing `/*`, and `path` and `upstream` are both prefixes or neither. Names and paths do not repeat within a spec. An exact match wins, else the longest prefix.
+- Platform paths (such as `/v1/chat/completions`, `/v1/models`, `/v1/tokenize`, `/v1/responses`) cannot be declared; use `operations` for them. A prefix route never matches a platform path at run time either.
+- Only `engine: callable` may write `routes`; for any other engine the import fails.
+- A request on a route is forwarded as it came: the gateway neither reads nor changes its body (fields such as `model` and `priority` arrive unchanged) or reply, and picks a replica, retries, accounts and records it as usual; token usage is recorded as unknown.
+- Routes follow the template snapshot the deployment was created with: after editing the template, update the deployment for it to take effect.
+- A deployment with routes and no operation has no server health check, and does not appear in the Playground or in benchmarks. The "call example" of the deployment details gives curl and Python for the first route at the deployment address.
+
+`health_probe: responds` makes readiness take any 2xx–4xx answer from the health path (`health_endpoint`, `/health` by default) as ready; a 5xx or no connection is not: the service is ready once its HTTP side answers, even with 404. This is more reliable than checking the port, but may still come before the service has finished loading inside; write `health_endpoint` when there is a readiness endpoint. A deployment that uses it is scheduled only on agents that support the probe; a node with an older agent reports `agent_capability_missing` (capability `launch.health_probe_responds`), which an agent upgrade fixes.
+
 ### api.tokenizer_ref: Independent Tokenizer Source
 
 When the weight repository lacks independent tokenizer files, declare a verified tokenizer repository for the evaluation's **Automatic** source:
@@ -816,7 +849,7 @@ Warnings do not block import. A successful import response includes the same `wa
 | Warning Code | Trigger | Consequence |
 |---|---|---|
 | `CATALOG_CALLABLE_METRICS_UNDECLARED` | `engine: callable` without `api.metrics` | Monitoring has no engine metrics for this spec unless the engine's `/metrics` happens to use vLLM / SGLang metric names (see [Declare Engine Metrics for an Inference Template](../how-to/declare-engine-metrics.md)) |
-| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` without `api.health_endpoint` | Readiness probes use the default `/health`; no warning is shown for `vllm` / `sglang`, whose engines provide `/health` natively |
+| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` with neither `api.health_endpoint` nor `api.health_probe` | Readiness probes use the default `/health`; no warning is shown for `vllm` / `sglang`, whose engines provide `/health` natively |
 | `CATALOG_ARG_PASSED_THROUGH` | A dictionary parameter in `args` carries a value the dictionary cannot read (`params.flag` / `value` / `key`) | Passed to the engine verbatim; the deploy form and the memory estimate do not see the value |
 | `CATALOG_DISPLAY_PROFILE_RETIRED` | The spec still sets `display_profile` or `gpus.display_target` | Both are ignored; the UI shows `display_name_zh_cn` / `display_name_en` (or `name` when there is neither) |
 | `CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT` | The spec sets `performance_tradeoffs` | Validated but not kept: the platform reads these reasons only from the built-in catalog (see [performance_tradeoffs](#performance_tradeoffs降速参数的理由)) |
@@ -870,6 +903,8 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: 422f551f21b4d515b4b27624ed86e9aadd1b20b5d899221e00d590b20244b69e ## api: External HTTP Contract -->
 
+<!-- translation-source-sha256: 9927770d619a69b67f02aa022bd7e226425691e89c0f77534335fc1ad239d9d4 ### api.routes: A Callable Engine's Own Interfaces -->
+
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 
 <!-- translation-source-sha256: 7a250e5a02165b91282a0bc517187d409ca0a3991ff66ccde34262b5bda86067 ### api.metrics: Engine Metric Mapping -->
@@ -882,7 +917,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: 7620f9348a37aef34bcf86161854f38f331c06682ad4a107b572bec32258b27f ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
 
-<!-- translation-source-sha256: 2ebe9bf5d43fdc1e745261f42679fd5503d1e94c1c37aaa7ffffdc4a46edbf40 ## Pre-Import Checks and Warnings -->
+<!-- translation-source-sha256: 515ba8a77b40d4f5e932fc37eec50942028f131570481c4331a265f72fcc2dec ## Pre-Import Checks and Warnings -->
 
 <!-- translation-source-sha256: 439b1bcae33f36e507bd1217f4552947335ee6d22d0072b928a34e3ba1fbd9ac ## Validation Entry Points and Tools -->
 
@@ -901,6 +936,8 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-localized-code-block: a611f2e8254725bdcf88ae19eb23c532ef8c679903131a8881bbd61f09aafdb2 33859cded67f664966175739bc36d429175e7fe4c8f3d71422f40719d24be6e6 Translate YAML comments and illustrative user-facing reason text. -->
 
 <!-- translation-localized-code-block: 151f143ab24f08d036968baacae07125b714bca63c205ea0be8ae3812a2a220d 0b8efcb47cc8de90a335fd7271f5781fdf5b97c8a3d1895f20384d6c79655113 -->
+
+<!-- translation-localized-code-block: 1fced4bdc0dd29e915c647711f033046825c128d62d206a3dc8dcebf8161f9cd 8ca795e635f087b91c47976bb466975f3272906be2af895b11068359cb01db7d -->
 
 <!-- translation-localized-code-block: ed93aa7d8dc7ab4de4eb6a57ba14a8d08385ab5c6f68ce1d01d09b1520808e6c 6eea2db5a786a386d47baff90f8f621ce18884b6a8f127c011e81e77c4de00ed -->
 

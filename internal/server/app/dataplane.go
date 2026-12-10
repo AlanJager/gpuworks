@@ -7,7 +7,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/proxy"
 )
 
-// dataPlane is the one handler behind /v1: the model list, the key's
+// dataPlane is the one handler behind /v1 and the deployments' own
+// addresses (/serve/...): the model list, the key's
 // information, the OpenAI compatible files and batches, and every other
 // path, which is a request for a model. Each of them authenticates by API
 // key itself.

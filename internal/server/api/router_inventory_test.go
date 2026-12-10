@@ -77,6 +77,7 @@ func TestAPIKeyCreationRouteRequiresAuthenticationAndPost(t *testing.T) {
 const fullRouteInventory = `
 CONNECT /*
 CONNECT /api/v1/playground/v1/* [action=playground.use]
+CONNECT /serve/*
 CONNECT /v1/*
 DELETE /*
 DELETE /api/v1/ai/configs/{id} [action=ai.configure]
@@ -116,6 +117,7 @@ DELETE /api/v1/storages/{id} [action=storages.manage]
 DELETE /api/v1/storages/{id}/cache [action=storages.manage]
 DELETE /api/v1/storages/{id}/files [action=storages.files]
 DELETE /api/v1/users/{id}/identities/{identityID} [action=users.manage]
+DELETE /serve/*
 DELETE /v1/*
 GET /*
 GET /api/v1/accelerator-vendors
@@ -304,15 +306,18 @@ GET /healthz
 GET /install.sh
 GET /kube/check.sh
 GET /kube/manifest.yaml
+GET /serve/*
 GET /slurm/check.sh
 GET /slurm/setup.sh
 GET /slurm/token-status
 GET /v1/*
 HEAD /*
 HEAD /api/v1/playground/v1/* [action=playground.use]
+HEAD /serve/*
 HEAD /v1/*
 OPTIONS /*
 OPTIONS /api/v1/playground/v1/* [action=playground.use]
+OPTIONS /serve/*
 OPTIONS /v1/*
 PATCH /*
 PATCH /api/v1/ai/configs/{id} [action=ai.configure]
@@ -330,6 +335,7 @@ PATCH /api/v1/security/settings [action=settings.manage]
 PATCH /api/v1/storages/settings [action=storages.manage]
 PATCH /api/v1/storages/{id} [action=storages.manage]
 PATCH /api/v1/storages/{id}/node-overrides [action=storages.manage]
+PATCH /serve/*
 PATCH /v1/*
 POST /*
 POST /api/v1/agent-upgrades [action=agent_upgrades.manage]
@@ -489,6 +495,7 @@ POST /api/v1/users/{id}/password [action=users.manage]
 POST /api/v1/users/{id}/revoke-admin [action=users.manage]
 POST /api/v1/users/{id}/revoke-api-keys [action=users.manage]
 POST /api/v1/users/{id}/unlock [action=users.manage]
+POST /serve/*
 POST /v1/*
 PUT /*
 PUT /api/v1/apikeys/{prefix}/priority [action=priority_classes.assign]
@@ -544,11 +551,14 @@ PUT /api/v1/updates/auto-check [action=server.upgrade]
 PUT /api/v1/updates/channel [action=server.upgrade]
 PUT /api/v1/usage-report/enabled [action=server.configure]
 PUT /api/v1/users/{id}/display-name [action=users.manage]
+PUT /serve/*
 PUT /v1/*
 QUERY /*
 QUERY /api/v1/playground/v1/* [action=playground.use]
+QUERY /serve/*
 QUERY /v1/*
 TRACE /*
 TRACE /api/v1/playground/v1/* [action=playground.use]
+TRACE /serve/*
 TRACE /v1/*
 `

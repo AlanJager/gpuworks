@@ -1082,6 +1082,14 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 **状态** 已接受，第 0–4 步已实施，第 9 步部分实施
 
+## ADR 0139
+
+callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`/`methods`，`/*` 前缀路由，精确优先、最长前缀次之，不得占用平台路径，只放行声明过的路径）；`api` 段可以只有路由；每个部署另有按路径寻址的地址 `/serve/<服务名>/<路径>`，可达声明的路由与 `/v1`；声明路由上的请求不读不改 body 与回复、照常选副本记账，路由以部署快照为准；`health_probe: responds` 让健康路径回 2xx–4xx 即就绪，只调度到声明 `launch.health_probe_responds` 的 agent；网关只在注册引擎或平台路径上接管 `priority`、`kv_transfer_params`
+
+[决策原文](0139-template-declared-routes-and-deployment-address.md) · 2026-12-10
+
+**状态** 已接受
+
 ## 编号沿革
 
 说明：0012–0014 原分别与 0004、0004、0006 撞号，2026-09-03 整理时按创建顺序重新编号；历史提交信息与 MR 描述中的旧编号不再准确。原 0024（节点网络对象）同理，因与数据面 lane 的 0024 撞号，2026-09-30 改为 0030；此前引用「ADR 0024」指网络对象的文字已随之更新，`CLAUDE.md` 与 `todo.md` 中的「ADR 0024」指数据面 lane。

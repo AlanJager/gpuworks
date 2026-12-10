@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
 )
 
@@ -64,10 +65,12 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	r.Get("/slurm/check.sh", a.slurmCheckByToken)
 	r.Get("/slurm/token-status", a.slurmTokenStatus)
 
-	// Data plane: OpenAI-compatible /v1. ProxyV1 owns API-key auth for every
+	// Data plane: OpenAI-compatible /v1 and the deployments' own addresses
+	// (/serve/<served name>/...). ProxyV1 owns API-key auth for every
 	// endpoint, including /v1/models and the batch files.
 	if d.ProxyV1 != nil {
 		r.Handle("/v1/*", d.ProxyV1)
+		r.Handle(inferenceapi.ServePrefix+"*", d.ProxyV1)
 	}
 
 	r.Route("/api/v1", func(sub chi.Router) {

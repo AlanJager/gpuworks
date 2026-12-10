@@ -27,6 +27,7 @@ var routesWithoutAction = map[string]noActionReason{
 	"GET /slurm/check.sh":              notManagementAuthenticated,
 	"GET /slurm/token-status":          notManagementAuthenticated,
 	"* /v1/*":                          notManagementAuthenticated,
+	"* /serve/*":                       notManagementAuthenticated,
 	"GET /api/v1/readyz":               notManagementAuthenticated,
 	"POST /api/v1/auth/login":          notManagementAuthenticated,
 	"POST /api/v1/auth/logout":         notManagementAuthenticated,
