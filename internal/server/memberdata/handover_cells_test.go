@@ -23,8 +23,6 @@ type handoverCells struct {
 	gap   string
 }
 
-func handoverRows(rows ...string) handoverCells { return handoverCells{rows: rows} }
-
 // handoverTest is a dqlite-tagged test of internal/server/<pkg> that moves the
 // leadership between real members and reads the path's data on the new
 // leader.
