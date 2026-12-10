@@ -311,6 +311,17 @@ test("hardware refusals share feature translations across API and placement", ()
  }
 });
 
+test("the image quota refusal is actionable in the preview and deploy error", () => {
+  const params = { vendor: "Ascend", image: "registry.example/runner:1" };
+  for (const [lng, action] of [["en", "disable the quota"], ["zh", "关闭限额"]]) {
+    const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "dgpu_quota_image_unsupported", params });
+    const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("DGPU_QUOTA_IMAGE_UNSUPPORTED", params, "fallback", 400));
+    assert.equal(placement, api);
+    assert.ok(api.includes(params.image), api);
+    assert.ok(api.includes(action), api);
+  }
+});
+
 // The server marks a memory refusal that is the weight-derived estimate alone
 // (scheduler params.memory_contract_hint); the client only words the hint, in
 // the evaluation's node reason and in the create's DEPLOYMENT_NEVER_FITS.

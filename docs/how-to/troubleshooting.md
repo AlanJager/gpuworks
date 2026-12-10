@@ -1391,6 +1391,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | `WAKE_YIELD_BLOCKED` | 409 | 让位唤醒做不到，什么都没改：`params.occupants` 里有不可休眠的部署、PD 最后一个醒着的角色或平台外进程；改为等位，或手动处理占用者 |
 | `SLEEP_HOST_MEMORY_INSUFFICIENT` | 409 | L1 休眠需要把权重搬进主机内存，可用内存减去余量（总量的 5% 与 4 GiB 中较大者）放不下；`params` 含 `node`、`need_gib`、`available_gib`，改用 L2 |
 | `SLEEP_MEMORY_LIMIT_INSUFFICIENT` | 409 | 实例带容器内存上限，L1 休眠搬进引擎进程的权重份额加上已占用的 CPU KV 层与引擎进程自身的内存（目前没有引擎声明，按 0 计）超过上限，容器会被 OOM 杀掉；`params` 含 `node`、`limit_gib`、`need_gib`，改用 L2 或调高部署的内存上限 |
+| `SLEEP_WAKE_IN_FLIGHT` | 409 | 要休眠的实例还在从休眠中唤醒：已下令醒来，引擎仍上报休眠级别。这时给它下的休眠会按唤醒之前的上报被当作已落地，卡被当作已腾出、别的部署被唤醒到上面，而引擎正在把卡要回来，所以这些实例不睡。休眠一个副本时整条被拒绝，什么都没改；休眠整个部署或一个 PD 角色时其余副本照常休眠，这些实例在响应的 `held_back` 里逐条带这个码。`params.instances` 是这些实例，`waited_sec` 是唤醒已下达多少秒（说不出时不出现），`limit_sec` 是唤醒的期限；让位唤醒里出现时带 `occupants`。等它们醒来后再试；唤醒超过期限（10 分钟）还没落地按失败处理，休眠照常执行，时间线记 `WAKE_NOT_LANDED`。定时计划的休眠会自己跟进，驻留仲裁也会等它开始服务再判断 |
 | `SCHEDULE_INVALID` | 400 | 定时计划的某个字段不合法：`params.field`、`params.reason` 指出哪一项（周几、时间格式 `HH:MM`、休眠级别、副本数 1–32、动作） |
 | `SCHEDULE_TIMEZONE_UNKNOWN` | 400 | server 不认识这个时区名；用 IANA 名（如 `Asia/Shanghai`），留空则用 server 时区 |
 | `SCHEDULE_REPLICAS_MANUAL_PLACEMENT` | 400 | 手动放置的多机或 PD 部署不能定时改副本数；先用 `PUT /deployments/{id}/placement-mode` 切到自动放置。计划写好后才切到手动放置的，到点时计划失败并记 `SCHEDULE_ACTION_FAILED` |
@@ -1420,7 +1421,8 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | 事件 | 含义与处理 |
 |---|---|
 | `SCHEDULE_ACTION_FAILED` | 自动动作被拒绝，`params.reason` 是原因，`reason_code` 是对应错误码（见上表）；失败的时间点不会重试，处理后等下一次，或手动执行 |
-| `SCHEDULE_ACTION_SKIPPED` | 整台服务端受限，到点的动作没有执行：增加副本的动作在只读、锁定或增长受限时跳过，唤醒在锁定时跳过；`reason_code` 是限制的码。下一次到点时再判断 |
+| `SCHEDULE_ACTION_SKIPPED` | 整台服务端受限，到点的动作没有执行：增加副本的动作在只读、锁定或增长受限时跳过，唤醒在锁定时跳过；`reason_code` 是限制的码。下一次到点时再判断。`reason_code` 为 `SLEEP_WAKE_IN_FLIGHT` 时是另一种情形：到点的休眠有副本一直在等唤醒落地，到补执行窗口（12 小时）结束才放弃；查实例的引擎为什么没醒 |
+| `WAKE_NOT_LANDED` | 一次唤醒超过 10 分钟（从唤醒下达算起；时间线说不出下达时间时从 server 第一次见到它在唤醒算起）还没落地，按失败处理，之后的休眠照常执行；`params.instances` 是这些实例。查实例的引擎为什么没醒（agent 日志、节点是否在线） |
 | `WAKE_WAITING` | 定时唤醒放不下，已进入等位；到调度看板看谁占着卡 |
 | `WAKE_WAIT_TIMEOUT` | 等位满 30 分钟仍没有空位，已放弃；腾出卡后重新唤醒 |
 | `AUTO_SLEEP`（`trigger` 为 `preempt`） | 为别的部署让卡，`reason` 是 `idle`（闲置满闲置时间）、`rank`（对方等级更高）或 `turn`（按时自动出让轮到对方，已服务满最长服务时间），`for_deployment` 是为谁让；部署不想被抢就把出让策略设为不自动出让（健康检查等平台自发请求不算用户请求，不重置闲置计时）。没有别的部署等它的卡时，部署不会自己休眠；之前靠“无抢占时自动休眠”睡下的，改用定时计划 |
@@ -1601,7 +1603,7 @@ server 起不来时，在 server 主机上执行 [`gpuworks support-bundle`](../
 
 - **有成员没应答**：收集照常完成。列表和 `manifest.json` 里对应一项 `members/<成员>` 为 `fail`（`DIAGNOSTICS_MEMBER_UNAVAILABLE`），`members/index.json` 的 `complete` 为 `false`。这个包看不到那个成员的记录：待它恢复后重新收集，或到那个成员上执行 `gpuworks support-bundle`。
 - **集群没有 leader，或控制台打不开**：在任意一个成员的主机上执行 `gpuworks support-bundle`。它不打开集群数据库，读本成员的文件并照样去要其他成员的部分；`db/` 那几项（节点、部署、设置等只在数据库里的记录）标为 `fail` 并写明原因。只要本成员的部分时加 `--local`。
-- **从控制台收集**：请求由当前的 leader 处理，`server/` 下是 leader 的日志，其余成员在 `members/` 下。出问题的正是 leader（卡住、磁盘慢）时，控制台的收集可能一直不完成或失败：到一个健康成员的主机上执行 `gpuworks support-bundle`，它不经过 leader，leader 的部分收得到就收，收不到就在 `index.json` 里写明。
+- **从控制台收集**：请求由当前的 leader 处理，`server/` 下是 leader 的日志，其余成员在 `members/` 下。收集在发起时 leader 的领导任期内运行：leader 让位（换主）或停止时，进行中的收集随任期结束，在最终写入时限内记为失败（`DIAGNOSTICS_COLLECTION_TERM_ENDED`），不由新的 leader 接着收集，到新的 leader 上重新发起即可；运行它的进程在完成前停止的，记为失败（`DIAGNOSTICS_COLLECTION_INTERRUPTED`）。出问题的正是 leader（卡住、磁盘慢）时，控制台的收集可能很慢或失败：到一个健康成员的主机上执行 `gpuworks support-bundle`，它不经过 leader，leader 的部分收得到就收，收不到就在 `index.json` 里写明。
 - **本成员的集群文件读不出来**：收集照常完成，但包里没有 `members/`，其他成员都没有被询问。本成员自己的内容都在 `server/` 下：日志、卡顿报告，以及从日志里抽出的角色记录（`server/role-events.log`、`server/leader-changes.log`）和 `server/member.json`（其中 `id` 为 0、`address` 为空，表示身份读不出来）；集群状态还观察得到时另有 `server/cluster-status.txt`。列表和 `manifest.json` 里有一项 `members` 为 `fail`，`evidence` 写明读不出来的是哪个文件；`gpuworks support-bundle` 也会在终端写出同样的原因。其他成员的记录到另一个成员上收集。
 - **升级过程中**：还没升级的成员没有这个功能，记为 `unsupported`，不算故障；升级完成后重新收集。反过来，leader 还没升级而其他成员已升级时，从控制台收集到的包里没有 `members/`，和单机 server 的包一样：这时到一个已升级的成员上执行 `gpuworks support-bundle`。已升级的成员也记为 `unsupported` 时，是它没能挂上这个功能，原因在它自己的 server 日志里（`cluster diagnostics route is not served`）。
 

@@ -280,8 +280,7 @@ func (a *apiHandlers) deleteKubeCluster(w http.ResponseWriter, r *http.Request) 
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
-	case errors.Is(err, store.ErrKubeClusterHasNodes):
-		writeProductError(w, http.StatusConflict, ErrorKubeClusterHasNodes, "remove the cluster's nodes first", nil)
+	case writeInUse(w, r, err):
 	default:
 		writeErr(w, http.StatusInternalServerError, err)
 	}

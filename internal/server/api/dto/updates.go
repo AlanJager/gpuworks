@@ -125,7 +125,10 @@ type ServerVersionChoice struct {
 	Commit  string `json:"commit,omitempty"`
 	BuiltAt string `json:"built_at"`
 	SHA256  string `json:"sha256,omitempty"`
-	Reason  string `json:"reason,omitempty"`
+	// Reason says why the release cannot be chosen: installed, arch (no
+	// package for this platform), or data (the data is too new for it:
+	// SERVER_RELEASE_TOO_OLD_FOR_DATA, ADR 0094 decision 7.4).
+	Reason string `json:"reason,omitempty"`
 	// DowngradesSchema: the release was built for a database schema older than
 	// the one this server's database holds (the signed index's database
 	// migration number). Installing it is still allowed; the release then

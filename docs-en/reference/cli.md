@@ -168,7 +168,7 @@ Key behavior:
 - Local builds (`dev` or `-dirty`) are rejected unless `--force` is supplied.
 - The edition does not change: the distribution channel accepts only signed indexes of this edition (an index that names no edition is community), and before the service is stopped the new binary is asked for its edition with the `edition` subcommand (an older release that does not know it counts as community). If it differs from the installed binary, the upgrade is refused and nothing is changed; with `--allow-edition-change` it is installed, followed by a reminder to run the new binary's `install` once more so its own install steps are applied. Console upgrades have no such switch and always refuse another edition (`SERVER_EDITION_MISMATCH`).
 - `--source`, `--base-url`, and `--archive` are mutually exclusive. `--channel` can only be used with release channels (the default or `--source`).
-- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚).
+- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚). Once a second tenant has existed (`tenancy` at version 2 or above), a target older than v26.12.0 (a nightly build by its build time, before 2026-11-26) reads no marker and would start as usual, so it is refused before the service is stopped (`SERVER_RELEASE_TOO_OLD_FOR_DATA`), `--force` and `--check` alike; it is refused too when the database's markers cannot be read (a single-member replicated database cannot be read while the service runs: run `./gpuworks stop` first), and not when there is no database. A build with the cluster runtime serves the replicated database; when it upgrades a single server still on SQLite, the version markers are read, read-only, from that SQLite file, which is the file this upgrade converts; a file SQLite cannot read counts as markers that cannot be read and is refused the same way, not taken as having no markers.
 - Release channels: request `<channel>/index.json` from all sources simultaneously and use the first one whose signature passes verification (ed25519, with the public key compiled into the binary; the source itself does not need to be trusted). Download the archive from that source first. On failure or no new data for 30 seconds, switch to the next source and resume using Range. Finally, verify the size and sha256 against the index. The output identifies the source used. Built-in sources are Alibaba Cloud OSS (`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`), Huawei Cloud OBS (`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`), and Cloudflare R2 (`https://dl.gpuworks.ai`). An edition other than community that configures no sources of its own has no release channel: an upgrade without `--source` queries no source and fails, pointing to `--archive` or `--source`.
 - `--base-url`: the release site's manifest is unsigned; trust comes from the site's TLS. Verify the archive against the sha256 in the manifest. This mode is for internal release sites.
 - `--archive`: extract `gpuworks` from the archive to `<dir>/tmp/`, run its `version` once, and use the release ID in the output as the target version. Subsequent steps match the online path. Before stopping the service, reject archives that cannot be extracted, have the wrong architecture (check the ELF header first rather than attempting execution, so hosts with qemu binfmt installed are also protected), cannot run, or do not report a release ID (local builds). Keep the release archive unchanged. Integrity relies on gzip's built-in check; after copying the archive to the host, verify sha256 yourself against the release's `SHA256SUMS`.
@@ -280,6 +280,7 @@ Run migrations and seed the built-in catalogs in the main database (including sy
 | `--db PATH` | `<data>/gpuworks.db` | Main database path; a replicated database is the `<PATH>.dqlite` directory beside it |
 
 - SQLite: a missing database is created. Replicated: a missing database is refused, not created; the server creates it when it first starts.
+- After the migrations it makes the same check as the server's start: a core version marker this build does not know (written by a newer build) is refused with `PLUGIN_STATE_TOO_NEW`, and the command exits. `reset-password`, the `plugin` subcommands (except `compat`), `support-bundle` and extension commands make the same check after opening the database (which first applies missing migrations); when they refuse they exit, and the change the command was to make does not happen.
 
 ## gpuworks reset-password
 
@@ -332,6 +333,7 @@ In a build with the cluster runtime, the main database of a single server is a s
 - **No database is created.** A missing replicated database is refused. When a `gpuworks.db` is still beside it, convert it with the new release's `install`, as the refusal explains. Cluster members (enrolled, joining, with a second member, or with a transport identity) are maintained by the cluster commands; these commands refuse them.
 - **"Read-only" means no business data is written.** `plugin compat` and the uninstall checklist neither migrate nor check the schema version, but the database process still writes its own Raft records when it starts.
 - **A build without the cluster runtime** refuses a replicated database directory instead of creating a SQLite file beside it, and `plugin compat` refuses too instead of reporting "compatible". Older binaries treat a replicated database as no database, and their `compat` reports "compatible": before downgrading a replicated installation, run `compat` with a release that includes this change.
+- **No plugins on a database that became a cluster.** When the database has a cluster identity, `plugin install` and `plugin upgrade` refuse with `PLUGIN_CLUSTER_UNSUPPORTED` before reading the package, and change nothing ([ADR 0120](../adr/0120-member-local-data-in-a-cluster.md)'s amendment (2026-12-09)).
 - The host setup step of `install` and `upgrade` runs while the service is still running. When it cannot read the replicated database, it keeps the applied host setup as it is and prints a warning; run `sudo gpuworks plugin host-setup` once the server is stopped.
 
 ### Maintenance journal
@@ -697,7 +699,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
 
-<!-- translation-source-sha256: ba9720c0ce3f2cc84f4ff7e2efdd44a37ffd0ae553d8f5004cbb0f28281b1e11 ## gpuworks upgrade -->
+<!-- translation-source-sha256: 6cad4bc41e52250584688fe74f593529de8b43bf5a8f0397ef5feac45c703c6e ## gpuworks upgrade -->
 
 <!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
@@ -707,13 +709,13 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: cbb992b64ad03aede3a5133878992ab0c28eecb41f8427845209e69388bfc07e ## gpuworks expose -->
 
-<!-- translation-source-sha256: 970096ac5eba1d8ae1061527a6abe0c2b1deec185cd2b49a92f92b52152ecd38 ## gpuworks migrate -->
+<!-- translation-source-sha256: a7440977cfb6892fcf1580b60c634f6fb932767e4764644dd177eb34ccf4cf05 ## gpuworks migrate -->
 
 <!-- translation-source-sha256: c643479e1e3e395cafd4a2c8a0a10aca48aa13cc4a48dcc91882302a99da085e ## gpuworks reset-password -->
 
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
 
-<!-- translation-source-sha256: 70f61044c46a7fa6911ac75ff96301522d6d477ce082b338f212d55723131d40 ### Maintenance commands on a replicated database -->
+<!-- translation-source-sha256: 7a23a1428c7c79f1645435aa352b7ff08437f18750aa32400d77e6b108251105 ### Maintenance commands on a replicated database -->
 
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 

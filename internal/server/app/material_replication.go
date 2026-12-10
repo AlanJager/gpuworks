@@ -381,7 +381,7 @@ func probePublishedMaterialManifest(ctx context.Context, st *store.Store, bundle
 		return err
 	}
 	if !slices.Equal(current, members) {
-		return errors.New("material membership changed during remote probe")
+		return materialMembershipChangedDuring("remote probe", sourceID, bundle.info.PublicURL, current)
 	}
 	return nil
 }
@@ -480,7 +480,7 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 						if err != nil {
 							return err
 						}
-						return errors.New("material membership changed during full replication")
+						return materialMembershipChangedDuring("full replication", sourceID, bundle.info.PublicURL, current)
 					}
 					if len(members) >= 2 {
 						pointer, err := a.store.MaterialManifestBySource(workCtx, int64(sourceID))

@@ -79,6 +79,13 @@ MR 和 nightly 不生成 PDF，MR 仍运行文档站构建及相关检查。重�
   之后只修缺陷的补丁版本依次加一。
 - 每条发布线一个分支 `release/YY.M`，从 master 上选定的提交切出。分支上只合缺陷修复：修复先合进 master，再
   `git cherry-pick -x` 到发布分支。
+- 切分支时登记发布线（[ADR 0122](../adr/0122-compat-code-support-window.md)）。先运行
+  `go run ./scripts/compatmarkers -preview vYY.M`，删掉它列出的、登记后会过期的兼容代码，连同 `scripts/compat-sites.txt` 里对应的行；
+  再在 master 上合入把 `vYY.M` 追加进 `scripts/release-lines.txt` 的 PR，`make check-compat-markers` 在这个 PR 里让每个过期的标记失败。
+  从包含这一行的提交切出 `release/YY.M`，分支上的第一个提交把 `building: next` 改成 `building: vYY.M`；选定的提交更早时，
+  登记的那一行和 `building:` 的修改一起作为分支的第一个提交。登记的提交不 cherry-pick 到已有的发布分支。
+  `release` 渠道构建版本 tag 时，`scripts/package_release.sh` 检查 tag 的发布线已经登记、且等于 `building:`，不符合就在构建前失败；
+  树里没有这个文件时（登记之前切出的分支）跳过这一项并写明。
 - 打 tag 前，在 `docs/releases/` 新增该版本的发布说明（`vYY.M.PATCH.md`，含升级须知、新增、变更、修复、安全与下载校验和），
   在 `docs/releases/README.md` 的版本列表顶部加一行，并同步 `docs-en/releases/` 的译文；先合入 master，再回合到发布分支。`release` 渠道构建时，`scripts/package_release.sh` 检查中英文版本页都存在、版本列表里有这一行，缺任何一项都在构建前失败。
 - 在发布分支上打带注释的 tag 并推送（`git tag -a v26.11.0 -m "GPUWorks 26.11.0"`、`git push origin v26.11.0`）。
@@ -109,7 +116,7 @@ server 版本、系统镜像目录与内置推理模板目录通过同一个发�
 |---|---|
 | `<channel>/index.json` | ed25519 签名信封，即带签名的发布索引；正文列出 server 各平台压缩包、镜像目录与推理模板目录包，每个文件带路径、大小与 sha256 |
 | `<channel>/latest` | release id 纯文本，供首次下载定位版本 |
-| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
+| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
 | `releases/<release_id>/` | server 压缩包与 `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | 按内容摘要标识的镜像目录 |
 | `catalog/templates/<sha256>.tar.gz` | 按内容摘要标识的推理模板目录包 |

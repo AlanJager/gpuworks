@@ -99,6 +99,8 @@
 - `displayname`：账号显示名的唯一规则（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）：去掉首尾空白，之后有效 UTF-8、不超过 128 个字符、不含控制字符；叶子包，不依赖本仓库。store 的每条写入与 `accounts` 对连接器 profile 的校验都经它。
 - `holdpass`：扩展模块请求的调度保持重新应用（`Host.ReapplySchedulingHolds`）：合并请求，两次全表写事务之间有下限间隔，失败退避重试；只依赖标准库，由 app 作为只在 leader 上的工作者接进 `businessWorkerPlan`。
 - `leaderterm`：后台工作者的归属（只在 leader 上 / 每个成员并写明理由，零值被拒绝）与领导任期运行器 `RunTerm`（任期开始时启动、结束时取消并等全部返回）；`Current` 记下正在运行的任期，只在 leader 上的工作者建在 store 的任期视图（`store.WithTermContext`）上，它们不带 context 的 store 调用随任期结束，任期结束后最多再跑一个最后写入的期限，失去多数派的成员上等数据库的工作者因此在排空期限内返回；只依赖标准库，不知道领导如何观察，由 app 交给今天的控制器监督（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）。
+- `replicated`：进程内存里的复制库设置（`Setting[T]`，一个设置行一个）：读、每 5 秒跟随（`Group.Follow`，每个成员都跑）、读失败时沿用正在生效的值、本进程保存后不被更早开始的读覆盖、从不把默认值写回；`Seed` 只在行不存在时写入回落值，由 leader 在任期开始时做。数据保留、请求追踪导出与集群上的四项 `server.yaml` 设置都经它（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 决策 6）。
+- `clustersettings`：控制面集群成员上的更新通道、自动检查更新、用量上报与出站策略：四个 `replicated.Setting`，存在复制库的设置行里、全集群一份，回落值与初始值是本成员 `server.yaml` 的值，启动时与本成员 `server.yaml` 不同记一行 Warn；单机不用它，仍读写 `server.yaml`（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 决策 6）。
 - `benchqueue`、`benchexec`：评测排队（[ADR 0124](../adr/0124-benchmark-runs-queue-on-conflict.md)）。`benchqueue` 是叶子包（不依赖本仓库），冲突规则的纯函数：两个运行怎样冲突、未结束的运行里谁可以准入、排在第几、被谁挡住；store 的创建与准入事务和评测的读模型共用它。`benchexec` 拥有准入循环、server 发压执行体、目标快照与逐请求明细的文件格式，由 app 作为 `leaderterm.Leader("benchmarks", …)` 只在 leader 的任期里运行：任期开始时把上一任期留下的运行写失败，以条件更新先占后执行，任期的状态是 `RunTerm` 的局部值、随任期丢弃；取消经当前任期找到执行。
 - `selfinstall` / `installcred`：`gpuworks install` / `upgrade` 的实现（复制二进制、写 service 定义、从发布通道或发布站拉发布件、带备份可回滚）、控制台升级的启动守卫、无 systemd 时的 `serve --supervise` 守护循环，与首启 bootstrap admin 凭据记录（叶子包，install 与 server 两端共用，不得反向依赖 server）。
 - `cluster`（+`cluster/identity`）：控制面集群的数据库成员。启动并监管 `gpuworks-dqlite` 子进程（父进程退出时子进程随之退出；辅助程序不在本仓库构建，就绪声明里的协议版本须等于 `HelperProtocolVersion`），经 go-dqlite 的纯 Go client/driver 提供应用与本地调度两个 SQL 池、写入者准入、法定人数证明与快照、成员探测；`identity` 是成员证书、传输策略（允许与吊销的成员密钥）及其 TLS 校验。集群文件在 `linux && dqlite` 下构建，其余平台是返回不可用的桩。
@@ -139,7 +141,7 @@
 - `terminal`：pty 终端服务（host pty linux build tag / container exec），走 proto 终端帧协议。
 - `storagemount`：叶子包，让一个存储在本节点可用并上报状态：NFS 挂载（可注入的 `mount` 命令，不经 shell）、mountinfo 解析、挂载选项白名单、按存储单飞的有时限文件系统调用（挂死的 NFS 报 `unresponsive` 而不堆积）、试挂、控制面心跳文件。
 - `modelscan`：叶子包，"已完成的模型目录"校验的唯一产地（`ValidateModelDir`：可读、有非空文件、无未完成下载，不认任何布局——布局归推理模板所选引擎；完成标记名），以及共享存储的扫描（发现期按 config.json/Mistral 布局启发式识别、身份判定、未下载完痕迹、跳过原因、分页）。
-- `download` / `modelsync`：可续传多连接限速 HTTP 下载（HF/ModelScope）与节点间认证直传（server 只协调端点与一次性凭据，不中转模型字节）。
+- `download` / `modelsync`：可续传多连接限速 HTTP 下载（HF/ModelScope）与节点间认证直传（server 只协调端点与一次性凭据，不中转模型字节）。`download.Retryable` 是 agent 判断一次 HTTP 请求失败能否对同一地址重试的唯一规则（模型列文件、模型文件、镜像归档共用，预算 `download_status_classifiers_outside_download` 守护）。
 - `netinfo` / `perftest`：网卡清单（sysfs，只读不起进程）、引擎端口范围内的主机 TCP listener（netlink sock_diag，内核只回 LISTEN socket，供调度避让）与 RDMA 带宽测试：`perftest` 运行 `ib_write_bw`，先用宿主机的，没有时解出 `assets` 内置的一份（`locate.go`），按 rail 返回带原因码的结果。
 - `hostsim` / `simulate`：体验环境的模拟节点。`hostsim` 是叶子包，是「代表另一台机器的节点」的唯一策略：替代真实主机上报的主机信息、主机指标与引擎端口占用，拒绝会碰到真实主机的一切（终端、节点目录外的文件、非本节点引擎的端口、存储、镜像与模型传输、升级、评测发压、模型下载）；每个 RPC 与流类型都在 `rules.go` 显式分类，proto 新增一种而未分类时测试失败、运行时默认拒绝。真实节点的 `*hostsim.Host` 为 nil，所有方法原样放行，主线路径各只有一次调用、不感知模拟。`simulate` 提供模拟的卡、运行时（不起容器，向体验环境的引擎宿主认领端口）与该机器的 `hostsim.Host`，只由 `GPUWORKS_SIMULATED_NODE` 且父进程为写入它的体验环境时启用。
 

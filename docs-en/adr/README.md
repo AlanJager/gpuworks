@@ -304,7 +304,7 @@ Inference templates declare image sources; system rewrite rules apply only to sy
 
 [Decision record](0038-template-image-sources.md) · 2026-10-08
 
-**Status** Accepted; adds image candidate sources to 0018; decision 5 superseded by 0048
+**Status** Accepted; adds image candidate sources to 0018; decision 5 superseded by 0048; 2026-12-09 amendment: existing deployments are marked sources outdated and can be refreshed explicitly
 
 ## ADR 0039
 
@@ -472,7 +472,7 @@ Share GPUs by service level: the gateway holds requests while a wake happens, an
 
 [Decision record](0059-service-levels-and-the-residency-arbiter.md) · 2026-10-28
 
-**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06)
+**Status** Accepted; changes 0058; amended 2026-10-29: the yield policy replaces service level and idle sleep; amended again: the yield policy is the only choice, presets and auto sleep are gone; amended 2026-10-29: a new deployment waits for cards as well; the startup prewarm is narrowed by the 0121 amendment (2026-12-06); amended 2026-12-09: when a card is charged more than its memory the arbiter corrects it by the yield rule, and a drain ends with its term
 
 ## ADR 0060
 
@@ -568,7 +568,7 @@ Installable extensions: a general core plus signed plugin packages. Code decides
 
 [Decision record](0071-installable-extensions.md) · 2026-11-17
 
-**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet
+**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet; amended (2026-12-09): decision 18's replication of plugin storage (`storage.ha: shipped`) was never implemented, and the cluster approach is in 0120
 
 ## ADR 0072
 
@@ -644,7 +644,7 @@ The cluster engine stays in the open-source repository in a package of its own a
 
 ## ADR 0081
 
-Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot in `authorizeDynamic`, refusing with 403 `PLUGIN_ACTION_FORBIDDEN`; core routes are out of scope
+Plugin routes authorized by role: a route declares `access: role` in its manifest (manifest schema 2) and is open only to platform administrators until granted; roles and actions are pushed in two privileged grant tables (`roles.bindings` binds user ids to roles, `roles.plugin_actions` binds roles to route actions), with role names exclusive by key; enforced from a snapshot after the feature gate, refusing with 403 `ACTION_NOT_ALLOWED` (as ADR 0101 revises it); core routes are out of scope
 
 [Decision record](0081-role-gated-plugin-routes.md) · 2026-11-22
 
@@ -740,11 +740,11 @@ The tenant is the ownership boundary of core data: core tables are tenant-owned 
 
 ## ADR 0095
 
-In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865)
+In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865); addendum (2026-12-10): a member list that changes during a pass, probe, self-check or proof is pending, and only this member leaving the list closes it; a pass's failure falls into a closed set of typed outcomes, and an unclassified failure still closes but is logged as `unclassified`; a join waits within its deadline for its material, fails with `CLUSTER_JOIN_MATERIALS_PENDING` when the deadline passes first, and with `CLUSTER_JOIN_MATERIALS_NOT_READY` on any other answer (GWKS-453)
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) proposed
 
 ## ADR 0096
 
@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05), not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
 
 ## ADR 0121
 
@@ -952,7 +952,7 @@ Compatibility code is kept for an N-2 support window: release lines (the `YY.M` 
 
 [Decision record](0122-compat-code-support-window.md) · 2026-12-04
 
-**Status** Proposed; revises 0067
+**Status** Accepted (2026-12-04); revises 0067
 
 ## ADR 0123
 
@@ -1058,6 +1058,30 @@ Accounts have an optional display name `users.display_name`: not unique and neve
 
 **Status** Proposed
 
+## ADR 0136
+
+Accounts of non-default tenants are managed by core routes (create, set the role, reset the password), and a platform administrator acts in any tenant with `?tenant_id=` on `/users…`; the sign-in page finds the tenant by the path slug, and the tenant of the connector's ticket decides where a sign-in lands; tenants are disabled, never deleted, and the slug never changes; `host.accounts` only grows; extension routes are platform scope until they declare one; the three checks of 0094 decision 7.4: maintenance commands check markers, standalone stores compare the `tenancy` version (`DATA_FILE_AHEAD_OF_DATABASE`), and binary switches refuse releases before v26.12.0 with `SERVER_RELEASE_TOO_OLD_FOR_DATA`; revises three items of 0094 decisions 8 and 9; modules read tenants, and only read them, through `Host`
+
+[Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
+
+**Status** Accepted, decisions 7 and 8 implemented
+
+## ADR 0137
+
+Membership and cluster generation: a control-plane member is replaced by adding before removing, never below three voters, with no permanent shrink (`--force` only for disaster recovery); a removed member is stopped and its data directory kept and marked; the membership, roles and admissions change only through `MembershipChange`, which removes from the database membership before revoking the admission and can be run again (budget `cluster_membership_mutations_outside_change`). In a join: a peer's 404 is "unanswered" (sub-reasons `holds_no_copy`, `serves_no_route`) and does not vote; the probe tolerates members that do not answer as long as a majority of the voters answer; a spare beside three voters for 10 seconds has completed the join; a join that exits unfinished first gives up its voting role (GWKS-453). A restore writes a new cluster generation (`cluster_identities.generation`, migration 311, and `generation` in the member identity); before opening business, each member's eligibility proof asks the others for their generation over `POST /_cluster/generation` on the enrollment listener, and a member that sees a higher generation under the same cluster ID latches it and closes business with `cluster_data_superseded` (`CLUSTER_DATA_SUPERSEDED`); members on old data directories may elect a leader but do not serve; with no member of a higher generation reachable they cannot tell, and selection by generation at the entry is an enterprise follow-up; removing, replacing and listing members are management routes on the enrollment listener, and a revocation takes effect on new handshakes while members run, waiting for every member to confirm (`revocation_undelivered`); a removed member's old directory is refused by the raft vote rules (`RetiredByVoteRule`), and starting from a copy or a snapshot is a forbidden operator action (GWKS-933, GWKS-997, GWKS-1009, GWKS-1010)
+
+[Decision record](0137-membership-and-cluster-generation.md) · 2026-12-09
+
+**Status** Accepted
+
+## ADR 0138
+
+One delete function per resource written over a set, `deleteXsTx(tx, ids, opt)`: a single delete is a set of one, the number of statements does not depend on the set's size, and child resources go through their own set functions; a delete has only two forms, immediate (one write transaction, 200/204) and marked (a deleting mark on the root row, 202, the owner finishing in chunks of `reapChunk`), chosen by the route and never switched by the amount of data; no transaction of any delete holds the writer for more than 100 ms; "still in use" becomes one `InUseError` (a visible list by kind, a count across tenants, `deletable_with_*`), decided only in the write transaction, and the generic 409s get product codes; forgetting in-memory state moves to `NodeDeleted` subscribers; the registry `store/deleters.go`, three tests and the budget `delete_routes_pending` hold the rule; `model_files(node_id)` and `image_nodes(node_id)` get indexes
+
+[Decision record](0138-one-set-delete-per-resource.md) · 2026-12-08
+
+**Status** Accepted, steps 0–4 implemented, step 9 in part
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1138,7 +1162,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d0b40ee248031ef74132003359044133693e72b75020f66a6c98dec059f0f323 ## ADR 0037 -->
 
-<!-- translation-source-sha256: 08e94e6d2e1c838571826545ea09fd4fc7ed959470a3fe3ccd3314d4d2b097eb ## ADR 0038 -->
+<!-- translation-source-sha256: 28493d152e3b45c4cf40c07153326691825602f743fe3bdd8679429e8c4a873a ## ADR 0038 -->
 
 <!-- translation-source-sha256: 85c725ceeea22aef3dcafceb769b609adee44131d94caa9fb0700736edf92a95 ## ADR 0039 -->
 
@@ -1180,7 +1204,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b494c1a485e9ce7c2ce44f8e8c752fdf171d15cbe290062beac906f09adfd2f6 ## ADR 0058 -->
 
-<!-- translation-source-sha256: 3fbe307cff2c5ea4a3983d39b7e700899ff95fd31bbba7654c82603dc4f77b41 ## ADR 0059 -->
+<!-- translation-source-sha256: e9ca2d4bbb34d7986e8bfdbd07bcf7bdbea9b42acb2d8d7a3f3bd973d6bb9467 ## ADR 0059 -->
 
 <!-- translation-source-sha256: 4682861965ca7a51364ee7811f4252c145d79b5048a7aa6a51e21138377ba656 ## ADR 0060 -->
 
@@ -1204,7 +1228,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 7042a9663130bdbabe8a6e51de7e9090034fe3bd4a2e2a5c6aa4d9fac734ddd8 ## ADR 0070 -->
 
-<!-- translation-source-sha256: 9466cf430bc5aa745379e722d53f9b0dcbba08205469b30cb3e47ffe5534f06e ## ADR 0071 -->
+<!-- translation-source-sha256: 582733e20835aeb9b5f5234bc0c83e3fd8c8ceaebb9c0100da387aeb612536e6 ## ADR 0071 -->
 
 <!-- translation-source-sha256: 54cb8bb9a2053699020d1e5d66f500c1af6e07012013c92e327dc0d846263c30 ## ADR 0072 -->
 
@@ -1224,7 +1248,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 33088d0696239593101ce7ad0e6c23ad1b945c9676868d5468a7139ae2d55a44 ## ADR 0080 -->
 
-<!-- translation-source-sha256: e43aeb639679966b8a62c1d945f6bfc4962580d88ddc63bb7379ee55eb4b1302 ## ADR 0081 -->
+<!-- translation-source-sha256: 52bc2f456cdf248ad73f59c2c30549d12151b427eeccc6a33676fba07800f712 ## ADR 0081 -->
 
 <!-- translation-source-sha256: be7232f842aef1ec8afd1b55d237b27086b8b66ca9dec468de2af2ae4f930992 ## ADR 0082 -->
 
@@ -1248,7 +1272,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: 25cb70edb792b3ec6b65523495d50e4196051e82ee6d2e045f940446ad90afb3 ## ADR 0095 -->
+<!-- translation-source-sha256: dd50a908b0c2406f5f3a5b36edcaa96022f7cd1241802f252074090f672b5a2d ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
@@ -1296,11 +1320,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
 
-<!-- translation-source-sha256: e08be3ddd0a97cc6a9a77a2ac36e45bb161c2967773abdbf64fe86661e2a39bd ## ADR 0120 -->
+<!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
-<!-- translation-source-sha256: dc8c74637132e4b7f34da876e838aae369d13f767faa97e9d55d4d070fb71a42 ## ADR 0122 -->
+<!-- translation-source-sha256: 17f5b9e24099da97b772fd5d9639a11b7de2f122b22a16f4da69e6a1d832302b ## ADR 0122 -->
 
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
 
@@ -1327,5 +1351,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
+
+<!-- translation-source-sha256: 665568018d80132023b946bce1e116bb47d397549f6110308cae79d4999b1236 ## ADR 0136 -->
+
+<!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
+
+<!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

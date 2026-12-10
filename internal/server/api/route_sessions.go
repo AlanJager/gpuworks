@@ -314,6 +314,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/deployments/preflight":                         routeSession,
 	"POST /api/v1/deployments/{id}/catalog-template":             routeSession,
 	"POST /api/v1/deployments/{id}/clone":                        routeSessionDisplay,
+	"POST /api/v1/deployments/{id}/image-sources/refresh":        routeSessionDisplay,
 	"POST /api/v1/deployments/{id}/restart":                      routeSessionDisplay,
 	"POST /api/v1/deployments/{id}/schedule":                     routeControlPlane,
 	"POST /api/v1/deployments/{id}/sleep":                        routeControlPlane,

@@ -24,6 +24,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -511,4 +512,36 @@ func TestNativeClusterMaterialBootstrapActualInstalledPeersAndClosedSnapshots(t 
 			t.Fatalf("actual HTTPS cancellation lost: err=%v HTTP=%d", err, f.requests.Load()-requests)
 		}
 	})
+}
+
+// publishSetupManifests runs each member's first material pass, the setup
+// of a test that starts from published manifests. While the fixture
+// promotes its members to voters, the leader can stall long enough that a
+// receiver's check stops before a verdict; its 503 says so with a code, and
+// the pass then finds too few members verified. The loop's next pass
+// completes it, so setup retries such an answer, and nothing else
+// (GWKS-860).
+func publishSetupManifests(t *testing.T, members int, pass func(i int) error) {
+	t.Helper()
+	for i := range members {
+		var err error
+		for try := 1; try <= 3; try++ {
+			if err = pass(i); err == nil || !setupPublicationUnanswered(err) {
+				break
+			}
+			t.Logf("initial publication of member %d, try %d: no verdict, retrying: %v", i, try, err)
+		}
+		if err != nil {
+			t.Fatalf("initial publication of member %d: %v", i, err)
+		}
+	}
+}
+
+// setupPublicationUnanswered reports a setup pass that ended without a
+// verdict: a receiver answered MATERIAL_MANIFEST_INTERRUPTED, or refused
+// before it inspected anything, or the pass found too few members verified
+// because members answered so. A refusal about bytes, identity or the
+// manifest is a verdict and fails the test at once.
+func setupPublicationUnanswered(err error) bool {
+	return materialManifestRefusalCode(err) == messages.ErrorMaterialManifestInterrupted || peerUnreachable(err) || errors.Is(err, store.ErrMaterialManifestNoMajority)
 }

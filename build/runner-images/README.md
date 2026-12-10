@@ -6,6 +6,7 @@ Some vLLM patches under patches/ carry third-party attribution; see [NOTICE](NOT
 ## Layout
 
 - `matrix.yaml` — target matrix (vendor × framework tier × engine × architecture × base × requires × revision)
+  - `capabilities.dgpu` — optional image-level dGPU quota support. Set it to `false` when the image cannot enforce a quota. An omitted field leaves admission to the node's capabilities.
 - `cuda/` `cann/` `dtk/` `hggc/` — per-backend `Dockerfile.{vllm,sglang}` (ARG-driven; the base is injected by the matrix)
   There is also `cuda/Dockerfile.vllm-v100`: a dedicated line for V100 / V100S (sm_70) that installs the 1Cat-vLLM release wheel
   and does not use the upstream vllm image as its base (the upstream prebuilt kernels do not include sm_70); its matrix entry is marked `catalog: false`, so it is only built, verified and published,

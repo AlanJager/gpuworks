@@ -274,6 +274,9 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/evaluate":                          auth.ActionDeploymentsCreate,
 	"GET /api/v1/scheduling/yield-policies":          auth.ActionDeploymentsRead,
 
+	// The template spec's image sources, taken into the deployment's record (ADR 0038).
+	"POST /api/v1/deployments/{id}/image-sources/refresh": auth.ActionDeploymentsUpdate,
+
 	// Benchmarks.
 	"GET /api/v1/benchmarks":                            auth.ActionBenchmarksRead,
 	"GET /api/v1/benchmarks/meta":                       auth.ActionBenchmarksRead,

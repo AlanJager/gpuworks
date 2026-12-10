@@ -227,6 +227,7 @@ Request fields: `action` (`sleep` / `wake` / `replicas`), `weekdays` (0 for Sund
 - **An entry in a time zone the server does not know does not run and has no next run time.** A time zone the server does not know is rejected when an entry is created or edited (`SCHEDULE_TIMEZONE_UNKNOWN`), so this only happens when the server later loses that zone's data; the API gives no `next_at` for such an entry and the evaluator does not run it, so the two agree and the entry is never quietly run in the server's zone instead.
 - When an action fails (the deployment cannot sleep, it does not fit, and so on), the timeline records `SCHEDULE_ACTION_FAILED` and the occurrence still counts as handled; it is not retried on every tick.
 - **A scheduled wake that does not fit**: replicas that fit wake first and the rest go into a waiting wake (timeline `WAKE_WAITING`) rather than failing outright.
+- **A scheduled sleep that meets a wake not landed yet** (an instance of the deployment ordered awake, its engine not awake yet) does not fail either: a sleep ordered for it then would read as landed on the report from before the wake (`SLEEP_WAKE_IN_FLIGHT`), so only that replica is held back; the other replicas sleep as usual and the timeline records `AUTO_SLEEP` (with `instances`). Each tick then tries the replica held back again, and once its wake lands it sleeps for that occurrence, with another `AUTO_SLEEP`. A wake not landed within 10 minutes counts as failed: the sleep goes ahead and the timeline records `WAKE_NOT_LANDED`. The follow-up lasts only for the term: after a leader change the replica held back stays awake until the next scheduled sleep. Only when it is still not done at the end of the catch-up window (12 hours) is it given up, recorded as `SCHEDULE_ACTION_SKIPPED` (`reason_code` `SLEEP_WAKE_IN_FLIGHT`).
 
 ### Validation When Creating
 
@@ -433,6 +434,8 @@ Automatic actions are written to the deployment timeline (event kind `automation
 | `WAKE_WAIT_TIMEOUT` | The wait ended after 30 minutes | `trigger`, `instances`, `waited_sec` |
 | `SCHEDULE_ACTION_FAILED` | An automatic action did not succeed and is not retried | `trigger`, `action`, `reason`, `reason_code`, `schedule_id`, `level`, `replicas`, `role` (PD); a failed yielding sleep also has `for_deployment` (replaced by `for_other_tenant` for another tenant's deployment, as in `AUTO_SLEEP`) |
 | `YIELDED_FOR_WAKE` | Recorded on the deployment put to sleep to make room: for whom, and to which level; the scheduling history links the deployment named by `for_deployment`; when it gave way to another tenant's deployment, the tenant's timeline does not name that deployment (no `deployment` or `for_deployment`, and `for_other_tenant` instead) | `deployment`, `for_deployment`, `for_other_tenant`, `instances`, `level` |
+| `RESIDENCY_OVERLAP` | The residency arbiter found two sleepable sharing deployments awake together on a card that cannot hold both (no one waiting for the card); recorded on the one whose turn of serving began earlier, which gives way by its yield policy, once while the overlap lasts, and again if it ends and comes back or the term changes. The yield that follows is recorded as an `AUTO_SLEEP` (`trigger: preempt`, with `overlap: true`) and sleeps with `mode=wait`, cutting off no request in flight (the 2026-12-09 amendment of [ADR 0059](../adr/0059-service-levels-and-the-residency-arbiter.md)) | `for_deployment` (the other one on the card; another tenant's deployment is not named, `for_other_tenant` instead), `node_id`, `gpu`, `instances` |
+| `WAKE_NOT_LANDED` | A wake did not land within 10 minutes (how long the agent gives one wake order, from the wake order; from the server's first sighting of it waking when the timeline does not tell when the wake was ordered) and counts as failed: a sleep ordered since goes ahead and no longer waits for it (decision 8 of the 2026-12-09 amendment of [ADR 0059](../adr/0059-service-levels-and-the-residency-arbiter.md)). Counted as a failure in the scheduling history; check why the instance's engine did not wake | `instances`, `limit_sec`, `waited_sec` (when the timeline tells when the wake was ordered) |
 
 An order an operator gives through the API is also written to the deployment timeline (event kind `schedule`) with `actor` (the user name):
 
@@ -468,7 +471,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: b661ace5960bd8c848c3c0feaeaac03458b7ab4f33b5bf524ecd50bd7fd5fd31 ## Schedules -->
 
-<!-- translation-source-sha256: c2e3eb2ca3dcf9406c41cf38eaddc0af15162ab646087b1ca3faf1950f3fe4b3 ### What Happens When an Occurrence Is Due -->
+<!-- translation-source-sha256: 600c0e108766ba75cbdd359c1a064cc0c6616077687dc2541595ee5b8ad47f3c ### What Happens When an Occurrence Is Due -->
 
 <!-- translation-source-sha256: 6d455fa70ba1032c81d59d3731a2d6e35a9f1c3770d95b12d563e3c713db1cd2 ### Validation When Creating -->
 
@@ -488,6 +491,6 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 89794a190b6707e9fd247eb1e3ee454da99606670f835d5f928be8d781915b15 ## First Placement Nodes -->
 
-<!-- translation-source-sha256: c334383d31049e50cdda49b61d51a0b28d26009e068e5944b33c92c7f51e3f93 ## Timeline Events -->
+<!-- translation-source-sha256: 0ca7c2466cdd6bdb6ac4a1b073fb144e877c9abcafc2e0fb487248bc8a7f33da ## Timeline Events -->
 
 <!-- translation-source-sha256: e9bedbade3cb1769c2334b50d2ed49e70fd308e179c74a5715f105fbcda1fef5 ## Limitations -->

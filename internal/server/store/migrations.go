@@ -1048,7 +1048,8 @@ var migrations = []migration{
 		return db.AutoMigrate(&cloudstore.CloudResourceLease{})
 	}},
 	{Version: 137, Name: "platform_tokens", Apply: func(db *gorm.DB) error {
-		return db.AutoMigrate(&PlatformToken{})
+		// The frozen shape: migration 310 gives the table its tenant.
+		return db.AutoMigrate(&platformTokensV137{})
 	}},
 	{Version: 138, Name: "deployment_health_check", Apply: func(db *gorm.DB) error {
 		// The health check is opt-in: existing deployments are not checked
@@ -1075,7 +1076,8 @@ var migrations = []migration{
 		}
 		return db.Where("key = ?", "monitor.rules").Delete(&Setting{}).Error
 	}},
-	{Version: 140, Name: "management_sessions", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&ManagementSession{}) }},
+	// The frozen shape: migration 310 gives the table its tenant.
+	{Version: 140, Name: "management_sessions", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&managementSessionsV140{}) }},
 	{Version: 141, Name: "node_gpu_init_failures", Apply: func(db *gorm.DB) error {
 		// Added here and dropped again by 145, which gave those cards rows
 		// of their own. The shape is declared locally because Node no
@@ -1420,6 +1422,13 @@ var migrations = []migration{
 	{Version: 295, Name: "user_display_name", Apply: addUserDisplayName},
 	{Version: 300, Name: "pushed_state_count_limits", Apply: createCountLimitTable},
 	{Version: 301, Name: "instance_replaces", Apply: addInstanceReplaces},
+	{Version: 302, Name: "image_dgpu_memory_quota", Apply: migrateImageDGPUMemoryQuota},
+	{Version: 310, Name: "credential_tenants", Apply: addCredentialTenants},
+	{Version: 311, Name: "cluster_generation", Apply: addClusterGeneration},
+	{Version: 312, Name: "batch_file_sha256", Apply: addBatchFileSHA256},
+	{Version: 313, Name: "debug_session_records", Apply: createDebugSessionRecords},
+	{Version: 314, Name: "model_files_node_index", Apply: createModelFileNodeIndex},
+	{Version: 315, Name: "image_nodes_node_index", Apply: createImageNodeNodeIndex},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

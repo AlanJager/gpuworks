@@ -69,7 +69,7 @@ ADR 0094 决策 1 要求每一行租户数据都存 `tenant_id`。照字面做�
 
 5. **独立存储第 2 步不加列。** `ux.db`、`stats.db`、`logs.db`、`metrics.db` 的行，归属从部署、实例或 key 推出：部署的租户读 `deployments`，删掉的读 `deleted_deployments`；`ux.db` 的逐请求记录另有 key 与账号；`logs.db` 的实例日志按实例（实例行，实例删掉之后是记着这个 uuid 与部署的事件），`metrics.db` 按序列的 `deployment`、`instance` 标签。节点、卡与卡型的表（`gpu_hourly`、`gpu_capacity_*`、`sched_card_*`、`sched_reason_*`）、节点日志与节点、卡的序列是平台数据。
    - 按租户读时，租户句柄给出这个租户的部署 id（含删掉的）与 key id，类型由 store 定义、只有句柄能构造；这些存储里按租户回答的读方法只收这个类型，按 `deployment_id IN` 过滤，现有以 `deployment_id` 打头的索引服务它。它们不经 GORM，决策 5 的动态检查管不到，由类型兜底：手写的 id 列表到不了按租户的读方法。读整台安装的方法名以 `AcrossTenants` 结尾，列进跨租户句柄的清单。
-   - 不加列的理由：这些库不在快照里，可以整体丢弃重建（ADR 0055 决策 5），给它们改表的成本换不来别的保障；快照恢复后 id 重发的风险由 ADR 0094 决策 7.4 第 3 步给它们写的 `tenancy` 标记处理。
+   - 不加列的理由：这些库不在快照里，可以整体丢弃重建（ADR 0055 决策 5），给它们改表的成本换不来别的保障；快照恢复后 id 重发的风险由 ADR 0094 决策 7.4 第 3 步给它们写的 `tenancy` 标记处理。（[ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 补充：这个标记只认得出恢复到建第二个租户之前的快照；恢复到之后的快照，由同一处记下的自增高水位处理，见 ADR 0136「后果」。）
 
 6. **第 2 步新增的跨租户调用点与改到租户句柄的接口。** 下面这些必须看所有租户，属于（c）类，逐个按文件与函数写进 `scripts/arch-constraints.md`：
    - 网关路由表：`store/list_joins.go` 的 `RoutingDeployments`、`RoutingInstances`（`proxy/route_table.go`）；

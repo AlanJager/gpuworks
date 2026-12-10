@@ -108,7 +108,12 @@ func (u User) IsAdmin() bool { return u.Role == "admin" }
 type SignInTicket struct {
 	// TokenHash is HashToken of the ticket the connector was handed.
 	TokenHash string `gorm:"primaryKey;size:64"`
-	UserID    uint   `gorm:"not null"`
+	// TenantID is the tenant of the ticket's account (ADR 0094 decision 4),
+	// copied from the account's row when the ticket is issued, so the
+	// redemption reads the account in that tenant. No default, as for
+	// User.TenantID (decision 6).
+	TenantID TenantID `gorm:"not null;check:tenant_id > 0"`
+	UserID   uint     `gorm:"not null"`
 	// IdentityID is the user_identities row the sign-in went through; its
 	// last_sign_in_at is set when the ticket is redeemed.
 	IdentityID uint `gorm:"not null"`
@@ -174,8 +179,14 @@ type APIKeyDeployment struct {
 //
 // Ownership: tenant.
 type ManagementSession struct {
-	TokenHash         string `gorm:"primaryKey;size:64"`
-	UserID            uint   `gorm:"index"`
+	TokenHash string `gorm:"primaryKey;size:64"`
+	// TenantID is the tenant of the session's account (ADR 0094 decision
+	// 4), copied from the account's row when the session is made, so every
+	// request reads the account in that tenant. No default, as for
+	// User.TenantID (decision 6). idx_management_sessions_tenant serves
+	// deleting a tenant's sessions at once.
+	TenantID          TenantID `gorm:"not null;check:tenant_id > 0;index:idx_management_sessions_tenant"`
+	UserID            uint     `gorm:"index"`
 	CreatedAt         time.Time
 	ExpiresAt         time.Time `gorm:"index"`
 	AbsoluteExpiresAt time.Time `gorm:"index"`

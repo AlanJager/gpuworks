@@ -3,6 +3,10 @@
 This section records what each GPUWorks release adds, changes, fixes, and secures, newest first.
 For upgrade steps, see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
+## Upcoming upgrade notes
+
+- Instances using Ascend image `cann9.2-910b-vllm0.32.0rc1-r1` with a dGPU memory quota keep serving. A restart, recovery, scale-out, or edit that needs a new instance is refused. Select another image or disable the quota before creating new instances.
+
 ## Versions
 
 | Version | Release date | Type | Highlights |
@@ -27,6 +31,8 @@ upgrades from the console read the ed25519-signed release index. For a manual do
 and `SHA256SUMS` in the same directory lists the checksum of each platform's archive. The download sources keep every release's archives permanently and the most recent 30 nightly builds.
 
 <!-- translation-source-sha256: b15b632d1fffd668837bd63ef40a5fd5ac1ab4fb1443bb7fa67ef515cdbb4a1a # Release Notes -->
+
+<!-- translation-source-sha256: 1e7c460b12f514592dc122f841e3b12bce7c6c5c0092582a860494b9fb236768 ## Upcoming upgrade notes -->
 
 <!-- translation-source-sha256: ef87bae392660aab21cc179396405b6d1a17c2c073495963e1e982478524760d ## Versions -->
 

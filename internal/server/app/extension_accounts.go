@@ -249,7 +249,9 @@ func (s accountStore) AccountsBySource(source string, after uint, limit int) ([]
 }
 
 func (s accountStore) IssueSignInTicket(userID, linkID uint, source, handle string, ttl time.Duration) (string, error) {
-	return s.st.IssueSignInTicket(userID, linkID, source, handle, ttl)
+	// A connector signs in to the default tenant until Host.Accounts takes
+	// a tenant (ADR 0094 step 3); the ticket records it.
+	return s.st.InTenant(store.DefaultTenantID).IssueSignInTicket(userID, linkID, source, handle, ttl)
 }
 
 // accountError turns the store's account errors into the product errors a

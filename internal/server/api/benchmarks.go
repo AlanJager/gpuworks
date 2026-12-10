@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 
@@ -265,7 +266,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	// The stored reference is the one checked: no surrounding space for a
 	// reader to strip differently.
 	req.TokenizerRef = strings.TrimSpace(req.TokenizerRef)
-	if err := a.checkBenchmarkTokenizerFile(req.TokenizerRef, req.LoadOrigin); err != nil {
+	if err := a.checkBenchmarkTokenizerFile(r.Context(), req.TokenizerRef, req.LoadOrigin); err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
@@ -565,22 +566,12 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		writeProductError(w, http.StatusBadRequest, ErrorBenchmarkTokenizerUnsupported, "file is not a supported tokenizer.json or tiktoken vocabulary", nil)
 		return
 	}
-	dir, err := a.benchmarkTokenizerDir()
+	name, err := a.storeBenchmarkTokenizer(r.Context(), raw, ext)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := os.MkdirAll(dir, 0o750); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	name := fmt.Sprintf("tokenizer-%d%s", time.Now().UTC().UnixNano(), ext)
-	path := filepath.Join(dir, name)
-	if err := os.WriteFile(path, raw, 0o640); err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]string{"tokenizer_ref": path, "name": name})
+	writeJSON(w, http.StatusOK, map[string]string{"tokenizer_ref": benchrun.ArtifactTokenizerRef(name), "name": name})
 }
 
 // tokenizerRefForModel names the repository a benchmark can download this

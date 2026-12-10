@@ -140,6 +140,12 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		recordCandidateProofStage(ctx, proofStageSelfNotMember, nil)
 		return false, nil
 	}
+	// Before any byte is compared: a member whose data a restore
+	// superseded is refused whatever its files say (ADR 0137).
+	if err := clusterGenerationRound(ctx, members, memberID); err != nil {
+		recordCandidateProofStage(ctx, proofStageDataSuperseded, err)
+		return false, err
+	}
 	pointers, err := joinedMaterialPointers(ctx, st, expected, members, memberID)
 	if err != nil || len(pointers) == 0 {
 		return fail(proofStagePointers, err)
@@ -159,11 +165,11 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 			continue
 		}
 		if _, ok := covered[source.KeyFingerprint]; !ok {
-			return fail(proofStagePointerNotCovered)
+			return materialProofInterrupted(ctx, proofStagePointerNotCovered)
 		}
 		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageReceivedManifest, err)
+			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		consumerStarted := candidateProofStart(ctx)
 		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
@@ -210,7 +216,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		if err != nil {
 			log.DebugContext(workCtx, "candidate remote material verification failed",
 				"stage", "remote_material_set", "peer_id", peer.ID, "peer_address", peer.Address,
-				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err),
+				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err), "unanswered", peerUnansweredReasonOf(err),
 				"caller_context_class", closedMemberErrorClass(workCtx.Err()), "error", err)
 		}
 		return materialPeerVote(err)
@@ -224,7 +230,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		// recording wrappers would otherwise take first.
 		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageRecheckReceivedManifest, err)
+			return fail(proofStageRecheckReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
 			return fail(proofStageRecheckConsumerReferences, err)
@@ -250,10 +256,39 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return fail(proofStageClosingGrant, err)
 	}
 	latest, err := joinedMaterialPointers(ctx, st, expected, current, memberID)
+	if err == nil && !maps.Equal(pointers, latest) && materialPointersOnlyGrew(pointers, latest) {
+		return materialProofInterrupted(ctx, proofStagePointersChangedDuringProof)
+	}
 	if err != nil || !maps.Equal(pointers, latest) {
 		return fail(proofStagePointersChangedDuringProof, err)
 	}
 	return true, nil
+}
+
+// materialProofInterrupted ends a proof that met a source publishing its
+// first manifest while the proof ran (a member that has just joined): no
+// verdict, like a lost leader. The next proof reads the new key set and
+// pointers (ADR 0095 decision 16).
+func materialProofInterrupted(ctx context.Context, stage candidateProofFailureStage) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	recordCandidateProofStage(ctx, stage, nil)
+	return false, context.DeadlineExceeded
+}
+
+// materialPointersOnlyGrew reports sources that published while the proof
+// ran beside unchanged pointers of every source it read.
+func materialPointersOnlyGrew(previous, latest map[uint64]store.MaterialManifestRecord) bool {
+	if len(latest) <= len(previous) {
+		return false
+	}
+	for id, pointer := range previous {
+		if seen, ok := latest[id]; !ok || seen != pointer {
+			return false
+		}
+	}
+	return true
 }
 
 // materialProofGrantKeys enumerates the local key and every published source
@@ -307,22 +342,27 @@ func joinedMaterialPointers(ctx context.Context, st *store.Store, expected store
 	return pointers, nil
 }
 
-// materialPeerVote counts one remote member. A reset, a 503, or a database
-// connection loss does not vote and does not cancel the other member. A
-// metadata or digest mismatch remains fatal for this proof.
+// materialPeerVote counts one remote member. A reset, a 503, a database
+// connection loss, or a peer's answer that is no verdict (a 404: a member
+// that has just joined holds no copy until it has received every file, and
+// a member of another release may not serve the route) does not vote and
+// does not cancel the other member. A metadata or digest
+// mismatch remains fatal for this proof (docs/adr/0137, decision 7).
 func materialPeerVote(err error) (bool, error) {
 	if err == nil {
 		return true, nil
 	}
-	if peerUnreachable(err) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
+	if peerUnreachable(err) || errors.Is(err, errMaterialPeerUnanswered) || (proofClusterLost(err) && !errors.Is(err, context.Canceled) && !errors.Is(err, errCandidateMaterialNoMajority)) {
 		return false, nil
 	}
 	return false, err
 }
 
-// materialMembershipInterrupted reports a lost leader or a grant that only
-// dropped members already observed. A new member, a changed key, or any other
-// definitive mismatch stays a negative proof.
+// materialMembershipInterrupted reports a lost leader, a grant that only
+// dropped members already observed, or one that only added members that
+// joined meanwhile: no verdict, the next proof reads the new list (ADR 0095
+// decision 16; GWKS-453). A changed key or any other definitive mismatch
+// stays a negative proof.
 func materialMembershipInterrupted(ctx context.Context, err error, previous, current []store.ClusterTransportMember) (bool, error) {
 	if err == nil && slices.Equal(previous, current) {
 		return false, nil
@@ -330,7 +370,7 @@ func materialMembershipInterrupted(ctx context.Context, err error, previous, cur
 	if cerr := ctx.Err(); cerr != nil {
 		return true, cerr
 	}
-	if proofClusterLost(err) || (err == nil && observedMembersOnlyShrink(previous, current)) {
+	if proofClusterLost(err) || (err == nil && (observedMembersOnlyShrink(previous, current) || observedMembersOnlyGrow(previous, current))) {
 		return true, context.DeadlineExceeded
 	}
 	return false, nil

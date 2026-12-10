@@ -64,6 +64,9 @@ type Service interface {
 	Run(ctx context.Context) error
 	Placement() (where app.ServicePlacement, reason string) // app.OnLeader or app.OnEveryMember
 }
+type LeaderHandover interface {
+	Handover() app.ServiceHandover // required OnLeader: app.Resumes or app.Forgets
+}
 ```
 
 模块名是它唯一的标识：`server.yaml` 里 `extensions.<名>` 一节、迁移命名空间、日志的 `module` 标签都用它。名字非法、重复，或迁移集的命名空间不是模块名，server 在打开数据库之前就拒绝启动。
@@ -94,6 +97,7 @@ type Service interface {
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
+| `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | 按创建顺序分页的租户（`store.TenantDirectoryPage`），与按 slug 找一个租户（`store.TenantSummary`），见[租户](#租户) |
 | `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码 `ClusterProgressReason`；各成员同时问，一个不回答的成员让观察多等至多一个时限）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限，除 Raft 进度（各成员同时问，单个至多 5 秒）外依次进行 |
 | `HostIdentity(salt)` | 管理 server 所在机器的加盐身份（`hostidentity.Salted`），见[管理 server 的主机身份](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
@@ -103,11 +107,11 @@ type Service interface {
 | `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`Tenants`、`TenantBySlug`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
-路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
+路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。除 `AccessPublic` 外，路由的动作按 `api.RouteSpec.Scope` 的范围经角色上限判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。零值 `RouteScopePlatform` 是平台范围：默认租户之外的账号，管理员也好成员也好，都回 403 `ACTION_NOT_ALLOWED`。`RouteScopeTenant` 是调用方自己租户的数据：任何租户的账号按访问级别都能调用，处理函数从 `auth.ClaimsFrom` 取调用方的租户，只给它这个租户的数据。缺的只是级别时（成员调用管理员的路由），在功能门之前回 403 `ADMINISTRATOR_REQUIRED`，与默认租户的成员相同；范围的拒绝在功能门之后，所以隐藏功能的路由先回 404。公开路由没有调用方，不能声明范围，否则挂载时 panic。控制台清单仍不给默认租户之外的账号列扩展的菜单项。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
 
 所有 `Init` 结束后，server 先释放本构建没有任何模块认领的扩展停止调度与卡的保持（换了构建或去掉了模块时，它们不会一直留着），有保持者（节点或卡）时再对全部节点及其卡应用一次保持，然后构建功能门（`featuregate.New`）并交给 API。
 
@@ -171,7 +175,7 @@ type Service interface {
 - 答案取决于全部卡的保持者从 `CardFleet(ctx)` 读全部卡的保持事实，在 `store.NodeFleetTopic` 的事件之后合并重算（卡的增减与保持事实的变化都发 `NodeFactsChanged`），不在 `HoldCard` 里记下见过的卡。
 - `HoldCard` 在每次上报里对每张卡各调用一次，纯函数规则（见下）同样适用：不保持时零分配，保持时返回预先构造好的答复。`store.Store.CardHoldFor(facts)` 就是写事务里问的那一次，不读任何东西，契约测试用它证明零分配。
 
-`Service.Run` 与 server 自己的后台循环登记在同一张表里（`businessWorkerPlan`），`Placement` 声明它在控制面集群里的归属（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）：`app.OnLeader` 只在本成员领导调度时运行，与控制器、健康检查、定时同属一个领导任期，任期结束时被取消并等待返回，下一个任期再调用一次；`app.OnEveryMember` 在每个业务代际开着的成员上运行，必须给出理由。改写复制库或外部世界的服务归 `OnLeader`；单机两种都照常运行。归属缺失、`OnEveryMember` 没写理由时 `New` 失败；模块有 `Run(ctx) error` 却没有 `Placement` 时 `New` 同样失败，不会因为没满足接口而悄悄不再运行。`ctx` 结束时返回，返回的错误只记日志、本任期内不重启。`Run` 会被多次调用（每个任期、原地重启），所以必须能被再次调用，并且每次从复制库开始，而不是从上一次留在内存里的状态开始。
+`Service.Run` 与 server 自己的后台循环登记在同一张表里（`businessWorkerPlan`），`Placement` 声明它在控制面集群里的归属（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）：`app.OnLeader` 只在本成员领导调度时运行，与控制器、健康检查、定时同属一个领导任期，任期结束时被取消并等待返回，下一个任期再调用一次；`app.OnEveryMember` 在每个业务代际开着的成员上运行，必须给出理由。改写复制库或外部世界的服务归 `OnLeader`；单机两种都照常运行。归属缺失、`OnEveryMember` 没写理由时 `New` 失败；模块有 `Run(ctx) error` 却没有 `Placement` 时 `New` 同样失败，不会因为没满足接口而悄悄不再运行。`ctx` 结束时返回，返回的错误只记日志、本任期内不重启。`Run` 会被多次调用（每个任期、原地重启），所以必须能被再次调用，并且每次从复制库开始，而不是从上一次留在内存里的状态开始。放在 `OnLeader` 的服务还要实现 `LeaderHandover`，声明下一个任期（可能在另一个成员上）怎样接上一个任期结束时在途的工作：`app.Resumes("从哪里读回")`，从复制库读回并结清或接着做；或 `app.Forgets("为什么可以丢")`（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段「任期交接」）。没有实现、说明为空，或 `OnEveryMember` 的服务实现了它，`New` 都失败。
 
 ## 节点身份与节点清单
 
@@ -208,6 +212,14 @@ type Service interface {
 - root 步骤只运行固定路径上的系统工具，从不执行 server 二进制（[ADR 0092](../adr/0092-host-identity-root-steps-run-system-tools.md)）。更早的版本让 root 执行 drop-in 旁边的 server 二进制副本 `host-identity-exec`，写 `/run/gpuworks/host-identity.json`；本版本或更新版本以 root 执行命令行 `install`、`upgrade` 时，钩子先用新 drop-in 覆盖旧的，再删掉这个副本，卸载时删除 drop-in 与这个副本。控制台升级不执行钩子，命令行 `upgrade` 执行的是正在运行的那个二进制的钩子，所以在那之前旧 drop-in 照旧写这个文件，`hostidentity.Load` 在副本之后仍读它（第 1 版格式，可信条件与副本相同，旧写入器写的文件属 root、0440，满足条件）。新 drop-in 不写也不删这个文件。卸载不删 `/run/gpuworks/` 里的副本：只有 root 和服务组能读，重启即清除。
 - 插件经宿主接口 `POST /host/v1/host-identity` 读同样的事实（线上格式见[插件协议](../reference/plugin-protocol.md#主机身份)），需要 `read:host_identity` 权限与 `host.host_identity@1` 能力；盐与节点读取一样由 `pluginhost.IdentityKey` 绑定到包 id。
 - 诊断信息收集（控制台与 `gpuworks support-bundle`）带上 `server/host-identity.json`：用固定的密钥 `core\0support_bundle` 加盐的同一组事实，所以同一台机器在不同的收集里摘要相同，原始值不进压缩包。
+
+## 租户
+
+模块用 `Host.Tenants` 与 `Host.TenantBySlug` 读租户，把自己的账号或设置对应到租户（例如目录连接器按分支把人登录到各自的租户，[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 4）。租户只经核心的接口创建与停用，模块只读，不建也不停用。
+
+- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名与创建时间（`store.TenantSummary`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
+- `TenantBySlug(ctx, slug)` 按 slug 返回一个租户；没有这个 slug 时返回 `store.ErrTenantNotFound`，读失败时返回那个错误，两者可以用 `errors.Is` 区分。
+- 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
 
 ## 表与迁移
 
@@ -250,7 +262,7 @@ type Service interface {
 
 开源代码只说可用性：功能来源对每个功能键给出完整、只读、锁定或隐藏，可附限额、链接与带码的说明。
 
-- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，登录路由在行末加 `[sign-in]`。
+- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，租户范围的路由在访问级别之后加 `[scope=tenant]`，登录路由在行末加 `[sign-in]`。
 - 完整：放行。只读：放行读，以及标记 `WriteWhenReadOnly` 的写（只做删除或放宽的写）；其他写返回 403 `FEATURE_READ_ONLY`。锁定：403 `FEATURE_UNAVAILABLE`。隐藏，或声明为隐藏呈现的功能被锁定：404。功能来源给了自己的说明时，返回它的码。
 - 没有模块提供功能来源时，所有声明过的功能都是锁定（`FEATURE_PROVIDER_ABSENT`）。
 - 社区路径从不查询功能门；正在运行的负载从不因可用性变化而中断。核心代码不以字面量点名功能键：交给功能门的键形字面量、`featuregate.Key("…")` 转换、赋给 `featuregate.Key` 常量的字面量、功能声明的 `Key: "…"`（`featuregate.Feature{Key: …}`）与路由的 `Feature: "…"`，在非测试代码里由架构预算 `feature_key_literals_in_core`（上限 0）守护。
@@ -507,10 +519,10 @@ server 的 cgroup 算作已委派，要求 cgroup v2、`cgroup.subtree_control` 
 
 1. **规范路径**：用原始路径（有 `RawPath` 时用它）。含 `.`、`..` 段、空段（`//`）、反斜杠，或转义的 `/`、反斜杠、`.`、`%`（`%2F`、`%5C`、`%2E`、`%25`，大小写不限）的请求回 400 `PLUGIN_ROUTE_PATH_INVALID`，不认证、不匹配、不调用插件。没有指明包的路径（`/api/v1/x`、`/api/v1/x/`，或以 `/api/v1/x//` 开头）不属于任何插件，回核心的 404，与没有挂载时相同。匹配和转发用同一个字符串，其他转义（如 `%20`）原样交给插件。
 2. **匹配**：没有这个路径回核心的 404（未登录时 401，与没有挂载时逐字节相同），有路径没有这个方法回核心的 405；插件都不会被调用。
-3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
-4. **授权**：认证之后的一个接口点，今天总是通过；以后的授权层放在这里，隐藏功能的 404 仍然先于禁止动作的 403。
-5. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。随后按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时回 403 `ACTION_NOT_ALLOWED{action, extension}`，插件不被调用；`public` 路由没有调用方，不查。
-6. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；`role`（清单 schema 2）在认证这一步与 `member` 相同，谁能调用由第 6 步决定。这里只拒绝缺级别的调用方（成员调用管理员的路由，403 `ADMINISTRATOR_REQUIRED`），范围留到功能门之后；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
+4. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。
+5. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+6. **动作**：先按路由的范围（清单 schema 2 的 `scope`，未声明为平台）问角色上限：平台范围的路由对默认租户之外的账号回 403 `ACTION_NOT_ALLOWED{action, extension}`，租户范围的路由对每个租户的账号按级别放行（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。再按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时同样回 403 `ACTION_NOT_ALLOWED{action, extension}`。`role` 路由还要求调用方持有被授予这个动作的角色，或是平台管理员；还没有包授予角色，所以只有平台管理员通过，其余调用方同样回 403 `ACTION_NOT_ALLOWED{action, extension}`（[ADR 0081](../adr/0081-role-gated-plugin-routes.md) 决策 1，ADR 0101 决策 7）。这些检查都在功能门之后，所以隐藏功能的路由先回 404，不暴露功能的存在；被拒绝时插件不被调用。`public` 路由没有调用方，不查。
 7. **请求体上限**：`Content-Length` 超过 `max_body` 时在调用插件之前回 413 `REQUEST_TOO_LARGE{max_bytes}`；没有长度的请求体读到超过上限时中止转发，同样回 413。
 8. **审计**：非 GET 请求结束后（包括被请求体上限拒绝的）写一条 `audit=true` 的结构化日志：包、版本、动作、方法、路由、调用方种类与用户、状态码、请求 id、耗时。
 9. **截止时间**：普通路由整个请求以 `timeout_s` 为限；`stream` 路由的 `timeout_s` 只限制等待响应头的时间，之后插件每次写出都重新计时，1 分钟没有写出就断开连接。`on_demand` 插件的冷启动算在 `timeout_s` 里。
@@ -584,12 +596,12 @@ func TestConformance(t *testing.T) {
 - **接收**：`State.Push` 接收监管按连接认定的推送方身份（包 id、发布者、证书授予、批准的权限、清单的码、进程代数）和一份推送。`availability` 的每一行只接受该键的权威（`gate: authority` 时为声明它的发布者证书写明的 `authority_id`，`gate: self` 时为声明它的包），无前缀的键只接受项目发布者的包；`fleet_capacity` 要证书授予该特权表，`attestations` 要推送方是自己命名空间的权威，其余要批准的 `push:<种类>`；通知的码必须列在包的清单里。代数不高于已持有或待提交的被拒（`PLUGIN_STATE_STALE`）；被替换的进程的连接也被拒（`PLUGIN_STATE_CONNECTION_REPLACED`）。
 - **种类**：每种表在 `pushstate` 里一份描述（`tableKind`，在各自的 `kind_<种类>.go` 里）：类别、推送需要什么、合并规则（并集、取最小、按键独占、不合并；描述写明规则，并用框架的合并辅助函数实现它的合并函数，测试核对规则是类别允许的）、行的归属检查、规范形式、带类型的行与读回、编译与合并进快照、下一步时刻、掉线宽限、覆盖与卸载影响。包里其余代码只经描述读种类，不点名任何种类或表体类型（预算 `pushstate_kind_refs_outside_descriptors`），也不引用描述文件里声明的任何名字（`TestTheFrameworkNamesNoKindCode`）；加一种表是加一份描述、它的带类型表和执行它的钩子（[ADR 0084](../adr/0084-extension-levels-and-table-kind-registry.md) 决策 5）。
 - **编译模块推表**：模块在 `Init` 里用 `Host.DeclarePushedState` 声明要推的种类、可用性行作答的功能键（`gate` 只能是 `self` 或 `none`，不再用 `DeclareFeatures` 声明同一个键）与通知用的码；声明不合规（未知种类、非法或重复的键、`authority` 门）时 server 不启动。所有 `Init` 之后，`Host.PushState(ctx, t)` 把一整张表编码后交给同一个 `State.Push`，代数由 `Host` 按已持有的代数递增，同一模块的推送依次进行，返回提交后的确认；被拒时返回带推送码的 `*messages.ProductError`。身份（`pushstate.Module`）是模块名，按项目发布者计：编译进来即受信任，不需要管理员批准或证书，但它能推的只有它声明的：声明的种类同时充当批准的 `push:<种类>` 与证书授予的特权表，没声明的种类不论其推送规则都以 `PLUGIN_STATE_NOT_PERMITTED` 被拒（可用性也一样）；可用性行只能点名它声明的键，证明只能点名这些键或不点名，通知只能用它声明的码（UPPER_SNAKE 的产品码）或核心的功能码（否则 `PLUGIN_STATE_NOT_OWNER`）。声明 `attestations` 的模块只是自己的键的权威，不是项目命名空间的权威，它的证明也不转交给项目发布者的包。插件包不能占用模块名（`PLUGIN_ID_TAKEN`），一个键由模块与插件包同时声明时归模块。模块占用 id 之前那个包在这个名下推过的表：模块声明了的种类归模块，它下一次推送替换它们；没声明的种类启动时不计入（记日志），仍留在库里，换回没有这个模块的构建时照旧生效，卸载那个包时连同它的掉线记录一起删除。模块与 server 同进程，从不记为掉线，授权不降级，也没有掉线横幅。`Host.WithdrawState(ctx, kind)` 走 `State.Withdraw`：一次提交里删除自己这种表与它的覆盖，如同没推过，保持在一次重新应用里释放；这种表还在等提交的推送一起撤回，仍在等待的调用方收到以下一个代数取代的确认（`superseded_by`）。模块从构建里去掉后，它推的行留在库里但不再计入，与被卸载前的插件包一样。
-- **写入**：待写推送按所有者与种类合并（后到的取代先到的，先到的收到 `superseded_by`），每个 tick（至多 1 Hz）把全部所有者的改动放进一个写事务，再替换一个快照指针；写入失败则什么都不生效（`PLUGIN_STATE_NOT_SAVED`）。持久化用核心迁移建立的 `pstate_*` 带类型表：时间线是步骤行，通知是码列加带类型的参数行，没有 JSON 列；只用于显示的 `display` 不保存。按条目（功能键、节点 id、横幅 id、证明名）写差量。
-- **启动**：启动时在任何插件起来之前读入全部推送表；版本标记（`pstate.<种类>`）比本构建新则以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，存储的限制解不开则拒绝启动而不放松，存储的授权解不开则略过（视为缺席）。
+- **写入**：待写推送按所有者与种类合并（后到的取代先到的，先到的收到 `superseded_by`），每个 tick（至多 1 Hz）把全部所有者的改动放进一个写事务，再替换一个快照指针；写入失败则什么都不生效（`PLUGIN_STATE_NOT_SAVED`）。推送状态只由 leader 的任期写：每次写入带调度代际的围栏（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2），任期已被另一成员的任期取代、或本进程已失去这一角色时整批拒绝，什么都不写，等提交的推送与覆盖请求收到 `PLUGIN_STATE_TERM_ENDED`（推送带 `retry_after_ms`，管理接口回 503），交给当前的 leader 重新提交。任期结束后的写入（插件停止期间的掉线记录与最后一次提交）经任期视图的存储，在任期结束后的最终写入期限内完成或放弃。持久化用核心迁移建立的 `pstate_*` 带类型表：时间线是步骤行，通知是码列加带类型的参数行，没有 JSON 列；只用于显示的 `display` 不保存。按条目（功能键、节点 id、横幅 id、证明名）写差量。
+- **启动**：启动时在任何插件起来之前读入全部推送表，集群里每个成员都读，读入不写库；每个 leader 任期开始时、插件启动之前再读一次（`State.Run`，读不出就重试，插件一直等着），所以新 leader 执行的是之前各任期（不论在哪个成员上）提交的推送表、覆盖与掉线记录，握手交给插件的已持有代数也是库里最新的；没有掉线记录的所有者从这一刻记为掉线，与缺的版本标记一起由这个任期的第一次提交写入；版本标记（`pstate.<种类>`）比本构建新则以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，存储的限制解不开则拒绝启动而不放松，存储的授权解不开则略过（视为缺席）。
 - **执行**：功能来源、节点插入守卫、调度保持者（来源 `plugins`）与横幅各是一次原子读加查表，零分配。没有包作答的键为 `locked`，带 `FEATURE_PROVIDER_ABSENT`。四者都是接口 `pushstate.Evaluator` 的方法，`app.NewPushedStateHooks` 只经这个接口把它们适配成 `Host` 的钩子类型；`TestHooksDoNotAllocate` 逐个方法测分配，`TestEveryEvaluatorIsMeasured` 用反射读出接口的全部方法，核对每个都有用例，新增的热路径应答因此不会漏测。
 - **时间**：时间线按 extclock（`max(墙钟, 高水位)`）在各自的时刻生效，插件死了也一样；高水位每分钟和关机时保存。`State.CorrectClock` 一次至多移动 366 天，回调审计并显示管理员横幅；步骤不被消耗，所以往回校正会让之后的步骤重新未生效。持有根授予的 `clock_authority` 角色的插件经宿主接口 `POST /host/v1/clock/correct` 走同一条路径（见[插件协议](../reference/plugin-protocol.md#宿主接口的时钟就绪自有状态与派生密钥)），`GET /host/v1/meta` 读墙钟、extclock 与已保存的高水位。
 - **掉线**：`State.OwnerDown` 记下持久化的掉线起点（重启不续期），授权在宽限（默认 1 小时，插件可推 60 秒到 24 小时，站点只能经 `server.yaml` 的 `plugins.policy.max_down_grace` 调低，见[配置参考](../reference/configuration.md#插件的信任与站点策略)）加 2 分钟启动延长（每段掉线都加，运行中崩溃的插件也一样，以免区分启动与运行中掉线；从持久化的掉线起点算，server 或插件重启都不再叠加一次；进程调用过 `POST /host/v1/state/ready` 的，`State.Ready` 让它之后的掉线不再加启动延长，这个标记不持久化，从不改动掉线起点）之后降为 `min(当前, down_access)`，带 `PLUGIN_UNAVAILABLE`；限制永不失效。已安装但不再通过校验的包保留限制与横幅，只丢弃授权。
-- **离线维护**：root 在 server 停止时执行的 `gpuworks plugin clock reset` 与 `gpuworks plugin pstate clear` 只往 `<data>/plugins/maintenance.jsonl` 追加记录（`pluginbridge.MaintenanceEntry`）；下次启动时 `pluginbridge` 在 `Load` 之后、拉起任何插件之前按顺序应用：时钟校正走 `State.CorrectClock`（同样的上限、审计与横幅，插件经 `GET /host/v1/meta` 读到新的高水位），清除走 `State.ClearTable`（一次提交里删除该所有者的一张限制表与它的覆盖，并请求一次保持的重新应用；授权类不能清除）。每条应用后写 `audit=true` 日志；失败的记录与其后的记录留到下次启动，并显示 `PLUGIN_MAINTENANCE_FAILED` 横幅（见 [CLI 参考](../reference/cli.md#维护日志)）。
+- **离线维护**：root 在 server 停止时执行的 `gpuworks plugin clock reset` 与 `gpuworks plugin pstate clear` 只往 `<data>/plugins/maintenance.jsonl` 追加记录（`pluginbridge.MaintenanceEntry`）；下次启动时 `pluginbridge` 在任期读回推送状态之后、拉起任何插件之前按顺序应用：时钟校正走 `State.CorrectClock`（同样的上限、审计与横幅，插件经 `GET /host/v1/meta` 读到新的高水位），清除走 `State.ClearTable`（一次提交里删除该所有者的一张限制表与它的覆盖，并请求一次保持的重新应用；授权类不能清除）。每条应用后写 `audit=true` 日志；失败的记录与其后的记录留到下次启动，并显示 `PLUGIN_MAINTENANCE_FAILED` 横幅（见 [CLI 参考](../reference/cli.md#维护日志)）。
 - **覆盖与卸载**：`State.Override` 对限制类条目（一个节点保持，或一项容量上限）只能放松，持久化，绑定所有者的代数，同一条目的旧覆盖在同一次提交里删除；所有者再推并改了同一条目时被取代、回调并显示 24 小时的管理员横幅。`State.RemoveOverride` 在一次提交里撤回一个覆盖并请求一次保持的重新应用。`State.Uninstall` 在一次提交里删掉所有者的全部行，并请求一次保持的重新应用。
 - **容量选择**：`fleet_capacity` 给上限和可选的优先保留节点 `keep`（多个所有者取并集），选哪些节点由核心决定：`keep` 里的节点在前，其余按接入顺序（`internal/server/fleetcap`，满了以后排在后面的节点一律保持），`keep` 一变也会重新选择；它在节点集合主题的变化后合并读一次节点列表（间隔至少 2 秒），插件掉线时加入的节点同样按这条规则放置。还没放置的节点只有计入它会超过上限时才保持；上限一变（包括所有者被卸载），选择都会请求一次保持的重新应用，这样的节点也随之释放。
 

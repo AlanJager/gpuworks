@@ -27,6 +27,10 @@ server 从硬件事实、资产和行为探针推导 partition capability 的 st
 宣布 ready。能力不满足时仍可整卡部署，但带 dGPU 显存限额的请求必须明确失败（如调度器返回
 partition_unavailable），不能静默去掉配额。NVIDIA 与 AMD 豁免行为探针，仍须满足资产、架构和运行时条件；昇腾、PPU 与海光须逐卡通过行为探针。平台和环境边界见[支持矩阵](../reference/support-matrix.md)。
 
+镜像目录标记了 `cann9.2-910b-vllm0.32.0rc1-r1` 不支持 dGPU 显存限额。Ascend 910B4 上，逐卡探针通过，但该镜像的 vLLM worker 仍按 29.49 GiB 设备显存估算预算，8 GiB 限额下实占约 15 GiB。探针校验容器内查询到的限额，无法覆盖推理 worker 的实际分配路径。 [GWKS-666 / PR #374](https://github.com/flitai-io/gpuworks/pull/374) 跟踪此档位的 ACL 显存查询与分配记账。该修复使用新版 agent 和切片库验证了这一档位。保护声明仍覆盖旧 agent；移除前须在受支持的 agent 与库范围内按此镜像档位复测配额内推理和超限拒绝，同时确认逐卡探针与 worker 路径一致。若仍支持旧 agent，先按 agent 和库版本区分准入。
+
+目录更新后，已运行的实例可以继续服务。重启、故障恢复、扩容或编辑导致创建新实例时，仍使用该镜像和显存限额会被拒绝，返回 `DGPU_QUOTA_IMAGE_UNSUPPORTED`。更换镜像或关闭显存限额后可创建新实例。同一镜像可以用于整卡部署。
+
 ## 改配额：平台立即生效，引擎看自己
 
 HAMi 每次分配、每次回答「显存总量多少」都现读实例共享区里的上限，所以平台改配额是当场改：实例的期望状态与调度记账

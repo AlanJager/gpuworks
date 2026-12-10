@@ -80,6 +80,18 @@ Two existing implementations can be read side by side. Both predate these rules 
 - Store: one failed item rolls back no other; a batch of one gives the single-item result.
 - Console, with RTL: selection, the count and scope in the confirmation, per-item results, keyboard operation.
 
+## Exception: Lifecycle Batches on the Deployment List
+
+Batch start, stop, restart and delete on the deployment list do not use the server batch endpoint this page asks for: the console calls the matching single-deployment endpoint once per item ([maintainer decision](https://github.com/flitai-io/gpuworks/pull/727#issuecomment-7580943510)).
+
+- What is relaxed: there is no server batch endpoint, so there is no limit sent by the server, no per-batch audit line (only each single request's own access log), and no single transaction in which every item's eligibility is judged; each single endpoint judges its own item. The batch is not atomic: if the page is closed midway, the items already sent keep their new state and the rest stay as they were.
+- Why: all four actions already have single-item endpoints, so calling them one by one lets users act on several deployments at once without a server change, and every item keeps the single endpoint's judgment, status codes and params.
+- Scope: the checked rows of the current page only, at most one page of 200. "Select all N filter results" is not offered: it needs the server to re-evaluate the filter. Items are sent one at a time in ascending id order, and failures are localized from the single endpoint's code and params.
+- The two rules the console uses:
+  - `lifecycleOrders` (`ui/src/pages/state.ts`) decides which rows are skipped: start goes only to stopped deployments; stop and restart go to the others, except those being deleted. It is the deployment detail drawer's existing button rule, shared by the drawer and the batch. A skipped request is one the server would have answered unchanged (stop on a stopped deployment, start on a running one) or refused (restart on a stopped deployment, any action on one being deleted), so skipping it changes no outcome. Delete skips nothing.
+  - `IDLE_STATES` (`ui/src/pages/DeploymentBatchActions.tsx`) is a display rule of the same kind as the state badge colour table: deployments in any state but stopped, failed and deleting come first in the delete confirmation and are marked. It does not decide what is sent.
+- When it is withdrawn: once `POST /deployments/batch` exists, these four actions follow the rules on this page again and this section is removed.
+
 <!-- translation-source-sha256: 7e9814777a8923009a9d8a3c09faf223a290ef2161e65ec073a7db58925edffa # Rules for Batch Operations -->
 
 <!-- translation-source-sha256: 53c1875fee11d9c697fa1aafa4ce1160de1413757620d187037f48ac6f305b94 ## Scope -->
@@ -98,4 +110,6 @@ Two existing implementations can be read side by side. Both predate these rules 
 
 <!-- translation-source-sha256: 8564dfc1e86086ef241ea0a00ee39c98ea11c1c76f19de4c9548f42d434cdc2a ## Console -->
 
-<!-- translation-source-sha256: 44e093f9f63e48ac7c8cc1f8c8059d1e76a9abb0ec90d8ce11278e81539b5e02 ## Tests -->
+<!-- translation-source-sha256: 65acfd6501be468a5e61a4dc1eee0edd15db0bd623046b9aa67d176ea63e065f ## Tests -->
+
+<!-- translation-source-sha256: 59e71bb2af7f1ef7e7ca4c869ab5fb2b154493f13f808fadf73c76549622a737 ## Exception: Lifecycle Batches on the Deployment List -->

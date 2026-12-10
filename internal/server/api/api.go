@@ -315,6 +315,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Put("/deployments/{id}/tokenize", a.setTokenize)
 			r.Put("/deployments/{id}/dgpu", a.setDeploymentDGPUQuota)
 			r.Post("/deployments/{id}/clone", a.cloneDeployment)
+			r.Post("/deployments/{id}/image-sources/refresh", a.refreshDeploymentImageSources)
 			r.Post("/deployments/{id}/catalog-template", a.exportCatalogTemplate)
 			r.Post("/deployments/{id}/stop", a.stopDeployment)
 			r.Post("/deployments/{id}/start", a.startDeployment)
