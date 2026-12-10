@@ -13,6 +13,9 @@ import (
 
 func (w *residencyWorld) Overlaps(on []Overlap) ([]Overlap, error) {
 	w.overlapLooks = append(w.overlapLooks, on != nil)
+	if w.overlapErr != nil {
+		return nil, w.overlapErr
+	}
 	if on == nil {
 		return w.overlaps, nil
 	}

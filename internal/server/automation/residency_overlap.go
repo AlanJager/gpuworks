@@ -38,7 +38,9 @@ func pairOf(a, b uint) overlapPair {
 // at every card (all); a look in between - a yield or a holder falling due,
 // every startingPoll while a member starts - only at the cards the last look
 // found, and at none when it found none: a card that comes to overlap in
-// between waits for the next tick.
+// between waits for the next tick. A read that fails is tried again
+// startingPoll later, not at once: the look stays due, and the loop does not
+// spin on a database that is failing (logged once per such wait).
 func (e *Evaluator) settleOverlaps(now time.Time, all bool) {
 	r := e.res
 	if r == nil || r.looked == nil {
@@ -47,15 +49,21 @@ func (e *Evaluator) settleOverlaps(now time.Time, all bool) {
 	on := []Overlap(nil)
 	if !all {
 		if len(r.overlaps) == 0 {
+			r.overlapDue = time.Time{}
 			return
 		}
 		on = r.overlaps
 	}
 	overlaps, err := r.source.Overlaps(on)
 	if err != nil {
-		e.log.Warn("automation: read the cards charged more than they hold", "err", err)
+		if r.overlapWarned.IsZero() || !now.Before(r.overlapWarned.Add(startingPoll)) {
+			e.log.Warn("automation: read the cards charged more than they hold", "err", err, "retry_in", startingPoll)
+			r.overlapWarned = now
+		}
+		r.overlapDue = now.Add(startingPoll)
 		return
 	}
+	r.overlapWarned = time.Time{}
 	r.overlapDue = time.Time{}
 	seen := map[overlapPair]bool{}
 	for _, o := range overlaps {

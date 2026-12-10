@@ -32,6 +32,7 @@ type residencyWorld struct {
 	// overlapLooks says, for each overlap look, whether it was narrowed to
 	// the cards the last one found.
 	overlapLooks []bool
+	overlapErr   error // what an overlap read fails with (nil: it succeeds)
 	restartLog
 }
 

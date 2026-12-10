@@ -80,6 +80,9 @@ type residencyState struct {
 	// (zero: none), which a look at the waiters leaves as it is.
 	overlaps   []Overlap
 	overlapDue time.Time
+	// overlapWarned is when a failed overlap read was last logged (zero:
+	// the last read did not fail): one line per wait before the retry.
+	overlapWarned time.Time
 }
 
 type yielded struct {
