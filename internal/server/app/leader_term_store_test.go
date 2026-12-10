@@ -56,6 +56,8 @@ var leaderWorkerStores = map[string]leaderStore{
 	"usage_backfill":             termView(),
 	"extension_plugins":          termView(),
 	"extension_scheduling_holds": termView(),
+	// On a cluster only: the seed writes through the rows it is given.
+	"replicated_settings_seed": termView(),
 }
 
 // Every leader-only worker is built on the leadership term's view of the

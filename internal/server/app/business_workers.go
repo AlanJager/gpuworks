@@ -135,7 +135,9 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 		workers = append(workers, leaderterm.Every("replicated_settings_follow",
 			"applies the replicated settings to this member's own copies: the data retention of its stores, its telemetry exporter, and on a cluster its update checks, usage report and outbound transport", a.replicated.Follow))
 		if a.replicated.Seeds() {
-			workers = append(workers, leaderterm.Leader("replicated_settings_seed", func(ctx context.Context) { a.replicated.Seed(ctx, a.store); <-ctx.Done() }))
+			workers = append(workers, leaderterm.Leader("replicated_settings_seed",
+				leaderterm.Resumes("the settings rows that do not exist yet: each term writes the fallbacks still missing as it begins and never replaces a row, so a seed the term cut is written by the next"),
+				func(ctx context.Context) { a.replicated.Seed(ctx, a.termStore); <-ctx.Done() }))
 		}
 	}
 	if a.ext != nil {

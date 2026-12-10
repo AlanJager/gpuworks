@@ -169,6 +169,7 @@ The cross-ticket analysis traces GWKS-633, 637, 641, 645, 652 and part of ADR 00
      | `usage_backfill` | Resumes | the fill's progress (`UsageRollupState`); it reads the request log of the member that leads at the time | gap |
      | `extension_plugins` | Resumes | pushed state read back from the database as the term begins, before any plugin starts (the tables at their latest generation, the overrides in force, the down records); a term another has superseded writes nothing more, and a push or override it was still handling is refused with `PLUGIN_STATE_TERM_ENDED`, to be sent again; the next term starts each enabled resident plugin again from the packages this member keeps, and an upgrade still in its health gate is rolled back as the term ends | gap |
      | `extension_scheduling_holds` | Resumes | the holds in the database: each term begins with a pass over the whole cluster | gap |
+     | `replicated_settings_seed` (on a cluster only) | Resumes | the settings rows the replicated database does not have yet: each term writes the fallbacks still missing through the term's view as it begins and never replaces a row, so a seed the term cut is written by the next | gap |
      | `OnLeader` services of enterprise modules | declared by the module | each module declares its own, checked one by one by the enterprise edition's tests | the enterprise edition's own cases |
    - **Wake on request between terms.** The gateway's wake demand (`SetWakeDemand`) and the placement waits' notice are set once per generation, to a forwarder (`termWake`) that passes them to the running term's automation and to nothing between terms. So from a member becoming leader until its first term starts (and between restarted terms), a request for a sleeping deployment that a request wakes is held as usual, not refused as asleep at once; the next term's first pass (the residency arbiter in `Tick` reads the gateway's held requests) finds it and wakes the deployment. A hold has its `HoldMax` limit and is refused at shutdown, as at any other time.
    - **Idempotence and duplicates.** Leader-only placement is the main guard; but across a leader change the old term may not have seen its loss yet (within today's observation interval and 0110's hold period), so two members' terms may briefly overlap. Workers with an external side effect therefore also **claim in the replicated database before they act**, or their action is idempotent:
@@ -698,7 +699,7 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
 
-<!-- translation-source-sha256: 76af255bb5a4670c1ac5d9927c66e42a8ad02d3a3ea186cd77ca02caadcca0c5 ## Decision -->
+<!-- translation-source-sha256: 5eee2c08127241abcc86b4c67dc81891f0d1ac1d2bccd16515eaa629d146816f ## Decision -->
 
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 

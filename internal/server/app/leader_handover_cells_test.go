@@ -60,6 +60,7 @@ var leaderHandoverCells = map[string]handoverCells{
 	"usage_backfill":             handoverGap("no row has a request log to fill from"),
 	"extension_plugins":          handoverGap("the matrix installs no plugin, so no row pushes state across an event; the read-back is TestATermReadsBackWhatAnEarlierLeaderCommitted (pushstate) and TestATermReadsPushedStateBeforeItStartsAPlugin (pluginbridge), the fence TestASupersededTermCommitsNothingAndSaysSo"),
 	"extension_scheduling_holds": handoverGap("the matrix runs no module that holds nodes"),
+	"replicated_settings_seed":   handoverGap("the matrix's cluster has every settings row from its first term, so no row cuts a seed with rows still missing"),
 }
 
 // matrixRows reads the row names the handover matrix defines from its source
