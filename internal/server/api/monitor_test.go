@@ -54,6 +54,8 @@ type fakeMonitorService struct {
 
 	// ends records the picked ranges' ends asked for through At.
 	ends []time.Time
+	// seriesCover is the members Series names as not answering.
+	seriesCover dto.Coverage
 }
 
 func (f *fakeMonitorService) At(end time.Time) MonitorService {
@@ -85,12 +87,12 @@ func (f *fakeMonitorService) Signals(_ context.Context, id uint, startMS, endMS 
 	return f.signals, f.signalsErr
 }
 
-func (f *fakeMonitorService) Series(_ context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, error) {
+func (f *fakeMonitorService) Series(_ context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, dto.Coverage, error) {
 	f.seriesArgs = append(f.seriesArgs, struct {
 		metric, by, fn string
 		rng, step      time.Duration
 	}{metric, by, fn, rng, step})
-	return f.series, f.seriesErr
+	return f.series, f.seriesCover, f.seriesErr
 }
 
 func (f *fakeMonitorService) Metrics() []dto.MonitorMetricSeries {
@@ -333,6 +335,33 @@ func TestMonitorSeriesSuccessWithDefaults(t *testing.T) {
 	args := fake.seriesArgs[0]
 	if args.fn != "avg" || args.by != "" || args.rng != time.Hour || args.step != 30*time.Second {
 		t.Fatalf("series args = %+v, want fn=avg by=\"\" range=1h step=30s (contract defaults)", args)
+	}
+}
+
+// A member of a control-plane cluster that did not answer is named on the
+// wire with the series (ADR 0120 decision 4.2); every member answering
+// leaves both keys out.
+func TestMonitorSeriesNamesTheMembersThatDidNotAnswer(t *testing.T) {
+	st, signer, token := monitorTestToken(t)
+	fake := &fakeMonitorService{series: []dto.MonitorSeries{{Labels: map[string]string{"node": "gpu3"}, Points: []dto.Point{{1000, 5}}}},
+		seriesCover: dto.Coverage{Partial: true, UnavailableMembers: []string{"m3:9001"}}}
+	r := Router(Deps{Store: st, AuthSigner: signer, Monitor: fake})
+	get := func() string {
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/monitor/series?metric=gpuworks_gpu_utilization", nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
+		}
+		return strings.TrimSpace(rec.Body.String())
+	}
+	if body := get(); body != `{"items":[{"labels":{"node":"gpu3"},"points":[[1000,5]]}],"total":1,"partial":true,"unavailable_members":["m3:9001"]}` {
+		t.Fatalf("body = %s", body)
+	}
+	fake.seriesCover = dto.Coverage{}
+	if body := get(); body != `{"items":[{"labels":{"node":"gpu3"},"points":[[1000,5]]}],"total":1}` {
+		t.Fatalf("whole body = %s", body)
 	}
 }
 

@@ -1,6 +1,9 @@
 package pstate
 
-import "strconv"
+import (
+	"errors"
+	"strconv"
+)
 
 // StepSlot is the NoticeParam slot of the notice of a timeline's step i.
 func StepSlot(i int) string { return "step." + strconv.Itoa(i) }
@@ -75,6 +78,14 @@ func (b *Batch) Empty() bool {
 	return len(b.Uninstall) == 0 && len(b.Clear) == 0 && len(b.Tables) == 0 && len(b.Down) == 0 && len(b.Up) == 0 &&
 		len(b.Overrides) == 0 && len(b.DropOverrides) == 0 && b.Clock == nil && len(b.Markers) == 0
 }
+
+// ErrTermEnded is wrapped by the store's write of a batch that a superseded
+// leadership term made: another term began since this process's started
+// (the scheduling generation moved on) or this process lost the role, so
+// nothing of the batch was written. The writer's term is over; the
+// leader's term reads the database again as it begins (ADR 0109 decision
+// 2).
+var ErrTermEnded = errors.New("the leadership term that made this write has ended")
 
 // Result is what a committed batch did.
 type Result struct {

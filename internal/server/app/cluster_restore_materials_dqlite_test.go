@@ -67,6 +67,8 @@ func seedEveryMaterial(t *testing.T, dataDir string, st *store.Store) clusterRes
 	write("benchmark-artifacts/tokenizer-restore.json", []byte(`{"model":{}}`))
 	write("model-logos/logo.png", []byte("logo bytes"))
 	write("dl/gpuworks-agent-linux-amd64", []byte("operator agent override"))
+	batchInput := []byte(`{"custom_id":"r","method":"POST","url":"/v1/embeddings","body":{}}` + "\n")
+	write("batch-files/file-000000000000000000000736", batchInput)
 	pins, err := provision.NewFileHostKeyStore(filepath.Join(dataDir, "ssh-hostkeys.json"))
 	if err != nil {
 		t.Fatal(err)
@@ -80,6 +82,7 @@ func seedEveryMaterial(t *testing.T, dataDir string, st *store.Store) clusterRes
 		&store.InferenceModel{ModelID: "restore-catalog", PackageDigest: digest},
 		&store.Image{ImageRef: "restore:offline", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: materialTestDigest(offline), OfflineBlobBytes: int64(len(offline))},
 		&store.Model{Source: "local", SourceID: "restore-logo", LogoPath: "logo.png"},
+		&store.BatchFile{TenantID: store.DefaultTenantID, ID: "file-000000000000000000000736", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(batchInput)), Lines: 1, SHA256: materialTestDigest(batchInput)},
 		run,
 	} {
 		if err := st.DB().Create(row).Error; err != nil {

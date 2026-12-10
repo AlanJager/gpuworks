@@ -24,7 +24,7 @@ import (
 // reference snapshot, not a freeze of resource publication or member readiness.
 func registerEnrollmentCatalog(router chi.Router, bundle *enrollmentBundle, st *store.Store, catalog *packages.Store) {
 	router.Post(enrollment.CatalogPackagesPath, authorizeEnrollmentMaterial(bundle, st, func(w http.ResponseWriter, r *http.Request) {
-		digests, err := st.CompleteCatalogPackageReferences(r.Context())
+		digests, _, err := catalogPackageMaterialDigests(r.Context(), st)
 		if err != nil {
 			http.Error(w, "catalog references unavailable", http.StatusServiceUnavailable)
 			return
@@ -47,7 +47,7 @@ func registerEnrollmentCatalog(router chi.Router, bundle *enrollmentBundle, st *
 			http.Error(w, "invalid catalog digest", http.StatusBadRequest)
 			return
 		}
-		refs, err := st.CompleteCatalogPackageReferences(r.Context())
+		refs, _, err := catalogPackageMaterialDigests(r.Context(), st)
 		if err != nil {
 			http.Error(w, "catalog references unavailable", http.StatusServiceUnavailable)
 			return

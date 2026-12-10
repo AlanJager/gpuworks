@@ -77,7 +77,10 @@ var errMaterialRestartUnpublishedBytes = errors.New("material restart inventory 
 
 // unpublishedMaterialClasses are the classes whose newly referenced bytes may
 // reach a member after the database reference does (ADR 0095 decisions 1, 2 and 13).
-var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true, MaterialBenchmarkDetail: true}
+// Batch files are such a class from the first (ADR 0120 decision 1.2): a
+// file's row is committed once a majority holds its bytes, and the members
+// outside that majority receive them later.
+var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true, MaterialBenchmarkDetail: true, MaterialBatchFile: true}
 
 // checkMaterialReplicationRestart restores scheduling observations only. It
 // never publishes material, installs consumers, or grants business readiness.

@@ -121,14 +121,17 @@ type File struct {
 	ID string
 	// TenantID is the tenant the file belongs to: its uploader's, or its
 	// batch's for a result.
-	TenantID  uint
-	UserID    uint
-	APIKeyID  uint
-	Purpose   string
-	Filename  string
-	Bytes     int64
-	Lines     int
-	Endpoint  string
+	TenantID uint
+	UserID   uint
+	APIKeyID uint
+	Purpose  string
+	Filename string
+	Bytes    int64
+	Lines    int
+	Endpoint string
+	// SHA256 is the SHA-256 of the file's bytes, lowercase hex; empty for a
+	// file written before it was recorded.
+	SHA256    string
 	CreatedAt time.Time
 }
 

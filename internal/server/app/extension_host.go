@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/hostidentity"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -41,7 +42,7 @@ type Host struct {
 type MemberAnswerer func(ctx context.Context, question []byte) ([]byte, error)
 
 // MemberQuestionLimit bounds a question to a member and its answer.
-const MemberQuestionLimit = 64 << 10
+const MemberQuestionLimit = memberdata.AnswerLimit
 
 var (
 	// ErrNotClusterMember: this server is not a member of a control-plane

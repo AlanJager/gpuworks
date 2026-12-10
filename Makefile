@@ -347,6 +347,39 @@ test-dqlite-engine:
 		echo "test-dqlite-engine: SKIP, GPUWORKS_DQLITE_BIN does not name the gpuworks-dqlite executable; no clustered engine test ran"; \
 	fi
 
+## test-ha-guards: the high-availability guards, strict. A guard is a test
+## only the clustered build has: every test in a file the dqlite tag brings
+## in, the control-plane handover matrix (hamatrix, over an hour) among them.
+## They run with tenantguard, against GPUWORKS_DQLITE_BIN and the patched
+## go-dqlite client in the directory GPUWORKS_DQLITE_CLIENT_MODULE (a
+## workspace replace; ADR 0080, decision 6), with GPUWORKS_TEST_STRICT=1, so a
+## missing helper, client or host capability fails. A guard that skipped
+## proves nothing: scripts/ha_guards.py fails the run on any skip of one,
+## top-level or subtest, and on any guard that reported no result.
+## HA_GUARDS_PART splits the run for two machines: matrix (the hamatrix
+## files), rest (every other guard) or all. The host needs Linux, a non-root
+## account, a non-loopback IPv4 address and ss. The merge queue runs both parts
+## (.github/workflows/ha-guards.yml); `python3 scripts/ha_guards.py fetch DIR`
+## gets the helper and the client for this tree's helper protocol version.
+HA_GUARDS_PART ?= all
+HA_GUARDS_TAGS := dqlite,nosqlite3,tenantguard,hamatrix
+HA_GUARDS_TIMEOUT ?= 180m
+HA_GUARDS_DIR ?= bin/ha-guards
+.PHONY: test-ha-guards
+test-ha-guards:
+	@[ -n "$$GPUWORKS_DQLITE_CLIENT_MODULE" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_CLIENT_MODULE must name the patched go-dqlite module directory" >&2; exit 1; }
+	@[ -x "$$GPUWORKS_DQLITE_BIN" ] || { echo "test-ha-guards: GPUWORKS_DQLITE_BIN must name the gpuworks-dqlite executable" >&2; exit 1; }
+	rm -rf '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'
+	python3 -B scripts/ha_guards.py work '$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' "$$GPUWORKS_DQLITE_CLIENT_MODULE"
+	GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GO='$(GO)' python3 -B scripts/ha_guards.py select '$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)' '$(HA_GUARDS_PART)' '$(HA_GUARDS_TAGS)' $(DQLITE_ENGINE_PKGS)
+	@out='$(HA_GUARDS_DIR)/$(HA_GUARDS_PART)'; status=$$(mktemp) || exit 1; \
+	{ GOWORK='$(abspath $(HA_GUARDS_DIR))/$(HA_GUARDS_PART)/go.work' GPUWORKS_TEST_STRICT=1 GPUWORKS_DQLITE_CLIENT= CGO_ENABLED=0 \
+		$(GO) test -json -count=1 -timeout $(HA_GUARDS_TIMEOUT) $(GO_TEST_FLAGS) -tags='$(HA_GUARDS_TAGS)' \
+		-run "$$(cat "$$out/run.txt")" $$(cat "$$out/packages.txt") 2>&1; echo $$? >"$$status"; } | tee "$$out/test.json" | python3 -B scripts/ha_guards.py follow; \
+	code=$$(cat "$$status"); rm -f "$$status"; \
+	python3 -B scripts/ha_guards.py check "$$out/test.json" "$$out/guards.tsv" || exit 1; \
+	exit "$$code"
+
 ## test-dqlite-client: the probe that tells the patched go-dqlite client from
 ## the unmodified one, without the database process: it must reach a verdict
 ## and find the unmodified client this go.mod requires (Linux; CI runs it
@@ -588,13 +621,14 @@ check-api-conventions:
 ## job of the same or a later stage (GitLab 14.0 refuses the pipeline).
 ## Every build/test job must also wait for the mandatory change-record gate.
 ## Also unit-tests the CI helper scripts (shard split, DinD image seeding,
-## change scope and its guard).
+## change scope and its guard, the HA guards' fetch, selection and verdict).
 check-ci-yaml:
 	./scripts/check_ci_yaml.sh
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
+	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 
 .PHONY: check-artifacts
 ## check-artifacts: verify plan-doc frontmatter (status/dates/summary) across

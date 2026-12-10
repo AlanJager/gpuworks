@@ -1174,6 +1174,10 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
   font-variant-numeric: tabular-nums;
   pointer-events: none;
 }
+/* A control-plane member that did not answer (MemberCoverageNotice). */
+.monitor-coverage-notice {
+  margin-bottom: 16px;
+}
 .monitor-latency-total,
 .monitor-health-replicas,
 .monitor-health-line {

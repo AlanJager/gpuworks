@@ -118,6 +118,7 @@ func waitBundle(t *testing.T, m *Manager, id string) Bundle {
 
 func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 	m, nodes, _ := newManager(t)
+	termForCollections(t, m, time.Second)
 	nodes.online["n-old"] = true
 	nodes.online["n-pick"] = false
 	now := time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
@@ -258,6 +259,7 @@ func TestBundleCollectsTheWindowRedactedAndSaysWhatItSkipped(t *testing.T) {
 
 func TestBundleRefusesOutOfRangeAndRunsOneAtATime(t *testing.T) {
 	m, _, _ := newManager(t)
+	termForCollections(t, m, time.Second)
 	src := &fakeSources{block: make(chan struct{}), nodeTar: map[string][]byte{"n-run": tarOf(t, map[string]string{"agent.log": ""})}}
 	m.SetSources(src)
 	now := time.Now()

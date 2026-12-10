@@ -333,6 +333,7 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 - **不新建库。** 没有副本库时拒绝；旁边还留着 `gpuworks.db` 时，按拒绝里的说明用新包的 `install` 转换。集群成员（已登记、加入中、多成员、带传输身份）由集群命令维护，这些命令拒绝。
 - **「只读」指不写业务数据。** `plugin compat` 与卸载清单不迁移、不检查结构版本，但数据库进程启动时仍会写自己的 Raft 记录。
 - **不带集群运行时的构建**遇到副本库目录时拒绝，不在旁边新建 SQLite 文件；`plugin compat` 也拒绝，不再报「兼容」。本版本之前的旧二进制把副本库当作没有数据库，`compat` 会报「兼容」：在副本库上降级前，要用含本改动的版本执行它。
+- **建过集群的库上不装插件。** 库里有集群身份时，`plugin install` 与 `plugin upgrade` 在读包之前以 `PLUGIN_CLUSTER_UNSUPPORTED` 拒绝，什么都不改（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 的修订（2026-12-09））。
 - `install` 与 `upgrade` 里的主机配置步骤在服务还在跑时执行；读不了副本库时，保留已应用的主机配置不动并打印告警，停服后再执行 `sudo gpuworks plugin host-setup`。
 
 ### 维护日志

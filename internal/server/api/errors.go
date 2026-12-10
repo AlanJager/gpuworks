@@ -117,6 +117,7 @@ const (
 	ErrorLogsFilterInvalid                      = "LOGS_FILTER_INVALID"
 	ErrorQueryWindowInvalid                     = "QUERY_WINDOW_INVALID"
 	ErrorLogsContextInvalid                     = "LOGS_CONTEXT_INVALID"
+	ErrorLogsCursorInvalid                      = "LOGS_CURSOR_INVALID"
 	ErrorLogsFilterInstancesConflict            = "LOGS_FILTER_INSTANCES_CONFLICT"
 	ErrorLogsFilterInstancesTooMany             = "LOGS_FILTER_INSTANCES_TOO_MANY"
 	ErrorTerminalTargetUnsupported              = "TERMINAL_TARGET_UNSUPPORTED"
@@ -342,6 +343,7 @@ const (
 	ErrorBenchmarkTokenizerUnsupported          = "BENCHMARK_TOKENIZER_UNSUPPORTED"
 	ErrorBenchmarkTokenizerSourceInvalid        = "BENCHMARK_TOKENIZER_SOURCE_INVALID"
 	ErrorBenchmarkTokenizerNotManaged           = "BENCHMARK_TOKENIZER_NOT_MANAGED" // {tokenizer_ref}: a file the run cannot read from where its load comes
+	ErrorBenchmarkTokenizerNotOnNode            = "BENCHMARK_TOKENIZER_NOT_ON_NODE" // {tokenizer_ref}: a tokenizer the server keeps, for a load a node sends
 	ErrorBenchmarkTargetSnapshotFailed          = "BENCHMARK_TARGET_SNAPSHOT_FAILED"
 	ErrorBenchmarkDatasetRetired                = "BENCHMARK_DATASET_RETIRED"
 	ErrorBenchmarkAgenticInvalid                = "BENCHMARK_AGENTIC_CONFIG_INVALID"
@@ -570,6 +572,19 @@ const (
 	ErrorClusterUpgradeInProgress  = "CLUSTER_UPGRADE_IN_PROGRESS" // every business answer of a member during a cluster schema upgrade
 	ErrorClusterClockSkew          = "CLUSTER_CLOCK_SKEW"          // readiness and business of a member whose clock is {offset_ms} off the leader's (beyond {limit_ms})
 )
+
+// ErrorServerSettingPerMember refuses, on a member of a control plane
+// cluster, a console change to what each member keeps for itself: its
+// listen addresses or its restart ({setting}: listen, restart). The change
+// is made on the member's host, in its server.yaml ({config_path}), then the
+// members are restarted one at a time (ADR 0120 decision 6.4).
+const ErrorServerSettingPerMember = "SERVER_SETTING_PER_MEMBER"
+
+// ErrorExperienceClusterMember refuses every experience environment route on
+// a member of a control plane cluster ({reason}: cluster_member): its process
+// and data would live on whichever member served the request and stay there
+// when the leader moves (ADR 0120 decision 6.5).
+const ErrorExperienceClusterMember = "EXPERIENCE_CLUSTER_MEMBER"
 
 // WarningBatchModelSleepHeld is the warning on a created batch whose {model}
 // sleeps by an operator's or a schedule's order, which requests do not wake.

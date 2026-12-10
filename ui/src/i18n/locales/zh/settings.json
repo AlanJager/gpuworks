@@ -556,6 +556,9 @@
       "download": "下载",
       "item": "内容",
       "note": "说明",
+      "member": "所在成员",
+      "unavailableMembers": "成员 {{members}} 没有应答，它上面的诊断包没有列出。",
+      "itemsOmitted": "成员 {{member}} 的应答放不下内容清单，诊断包里内容齐全。",
       "bundleState": {
         "running": "收集中",
         "ready": "可下载",
@@ -576,7 +579,9 @@
       "ended": {
         "deadline": "到时自动结束",
         "size_limit": "写满大小自动结束",
-        "stopped": "手动停止"
+        "stopped": "手动停止",
+        "leader_change": "已随换主结束",
+        "server_stopped": "随服务停止结束"
       },
       "node": "节点",
       "nodeStateTitle": "状态",

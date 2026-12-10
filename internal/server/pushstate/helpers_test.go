@@ -220,15 +220,24 @@ func (h *harness) load() *harness {
 	return h
 }
 
-// run starts the writer tick; stop (also at cleanup) ends it.
+// run starts a term of the writer and returns once it has read pushed
+// state back, as the plugin bridge waits before it starts any plugin; stop
+// (also at cleanup) ends it.
 func (h *harness) run() *harness {
+	h.t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel, h.done = cancel, make(chan struct{})
+	resumed := make(chan struct{})
 	go func() {
 		defer close(h.done)
-		_ = h.s.Run(ctx)
+		_ = h.s.Run(ctx, func() { close(resumed) })
 	}()
 	h.t.Cleanup(h.stop)
+	select {
+	case <-resumed:
+	case <-time.After(10 * time.Second):
+		h.t.Fatal("the term did not read pushed state back")
+	}
 	return h
 }
 

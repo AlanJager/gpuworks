@@ -152,6 +152,9 @@ type storeState struct {
 	// handoverNode is the replicated database's own node for a handover
 	// of the leadership; nil on a store without one.
 	handoverNode *cluster.HandoverNode
+	// membershipNode is the replicated database's own node for a change
+	// of the membership; nil on a store without one.
+	membershipNode *cluster.MembershipNode
 
 	businessWriteBarrier *businessWriteBarrier
 	inferenceMembership  func(context.Context) error

@@ -29,6 +29,8 @@ make test-coverage-report
 
 集群引擎的带标签测试（`make test-dqlite-engine`，`-tags dqlite,nosqlite3`）需要 `GPUWORKS_DQLITE_BIN` 指向数据库辅助程序。`internal/server/cluster` 里有几个用例验证的是补丁版 go-dqlite 客户端的行为，而本仓库 `go.mod` 用的是未打补丁的发布版。这些用例开头先经一个不需要辅助程序的探测判断链接的是哪份客户端：补丁版照常运行；未打补丁且设了 `GPUWORKS_DQLITE_CLIENT=upstream` 时跳过并写明原因；未打补丁又没设时失败，与 `GPUWORKS_TEST_STRICT` 无关。`make test-dqlite-engine` 默认设 `upstream`（`DQLITE_CLIENT=` 去掉），以 `-v` 运行，跑完报告这类跳过数，完整输出留在 `bin/test-dqlite-engine.log`；这些用例真正运行在带集群运行时的构建的 CI 里，那里出现这类跳过即失败。CI 的 `make test-dqlite-client` 只跑这个探测，几秒钟，确认它能给出结论，并且在本仓库 `go.mod` 下判定为未打补丁（ADR 0080 决策 6 的修订）。
 
+`make test-ha-guards` 跑高可用守卫：只有带集群运行时的构建才有的用例，即 `dqlite` 标签带进来的文件里的全部用例，其中包括控制面交接矩阵（`hamatrix` 标签，一次要一个多小时）。它带上 `tenantguard`，对着 `GPUWORKS_DQLITE_BIN` 指向的辅助程序和 `GPUWORKS_DQLITE_CLIENT_MODULE` 目录里的补丁版 go-dqlite 客户端（用工作区 replace 换掉 `go.mod` 里的发布版）运行，`GPUWORKS_TEST_STRICT=1`，缺辅助程序、客户端或主机能力都失败。一个守卫跳过了就什么也没证明：`scripts/ha_guards.py` 在任何一个守卫跳过（顶层或子测试）、或者没有报出结果时判整次运行失败；交接矩阵里判 NO-DATA 的格子照常通过，只列出来（见下文「高可用矩阵：因主机端口被占而被拒的启动」）。`HA_GUARDS_PART=matrix` 只跑交接矩阵的文件，`rest` 跑其余守卫，默认 `all` 两者都跑。主机要求 Linux、非 root 账号、一个非回环的 IPv4 地址和 `ss`。GitHub 的合并队列在两台带 `ha-helper` 标签的自托管 runner 上分别跑这两部分（`.github/workflows/ha-guards.yml`），辅助程序和客户端按本树的辅助程序协议版本（`cluster.HelperProtocolVersion`）从私有位置取（`python3 scripts/ha_guards.py fetch`，位置在仓库 secret 里）；PR 上的 CI 不用 secret，也不用自托管 runner，不跑它。`make check-ci-yaml` 守住这个作业：触发条件、runner 标签、两部分、取辅助程序的步骤和目标都不能删，作业也不能改成可选或允许失败。
+
 提交前还要对相关包运行 `go test -race`、对带显式 build tag 的测试集做 compile-only（只编译、不执行）、运行
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。
@@ -322,6 +324,7 @@ nightly）在 master 上运行，用来与 GitLab 同一提交的结果对比。
 另外三条 workflow 对应 GitLab 的其余非 L4 job：`docs.yml`（文档站构建，改到文档的 PR 触发，从公开的
 `gpuworks_website` 仓库拉 OINK 主题）、`ui-check.yml`（UI 巡检，改到 UI 的 PR 与每晚触发，报告作为 artifact 上传）、
 `release.yml`（发布包，见[发布指南](release.md#github-actions-发布)）。L4 仍只在 GitLab 跑。
+`ha-guards.yml` 不对应 GitLab 的 job：它只在合并队列里跑高可用守卫（`make test-ha-guards`，见上文），用仓库 secret 和带 `ha-helper` 标签的自托管 runner。
 
 脚本只读与 CI 无关的变量名：`GPUWORKS_BUILD_COMMIT`（构建提交）、`GPUWORKS_BUILT_AT`（同一次运行所有 job
 共用的构建时间）、`GPUWORKS_ARCH_BASELINE`（`check_architecture.sh` 比较预算文件用的合并请求基线），由

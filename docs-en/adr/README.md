@@ -568,7 +568,7 @@ Installable extensions: a general core plus signed plugin packages. Code decides
 
 [Decision record](0071-installable-extensions.md) · 2026-11-17
 
-**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet
+**Status** Accepted; supersedes 0070 in part; route prefix implemented, plugin host not yet; amended (2026-12-09): decision 18's replication of plugin storage (`storage.ha: shipped`) was never implemented, and the cluster approach is in 0120
 
 ## ADR 0072
 
@@ -744,7 +744,7 @@ In a control-plane cluster a key file the database references becomes a requirem
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented
 
 ## ADR 0096
 
@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05), not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
 
 ## ADR 0121
 
@@ -1065,6 +1065,14 @@ Accounts of non-default tenants are managed by core routes (create, set the role
 [Decision record](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
 **Status** Accepted, decisions 7 and 8 implemented
+
+## ADR 0137
+
+Membership and cluster generation: a control-plane member is replaced by adding before removing, never below three voters, with no permanent shrink (`--force` only for disaster recovery); a removed member is stopped and its data directory kept and marked; the membership, roles and admissions change only through `MembershipChange`, which removes from the database membership before revoking the admission and can be run again (budget `cluster_membership_mutations_outside_change`). In a join: a peer's 404 is "unanswered" (sub-reasons `holds_no_copy`, `serves_no_route`) and does not vote; the probe tolerates members that do not answer as long as a majority of the voters answer; a spare beside three voters for 10 seconds has completed the join; a join that exits unfinished first gives up its voting role (GWKS-453). A restore writes a new cluster generation (`cluster_identities.generation`, migration 311, and `generation` in the member identity); before opening business, each member's eligibility proof asks the others for their generation over `POST /_cluster/generation` on the enrollment listener, and a member that sees a higher generation under the same cluster ID latches it and closes business with `cluster_data_superseded` (`CLUSTER_DATA_SUPERSEDED`); members on old data directories may elect a leader but do not serve; with no member of a higher generation reachable they cannot tell, and selection by generation at the entry is an enterprise follow-up; removing, replacing and listing members are management routes on the enrollment listener, and a revocation takes effect on new handshakes while members run, waiting for every member to confirm (`revocation_undelivered`); a removed member's old directory is refused by the raft vote rules (`RetiredByVoteRule`), and starting from a copy or a snapshot is a forbidden operator action (GWKS-933, GWKS-997, GWKS-1009, GWKS-1010)
+
+[Decision record](0137-membership-and-cluster-generation.md) · 2026-12-09
+
+**Status** Accepted
 
 ## Numbering history
 
@@ -1212,7 +1220,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 7042a9663130bdbabe8a6e51de7e9090034fe3bd4a2e2a5c6aa4d9fac734ddd8 ## ADR 0070 -->
 
-<!-- translation-source-sha256: 9466cf430bc5aa745379e722d53f9b0dcbba08205469b30cb3e47ffe5534f06e ## ADR 0071 -->
+<!-- translation-source-sha256: 582733e20835aeb9b5f5234bc0c83e3fd8c8ceaebb9c0100da387aeb612536e6 ## ADR 0071 -->
 
 <!-- translation-source-sha256: 54cb8bb9a2053699020d1e5d66f500c1af6e07012013c92e327dc0d846263c30 ## ADR 0072 -->
 
@@ -1256,7 +1264,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: 25cb70edb792b3ec6b65523495d50e4196051e82ee6d2e045f940446ad90afb3 ## ADR 0095 -->
+<!-- translation-source-sha256: 850668cd7bed0af6d291b2e6ad1d11665372638dd7f89b42f31109f4d279b9ea ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
@@ -1304,7 +1312,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
 
-<!-- translation-source-sha256: e08be3ddd0a97cc6a9a77a2ac36e45bb161c2967773abdbf64fe86661e2a39bd ## ADR 0120 -->
+<!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
@@ -1337,5 +1345,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: dd2c26f2e2dd2173da89c34e13a2ba83ae8266114a35ac519a5f3dfd00ace3ee ## ADR 0135 -->
 
 <!-- translation-source-sha256: 740c5cae4bf073139f20ac208a3c7afc8aede8ef0238386fdaa392aa66980525 ## ADR 0136 -->
+
+<!-- translation-source-sha256: 55d02aa50faddc85abe36b3422a5684b9f710cf83ae66e087163a2e8b634364a ## ADR 0137 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
