@@ -1810,7 +1810,7 @@ grep -rnE '\b(holdMaterialOnMajority|fetchMaterialToPath)\(' internal/server --i
 排除：测试文件；上面两个文件。初值 0：最新 master（`39ba1317d7`）上这两个函数还不存在；GWKS-797 的两处调用
 （批处理文件的 Hold、存量批处理文件的接管）本改动改经 `Materials`。看不到的：经方法值间接调用，在评审里拦。
 
-### member_data_paths_without_handover_cell（初值 22，2026-12-09）
+### member_data_paths_without_handover_cell（初值 22，2026-12-09；收紧到 18，2026-12-09，GWKS-797）
 
 意图：登记表里换主后不能丢（物料）或不能断开（扇出）的路径，都要有三成员交接矩阵（`internal/server/cli`，`hamatrix` 标签）
 里换主后读这份数据的行，或矩阵之外一个带 dqlite 标签、用真实成员换主后在新 leader 上读它的测试（`handoverTest`）；
@@ -1825,6 +1825,8 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 
 初值 22：登记表的 18 条物料路径与 4 条扇出路径，矩阵里还没有一行在换主后读它们（`K1` 跑的是不读分词器文件的估算评测，
 `O4` 只看样本仍在某个成员上写入，不是跨成员的扇出查询）。矩阵用例目前不在任何 CI 里运行，只在 vet 里编译。
+收紧到 18：`logs.db`、`metrics.db` 由 `app.TestLogsAndMetricsAnOldLeaderTookInReadOnTheNewLeader`，`ux.db`、`diagnostics/bundles/`
+由 `app.TestRequestsAndBundlesAnOldLeaderKeptReadOnTheNewLeader` 覆盖（三成员真实数据库与成员通道，换主后在新 leader 上读，旧 leader 停下时读到的是缺口并点名它）。
 
 ### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797）
 

@@ -59,10 +59,10 @@ var pathHandoverCells = map[string]handoverCells{
 	"dl/":                               handoverGap("no row places an agent override"),
 	"batch-files/":                      handoverGap("no row runs a batch across an event"),
 	"material-replicas/":                handoverGap("no row fetches a canonical copy from another member after the event"),
-	"diagnostics/bundles/":              handoverGap("no row collects a diagnostics bundle before the event and lists it after"),
-	"logs.db":                           handoverGap("no row searches the logs across members after the event"),
-	"metrics.db":                        handoverGap("O4 checks that samples keep arriving on some member, not a fan-out query across the event"),
-	"ux.db":                             handoverGap("no row pages request records across the event"),
+	"diagnostics/bundles/":              handoverTest("app", "TestRequestsAndBundlesAnOldLeaderKeptReadOnTheNewLeader"),
+	"logs.db":                           handoverTest("app", "TestLogsAndMetricsAnOldLeaderTookInReadOnTheNewLeader"),
+	"metrics.db":                        handoverTest("app", "TestLogsAndMetricsAnOldLeaderTookInReadOnTheNewLeader"),
+	"ux.db":                             handoverTest("app", "TestRequestsAndBundlesAnOldLeaderKeptReadOnTheNewLeader"),
 }
 
 // matrixRows reads the row names the handover matrix defines from its source
