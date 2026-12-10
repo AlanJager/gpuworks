@@ -1,6 +1,6 @@
 # ADR 0136: 非默认租户的账号由核心路由管理，平台管理员按 `tenant_id` 作用于各租户，登录落在工单的租户；扩展路由缺省为平台范围；租户兼容检查按版本比较
 
-日期：2026-12-08 · 状态：已接受，决策 7、8、10 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
+日期：2026-12-08 · 状态：已接受，决策 1、2、7、8、10 已实施，其余尚未实施（细化 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步与决策 6、7.4，修订其决策 8 的「按租户回答功能可用性」一行与决策 9 的「settings 拆出」一条和 9.4 的总线隔离；把 [ADR 0101](0101-action-authorization.md) 实施顺序第 5 步里扩展路由「缺省为平台」提前；补充 [ADR 0100](0100-account-and-tenant-states.md) 决策 4 与 [ADR 0085](0085-external-identity-connectors.md) 决策 5）
 
 ## 背景
 
@@ -82,4 +82,6 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
   1. `cli/maintenance_store.go` 的 `openMaintenanceStore` 在打开之后调 `compat.CheckStartup`，拒绝时关库。
   2. `internal/sqliteutil/tenancy.go` 的一行记录，`uxstore` 与 `statsdb` 打开时附加，不改 schema 版本；记录升到 2 时同一事务把 schema 版本标为 3 与 5（`RaiseTenancy`）；serve 在 `openRequestSinks` 里比较并提升（`app/data_file_tenancy.go`）。建第一个非默认租户时提到 2 的一步随租户接口实施。
   3. `internal/server/datafloor` 判定地板与拒绝；`selfinstall` 的 `WithReleaseGuard`（`gpuworks upgrade`，在已是目标或超前于渠道的判断之后、`--force` 与 `--check` 之前）与 `InServiceDatabase.ReleaseGuard`（控制台升级）；`server_versions.go` 的 `reason: "data"`（经 `ServerSettings.ReleaseRefusedByData` 问控制台升级用的同一判定）；409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`。
-- 决策 1 到 6 尚未实施。
+- 决策 1、2 已实施（2026-12-10）：路由在 `api/users_role.go`（`grant-admin`、`revoke-admin`）与 `api/users_create.go`（建账号、重置密码），store 的 `TenantStore.GrantAdmin`、`RevokeAdmin`（`store/account_role.go`）与 `CreateLocalUser`、`ResetUserPassword`（`store/account_create.go`）；`?tenant_id=` 由 `api/users_tenant.go` 的 `accountTenant` 一处解析，每条 `/users…` 路由经它取租户句柄，`store.TenantByID` 读租户；码 `PLATFORM_ADMIN_ROLE_FIXED`、`TENANT_NOT_FOUND`、`USERNAME_INVALID`、`OWN_PASSWORD_RESET`、`LOCAL_ADMIN_PASSWORD_RESET`。账号 DTO 的 `actions` 加 `can_grant_admin` 与 `can_revoke_admin`，由 `store.AccountViews` 算出。账号列表带 `page` 或 `page_size` 时经 `TenantStore.UserPage` 只读那一页与租户的账号数。
+- 「后果」里的放行清单已实施（2026-12-10）：`auth/action_tenants.go` 的 `tenantActions`，`Claims.Ceiling` 对非默认租户的调用方拒绝清单外的动作（`ACTION_NOT_ALLOWED`，先于级别），放行路径零分配；`api/tenant_allowlist_routes_test.go` 对路由清单里的每一条核心路由，以租户 2 的管理员与成员各问一次，清单外的动作都回答 `ACTION_NOT_ALLOWED`。清单上的每个动作在 `auth/action_tenants_test.go` 的 `tenantActionProofs` 里点名证明它只在调用方租户里读写的测试，测试检查这些测试存在；还不在清单上的租户与目录范围动作列在 `pendingTenantActions`，两者合起来恰好是全部租户与目录范围动作。现在在清单上的：部署、实例、评测、批量任务的读与经 key 提交（`batches.read`、`batches.submit`）、账号（`users.read`、`users.manage`）、平台令牌与 `limits.read`。
+- 决策 3 到 6 尚未实施。
