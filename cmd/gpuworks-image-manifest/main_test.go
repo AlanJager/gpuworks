@@ -339,9 +339,17 @@ func TestGenerateRejectsInconsistentMatrix(t *testing.T) {
 			want: "disk_teir",
 		},
 		// A capability is declared under capabilities, nowhere else.
-		"capability outside capabilities": {
+		"vllm_omni outside capabilities": {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    vllm_omni: false\n",
 			want: "vllm_omni",
+		},
+		"kv_offload outside capabilities": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n",
+			want: "kv_offload",
+		},
+		"dgpu outside capabilities": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    dgpu: false\n",
+			want: "dgpu",
 		},
 		"undeclared capability": {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    capabilities:\n      dgpu_memory_quota: false\n",

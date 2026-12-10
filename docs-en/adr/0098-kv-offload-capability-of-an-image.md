@@ -95,7 +95,7 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 1. In `build/runner-images/matrix.yaml`, what an image item can and cannot do is written only under that item's `capabilities`: `dgpu`, `vllm_omni` and `kv_offload`. The `vllm_omni` key and the `kv_offload` block that used to sit at the top level of an item move into `capabilities`, with the same values and meaning. "The `kv_offload` block of each item" in decision 1 means `capabilities.kv_offload`.
 2. Only the matrix, a build input, changes. The field positions of the image catalog (`catalog-seed.json`), its schema version, its projections and the `images` table stay as they are: the generator writes `capabilities.vllm_omni` and `capabilities.kv_offload` back to the version's existing `vllm_omni` and `kv_offload`, and `capabilities.dgpu` still goes into the version's `capabilities`. The catalog generated before and after the move is byte-for-byte identical.
-3. The generator decodes the matrix strictly: a capability key outside `capabilities`, or an undeclared key under it, is an error. A new image capability starts with an amendment to this ADR and is then declared in the generator's `matrixCapabilities`; no new boolean key goes at the top level of an item.
+3. The generator decodes the matrix strictly: a capability key outside `capabilities`, or an undeclared key under it, is an error. A new image capability starts with an amendment to this ADR and is then declared in the generator's `matrixCapabilities`; no capability key of any kind goes at the top level of an item.
 
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
 
@@ -107,4 +107,4 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: da5e041b55a2fb66f02beafd4eb8aa0801e51067bf9541ccb5cbc2fcaadd0493 ## 2026-12-03 amendment: dGPU memory quotas -->
 
-<!-- translation-source-sha256: 27408089d0a7e534aac5bb3a1bf864638e49dddc287b1bdd2c75430270a96910 ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->
+<!-- translation-source-sha256: 91705733a55aaf2ebc21a1f536e8bc9163383f0d4ba04ff8608f57bfcb7d6ffc ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->

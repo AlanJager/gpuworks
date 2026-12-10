@@ -125,9 +125,10 @@ type matrixFile struct {
 
 // matrixItem declares every key a matrix item may carry, including the ones
 // only the build scripts or human readers use, so that decodeMatrix can
-// refuse any other key. A new key is a change to this type and its comment,
-// never a free-form addition to matrix.yaml; what an image can or cannot do
-// goes under capabilities (ADR 0098).
+// refuse any other key. A new key is a change to this type, its comment and
+// the key list in build/runner-images/README.md, never a free-form addition
+// to matrix.yaml; what an image can or cannot do goes under capabilities
+// (ADR 0098, see build/runner-images/CLAUDE.md).
 type matrixItem struct {
 	RegistrySources []string          `yaml:"registry_sources"`
 	Builder         string            `yaml:"builder"`
