@@ -303,11 +303,7 @@ func (h *Hub) runDirectImageSync(ctx context.Context, image *store.Image, target
 				return
 			}
 			if err != nil {
-				code := ""
-				if errors.Is(err, errDirectPeerConnection) {
-					code = messages.ErrorPeerDirectConnectFailed
-				}
-				h.failOwnedImageSync(image.ID, nodeID, transferID, err.Error(), code)
+				h.failOwnedImageSync(image.ID, nodeID, transferID, err.Error(), messages.PeerTransferFailureCode(err))
 				return
 			}
 			break

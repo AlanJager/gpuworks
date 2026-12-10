@@ -1665,6 +1665,25 @@ grep -rnE '\b[A-Za-z_.]*[Rr]ole *(==|!=) *("admin"|[A-Za-z_.]*([Aa]dminRole|Role
 `role = 'admin'` 过滤的两处（`cluster_admission.go` 核对签发邀请的人是管理员，`user_identities.go` 数剩下的本地管理员）
 是查询条件，不是 Go 的比较，不在计数之内，它们在 ADR 0094 第 3 步按租户收窄。
 
+### peer_transfer_codeless_failure_writes（初值 13，2026-12-09）
+
+意图：节点间传输（模型同步、镜像同步）的结局用码加参数表达（[ADR 0067](../docs/adr/0067-runtime-outcomes-as-codes.md)
+决策 1）。store 有两个不带码的终态写法：模型行停在 `download_required` 的 `SetModelSyncDownloadRequired`、镜像行记为
+`failed` 的 `FailImageSyncIfActive`，它们把 `transfer_error_code` 写成空。新的失败分支照着身边的写法用它们，就会漏码
+（GWKS-859、GWKS-909：源节点会话断开的结局只有英文原文）。计数对象是生产代码里经接收者调用这两个方法的行，
+单位是**行**。新的结局改用带码的 `SetModelSyncDownloadRequiredCode` / `FailImageSyncIfActiveCode`，码从产地取
+（节点间传输的失败经 `messages.PeerTransferFailureCode`）。
+
+```sh
+grep -rnE '\.(SetModelSyncDownloadRequired|FailImageSyncIfActive)\(' internal pkg cmd --include='*.go' \
+  | grep -v '_test\.go:' | grep -c .
+```
+
+排除：测试文件。方法定义本身不经接收者调用，不计入。初值 13：GWKS-859/909 修复前是 14（模型 5 处，镜像 9 处），
+该修复把源会话断开所在的那处（`controller/modelsync.go` 复制失败）改成带码写法。余下 13 处各自的说法（源已没有这个模型
+或镜像、没有可用来源、目标未确认完成、归档超限等）还没有码。[ADR 0127](../docs/adr/0127-peer-copy-ownership.md)
+决策 5 只规定其中几种不用 `PEER_TRANSFER_INTERRUPTED`，没有给它们定码；给它们定新码按 ADR 0067 单独决定，定码后把限额降到新实测值。
+
 ---
 
 ## 依赖方向检查
