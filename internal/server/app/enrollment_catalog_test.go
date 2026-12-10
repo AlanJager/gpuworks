@@ -96,13 +96,31 @@ func checkEnrollmentCatalogTransfer(t *testing.T, st *store.Store, catalog *pack
 	if asset, err := target.ReadDocumentation(digest, "org/model", "README.en.md"); err != nil || string(asset) != "source package" {
 		t.Fatalf("receiver lost bytes when source member failed: %q %v", asset, err)
 	}
-	// Malformed references must not produce a partial index.
+	// A reference that cannot be read is the same on every member, so the
+	// index leaves its row out whole and lists the others (ADR 0095 decision
+	// 12): refusing the index would keep every member from joining over one
+	// bad row, and the receiver and the readiness proof leave it out too. The
+	// value itself is never sent.
 	if err := st.DB().Model(&row).Update("package_digest", "private-invalid").Error; err != nil {
 		t.Fatal(err)
 	}
-	raw = request(admitted, "POST", base, "", 503)
+	other := store.InferenceModel{ModelID: "org/other", Source: "user", PackageDigest: digest}
+	if err := st.DB().Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	raw = request(admitted, "POST", base, "", 200)
 	if bytes.Contains(raw, []byte("private-invalid")) {
 		t.Fatal("reference data leaked")
+	}
+	index, err = client.FetchCatalogIndex(t.Context(), cert, key)
+	if err != nil || len(index.Digests) != 1 || index.Digests[0] != digest {
+		t.Fatal("the index beside an unreadable reference", index, err)
+	}
+	if err := st.DB().Delete(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	if index, err := client.FetchCatalogIndex(t.Context(), cert, key); err != nil || index.Digests == nil || len(index.Digests) != 0 {
+		t.Fatal("the index with only an unreadable reference", index, err)
 	}
 	if err := st.DB().Model(&row).Update("package_digest", digest).Error; err != nil {
 		t.Fatal(err)
