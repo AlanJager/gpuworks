@@ -119,7 +119,7 @@ func normalizeRoutes(routes []Route) error {
 			return fmt.Errorf("API route %s: path %q is declared twice", route.Name, route.Path)
 		}
 		paths[route.Path] = true
-		if !route.IsPrefix() && IsStandardPath(route.Path) {
+		if IsStandardPath(strings.TrimSuffix(route.Path, "*")) {
 			return fmt.Errorf("API route %s: path %q is a platform inference path; declare it as an operation", route.Name, route.Path)
 		}
 		methods, err := normalizeMethods(route.Methods)
@@ -247,6 +247,11 @@ func (t RouteTable) Match(path, escaped string) (RouteMatch, bool) {
 		if !strings.HasPrefix(path, base) {
 			continue
 		}
+		// A dot segment would leave the declared prefix once the engine
+		// cleans the path: such a path is not the route's.
+		if hasDotSegment(strings.TrimPrefix(path, base)) {
+			continue
+		}
 		upstreamBase := strings.TrimSuffix(route.Upstream, "*")
 		match := RouteMatch{Route: route, Upstream: upstreamBase + strings.TrimPrefix(path, base)}
 		// The declared prefix holds no character that escapes, so an
@@ -257,6 +262,16 @@ func (t RouteTable) Match(path, escaped string) (RouteMatch, bool) {
 		return match, true
 	}
 	return RouteMatch{}, false
+}
+
+// hasDotSegment reports whether a path rest holds a "." or ".." segment.
+func hasDotSegment(rest string) bool {
+	for _, segment := range strings.Split(rest, "/") {
+		if segment == "." || segment == ".." {
+			return true
+		}
+	}
+	return false
 }
 
 // SplitServePath splits a deployment address path, /serve/<name>/<rest>,

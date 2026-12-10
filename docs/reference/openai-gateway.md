@@ -49,9 +49,10 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 
 除共享的 `/v1`，每个部署还有一个按路径寻址的地址：`/serve/<服务名>/<路径>`（[ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)）。路径的第二段就是部署的服务名，网关据此选部署，请求不需要再带模型名；服务名里有 `/` 时写成 `%2F`（`/serve/Qwen%2FQwen3-8B/v1/chat/completions`）。
 
-- 部署地址下可以调用 `/v1/...`，处理与共享地址完全一样，相当于给每个部署一个独立的 OpenAI base URL（`base_url = http://<server>/serve/<服务名>/v1`）。
+- 部署地址下可以调用 `/v1/...`，处理与共享地址完全一样，相当于给每个部署一个独立的 OpenAI base URL（`base_url = http://<server>/serve/<服务名>/v1`）。其中 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches` 是平台自己的接口，在部署地址下也由平台应答（与 `/v1` 相同），不转给引擎。
 - 部署地址下还可以调用 callable 模板在 [`api.routes`](inference-catalog-spec.md#apiroutescallable-引擎的自带接口) 里声明的自带接口，路径与原服务一致：`POST /serve/bianque/api/v4/bianque-inference`。`path` 在 `/v1/` 下的路由，在共享地址上也可用，这时按模型名（`X-GPUWorks-Model` 头或 `?model=`）选部署。
-- 声明路由上的请求按原样转发：网关不读也不改请求体和回复（`model`、`priority`、`kv_transfer_params` 等字段原样送达），照常选副本、在拿到上游响应前重试、记账、留请求记录，token 用量记为未知。
+- 声明路由上的请求按原样转发：网关不读也不改请求体和回复（`model`、`priority`、`kv_transfer_params` 等字段原样送达，服务自己的 4xx/5xx 错误也原样返回），照常选副本、在拿到上游响应前重试、记账、留请求记录，token 用量记为未知。为了能重试，请求体会先缓存（受请求体上限约束，见[配置](configuration.md)），不是边收边转。
+- 路径不存在或方法不对的请求，在选副本、唤醒休眠部署之前就被拒绝。
 - 认证、租户与 key 的部署范围与 `/v1` 相同。
 
 部署地址的错误：

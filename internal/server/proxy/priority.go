@@ -242,8 +242,10 @@ func (p *Proxy) speaksPlatformProtocol(deploymentID uint, path string) bool {
 	if inferenceapi.IsStandardPath(path) {
 		return true
 	}
+	// A deployment the route snapshot does not have yet keeps the gateway's
+	// fields, as every request did before callable paths were set apart.
 	dep := p.routedDeployment(deploymentID)
-	return dep != nil && dep.Engine != engines.Callable
+	return dep == nil || dep.Engine != engines.Callable
 }
 
 // instanceRunsPriority reports whether the instance was launched with the

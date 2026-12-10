@@ -49,9 +49,10 @@ Asynchronous video tasks also provide `GET /v1/videos/{id}`, `GET /v1/videos/{id
 
 Besides the shared `/v1`, every deployment has an address by path: `/serve/<served name>/<path>` ([ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)). The second path segment is the deployment's served name, which picks the deployment, so the request needs no model name; a `/` in the served name is written as `%2F` (`/serve/Qwen%2FQwen3-8B/v1/chat/completions`).
 
-- `/v1/...` can be called under a deployment address and is handled exactly as on the shared address, which gives every deployment an OpenAI base URL of its own (`base_url = http://<server>/serve/<served name>/v1`).
+- `/v1/...` can be called under a deployment address and is handled exactly as on the shared address, which gives every deployment an OpenAI base URL of its own (`base_url = http://<server>/serve/<served name>/v1`). `/v1/models`, `/v1/key`, `/v1/files` and `/v1/batches` are the platform's own interfaces, and under a deployment address the platform answers them as well (as on `/v1`); they never reach the engine.
 - A deployment address also reaches the interfaces a callable template declares in [`api.routes`](inference-catalog-spec.md#apiroutescallable-引擎的自带接口), at the original service's paths: `POST /serve/bianque/api/v4/bianque-inference`. A route whose `path` is under `/v1/` is reachable on the shared address too, where the model name (the `X-GPUWorks-Model` header or `?model=`) picks the deployment.
-- A request on a declared route is forwarded as it came: the gateway neither reads nor changes the request body or the reply (fields such as `model`, `priority` and `kv_transfer_params` arrive unchanged), and picks a replica, retries before an upstream reply, accounts and records the request as usual; token usage is recorded as unknown.
+- A request on a declared route is forwarded as it came: the gateway neither reads nor changes the request body or the reply (fields such as `model`, `priority` and `kv_transfer_params` arrive unchanged, and the service's own 4xx/5xx errors come back as it sent them), and picks a replica, retries before an upstream reply, accounts and records the request as usual; token usage is recorded as unknown. So that it can be retried, the request body is buffered first (within the request body limit, see [Configuration](configuration.md)) rather than streamed through.
+- A request for a path that does not exist, or with a method the route does not take, is refused before a replica is chosen or a sleeping deployment is woken.
 - Authentication, tenants and a key's deployment scope are those of `/v1`.
 
 Errors on a deployment address:
@@ -353,7 +354,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: a1d82b3b7936c69bd6c58445fd026a45ceb02ea5bb4fbe603a7fae0e52496afd ## Supported Operations -->
 
-<!-- translation-source-sha256: b4dee871be7007e13647d91e9a8b699be1a57f3fe5695f003531ff87409b0c3b ## Deployment Addresses -->
+<!-- translation-source-sha256: 7d360d20cc2c41977168ed665ac80327f0285a9e24d2c66b9266cd75ccec3c21 ## Deployment Addresses -->
 
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 

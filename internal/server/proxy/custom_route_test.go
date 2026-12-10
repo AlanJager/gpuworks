@@ -124,7 +124,7 @@ func TestDeclaredRouteIsForwardedOpaqueOnBothAddresses(t *testing.T) {
 func TestOwnAddressRefusesWhatTheDeploymentDoesNotExpose(t *testing.T) {
 	var mu sync.Mutex
 	var seen []seenRequest
-	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen),
+	p, acct, apiKey, depID, closeUpstream := newAccountingProxyFor(t, recordingUpstream(&mu, &seen),
 		&store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
 	defer closeUpstream()
 
@@ -137,6 +137,9 @@ func TestOwnAddressRefusesWhatTheDeploymentDoesNotExpose(t *testing.T) {
 		{http.MethodPost, "/serve/omni/api/v4", http.StatusNotFound, ErrorModelRouteNotExposed, ""},
 		{http.MethodDelete, "/serve/omni/api/v4/bianque-inference", http.StatusMethodNotAllowed, ErrorMethodNotAllowed, "POST"},
 		{http.MethodPost, "/serve/omni/files/a", http.StatusMethodNotAllowed, ErrorMethodNotAllowed, "GET"},
+		// A dot segment would leave the declared prefix once cleaned.
+		{http.MethodGet, "/serve/omni/files/../../admin", http.StatusNotFound, ErrorModelRouteNotExposed, ""},
+		{http.MethodGet, "/serve/omni/files/%2e%2e/admin", http.StatusNotFound, ErrorModelRouteNotExposed, ""},
 		{http.MethodPost, "/serve/nobody/api/v4/bianque-inference", http.StatusNotFound, ErrorModelNotFound, ""},
 		{http.MethodPost, "/serve/omni", http.StatusNotFound, ErrorRouteNotFound, ""},
 		{http.MethodPost, "/serve/", http.StatusNotFound, ErrorRouteNotFound, ""},
@@ -151,6 +154,11 @@ func TestOwnAddressRefusesWhatTheDeploymentDoesNotExpose(t *testing.T) {
 		if rec.Code != c.status || answer.Error.Code != c.code || rec.Header().Get("Allow") != c.allow {
 			t.Errorf("%s %s = %d %s (Allow %q), want %d %s (Allow %q)", c.method, c.target, rec.Code, rec.Body, rec.Header().Get("Allow"), c.status, c.code, c.allow)
 		}
+	}
+	// The refusals were decided before a replica was chosen or the
+	// deployment woken: none of them counts as a request to it.
+	if _, ok := acct.LastRequestAt(depID); ok {
+		t.Error("a refused path moved the deployment's last request time")
 	}
 	// A route takes every method it declares.
 	if rec := callGateway(p, apiKey, http.MethodGet, "/serve/omni/api/v4/bianque-threshold", "", nil); rec.Code != http.StatusOK {
@@ -248,5 +256,65 @@ func TestRebuildReusesTheRoutesOfAnUnchangedSnapshot(t *testing.T) {
 	var none *routeSnapshot
 	if _, ok := none.routesFor(same).Match("/api/v4/bianque-inference", "/api/v4/bianque-inference"); !ok {
 		t.Error("the first build did not compile the routes")
+	}
+}
+
+// A declared route's error reply is the service's own: status, type and
+// body reach the client as the engine sent them, not as the gateway's
+// upstream-error envelope.
+func TestDeclaredRouteErrorRepliesPassThrough(t *testing.T) {
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusUnprocessableEntity)
+		_, _ = io.WriteString(w, "input: threshold must be < 1")
+	})
+	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, upstream, &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	defer closeUpstream()
+	rec := callGateway(p, apiKey, http.MethodPost, "/serve/omni/api/v4/bianque-inference", `{"threshold":2}`, nil)
+	if rec.Code != http.StatusUnprocessableEntity || rec.Body.String() != "input: threshold must be < 1" || rec.Header().Get("Content-Type") != "text/plain" {
+		t.Fatalf("= %d %q %q", rec.Code, rec.Header().Get("Content-Type"), rec.Body)
+	}
+	if n := p.balancer.inflight("omni-instance"); n != 0 {
+		t.Errorf("inflight %d after an error reply", n)
+	}
+}
+
+// The deployment address leaves the caller's request as it came (the access
+// log reads its path afterwards), and hands on a body that can be read
+// again, as /v1 does, before a deployment is chosen.
+func TestOwnAddressKeepsTheCallersURLAndMakesTheBodyReplayable(t *testing.T) {
+	p, _, apiKey, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{Engine: "callable", CatalogSelectionSnapshot: bianqueSnapshot})
+	defer closeUpstream()
+	req := httptest.NewRequest(http.MethodPost, "/serve/omni/v1/chat/completions", strings.NewReader(`{"messages":[]}`))
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	opened, name, cleanup, handled := p.openServeAddress(httptest.NewRecorder(), req)
+	defer cleanup()
+	if handled || name != "omni" || opened.URL.Path != "/v1/chat/completions" || opened.GetBody == nil {
+		t.Fatalf("opened = %v %q %q GetBody=%v", handled, name, opened.URL.Path, opened.GetBody != nil)
+	}
+	for range 2 {
+		body, err := opened.GetBody()
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _ := io.ReadAll(body)
+		_ = body.Close()
+		if string(raw) != `{"messages":[]}` {
+			t.Fatalf("body = %q", raw)
+		}
+	}
+	if req.URL.Path != "/serve/omni/v1/chat/completions" {
+		t.Errorf("the caller's URL became %q", req.URL.Path)
+	}
+}
+
+// A deployment the route snapshot does not have yet keeps the gateway's
+// ownership of priority and kv_transfer_params, as before callable paths
+// were set apart.
+func TestUnroutedDeploymentKeepsTheGatewaysFields(t *testing.T) {
+	p, _, _, _, closeUpstream := newAccountingProxyFor(t, recordingUpstream(new(sync.Mutex), new([]seenRequest)), &store.Deployment{Engine: "callable"})
+	defer closeUpstream()
+	if !p.speaksPlatformProtocol(999999, "/v1/tickets") {
+		t.Error("a deployment outside the snapshot was treated as a callable one")
 	}
 }

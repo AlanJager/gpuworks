@@ -55,6 +55,7 @@ func TestNormalizeContractRefusesBadRoutes(t *testing.T) {
 		"platform tokenize path": {Routes: []Route{{Name: "a", Path: "/v1/tokenize"}}},
 		"platform models path":   {Routes: []Route{{Name: "a", Path: "/v1/models", Methods: []string{"GET"}}}},
 		"unknown method":         {Routes: []Route{{Name: "a", Path: "/a", Methods: []string{"FETCH"}}}},
+		"prefix under platform":  {Routes: []Route{{Name: "a", Path: "/v1/videos/*", Upstream: "/videos/*"}}},
 	} {
 		if _, err := NormalizeContract(contract); err == nil {
 			t.Errorf("%s: accepted %+v", name, contract)
@@ -104,6 +105,9 @@ func TestRouteTableMatch(t *testing.T) {
 		{"/files/a/b", "/files/a%2Fb", "files", "/data/a/b", "/data/a%2Fb", true},
 		{"/files/public/x", "/files/public/x", "files_public", "/public/x", "", true},
 		{"/other", "/other", "everything", "/root/other", "", true},
+		// A dot segment never matches a prefix route.
+		{"/files/../admin", "/files/../admin", "", "", "", false},
+		{"/files/a/./b", "/files/a/./b", "", "", "", false},
 		// A platform path is never a custom route, even under a catch-all.
 		{"/v1/chat/completions", "/v1/chat/completions", "", "", "", false},
 		{"/v1/videos/abc/content", "/v1/videos/abc/content", "", "", "", false},

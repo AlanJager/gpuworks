@@ -35,7 +35,8 @@ An existing defect came up as well: the gateway rewrote `priority` (to the gatew
 
 4. **A request on a declared route is opaque traffic.** The gateway picks the replica, waits for a wake, refuses when busy, retries connection failures before an upstream reply, counts it in flight, accounts it by status and records it (with the path the client saw), but:
    - It neither reads nor changes the request body: no `model` rename, no `priority` or `kv_transfer_params`, no request for streamed usage, no chat input check, no preemption replay, and no rename when a retry moves to another replica.
-   - It does not change the reply: no rewrite of a `model` in the reply.
+   - It does not change the reply: no rewrite of a `model` in the reply, and the service's own 4xx/5xx come back as sent, not in the gateway's upstream-error envelope.
+   - A path or method that no deployment of the name exposes is refused before a replica is chosen or woken; a prefix route does not match a path with a `.` or `..` segment.
    - Usage (tokens) is recorded as unknown, not as 0.
    - Routes are serving behaviour and follow the catalog snapshot the deployment was created with (the `api` of `CatalogSelectionSnapshot`): editing the template does not change a running deployment, updating the deployment does. This differs from `api.request_stats` and `api.metrics`, which are observation and read the template's current value.
    - The route table compiles the routes from each deployment row's snapshot on every rebuild; a snapshot without `"routes"` is not decoded. The request path adds one map lookup and one longest-prefix comparison, and no store read.
@@ -56,6 +57,6 @@ An existing defect came up as well: the gateway rewrote `priority` (to the gatew
 
 <!-- translation-source-sha256: d618bb3de400fa8b01f6afbf885c4c7c88a9751f33593f68ed809859890fbf68 ## Background -->
 
-<!-- translation-source-sha256: 4a8bb08ebeb42811826905a4a1fe1a708f4ba890934ee66354f2068f72a6b920 ## Decision -->
+<!-- translation-source-sha256: 20148659435a6f96e5599c2c6ef3265d843322f7b5b187a0c8912c89345f651e ## Decision -->
 
 <!-- translation-source-sha256: b5da8c058691e6034a86afa4c757ca0f665d01f8d1b0522296888dbd6822a600 ## Consequences -->

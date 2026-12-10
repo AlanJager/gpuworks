@@ -22,22 +22,77 @@ import (
 type serveAddressKey struct{}
 
 // openServeAddress turns a request on a deployment's own address into one
-// on the rest of its path, remembering the served name. A path without a
-// name, or one that ends at the name, is answered ROUTE_NOT_FOUND and
-// handled is true.
-func openServeAddress(w http.ResponseWriter, r *http.Request) (_ *http.Request, name string, handled bool) {
+// on the rest of its path, remembering the served name, on a URL of its own
+// (the caller's request keeps its path, for the access log). It answers
+// before any deployment is chosen or woken, and handled is true, when the
+// path names no deployment or nothing after it (ROUTE_NOT_FOUND), or a path
+// outside /v1 that no deployment of the name exposes (exposedOnAddress).
+// Otherwise the body is made replayable here, as extractModel does on /v1:
+// the affinity key and the preemption replay read it before a target is
+// served. cleanup releases that body.
+func (p *Proxy) openServeAddress(w http.ResponseWriter, r *http.Request) (_ *http.Request, name string, cleanup func(), handled bool) {
+	cleanup = func() {}
 	name, rest, restEscaped, ok := inferenceapi.SplitServePath(r.URL.EscapedPath())
 	if !ok || rest == "" {
 		writeAPIError(w, r, ErrorRouteNotFound, map[string]any{"path": r.URL.Path})
-		return r, "", true
+		return r, "", cleanup, true
+	}
+	u := *r.URL
+	u.Path, u.RawPath = rest, ""
+	if restEscaped != rest {
+		u.RawPath = restEscaped
 	}
 	r = r.WithContext(context.WithValue(r.Context(), serveAddressKey{}, name))
-	r.URL.Path = rest
-	r.URL.RawPath = ""
-	if restEscaped != rest {
-		r.URL.RawPath = restEscaped
+	r.URL = &u
+	if rejection := p.exposedOnAddress(w, r, name); rejection != nil {
+		writeRefusal(w, r, rejection)
+		return r, "", cleanup, true
 	}
-	return r, name, false
+	cleanup, err := ensureReplayableBody(r, p.maxBodyBytes)
+	if err != nil {
+		writeRefusal(w, r, requestRefusal(err))
+		return r, "", cleanup, true
+	}
+	return r, name, cleanup, false
+}
+
+// exposedOnAddress refuses a request on a deployment's own address whose
+// path no deployment of the name in the route snapshot exposes, before one is
+// chosen, leased or woken: MODEL_ROUTE_NOT_EXPOSED for a path no route
+// matches, METHOD_NOT_ALLOWED (with Allow) when the routes that match take
+// another method.
+// /v1 paths, and a name the snapshot does not have (the selection answers
+// for it), go on; serveCustomRoute decides again for the deployment chosen.
+func (p *Proxy) exposedOnAddress(w http.ResponseWriter, r *http.Request, name string) *refusal {
+	if strings.HasPrefix(r.URL.Path, "/v1/") || p.routes == nil {
+		return nil
+	}
+	snap := p.routes.current.Load()
+	if snap == nil {
+		return nil
+	}
+	deployments, ok := snap.byName[routeKey{tenant: requestTenant(r.Context()), name: name}]
+	if !ok {
+		return nil
+	}
+	var methods []string
+	for _, rd := range deployments {
+		match, matched := rd.routes.Match(r.URL.Path, r.URL.EscapedPath())
+		if !matched {
+			continue
+		}
+		if match.Route.Allows(r.Method) {
+			return nil
+		}
+		if methods == nil {
+			methods = match.Route.Methods
+		}
+	}
+	if methods == nil {
+		return refuse(ErrorModelRouteNotExposed, map[string]any{"model": name, "method": r.Method, "path": r.URL.Path})
+	}
+	w.Header().Set("Allow", strings.Join(methods, ", "))
+	return refuse(ErrorMethodNotAllowed, map[string]any{"path": r.URL.Path, "method": strings.Join(methods, ", ")})
 }
 
 // servedByAddress reports whether r came on a deployment's own address.

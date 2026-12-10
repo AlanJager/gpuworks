@@ -648,7 +648,7 @@ api:
 
 - Every deployment can be called at its own address: `/serve/<served name><path>`, for example `POST /serve/bianque/api/v4/bianque-inference`; a `/` in the served name is written as `%2F`. A route whose `path` is under `/v1/` is also reachable on the shared `/v1` address (the model name picks the deployment). See [deployment addresses in the OpenAI-compatible gateway](openai-gateway.md#部署地址) for the address and its error codes.
 - Only declared paths are reachable; of the undeclared paths, a deployment address reaches only `/v1/...`.
-- Paths hold only characters a URL carries unescaped (not `$` or `!`), with no empty, `.` or `..` segment and no `?` or `#`; `*` only as a trailing `/*`, and `path` and `upstream` are both prefixes or neither. Names and paths do not repeat within a spec. An exact match wins, else the longest prefix.
+- Paths hold only characters a URL carries unescaped (not `$` or `!`), with no empty, `.` or `..` segment and no `?` or `#`; `*` only as a trailing `/*`, and `path` and `upstream` are both prefixes or neither. Names and paths do not repeat within a spec. An exact match wins, else the longest prefix; a path whose rest after the prefix holds a `.` or `..` segment does not match.
 - Platform paths (such as `/v1/chat/completions`, `/v1/models`, `/v1/tokenize`, `/v1/responses`) cannot be declared; use `operations` for them. A prefix route never matches a platform path at run time either.
 - Only `engine: callable` may write `routes`; for any other engine the import fails.
 - A request on a route is forwarded as it came: the gateway neither reads nor changes its body (fields such as `model` and `priority` arrive unchanged) or reply, and picks a replica, retries, accounts and records it as usual; token usage is recorded as unknown.
@@ -903,7 +903,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: 422f551f21b4d515b4b27624ed86e9aadd1b20b5d899221e00d590b20244b69e ## api: External HTTP Contract -->
 
-<!-- translation-source-sha256: 9927770d619a69b67f02aa022bd7e226425691e89c0f77534335fc1ad239d9d4 ### api.routes: A Callable Engine's Own Interfaces -->
+<!-- translation-source-sha256: 84231f16b4517156fcbf9445ca1870b6549f70bf8285d18ea1b5f52a99256f05 ### api.routes: A Callable Engine's Own Interfaces -->
 
 <!-- translation-source-sha256: 75cb40c1939c8cdde57f7bd9725a60ef6833cac64140a595a9d88c85da2a1c7f ### api.tokenizer_ref: Independent Tokenizer Source -->
 

@@ -306,10 +306,14 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			if ob != nil {
 				ob.status, ob.declaredLen = resp.StatusCode, resp.ContentLength
 			}
-			if err := boundUpstreamError(resp); err != nil {
-				return err
-			}
+			// A declared route's reply is the service's own, errors
+			// included: it passes through unread (custom_route.go).
 			opaque := opaqueRequest(resp.Request.Context())
+			if !opaque {
+				if err := boundUpstreamError(resp); err != nil {
+					return err
+				}
+			}
 			if !opaque {
 				wrapRealtimeModel(resp, engineNameFor(resp.Request.Context()), publicNameFor(resp.Request.Context()))
 			}
@@ -422,7 +426,10 @@ func (p *Proxy) serveAuthenticated(w http.ResponseWriter, r *http.Request) {
 	addressed := ""
 	if strings.HasPrefix(r.URL.Path, inferenceapi.ServePrefix) {
 		var handled bool
-		if r, addressed, handled = openServeAddress(w, r); handled {
+		var cleanupAddressed func()
+		r, addressed, cleanupAddressed, handled = p.openServeAddress(w, r)
+		defer cleanupAddressed()
+		if handled {
 			return
 		}
 	}
