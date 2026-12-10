@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -232,6 +234,69 @@ func TestReadInstallationRefusesAnInstallationMadeBeforeServerYAML(t *testing.T)
 	before = h.legacyTree(old)
 	_, err = h.installer.readInstallation(context.Background())
 	h.assertRefusedUnchanged(err, before, old)
+}
+
+// An install.json that cannot be looked at is neither "no installation" nor
+// the refusal: every command stops with the error and the path, before it
+// writes, removes or runs anything. A symlink loop gives a Stat error other
+// than fs.ErrNotExist even when the tests run as root.
+func TestAnInstallJSONThatCannotBeLookedAtStopsTheCommand(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		run  func(h *harness) error
+	}{
+		{name: "install", run: func(h *harness) error {
+			h.installSelf("binary v2")
+			_, err := h.installer.Install(context.Background(), h.quiet())
+			return err
+		}},
+		{name: "upgrade", run: func(h *harness) error {
+			_, err := h.installer.Upgrade(context.Background(), h.upgradeReq())
+			return err
+		}},
+		{name: "uninstall purge", run: func(h *harness) error {
+			_, err := h.installer.Uninstall(context.Background(), UninstallRequest{Resources: emptyUninstallResources, Yes: true, Purge: true}, nil)
+			return err
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, filepath.Join(t.TempDir(), "server"))
+			h.useSite("v2.0.0", []byte("new binary"))
+			old := h.writeInstallJSONInstall("v1.0.0", h.freeAddr())
+			path := h.layout.installJSONPath()
+			if err := os.Remove(path); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.Symlink(installJSONFile, path); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := os.Stat(path); err == nil || errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("fixture: stat install.json = %v; want an error other than not-exist", err)
+			}
+			before := h.legacyTree(old)
+
+			err := tc.run(h)
+			if err == nil || !strings.Contains(err.Error(), path) || !strings.Contains(err.Error(), "nothing was changed") {
+				t.Fatalf("err = %v; want the stat error naming %s", err, path)
+			}
+			if errors.Is(err, ErrNotInstalled) || errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("an unreadable install.json reads as no installation: %v", err)
+			}
+			var product *messages.ProductError
+			if errors.As(err, &product) {
+				t.Fatalf("an install.json that was never seen got code %s", product.Code())
+			}
+			if after := h.legacyTree(old); !maps.Equal(before, after) {
+				t.Fatalf("the stopped command changed the installation:\nbefore %v\nafter  %v", before, after)
+			}
+			if ran := h.run.executed(); len(ran) != 0 {
+				t.Fatalf("the stopped command ran %v", ran)
+			}
+			if len(h.starts) != 0 {
+				t.Fatalf("the stopped command started %v", h.starts)
+			}
+		})
+	}
 }
 
 // An install.json left beside server.yaml is the installation's own leftover:

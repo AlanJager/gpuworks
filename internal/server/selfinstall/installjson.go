@@ -26,12 +26,22 @@ func (l Layout) installJSONPath() string { return filepath.Join(l.Dir, installJS
 // files exist, and converts, moves, writes and removes nothing, so the
 // operator can still upgrade the installation with a release inside the
 // window that converts it.
+//
+// Only fs.ErrNotExist means there is no install.json. Any other error from
+// looking at it (permission, I/O, a symlink loop) is returned with the path,
+// and the command stops there: going on would read the directory as no
+// installation, and install would write a fresh one beside an install.json
+// it could not see, while refusing with the code would claim a layout that
+// was never seen. A server.yaml that cannot be looked at is left to the
+// command's own read of it, which reports that error.
 func (l Layout) refusePreServerYAML() error {
 	if _, err := os.Stat(l.ConfigPath()); !errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	if _, err := os.Stat(l.installJSONPath()); err != nil {
+	if _, err := os.Stat(l.installJSONPath()); errors.Is(err, fs.ErrNotExist) {
 		return nil
+	} else if err != nil {
+		return fmt.Errorf("check for an installation made before server.yaml: %w; nothing was changed", err)
 	}
 	return PreServerYAMLRefusal(l.Dir, l.installJSONPath()+", no server.yaml", l.installJSONPath())
 }
