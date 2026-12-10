@@ -214,7 +214,7 @@ If no upgrade action is available on the page:
 
 ### Upgrade from the Command Line
 
-Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. Older installations with only `install.json` must also use the installed binary in that directory.
+Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. An installation from before v26.11.0, with `install.json` and no `server.yaml`, is refused by this release (`INSTALLATION_PREDATES_SERVER_YAML`, no file changed): first adopt it with the `gpuworks` binary of a v26.11 or v26.12 release package, `gpuworks install --dir <installation directory>`, then upgrade as below; see the [Configuration Reference](../reference/configuration.md).
 
 1. Check for a new version and verify the target installation and version:
 
@@ -362,7 +362,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: a7de64a2b3279a0b066ac3ea4f27f02788e4b6a047804607371f157e745ed392 ### Upgrade in the Console -->
 
-<!-- translation-source-sha256: 32e951f48cb69dce2b52d344d6baa4cf5152d343b4ff1331abfaaabf50c64483 ### Upgrade from the Command Line -->
+<!-- translation-source-sha256: 75130e53015a0e4a5313b84185c132ebabea2d5914a37dd402490e7f9258eeb0 ### Upgrade from the Command Line -->
 
 <!-- translation-source-sha256: 69e5b33511d86c750d9263b1f02898b2b1fd8aec17d0c17e732b720d9ca800b4 ### Offline Upgrade -->
 

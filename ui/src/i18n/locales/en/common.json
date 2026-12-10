@@ -352,6 +352,7 @@
     "HOST_ADDRESS_REQUIRED": "The compute node address is required for a server-initiated connection.",
     "INSTANCE_RESTART_REQUIRED": "Opening a port for the agent restarts the instance; confirm to continue.",
     "SERVER_DIAL_LISTEN_INVALID": "The agent listen address “{{address}}” is invalid: use host:port, for example 0.0.0.0:18800.",
+    "INSTALLATION_PREDATES_SERVER_YAML": "{{dir}} was installed by a release before v26.11.0 ({{found}}), which this release no longer converts. Nothing was changed. Adopt it with the gpuworks binary of a v26.11 or v26.12 package (`{{fix}}`), then upgrade.",
     "INSTALL_DIR_INVALID": "The installation directory “{{dir}}” is invalid: use an absolute path starting with /, other than the root directory.",
     "HOST_ADDRESS_INVALID": "The compute node address “{{address}}” is invalid.",
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "This node's agent connects to the server, so the server has no address to dial it at.",

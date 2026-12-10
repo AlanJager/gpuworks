@@ -95,7 +95,7 @@ gpuworks restarted (systemd)
 
 - 文件键与 flag 的对应关系、监听规则见[配置参考](configuration.md)；`--recovery-*`、`--stale-*`、`--proxy-max-body-bytes`、`--server-dial-reconnect-interval` 没有文件键，默认值即生产取值。
 - 日志同时写 stderr 和文件，按大小轮转；日志配置只有 flag 和 `server.yaml`，没有环境变量。
-- server 读取面向操作员的 `GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 时的初始密码）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报），另有守护进程设给子进程的内部标记 `GPUWORKS_SUPERVISED=1`（server 读后即从自身环境删除，不传给它启动的进程）；`GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` 仅作老单元的兼容桥接，详见配置参考。
+- server 读取面向操作员的 `GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 时的初始密码）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报），另有守护进程设给子进程的内部标记 `GPUWORKS_SUPERVISED=1`（server 读后即从自身环境删除，不传给它启动的进程）；`GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` 不再读取，不带 `--config` 的 `serve` 遇到它们有值时拒绝启动，详见配置参考。
 - 收到 `SIGUSR1` 时临时打开仅回环的 pprof 监听（先试 `127.0.0.1:6060`，被占用则换随机端口），10 分钟后自动关闭；实际地址在日志里。
 - 一次日志写入、数据库语句或事务的开始与提交、指标、日志、请求记录库的写入等待超过 `--stall-report-after` 时，server 在内存里取下全部 goroutine 的堆栈，磁盘能写后存为 `<data>/diagnostics/stalls/stall-<UTC 时间>.txt`（保留最新 20 份，两份之间至少隔 1 分钟），并在卡顿结束时写一行 `process stall recorded`（含时长和报告路径）。整个进程超过这个时长没有被调度时记录为 `process pause recorded`。用法见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈)。
 - `SIGINT`/`SIGTERM` 触发优雅退出；进程在 systemd 下运行（存在 `INVOCATION_ID`）或由 `--supervise` 启动时，控制台的「立即重启」和控制台升级可以让它自行退出并由 `Restart=always` 或守护进程拉起。
@@ -162,7 +162,7 @@ gpuworks restarted (systemd)
 
 行为要点：
 
-- `--dir` 下没有 `server.yaml`、但有 `server.yaml` 之前的版本留下的 `install.json` 时，先把其中的监听地址、数据/日志目录、日志轮转和可信代理写成 `server.yaml`，把用环境变量传配置的单元改写成 `serve --config`，删掉 `install.json`，再继续；这一步只能由已安装的二进制执行（`<dir>/gpuworks upgrade` / `restart`），换别的二进制会报错退出、不做任何修改。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版时打印提示并以 0 退出。
+- `--dir` 下没有 `server.yaml`、但有 v26.11.0 之前的版本留下的 `install.json` 时，以 `INSTALLATION_PREDATES_SERVER_YAML` 报错退出，不改、不删任何文件（`--check` 同样）；先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <dir>` 接管，再升级到当前版本。`install`、`restart`、`stop`、`uninstall` 遇到这种安装同样报错。两者都没有时视为未采纳的安装，报错并提示先跑 `install`。已是最新版时打印提示并以 0 退出。
 - 不给 `--dir` 时操作执行的这个二进制所属的安装：`/opt/gpuworks1/gpuworks upgrade` 升级 `/opt/gpuworks1`，不会去动默认目录里的另一套安装；下载到别处的二进制仍操作默认安装目录。开始时打印 `upgrading the installation at <dir> (<当前版本>, <服务方式>)`。
 - 停服后先确认 `server.yaml` 里的监听地址已经释放；仍被占用（例如同机另一套安装监听同一端口）时直接失败，不备份、不替换，停掉的服务原样拉起。Linux 上报出占用进程的 pid 与命令行，占用者是另一套 gpuworks 安装时提示用 `--dir <它的目录>`；查不到进程时报出该地址 `/healthz` 应答的版本。
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。
@@ -185,7 +185,7 @@ gpuworks restarted (systemd)
 
 - systemd 安装走 `systemctl stop` + `systemctl restart`；nohup 安装先结束旧的守护进程（server 随之退出），再在后台执行 `serve --supervise --config <dir>/server.yaml`。守护进程是 1 号进程（容器的启动命令）时拒绝执行，因为停掉它就是停掉容器；`upgrade` 与重复 `install` 同样拒绝。
 - 两种方式都先停服并确认监听地址已释放（仍被占用时像 `upgrade` 一样报出占用者并失败，不再启动），再启动并等待 `/healthz` 报出已安装二进制的版本，别的服务器在该地址上的应答不算恢复；编辑 `server.yaml` 后用它使配置生效。
-- `server.yaml` 之前的安装（只有 `install.json`）先转写成 `server.yaml` 再重启，须由已安装的二进制执行；`install` 遇到这种安装同样先转写。
+- v26.11.0 之前的安装（只有 `install.json`）以 `INSTALLATION_PREDATES_SERVER_YAML` 报错，不改、不删任何文件；先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <dir>` 接管。
 - launchd 安装（macOS）是 `launchctl bootout` 后重新 `bootstrap` plist，plist 改动随之生效。
 
 ## gpuworks uninstall

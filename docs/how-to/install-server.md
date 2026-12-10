@@ -217,7 +217,7 @@ Kubernetes 请通过更换镜像升级，不使用控制台升级。
 
 ### 在命令行升级
 
-在控制面主机的**实际安装目录**执行。systemd 安装先按摘要提示取得组权限；同机有多套安装时，进入要升级的那一套目录。旧版只有 `install.json` 的安装也必须使用该目录中已安装的二进制。
+在控制面主机的**实际安装目录**执行。systemd 安装先按摘要提示取得组权限；同机有多套安装时，进入要升级的那一套目录。v26.11.0 之前安装、只有 `install.json` 没有 `server.yaml` 的，当前版本拒绝升级（`INSTALLATION_PREDATES_SERVER_YAML`，不改任何文件）：先用 v26.11 或 v26.12 发布包里的 `gpuworks` 执行 `gpuworks install --dir <安装目录>` 接管，再按下面的步骤升级，见[配置参考](../reference/configuration.md)。
 
 1. 检查是否有新版本，并核对目标安装和版本：
 

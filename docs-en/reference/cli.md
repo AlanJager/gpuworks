@@ -95,7 +95,7 @@ Key behavior:
 
 - For the mapping between file keys and flags and for listening rules, see the [Configuration Reference](configuration.md). `--recovery-*`, `--stale-*`, `--proxy-max-body-bytes`, and `--server-dial-reconnect-interval` have no file keys; their defaults are the production values.
 - Logs are written to both stderr and a file, with size-based rotation. Logging is configured only through flags and `server.yaml`, with no environment variables.
-- The server reads the operator-facing `GPUWORKS_ADMIN_PASSWORD` variable (the initial password when admin is first created) and the `GPUWORKS_USAGE_REPORT=off` override (which disables usage reporting). There is also an internal marker, `GPUWORKS_SUPERVISED=1`, set by the supervisor for its child process (the server removes it from its own environment after reading it and does not pass it to processes it starts). `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GPUWORKS_TRUSTED_PROXIES` are used only as compatibility bridges for legacy units; see the Configuration Reference for details.
+- The server reads the operator-facing `GPUWORKS_ADMIN_PASSWORD` variable (the initial password when admin is first created) and the `GPUWORKS_USAGE_REPORT=off` override (which disables usage reporting). There is also an internal marker, `GPUWORKS_SUPERVISED=1`, set by the supervisor for its child process (the server removes it from its own environment after reading it and does not pass it to processes it starts). `GPUWORKS_ADDR`, `GPUWORKS_DATA_DIR`, and `GPUWORKS_TRUSTED_PROXIES` are no longer read; `serve` without `--config` refuses to start when one is set; see the Configuration Reference for details.
 - On `SIGUSR1`, a loopback-only pprof listener is temporarily opened (first trying `127.0.0.1:6060`, then a random port if it is occupied) and automatically closed after 10 minutes. The actual address is recorded in the log.
 - When a log write, a database statement or the begin or commit of a transaction, or a write to the metrics, log or request record store waits longer than `--stall-report-after`, the server takes every goroutine's stack in memory and, once the disk can be written, stores it as `<data>/diagnostics/stalls/stall-<UTC time>.txt` (the newest 20 are kept, at least 1 minute apart), then writes one `process stall recorded` line with the duration and the report path when the stall ends. A process that was not scheduled at all for that long is recorded as `process pause recorded`. See [Troubleshooting](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈).
 - `SIGINT`/`SIGTERM` trigger graceful shutdown. When the process runs under systemd (`INVOCATION_ID` is present) or is started with `--supervise`, the console's "Restart now" action and console upgrades can make it exit and be restarted by `Restart=always` or the supervisor.
@@ -162,7 +162,7 @@ Fetch the current version from a [release channel](../adr/0040-signed-multi-sour
 
 Key behavior:
 
-- If `--dir` has no `server.yaml` but contains an `install.json` left by a version predating `server.yaml`, first write its listen address, data/log directories, log rotation, and trusted proxies to `server.yaml`; rewrite the unit that passes configuration through environment variables to use `serve --config`; delete `install.json`; then continue. Only the installed binary can perform this step (`<dir>/gpuworks upgrade` / `restart`); another binary exits with an error without making changes. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
+- If `--dir` has no `server.yaml` but contains an `install.json` left by a release before v26.11.0, exit with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file (`--check` too); first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package, then upgrade to this release. `install`, `restart`, `stop`, and `uninstall` fail the same way on such an installation. If neither file exists, the installation is considered unadopted; an error instructs you to run `install` first. If already up to date, print a message and exit with code 0.
 - Without `--dir`, operate on the installation containing the binary being executed: `/opt/gpuworks1/gpuworks upgrade` upgrades `/opt/gpuworks1` without touching another installation in the default directory. A binary downloaded elsewhere still operates on the default installation directory. At startup, print `upgrading the installation at <dir> (<current-version>, <service-mode>)`.
 - After stopping the service, first confirm that the listen address in `server.yaml` has been released. If it is still occupied (for example, another installation on the same machine listens on the same port), fail immediately without backing up or replacing anything, and restart the stopped service unchanged. On Linux, report the occupying process's PID and command line; if it is another gpuworks installation, suggest `--dir <its-install-dir>`. If the process cannot be found, report the version returned by `/healthz` at that address.
 - Local builds (`dev` or `-dirty`) are rejected unless `--force` is supplied.
@@ -185,7 +185,7 @@ Key behavior:
 
 - systemd installations use `systemctl stop` + `systemctl restart`. nohup installations first terminate the old supervisor (the server exits with it), then run `serve --supervise --config <dir>/server.yaml` in the background. The command is refused when the supervisor is PID 1 (the container startup command), because stopping it stops the container. `upgrade` and repeated `install` are also refused in this case.
 - Both modes first stop the service and confirm that the listen address has been released (if still occupied, report the occupant and fail as with `upgrade`, without restarting), then start the service and wait for `/healthz` to report the installed binary's version. A response from another server at that address does not count as recovery. Use this command after editing `server.yaml` to apply the configuration.
-- Installations predating `server.yaml` (with only `install.json`) are converted to `server.yaml` before restart; the installed binary must perform this operation. `install` also converts such installations first.
+- An installation from before v26.11.0 (with only `install.json`) fails with `INSTALLATION_PREDATES_SERVER_YAML`, changing and removing no file; first adopt it with `gpuworks install --dir <dir>` run by the `gpuworks` binary of a v26.11 or v26.12 release package.
 - launchd installations (macOS) use `launchctl bootout`, then `bootstrap` the plist again, applying plist changes.
 
 ## gpuworks uninstall
@@ -691,15 +691,15 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 2d4451b1950a507532434a8616c3874860aed563b8018f00e6e77a154906ad02 ## Command Overview -->
 
-<!-- translation-source-sha256: 5ae0dfec1e1a6493031a0dc7fd01d470aaafd20f86319603523a9a54eb406593 ## gpuworks serve -->
+<!-- translation-source-sha256: a777464dcaa5ab2e801882ba260ce009faaad87d7306889e1f961d3171182231 ## gpuworks serve -->
 
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
 
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
 
-<!-- translation-source-sha256: 6b6f196ec27aa1166c2370d1e780a6af008a515e60530a45e0f50975c6b8c504 ## gpuworks upgrade -->
+<!-- translation-source-sha256: ba9720c0ce3f2cc84f4ff7e2efdd44a37ffd0ae553d8f5004cbb0f28281b1e11 ## gpuworks upgrade -->
 
-<!-- translation-source-sha256: 018e02ade9c08795d554576964bc23aa4a51feb638e769236c5e241959890400 ## gpuworks restart -->
+<!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
 <!-- translation-source-sha256: f59aea9ba0fb73d5c7aa3e7b0ec67c9c183cbaee100b9ad0a4e6a776cdefa42b ## gpuworks uninstall -->
 

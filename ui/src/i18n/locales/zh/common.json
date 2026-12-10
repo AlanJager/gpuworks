@@ -352,6 +352,7 @@
     "HOST_ADDRESS_REQUIRED": "Server 发起连接需要填写计算节点接入地址。",
     "INSTANCE_RESTART_REQUIRED": "为 agent 开放端口需要重启实例，确认后才会继续。",
     "SERVER_DIAL_LISTEN_INVALID": "Agent 监听地址“{{address}}”无效，应为 host:port，例如 0.0.0.0:18800。",
+    "INSTALLATION_PREDATES_SERVER_YAML": "{{dir}} 是 v26.11.0 之前的安装（{{found}}），当前版本不再转换，未做任何改动。请用 v26.11 或 v26.12 包里的程序执行 `{{fix}}` 接管后再升级。",
     "INSTALL_DIR_INVALID": "安装目录“{{dir}}”无效，应为 / 开头的绝对路径，且不能是根目录。",
     "HOST_ADDRESS_INVALID": "计算节点接入地址“{{address}}”无效。",
     "SERVER_DIAL_ADDRESS_NOT_APPLICABLE": "该节点由 Agent 主动连接 server，没有供 server 连接的节点地址可改。",

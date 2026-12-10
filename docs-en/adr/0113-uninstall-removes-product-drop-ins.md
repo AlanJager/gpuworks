@@ -42,7 +42,7 @@ The root cause is architectural: the core does not know which drop-ins the produ
      - the section header `[Service]`; no other section;
      - `ExecStartPre=` (the product's pre-start steps; neither `ExecStart=` nor `ExecStartPost=` is on the list);
      - `KillMode=`;
-     - `Environment=`: split into words by systemd's quoting rules, one line may carry several assignments, every word must be `name=value`, and the name may not be `GPUWORKS_DATA_DIR`, `GPUWORKS_ADDR` or `GPUWORKS_TRUSTED_PROXIES`. Those three are the settings `serve` reads from the environment when there is no `server.yaml` (`applyLegacyEnv` in `cli/server_config.go`), which older units used to name the data directory; should `serve` ever read another setting from the environment, it is added here.
+     - `Environment=`: split into words by systemd's quoting rules, one line may carry several assignments, every word must be `name=value`, and the name may not be `GPUWORKS_DATA_DIR`, `GPUWORKS_ADDR` or `GPUWORKS_TRUSTED_PROXIES`. Those three are the settings units from before v26.11.0 passed to `serve`, which older units used to name the data directory (amended 2026-12-10: `serve` no longer reads them and refuses to start without `--config` while one is set, see `refusePreServerYAMLEnv` in `cli/server_config.go`; the list stays, since a product drop-in setting them would only look like a setting); should `serve` ever read another setting from the environment, it is added here.
    - Everything else is refused, including `User=`, `Group=`, `DynamicUser=`, `EnvironmentFile=`, `PassEnvironment=`, `RootDirectory=`, `RootImage=`, `BindPaths=`, `BindReadOnlyPaths=`, and lines that cannot be parsed, such as unbalanced quotes. Anything off the list is taken as possibly changing what the unit runs, as whom, or which data it reads.
    - Every content the product has written is on the list: the core drop-in from before ADR 0092 (v26.12.0 included) has only `ExecStartPre=`; the core and enterprise drop-ins since ADR 0092 add one `Environment=…_HOST_IDENTITY_DIR=…` line; `kill-mode.conf` has only `KillMode=mixed`. The earlier enterprise drop-in that ran `license-host-identity --write` also has only `ExecStartPre=`.
    - Implementation note (2026-12-03):
@@ -174,7 +174,7 @@ The root cause is architectural: the core does not know which drop-ins the produ
 
 <!-- translation-source-sha256: b8b60f767bc38cd4a080b08586f9557c0196678cf8593e372f31f2dd6393f9f4 ## Background -->
 
-<!-- translation-source-sha256: 96f52531e1a9759e818aee0e7643caccec96ec07990fa7f6d67fe2f2b41f42d8 ## Decision -->
+<!-- translation-source-sha256: 0e8d901f640206f5f63b9ee17b58c40dcd8f72c306f7b1163277f94f6767200a ## Decision -->
 
 <!-- translation-source-sha256: 54ba4c20de85117fd745f12e37ed64a2b8bd927b72ee5838fee5497eba2d5941 ## What This ADR Does Not Do -->
 
