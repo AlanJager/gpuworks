@@ -5,17 +5,6 @@
     "proxies": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置代理和来源规则。",
     "credentials": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置主机凭据。"
   },
-  "vendor": {
-    "nvidia": "NVIDIA",
-    "ascend": "昇腾",
-    "ppu": "平头哥",
-    "hygon": "海光",
-    "kunlunxin": "昆仑芯",
-    "apple": "Apple",
-    "unknown": "未知厂商",
-    "unknownFramework": "未知框架",
-    "amd": "AMD"
-  },
   "operation": {
     "all": "全部能力",
     "chat": "Chat",

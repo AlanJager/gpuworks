@@ -387,14 +387,6 @@
     "targetVendor": "目标芯片",
     "targetVendorRequired": "请选择目标芯片",
     "targetVendorPlaceholder": "选择目标芯片厂商",
-    "vendor": {
-      "amd": "AMD",
-      "nvidia": "NVIDIA",
-      "ascend": "昇腾",
-      "hygon": "海光",
-      "ppu": "平头哥 PPU",
-      "kunlunxin": "昆仑芯"
-    },
     "recommendedInferenceTemplate": "推荐推理模板",
     "selected": "已选择",
     "name": "部署名称",

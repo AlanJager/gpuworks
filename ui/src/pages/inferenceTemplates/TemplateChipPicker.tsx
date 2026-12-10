@@ -8,7 +8,8 @@ import { Input } from "../../components/ui/input";
 import VendorLogo from "../../components/VendorLogo";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
-import { compareVendors, vendorFallbackName } from "../../vendors";
+import { compareVendors } from "../../vendors";
+import { vendorName } from "../../vendorName";
 import { chipDisplayLabel, chipKey } from "../inferenceTemplateFlat";
 
 export function normalizeCatalogChip(chip: InferenceTemplateChip): DetectedTemplateChip {
@@ -36,13 +37,13 @@ export function TemplateChipPicker({ catalog, existing, detectedKeys, onClose, o
   const pending = chips.filter(chip => !detectedKeys.has(chipKey(chip)) && isSelected(chipKey(chip)));
   const changed = pending.length !== existingKeys.size || pending.some(chip => !existingKeys.has(chipKey(chip)));
   const needle = query.trim().toLowerCase();
-  const shown = chips.filter(chip => needle ? `${chipDisplayLabel(chip)} ${t(`vendor.${chip.vendor}`, { defaultValue: vendorFallbackName(chip.vendor) })}`.toLowerCase().includes(needle) : chip.vendor === activeVendor);
+  const shown = chips.filter(chip => needle ? `${chipDisplayLabel(chip)} ${vendorName(chip.vendor, t)}`.toLowerCase().includes(needle) : chip.vendor === activeVendor);
   return <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
     <DialogContent size="lg" className="w-[min(720px,calc(100vw-32px))] max-w-none">
       <DialogHeader><DialogTitle>{t("chips.edit")}</DialogTitle></DialogHeader>
       <Input aria-label={t("chips.search")} placeholder={t("chips.search")} value={query} onChange={event => setQuery(event.target.value)} />
       <div className="template-chip-picker">
-        <nav aria-label={t("columns.vendor")}>{vendors.map(item => <Button key={item} variant="ghost" active={item === activeVendor} onClick={() => { setVendor(item); setQuery(""); }} aria-label={t(`vendor.${item}`, { defaultValue: vendorFallbackName(item) })}><VendorLogo vendor={item} size={18} /></Button>)}</nav>
+        <nav aria-label={t("columns.vendor")}>{vendors.map(item => <Button key={item} variant="ghost" active={item === activeVendor} onClick={() => { setVendor(item); setQuery(""); }} aria-label={vendorName(item, t)}><VendorLogo vendor={item} size={18} /></Button>)}</nav>
         <div className="template-chip-options">{shown.map(chip => { const key = chipKey(chip); const locked = detectedKeys.has(key); return <label key={key}>
           <Checkbox checked={locked || isSelected(key)} disabled={locked} onCheckedChange={checked => setSelected(key, checked)} />
           <span>{chipDisplayLabel(chip)}</span>{locked && <small>{t("chips.detected")}</small>}

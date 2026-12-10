@@ -59,11 +59,12 @@ const deployLocale = JSON.parse(
     "utf8",
   ),
 );
+const vendorLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/vendor.json", import.meta.url), "utf8"));
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
-  resources: { en: { deploy: deployLocale } },
+  resources: { en: { deploy: deployLocale, vendor: vendorLocale } },
   defaultNS: "deploy",
   interpolation: { escapeValue: false },
 });
@@ -170,7 +171,7 @@ async function openTargetChipOptions() {
 test("target chip options put NVIDIA, Ascend, PPU and AMD first among available vendors", async () => {
   const chips = ["ppu", "amd", "kunlunxin", "ascend", "AMD"].map((vendor) => ({ vendor, name: vendor }));
   const form = mount({ target_vendor: "hygon" }, chips);
-  assert.deepEqual(await openTargetChipOptions(), ["NVIDIA", "Ascend", "T-Head PPU", "AMD", "Hygon", "Kunlunxin"]);
+  assert.deepEqual(await openTargetChipOptions(), ["nvidia", "ascend", "ppu", "amd", "hygon", "kunlunxin"].map((id) => vendorLocale[id]));
   assert.equal(form().getFieldValue("target_vendor"), "hygon");
 });
 

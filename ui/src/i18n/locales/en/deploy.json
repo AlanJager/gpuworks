@@ -387,14 +387,6 @@
     "targetVendor": "Target accelerator",
     "targetVendorRequired": "Select a target accelerator",
     "targetVendorPlaceholder": "Select an accelerator vendor",
-    "vendor": {
-      "amd": "AMD",
-      "nvidia": "NVIDIA",
-      "ascend": "Ascend",
-      "hygon": "Hygon",
-      "ppu": "T-Head PPU",
-      "kunlunxin": "Kunlunxin"
-    },
     "recommendedInferenceTemplate": "Recommended Inference Template",
     "selected": "Selected",
     "name": "Deployment Name",
