@@ -118,6 +118,11 @@ agent 已知工具包属于 GPU Operator 还是装在节点上时，节点详情
 原因变了（例如占着节点的条目换了）立刻写一条新的。写事件需要 manifest 的 Role 里有 `events` 的 `create`（只在 agent 自己的命名空间）；
 用旧 manifest 接入的集群重新 `kubectl apply` 才有这条权限，没有时只是看不到事件，注册的重试不受影响。
 
+启动阶段如果发现状态目录已被宿主机手动安装的 agent 占用（存在 `gpuworks-agent.conf`，或检查该路径失败），DaemonSet agent 会拒绝启动，
+不会静默继承独立节点的令牌；原因会写入容器终止日志（`/dev/termination-log`），并在 Pod 上记一条 Warning 事件（原因 `GpuworksHostAgentConflict`）。
+如果状态目录里的 `agent.lock` 正被另一个进程持有（宿主机 agent 正在运行，或滚动更新 / 强制删 Pod 时旧 agent Pod 尚未退出），agent 也会拒绝启动并记一条 Warning 事件（原因 `GpuworksStateDirLocked`），
+后者在旧 Pod 退出后随 kubelet 重启自动恢复。这两条事件使用同一条 `events` 的 `create` 权限。
+
 同一个 Kubernetes 集群接入两个条目时，**两个条目要用不同的命名空间**：manifest 里的对象按命名空间命名，同名命名空间下后应用的
 会覆盖先应用的，前一个条目的节点就悄悄转到了后一个条目。可能属于同一集群、又用了同一命名空间的条目会标「命名空间重复」：独立接入的集群标在列表那一行的名称旁，
 从云账号接入的集群标在它分组的组头
@@ -209,8 +214,10 @@ agent 用节点自己的 DNS（`dnsPolicy: Default`），与直接装在主机�
    的地址），按需填节点选择器（例如 `nvidia.com/gpu.present=true`，留空表示所有节点）。没有厂商这一项：每个节点上的 agent 自己识别加速卡，集群里
    有多个厂商的节点时一个条目就够了；没有加速卡或厂商暂不支持的节点保持待命，不会成为平台的节点。
 2. 「高级」里的选项：
-   - 状态目录：agent 在节点上的目录，默认 `/opt/gpuworks`。节点上已经装着一个 gpuworks agent 时换一个目录（例如
-     `/opt/gpuworks-kube`），两者互不干扰。
+   - 状态目录：agent 在节点上的目录，默认 `/opt/gpuworks`。节点上已经装着一个宿主机 gpuworks agent 时必须换一个目录（例如
+     `/opt/gpuworks-kube`）或先卸载宿主机 agent（`gpuworks-agent uninstall`；若已停用且二进制已删，直接删除残留的 `gpuworks-agent.conf`）并在控制台移除独立节点：
+     使用接入令牌启动的 DaemonSet agent 检测到状态目录里存在 `gpuworks-agent.conf` 时会拒绝启动并记录 `GpuworksHostAgentConflict` 事件，不再复用宿主机令牌。
+     与宿主机 agent 共用状态目录、继承了其令牌的节点，agent 一启动（包括原地升级后）即拒绝并离线，不会自动回滚；按上述方式处理后恢复。
    - containerd socket：留空时 agent 自己找（containerd、k3s、RKE2、microk8s 的默认位置）；装在别处时填写。
    - API server 地址：只给节点上没有组件提供 Service 地址的集群用（没有 kube-proxy 或其替代品，例如 KubeEdge、
      OpenYurt 的边缘节点），写成 `https://host:port`，地址须在 API server 的证书里；留空时 agent 经集群的
