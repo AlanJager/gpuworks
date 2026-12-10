@@ -14,6 +14,8 @@ import (
 	"testing"
 	"time"
 
+	dqlitedriver "github.com/canonical/go-dqlite/v3/driver"
+
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -77,6 +79,8 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 			{"bytes that differ", stopAt(proofStageReceivedManifest, &materialOfSource{source: 7, err: errors.New("material differs from its record")}, nil), "received_manifest"},
 			{"installed paths", stopAt(proofStageInstalledPaths, errors.New("source material consumer paths disagree on bytes"), nil), "installed_paths"},
 			{"manifests that cannot be counted", stopAt(proofStageManifestCount, errors.New("count failed"), nil), "manifest_count"},
+			{"a grant the cluster refuses while not serving", stopAt(proofStageMembershipGrant, store.ErrMaintenanceNotServing, nil), "membership_grant"},
+			{"a grant failure nothing classifies", stopAt(proofStageMembershipGrant, errors.New("grant failed"), nil), "membership_grant"},
 			{"not a member", stopAt(proofStageSelfNotMember, nil, nil), "self_not_member"},
 			{"an error nothing classifies", stopAt(proofStageJoinedStore, errors.New("unclassified"), errors.New("unclassified")), "joined_store"},
 		} {
@@ -233,4 +237,61 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 	if got, err := awaitJoinedMaterialsWith(ctx, check); !got || err != nil || calls != 3 {
 		t.Fatalf("ready=%v err=%v after %d checks, want ready after 3", got, err, calls)
 	}
+}
+
+// GWKS-453: the fourth-member served test's third join stopped at
+// membership_grant when the seed stepped down under the grant. dqlite
+// interrupted the statement, the check returned not ready with no error,
+// and the join's wait took that for a verdict. The wait now follows the
+// grant's own answer policy, store.GrantUndecided. Each check here fails
+// the grant as the proof does: it records the step and returns what
+// materialProofFailure makes of the cause.
+func TestAJoinWaitsThroughAGrantTheDatabaseDidNotAnswer(t *testing.T) {
+	saved := joinMaterialRetry
+	joinMaterialRetry = time.Millisecond
+	t.Cleanup(func() { joinMaterialRetry = saved })
+	const key = "joining-member-key"
+	grantFails := func(cause error) func(context.Context) (bool, error) {
+		return func(ctx context.Context) (bool, error) {
+			recordCandidateProofStage(ctx, proofStageMembershipGrant, cause)
+			return materialProofFailure(ctx, key, cause)
+		}
+	}
+	script := func(steps ...func(context.Context) (bool, error)) (func(context.Context) (bool, error), *int) {
+		calls := 0
+		return func(ctx context.Context) (bool, error) {
+			step := steps[min(calls, len(steps)-1)]
+			calls++
+			return step(ctx)
+		}, &calls
+	}
+	ready := func(context.Context) (bool, error) { return true, nil }
+
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		// SQLITE_INTERRUPT: the leader stepped down under the statement.
+		{"an interrupted grant", dqlitedriver.Error{Code: 9, Message: "interrupted"}},
+		{"a busy writer", dqlitedriver.Error{Code: dqlitedriver.ErrBusy, Message: "database is locked"}},
+	} {
+		t.Run(tc.name+" keeps the join waiting until it completes", func(t *testing.T) {
+			check, calls := script(grantFails(tc.cause), grantFails(tc.cause), ready)
+			got, err := awaitJoinedMaterialsWith(t.Context(), check)
+			if !got || err != nil || *calls != 3 {
+				t.Fatalf("ready=%v err=%v after %d checks, want ready after 3", got, err, *calls)
+			}
+		})
+	}
+
+	t.Run("a refusal of this member ends the join at once", func(t *testing.T) {
+		refusal := &store.ClusterAdmissionRefusal{Key: key}
+		check, calls := script(grantFails(refusal), ready)
+		got, err := awaitJoinedMaterialsWith(t.Context(), check)
+		var product *messages.ProductError
+		if got || *calls != 1 || !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsNotReady ||
+			product.Params()["stage"] != "membership_grant" || !errors.Is(err, store.ErrClusterAdmissionRejected) {
+			t.Fatalf("ready=%v after %d checks, %v", got, *calls, err)
+		}
+	})
 }

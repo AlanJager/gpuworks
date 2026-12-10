@@ -133,7 +133,8 @@ func (w joinMaterialWait) notReady(cause error) error {
 // answer (a lost leader, a member list or a publication that changed while
 // it ran), material of a source this member has never received or is still
 // receiving (a file's bytes in place before its index row), fewer than
-// two members seen yet, or no source that has published: no manifest in the
+// two members seen yet, a membership grant the database did not answer,
+// or no source that has published: no manifest in the
 // cluster at all, as when the second member joins a seed that publishes only
 // once it has another member, or none of the members' pointers. Everything
 // else, including a step nothing classifies, is an answer.
@@ -146,6 +147,12 @@ func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bo
 		return errors.Is(cause, errMaterialNeverReceived) || errors.Is(cause, errMaterialIndexPending)
 	case proofStageMembershipTooSmall:
 		return true
+	case proofStageMembershipGrant:
+		// The grant's own answer policy: a leader that changed or could not
+		// be reached under it, or a failure response, which a statement
+		// interrupted by a leadership change arrives as, says nothing about
+		// this member. A refusal of the member returns as err above.
+		return store.GrantUndecided.Unanswered(cause)
 	case proofStageManifestCount, proofStagePointers:
 		return cause == nil
 	}
