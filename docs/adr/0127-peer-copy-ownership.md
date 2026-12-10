@@ -1,6 +1,6 @@
 # ADR 0127：节点间传输由协调它的进程持有，协调者不在时由目标节点会话所在的 server 接手，沿用原传输，存活由接收端的进度判断
 
-日期：2026-12-05 · 状态：已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施（#599）；2026-12-09 修订（决策 5：其余结局用别的码，不再不带码，GWKS-1016）产品负责人 2026-12-09 选定，提议中，随修复实施
+日期：2026-12-05 · 状态：已接受（产品负责人 2026-12-07 接受；GWKS-778、GWKS-779），已实施（#599）；2026-12-09 修订（决策 5：其余结局用别的码，不再不带码，GWKS-1016）产品负责人 2026-12-09 选定，已实施（#764）；2026-12-10 修订（决策 5：目标节点上报的失败与它的拒绝同样带码，GWKS-1048）提议中，随修复实施
 
 ## 背景
 
@@ -35,7 +35,7 @@
 
 5. **源节点不回来，以码结束，可以重试。** 接手时这一行记下的源节点不在线，就给它 1 分钟回来（模型从本任期第一次看到它在等时算起，按行记）。到时仍不在：镜像记为 `failed`，模型记为 `download_required`，`transfer_error_code` 都是 `PEER_TRANSFER_INTERRUPTED`，保留原源与限速供重试。运维的手动重试不等。这一条只在源节点确实不在线时用这个码；其余结局用别的码（2026-12-09 修订，GWKS-1016；原文是「用不带这个码的说法」）：源在线、但已经没有这个镜像，记 `PEER_SOURCE_UNAVAILABLE`；接手在宽限内一直失败，记 `PEER_TAKEOVER_FAILED`。
    - `PEER_SOURCE_DISCONNECTED` 与 `PEER_SOURCE_UNAVAILABLE` 以源有没有开始发送为界：传输开始后源节点与协调它的 server 的会话结束，是 `PEER_SOURCE_DISCONNECTED`；源在选定或开始之前已经离线、已经没有完整副本、与目标没有存储同步网络，或在中继忙的两次尝试之间不见了，是 `PEER_SOURCE_UNAVAILABLE`。接手时源不在线仍按本条记 `PEER_TRANSFER_INTERRUPTED`；两次尝试之间目标节点离线，目标的行记 `NODE_OFFLINE`。
-   - server 写下的每一种节点间传输结局都带码，英文原文只作 fallback（[ADR 0067](0067-runtime-outcomes-as-codes.md)）；意料之外的失败记兜底码 `PEER_TRANSFER_FAILED`，英文原文就是它的原因。目标节点自己上报的失败不在此列：它带的是节点的原文，协议里还没有码。
+   - server 写下的每一种节点间传输结局都带码，英文原文只作 fallback（[ADR 0067](0067-runtime-outcomes-as-codes.md)）；意料之外的失败记兜底码 `PEER_TRANSFER_FAILED`，英文原文就是它的原因。目标节点上报的失败与它 listen 时的拒绝同样带码（2026-12-10 修订，GWKS-1048；原文是「目标节点自己上报的失败不在此列：它带的是节点的原文，协议里还没有码」）。这些码由 agent 与 server 共用，定义在 `internal/proto`，目标在出事的地方分类：`PEER_RECEIVE_INTERRUPTED`（归档没有完整到达：连接断开或提前结束，或接收端在源连上之前过期）、`PEER_TARGET_DISK_FULL`（目标空间不够）、`PEER_COPY_INVALID`（收到的归档解不开，或收完的模型目录校验不过）、`PEER_TARGET_STORAGE_UNAVAILABLE`（目标存储没就绪、没挂载或不应答）、`PEER_TARGET_UNSUPPORTED`（目标运行时不能载入镜像归档）、`PEER_ARCHIVE_TOO_LARGE`（超过节点间传输的大小上限）、`IMAGE_ARCHIVE_LOAD_FAILED`（镜像归档到了，载入失败），其余是 `PEER_TRANSFER_FAILED`。server 记下目标给的码，节点的原文是它的原因；server 的兜底码 `PEER_TRANSFER_FAILED` 与 `PEER_TARGET_UNCONFIRMED` 说的是 server 不知道原因，先到后到都让位于目标的码，server 知道原因的码（如 `PEER_SOURCE_DISCONNECTED`、取消、中继忙）仍是结局。不带码的失败上报来自更早的 agent，记 `PEER_TRANSFER_FAILED`（兼容代码，[ADR 0122](0122-compat-code-support-window.md)）。源节点发送中途读源副本失败还不带码，另行处理。
 
 6. **结束了的协调者什么都不写，也不再开始新的传输。**
    - 模型：`cancelAll` 在取消的同时忘掉本任期的全部 run，并记下本任期已结束（下一任期开始时清除），所以它留下的确认计时器找不到 run，不会让下一任期以同一 transfer id 续传的传输失败；传输循环在 `modelSyncRuns` 的锁内检查这一标记与任期的 context，运维的发起不带任期的 context，同样在 `cancelAll` 之后登记不了 run。
