@@ -75,6 +75,7 @@ func TestEveryMaterialPassOutcomeIsDecided(t *testing.T) {
 		{errors.Join(unreachable, rows[passVerdict].err), passVerdict},
 		{fmt.Errorf("pass: %w", errors.Join(rows[passPendingMembershipChanged].err, rows[passMemberAbsent].err)), passMemberAbsent},
 		{emptyJoin{}, passUnclassified},
+		{fmt.Errorf("probe: %w", &materialMemberWithoutOrigin{member: 4}), passPendingUnreachable},
 	} {
 		if got := materialPassOutcomeOf(tc.err); got != tc.want {
 			t.Errorf("%v: outcome %q, want %q", tc.err, got, tc.want)

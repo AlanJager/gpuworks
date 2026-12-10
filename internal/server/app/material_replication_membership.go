@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -70,4 +71,18 @@ func materialPublicationFailure(err error) error {
 		return &materialMembershipChanged{during: "publication"}
 	}
 	return err
+}
+
+// materialMemberWithoutOrigin is a live member whose admission has no HTTPS
+// origin yet: an invitation need not carry one, and the member registers its
+// own once it has joined. Until then nothing can be sent to it or read from
+// it. Like an unreachable member it is skipped and named as silent, and the
+// pass after its registration delivers to it; it never closes this member
+// (ADR 0095 decision 16).
+type materialMemberWithoutOrigin struct {
+	member uint64
+}
+
+func (e *materialMemberWithoutOrigin) Error() string {
+	return fmt.Sprintf("material member %d has no HTTPS origin yet", e.member)
 }
