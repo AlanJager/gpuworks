@@ -6,6 +6,9 @@
     "json_array_invalid": "以 [ 开头的文本要写成由字符串组成的 JSON 数组",
     "empty": "命令不能为空"
   },
+  "apiError": {
+    "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
+  },
   "noOperations": {
     "title": "这个部署不会暴露任何推理 API",
     "description": "这个模型没有声明任何推理接口（对话、文本补全、Embedding 等）：部署后不会出现在试验场里，也无法开启健康检查。请先在「模型」页设置它的接口，再部署。"
@@ -177,6 +180,7 @@
   },
   "schedule": {
     "dgpu_startup_budget_exceeded": "预计每卡启动需要 {{required_gib}} GiB，当前 {{quota_gib}} GiB 的 dGPU 切片提供 {{budget_gib}} GiB 启动预算。请增加有效显存预算或选择显存需求更低的模型。",
+    "dgpu_quota_image_unsupported": "$t(deploy:apiError.DGPU_QUOTA_IMAGE_UNSUPPORTED)",
     "dgpu_startup_memory": "当时已拒绝部署：显存利用率为 {{utilization}} 时，{{quota_gib}} GiB 的 dGPU 配额可能不足以完成 Decode 计算图捕获。建议使用 {{max_utilization}} 或更低。",
     "runtime_unavailable": "节点没有可用的容器运行时；请安装并启动 Docker（NVIDIA GPU 还需 NVIDIA Container Toolkit），内置 runveil 只支持 x86_64 或 arm64 的 Linux 节点。",
     "serving_unavailable": "该节点没有可承担服务流量的网络：它不在任何服务网络上，管理网也不允许承担服务。请在节点上允许管理网承担服务、加载服务网络，或选择其他节点。",
