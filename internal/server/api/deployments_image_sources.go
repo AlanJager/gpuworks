@@ -16,8 +16,14 @@ import (
 // amendment). Nothing restarts; the next pull uses them. 409
 // DEPLOYMENT_IMAGE_SOURCES_CURRENT when they are not out of date
 // (image_sources_outdated is false), DEPLOYMENT_CHANGED when other writes
-// kept changing the deployment's snapshot meanwhile.
+// kept changing the deployment's snapshot meanwhile. The request takes no
+// body; one that names a key is refused by the request body rules before
+// anything is read.
 func (a *apiHandlers) refreshDeploymentImageSources(w http.ResponseWriter, r *http.Request) {
+	var req struct{}
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
+		return
+	}
 	refreshed, err := a.storeDeployments().RefreshImageSources(a.deploymentCaller(r), parseUint(chi.URLParam(r, "id")))
 	switch {
 	case errors.Is(err, store.ErrNotFound):

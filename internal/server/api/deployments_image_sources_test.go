@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -123,11 +124,17 @@ func TestRefreshDeploymentImageSourcesRoute(t *testing.T) {
 	if code, _ := callRouter(t, router, "", http.MethodPost, path, ""); code != http.StatusUnauthorized {
 		t.Fatalf("anonymous = %d, want 401", code)
 	}
+	// The request takes no body: a key is refused by name before anything
+	// is read or written; an empty object is no key at all.
+	if code, body := callRouter(t, router, tokens["member"], http.MethodPost, path, `{"sources":["quay.io/x/y:1"]}`); code != http.StatusBadRequest ||
+		!strings.Contains(body, `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(body, `"field":"sources"`) {
+		t.Fatalf("a body with a key = %d %s, want 400 REQUEST_FIELD_UNKNOWN naming sources", code, body)
+	}
 	if stored, _ := st.GetDeployment(dep.ID); stored.CatalogSelectionSnapshot != dep.CatalogSelectionSnapshot {
 		t.Fatalf("a refused refresh wrote the snapshot: %s", stored.CatalogSelectionSnapshot)
 	}
 
-	code, body := callRouter(t, router, tokens["member"], http.MethodPost, path, "")
+	code, body := callRouter(t, router, tokens["member"], http.MethodPost, path, "{}")
 	if code != http.StatusOK {
 		t.Fatalf("member = %d %s", code, body)
 	}
