@@ -64,6 +64,7 @@ func awaitJoinedMaterialsWith(ctx context.Context, check func(context.Context) (
 			return false, waitingFor.ranOut(time.Since(began), errors.Join(err, ctxErr))
 		}
 		if !joinMaterialsPending(stage, cause, err) {
+			slog.Default().Warn("cluster join material check stopped", "stage", wait.stageID(), "source_member", wait.source, "err", errors.Join(err, cause))
 			return false, wait.notReady(errors.Join(err, cause))
 		}
 		if wait != waitingFor {
@@ -95,16 +96,26 @@ func (w joinMaterialWait) stageID() string {
 	return string(w.stage)
 }
 
+// ranOut is the failure of a join whose deadline passed while it waited:
+// for a named source's material, or at a step that names no source (too few
+// members seen, nothing published yet, no answer).
 func (w joinMaterialWait) ranOut(waited time.Duration, cause error) error {
+	if w.source == 0 {
+		return messages.WrapProductError(messages.ErrorClusterJoinMaterialsCheckPending,
+			fmt.Sprintf("the join ran out of time after %s while its material check still waited at %s", waited.Round(time.Second), w.stageID()),
+			map[string]any{"stage": w.stageID(), "waited_s": int64(waited.Seconds())}, cause)
+	}
 	return messages.WrapProductError(messages.ErrorClusterJoinMaterialsPending,
 		fmt.Sprintf("the join ran out of time after %s while material of member %d had not arrived (%s)", waited.Round(time.Second), w.source, w.stageID()),
 		map[string]any{"stage": w.stageID(), "source": w.source, "waited_s": int64(waited.Seconds())}, cause)
 }
 
+// notReady is the failure of a check that answered; the log line before it
+// names the source, when the step has one.
 func (w joinMaterialWait) notReady(cause error) error {
 	return messages.WrapProductError(messages.ErrorClusterJoinMaterialsNotReady,
 		fmt.Sprintf("the joined member's material check stopped at %s", w.stageID()),
-		map[string]any{"stage": w.stageID(), "source": w.source}, cause)
+		map[string]any{"stage": w.stageID()}, cause)
 }
 
 // joinMaterialsPending reports a check that only waits for replication: no

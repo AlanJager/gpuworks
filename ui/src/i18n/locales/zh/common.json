@@ -294,6 +294,7 @@
     "MATERIAL_MANIFEST_NOT_INSTALLED": "集群成员 {{member}} 上装好的文件与成员 {{source}} 的清单 {{digest}} 不符，下一次完整同步会重新安装。",
     "MATERIAL_MANIFEST_CHANGED_DURING_CHECK": "集群成员 {{member}} 为 {{action}} 检查的内容在回答前变了，下一轮会再问。",
     "CLUSTER_JOIN_MATERIALS_PENDING": "加入等了 {{waited_s}} 秒，集群成员 {{source}} 的材料仍未送到（{{stage}}），已超时。请重新执行加入；如果总停在这里，检查该成员的材料复制。",
+    "CLUSTER_JOIN_MATERIALS_CHECK_PENDING": "加入等了 {{waited_s}} 秒，材料检查仍停在 {{stage}}，已超时。请重新执行加入；如果总停在这里，查看各成员服务端日志里的领导者与材料复制。",
     "CLUSTER_JOIN_MATERIALS_NOT_READY": "加入成员的材料检查停在 {{stage}}，这个结果不会因等待而改变。请按该步骤查看本成员的服务端日志，处理后重新执行加入。",
     "SERVER_STORAGE_FULL": "服务端主机的磁盘已满，本次操作未能保存。请清理服务端数据目录所在磁盘后重试。",
     "NODE_LABELS_INVALID": "节点标签无效：{{detail}}",

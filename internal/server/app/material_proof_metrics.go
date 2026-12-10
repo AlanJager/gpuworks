@@ -47,10 +47,14 @@ func checkCandidateMaterialConsumerReferences(ctx context.Context, st *store.Sto
 }
 
 // verifyCandidateReceivedMaterialManifestBytes retains a fixed diagnostic while
-// preserving the receiver verifier's exact manifest and error.
+// preserving the receiver verifier's exact manifest and error. The recorded
+// cause names the pointer's source: the proof's first record of the step is
+// the one kept, and a join that waits says whose material it waits for.
 func verifyCandidateReceivedMaterialManifestBytes(ctx context.Context, st *store.Store, receiver *materialReceiver, expected store.ClusterIdentity, pointer store.MaterialManifestRecord) (materialManifest, error) {
 	manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
-	recordCandidateProofFailure(ctx, proofStageReceivedManifest, err)
+	if err != nil {
+		recordCandidateProofFailure(ctx, proofStageReceivedManifest, &materialOfSource{source: uint64(pointer.SourceMemberID), err: err})
+	}
 	return manifest, err
 }
 

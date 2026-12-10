@@ -6,10 +6,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // GWKS-453: a joined member checked its material once, right after it saw
@@ -91,4 +96,67 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 			t.Fatalf("ready=%v after %d checks, %s %v (%v)", got, *calls, gotCode, params, err)
 		}
 	})
+
+	t.Run("a step that names no source fails without one", func(t *testing.T) {
+		for _, tc := range []struct {
+			check func(context.Context) (bool, error)
+			stage string
+		}{
+			{stopAt(proofStageMembershipTooSmall, nil, nil), "membership_too_small"},
+			{stopAt(proofStagePointers, nil, nil), "pointers"},
+			{stopAt("", nil, context.DeadlineExceeded), "no_answer"},
+		} {
+			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
+			check, calls := script(tc.check)
+			got, err := awaitJoinedMaterialsWith(ctx, check)
+			cancel()
+			gotCode, params := code(err)
+			if _, named := params["source"]; got || *calls < 2 || gotCode != messages.ErrorClusterJoinMaterialsCheckPending || params["stage"] != tc.stage || named {
+				t.Errorf("%s: ready=%v after %d checks, %s %v (%v)", tc.stage, got, *calls, gotCode, params, err)
+			}
+		}
+	})
+}
+
+// GWKS-453 review: the received-manifest step is recorded by the recording
+// verifier the proof calls, before the proof's own record of the step, and
+// the recorder keeps the first. That record dropped the source, so a join
+// that waited for a source's material named member 0. The join here waits
+// on the production verifier against a store that never received the
+// manifest of source 11.
+func TestAJoinWaitingForAManifestNamesItsSource(t *testing.T) {
+	saved := joinMaterialRetry
+	joinMaterialRetry = time.Millisecond
+	t.Cleanup(func() { joinMaterialRetry = saved })
+	root := t.TempDir()
+	st, err := store.Open(filepath.Join(root, "proof.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	replicaRoot := filepath.Join(root, "material-replicas")
+	if err := os.Mkdir(replicaRoot, 0700); err != nil {
+		t.Fatal(err)
+	}
+	receiver, err := newMaterialReceiver(replicaRoot, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
+	pointer := store.MaterialManifestRecord{SourceMemberID: 11, ClusterID: expected.ClusterID, SourceKey: strings.Repeat("b", 64), Digest: materialTestDigest([]byte("a manifest this member never received")), Bytes: 64}
+	check := func(ctx context.Context) (bool, error) {
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+			// As the proof: a step that waits for replication is "not ready".
+			return false, nil
+		}
+		return true, nil
+	}
+	ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
+	defer cancel()
+	got, err := awaitJoinedMaterialsWith(ctx, check)
+	var product *messages.ProductError
+	if got || !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsPending ||
+		product.Params()["stage"] != "received_manifest" || product.Params()["source"] != uint64(11) {
+		t.Fatalf("ready=%v, %v", got, err)
+	}
 }

@@ -204,8 +204,8 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 
 17. **A join waits within its own deadline for its material; when the deadline passes while it still waits, the join fails with a code.** After the join sees its membership it checks its material, and when that is not ready:
     - It checks again only when the check stopped at a step that waits for replication: this member never received a source's manifest (`received_manifest` with "never received" as the cause), it sees fewer than two members, no source has published a manifest yet, or no answer (a leader change, or a member list or publication that changed during the check). It checks every 2 seconds.
-    - A stop at any other step (bytes that differ, wrong consumer paths, this member not in the list, an error nothing classifies) ends the join at once with `CLUSTER_JOIN_MATERIALS_NOT_READY`, with the step it stopped at and the source as parameters.
-    - When the join's deadline passes while it still waits, the join fails with `CLUSTER_JOIN_MATERIALS_PENDING`, with the step, the source it waited for and the seconds waited. It no longer returns success with `MaterialsReady=false`: a finished join has its material (as ADR 0137 decision 9 expects).
+    - A stop at any other step (bytes that differ, wrong consumer paths, this member not in the list, an error nothing classifies) ends the join at once with `CLUSTER_JOIN_MATERIALS_NOT_READY`, with the step it stopped at as the parameter; the join's log names the source.
+    - When the join's deadline passes while it still waits, the join fails: while it waits for a source's material, with `CLUSTER_JOIN_MATERIALS_PENDING`, with the step, the source it waited for and the seconds waited; at a step that names no source (fewer than two members, no source published yet, no answer), with `CLUSTER_JOIN_MATERIALS_CHECK_PENDING`, with the step and the seconds waited. It no longer returns success with `MaterialsReady=false`: a finished join has its material (as ADR 0137 decision 9 expects).
 
 **Trade-offs.**
 
@@ -217,7 +217,7 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 
 - While a member joins, serving members no longer close business because the member list grew; only this member leaving the list closes it.
 - When a join finishes, the new member has received the material of every source; when it cannot, the join fails and says which source it waited for and at which step.
-- Two new codes, `CLUSTER_JOIN_MATERIALS_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
+- Three new codes, `CLUSTER_JOIN_MATERIALS_PENDING`, `CLUSTER_JOIN_MATERIALS_CHECK_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
 
 <!-- translation-source-sha256: 078270991362084f017495d084cfd15c3762e7134b648426f4f0018ddb1c97d3 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 
@@ -239,4 +239,4 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 
 <!-- translation-source-sha256: 26927412e330efa5dbb26db93101eff8179316e5ca992233b8643a33b5e4ca4d ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
 
-<!-- translation-source-sha256: 22007d98c6b2e1c427ba3a358cbaefbc2020186ff495b2252ad67af59a163c70 ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->
+<!-- translation-source-sha256: b735a300c09b053095fe39bf981384d609f201a216c8209f381a5d108f280eaa ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->

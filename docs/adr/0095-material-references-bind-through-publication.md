@@ -204,8 +204,8 @@
 
 17. **加入在自己的期限内等材料到齐；期限到了仍在等就失败，带码。** 加入看到成员关系之后检查材料，没就绪时：
     - 只有停在等复制的步骤时才再查：本成员从没收到某个来源的清单（`received_manifest` 且原因是「从没收到」）、看到的成员还不到两个、还没有来源发布过清单，或者没有回答（换主、成员列表或发布在检查期间变了）。每 2 秒查一次。
-    - 停在其他步骤（字节不同、使用路径不对、本成员不在列表里、没人分类的错误）立即结束加入，返回 `CLUSTER_JOIN_MATERIALS_NOT_READY`，参数是停下的步骤和来源。
-    - 加入的期限到了仍在等，加入失败，返回 `CLUSTER_JOIN_MATERIALS_PENDING`，参数是步骤、在等的来源和已等的秒数。不再返回成功加 `MaterialsReady=false`：完成的加入一定已经有材料（ADR 0137 决策 9 的期望）。
+    - 停在其他步骤（字节不同、使用路径不对、本成员不在列表里、没人分类的错误）立即结束加入，返回 `CLUSTER_JOIN_MATERIALS_NOT_READY`，参数是停下的步骤；来源写在加入的日志里。
+    - 加入的期限到了仍在等，加入失败：在等某个来源的材料时返回 `CLUSTER_JOIN_MATERIALS_PENDING`，参数是步骤、在等的来源和已等的秒数；停在不指向来源的步骤（成员不足两个、还没有来源发布、没有回答）时返回 `CLUSTER_JOIN_MATERIALS_CHECK_PENDING`，参数是步骤和已等的秒数。不再返回成功加 `MaterialsReady=false`：完成的加入一定已经有材料（ADR 0137 决策 9 的期望）。
 
 **取舍。**
 
@@ -217,4 +217,4 @@
 
 - 有成员加入时，服务成员不再因为成员列表变长而关闭业务；只有本成员离开列表才关闭。
 - 加入完成时，新成员已经收到所有来源的材料；等不到时加入失败并说明在等哪个来源、停在哪一步。
-- 新增两个码 `CLUSTER_JOIN_MATERIALS_PENDING`、`CLUSTER_JOIN_MATERIALS_NOT_READY`，各有 en/zh 文案。
+- 新增三个码 `CLUSTER_JOIN_MATERIALS_PENDING`、`CLUSTER_JOIN_MATERIALS_CHECK_PENDING`、`CLUSTER_JOIN_MATERIALS_NOT_READY`，各有 en/zh 文案。
