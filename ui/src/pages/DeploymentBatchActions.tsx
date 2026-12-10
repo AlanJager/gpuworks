@@ -85,9 +85,10 @@ function TargetName({ target, strong }: { target: DeploymentBatchTarget; strong?
  * deployment is sent an order only while it is on the page and the drawer
  * would offer it that order (planBatch); the rest are skipped, and the
  * confirmation says which and why. What the confirmation showed when it was
- * confirmed is what runs, whatever the list refreshes to meanwhile. Each order is the one the drawer sends for one deployment, sent
- * one after another in id order, so the server judges every deployment as it
- * does a single one and its refusal is shown in the page's language. A
+ * confirmed is what runs, whatever the list refreshes to meanwhile. Each
+ * order is the one the drawer sends for one deployment, sent one after
+ * another in id order, so the server judges every deployment as it does
+ * a single one and its refusal is shown in the page's language. A
  * deployment that is gone by then counts as already gone, not as a failure.
  */
 export default function DeploymentBatchActions({ selected, rows, onClear, onDone }: {
@@ -142,12 +143,18 @@ export default function DeploymentBatchActions({ selected, rows, onClear, onDone
     setRunning({ sendable, skipped });
     const items: BatchItem[] = skipped.map(({ id, name, served_name }) => ({ id, name, served_name, status: "skipped" }));
     setProgress(0);
-    for (const { id, name, served_name } of sendable) {
+    for (const [index, { id, name, served_name }] of sendable.entries()) {
       const target = { id, name, served_name };
       try {
         await send(kind, target.id);
         items.push({ ...target, status: "done" });
       } catch (error) {
+        if (error instanceof APIError && error.status === 401 && error.code === "AUTHENTICATION_REQUIRED") {
+          for (const { id, name, served_name } of sendable.slice(index)) {
+            items.push({ id, name, served_name, status: "failed", error });
+          }
+          break;
+        }
         items.push({ ...target, status: error instanceof APIError && error.status === 404 ? "not_found" : "failed", error });
       }
       setProgress(items.length - skipped.length);

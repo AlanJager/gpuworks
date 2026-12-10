@@ -19,6 +19,7 @@ const { MemoryRouter } = await import("react-router-dom");
 const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
+const { notifySessionAuthenticated } = await import("../src/session.ts");
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { default: DeploymentsPage } = await import("../src/pages/DeploymentsPage.tsx");
 
@@ -106,6 +107,34 @@ async function select(user: ReturnType<typeof userEvent.setup>, names: string[])
   return screen.getByRole("group", { name: batch.aria });
 }
 
+for (const action of ["Start", "Stop", "Restart", "Delete"]) {
+  test(`English ${action} confirmation uses the singular for one deployment and the plural for two`, async () => {
+    renderPage();
+    const user = userEvent.setup();
+    const starting = action === "Start";
+    const bar = await select(user, [starting ? "svc-22" : "svc-25"]);
+    for (const count of [1, 2]) {
+      if (count === 2) {
+        if (starting) await listRefresh(fleet.map((row) => row.id === 24 ? { ...row, ...states[22] } : row));
+        await user.click(checkbox("svc-24"));
+      }
+      await user.click(within(bar).getByRole("button", { name: action }));
+      const quantity = count === 1 ? "1 deployment" : "2 deployments";
+      const dialog = await screen.findByRole("dialog", { name: `${action} ${quantity}?` });
+      within(dialog).getByRole("button", { name: `${action} ${quantity}` });
+      if (action === "Delete") {
+        within(dialog).getByText(count === 1
+          ? "1 deployment is still in use. Deleting it interrupts its service."
+          : "2 of these deployments are still in use; deleting them interrupts their service.");
+        await user.click(within(dialog).getByRole("checkbox", { name: tt("deployments:delete.force") }));
+        within(dialog).getByRole("button", { name: `Force delete ${quantity}` });
+      }
+      await user.keyboard("{Escape}");
+      await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the confirmation closed"));
+    }
+  });
+}
+
 test("checked deployments are stopped one by one, and every one that did not stop says why", async () => {
   renderPage();
   const user = userEvent.setup();
@@ -150,6 +179,24 @@ test("checked deployments are stopped one by one, and every one that did not sto
   assert.ok(screen.queryByRole("group", { name: batch.aria }) === null, "the selection is cleared");
   await user.keyboard("{Escape}");
   await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the results closed"));
+});
+
+test("an expired session stops further orders and reports the authentication error for each affected deployment", async (t) => {
+  t.after(notifySessionAuthenticated);
+  renderPage();
+  const user = userEvent.setup();
+  const bar = await select(user, ["svc-25", "svc-24", "svc-23"]);
+  answers["POST /api/v1/deployments/23/stop"] = { status: 401, body: { error: "authentication required", code: "AUTHENTICATION_REQUIRED" } };
+  await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
+  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 3 }) });
+  await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 3 }) }));
+
+  const results = await screen.findByRole("dialog", { name: batch.stop.result });
+  assert.deepEqual(sent, [{ method: "POST", path: "/api/v1/deployments/23/stop" }]);
+  within(results).getByText(tt("deployments:batch.summary", { done: 0, skipped: 0, notFound: 0, failed: 3 }));
+  const failed = within(results).getByRole("list", { name: batch.failedList });
+  assert.deepEqual(within(failed).getAllByRole("listitem").map((item) => item.textContent),
+    [23, 24, 25].map((id) => `svc-${id}api-${id}` + tt("common:apiError.AUTHENTICATION_REQUIRED")));
 });
 
 test("a restart sends the strategy chosen, and a batch that all went through only says so", async () => {
@@ -352,18 +399,20 @@ test("what was confirmed is what runs and shows, whatever the list refreshes to 
   assert.deepEqual(sent.map(({ path }) => path), ["/api/v1/deployments/24/stop", "/api/v1/deployments/25/stop"]);
 });
 
-test("a checked deployment a refresh moved off the page is skipped, not sent", async () => {
+test("checking another deployment after a refresh keeps the off-page selection and skips its order", async () => {
   renderPage();
   const user = userEvent.setup();
   const bar = await select(user, ["svc-25", "svc-6"]);
   // A new deployment pushes svc-6 onto the next page.
   await listRefresh([{ ...fleet[0], id: 26, name: "svc-26", served_name: "api-26" }, ...fleet]);
   await screen.findByText("svc-26");
+  await user.click(checkbox("svc-26"));
+  within(bar).getByText(tt("deployments:batch.selected", { count: 3 }));
   await user.click(within(bar).getByRole("button", { name: batch.stop.button }));
-  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 1 }) });
+  const dialog = await screen.findByRole("dialog", { name: tt("deployments:batch.stop.confirm", { count: 2 }) });
   const skippedList = within(dialog).getByRole("list", { name: tt("deployments:batch.skipped", { count: 1 }) });
   assert.deepEqual(within(skippedList).getAllByRole("listitem").map((item) => item.textContent), ["svc-6api-6" + batch.skip.notOnPage]);
-  await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 1 }) }));
-  await screen.findByText(tt("deployments:batch.summary", { done: 1, skipped: 1, notFound: 0, failed: 0 }));
-  assert.deepEqual(sent.map(({ path }) => path), ["/api/v1/deployments/25/stop"]);
+  await user.click(within(dialog).getByRole("button", { name: tt("deployments:batch.stop.action", { count: 2 }) }));
+  await screen.findByText(tt("deployments:batch.summary", { done: 2, skipped: 1, notFound: 0, failed: 0 }));
+  assert.deepEqual(sent.map(({ path }) => path), ["/api/v1/deployments/25/stop", "/api/v1/deployments/26/stop"]);
 });

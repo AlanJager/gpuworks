@@ -330,7 +330,11 @@ export default function DeploymentsPage() {
           toolbarExtra={<DeploymentBatchActions selected={selected} rows={data?.items ?? []} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
           rowSelection={{
             selectedRowKeys: selected.map((d) => d.id),
-            onChange: (_keys, rows) => setSelected(rows.map(({ id, name, served_name }) => ({ id, name, served_name }))),
+            onChange: (keys, rows) => setSelected((previous) => {
+              const byId = new Map(previous.map((target) => [target.id, target]));
+              for (const { id, name, served_name } of rows) byId.set(id, { id, name, served_name });
+              return keys.flatMap((key) => byId.get(Number(key)) ?? []);
+            }),
             getCheckboxProps: (d) => ({ "aria-label": t("batch.selectDeployment", { name: d.name }) }),
           }}
           toolbar={

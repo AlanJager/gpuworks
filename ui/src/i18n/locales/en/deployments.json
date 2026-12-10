@@ -177,31 +177,41 @@
     },
     "start": {
       "button": "Start",
-      "confirm": "Start {{count}} deployments?",
-      "action": "Start {{count}} deployments",
+      "confirm_one": "Start {{count}} deployment?",
+      "confirm_other": "Start {{count}} deployments?",
+      "action_one": "Start {{count}} deployment",
+      "action_other": "Start {{count}} deployments",
       "result": "Batch start results"
     },
     "stop": {
       "button": "Stop",
-      "confirm": "Stop {{count}} deployments?",
+      "confirm_one": "Stop {{count}} deployment?",
+      "confirm_other": "Stop {{count}} deployments?",
       "body": "They stop serving and release their GPUs.",
-      "action": "Stop {{count}} deployments",
+      "action_one": "Stop {{count}} deployment",
+      "action_other": "Stop {{count}} deployments",
       "result": "Batch stop results"
     },
     "restart": {
       "button": "Restart",
       "strategy": "Restart strategy",
-      "confirm": "Restart {{count}} deployments?",
-      "action": "Restart {{count}} deployments",
+      "confirm_one": "Restart {{count}} deployment?",
+      "confirm_other": "Restart {{count}} deployments?",
+      "action_one": "Restart {{count}} deployment",
+      "action_other": "Restart {{count}} deployments",
       "result": "Batch restart results"
     },
     "delete": {
       "button": "Delete",
-      "confirm": "Delete {{count}} deployments?",
-      "action": "Delete {{count}} deployments",
-      "forceAction": "Force delete {{count}} deployments",
+      "confirm_one": "Delete {{count}} deployment?",
+      "confirm_other": "Delete {{count}} deployments?",
+      "action_one": "Delete {{count}} deployment",
+      "action_other": "Delete {{count}} deployments",
+      "forceAction_one": "Force delete {{count}} deployment",
+      "forceAction_other": "Force delete {{count}} deployments",
       "result": "Batch delete results",
-      "inUse": "{{count}} of these deployments are still in use; deleting them interrupts their service.",
+      "inUse_one": "{{count}} deployment is still in use. Deleting it interrupts its service.",
+      "inUse_other": "{{count}} of these deployments are still in use; deleting them interrupts their service.",
       "typeToConfirm": "Type {{word}} to confirm"
     }
   },

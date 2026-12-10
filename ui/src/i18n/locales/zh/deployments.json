@@ -177,31 +177,41 @@
     },
     "start": {
       "button": "启动",
-      "confirm": "启动 {{count}} 个部署？",
-      "action": "启动 {{count}} 个部署",
+      "confirm_one": "启动 {{count}} 个部署？",
+      "confirm_other": "启动 {{count}} 个部署？",
+      "action_one": "启动 {{count}} 个部署",
+      "action_other": "启动 {{count}} 个部署",
       "result": "批量启动结果"
     },
     "stop": {
       "button": "停止",
-      "confirm": "停止 {{count}} 个部署？",
+      "confirm_one": "停止 {{count}} 个部署？",
+      "confirm_other": "停止 {{count}} 个部署？",
       "body": "停止后不再提供服务，并释放所占 GPU。",
-      "action": "停止 {{count}} 个部署",
+      "action_one": "停止 {{count}} 个部署",
+      "action_other": "停止 {{count}} 个部署",
       "result": "批量停止结果"
     },
     "restart": {
       "button": "重启",
       "strategy": "重启方式",
-      "confirm": "重启 {{count}} 个部署？",
-      "action": "重启 {{count}} 个部署",
+      "confirm_one": "重启 {{count}} 个部署？",
+      "confirm_other": "重启 {{count}} 个部署？",
+      "action_one": "重启 {{count}} 个部署",
+      "action_other": "重启 {{count}} 个部署",
       "result": "批量重启结果"
     },
     "delete": {
       "button": "删除",
-      "confirm": "删除 {{count}} 个部署？",
-      "action": "删除 {{count}} 个部署",
-      "forceAction": "强制删除 {{count}} 个部署",
+      "confirm_one": "删除 {{count}} 个部署？",
+      "confirm_other": "删除 {{count}} 个部署？",
+      "action_one": "删除 {{count}} 个部署",
+      "action_other": "删除 {{count}} 个部署",
+      "forceAction_one": "强制删除 {{count}} 个部署",
+      "forceAction_other": "强制删除 {{count}} 个部署",
       "result": "批量删除结果",
-      "inUse": "其中 {{count}} 个部署仍在使用中，删除会中断服务。",
+      "inUse_one": "其中 {{count}} 个部署仍在使用中，删除会中断服务。",
+      "inUse_other": "其中 {{count}} 个部署仍在使用中，删除会中断服务。",
       "typeToConfirm": "输入 {{word}} 以确认删除"
     }
   },
