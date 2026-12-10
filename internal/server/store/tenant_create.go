@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/displayname"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // The slug and name rules of a tenant (ADR 0136 decision 11.2).
@@ -61,7 +62,7 @@ func cleanTenantName(name string) (string, error) {
 // is refused with (the capacity's owner's notice, pre-built).
 type TenantLimit struct {
 	Max    int64
-	Refuse error
+	Refuse *messages.ProductError
 }
 
 // NewTenant is what CreateTenant creates: the tenant and, optionally, its

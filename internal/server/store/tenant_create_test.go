@@ -12,13 +12,14 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/sqliteutil"
 )
 
 // noLimit is a creation without a tenant capacity.
 func noLimit() *TenantLimit { return nil }
 
-var errFull = errors.New("ACME_TENANTS_FULL")
+var errFull = messages.NewProductError("ACME_TENANTS_FULL", "the tenants are full", nil)
 
 // limitOf is a tenant capacity of max with errFull as its refusal.
 func limitOf(max int64) func() *TenantLimit {
