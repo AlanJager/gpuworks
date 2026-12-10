@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -38,10 +39,13 @@ func keepBundle(t *testing.T, m *Manager, id string, created time.Time, archive 
 // peerCluster stands in for the member route between managers: a question
 // reaches the other manager's AnswerBundles through the route's bound, a
 // download its OpenBundle. A member in down answers nothing; one in noStream
-// answers questions but fails a download.
+// answers questions but fails a download. Members are asked at once
+// (askMembers), so the route reads and counts under mu; a test changes
+// down, noStream and limit only between calls.
 type peerCluster struct {
 	members  []ClusterMember
 	managers map[uint64]*Manager
+	mu       sync.Mutex
 	down     map[uint64]bool
 	noStream map[uint64]bool
 	limit    int
@@ -63,15 +67,21 @@ func (v peerView) Members(context.Context) ([]ClusterMember, error) {
 }
 
 func (v peerView) AskBundles(_ context.Context, member ClusterMember, question []byte) ([]byte, error) {
+	v.c.mu.Lock()
 	v.c.asked[member.ID]++
-	if v.c.down[member.ID] {
+	down, limit := v.c.down[member.ID], v.c.limit
+	v.c.mu.Unlock()
+	if down {
 		return nil, errors.New("dial: connection refused")
 	}
-	return v.c.managers[member.ID].AnswerBundles(question, v.c.limit)
+	return v.c.managers[member.ID].AnswerBundles(question, limit)
 }
 
 func (v peerView) OpenBundle(_ context.Context, member ClusterMember, id string) (io.ReadCloser, int64, error) {
-	if v.c.down[member.ID] || v.c.noStream[member.ID] {
+	v.c.mu.Lock()
+	refused := v.c.down[member.ID] || v.c.noStream[member.ID]
+	v.c.mu.Unlock()
+	if refused {
 		return nil, 0, errors.New("dial: connection refused")
 	}
 	f, b, err := v.c.managers[member.ID].OpenBundle(id)
