@@ -67,7 +67,7 @@ func needsNVIDIASetup(spec runtime.WorkloadSpec) bool { return !isNonNVIDIASpec(
 
 var ascendSupportPaths = []string{
 	"/dev/davinci_manager", "/dev/devmm_svm", "/dev/hisi_hdc", "/dev/ummu", "/dev/uburma",
-	"/usr/local/Ascend/driver", "/usr/local/dcmi", "/usr/local/bin/npu-smi",
+	"/usr/local/Ascend/driver", "/usr/local/dcmi", "/usr/local/bin/npu-smi", "/usr/lib64/urma",
 	"/etc/ascend_install.info", "/etc/hccn.conf", "/etc/vnpu.cfg",
 }
 

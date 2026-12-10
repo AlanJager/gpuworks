@@ -286,6 +286,11 @@ func doctorAccelerators(ctx context.Context, r *proto.DoctorReport, p gpu.Prober
 	// accelerator tool found (CPU-only node)".
 	vendor := p.Vendor()
 	gpus, err := p.Probe(ctx)
+	if err == nil && gpu.NeedsNUMAFromTopo(gpus) {
+		if topoRaw := p.Topology(ctx); topoRaw != "" {
+			gpu.FillNUMAFromTopo(gpus, topoRaw)
+		}
+	}
 	if held, ok := ctx.Value(doctorHeldFindingsKey{}).(func([]proto.GPUInfo)); ok && held != nil {
 		held(gpus)
 	}

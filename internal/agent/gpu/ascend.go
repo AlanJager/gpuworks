@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,13 +282,48 @@ var ascendSharedDeviceNodes = []string{
 	"/dev/uburma",
 }
 
-// deviceNodeExists is the test seam for the check above; the offline suite
-// must not depend on what the build host happens to have under /dev. A
-// privileged container's own /dev is a copy made at container start, so a
-// device node created later (the driver finishing its init after the agent
-// started) is missing there; statTool checks the host's live /dev instead
-// when CLIs run on it.
-var deviceNodeExists = func(path string) bool {
+// resolveDeviceNodes returns the concrete device node paths for a host path:
+// single device nodes return []string{path}; directory-shaped device trees
+// (such as Ascend 950DT's /dev/uburma/udmac* and /dev/ummu/tid) are expanded
+// to their sorted non-directory entries so nerdctl and Kubernetes CRI device
+// plugins receive concrete device paths instead of a directory. Missing paths
+// and empty directories return nil.
+//
+// Overridden in tests so the offline suite does not depend on the build host's
+// /dev. Uses statTool/readDirTool so a containerized agent inspects the host's
+// live /dev.
+var resolveDeviceNodes = resolveHostDeviceNodes
+
+func resolveHostDeviceNodes(path string) []string {
+	fi, err := statTool(path)
+	if err != nil {
+		return nil
+	}
+	if !fi.IsDir() {
+		return []string{path}
+	}
+	entries, err := readDirTool(path)
+	if err != nil || len(entries) == 0 {
+		return nil
+	}
+	out := make([]string, 0, len(entries))
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		child := filepath.Join(path, entry.Name())
+		if cfi, err := statTool(child); err == nil && cfi.IsDir() {
+			continue
+		}
+		out = append(out, child)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// hostPathExists is the test seam for optional host driver library paths
+// (such as /usr/lib64/urma on Ascend 950DT).
+var hostPathExists = func(path string) bool {
 	_, err := statTool(path)
 	return err == nil
 }
@@ -302,12 +338,22 @@ var deviceNodeExists = func(path string) bool {
 //
 // npu-smi is mounted from wherever the host has it: driver packages put it in
 // /usr/local/bin or /usr/local/sbin (openEuler 24.03, driver 25.5.1).
+// Generation-specific libraries (ascendOptionalDriverMounts, e.g. URMA on
+// Ascend 950DT) are appended read-only only when present on the host.
 func ascendNerdctlDriverMounts() []RuntimeMount {
 	smi := "/usr/local/bin/npu-smi"
 	if p, err := lookCLI("npu-smi"); err == nil && filepath.IsAbs(p) {
 		smi = p
 	}
-	return append([]RuntimeMount{{Source: smi, Target: smi, ReadOnly: true}}, ascendDriverMounts...)
+	mounts := make([]RuntimeMount, 0, 1+len(ascendDriverMounts)+len(ascendOptionalDriverMounts))
+	mounts = append(mounts, RuntimeMount{Source: smi, Target: smi, ReadOnly: true})
+	mounts = append(mounts, ascendDriverMounts...)
+	for _, m := range ascendOptionalDriverMounts {
+		if hostPathExists(m.Source) {
+			mounts = append(mounts, m)
+		}
+	}
+	return mounts
 }
 
 var ascendDriverMounts = []RuntimeMount{
@@ -315,6 +361,10 @@ var ascendDriverMounts = []RuntimeMount{
 	{Source: "/usr/local/Ascend/driver/lib64", Target: "/usr/local/Ascend/driver/lib64", ReadOnly: true},
 	{Source: "/usr/local/Ascend/driver/version.info", Target: "/usr/local/Ascend/driver/version.info", ReadOnly: true},
 	{Source: "/etc/ascend_install.info", Target: "/etc/ascend_install.info", ReadOnly: true},
+}
+
+var ascendOptionalDriverMounts = []RuntimeMount{
+	{Source: "/usr/lib64/urma", Target: "/usr/lib64/urma", ReadOnly: true},
 }
 
 // RuntimeInjectionForDriver implements DriverAwareInjector. A runtime where
@@ -353,8 +403,8 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 		devices = append(devices, runtime.Device{Path: fmt.Sprintf("/dev/davinci%d", idx)})
 	}
 	for _, node := range ascendSharedDeviceNodes {
-		if deviceNodeExists(node) {
-			devices = append(devices, runtime.Device{Path: node})
+		for _, resolved := range resolveDeviceNodes(node) {
+			devices = append(devices, runtime.Device{Path: resolved})
 		}
 	}
 	return RuntimeInjection{

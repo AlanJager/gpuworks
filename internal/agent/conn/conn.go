@@ -519,6 +519,9 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	st.GPUProbeTimedOut = !probeOK && gpu.IsCLIUnresponsive(probeErr)
 	if cliAnswered {
 		st.TopoRaw = c.prober.Topology(ctx)
+		if st.TopoRaw != "" && gpu.NeedsNUMAFromTopo(st.GPUs) {
+			gpu.FillNUMAFromTopo(st.GPUs, st.TopoRaw)
+		}
 	}
 	// Only a runtime whose daemon does the pulling has a proxy to report.
 	if h, ok := c.handlers.(interface {
