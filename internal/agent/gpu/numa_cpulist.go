@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"context"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -22,6 +23,21 @@ type numaNodeCPUs struct {
 
 // loadHostNUMACPULists is the test seam for reading /sys/devices/system/node/node*/cpulist.
 var loadHostNUMACPULists = hostNUMACPULists
+
+// ProbeWithTopology probes the node's accelerators and, when the vendor CLI
+// answered, reads the topology output and fills any unknown NUMANode (< 0)
+// fields before callers observe the inventory. Keeping probe, topology read,
+// and NUMA enrichment in one place ensures status reporting, health findings,
+// partition probes, and doctor all see the same NUMA assignments.
+func ProbeWithTopology(ctx context.Context, p Prober) ([]proto.GPUInfo, string, error) {
+	gpus, err := p.Probe(ctx)
+	if err != nil {
+		return gpus, "", err
+	}
+	topoRaw := p.Topology(ctx)
+	FillNUMAFromTopo(gpus, topoRaw)
+	return gpus, topoRaw, nil
+}
 
 // NeedsNUMAFromTopo reports whether any driver-listed card still lacks a known
 // NUMA node (NUMANode < 0) and can be enriched from topology output.

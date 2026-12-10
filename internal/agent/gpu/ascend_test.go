@@ -530,6 +530,7 @@ func TestAscendInjectionExpandsDeviceDirsAndMountsOptionalURMA(t *testing.T) {
 		"dev/ummu/tid",
 		"dev/uburma/udmac1",
 		"dev/uburma/udmac0",
+		"dev/uburma/subdir/udmac2",
 		"usr/lib64/urma/liburma-udma.so",
 	} {
 		full := filepath.Join(root, rel)
@@ -540,8 +541,8 @@ func TestAscendInjectionExpandsDeviceDirsAndMountsOptionalURMA(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	// Nested directory under /dev/uburma must be skipped.
-	if err := os.MkdirAll(filepath.Join(root, "dev/uburma/subdir"), 0o755); err != nil {
+	// Empty nested directory must not leak into device args.
+	if err := os.MkdirAll(filepath.Join(root, "dev/uburma/emptysub"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 
@@ -559,6 +560,7 @@ func TestAscendInjectionExpandsDeviceDirsAndMountsOptionalURMA(t *testing.T) {
 			"--device", "/dev/davinci0",
 			"--device", "/dev/davinci_manager",
 			"--device", "/dev/ummu/tid",
+			"--device", "/dev/uburma/subdir/udmac2",
 			"--device", "/dev/uburma/udmac0",
 			"--device", "/dev/uburma/udmac1",
 		}
@@ -618,5 +620,33 @@ func TestAscendOptionalURMAMountSkippedWhenAbsent(t *testing.T) {
 	}
 	if !found {
 		t.Fatalf("expected read-only /usr/lib64/urma mount when present: %+v", asc.Mounts)
+	}
+
+	// udocker (ViewHost) also receives the optional /usr/lib64/urma mount from
+	// the same Ascend prober list instead of duplicating paths in udocker.
+	p := &AscendProber{runner: func(_ context.Context, args ...string) (string, error) {
+		switch strings.Join(args, " ") {
+		case "info":
+			return ascendInfo26Sample, nil
+		case "info -m":
+			return "NPU ID  Chip ID  Chip Logic ID  Chip Name\n2  0  0  Ascend 910B4\n", nil
+		default:
+			return "", fmt.Errorf("unexpected args: %v", args)
+		}
+	}}
+	ud := p.RuntimeInjectionForDriver([]int{2}, runtime.TargetNamed("udocker"))
+	found = false
+	for _, m := range ud.Mounts {
+		if m.Source == "/usr/lib64/urma" && m.Target == "/usr/lib64/urma" && m.ReadOnly {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected udocker read-only /usr/lib64/urma mount when present: %+v", ud.Mounts)
+	}
+	withHostPaths(t)
+	ud = p.RuntimeInjectionForDriver([]int{2}, runtime.TargetNamed("udocker"))
+	if len(ud.Mounts) != 0 {
+		t.Fatalf("expected no udocker mounts when /usr/lib64/urma absent: %+v", ud.Mounts)
 	}
 }

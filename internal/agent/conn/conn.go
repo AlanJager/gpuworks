@@ -402,7 +402,7 @@ func (c *Conn) statusLoop(ctx context.Context) {
 // reportStatus collects sysinfo + GPUs and sends a status.node envelope.
 func (c *Conn) reportStatus(ctx context.Context) {
 	sys := c.creds.Simulated.SysInfo(sysinfo.Collect())
-	gpus, probeErr := c.prober.Probe(ctx)
+	gpus, topoRaw, probeErr := gpu.ProbeWithTopology(ctx, c.prober)
 	// Whether the vendor CLI answered, and whether that leaves the node's
 	// accelerators unknown, are two questions. The optional queries below
 	// go on the first; what the server is told goes on the second.
@@ -518,10 +518,7 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	st := proto.NodeStatus{Sys: sys, GPUs: gpus, GPUProbeOK: &probeOK, GPUProbeError: probeError, Images: images, PathUsage: pathUsage, Network: &network}
 	st.GPUProbeTimedOut = !probeOK && gpu.IsCLIUnresponsive(probeErr)
 	if cliAnswered {
-		st.TopoRaw = c.prober.Topology(ctx)
-		if st.TopoRaw != "" && gpu.NeedsNUMAFromTopo(st.GPUs) {
-			gpu.FillNUMAFromTopo(st.GPUs, st.TopoRaw)
-		}
+		st.TopoRaw = topoRaw
 	}
 	// Only a runtime whose daemon does the pulling has a proxy to report.
 	if h, ok := c.handlers.(interface {

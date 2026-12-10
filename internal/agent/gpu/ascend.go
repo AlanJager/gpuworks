@@ -285,9 +285,10 @@ var ascendSharedDeviceNodes = []string{
 // resolveDeviceNodes returns the concrete device node paths for a host path:
 // single device nodes return []string{path}; directory-shaped device trees
 // (such as Ascend 950DT's /dev/uburma/udmac* and /dev/ummu/tid) are expanded
-// to their sorted non-directory entries so nerdctl and Kubernetes CRI device
-// plugins receive concrete device paths instead of a directory. Missing paths
-// and empty directories return nil.
+// recursively to their sorted non-directory entries so nerdctl (which rejects
+// directory `--device` values with "not a device node") and Kubernetes CRI
+// device plugins receive concrete device paths. Missing paths and empty
+// directories return nil; directory read errors are logged as warnings.
 //
 // Overridden in tests so the offline suite does not depend on the build host's
 // /dev. Uses statTool/readDirTool so a containerized agent inspects the host's
@@ -302,21 +303,35 @@ func resolveHostDeviceNodes(path string) []string {
 	if !fi.IsDir() {
 		return []string{path}
 	}
-	entries, err := readDirTool(path)
-	if err != nil || len(entries) == 0 {
-		return nil
-	}
-	out := make([]string, 0, len(entries))
-	for _, entry := range entries {
-		if entry.IsDir() {
-			continue
+	const maxDeviceDirDepth = 8
+	var out []string
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		if depth > maxDeviceDirDepth {
+			slog.Warn("ascend device directory recursion limit reached", "vendor", accelerator.VendorAscend, "path", dir)
+			return
 		}
-		child := filepath.Join(path, entry.Name())
-		if cfi, err := statTool(child); err == nil && cfi.IsDir() {
-			continue
+		entries, err := readDirTool(dir)
+		if err != nil {
+			slog.Warn("failed to read ascend device directory", "vendor", accelerator.VendorAscend, "path", dir, "err", err)
+			return
 		}
-		out = append(out, child)
+		for _, entry := range entries {
+			child := filepath.Join(dir, entry.Name())
+			isDir := entry.IsDir()
+			if !isDir && entry.Type()&os.ModeSymlink != 0 {
+				if cfi, err := statTool(child); err == nil && cfi.IsDir() {
+					isDir = true
+				}
+			}
+			if isDir {
+				walk(child, depth+1)
+				continue
+			}
+			out = append(out, child)
+		}
 	}
+	walk(path, 0)
 	sort.Strings(out)
 	return out
 }
@@ -326,6 +341,16 @@ func resolveHostDeviceNodes(path string) []string {
 var hostPathExists = func(path string) bool {
 	_, err := statTool(path)
 	return err == nil
+}
+
+func ascendOptionalHostMounts() []RuntimeMount {
+	var mounts []RuntimeMount
+	for _, m := range ascendOptionalDriverMounts {
+		if hostPathExists(m.Source) {
+			mounts = append(mounts, m)
+		}
+	}
+	return mounts
 }
 
 // ascendNerdctlDriverMounts are the host driver/DCMI paths that the Ascend
@@ -345,14 +370,11 @@ func ascendNerdctlDriverMounts() []RuntimeMount {
 	if p, err := lookCLI("npu-smi"); err == nil && filepath.IsAbs(p) {
 		smi = p
 	}
-	mounts := make([]RuntimeMount, 0, 1+len(ascendDriverMounts)+len(ascendOptionalDriverMounts))
+	opt := ascendOptionalHostMounts()
+	mounts := make([]RuntimeMount, 0, 1+len(ascendDriverMounts)+len(opt))
 	mounts = append(mounts, RuntimeMount{Source: smi, Target: smi, ReadOnly: true})
 	mounts = append(mounts, ascendDriverMounts...)
-	for _, m := range ascendOptionalDriverMounts {
-		if hostPathExists(m.Source) {
-			mounts = append(mounts, m)
-		}
-	}
+	mounts = append(mounts, opt...)
 	return mounts
 }
 
@@ -389,6 +411,7 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 		}
 		base.Env[accelerator.AscendEnvRTVisibleDevices] = visible
 		base.Env[accelerator.AscendEnvNPUVisible] = visible
+		base.Mounts = append(base.Mounts, ascendOptionalHostMounts()...)
 		return base
 	}
 	// A runtime with the vendor's plugin, or one nothing is known about,

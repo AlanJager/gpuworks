@@ -1,6 +1,7 @@
 package gpu
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -164,5 +165,39 @@ func TestHostNUMACPUListsReadsSysfsUnderHostRoot(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("hostNUMACPULists() = %+v, want %+v", got, want)
+	}
+}
+
+type topoOnlyProber struct {
+	FixedProber
+	topo string
+}
+
+func (p *topoOnlyProber) Topology(context.Context) string { return p.topo }
+
+func TestProbeWithTopologyEnrichesNonAscendKunlunP800(t *testing.T) {
+	topoRaw, err := os.ReadFile(filepath.Join("..", "..", "..", "pkg", "topoparse", "testdata", "xpu-smi-topo-p800.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := &topoOnlyProber{
+		FixedProber: FixedProber{
+			VendorName: "kunlun",
+			GPUs: []proto.GPUInfo{
+				{Index: 0, Vendor: "kunlun", ArchID: "p800", NUMANode: -1, Healthy: true},
+				{Index: 1, Vendor: "kunlun", ArchID: "p800", NUMANode: -1, Healthy: true},
+			},
+		},
+		topo: string(topoRaw),
+	}
+	gpus, raw, err := ProbeWithTopology(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if raw != string(topoRaw) {
+		t.Fatalf("topoRaw mismatch")
+	}
+	if len(gpus) != 2 || gpus[0].NUMANode != 0 || gpus[1].NUMANode != 0 {
+		t.Fatalf("Kunlun P800 GPUs = %+v, want NUMANode=0 on both cards from xpu-smi topo", gpus)
 	}
 }
