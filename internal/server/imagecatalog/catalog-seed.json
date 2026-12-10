@@ -1,7 +1,7 @@
 {
   "schema_version": 7,
-  "catalog_version": "2026-12-10.8ad02d1a",
-  "sha256": "cc83e73a75c25e7f740e392bd5176e9f2250366fbd7b8ea5f0f147b5df1efaa1",
+  "catalog_version": "2026-12-10.ac73dc39",
+  "sha256": "04f21e71c483457f87d2b6389104a0666d8d96f60d93f82b88beb468c4bbd5c7",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -370,6 +370,26 @@
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama.cpp-b12631-r1"
           ],
           "notes": "Apple silicon 的 llama.cpp 档，与 b11617 档并存（Qwen3.8-Flash-Next 的 Mac 模板仍用 b11617，它在那一档上实测过）。上游 b12600 起支持 Inkling 2 Mini（inkling2_loop， ggml-org/llama.cpp PR #32694），b12611 修正循环层共享 slot 时漏掉逐专家 scale （#32704）；Inkling 2 Mini 的 Mac 模板用这档。 构建：build/host-envs/build.sh llama.cpp b12631 r1。"
+        }
+      ]
+    },
+    {
+      "name": "qwen4_fast · CUDA",
+      "engine": "callable",
+      "purpose": "inference",
+      "framework": "cuda",
+      "versions": [
+        {
+          "name": "cuda12.8-qwen4fast0.4.0-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1",
+          "engine_version": "0.4.0",
+          "framework_version": "12.8",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1"
+          ],
+          "registry_digest": "sha256:0cdb8b0983b348bb9d91b5e7aff9e7d7de5e302f8971c9e294744be0e545529f",
+          "auto_select": "manual"
         }
       ]
     },
