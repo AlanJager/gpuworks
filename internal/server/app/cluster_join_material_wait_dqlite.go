@@ -40,8 +40,19 @@ func (e *materialOfSource) Unwrap() error { return e.err }
 // its way fails with the step and the source it waited for: a finished join
 // has its material (ADR 0095 decision 17).
 func awaitJoinedMaterials(ctx context.Context, session *ClusterRaftSession, cfg Config) (bool, error) {
+	// One store for every check: it borrows the session's database, so it is
+	// opened once and never closed here (closing would close the session's
+	// pools).
+	var st *store.Store
 	return awaitJoinedMaterialsWith(ctx, func(ctx context.Context) (bool, error) {
-		return checkJoinedMaterialReadiness(ctx, session, cfg)
+		if st == nil {
+			opened, ready, err := openJoinedMaterialStore(ctx, session)
+			if opened == nil {
+				return ready, err
+			}
+			st = opened
+		}
+		return checkJoinedMaterialReadiness(ctx, st, session, cfg)
 	})
 }
 

@@ -21,18 +21,16 @@ import (
 // checkJoinedMaterialReadiness proves the current consumer files on this
 // member and the current canonical bytes on a majority of live members.
 // A database pointer or an earlier transfer receipt is never sufficient.
-func checkJoinedMaterialReadiness(ctx context.Context, session *ClusterRaftSession, cfg Config) (bool, error) {
+// st is the joined member's store, opened by openJoinedMaterialStore once
+// for every check of one join; it borrows the session's database, which
+// stays the session's to close.
+func checkJoinedMaterialReadiness(ctx context.Context, st *store.Store, session *ClusterRaftSession, cfg Config) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
-	if session == nil || session.db == nil || session.info.EnrollmentOrigin == "" || session.materialServer == nil {
+	if st == nil || session == nil || session.db == nil || session.info.EnrollmentOrigin == "" || session.materialServer == nil {
 		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
 		return false, nil
-	}
-	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
-	if err != nil {
-		recordCandidateProofStage(ctx, proofStageJoinedStore, err)
-		return materialReadinessFailure(ctx, err)
 	}
 	bundle, err := readEnrollmentBundle(cfg.DataDir, false)
 	if err != nil || bundle == nil || bundle.info.ClusterID != session.info.ClusterID || bundle.info.CAFingerprint != session.info.CAFingerprint || bundle.info.Protocol != session.info.Protocol || bundle.info.PublicURL != session.info.EnrollmentOrigin {
@@ -45,6 +43,25 @@ func checkJoinedMaterialReadiness(ctx context.Context, session *ClusterRaftSessi
 		return materialReadinessFailure(ctx, err)
 	}
 	return checkJoinedStoreMaterialReadiness(ctx, st, bundle, session.db.ID, cfg)
+}
+
+// openJoinedMaterialStore opens the store a join's material checks read. A
+// failure is the check's answer at the joined_store step.
+func openJoinedMaterialStore(ctx context.Context, session *ClusterRaftSession) (*store.Store, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, false, err
+	}
+	if session == nil || session.db == nil {
+		recordCandidateProofStage(ctx, proofStageInputsIncomplete, nil)
+		return nil, false, nil
+	}
+	st, err := store.OpenJoinedMemberStore(ctx, session.db, bus.New())
+	if err != nil {
+		recordCandidateProofStage(ctx, proofStageJoinedStore, err)
+		ready, err := materialReadinessFailure(ctx, err)
+		return nil, ready, err
+	}
+	return st, false, nil
 }
 
 // checkJoinedStoreMaterialReadiness proves material bytes using a Store that
