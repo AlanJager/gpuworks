@@ -169,7 +169,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		}
 		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageReceivedManifest, err)
+			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		consumerStarted := candidateProofStart(ctx)
 		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
@@ -230,7 +230,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		// recording wrappers would otherwise take first.
 		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageRecheckReceivedManifest, err)
+			return fail(proofStageRecheckReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
 			return fail(proofStageRecheckConsumerReferences, err)
