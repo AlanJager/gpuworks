@@ -53,7 +53,7 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
    3. 第一个管理员有两条路，都由决策 1 的代码设角色，角色只在一处设置：建租户的请求体可带可选的 `admin: {username, password?, display_name?}`，在建租户的同一个事务里按 `POST /api/v1/users` 的规则建这个账号，再按 `grant-admin` 的规则让它成为管理员，任何一步被拒都什么也不建，拒绝码与那两条路由相同；或者先建租户，再用 `POST /api/v1/users?tenant_id=` 与 `grant-admin?tenant_id=`。
    4. 能建多少个租户由一张只由编译模块推送的表 `tenant_capacity@1` 决定：`{max_tenants, refuse}`，`max_tenants` 是整数或 `null`（这一方不设上限），数的是全部租户（默认租户在内），`refuse` 是超出时给出的通知 `{code, params}`，码按推送方的声明。几方都推时取最小的 `max_tenants`，用那一方的 `refuse`。没有人推时不设上限。判断在建租户的写事务里数租户行，超出时回 409，码与参数就是 `refuse`。这张表只限制新建：调低到已有的租户数之下，已有的租户一个也不动。列表的 `can_create` 与 `create_refusal` 由同一个判断算出，所以控制台在提交之前就显示拒绝。这里只说容量，不说为什么有这个容量。
    5. 建租户是一项变更，不是增长：平台被限制（只读或锁定）时按变更拒绝，`create_refusal` 同样给出这条拒绝；计数上限（ADR 0102）与节点的扣留不管它，一个新租户不占任何资源。
-   6. 建第一个非默认租户的那个流程把 `tenancy` 标记与 `ux.db`、`stats.db` 的记录提到 2（决策 8.2），并记下「后果」里的自增高水位，都在回答 201 之前。
+   6. 建第一个非默认租户的那个流程把 `tenancy` 标记与 `ux.db`、`stats.db` 的记录提到 2（决策 8.2），都在回答 201 之前。它不记自增高水位：主库的自增序列在 serve 打开时按独立库的行提升（见「后果」里的修订）。
    7. 租户页在开源控制台里，按控制台清单里是否给出 `tenants.manage` 显示，不看角色。页面不做任何判断：能不能建、拒绝什么、上限多少，都来自 server 的 DTO。
 
 ## 扩展等级
@@ -77,6 +77,7 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
 - 第一个非默认租户可以建之前，决策 1、2、7 与决策 8 的三条都要在同一个发布里。
 - 建租户的流程在建第一个非默认租户时就把 `ux.db` 与 `stats.db` 的记录提到 2，不等下一次启动：否则这之间回滚，更早的版本仍会打开已经有第二个租户的记录的文件。这一步要有测试。
 - 决策 8.2 认不出恢复到建第二个租户之后的快照：主库与独立库的记录都是 2，可恢复把主库的自增序列退回快照时的值，之后新建的部署与 key 会重新用上独立库里别的租户的记录所点名的 id（ADR 0094 决策 7.4 说的风险）。这一处由建租户的那一组补上，与建租户的接口一起落地：独立库在 `tenancy` 记录旁记下主库各张表的自增高水位（独立库不在快照里，恢复不会把它退回去）；serve 打开时，主库哪张表的序列低于记下的高水位，就在一个事务里把它提上去，不拒绝启动，也不要运维做什么。测试恢复到建第二个租户之后的快照：不重用任何 id，再打开一次什么都不改。哪张表的 id 不是自增序列给的、提不上去，就停下来另作决定。
+- 修订上一条（2026-12-10）：高水位不在建租户时记下，也不记在独立库里，而在 serve 打开时从独立库的行读出。建租户时记下的高水位漏掉此后才发出的 id，而之后新建的部署、key 与账号正是恢复后会被重用的那些；从行读出是准确的，也不怕崩溃，因为没有一条要和行一起写下的记录。做法：serve 打开时，在记录请求、发出任何 id 之前，读出 `ux.db` 与 `stats.db` 的行点名的最大部署、API key 与账号 id，在一个写事务里把主库 `deployments`、`api_keys`、`users` 的自增序列提到不低于它们；都不低时什么也不写，所以再打开一次什么都不改。不论有几个租户都这样做。每个最大值都是一次索引查找：`ux.db` 每天的请求表为此加 `user_id` 索引，`stats.db` 的六张部署汇总表加 `(deployment_id, 时间)` 索引，都是附加的，不改 schema 版本。保留期删掉的行不影响：没有存活的行点名的 id，重用无害。三张表都是 AUTOINCREMENT（有 `sqlite_sequence` 行）；哪张不是，启动以错误停下。集群里每个成员从自己的独立库读出最大值，经唯一的写入者提升，从不直接写主库。集群恢复不带独立库（恢复要求目标数据目录为空，其他成员从空目录重新加入，归档里没有 `ux.db` 与 `stats.db`），所以这个缺口在集群上不存在。
 - 只有默认租户时，从这个版本回滚到更早的版本不用动 `ux.db` 与 `stats.db`。建过第二个租户之后，更早的版本拒绝打开它们，回滚要按回滚文档移开，丢掉其中的历史：这是 ADR 0094 决策 7.4 选定的做法，拒绝靠旧版本已有的 schema 版本检查。
 - 会话与平台令牌带租户之后，非默认租户的凭证就能用了，而租户范围动作（ADR 0101 决策 1）的处理器还没有都只在调用方的租户里读写。建第一个非默认租户之前，每个租户范围动作的处理器都要做到这一点；已知还没有做到的：
   - `logs.read` 的日志搜索、上下文与直方图（`/api/v1/logs/…`）读所有租户的实例的日志；
@@ -97,4 +98,5 @@ ADR 0094 第 3 步让会话、凭证与登录带租户，并允许建第一个�
   3. `internal/server/datafloor` 判定地板与拒绝；`selfinstall` 的 `WithReleaseGuard`（`gpuworks upgrade`，在已是目标或超前于渠道的判断之后、`--force` 与 `--check` 之前）与 `InServiceDatabase.ReleaseGuard`（控制台升级）；`server_versions.go` 的 `reason: "data"`（经 `ServerSettings.ReleaseRefusedByData` 问控制台升级用的同一判定）；409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`。
 - 决策 1、2 已实施（2026-12-10）：路由在 `api/users_role.go`（`grant-admin`、`revoke-admin`）与 `api/users_create.go`（建账号、重置密码），store 的 `TenantStore.GrantAdmin`、`RevokeAdmin`（`store/account_role.go`）与 `CreateLocalUser`、`ResetUserPassword`（`store/account_create.go`）；`?tenant_id=` 由 `api/users_tenant.go` 的 `accountTenant` 一处解析，每条 `/users…` 路由经它取租户句柄，`store.TenantByID` 读租户；码 `PLATFORM_ADMIN_ROLE_FIXED`、`TENANT_NOT_FOUND`、`USERNAME_INVALID`、`OWN_PASSWORD_RESET`、`LOCAL_ADMIN_PASSWORD_RESET`。账号 DTO 的 `actions` 加 `can_grant_admin` 与 `can_revoke_admin`，由 `store.AccountViews` 算出。账号列表带 `page` 或 `page_size` 时经 `TenantStore.UserPage` 只读那一页与租户的账号数。
 - 「后果」里的放行清单已实施（2026-12-10）：`auth/action_tenants.go` 的 `tenantActions`，`Claims.Ceiling` 对非默认租户的调用方拒绝清单外的动作（`ACTION_NOT_ALLOWED`，先于级别），放行路径零分配；`api/tenant_allowlist_routes_test.go` 对路由清单里的每一条核心路由，以租户 2 的管理员与成员各问一次，清单外的动作都回答 `ACTION_NOT_ALLOWED`。清单上的每个动作在 `auth/action_tenants_test.go` 的 `tenantActionProofs` 里点名证明它只在调用方租户里读写的测试，测试检查这些测试存在；还不在清单上的租户与目录范围动作列在 `pendingTenantActions`，两者合起来恰好是全部租户与目录范围动作。现在在清单上的：部署、实例、评测、批量任务的读与经 key 提交（`batches.read`、`batches.submit`）、账号（`users.read`、`users.manage`）、平台令牌与 `limits.read`。
+- 「后果」里自增序列的提升已实施（2026-12-10）：`app/data_file_ids.go` 的 `readyDataFiles` 在 `openRequestSinks` 里先做决策 8.2 的检查，再读 `uxstore` 与 `statsdb` 的 `NamedIDs`（`internal/sqliteutil/named_ids.go`），调 `store.RaiseIDSequences`（`store/id_sequences.go`）。测试 `app/data_file_ids_test.go` 的 `TestReadyDataFilesKeepsARestoredDatabaseFromGivingTheFilesIDsOut`（恢复到建第二个租户之后的快照，含一个成员的文件点名别人没有的 id），查询计划测试在两个库的 `named_ids_test.go`。
 - 决策 3 到 6 尚未实施。

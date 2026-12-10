@@ -93,10 +93,11 @@ type CreatedTenant struct {
 // them (ErrUsernameInvalid, ErrDisplayNameInvalid, auth.ErrPasswordPolicy),
 // its password hashed outside the transaction. Inside it, in order:
 //
-//   - the tenant capacity limit returns (nil for none) is judged against
-//     the tenants counted in the transaction; a creation past it is
-//     refused with an error wrapping ErrTenantCapacityReached and the
-//     limit's Refuse (decision 11.4). It never touches existing tenants;
+//   - the tenant capacity limit returns (nil, or a nil limit, for none) is
+//     judged against the tenants counted in the transaction; a creation
+//     past it is refused with an error wrapping ErrTenantCapacityReached
+//     and the limit's Refuse (decision 11.4). It never touches existing
+//     tenants;
 //   - a slug another tenant has is ErrTenantSlugTaken, the unique index
 //     behind the check;
 //   - the tenant is inserted, then the administrator as a member and its
@@ -130,7 +131,7 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 	var out CreatedTenant
 	err = s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		out = CreatedTenant{}
-		if l := limit(); l != nil {
+		if l := tenantLimit(limit); l != nil {
 			var count int64
 			if err := tx.Model(&Tenant{}).Count(&count).Error; err != nil {
 				return err
@@ -168,4 +169,12 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 		return CreatedTenant{}, err
 	}
 	return out, nil
+}
+
+// tenantLimit is the limit limit returns, nil for a nil limit.
+func tenantLimit(limit func() *TenantLimit) *TenantLimit {
+	if limit == nil {
+		return nil
+	}
+	return limit()
 }
