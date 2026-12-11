@@ -904,7 +904,7 @@ Outdated mount options of a mounted storage: the node reports the options it mou
 
 [Decision record](0116-storage-remount-on-demand.md) · 2026-12-03
 
-**Status** Proposed
+**Status** Proposed; 2026-12-10 addition to decision 5 (a peer model copy refused for a remount retries once, GWKS-1048), implemented with the fix
 
 ## ADR 0117
 
@@ -992,7 +992,7 @@ A peer transfer (image or model) is held by the process or term that coordinates
 
 [Decision record](0127-peer-copy-ownership.md) · 2026-12-05
 
-**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) proposed, implemented with the fix
+**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented with the fix
 
 ## ADR 0128
 
@@ -1320,7 +1320,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 56d9667d04f643906be7a793831e30be0f755860d168a3e976142ead0253728a ## ADR 0115 -->
 
-<!-- translation-source-sha256: dcef3413e3283e4e60f2a94a0008c7f7014907ccfbc62dfcdbd8d2473afb87c8 ## ADR 0116 -->
+<!-- translation-source-sha256: ef3620c509e9e71a5fe2ee7a74f8082d2fffb304c9b5f446cc95d291bf1ca440 ## ADR 0116 -->
 
 <!-- translation-source-sha256: 098daccc60626fe379b72cfb6f35128a892acba54bd66e2bb51f3a211584fcc6 ## ADR 0117 -->
 
@@ -1342,7 +1342,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 
-<!-- translation-source-sha256: 6300a0b4339f5b25d05c923d30953ee6cb6f6b9d311b0db0ba24d9fd6bcdab90 ## ADR 0127 -->
+<!-- translation-source-sha256: 1ba67f1f58547052c66b32dfaf40f5897878010b253395172f393ec74cb233fa ## ADR 0127 -->
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 

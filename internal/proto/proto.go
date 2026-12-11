@@ -533,6 +533,9 @@ type ImageNodeStatus struct {
 	Source           string `json:"source,omitempty"`
 	Message          string `json:"message,omitempty"`
 	ImageID          string `json:"image_id,omitempty"`
+	// TransferErrorCode is the code of a peer copy's failure the target
+	// reports (IsPeerTargetErrorCode); message is its English fallback.
+	TransferErrorCode string `json:"transfer_error_code,omitempty"`
 }
 
 // Path usage kinds that measure a storage: its directory or mount point on the

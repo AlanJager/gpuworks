@@ -776,6 +776,10 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	if st.State == ImageStatePresent || (st.State == ImageStateFailed && current.TransferErrorCode == messages.ErrorPeerTargetUnconfirmed) {
 		updates["transfer_error_code"] = ""
 	}
+	// A peer copy's target says why it failed (GWKS-1048).
+	if st.State == ImageStateFailed && current.Source == "peer" && st.TransferID != "" && peerTargetReportReplaces(current.TransferErrorCode) {
+		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	}
 	if st.State == ImageStatePresent || st.State == ImageStateFailed {
 		updates["transfer_id"] = ""
 		completedID := st.TransferID
