@@ -22,11 +22,14 @@
 1. **关键文件分两档，档位登记在成员数据登记表里，是类别定义的一部分。** `memberdata` 的每个类别声明自己的档位，新增类别必须声明；代码里不再按类别名分支判断「会不会关闭」。
    - **信任根档**：`master-secret`、`member-identity`、`ssh-host-keys`、`agent-override`。前三类决定一个成员是不是它声称的成员、能不能解密复制的密钥、该信任哪台主机；`agent-override` 决定每个 GPU 节点上以 root 运行的程序，它的唯一校验是放在同一目录里的清单（`agentbin` 的 manifest），没有数据库行可作授权依据。静默降级就是安全缺口（ADR 0120 决策 7.3）。`agent-override` 的行为与今天相同：差别是否定结论；就绪的成员已经装好各来源发布的覆盖（资格确认的 `installed_paths`），所以 `agentbin` 回退到内嵌二进制只发生在没有放置覆盖的时候，不会因为某个成员缺字节而在成员之间给出不同的程序。
    - **数据档**：`catalog-package`、`runtime-asset`、`offline-image`、`benchmark-input`、`benchmark-detail`、`model-logo`、`batch-file`。它们的每一项都由复制库里的一行命名并给出摘要（或按内容命名），读的一方按摘要核对即可信任字节：数据库是信任根，成员之间是固定指纹的双向 TLS。
-   - **秘密不出本成员。** 主密钥与成员身份的字节从不复制进 `material-replicas/`、从不经成员接口提供；清单里这两类只有路径、长度与摘要。主密钥由接收方拿自己的副本比较摘要（`ReceiveCheckOnly`），成员身份只由本成员对照自己的发布检查（`ReceiveOwnIdentity`）。持有者的接口（`GET /_cluster/material-replicas/{摘要}` 与决策 4 的包归档接口）按调用方与档位授权：调用方出示集群 CA 签发的客户端证书（固定指纹的双向 TLS），持有者在自己的复制库读里核对证书的公钥：
-     - 没有被吊销的当前成员：可以读数据档与 `ssh-host-keys`、`agent-override` 的摘要；
-     - 已领取、未吊销的准入，还不是数据库成员的加入者（ADR 0137 决策 19 的基准线）：只能读数据档的摘要；
-     - 被吊销的密钥、未领取的邀请、别的集群的证书：403；
-     - 主密钥与成员身份的摘要对任何调用方都不提供（它们本来就不在规范副本里）。
+   - **秘密不出本成员。** 主密钥与成员身份的字节从不复制进 `material-replicas/`、从不经成员接口提供；清单里这两类只有路径、长度与摘要。主密钥由接收方拿自己的副本比较摘要（`ReceiveCheckOnly`），成员身份只由本成员对照自己的发布检查（`ReceiveOwnIdentity`）。今天这两类的字节被复制进每个成员的规范副本，任何已准入的成员都能从对端读到对端的私钥（GWKS-1107）。
+   - **持有者接口的授权**（`GET /_cluster/material-replicas/{摘要}` 与决策 4 的包归档接口），判定放在路由的鉴权层，不放在取回的回调里。调用方出示集群 CA 签发的客户端证书（固定指纹的双向 TLS），持有者用 `trust.VerifyMember` 得到公钥指纹并核对证书的主机名，再按摘要的档位判断：
+     - **数据档的摘要**：调用方的指纹有一条已领取、未吊销的准入就放行，用 `store.ClusterAdmissionForVerifiedKey`（单语句快照读，带 `revoked_at IS NULL`，不进写队列）。数据库成员也有准入行，所以这一条同时覆盖当前成员与还不是数据库成员的加入者（ADR 0137 决策 19 的基准线）。基准线导出路由用同一个谓词。不用 `GrantClusterMaterials`：它每次是一次多数确认的写，按文件取回时每次一写违反规模规则，写不进去时（正是加入者最需要读的时候）也会失败。
+     - **`ssh-host-keys`、`agent-override` 与清单文件的摘要**：调用方必须是当前数据库成员，照旧用 `GrantClusterMaterials` 授权；这些读频率低，属于信任根档的复制与核对。
+     - **主密钥与成员身份的摘要**：对任何调用方都不提供，它们本来就不在规范副本里。
+     - 没有准入行、被吊销、别的集群的证书，或只有准入的调用方请求信任根档的摘要：403，码 `MATERIAL_READ_FORBIDDEN`，不透露这个摘要在不在本机；复制库读失败：503，带「无结论」的拒绝头。
+     - 每个准入指纹同时至多 4 个在途读，超出回 429 与 `Retry-After`，与基准线导出的计数分开。
+     - 这两个接口属于 `cluster_management` 路由类（ADR 0109 2026-12-10 补充），业务关闭时照常挂载，登记在全量路由清单里。
    - **SSH 主机密钥移进复制库之后**（ADR 0143，提议中）：`ssh-host-keys` 类别留在只追加的类别列表里、仍是信任根档，但不再登记路径；原来的 `ssh-hostkeys.json`、`compshare-hostkeys.json` 导入一次后改名为 `*.imported`，登记为仅本成员。`stats.db` 一行的理由改为：汇总已移进复制库，卡时与容量仍在本成员。三行与 ADR 0143 的实施同一改动。在那之前，`ssh-hostkeys.json` 由本进程首次信任（TOFU）时改写：改写方在内存里记下自己写出的摘要，自检时当前字节的摘要等于本进程最近一次写出的摘要，就是待重新发布，不是否定结论；其他差别照旧是否定结论。
 
 2. **清单的类别列表不变，文件只列信任根档；资格确认只覆盖信任根档。**
@@ -43,7 +46,7 @@
    - **第一个成员的传输策略是信任根，但不复制（GWKS-1092）。** 文件属于哪一类，由登记表里覆盖它的最具体的路径决定。`gpuworks.db.dqlite/.transport/policy.json` 与写入方的临时文件 `.transport-policy-*` 登记为新的种类「本成员由复制库推出的信任根，不复制」，与加入成员的 `gpuworks.db.join/transport-policy.json` 同一种类，不进清单。它的守卫写在登记行的理由里，就是写入方本身：每秒按复制库的准入记录重建（`RefreshTransportAuthorization`）；发布要求修订号逐一递增、权威不变、来源修订号不减、吊销墓碑不丢、移除的密钥必须吊销（`identity.PublishTransportPolicy`）；磁盘上的文件与复制库在不安全的方向上不一致时，刷新失败并以 `transport_refresh_refused` 关闭成员。比较已发布清单与当前扫描时，两边都只取当前登记表算作信任根档的条目。证书续期改写 `member.pem` 仍是成员身份，另单处理。
 
 4. **数据档按「应有集合」在后台补齐，由缺字节的成员自己去取。**
-   - **应有集合**是 `[]wantedMaterial`，每项是类别、取回单位的键与消费路径。取回单位按类别：
+   - **应有集合**是 `[]wantedMaterial`，每项是类别、取回单位的键、消费路径与字节数（包为整棵树的字节数）；它有固定的 JSON 形式，两端含义相同，基准线导出直接用它（ADR 0137 决策 19）。分词器的前缀在推导时经持有者解析成完整摘要，解析不了或有歧义的不进集合，记为缺口。取回单位按类别：
      | 类别 | 键 | 取回单位与核对 |
      |---|---|---|
      | `offline-image` | 行上的 `offline_blob_sha256` | 单个文件，按摘要 |
@@ -99,6 +102,7 @@
 
 | 单 | 结果 |
 |---|---|
+| GWKS-1107 | 决策 1：主密钥与成员身份不进规范副本、不经接口提供，持有者接口按档位与准入授权 |
 | GWKS-1105 | 决策 2、4 解决三个场景：有成员停机、全员在线（接收方不再检查消费引用，数据档不进清单与资格确认）、字节只在规范副本里（补齐先从本机安装并补写副本索引，其余成员从它取回）；目录包按包摘要取回 |
 | GWKS-1098 | 决策 2、4、5 解决；执行时有界等待后以 `BENCHMARK_TOKENIZER_UNAVAILABLE` 失败 |
 | GWKS-869 | 决策 2、4 解决 |
@@ -146,13 +150,13 @@
 - 集群备份在本机缺数据档文件时先在期限内取回；仍缺的不进归档，命令输出逐个列出（类别、键、`MATERIAL_NOT_ON_THIS_MEMBER`），备份不因此失败；从它恢复不因此拒绝，恢复后由补齐取回。
 - 资格确认核对的文件变少，耗时下降。
 - 信任根档的行为不变；主密钥与成员身份的字节不再离开本成员。
-- 新增码 `MATERIAL_NOT_ON_THIS_MEMBER`、`MATERIAL_TRANSFER_INTERRUPTED`、`BENCHMARK_TOKENIZER_UNAVAILABLE`，自述缺口 `material_unstable`，指标 `gpuworks_cluster_material_missing`、`gpuworks_cluster_material_missing_oldest_seconds`，各有 en/zh 文案；删除码 `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`。
+- 新增码 `MATERIAL_NOT_ON_THIS_MEMBER`、`MATERIAL_TRANSFER_INTERRUPTED`、`MATERIAL_READ_FORBIDDEN`、`BENCHMARK_TOKENIZER_UNAVAILABLE`，自述缺口 `material_unstable`，指标 `gpuworks_cluster_material_missing`、`gpuworks_cluster_material_missing_oldest_seconds`，各有 en/zh 文案；删除码 `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`。
 
 ## 测试计划
 
 - 登记表：每个类别都声明了档位，档位只有两种；去掉一个类别的档位时测试失败。取回保证：遍历登记表里的每个数据档类别，本机缺字节、没有持有者时得到 `*memberdata.NotHeldError`，从不关闭成员。
 - 结果集合：数据档的每种发现（缺失、摘要不符、清单没列出、引用越界、行形状不对）在单测里都不关闭成员；信任根档（含 `agent-override`）的同样发现都关闭。
-- 副本接口：主密钥与成员身份的摘要对其他成员回 404，它们不在 `material-replicas/` 里；被吊销的成员读任何摘要都被拒绝；已领取准入、还不是数据库成员的加入者能读数据档摘要，读 `ssh-host-keys`、`agent-override` 的摘要被拒绝；未领取的邀请被拒绝。
+- 副本接口（GWKS-1107 的回归）：三成员各自的 `cluster-enrollment/`、加入成员的 `gpuworks.db.join/member.key` 与第一个成员的 `gpuworks.db.dqlite/.transport/*` 都在场，主密钥与这些成员身份文件的摘要不在任何成员的 `material-replicas/` 里，对其他成员回 403 `MATERIAL_READ_FORBIDDEN`；同一准入超过 4 个在途读时回 429；被吊销的成员读任何摘要都被拒绝；已领取准入、还不是数据库成员的加入者能读数据档摘要，读 `ssh-host-keys`、`agent-override` 的摘要被拒绝；未领取的邀请被拒绝。
 - 三成员、真实数据库辅助程序、严格模式（`make test-dqlite-engine`），场景沿用 GWKS-1105 的复现：
   - 全员在线导入目录包、新增离线镜像：没有一个成员关闭，三个成员在3 个完整同步内都持有文件；
   - 来源在引用提交之后、字节送到 B 之后、B 安装与写副本索引之前停机：B 从本机副本安装，C 在 3 个完整同步内从 B 取回，没有成员关闭；
