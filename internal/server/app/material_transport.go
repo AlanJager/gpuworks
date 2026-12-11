@@ -320,7 +320,8 @@ func validMaterialDigest(digest string) bool {
 // it could not commit its own material grant in time.
 // materialRefusalNotStarted: the member is still closed and has no receiver
 // yet, as after a restart. materialRefusalInterrupted: its check was
-// interrupted before it concluded, as by a database leadership change.
+// interrupted before it concluded, as by a database leadership change, or
+// it stopped taking the request, as when it withdraws its material requests.
 const (
 	materialRefusalHeader        = "X-Gpuworks-Material-Refusal"
 	materialRefusalAuthorization = "authorization-unavailable"
@@ -335,9 +336,10 @@ const (
 // that its database is partitioned from this member.
 //
 // code is the manifest receiver's refusal code (ADR 0095 decision 6): read
-// from its header, MATERIAL_MANIFEST_INTERRUPTED whenever the refusal is
-// labelled as reaching no verdict, and empty for an answer without one (an
-// older receiver, or another route).
+// from its header; for a refusal labelled as reaching no verdict,
+// MATERIAL_TRANSFER_INTERRUPTED when a push receiver says so (ADR 0148
+// decision 9) and MATERIAL_MANIFEST_INTERRUPTED otherwise; empty for an
+// answer without one (an older receiver, or another route).
 type materialReceiverStatus struct {
 	status       int
 	text         string
@@ -366,6 +368,9 @@ func newMaterialReceiverStatus(response *http.Response, text string) *materialRe
 	status.unauthorized = status.unauthorized || response.StatusCode == http.StatusTooManyRequests
 	if response.StatusCode == http.StatusServiceUnavailable {
 		switch code := response.Header.Get(materialManifestRefusalHeader); {
+		case status.unauthorized && code == messages.ErrorMaterialTransferInterrupted:
+			// A push the receiver stopped taking (ADR 0148 decision 9).
+			status.code = code
 		case status.unauthorized:
 			status.code = messages.ErrorMaterialManifestInterrupted
 		case knownMaterialManifestRefusal(code):

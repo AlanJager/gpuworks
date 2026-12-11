@@ -51,7 +51,8 @@ func TestMaterialPushTakesOnlyManifestsTheirTrustRootsAndHeldCopies(t *testing.T
 			r.Header[name] = values
 		}
 		w := httptest.NewRecorder()
-		return admitMaterialPush(w, r, h, clusterID, from, digest, now), w
+		taken, _ := admitMaterialPush(w, r, h, clusterID, from, digest, now)
+		return taken, w
 	}
 	refused := func(name string, w *httptest.ResponseRecorder) {
 		t.Helper()
@@ -230,8 +231,8 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 	// Each push of the transit it takes lengthens it to one interval past
 	// that push, for the sender's reads too.
 	h, t0 = start()
-	if !h.takeTransitPush(sender, entry, t0.Add(50*time.Second)) {
-		t.Fatal("the transit refused a push of its own entry")
+	if got, ok := h.takeTransitPush(sender, entry, t0.Add(50*time.Second)); !ok || got != manifest {
+		t.Fatalf("a push of the transit's own entry: %q %v, want it taken under its manifest", got, ok)
 	}
 	if !h.transitFrom(sender, manifest, t0.Add(109*time.Second)) {
 		t.Fatal("a push of the transit did not lengthen it")
@@ -244,7 +245,7 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 	// its manifest's arrival, not even by pushing the manifest again.
 	h, t0 = start()
 	for at := 50 * time.Second; at < 4*time.Minute; at += 50 * time.Second {
-		if !h.takeTransitPush(sender, entry, t0.Add(at)) {
+		if _, ok := h.takeTransitPush(sender, entry, t0.Add(at)); !ok {
 			t.Fatalf("a push %v after the manifest was refused within the bound", at)
 		}
 	}
@@ -252,7 +253,7 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 	if !h.transitFrom(sender, entry, t0.Add(239*time.Second)) {
 		t.Fatal("the transit ended before its bound")
 	}
-	if h.transitFrom(sender, entry, t0.Add(241*time.Second)) || h.takeTransitPush(sender, entry, t0.Add(241*time.Second)) {
+	if _, took := h.takeTransitPush(sender, entry, t0.Add(241*time.Second)); h.transitFrom(sender, entry, t0.Add(241*time.Second)) || took {
 		t.Fatal("the transit outlasted four intervals from its manifest's arrival")
 	}
 
@@ -266,9 +267,18 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 	}
 
 	h, t0 = start()
-	h.endTransit(sender)
+	h.endTransit(sender, manifest)
 	if h.transitFrom(sender, entry, t0.Add(time.Second)) {
 		t.Fatal("the transit outlasted an interrupted push")
+	}
+	// An interrupted push of an older manifest ends nothing of the newer
+	// transit the sender began meanwhile.
+	h, t0 = start()
+	newer, newerEntry := strings.Repeat("e", 64), strings.Repeat("f", 64)
+	h.recordTransit(sender, newer, materialManifest{Files: []materialManifestFile{{Class: MaterialAgentOverride, SHA256: newerEntry}}}, t0.Add(time.Second))
+	h.endTransit(sender, manifest)
+	if !h.transitFrom(sender, newerEntry, t0.Add(2*time.Second)) {
+		t.Fatal("an interrupted push of an older manifest ended the sender's newer transit")
 	}
 
 	h, t0 = start()

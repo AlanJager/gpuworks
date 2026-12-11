@@ -278,6 +278,7 @@
     "MATERIAL_MANIFEST_NOT_CURRENT": "集群成员 {{member}} 确认不了成员 {{source}} 的清单 {{digest}}：它的副本缺失、不同或过期。请检查该成员的数据目录和日志。",
     "MATERIAL_RECEIVER_FULL": "控制面成员拒绝接收文件副本：收下后它的数据目录剩余空间会低于存储预留。请清理该成员的磁盘。",
     "MATERIAL_TRANSFER_FORBIDDEN": "控制面成员拒收了另一个成员发来的文件（{{digest}}）：这不是成员之间共享的文件。请检查两个成员的版本是否一致。",
+    "MATERIAL_TRANSFER_INTERRUPTED": "控制面成员在接收另一个成员发来的文件（{{digest}}）时停止，没有答复：它正在停止或撤回了请求。按不可达处理，之后再发。",
     "MATERIAL_READ_FORBIDDEN": "控制面成员拒绝提供文件：调用方无权读取，或这不是成员之间共享的文件。读取方会去问下一个持有它的成员。",
     "MATERIAL_MANIFEST_INTERRUPTED": "集群成员 {{member}} 检查成员 {{source}} 的清单 {{digest}} 时中断，没有得出结论；按不可达处理，下次再问。",
     "MATERIAL_MANIFEST_INSTALL_FAILED": "集群成员 {{member}} 装不上成员 {{source}} 清单 {{digest}} 的文件。请检查它数据目录的空间和权限。",
