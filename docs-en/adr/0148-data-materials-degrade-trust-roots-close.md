@@ -8,7 +8,8 @@ Members of a control-plane cluster replicate key files among themselves ([ADR 00
 
 The writers of data-class files (catalog packages, offline images, benchmark tokenizers, benchmark detail, model logos, agent overrides, batch files) all commit the reference without waiting for the other members to hold the bytes: uploads and imports do not wait for a majority (ADR 0120 product-owner decision 7), and catalog packages are written straight into the local package store by template clone and edit. So "the file is on only some members for now" is a normal state, and the eligibility proof judges it a negative finding. ADR 0095 added exemptions class by class for it (decisions 1, 2, 12, 13 and 14, and the same patch for benchmark input), once more for every new class and every new edge; the rules grew to 17 and the problem keeps arriving one ticket at a time:
 
-- Importing a catalog package, adding or deleting an offline image, or creating a server-origin benchmark on an uploaded tokenizer stops the eligibility proof of all three members at `consumer_references`; with a member down they stay closed until it returns, and if it is lost for good only manual recovery helps. With every member online they close too: the importer's own periodic check judges it (`unpublished catalog-package material`), the receivers close on "missing material" every pass until the bytes arrive, and over 120–180 s of observation there was no moment when all three members were ready at once.
+- Importing a catalog package, adding or deleting an offline image, or creating a server-origin benchmark on an uploaded tokenizer stops the eligibility proof of all three members at `consumer_references`; with a member down they stay closed until it returns, and if it is lost for good only manual recovery helps. With every member online they close too: the importer's own periodic check judges it (`unpublished catalog-package material`), the receivers close on "missing material" every pass until the bytes arrive, and over 120–180 s of observation there was no moment when all three members were ready at once (GWKS-1105).
+- When a source stops after its pointer commits and before its peers install, a peer holds the bytes only in its canonical copies (`material-replicas/`) and not at the consumer path, and its inventory reports them missing on every pass (11 passes out of 11), never recovering.
 - When a tokenizer is only on the member that wrote it and that member is lost before it publishes, the other members close on every pass and never recover (GWKS-1098).
 - Deleting a benchmark deletes detail files still in the published manifest, and the member closes on missing published bytes (GWKS-869).
 - A manifest published during a partition arrives only with the next full send, and the follower becomes ready again about 167 s after the partition heals (GWKS-941).
@@ -20,6 +21,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
 
 1. **Key files come in two tiers, recorded in the member data registry as part of each class's definition.** Every class in `memberdata` declares its tier, and a new class must declare one; code no longer branches on class names to decide whether something closes.
    - **Trust-root tier**: `master-secret`, `member-identity`, `ssh-host-keys`. These files decide whether a member is the member it claims to be, whether it can decrypt the replicated secrets, and which hosts it trusts; degrading them silently is a security gap (ADR 0120 decision 7.3).
+   - **Once SSH host keys move into the replicated database** (ADR 0143, proposed): the `ssh-host-keys` class stays in the append-only class list and in the trust-root tier, but registers no paths; the old `ssh-hostkeys.json` and `compshare-hostkeys.json` are imported once, renamed to `*.imported`, and registered as member-local. This lands in the same change as ADR 0143's implementation.
    - **Data tier**: `catalog-package`, `runtime-asset`, `offline-image`, `benchmark-input`, `benchmark-detail`, `model-logo`, `agent-override`, `batch-file`.
 
 2. **The published manifest and the eligibility proof cover the trust-root tier only.** The manifest lists only trust-root files; publication still needs fresh receipts from a majority (decision 15 stands), and the proof's `received_manifest`, `installed_paths`, remote check and recheck read only this manifest. Data-tier files enter neither the manifest nor the proof, so:
@@ -36,7 +38,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
 4. **The data tier is completed in the background from a "wanted set", and the member missing bytes fetches them itself.**
    - **The wanted set**: the data-tier files this member's current references imply at one read point of the replicated database, each one (class, digest, consumer path): catalog packages and offline images take the digest on the row, batch files the digest of `batch_file`, managed tokenizers resolve the digest prefix in their name through the holders, model logos are named by content, and benchmark detail resolves the row's path through the holders' replica index; agent overrides have no database row, so their wanted set is the entries under `dl/` in the members' replica index. Rows of the wrong shape still only warn (ADR 0095 decisions 10 and 12). There is one deriving function, shared by completion, the join baseline, status and backup.
    - **Holders**: a writer puts the bytes in its own canonical copy (`material-replicas/`) and writes the replica index row before it commits the reference; the replica index and the receipts in the replicated database are hints of "who may have it" (ADR 0120 decision 1.3), and a reader counts on them only after checking the digest.
-   - **Completion**: at every full pass each member compares the wanted set with the files installed locally, fetches what is missing by digest from the holders (`fetchMaterialFromHolders`), checks the digest, writes it atomically at the consumer path, and writes its own replica index row. As long as any holder is online and reachable, the member missing the bytes receives them within its next full pass, whether or not the source's pass succeeded or published. Sources no longer push data-tier files in their publication pass; a failed fetch is only logged and counted, and the next pass retries.
+   - **Completion**: at every full pass each member compares the wanted set with the files installed locally. What is missing it first installs by digest from its own canonical copies: when a source stops before its peers install, the bytes are already in the peer's `material-replicas/`, just not at the consumer path (this case of GWKS-1105 reports them missing on every pass today); what it does not have locally either it fetches by digest from the holders (`fetchMaterialFromHolders`), checks the digest, writes it atomically at the consumer path, and writes its own replica index row. As long as any holder is online and reachable, the member missing the bytes receives them within its next full pass, whether or not the source's pass succeeded or published. Sources no longer push data-tier files in their publication pass; a failed fetch is only logged and counted, and the next pass retries. In the all-online catalog import the third member did not receive the package within the observation window, and why it did not under the push model has not been established; convergence no longer depends on the source's push, step 3 of the implementation finds the cause in the same scenario and records it in its commit message, and the regression test asserts that every member holds the package within a bounded number of passes.
    - **Files no longer referenced**: once a reference has been gone for more than one full pass interval, completion deletes local data-tier files that are no longer in the wanted set (batch files keep their own retention under ADR 0120 decision 1.6). A writer deleting its own file (such as detail files when a benchmark is deleted) is no negative finding on any member (GWKS-869).
    - **Scale**: the wanted set is derived once per full pass and skipped when the replicated data version has not changed; the status endpoint reads the last result and never derives it in a request.
 
@@ -52,6 +54,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
      | `agent-override` | Serving agent binaries | Same |
      | `batch-file` | Reading and executing batch files | Unchanged: fetch, and `BATCH_FILE_MEMBER_UNAVAILABLE` when that fails (ADR 0120 decision 1.3) |
    - A file whose source is lost for good and that no member holds any more keeps answering this code to the requests that use it; uploading or importing the same content again (named by content, so the reference is the same) recovers it.
+   - **The fetch guarantee holds for every data-tier class, including classes added later** (such as ADR 0143's batch result segments): when `memberdata.Materials.Fetch` finds nothing locally it fetches from its own canonical copies first, then by digest from a holder, and checks the bytes; when no reachable member holds them it returns `*memberdata.NotHeldError`, which the consumer maps to its own code, by default `MATERIAL_NOT_ON_THIS_MEMBER` (`BATCH_FILE_MEMBER_UNAVAILABLE` for batch files). A failed fetch never closes the member. A test that walks the data-tier classes of the registry holds this.
    - Business code reads data-tier files only through the fetch interface of `memberdata.Materials`, and never decides on the cluster, the tier or the publication state.
 
 6. **Degraded is a visible state, not a close.** Each member reports the files of its wanted set that it lacks: a count per class and how long the oldest has been missing.
@@ -71,7 +74,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
 
 | Ticket | Outcome |
 |---|---|
-| The whole cluster closes after importing a catalog package, changing offline images or creating a benchmark on an uploaded tokenizer (P0, being filed) | Dissolved by decisions 2 and 4: the data tier is in neither the manifest nor the proof |
+| GWKS-1105 | Dissolved by decisions 2 and 4: the data tier is in neither the manifest nor the proof; bytes held only in canonical copies are installed locally first by completion |
 | GWKS-1098 | Dissolved by decisions 2, 4 and 5; `BENCHMARK_TOKENIZER_UNAVAILABLE` at execution stays |
 | GWKS-869 | Dissolved by decisions 2 and 4 |
 | GWKS-1055 | The test changes to: no member closes, and every member holds the tokenizer within a bounded number of full passes (decision 4); it no longer asserts that every member received it after one source pass |
@@ -121,6 +124,7 @@ Adding a data-tier file takes only: registering its path and class in the regist
 - Outcome set: in unit tests every finding about the data tier (missing, digest mismatch, not listed by a manifest, reference out of bounds, row of the wrong shape) closes no member; the same findings about the trust-root tier all close.
 - Three members, the real database helper, strict mode (`make test-dqlite-engine`):
   - With every member online, import a catalog package and add an offline image: no member closes, and all three hold the files within a bounded number of full passes;
+  - A source stops after its pointer commits and before its peers install: the peers install from their own canonical copies, report nothing missing and do not close;
   - With one member down, import a catalog package, add and delete offline images, and create a benchmark on an uploaded tokenizer: the online members do not close and converge among themselves; the stopped member completes within a bounded number of passes after it returns;
   - A tokenizer on one member only, that member lost for good: the other members do not close, and a benchmark referencing it fails with `BENCHMARK_TOKENIZER_UNAVAILABLE`;
   - Trust roots: rewriting a member's identity file or master key still closes that member;
@@ -132,7 +136,7 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 ## Implementation steps
 
-1. Tiers in the registry with their test; the two registry rows and the scan rule of GWKS-1092; GWKS-884.
+1. Tiers in the registry with their test; the two registry rows and the scan rule of GWKS-1092; GWKS-884. With ADR 0143's implementation: `ssh-host-keys` registers no paths, `*.imported` is registered as member-local, and the `stats.db` row's reason says the rollups moved into the replicated database (card time and capacity stay on the member).
 2. The manifest lists only the trust-root tier; the proof and the receiver drop the data tier and the consumer reference check; the close causes narrow; GWKS-1076 confirmed with the restore test.
 3. The wanted set and completion, the two interfaces for joining; cleanup of files no longer referenced.
 4. Read paths and `MATERIAL_NOT_ON_THIS_MEMBER`, and `BENCHMARK_TOKENIZER_UNAVAILABLE` for benchmark tokenizers; GWKS-1070.
@@ -142,11 +146,11 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 <!-- translation-source-sha256: fd55c09040a9cad2bde86ef0f29374efb215216a708277b130383571480956c1 # ADR 0148: Key files come in two tiers: trust roots still close a member, data classes only degrade, and missing bytes fail only the request that uses them, with a retryable code -->
 
-<!-- translation-source-sha256: dda7e95f835ea2669519d5af327c106db7d043824111df5812f832e100f83ad3 ## Background -->
+<!-- translation-source-sha256: 7c1003f51437b0f7f865b220e05cfc32566c124f28b6ccd5d1155489b8fb6381 ## Background -->
 
-<!-- translation-source-sha256: f756229b43b7602debe90ce241dc156f3b49d8ae6318b2dc4151daee9b09ce40 ## Decision -->
+<!-- translation-source-sha256: 580dfe11e637c77f45e28933da5a9d7281483414c12bca9b547d588cc5612657 ## Decision -->
 
-<!-- translation-source-sha256: ee5d54103e505b8b1617eeb89221af08051974acd7e745ab5612aec21a49b105 ## Where each ticket goes -->
+<!-- translation-source-sha256: 9a57aafd257a5e98687c815e7e82efebf90eee51fd835e0d10d1e8ac502319b7 ## Where each ticket goes -->
 
 <!-- translation-source-sha256: baa0dd3821ced3bb3bb5212cdd416838cd6d5a64cf4ea00048151529763aeea5 ## Earlier decisions reversed or narrowed -->
 
@@ -156,6 +160,6 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 <!-- translation-source-sha256: 42b225d79b35836d755ae9ab1e431d391d46f1865c6a4470924fdb2514e8e40b ## Consequences -->
 
-<!-- translation-source-sha256: a33afe70e660923486a4eab53e121095d85612af7496d48835dfb802e338a98d ## Test plan -->
+<!-- translation-source-sha256: 0353f3d44548aba7b9fac5f994f4df7cc03d3e32b68e96e01f45d573d435e90e ## Test plan -->
 
-<!-- translation-source-sha256: 02e5278adb659b153bc88c06511fad43d76a26be8d3ff2a6f6e1f5a9411fbd5e ## Implementation steps -->
+<!-- translation-source-sha256: 68bd3d643f005a98605ffb548fe9fc759514e4db287b6bb8e465d5dcb4131207 ## Implementation steps -->
