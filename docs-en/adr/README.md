@@ -1116,7 +1116,7 @@ Store multi-node layouts and PD policies as whole values on a template spec
 
 ## ADR 0148
 
-Key files come in two tiers: trust roots (the master key, member identity and transport, SSH host keys) stay in the published manifest and the eligibility proof, and a negative finding closes the member; the data tier (catalog packages, runtime assets, offline images, benchmark input and detail, model logos, agent overrides, batch files) enters neither, and `checkMaterialConsumerReferences` is removed; a member missing bytes fetches them from holders by the wanted set derived from the replicated database, a consumer that cannot fetch them fails only that request with a retryable 503 `MATERIAL_NOT_ON_THIS_MEMBER` (`BENCHMARK_TOKENIZER_UNAVAILABLE` for a benchmark), and the gap shows as degraded in `cluster-status`; a file rewritten during a pass is pending, and the transport policy written at run time from the replicated database is member-local; the proof fetches a missing manifest on the spot; a stopping receiver answers a coded "stopping"; narrows ADR 0095 decisions 1–3, 5 and 12–17 and ADR 0109 decision 17 (GWKS-1105, 1098, 869, 1092, 884, 1076, 941, 1094, 741, 1070, 1055)
+Key files come in two tiers: trust roots (the master key, member identity and transport, SSH host keys, agent overrides) stay in the published manifest and the eligibility proof, a negative finding closes the member, and the bytes of the master key and member identity never leave their member; the data tier (catalog packages, runtime assets, offline images, benchmark input and detail, model logos, batch files) enters neither, and `checkMaterialConsumerReferences` is removed; a member missing bytes takes them from its own canonical copies, then from holders, by the wanted set derived from the replicated database (packages by package digest), a consumer that cannot get them fails only that request with a retryable 503 `MATERIAL_NOT_ON_THIS_MEMBER` (`BENCHMARK_TOKENIZER_UNAVAILABLE` for a benchmark), and the gap is shown as information outside the readiness verdict; a file rewritten during a pass is pending, and the transport policy is a trust root that is not replicated and is guarded by its writer; the proof fetches a missing manifest on the spot; an interrupted receiver answers `MATERIAL_TRANSFER_INTERRUPTED`; narrows ADR 0095 decisions 1–3, 5–8 and 12–17, ADR 0109 decision 17, ADR 0115, ADR 0120 decisions 2.3 and 7.2, and ADR 0137 decision 9 (GWKS-1105, 1098, 869, 1092, 884, 941, 1094, 741, 1055)
 
 [Decision record](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
 
@@ -1406,6 +1406,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
 
-<!-- translation-source-sha256: 2d72ce6dae9f710856c54ceaba74e0d69c37bf21dcf3c1818020eaf02a74dec8 ## ADR 0148 -->
+<!-- translation-source-sha256: 1f5fae09e47178ce4280d8dd9b328c056ad1abff15e18827add7505434b23364 ## ADR 0148 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->
