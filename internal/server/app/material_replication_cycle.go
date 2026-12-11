@@ -30,7 +30,8 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 	}
 	// Every full pass completes this member's data-class files and cleans
 	// up, also one whose self-check finds the publication current and
-	// stops there (ADR 0148 decision 4).
+	// stops there; the holder routes open after the first (ADR 0148
+	// decisions 1 and 4).
 	a.takeOverBatchFiles(ctx, bundle)
 	a.completeMaterialsLogged(ctx, bundle, sourceID)
 	selfChecked := sameMembers && installedDigest != "" && !forceInstall
@@ -62,6 +63,14 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 			// previous proof. A new readiness proof must establish authority.
 			a.invalidateCandidateMaterialEligibility(closeMaterialCheck)
 			veto = veto.with(err, closeMaterialCheck)
+		}
+		// A member that answered "not received" is asked again by this
+		// pass's installation, after the pass pushed it what it lacks: a
+		// refusal there of a manifest the pass did not push to it is the
+		// verdict (pushedMaterialRefusal), so it is never skipped forever.
+		var pending *materialMemberPending
+		if errors.As(err, &pending) {
+			forceInstall = true
 		}
 	}
 	if err := ctx.Err(); err != nil {

@@ -172,6 +172,16 @@ func TierOf(class Class) (Tier, bool) {
 	return 0, false
 }
 
+// Secret answers whether class's bytes never leave the member that holds
+// them: a receiver checks its own copy against the manifest's digest
+// (ReceiveCheckOnly) or keeps its own (ReceiveOwnIdentity). Their bytes are
+// never copied into material-replicas/, pushed or served; a manifest lists
+// only their path, length and digest (ADR 0148 decision 1).
+func Secret(class Class) bool {
+	receive, ok := ReceiveOf(class)
+	return ok && (receive == ReceiveCheckOnly || receive == ReceiveOwnIdentity)
+}
+
 // Backup is how a cluster backup carries a material path and a restore puts
 // it back.
 type Backup uint8

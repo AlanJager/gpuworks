@@ -66,6 +66,7 @@ func TestCandidateRemoteMaterialSetsShareDigestsAndReadEveryPointer(t *testing.T
 		}
 		other.put(raw)
 	}
+	other.mirrorPublications(f)
 	if err := verifyCandidateRemoteMaterialSets(t.Context(), other.client, other.server.URL, pointers, manifests, 8); err != nil {
 		t.Fatal(err)
 	}

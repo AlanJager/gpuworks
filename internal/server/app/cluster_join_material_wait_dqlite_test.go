@@ -329,15 +329,29 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The master key is checked at its consumer path and has no canonical
+	// copy; the agent override is the file whose row is on its way (ADR 0148
+	// decision 1).
+	override := []byte("private agent override")
+	overridePath := filepath.Join(root, "dl", "override-agent")
+	if err := os.MkdirAll(filepath.Dir(overridePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(overridePath, override, 0600); err != nil {
+		t.Fatal(err)
+	}
 	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 	key := strings.Repeat("b", 64)
-	digest := materialTestDigest(body)
-	raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: master, SHA256: digest}}}, map[string]string{digest: master}, expected, 11, key)
+	digest := materialTestDigest(override)
+	raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{
+		{Class: MaterialAgentOverride, Path: overridePath, SHA256: digest, Bytes: int64(len(override))},
+		{Class: MaterialMasterSecret, Path: master, SHA256: materialTestDigest(body), Bytes: int64(len(body))},
+	}}, map[string]string{digest: overridePath}, expected, 11, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Both arrive; only the manifest's row is written so far.
-	for _, data := range [][]byte{body, raw} {
+	for _, data := range [][]byte{override, raw} {
 		if _, err := receiver.receive(t.Context(), materialTestDigest(data), bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
 		}
@@ -355,7 +369,7 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 	check := func(ctx context.Context) (bool, error) {
 		calls++
 		if calls == 3 {
-			record(body)
+			record(override)
 		}
 		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
 			return false, nil // as the proof: "not ready"

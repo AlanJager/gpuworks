@@ -150,6 +150,14 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	}
 	for _, file := range inventory.Files {
 		path := local[file.SHA256]
+		if memberdata.Secret(file.Class) {
+			// The master key and the member identity never enter the
+			// canonical copies (ADR 0148 decision 1).
+			if _, err := os.Lstat(filepath.Join(root, "material-replicas", file.SHA256[:2], file.SHA256)); path != "" || !errors.Is(err, os.ErrNotExist) {
+				t.Fatalf("%s has a canonical copy: %q %v", file.Class, path, err)
+			}
+			continue
+		}
 		if path != filepath.Join(root, "material-replicas", file.SHA256[:2], file.SHA256) {
 			t.Fatalf("%s lacked a canonical local path", file.Class)
 		}

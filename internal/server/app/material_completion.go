@@ -41,6 +41,10 @@ type materialCompletion struct {
 	// interval is the member's full sync interval, the sweep's grace; zero
 	// is materialFullSyncInterval's default.
 	interval time.Duration
+	// derivedKeys are the keys a derivation of this process wanted whose
+	// canonical copy the cleanup has not removed: such a copy is a data
+	// candidate, with its grace (material_sweep_copies.go).
+	derivedKeys map[string]bool
 	// lastTried is the item the last pass tried last, if any: the next pass
 	// starts after it.
 	lastTried   materialsync.Item
@@ -91,8 +95,12 @@ func (c *materialCompletion) remember(wanted materialWanted) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.wanted, c.derived = wanted, true
+	if c.derivedKeys == nil {
+		c.derivedKeys = map[string]bool{}
+	}
 	want := make(map[string]bool, len(wanted.Items))
 	for _, item := range wanted.Items {
+		c.derivedKeys[item.Key] = true
 		want[item.Key] = true
 	}
 	// The keys known indexed stay within the wanted set: a key no
@@ -101,6 +109,25 @@ func (c *materialCompletion) remember(wanted materialWanted) {
 	for key := range c.indexed {
 		if !want[key] {
 			delete(c.indexed, key)
+		}
+	}
+}
+
+// derivedKey answers whether a derivation of this process wanted key.
+func (c *materialCompletion) derivedKey(key string) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.derivedKeys[key]
+}
+
+// keepDerivedKeys forgets the derived keys that neither still has: keys
+// whose copy is gone or was removed.
+func (c *materialCompletion) keepDerivedKeys(still map[string]bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for key := range c.derivedKeys {
+		if !still[key] {
+			delete(c.derivedKeys, key)
 		}
 	}
 }
@@ -116,6 +143,16 @@ func (c *materialCompletion) unindexed(keys []string) []string {
 		}
 	}
 	return out
+}
+
+// unmarkIndexed forgets that keys are indexed, so the next completion
+// writes their rows again where they are wanted.
+func (c *materialCompletion) unmarkIndexed(keys []string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	for _, key := range keys {
+		delete(c.indexed, key)
+	}
 }
 
 func (c *materialCompletion) markIndexed(keys []string) {
@@ -459,7 +496,13 @@ func (a *App) completeMaterialsLogged(ctx context.Context, bundle *enrollmentBun
 	var sweepErr error
 	if err == nil {
 		now := time.Now()
-		removed, sweepErr = a.materialCompletion.sweepMaterials(ctx, a.store, a.cfg.DataDir, result.Wanted, now)
+		// The canonical copies are swept with the consumer files once this
+		// member serves them (ADR 0148 decision 1).
+		var copies *materialCopySweep
+		if holders := a.materialHolders.Load(); holders != nil {
+			copies = &materialCopySweep{holders: holders, clusterID: bundle.info.ClusterID, self: self}
+		}
+		removed, sweepErr = a.materialCompletion.sweepMaterials(ctx, a.store, a.cfg.DataDir, result.Wanted, now, copies)
 		// What the rows alone say, the files no member could resolve and
 		// the files this member still lacks close nothing; these lines are
 		// how an operator learns of them.
@@ -471,6 +514,15 @@ func (a *App) completeMaterialsLogged(ctx context.Context, bundle *enrollmentBun
 		a.materialWantedGapsObserved(now, result.Wanted.Gaps)
 		a.unmanagedTokenizerRunsObserved(now, result.Wanted.UnmanagedTokenizerRuns)
 		a.materialRowFaultsObserved(now, result.Wanted.Faults)
+		// The holder routes serve from the set just derived, and open only
+		// once a derivation and the cleanup after it have run (ADR 0148
+		// decision 1).
+		if holders := a.materialHolders.Load(); holders != nil {
+			holders.rememberWanted(result.Wanted)
+			if sweepErr == nil {
+				holders.open()
+			}
+		}
 	}
 	if a.log == nil {
 		return

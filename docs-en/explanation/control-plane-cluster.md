@@ -152,7 +152,7 @@ flowchart LR
 
   | Code | What the receiver found |
   |---|---|
-  | `MATERIAL_MANIFEST_NOT_RECEIVED` | It never received this manifest: the manifest itself has no index row, or a file it lists has no index row and nothing at its path. When a member with a receipt answers this (it lost bytes it acknowledged), the source closes |
+  | `MATERIAL_MANIFEST_NOT_RECEIVED` | It never received this manifest: the manifest itself has no index row, or a file it lists has no index row and nothing at its path. At a self-check it is pending even with a receipt, and the full replication of the same pass pushes and installs again; in a full replication, the source closes when a member this pass did not push the manifest to answers this |
   | `MATERIAL_MANIFEST_NOT_CURRENT` | It received it but it does not match: bytes missing or different, a different master secret, a manifest pointer or membership that does not match, an unusable data directory |
   | `MATERIAL_MANIFEST_INTERRUPTED` | The check stopped before a verdict (no receiver started yet, no grant, a lost database or connection); treated as unreachable |
   | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`, `MATERIAL_MANIFEST_INSTALL_FAILED`, `MATERIAL_MANIFEST_NOT_INSTALLED`, `MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | A database reference does not point at a managed path; the manifest's files could not be installed; the installed files do not match the manifest; what was checked changed before the answer |
@@ -409,7 +409,7 @@ Current limits:
 
 <!-- translation-source-sha256: dca923bc3b28c21e5a06bd2cab3e7862342b2661b154368a905a65d66aa7d562 ## Composition -->
 
-<!-- translation-source-sha256: 2178366e20827756f87411956110c1f4881fce86cfc0daca93b2a891d5966e15 ## Behaviour on Failure -->
+<!-- translation-source-sha256: 7926720f65d270a1ab2accfd8a04171722fcab5f1851fcd7d5afb8e9becda80b ## Behaviour on Failure -->
 
 <!-- translation-source-sha256: ad6bd0a8d6dbeaade079fc6ad72dc1fcad2e4a731281c68a4d4e2ab10c7a9953 ## Limits -->
 

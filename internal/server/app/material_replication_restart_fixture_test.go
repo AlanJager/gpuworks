@@ -22,6 +22,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -228,13 +229,17 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 		f.receivers = append(f.receivers, receiver)
 		replicas := map[string]string{}
 		for _, file := range manifest.Files {
-			body, err := os.ReadFile(paths[file.SHA256])
+			body, err := os.ReadFile(filepath.Join(f.root, file.Path))
 			if err != nil {
 				t.Fatal(err)
 			}
-			canonical := filepath.Join(receiver.root, file.SHA256[:2], file.SHA256)
-			write(canonical, body)
-			replicas[file.SHA256] = canonical
+			// No member holds a canonical copy of the master key or the
+			// member identity (ADR 0148 decision 1).
+			if !memberdata.Secret(file.Class) {
+				canonical := filepath.Join(receiver.root, file.SHA256[:2], file.SHA256)
+				write(canonical, body)
+				replicas[file.SHA256] = canonical
+			}
 			if file.Class != MaterialMemberIdentity {
 				write(filepath.Join(root, file.Path), body)
 			}

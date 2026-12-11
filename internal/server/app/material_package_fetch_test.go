@@ -55,7 +55,7 @@ func servePackageRequest(t *testing.T, dataDir, digest string, header http.Heade
 	t.Helper()
 	router := chi.NewRouter()
 	router.Get(materialPackagePath+"/{digest}", func(w http.ResponseWriter, r *http.Request) {
-		serveMaterialPackage(w, r, dataDir, 3)
+		serveMaterialPackage(w, r, dataDir, 3, func(string) bool { return true })
 	})
 	request := httptest.NewRequestWithContext(t.Context(), http.MethodGet, materialPackagePath+"/"+digest, nil)
 	for name, values := range header {

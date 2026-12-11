@@ -132,6 +132,7 @@
      3. `*memberdata.ReadForbiddenError`：至少一个带码拒绝，其余都是带码拒绝或不可达；
      4. `*memberdata.NotHeldError`：问到的持有者都不可达或不持有，包括没有可问的持有者。
      加入者对无结论退避重试（决策 7），对 `NotHeldError` 跳过并记为缺口，对 `ReadForbiddenError` 按 ADR 0137 决策 19 映射为 `CLUSTER_JOIN_ADMISSION_EXPIRED`（加入期限已过）或 `MATERIAL_READ_FORBIDDEN`（期限未过）。成员上的读路径（决策 5）与补齐（决策 4）对无结论与 `NotHeldError` 一样处理。资格确认（本决策）把无结论当作没有应答的读（`store.ProofReadUnanswered`），把 `ReadForbiddenError` 与 `NotHeldError` 当作这一次不就绪。结果按码与个数定义，所以持有者状态的拒绝以后改了状态码，也不会悄悄结束正常的加入。
+     资格确认的远端多数核对不是取回：每个成员对核对读的回答是一票，带码拒绝（`MATERIAL_READ_FORBIDDEN`）或繁忙（429）表示这个成员没有投票，算没有应答，不算这一次不就绪；核对期间被吊销的准入还算不算，由收尾的授予判定（ADR 0095 决策 17）。本成员为自己取回的文件被拒读，仍按上面算这一次不就绪。
    - **一个读取点上的信任根条目，分两步。** `trustMaterialsAt(ctx, tx)` 是数据库那一半：在调用方的只读事务里返回每个未被吊销来源（`AdmittedMaterialManifests`）当前已发布清单的指针（来源、摘要、长度），不读盘、不走网络，不在打开的读事务里等 I/O。事务结束之后，`trustEntriesOf(ctx, pointers)` 从本成员的规范副本读每份清单，本机没有时按本决策取回、核对、解析，按 `wantedMaterial` 同一形式（类别、键、消费路径、字节数）列出非秘密信任根条目。清单按内容寻址，指针的摘要钉住内容，所以事务之后读字节仍与读取点一致。基准线导出（ADR 0137 决策 19）在一个事务里调用 `trustMaterialsAt` 与 `materialWantedAt`，结束事务后调用 `trustEntriesOf`，加入者在加入数据库之前装好这些条目；资格确认的当场取回与 `trustEntriesOf` 用同一套取回与核对。
 
 9. **接收方自己停止或撤回请求时，回带码的「已中断」，发送方按不可达处理（GWKS-1094）。** 进行中的单文件传输在接收方停止、撤回时，不再回 422、空的 200 或不带码的 503；接收方回 503 与新码 `MATERIAL_TRANSFER_INTERRUPTED`，与清单确认已有的 `MATERIAL_MANIFEST_INTERRUPTED` 同样归入 `pending_unreachable`，各有 en/zh 文案。接收方拒绝 `installed` 确认时日志写明原因（GWKS-741）。

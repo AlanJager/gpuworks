@@ -233,7 +233,7 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	// Every member is asked before anything is decided: a partitioned or
 	// pending member is no evidence about these bytes and the repair run that
 	// follows handles it, but it must not hide a later member's verdict.
-	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, materialActionInstalled, func(member store.ClusterTransportMember) error {
+	if err := confirmMaterialMembers(ctx, pointer, sourceID, members, materialActionInstalled, func(member store.ClusterTransportMember) error {
 		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 		if err != nil {
 			return err
@@ -297,26 +297,22 @@ func checkLocalRestartMaterial(ctx context.Context, dataDir string, st *store.St
 	if err := judgeOwnMaterialAgainstPublication(dataDir, inventory, manifest, raw, receiver.root, expected, receiver.memberID, pointer.SourceKey, stability); err != nil {
 		return err
 	}
+	// The master key and the member identity have no canonical copy (ADR
+	// 0148 decision 1); the judge above compared them at their paths.
+	copied := copiedMaterialFiles(manifest)
 	digests := []string{pointer.Digest}
-	verified := map[string]bool{pointer.Digest: true}
-	for _, file := range manifest.Files {
-		if !verified[file.SHA256] {
-			verified[file.SHA256] = true
+	for _, file := range copied {
+		if file.SHA256 != pointer.Digest {
 			digests = append(digests, file.SHA256)
 		}
 	}
 	if err := checkReceivedMaterialRows(ctx, st, receiver, digests); err != nil {
 		return err
 	}
-	clear(verified)
-	for _, file := range manifest.Files {
-		if verified[file.SHA256] {
-			continue
-		}
+	for _, file := range copied {
 		if err := verifyReceivedMaterial(ctx, filepath.Join(receiver.root, file.SHA256[:2], file.SHA256), file.SHA256, file.Bytes); err != nil {
 			return err
 		}
-		verified[file.SHA256] = true
 	}
 	if err := checkInstalledMaterialManifest(ctx, receiver, manifest); err != nil {
 		return err

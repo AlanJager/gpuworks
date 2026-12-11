@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 )
@@ -43,6 +44,7 @@ func (h clusterMaterialHolder) Hold(ctx context.Context, digest, path string, si
 	if !ok {
 		return nil
 	}
+	h.a.holdOwnMaterialCopy(digest)
 	return holdMaterialOnMajority(ctx, h.a.cfg.DataDir, h.a.store, bundle, digest, path, size, h.a.log)
 }
 
@@ -58,6 +60,17 @@ func (h clusterMaterialHolder) Fetch(ctx context.Context, digest string, size in
 		h.a.log.WarnContext(ctx, "material is held by no reachable member", "digest", digest, "err", err)
 	}
 	return materialFetchError(err)
+}
+
+// holdOwnMaterialCopy tells the cleanup and the holder routes that this
+// member puts digest into its canonical copies for a write whose row it has
+// not committed yet: the copy stays, and is served, for the grace of a copy
+// held for a majority write (ADR 0148 decision 1). Called before the copy is
+// written, so no cleanup sees it unheld.
+func (a *App) holdOwnMaterialCopy(digest string) {
+	if holders := a.materialHolders.Load(); holders != nil {
+		holders.recordHeld(digest, time.Now())
+	}
 }
 
 // materialFetchError is a fetch's error as memberdata reports it: a fetch no

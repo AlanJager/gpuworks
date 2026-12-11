@@ -36,3 +36,20 @@ const (
 // the X-Gpuworks-Material-Manifest-Refusal header of its 507; the sender
 // counts that member as not holding the file.
 const ErrorMaterialReceiverFull = "MATERIAL_RECEIVER_FULL"
+
+// ErrorMaterialReadForbidden: a member refused to serve bytes on one of the
+// routes that read its copies, because the caller may not read them (no
+// admission, a revoked one, or a joiner past its invitation's lifetime) or
+// because the digest belongs to no class it serves, the master key and the
+// member identity among them (ADR 0148 decision 1). The member sends it in
+// the X-Gpuworks-Material-Manifest-Refusal header of its 403; both cases
+// answer the same. The reader asks the next holder.
+const ErrorMaterialReadForbidden = "MATERIAL_READ_FORBIDDEN"
+
+// ErrorMaterialTransferForbidden: a member refused bytes pushed to it,
+// {digest}, because they are neither the sender's manifest, nor a non-secret
+// trust-root entry of a manifest it received from that sender, nor a copy
+// held for a majority write (ADR 0148 decision 1). It writes nothing. The
+// member sends it in the X-Gpuworks-Material-Manifest-Refusal header of its
+// 403; the sender takes it as the member's verdict.
+const ErrorMaterialTransferForbidden = "MATERIAL_TRANSFER_FORBIDDEN"

@@ -18,6 +18,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -72,16 +73,18 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	if err != nil {
 		return err
 	}
-	// Keep manifest bytes canonical; only the temporary transfer order changes.
+	// Only the bytes a member may serve are pushed: the master key and the
+	// member identity stay on this member (ADR 0148 decision 1).
 	files := make([]MaterialFile, 0, len(inventory.Files))
-	for _, critical := range []bool{true, false} {
-		for _, file := range inventory.Files {
-			if (file.Class == MaterialMemberIdentity || file.Class == MaterialMasterSecret) == critical {
-				files = append(files, file)
-			}
+	for _, file := range inventory.Files {
+		if !memberdata.Secret(file.Class) {
+			files = append(files, file)
 		}
 	}
 	transferredAny := false
+	// pushedTo are the members this pass sent the manifest to: only their
+	// refusal of it can be a transit they dropped (pushedMaterialRefusal).
+	pushedTo := map[uint64]bool{}
 	// silent names each member skipped as unreachable and why, for the error
 	// of a pass that then finds too few members verified.
 	var silent []string
@@ -123,7 +126,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			client.CloseIdleConnections()
 			if err != nil {
-				return fmt.Errorf("member %d did not complete material handoff: %w", member.ID, err)
+				return fmt.Errorf("member %d did not complete material handoff: %w", member.ID, pushedMaterialRefusal(member, routeID, manifestDigest, pushedTo[member.ID], err))
 			}
 		}
 		installedPeers = len(verifiedPeers)
@@ -143,7 +146,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			defer client.CloseIdleConnections()
 			// Early durable bytes are not a receipt, publication, or handoff.
-			manifestTransferred, err := ensureRemoteMaterialReplica(ctx, st, client, member.EnrollmentOrigin, manifestPath, manifestDigest, int64(len(manifestBytes)), member.ID, nil)
+			manifestTransferred, err := ensureRemoteMaterialReplica(ctx, st, client, member.EnrollmentOrigin, manifestPath, manifestDigest, int64(len(manifestBytes)), member.ID, func() { pushedTo[member.ID] = true })
 			if err != nil {
 				return fmt.Errorf("replicate manifest to member %d: %w", member.ID, err)
 			}
@@ -182,6 +185,13 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			continue
 		}
 		if err != nil {
+			if pending := pushedMaterialRefusal(member, routeID, manifestDigest, pushedTo[member.ID], err); pending != err {
+				if log != nil {
+					log.Warn("cluster member dropped what this pass pushed to it; the next pass pushes it again", "member", member.ID, "err", err)
+				}
+				silent = append(silent, silentMaterialMember(member, pending))
+				continue
+			}
 			return err
 		}
 		verifiedPeers = append(verifiedPeers, member)
@@ -304,6 +314,11 @@ func persistLocalMaterialInventory(ctx context.Context, dataDir string, st *stor
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
+		// The master key and the member identity never enter the canonical
+		// copies (ADR 0148 decision 1).
+		if memberdata.Secret(material.Class) {
+			continue
+		}
 		if _, exists := paths[material.SHA256]; exists {
 			continue
 		}
@@ -361,7 +376,7 @@ func probePublishedMaterialManifest(ctx context.Context, st *store.Store, bundle
 	}
 	// A partitioned or pending member must not close this member, nor hide
 	// another member's verdict; the full run that follows handles it.
-	if err := confirmMaterialMembers(ctx, st, pointer, sourceID, members, materialActionVerify, func(member store.ClusterTransportMember) error {
+	if err := confirmMaterialMembers(ctx, pointer, sourceID, members, materialActionVerify, func(member store.ClusterTransportMember) error {
 		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 		if err != nil {
 			return err
@@ -392,10 +407,16 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 	if requests == nil {
 		return
 	}
+	if receiver := a.enrollment.materialReceiver; receiver != nil {
+		a.materialHolders.Store(receiver.holders)
+	}
 	if interval <= 0 {
 		interval = time.Minute
 	}
 	a.materialCompletion.setInterval(materialFullSyncInterval(interval))
+	if holders := a.materialHolders.Load(); holders != nil {
+		holders.setInterval(materialFullSyncInterval(interval))
+	}
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var lastFull, lastProbe, lastInstall time.Time
@@ -465,6 +486,9 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 				// Observation is independent of repair success. These members
 				// schedule work only; grants and final checks still bind each run.
 				lastObservedMembers = slices.Clone(members)
+				if holders := a.materialHolders.Load(); holders != nil {
+					holders.observeMembers(members)
+				}
 				fullRun := func() error {
 					installDue := materialInstallationDue(time.Now(), lastInstall, interval, sameMembers)
 					// The cycle enforces the startup veto: at its publication, or

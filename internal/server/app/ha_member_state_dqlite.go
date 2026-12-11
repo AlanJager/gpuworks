@@ -59,6 +59,9 @@ type memberState struct {
 	// wanted set and the copies this process knows are indexed (ADR 0148
 	// decision 4).
 	materialCompletion materialCompletion
+	// materialHolders is the holder-route state of the material receiver
+	// the replication loop runs for; nil while none runs.
+	materialHolders atomic.Pointer[materialHolders]
 	// batchFilesTakenOver says this process has given every batch file on
 	// its disk written before digests were recorded its digest (ADR 0120
 	// decision 1, existing rows).

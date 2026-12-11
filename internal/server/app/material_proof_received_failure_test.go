@@ -40,14 +40,28 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			// The master key is checked at its consumer path and has no
+			// canonical copy; the agent override is the copy the receiver
+			// holds (ADR 0148 decision 1).
+			override := []byte("private agent override")
+			overridePath := filepath.Join(root, "dl", "override-agent")
+			if err := os.MkdirAll(filepath.Dir(overridePath), 0700); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(overridePath, override, 0600); err != nil {
+				t.Fatal(err)
+			}
 			expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 			key := strings.Repeat("b", 64)
-			digest := materialTestDigest(body)
-			raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: master, SHA256: digest}}}, map[string]string{digest: master}, expected, 11, key)
+			masterDigest, digest := materialTestDigest(body), materialTestDigest(override)
+			raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{
+				{Class: MaterialAgentOverride, Path: overridePath, SHA256: digest, Bytes: int64(len(override))},
+				{Class: MaterialMasterSecret, Path: master, SHA256: masterDigest, Bytes: int64(len(body))},
+			}}, map[string]string{digest: overridePath}, expected, 11, key)
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, data := range [][]byte{body, raw} {
+			for _, data := range [][]byte{override, raw} {
 				sum := materialTestDigest(data)
 				if _, err := receiver.receive(t.Context(), sum, bytes.NewReader(data)); err != nil {
 					t.Fatal(err)
@@ -63,9 +77,9 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 			case "missing_manifest_index":
 				err = st.DB().Where("digest = ? AND member_id = ?", pointer.Digest, 7).Delete(&store.MaterialReplica{}).Error
 			case "redirected_file_index":
-				err = st.DB().Model(&store.MaterialReplica{}).Where("digest = ? AND member_id = ?", digest, 7).Update("path", master).Error
+				err = st.DB().Model(&store.MaterialReplica{}).Where("digest = ? AND member_id = ?", digest, 7).Update("path", overridePath).Error
 			case "damaged_file":
-				err = os.WriteFile(filepath.Join(replicaRoot, digest[:2], digest), bytes.Repeat([]byte("x"), len(body)), 0600)
+				err = os.WriteFile(filepath.Join(replicaRoot, digest[:2], digest), bytes.Repeat([]byte("x"), len(override)), 0600)
 			case "missing_installed_master":
 				err = os.Remove(master)
 			case "canceled_query":
@@ -85,7 +99,7 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 			stage, class := "received_manifest", "other"
 			if name == "success" {
 				stage, class = "", ""
-				if len(got.Files) != 1 {
+				if len(got.Files) != 2 {
 					t.Fatal("successful verifier lost manifest")
 				}
 			} else if gotErr == nil {
@@ -108,7 +122,7 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			for _, private := range []string{root, digest, pointer.Digest, key, "private master material", "private-model", "context canceled", "missing or differs"} {
+			for _, private := range []string{root, digest, masterDigest, pointer.Digest, key, "private master material", "private agent override", "private-model", "context canceled", "missing or differs"} {
 				if strings.Contains(string(encoded), private) {
 					t.Fatalf("diagnostic leaked private data: %s", encoded)
 				}

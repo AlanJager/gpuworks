@@ -38,11 +38,13 @@ func (a *App) clusterMaterialBundle() (*enrollmentBundle, bool) {
 // canonical material copies and indexes it, so another member that needs it
 // before this member's next material pass finds this member as its holder
 // (ADR 0120 decision 2.3). The upload does not wait for any other member
-// (product decision 7): the pass replicates the file as before.
+// (product decision 7): the others bring the file once a run names it, and
+// the copy is held from before it is written (ADR 0148 decision 1).
 func (a *App) keepBenchmarkTokenizer(ctx context.Context, digest string, raw []byte) error {
 	if _, ok := a.clusterMaterialBundle(); !ok {
 		return nil
 	}
+	a.holdOwnMaterialCopy(digest)
 	return keepClusterBenchmarkTokenizer(ctx, a.cfg.DataDir, a.store, digest, raw)
 }
 

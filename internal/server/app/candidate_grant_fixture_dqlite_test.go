@@ -22,6 +22,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/materialsync"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
@@ -282,14 +283,41 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 		if err := os.WriteFile(filepath.Join(dataDir, "dl", "tiny-agent"), override, 0600); err != nil {
 			t.Fatal(err)
 		}
-		for _, body := range [][]byte{master, override} {
-			f.put(t, ctx, i, body)
-		}
+		// A member's canonical copies hold the agent override; the master
+		// key, a secret, is only at its consumer path (ADR 0148 decision 1).
+		f.put(t, ctx, i, override)
 	}
 	for source := 1; source < 3; source++ {
 		f.pointers = append(f.pointers, f.publish(t, ctx, source))
 	}
+	f.openHolders(t)
 	return f
+}
+
+// want gives member index's holder routes a wanted set of digests, as its
+// last derivation would, so it serves them (ADR 0148 decision 1).
+func (f *candidateGrantFixture) want(index int, digests ...string) {
+	var wanted materialWanted
+	for _, digest := range digests {
+		wanted.Items = append(wanted.Items, materialsync.Item{Class: MaterialModelLogo, Key: digest, Path: "model-logos/" + digest + ".png"})
+	}
+	f.receivers[index].holders.rememberWanted(wanted)
+}
+
+// openHolders opens every member's holder routes as its replication loop
+// does after its first derivation and cleanup, with the fixture's members as
+// the database members it observed and the publications as that cleanup
+// reads them (ADR 0148 decision 1). The fixture runs no loop of its own.
+func (f *candidateGrantFixture) openHolders(t *testing.T) {
+	t.Helper()
+	f.readPublications(t)
+	members := make([]store.ClusterTransportMember, 0, len(f.databases))
+	for i, db := range f.databases {
+		members = append(members, store.ClusterTransportMember{ID: db.ID, KeyFingerprint: f.keys[i]})
+	}
+	for _, receiver := range f.receivers {
+		openMaterialHoldersForTest(receiver, materialWanted{}, members...)
+	}
 }
 
 // publish records a member as a source of the fixture's two material files:
@@ -319,7 +347,21 @@ func (f *candidateGrantFixture) publish(t *testing.T, ctx context.Context, sourc
 	if err := f.stores[0].DB().WithContext(ctx).Create(&pointer).Error; err != nil {
 		t.Fatal(err)
 	}
+	f.readPublications(t)
 	return pointer
+}
+
+// readPublications has every member's holder routes take the publications
+// as its next cleanup would read them, the set they serve from (ADR 0148
+// decision 1).
+func (f *candidateGrantFixture) readPublications(t *testing.T) {
+	t.Helper()
+	clusterID := f.expected().ClusterID
+	for i, receiver := range f.receivers {
+		if _, err := receiver.holders.copiesKept(t.Context(), f.stores[i], clusterID, receiver.root); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func (f *candidateGrantFixture) put(t *testing.T, ctx context.Context, index int, body []byte) {
