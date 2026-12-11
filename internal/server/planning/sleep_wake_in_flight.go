@@ -30,8 +30,17 @@ import (
 // has since grown older than the timeline is looked back on still counts. A
 // wake whose order it has never read is not taken as past the limit: it is
 // counted from the first time this server saw it in flight. Either is kept
-// until the wake is seen landed or the instance is gone, however seldom a
-// sleep asks: a wake that never lands holds a sleep back for one limit.
+// until the wake is seen landed, a sleep is written over it once it failed
+// (OrderSleep), or the instance is gone, however seldom a sleep asks: a wake
+// that never lands holds a sleep back for one limit.
+//
+// A remembered order is trusted only while the timeline could still be
+// placing it. An order it remembers within wakeOrderLookback that the
+// timeline no longer places may be an earlier wake's: the wake may have
+// landed unseen here (a sleep written by another server, say) and another
+// begun whose own entry the timeline does not place (pushed out of the page
+// it reads). That is missing evidence, so the count starts again from now
+// rather than read the new wake as past its limit.
 //
 // The guard stands in for what the agent's report does not say: which order
 // it answers. Once a report carries the generation of the order it answers
@@ -44,24 +53,26 @@ const WakeLandingLimit = proto.SleepOrderTimeout
 
 // EventWakeNotLanded is the timeline code of a wake that did not land within
 // WakeLandingLimit, recorded on the deployment when a sleep goes ahead over
-// it. Params: instances, waited_sec (absent when the timeline does not say
-// when the wake was ordered), limit_sec.
+// it. Params: instances, waited_sec (absent when neither the timeline nor
+// the server's memory says when the wake was ordered), limit_sec.
 const EventWakeNotLanded = "WAKE_NOT_LANDED"
 
 // WakeSightings is where the guard counts each instance's wake in flight
 // from (lifecycle.WakeSightings): Sighted notes it seen in flight at now and
-// returns the order last read for it, else the first time it was seen so;
-// Ordered notes the order the timeline places; Landed forgets an instance
-// seen with no wake in flight, and Retain those gone from the deployment.
+// returns the order last read for it (ordered true), else the first time it
+// was seen so; Ordered notes the order the timeline places; Landed forgets
+// an instance seen with no wake in flight or slept over once its wake
+// failed, and Retain those gone from the deployment.
 type WakeSightings interface {
-	Sighted(depID uint, uuid string, now time.Time) time.Time
+	Sighted(depID uint, uuid string, now time.Time) (start time.Time, ordered bool)
 	Ordered(depID uint, uuid string, at time.Time)
 	Landed(depID uint, uuid string)
 	Retain(depID uint, alive func(uuid string) bool)
 }
 
 // WakingInstance is an instance whose wake is in flight, and how long ago the
-// wake was ordered when the timeline says (Known).
+// wake was ordered when the timeline or the server's memory of it says
+// (Known).
 type WakingInstance struct {
 	Instance store.Instance
 	Waited   time.Duration
@@ -86,8 +97,9 @@ const wakeOrderLookback = time.Hour
 // those the guard holds back and those whose wake has failed: not landed
 // within WakeLandingLimit of its order. The order is read from the timeline,
 // looking back wakeOrderLookback, and noted in seen, which then answers for
-// it once it is older than that; an order neither places counts from the
-// instance's first sighting in seen. It reads the timeline only for an
+// it once it is older than that (and only then: one within the lookback the
+// timeline no longer places starts the count again); an order neither places
+// counts from the instance's first sighting in seen. It reads the timeline only for an
 // instance whose wake is in flight, forgets in seen the named instances it
 // finds with none, and those no longer among insts.
 func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, named []store.Instance, now time.Time) (held, failed []WakingInstance, err error) {
@@ -102,16 +114,25 @@ func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, nam
 			seen.Landed(depID, named[i].UUID)
 			continue
 		}
-		start := seen.Sighted(depID, named[i].UUID, now)
-		at, ok, err := st.LatestWakeOrderAt(depID, []string{named[i].UUID}, now.Add(-wakeOrderLookback))
+		uuid := named[i].UUID
+		start, ordered := seen.Sighted(depID, uuid, now)
+		at, ok, err := st.LatestWakeOrderAt(depID, []string{uuid}, now.Add(-wakeOrderLookback))
 		if err != nil {
 			return nil, nil, err
 		}
-		w := WakingInstance{Instance: named[i], Known: ok}
-		if ok {
-			w.Waited = max(now.Sub(at), 0)
-			start = at
-			seen.Ordered(depID, named[i].UUID, at)
+		switch {
+		case ok:
+			start, ordered = at, true
+			seen.Ordered(depID, uuid, at)
+		case ordered && now.Sub(start) <= wakeOrderLookback:
+			// The timeline should still place the order remembered; it
+			// does not, so it may be an earlier wake's: count afresh.
+			seen.Landed(depID, uuid)
+			start, ordered = seen.Sighted(depID, uuid, now)
+		}
+		w := WakingInstance{Instance: named[i], Known: ordered}
+		if ordered {
+			w.Waited = max(now.Sub(start), 0)
 		}
 		if now.Sub(start) <= WakeLandingLimit {
 			held = append(held, w)
@@ -131,7 +152,7 @@ func WakeHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts []sto
 
 // WakeInFlightRefusal is the refusal of a sleep of the waking instances held
 // back: SLEEP_WAKE_IN_FLIGHT with their uuids, limit_sec (WakeLandingLimit)
-// and, when the timeline says when their wake was ordered, waited_sec - the
+// and, when it is known when their wake was ordered (Known), waited_sec - the
 // longest among them.
 func WakeInFlightRefusal(waking []WakingInstance) *SleepRefusal {
 	uuids := make([]string, 0, len(waking))

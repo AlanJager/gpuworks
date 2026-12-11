@@ -21,25 +21,33 @@ import (
 // has seen is held back for one limit at most, however seldom it is asked
 // about. A new wake of the instance writes its own entry on the timeline,
 // which moves the start on (Ordered). An entry is dropped once the instance
-// is seen with no wake in flight (Landed), once it is gone from its
-// deployment (Retain), and with its deployment (Forget), so the memory holds
-// at most one entry per live instance. Its zero value is ready to use.
+// is seen with no wake in flight (Landed) or a sleep is written over its
+// failed wake (the caller's Landed), once it is gone from its deployment
+// (Retain), and with its deployment (Forget), so the memory holds at most
+// one entry per live instance. Its zero value is ready to use.
 type WakeSightings struct {
 	mu   sync.Mutex
-	seen map[uint]map[string]time.Time
+	seen map[uint]map[string]wakeStart
+}
+
+// wakeStart is where the guard counts one wake from, and whether that is
+// the wake's order (Ordered) rather than its first sighting.
+type wakeStart struct {
+	at      time.Time
+	ordered bool
 }
 
 // Sighted notes that the instance's wake is in flight at now and returns
 // the time the guard counts its limit from: the order the guard last read
-// for it, else this server's first sighting of it in flight.
-func (s *WakeSightings) Sighted(depID uint, uuid string, now time.Time) time.Time {
+// for it (ordered true), else this server's first sighting of it in flight.
+func (s *WakeSightings) Sighted(depID uint, uuid string, now time.Time) (start time.Time, ordered bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if start, ok := s.seen[depID][uuid]; ok && !now.Before(start) {
-		return start
+	if w, ok := s.seen[depID][uuid]; ok && !now.Before(w.at) {
+		return w.at, w.ordered
 	}
-	s.put(depID, uuid, now)
-	return now
+	s.put(depID, uuid, wakeStart{at: now})
+	return now, false
 }
 
 // Ordered notes that the timeline places the instance's wake order at at:
@@ -49,15 +57,15 @@ func (s *WakeSightings) Sighted(depID uint, uuid string, now time.Time) time.Tim
 func (s *WakeSightings) Ordered(depID uint, uuid string, at time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.put(depID, uuid, at)
+	s.put(depID, uuid, wakeStart{at: at, ordered: true})
 }
 
-func (s *WakeSightings) put(depID uint, uuid string, start time.Time) {
+func (s *WakeSightings) put(depID uint, uuid string, start wakeStart) {
 	if s.seen == nil {
-		s.seen = map[uint]map[string]time.Time{}
+		s.seen = map[uint]map[string]wakeStart{}
 	}
 	if s.seen[depID] == nil {
-		s.seen[depID] = map[string]time.Time{}
+		s.seen[depID] = map[string]wakeStart{}
 	}
 	s.seen[depID][uuid] = start
 }

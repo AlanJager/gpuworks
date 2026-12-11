@@ -13,25 +13,25 @@ import (
 func TestASightingCountsFromTheFirstSightingThenTheOrder(t *testing.T) {
 	var seen WakeSightings
 	t0 := time.Now()
-	if got := seen.Sighted(1, "a", t0); !got.Equal(t0) {
+	if got, _ := seen.Sighted(1, "a", t0); !got.Equal(t0) {
 		t.Fatalf("first sighting %v", got)
 	}
-	if got := seen.Sighted(1, "a", t0.Add(5*time.Minute)); !got.Equal(t0) {
+	if got, _ := seen.Sighted(1, "a", t0.Add(5*time.Minute)); !got.Equal(t0) {
 		t.Fatalf("renewed sighting %v, want the first %v", got, t0)
 	}
 	order := t0.Add(-20 * time.Minute)
 	seen.Ordered(1, "a", order)
-	if got := seen.Sighted(1, "a", t0.Add(6*time.Minute)); !got.Equal(order) {
-		t.Fatalf("after the order was read %v, want the order %v", got, order)
+	if got, ordered := seen.Sighted(1, "a", t0.Add(6*time.Minute)); !got.Equal(order) || !ordered {
+		t.Fatalf("after the order was read %v (ordered %v), want the order %v", got, ordered, order)
 	}
 	// A new wake's order moves the start on.
 	again := t0.Add(7 * time.Minute)
 	seen.Ordered(1, "a", again)
-	if got := seen.Sighted(1, "a", t0.Add(8*time.Minute)); !got.Equal(again) {
+	if got, _ := seen.Sighted(1, "a", t0.Add(8*time.Minute)); !got.Equal(again) {
 		t.Fatalf("after a new order %v, want %v", got, again)
 	}
 	seen.Landed(1, "a")
-	if got := seen.Sighted(1, "a", t0.Add(9*time.Minute)); !got.Equal(t0.Add(9 * time.Minute)) {
+	if got, _ := seen.Sighted(1, "a", t0.Add(9*time.Minute)); !got.Equal(t0.Add(9 * time.Minute)) {
 		t.Fatalf("after landing %v, want a new first sighting", got)
 	}
 }
@@ -46,7 +46,7 @@ func TestASightingOutlastsAnyGapBetweenAsks(t *testing.T) {
 	at := t0
 	for _, gap := range []time.Duration{proto.SleepOrderTimeout + time.Minute, time.Hour + time.Minute, 5 * time.Hour, 49 * time.Hour} {
 		at = at.Add(gap)
-		if got := o.Sightings().Sighted(1, "a", at); !got.Equal(t0) {
+		if got, _ := o.Sightings().Sighted(1, "a", at); !got.Equal(t0) {
 			t.Fatalf("ask at +%v: start %v, want the first sighting %v", at.Sub(t0), got, t0)
 		}
 	}
@@ -64,10 +64,10 @@ func TestSightingsGoWithTheirInstanceAndDeployment(t *testing.T) {
 		o.Sightings().Sighted(dep, "b", t0)
 	}
 	o.Sightings().Retain(1, func(uuid string) bool { return uuid == "a" })
-	if got := o.Sightings().Sighted(1, "b", t0.Add(time.Minute)); !got.Equal(t0.Add(time.Minute)) {
+	if got, _ := o.Sightings().Sighted(1, "b", t0.Add(time.Minute)); !got.Equal(t0.Add(time.Minute)) {
 		t.Fatalf("an instance gone from its deployment was kept: start %v", got)
 	}
-	if got := o.Sightings().Sighted(1, "a", t0.Add(time.Minute)); !got.Equal(t0) {
+	if got, _ := o.Sightings().Sighted(1, "a", t0.Add(time.Minute)); !got.Equal(t0) {
 		t.Fatalf("a live instance was forgotten: start %v", got)
 	}
 	o.ForgetWakeSightings(1)
@@ -88,7 +88,7 @@ func TestOrdersShareOneWakeSightings(t *testing.T) {
 	var o Orders
 	t0 := time.Now()
 	o.Sightings().Sighted(1, "a", t0)
-	if got := o.Sightings().Sighted(1, "a", t0.Add(time.Minute)); !got.Equal(t0) {
+	if got, _ := o.Sightings().Sighted(1, "a", t0.Add(time.Minute)); !got.Equal(t0) {
 		t.Fatalf("second look through Orders %v, want the first sighting %v", got, t0)
 	}
 }
