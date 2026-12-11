@@ -6,6 +6,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 func addPeerTransferOwnership(db *gorm.DB) error {
@@ -73,7 +74,16 @@ func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code 
 	if id != "" {
 		q = q.Where("transfer_id = ?", id)
 	}
-	res := q.Updates(map[string]any{"state": proto.MFDownloadRequired, "acquisition": proto.ModelAcquirePeer, "rate_bps": 0, "last_rate_limit": gorm.Expr("CASE WHEN state = ? OR rate_limit > 0 THEN rate_limit ELSE last_rate_limit END", proto.MFSyncing), "rate_limit": 0, "message": message, "transfer_error_code": code})
+	updates := map[string]any{"state": proto.MFDownloadRequired, "acquisition": proto.ModelAcquirePeer, "rate_bps": 0, "last_rate_limit": gorm.Expr("CASE WHEN state = ? OR rate_limit > 0 THEN rate_limit ELSE last_rate_limit END", proto.MFSyncing), "rate_limit": 0, "message": message, "transfer_error_code": code}
+	if code == proto.ErrorPeerTransferFailed {
+		// The fallback says the server does not know why the copy ended; a
+		// target that already reported its failure with a code does, and
+		// its code and reason stay.
+		known := proto.PeerTargetCauseCodes()
+		updates["message"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN message ELSE ? END", proto.MFFailed, known, message)
+		updates["transfer_error_code"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN transfer_error_code ELSE ? END", proto.MFFailed, known, code)
+	}
+	res := q.Updates(updates)
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.publishModelFile(row.ID, proto.MFDownloadRequired)
 	}
@@ -138,4 +148,38 @@ func (s *Store) MarkImageSyncWaiting(imageID, nodeID uint, id, message, code str
 		s.Bus.PublishChange("image", uintKey(imageID), "node")
 	}
 	return res.RowsAffected > 0, res.Error
+}
+
+// peerTargetFailureCode is the code a peer copy's failure report from its
+// target records: the target's own (proto.IsPeerTargetErrorCode), or
+// PEER_TRANSFER_FAILED for a code the target cannot give or this server does
+// not know, with the report's message as its reason.
+func peerTargetFailureCode(reported string) string {
+	switch {
+	case reported == "":
+		return uncodedPeerFailureReportCode()
+	case proto.IsPeerTargetErrorCode(reported):
+		return reported
+	default:
+		return proto.ErrorPeerTransferFailed
+	}
+}
+
+// uncodedPeerFailureReportCode is the code of a peer copy's failure report
+// that carries none: the target is an agent from before targets coded their
+// failures, and the copy records PEER_TRANSFER_FAILED with the report's
+// message as its reason.
+//
+// compat: until v26.12 agents that report a peer copy's failure without transfer_error_code
+func uncodedPeerFailureReportCode() string { return proto.ErrorPeerTransferFailed }
+
+// peerTargetReportReplaces reports whether a peer copy's failure report from
+// its target replaces the row's code: no code, the fallback
+// PEER_TRANSFER_FAILED, PEER_TARGET_UNCONFIRMED (the target had not
+// reported), a remount the copy was parked for, and the target's own earlier
+// code give way. A code the server knows (PEER_SOURCE_DISCONNECTED, a cancel,
+// a busy relay) stays the outcome.
+func peerTargetReportReplaces(current string) bool {
+	return current == "" || current == proto.ErrorPeerTransferFailed || current == messages.ErrorPeerTargetUnconfirmed ||
+		current == proto.ErrorStorageRemounting || proto.IsPeerTargetErrorCode(current)
 }

@@ -484,8 +484,9 @@ func tokenAllows(t *store.PlatformToken, effect aihelper.Effect) bool {
 	}
 }
 
-// tokenMayTake reports whether t may take act, judged by the most a route
-// of act does (actionEffect): the projection DTO action fields need.
+// tokenMayTake reports whether t may take act, judged by what act does
+// (actionEffect, its declared effect): the projection DTO action fields
+// need.
 func tokenMayTake(t *store.PlatformToken, act auth.Action) bool {
 	return tokenAllows(t, actionEffect(act))
 }

@@ -162,7 +162,7 @@ For complete definitions of domain terms such as nodes, deployments, and PD disa
 
 Top-level shared packages in `internal/`:
 
-- `proto` (control plane protocol),
+- `proto` (control plane protocol; the cause codes the target node of a peer copy reports its failures with have one list, `PeerTargetCauseCodes()` (`peer_transfer_target.go`), from which `IsPeerTargetErrorCode` is derived by adding the fallback `PEER_TRANSFER_FAILED`; the server's `messages` and `store` take the target's codes from there, so for the server to recognise a new target code it is added to this list only),
 - `engines` (single source of truth for engine names; pure leaf with no dependencies: `VLLM`/`SGLang`/`Callable`. `Callable` hosts catalog-bundled Serve Adapters and has no log dialect or parameter dictionary; use `DialectNames()` instead of `Names()` when dialects/dictionaries are needed. `deploy` re-exports these as `EngineVLLM`/`EngineSGLang`/`DefaultEngine`. Because `deploy` depends on `modelmeta` through `inferenceapi` and agent cannot depend on server, both sides can share only this leaf package),
 - `logging` (size-rotated file logging shared by server+agent, `--log-file`/`--log-max-size`/`--log-keep`),
 - `stallwatch` (stall recording shared by server+agent: when a log write or a store operation waits too long, every goroutine's stack is written to a report; no in-repo imports),
@@ -211,7 +211,7 @@ React + Vite; build artifacts are output to `internal/server/webui/dist` and emb
 
 <!-- translation-source-sha256: ae196a7fb6e2bc378f4d4ceee0b16b0b788c5dfcf328e9a35a1e41532530a3a9 ## Agent Side (`internal/agent/`) -->
 
-<!-- translation-source-sha256: a1d31b91a3f98584d573647c7815ea5db1f41180e2a6101096cb06143bfdb4e4 ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
+<!-- translation-source-sha256: be82631f5d8f4a9f82a3b8e8d0be535d86c33ed1d8941e96d50fa3c5f7a69b9c ## Shared Libraries (`pkg/` and Top-Level `internal/`) -->
 
 <!-- translation-source-sha256: b369f4f834dc1a0175f774fab172fb7ea58770736a8adb5c44dcd83260dc126b ## Auxiliary Commands -->
 

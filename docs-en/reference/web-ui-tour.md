@@ -17,13 +17,15 @@ By default, the top bar title combines the product name with “Cluster Manageme
 
 Monitoring and analytics come first, then the compute and models that inference depends on, then inference, with administration last. New features are added at the end of their group, so existing entries keep their place. “Collapse menu” at the bottom folds the menu into an icon bar; the choice is saved in the browser.
 
+The menu lists only the pages the account can use: each entry names the actions its page reads with, and an entry none of whose actions the console manifest lists (`actions` of `GET /api/v1/console/manifest`) is not shown. For example, an account of a non-default tenant sees only Model Repository, Inference Templates, Images, Inference Services, Batches, Evaluations and API Tokens, and the console opens on Model Repository. When the manifest cannot be read, or does not answer within 10 seconds, these entries all show and each page says what it cannot read. Extension pages then also show without waiting, the notice of a limited server appears only once the manifest answers, and the start page may first be `/dashboard`; when the late answer (or a later successful reread) arrives the menu narrows to it, and a viewer still on a start page chosen that way moves to the one the answer gives. Either way, the server refuses every call the manifest would have hidden; the “Tenants” entry shows only when the manifest grants `tenants.manage`. An account without `apikeys.read` sees only the platform API tokens on the API Tokens page.
+
 | Entry | Location | Purpose |
 |---|---|---|
-| Sign in to the console | Every path displays the sign-in page when you are not signed in; visiting `/login` after signing in redirects to `/dashboard` | Sign in with an administrator account. If you forget your password, see `reset-password` in [Install and Upgrade the Control Plane](../how-to/install-server.md) |
+| Sign in to the console | Every path displays the sign-in page when you are not signed in; visiting `/login` or a tenant's sign-in page `/t/<slug>/login` after signing in redirects to the first menu entry (usually `/dashboard`) | Sign in with an administrator account. If you forget your password, see `reset-password` in [Install and Upgrade the Control Plane](../how-to/install-server.md) |
 | Switch language | Right side of the top bar | Switch the interface language |
 | Sign out | Icon on the right side of the top bar | End the current session |
 | Page not found | Any undefined path | Displays “No resource matches the address you visited.” |
-| `/` | Root path | Redirects to `/dashboard` |
+| `/` | Root path | Redirects to the first built-in page of the menu: `/dashboard` when the account can read the dashboard, otherwise the first built-in page the manifest allows; an extension's menu entry is never the start page |
 | AI Assistant | No separate path: a persistent right sidebar opens through “AI Assistant” in the top bar or ⌘I / Ctrl+I. AI buttons on models, failed instances, unschedulable deployments, and node details start the corresponding task directly in the sidebar | When empty, lists tasks available on the current page and highlights objects that need attention. Shows platform checks first, then streams AI analysis and suggests follow-up questions after the response. Configure “AI Services” in “Settings” before using AI analysis; see [Use the AI Assistant](../how-to/use-ai-helper.md) |
 
 ## Overview
@@ -182,7 +184,7 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
 
-<!-- translation-source-sha256: 87efe12f7f9b671894475976658c18e3947f2ffccff5887469b7158f759be866 ## Global Shell -->
+<!-- translation-source-sha256: e46f6ea4a4d9a3a59180b890413c91f162d1585e0f81df3546d29842dd28de9d ## Global Shell -->
 
 <!-- translation-source-sha256: 18ce2e47a8708fa1ce477375ce9e19a373111511b9c6702440a2c1592072d012 ## Overview -->
 

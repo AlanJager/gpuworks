@@ -768,7 +768,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `fleet_ledger.go` `ledgerDeploymentsQuery`（c）：卡的占用读所有部署的让出策略与模型。
 - `fleet_ledger.go` `liveInstancesQuery`（c）：卡的占用（`planning/fleet_cards.go`）读所有节点上活的实例，卡不分租户。
 - `fleet_ledger.go` `yieldEventsQuery`（c）：让出统计读所有租户的自动化事件。
-- `image_references.go` `imageReferenceKinds`（c）：删除镜像前按种类读引用它的部署与实例。
+- `image_references.go` `platformImageReferenceScope`（c）：平台范围的镜像引用（删除镜像前按种类读、平台的镜像列表计数）读所有租户的部署与实例。
 - `images.go` `ApplyImageNodeStatus`（c）：节点上报镜像状态后唤醒等它的实例。
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
@@ -1202,6 +1202,8 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
   `route_sessions_test.go`、`deps_sessions_test.go` 在 `go test` 里同样拦截，这两个键让 `make check-architecture` 的输出里也看得见。
 - `api_routes_session`：归 `session` 的路由数，只降不升。新路由要归 `session` 时先看能否让它不经会话；
   确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
+
+- 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，

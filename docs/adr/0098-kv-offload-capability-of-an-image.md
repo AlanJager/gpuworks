@@ -90,3 +90,9 @@ vLLM 原生 KV 卸载有内存层（`kv_offloading_size`）和磁盘层（`kv_di
 2. 评估、创建和实例启动读同一个镜像事实。带显存限额的请求被拒绝时返回 `DGPU_QUOTA_IMAGE_UNSUPPORTED`，调度事件记录 `dgpu_quota_image_unsupported`。已运行的实例继续服务。重启、故障恢复、扩容或编辑需要创建新实例时应用该限制。自动选镜像继续遵循发布版本与设备兼容性规则。如果选中的镜像有该声明，评估提示更换镜像或关闭显存限额。未声明的旧镜像属于未知范围。
 3. 当带声明的 runner 被更新版本取代时，生成器仍保留该镜像行，把它标为 `manual`。这样引用旧版本或其已声明镜像源的部署仍能查到原有的限制。其他版本以各自的实测证据决定声明。
 4. schema 6 表示含 `vllm_omni` 的目录。schema 7 增加 `capabilities` 并通过签名索引 `image_catalog_v7` 发布完整目录。`image_catalog_v6` 投影去掉 `capabilities`，保留 Omni 和 KV 声明。schema 5 投影进一步剥离 Omni，schema 4 跳过 KV 卸载，schema 3 保留既有旧版选择语义。每份投影重算完整性哈希，并在版本上标记目标 schema。schema 7 的服务拒绝上传标记为旧版投影的目录，以免覆盖完整目录时丢失证据。
+
+## 2026-12-10 修订：矩阵里的镜像能力只写在 `capabilities` 下
+
+1. `build/runner-images/matrix.yaml` 里，一档镜像能做什么、不能做什么，只写在该档的 `capabilities` 下：`dgpu`、`vllm_omni`、`kv_offload` 三项。原来写在档顶层的 `vllm_omni` 和 `kv_offload` 块挪进 `capabilities`，取值和含义不变。决策 1 里“每一档的 `kv_offload` 块”指 `capabilities.kv_offload`。
+2. 只改矩阵这个构建输入。镜像目录（`catalog-seed.json`）的字段位置、schema 版本、各级投影和 `images` 表都不变：生成器把 `capabilities.vllm_omni`、`capabilities.kv_offload` 写回版本上原来的 `vllm_omni`、`kv_offload`，`capabilities.dgpu` 仍写进版本的 `capabilities`。迁移前后生成的目录逐字节相同。
+3. 生成器严格解码矩阵：`capabilities` 之外的能力键、`capabilities` 下未声明的键都报错。新增一项镜像能力，先在本 ADR 写修订，再在生成器的 `matrixCapabilities` 里声明，不在档顶层另起任何能力键。

@@ -116,7 +116,10 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/updates/prefetch": true,
 	"GET /api/v1/console/manifest":  true,
 	// Machines that already joined keep their connection and their
-	// health check; a limit never interrupts running work.
+	// health check; a limit never interrupts running work. A node that
+	// never joined is named only inside the handshake (and a server_dial
+	// one never calls this route), so the hub, not this guard, refuses its
+	// first connection while the limit refuses (hub.SetJoinRefusal).
 	"GET /api/v1/agent/connect":    true,
 	"POST /api/v1/slurm/gpu-nodes": true,
 	// A machine of a cluster that already joined asks for its identity
@@ -235,10 +238,12 @@ var platformReadingPosts = map[string]bool{
 	"POST /api/v1/notices/read": true,
 }
 
-// platformServePatterns are the data plane: the OpenAI-compatible address
-// and the console's own entry to it, which reaches the same models.
+// platformServePatterns are the data plane: the OpenAI-compatible address,
+// the deployments' own addresses, and the console's own entry to them,
+// which reaches the same models.
 var platformServePatterns = map[string]bool{
 	"/v1/*":                   true,
+	"/serve/*":                true,
 	"/api/v1/playground/v1/*": true,
 }
 

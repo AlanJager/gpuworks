@@ -41,7 +41,7 @@ A row holds only the data decisions are made on. There is no `init()` registrati
 ## What an image declares about the native tiers
 
 Whether the native backend (vLLM's own memory and disk tiers) runs depends on the engine build in the image, not on the vendor ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)).
-Each version in the image catalog can declare four facts. Their source is the `kv_offload` block of each item in `build/runner-images/matrix.yaml`; the image manifest carries them into
+Each version in the image catalog can declare four facts. Their source is `capabilities.kv_offload` of each item in `build/runner-images/matrix.yaml`; the image manifest carries them into
 the `images` table (`kv_memory_tier`, `kv_disk_tier`, `kv_needs_hma_off`, `kv_disk_min_kernel`). Only system image rows carry a declaration, and every catalog sync overwrites it from the manifest.
 Community and custom images, and images the catalog does not have, declare nothing and behave as before.
 
@@ -79,7 +79,7 @@ A new declaration needs evidence from real hardware: the item's `note` states th
 
 <!-- translation-source-sha256: e9442f7d6c36882599e79b7b00aad83cdf035647d00b347348bff75197c2de1f ## Where each part lives -->
 
-<!-- translation-source-sha256: de80b3c267b09c07ee75229f7df39601e8a6923cdd4b1c42311dc93f6d9432dc ## What an image declares about the native tiers -->
+<!-- translation-source-sha256: d4637605e33465fb2541c017e28c788b0b3f5daf22b015d238ac0673dfb90800 ## What an image declares about the native tiers -->
 
 <!-- translation-source-sha256: 689c687cf253e1c603096cb12b8fba44c9f011f358f64c44d34b5825d767b056 ## Adding a backend -->
 

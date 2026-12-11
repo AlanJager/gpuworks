@@ -22,6 +22,12 @@ interface Snapshot {
   platform?: ConsolePlatform;
   /** The core actions the viewer may take now, as the manifest lists them. */
   actions: ReadonlySet<string>;
+  /**
+   * Whether the manifest listed the actions at all: a server that does not
+   * send them has said nothing about them, which is not the same as
+   * granting none.
+   */
+  actionsListed?: boolean;
 }
 
 const knownAccess: ReadonlySet<string> = new Set<FeatureAccess>(["full", "read_only", "locked", "hidden"]);
@@ -51,6 +57,14 @@ function subscribe(listener: () => void) {
  * one read. A failed first read hides every feature-keyed entry (fail closed)
  * and shows no banners; a failed refresh keeps the last answer.
  *
+ * A first read that has not answered within MANIFEST_FIRST_READ_DEADLINE_MS
+ * (10 s) is taken as failed, so the console goes on instead of waiting on
+ * one slow read: the menu shows its reading entries, extension pages show
+ * without a limit notice, and the start page may be the dashboard. When the
+ * late answer comes it is taken as any answer is, and what it changes
+ * follows (the menu, and a start page chosen while it was out,
+ * LandingCorrection). The server refuses every call it would have hidden.
+ *
  * It resolves to true when this read's answer became the console's answer,
  * and to false when the read failed or a newer read replaced it; it never
  * rejects.
@@ -58,25 +72,58 @@ function subscribe(listener: () => void) {
 export function loadConsoleManifest(): Promise<boolean> {
   watchManifest();
   const mine = ++generation;
-  if (snapshot.status !== "ready") publish({ ...snapshot, status: "loading" });
+  // Only a first read is "loading": a reread keeps the last answer, or the
+  // failure, until it answers, so nothing it shows flickers while it reads.
+  if (snapshot.status === "idle") {
+    publish({ ...snapshot, status: "loading" });
+    // A first read that does not answer in time counts as failed, so the
+    // console is never left waiting on it; a late answer is still taken.
+    clearFirstReadDeadline();
+    firstReadDeadline = setTimeout(() => {
+      firstReadDeadline = undefined;
+      if (mine === generation && snapshot.status === "loading") publish({ status: "failed", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
+    }, firstReadDeadlineMs);
+  }
   return consoleManifestApi.manifest().then(
     (manifest) => {
       if (mine !== generation) return false;
+      clearFirstReadDeadline();
       publish({
         status: "ready",
         features: new Map((manifest.features ?? []).map((feature) => [feature.key, feature])),
         banners: manifest.banners ?? NO_BANNERS,
         platform: knownPlatform(manifest.platform),
         actions: new Set(manifest.actions ?? []),
+        actionsListed: Array.isArray(manifest.actions),
       });
       return true;
     },
     () => {
       if (mine !== generation) return false;
+      clearFirstReadDeadline();
       if (snapshot.status !== "ready") publish({ status: "failed", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
       return false;
     },
   );
+}
+
+/**
+ * MANIFEST_FIRST_READ_DEADLINE_MS is how long the console waits for its
+ * first manifest before it goes on as if the read had failed.
+ */
+export const MANIFEST_FIRST_READ_DEADLINE_MS = 10_000;
+let firstReadDeadlineMs = MANIFEST_FIRST_READ_DEADLINE_MS;
+/** firstReadDeadline is the pending first read's deadline, cleared when it settles or is dropped. */
+let firstReadDeadline: ReturnType<typeof setTimeout> | undefined;
+
+function clearFirstReadDeadline() {
+  if (firstReadDeadline !== undefined) clearTimeout(firstReadDeadline);
+  firstReadDeadline = undefined;
+}
+
+/** setManifestDeadlineForTest shortens the first read's deadline; undefined restores it. */
+export function setManifestDeadlineForTest(ms?: number) {
+  firstReadDeadlineMs = ms ?? MANIFEST_FIRST_READ_DEADLINE_MS;
 }
 
 /**
@@ -223,6 +270,45 @@ export function useConsolePlatform(): PlatformState {
 export interface ConsoleActions {
   actions: ReadonlySet<string>;
   settled: boolean;
+  /** manifest tells an answer that lists no action from one not read yet or not read at all. */
+  manifest: ManifestActions;
+}
+
+/**
+ * ManifestActions is what the console manifest says the viewer may do:
+ * "answered" with the actions it lists, "pending" until it answers, and
+ * "unread" when it could not be read.
+ */
+export type ManifestActions =
+  | { state: "answered"; actions: ReadonlySet<string> }
+  | { state: "pending" }
+  | { state: "unread" };
+
+const PENDING_ACTIONS: ManifestActions = { state: "pending" };
+const UNREAD_ACTIONS: ManifestActions = { state: "unread" };
+const answeredActions = new WeakMap<ReadonlySet<string>, ManifestActions>();
+
+function manifestActionsOf(current: Snapshot): ManifestActions {
+  if (current.status === "failed") return UNREAD_ACTIONS;
+  if (current.status !== "ready") return PENDING_ACTIONS;
+  if (!current.actionsListed) return UNREAD_ACTIONS;
+  let answered = answeredActions.get(current.actions);
+  if (!answered) {
+    answered = { state: "answered", actions: current.actions };
+    answeredActions.set(current.actions, answered);
+  }
+  return answered;
+}
+
+/**
+ * manifestGrants is whether a part of a page that needs action shows: when
+ * the manifest lists it, and when the manifest could not be read (the page
+ * then says what the server refused). Nothing shows while it is pending, so
+ * nothing appears and then vanishes. The server decides the actions; this
+ * only reads its answer.
+ */
+export function manifestGrants(manifest: ManifestActions, action: string): boolean {
+  return manifest.state === "unread" || (manifest.state === "answered" && manifest.actions.has(action));
 }
 
 /** useConsoleActions returns the viewer's core actions, reading the manifest if nothing has asked yet. */
@@ -231,7 +317,7 @@ export function useConsoleActions(): ConsoleActions {
   useEffect(() => {
     if (snapshot.status === "idle") void loadConsoleManifest();
   }, []);
-  return { actions: current.actions, settled: current.status === "ready" || current.status === "failed" };
+  return { actions: current.actions, settled: current.status === "ready" || current.status === "failed", manifest: manifestActionsOf(current) };
 }
 
 /**
@@ -240,6 +326,7 @@ export function useConsoleActions(): ConsoleActions {
  * them (fail closed); the next reader, or the sign-in, reads it again.
  */
 export function forgetConsoleManifest() {
+  clearFirstReadDeadline();
   generation++;
   publish({ status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
 }
@@ -247,6 +334,7 @@ export function forgetConsoleManifest() {
 /** resetConsoleManifestForTest forgets the manifest, so the next test reads it again. */
 export function resetConsoleManifestForTest() {
   stopWatching?.();
+  clearFirstReadDeadline();
   generation++;
   publish({ status: "idle", features: new Map(), banners: NO_BANNERS, actions: NO_ACTIONS });
 }

@@ -34,7 +34,7 @@ listen:                    # 示例地址：管理网 192.0.2.10、节点网 198
   agent:                   # 节点接入；不写则同 console
     - 192.0.2.10:8800
     - 198.51.100.10:8800
-  gateway:                 # 推理 API /v1；不写则同 console
+  gateway:                 # 推理 API /v1 与部署地址 /serve/；不写则同 console
     - 203.0.113.10:8800
 data_dir: /opt/gpuworks/server/data
 log:
@@ -61,7 +61,7 @@ auth:
 |---|---|---|---|
 | `listen.console` | 首启检测 | Web 控制台与管理 API 的 `IP:端口` 列表 | `--addr`（替换整个 listen 节，所有功能用这一个地址） |
 | `listen.agent` | 同 console | agent 长连接、安装脚本、agent 下载；安装命令指向这里 | 同上 |
-| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` | 同上 |
+| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` 与部署地址 `/serve/<服务名>/` | 同上 |
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
 | `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
 | `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |
@@ -136,7 +136,7 @@ peer_relay:
 - 相同 `IP:端口` 合并成一个监听、按路径分流；某地址不承载的功能返回 404：
   - 控制台：Web UI、`/api/v1/*`（不含 `/api/v1/agent/connect`）、playground；
   - 节点接入：`/api/v1/agent/connect`、`/install.sh`、`/dl/*`；
-  - 推理 API：`/v1`、`/v1/*`；
+  - 推理 API：`/v1`、`/v1/*`，以及部署地址 `/serve/*`；
   - `/healthz` 所有监听都应答。
 - 首次启动时 `listen` 为空：按默认路由检测本机地址（没有默认路由则取第一个处于 up 状态、非回环、非虚拟网卡且非链路本地的 IPv4），
   以 `<IP>:8800` 写回文件；仍找不到就启动失败，提示安装时用 `--addr` 指定。

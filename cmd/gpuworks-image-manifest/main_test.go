@@ -338,8 +338,25 @@ func TestGenerateRejectsInconsistentMatrix(t *testing.T) {
 			want: "dgpu_memory_quota_unsupported",
 		},
 		"undeclared kv_offload key": {
-			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n      disk_teir: supported\n",
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    capabilities:\n      kv_offload:\n        memory_tier: supported\n        disk_teir: supported\n",
 			want: "disk_teir",
+		},
+		// A capability is declared under capabilities, nowhere else.
+		"vllm_omni outside capabilities": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    vllm_omni: false\n",
+			want: "vllm_omni",
+		},
+		"kv_offload outside capabilities": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    kv_offload:\n      memory_tier: supported\n",
+			want: "kv_offload",
+		},
+		"dgpu outside capabilities": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    dgpu: false\n",
+			want: "dgpu",
+		},
+		"undeclared capability": {
+			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    capabilities:\n      dgpu_memory_quota: false\n",
+			want: "dgpu_memory_quota",
 		},
 		"undeclared top-level key": {
 			yaml: "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\nimage_defaults:\n  dgpu: false\n",
@@ -599,7 +616,8 @@ func TestRunnerRejectsConflictingOmniDeclarations(t *testing.T) {
     backend: cuda
     platforms: [linux/amd64]
     requires: [omni]
-    vllm_omni: false
+    capabilities:
+      vllm_omni: false
 `)
 	_, err := generate(matrix, options{Date: "2026-12-03"})
 	if err == nil || !strings.Contains(err.Error(), "requires omni") {

@@ -46,9 +46,13 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w8a8-sglang-hygon-bw-tp2-dflash2` | 同上 | 基于公网可匿名拉取的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`，W8A8 INT8 主模型搭配 `RadixArk/Qwen4-35B-A3B-Dflash2` 块扩散草稿（块大小 8），启用原生 HSW 自定义 AllReduce（`--custom-all-reduce-backend native`）及内置的 BW1000 W8A8 MoE 调优配置、13 合 1 single-CTA MoE align、融合 `hc_mix`、1D/2D M-RoPE、宽向量 BF16 `lm_head`、LightOp 融合 `silu_mul_quant` 与 GDN fp32 去 cast 算子；镜像同时修复了 `--reasoning-parser qwen3` 与 `--tool-call-parser qwen3_coder`，思考分离与单/并行工具调用开箱即用，启动前只需 `. /opt/hyhal/env.sh`。单流与并发吞吐同时大幅领先上面两档 |
 | `w4a8-vllm-hygon-bw-tp2` | 同上，**但需要 DTK 26.10 一代的驱动** | 海光给出的 vLLM 0.28.1（DTK 26.10）W4A8 配方，逐个参数原样收录：`slimquant_w4a8` 权重、aiter MoE、boltops 稀疏注意力、MTP 3 个草稿 token、128K 上下文、前缀缓存。**本平台未验证**，详见下节 |
 | `bf16-vllm-flagos-hygon-bw-tp2` | 同上 | 同样两张卡、同样 BF16 权重，换成智源 FlagOS 这套栈：vLLM 0.32 + `vllm-plugin-FL` 平台插件 + FlagGems 算子库 + FlagTree 编译器，用 FlagRelease 为这张卡出的镜像与配套权重。**同卡数、同精度、不量化也不投机，单流 60.6 tok/s、峰值 2,043 tok/s，是上面 BF16 档的 2.1 倍与 4.4 倍**，GSM8K 全量 1,319 题 95.22%。插件把 20B 的 n-gram 表放在锁页主机内存（与 SGLang 相反，这里搬上卡没有收益），所以每卡权重只占 34.2 GiB，32K 上下文仍有 150 万 KV token、并发余量 45.9×。权重 config 用的是 Qwen4 发布名 `qwen4_moe`，镜像认的是预发布名 `qwen4_exp`，模板的 `pre_start_script` 注册一个精确匹配、幂等的别名；`--max-num-seqs` 从权重 README 的 64 提到 256（实测 +98% 吞吐）；不传 `--moe-backend`（插件接管 MoE，该参数静默失效）、不开 MTP（这套栈上是负收益） |
-| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；启动约 1 分钟 |
+| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；读图片（`--vision dynamic`：在主卡上借用专家缓存编码，平时不占显存）；启动约 1 分钟 |
 | `nvfp4-qwen4fast-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 4500 / 6000，sm120，x86-64） | [qwen4_fast](https://github.com/chenwainuo/qwen4_fast) v0.4.0（Apache-2.0）官方发行包：专为本模型写的 C++/CUDA 单卡引擎，配自带的 OpenAI 兼容服务（也提供 Anthropic Messages 与 Responses 接口）。权重是作者预打包的 `nvfp4/` 目录（ModelScope `gpuworks/Qwen4-35B-A3B-qwen4_fast` 为原样转存，41.5 GiB）：NVFP4 专家，`--fp6` 下注意力与共享权重 MXFP6/MXFP8、输出头精确 BF16，N-gram 表 FP8 锁页放主机内存（20.5 GB），DFlash2 投机解码，FP8 KV，上下文 256K。**一次只服务一个请求**，其余排队；没有前缀缓存，不读图片（图片会被忽略），没有 Prometheus 指标。单用户速度最高，约 40 秒就绪 |
 | `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
+| `nvfp4-atlas-nvidia-gb10-dflash2` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | [Atlas](https://github.com/Atlas-Inf/atlas)（`sha-9952656`，AGPL-3.0-only）：约 75 MB 纯 Rust + CUDA 引擎，零 Python 依赖（`ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`）。运行 `RadixArk/Qwen4-35B-A3B-NVFP4` 与挂在 `/models/draft` 的 `RadixArk/Qwen4-35B-A3B-Dflash2`，纯 BF16 KV cache、128K 上下文、最多 32 路并发，零环境变量自动启用 GB10 优化配置（分片预填让渡、CUDA graph、PLE 常驻）；冷启动约 20 秒 |
+| `nvfp4-atlas-nvidia-gb10` | 同上 | 同上 GB10 零环境变量配置，改用 Qwen4 原生 MTP 头（`--speculative --num-drafts 2`）：无需下载额外草稿权重，最多 32 路并发 |
+| `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | 单台 AMD Ryzen AI Max（Strix Halo，`gfx1151`，64 GB 或 128 GB 统一内存，x86-64） | Atlas 自己发布的原生 HIP 镜像（`ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940`，压缩约 497 MB，零 Python 依赖）。按需分页读取 20B N-gram 表（`ATLAS_PLE_CACHE_GB=2`）并启用内存中性 MoE 布局，使 NVFP4 主干 + DFlash2 草稿（`/models/draft`）+ 40K BF16 KV cache 在 64 GB 与 128 GB 主机上均可运行；冷启动到 `/health` 约 19 秒 |
+| `nvfp4-atlas-amd-ryzen-ai-max` | 同上 | 同上原生 HIP 镜像，改用 Qwen4 原生 MTP 头（K=2，`--num-drafts 1`）、BF16 `lm_head`、FP8 GDN 解码并开启前缀缓存：最高精度档（BFCL ST-995 85.53），无需下载草稿模型；冷启动到 `/health` 约 18 秒 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -171,7 +175,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 单路 qwen4_fast 比 Basalt 快 4–8%，开思考的对话快 46%；`--fp4` 再快约 7%，准确率与 `--fp6` 互有高低，模板用作者默认的 `--fp6`。
 - qwen4_fast 的服务进程持有一把全局锁，一次只把一个请求交给引擎：并发 4 和 16 的合计吞吐与单路相同，首 token 随排队线性变长。Basalt 是连续批处理，16 路合计 2,776 tok/s、64 路 3,485 tok/s。多人共用或批量任务用 Basalt。
 - qwen4_fast 没有前缀缓存：同一段 94K token 输入连发两次，第二次首 token 仍是 5.4 s。
-- 两者的工具调用、思考分离、停止串、Anthropic Messages 接口都正常。qwen4_fast 收到图片时不报错而是忽略图片；Basalt 读图要加 `--vision dynamic`（模板默认关）。
+- 两者的工具调用、思考分离、停止串、Anthropic Messages 接口都正常。qwen4_fast 收到图片时不报错而是忽略图片；Basalt 档位带 `--vision dynamic`，能正确读出图片里的文字，单路速度不变（831 / 406 tok/s）。
 - 显存：qwen4_fast 启动即占 29.4 / 31.4 GiB（权重、256K 的 FP8 KV、CUDA graph 一次分配），另需 20.5 GB 锁页主机内存；Basalt 首个请求时加载，约 25 GB 显存，KV 按需增长，主机内存约 11 GiB。
 
 - 24 GB 档位：2026-12-10 在 Vast RTX 4090（300 W，驱动 610.57，AMD EPYC 9654）上从平台部署（权重来自 ModelScope），经网关单路代码 627 / JSON 641 / 对话 343 tok/s，HumanEval 90.24%，约 94K token 的大海捞针 TTFT 8.7 s（预填约 1.1 万 tok/s）；原生测 GSM8K 全量 96.44%（关思考）、前 300 题 98.33%（开思考）。256K INT4 KV 也放得下（21.6 GiB），但长上下文回答里混进了一个 `</think>`，档位用 128K INT8。
@@ -305,3 +309,43 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - MTP 在这套栈上是负收益（单流 66 → 43 tok/s 一个草稿 token、23 tok/s 三个），默认参数下还会在预热阶段段错误。抓图、草稿步重建 metadata、n-gram 表放主机内存三个猜测都用对照实验否掉了，原因尚未定位，所以本档不开投机解码。
 - 不要给这套栈换 int8 权重：同一镜像、同一两卡，W8A8（`Apsara-Stack/Qwen4-35B-A3B-INT8`）每卡权重从 34.2 GiB 降到 18.7 GiB、KV 池从 150 万涨到 274 万，但单流只有 27.1 tok/s、并发 256 只有 1,209 tok/s —— 比 BF16 慢一倍。这张卡是算力受限，量化省下的显存换不来速度，而且这条路还要补四处精确匹配的补丁（Dynamo 与 FlagGems 的 Triton 启动器冲突两处、int8 kernel 候选列表与平台守卫各一处）才跑得起来。海光的 SGLang 档位里 int8 快于 BF16，是因为那套栈的 BF16 底子差，不是这张卡偏爱 int8。
 - 预填吞吐偏低有已定位的原因：插件每次 QSA 预填的计时显示 `pack` 与 `post+scatter` 各约 1 s，真正的 flash-attention 调用只有 2 ms —— 开销在稀疏索引的打包与散回，不在注意力计算。
+
+## 实测（DGX Spark GB10 与 AMD Ryzen AI Max，Atlas）
+
+两平台运行同一份 `Atlas-Inf/atlas` 提交（`sha-9952656`），权重均为 `RadixArk/Qwen4-35B-A3B-NVFP4`（`7d83fac3`）与 `RadixArk/Qwen4-35B-A3B-Dflash2`（`cb9d9b21`），纯 BF16 KV cache，零未解析内核（`atlas_kernel_lookups_unresolved == 0`）。复现脚本见 `build/atlas-runner/verify_atlas_qwen4.py`。本节所有数字都由 Atlas 贡献者在自己的硬件上测得并提供，GPUWorks 没有复测。
+
+### 经 GPUWorks 网关（四个档位，已发布镜像）
+
+2026-12-11。GPUWorks server 由本模板合入 master `e5383c05` 后的代码构建（`v26.11.0-4513-ge5383c052`），接入一台 DGX Spark（GB10，arm64）和一台 64 GB Ryzen AI Max+ 395（`gfx1151`，x86-64）作为节点。每个档位都用本模板部署，容器运行钉住 digest 的已发布镜像（`atlas-gb10:sha-9952656@sha256:339657e5…`、`atlas-strix-hip:sha-9952656@sha256:e6663ac0…`）。`verify_atlas_qwen4.py --api-key … --skip-engine-endpoints` 在 server 主机上对网关的 `/v1` 发请求：并发 1，1 次预热（不计入），然后 3 条真实文本提示词（Rust LRU、Python JSON 解析器、调度推理），输出上限 384 token、`temperature=0`，关思考和开思考各跑一轮。计入的 24 个请求都生成满 384 token（`finish_reason: length`，`completion_tokens` 取自服务端 usage）。
+
+| 档位 | 模型列表 / `347 * 29 = 10063` / 思考 / 工具调用 | 中位解码，关思考 | 中位解码，开思考 | 中位 TTFT，关 / 开思考 |
+| --- | --- | ---: | ---: | ---: |
+| `nvfp4-atlas-nvidia-gb10-dflash2` | 全部通过 | 126.63 tok/s | 93.26 tok/s | 129.6 / 127.1 ms |
+| `nvfp4-atlas-nvidia-gb10`（MTP K=2） | 全部通过 | 77.78 tok/s | 64.34 tok/s | 123.2 / 125.9 ms |
+| `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | 全部通过 | 56.31 tok/s | 38.62 tok/s | 176.2 / 188.2 ms |
+| `nvfp4-atlas-amd-ryzen-ai-max`（MTP K=2） | 全部通过 | 52.23 tok/s | 44.27 tok/s | 308.9 / 322.3 ms |
+
+- 每个中位数取自一轮里的 3 条提示词（n = 3，没有重复测量，所以不给分位数）。投机解码下各提示词差别很大：GB10 DFlash2 关思考时，解析器、LRU、调度三条分别是 132.1 / 126.63 / 78.38 tok/s。
+- 客户端计时：解码 tok/s = （输出 token 数 − 1）/（流结束 − 第一个正文或推理 chunk 到达）；TTFT 从发出请求算到这个 chunk，开思考时就是第一个推理 chunk。两者都包含网关这一跳，GB10 还包含 server 到节点之间走 VPN 的链路。
+- 这一轮没有测投机接受长度：`--skip-engine-endpoints` 不读引擎的 `/metrics`。
+
+### AMD Ryzen AI Max+ 395（`gfx1151`），直接 `docker run` 本地构建的镜像
+
+不经 GPUWorks，也不是已发布的镜像：2026-12-08，在已发布的 digest 出现之前，贡献者在本地构建了 `atlas-strix-hip:sha-9952656` 并用 `docker run` 直接启动。64 GB 统一内存 Ryzen AI Max+ 395（Radeon 8060S，Linux 7.0，ROCm 7.13，Docker 29.8，`--device /dev/kfd --device /dev/dri/renderD128`，权重只读挂载）。两个档位均通过 `/health`、`/v1/models`、`/metrics`、精确算术（`347 * 29 = 10063`）、思考模式（`reasoning_content`）及 OpenAI 工具调用（`get_node_metrics`）检查。流式基准：1 次预热 + 3 条真实文本提示词（Rust LRU、Python JSON 解析器、调度推理），384 输出 token、`temperature=0`、并发 1：
+
+| 档位 | 冷启动到 `/health` | 关思考 代码 / 中位解码 | 开思考 代码 / 中位解码 | TTFT P50 | 投机接受长度 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | **19 s** | **60.4** / 59.2 tok/s（峰值 97.6） | **57.6** / 39.0 tok/s | **183 ms** | 3.81（关）/ 3.18（开） |
+| `nvfp4-atlas-amd-ryzen-ai-max`（MTP K=2） | **18 s** | **49.8** / 49.2 tok/s | **46.5** / 43.6 tok/s | 325 ms | 1.85–1.93（K=2） |
+
+- 在 128 GB 桌面级 Ryzen AI Max+ 395 主机（120 W 持续 TDP，Atlas DevLab CI，`serve-amd.sh`）上，同一 `sha-9952656` 配方实测开思考 DFlash2 **92.0 tok/s**、代码 MTP **70.5 tok/s**、预填 **2,183 tok/s**（BFCL ST-995 精度：高质量 MTP 档 **85.53 / 84.56**，FP8 `lm_head` 速度档 **85.03 / 83.13**）。在上方 64 GB 移动 TDP 节点上，PLE 行从 NVMe 按需分页（`ATLAS_PLE_CACHE_GB=2` 约 `1.2 ms/步`），MTP K=2 在开放式散文/思考上更平稳，DFlash2 在代码与结构化输出上更快。
+
+### NVIDIA DGX Spark（GB10，`sm_121`，`ghcr.io/atlas-inf/atlas-gb10:sha-9952656`）
+
+2026-12-07，Atlas 自己的测试，不经 GPUWorks，单台 DGX Spark GB10（128 GB 统一内存，驱动 580.178.04，CUDA 13.0，零 `ATLAS_*` 环境变量覆盖）：
+
+| 档位 | 负载 | 解码 / 聚合吞吐 | 质量与说明 |
+| --- | --- | ---: | --- |
+| `nvfp4-atlas-nvidia-gb10-dflash2` | 并发阶梯（ISL ~140，OSL 512，代码） | **117.0**（C1）/ **311.4**（C8）/ **475.1**（C32）tok/s | AA-AgentPerf-Local **89.09 tok/s** 解码（168/168 有效）；MLPerf BFCL ST-995 **84.72 / 84.42** |
+| `nvfp4-atlas-nvidia-gb10-dflash2` | 冷预填（16K / 32K / 64K / 116K） | 5.6K / 5.8K / 5.4K / 4.8K tok/s | 交错 C4 混跑（3 解码 + 冷 34K 预填）：最大可见解码停顿 0.264 s |
+| `nvfp4-atlas-nvidia-gb10`（MTP K=2） | 并发阶梯（ISL ~140，OSL 512，代码） | **77.1**（C1）/ **260.2**（C8）/ **478.1**（C32）tok/s | AA-AgentPerf-Local **61.0 tok/s** 解码（168/168 有效），无需外部草稿 |

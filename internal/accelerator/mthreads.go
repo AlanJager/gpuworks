@@ -31,7 +31,7 @@ var mthreadsVendor = vendorSpec{
 	// "moore" covers every spelling of the company (Moore Threads,
 	// moore-threads, moorethreads).
 	named:      contains("mthreads", "moore", "musa", "mtt s"),
-	precedence: 80,
+	precedence: 90,
 	domestic:   true,
 
 	tool:          "mthreads-gmi -q --json",

@@ -109,7 +109,7 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 
 - `GET /api/v1/agent/rejects` 返回最近被拒的连接：`token_prefix`（token 前 8 位）、`reason`、`remote`、`at`；
   只在内存里保留最近 64 条，重启即丢。`bad_token` 对应不到节点，所以只在这里和 server 日志
-  （`agent session failed`）里可见；节点详情「最近拒绝」只记录 `proto_mismatch`。
+  （`agent session failed`）里可见；节点详情「最近拒绝」只记录 `proto_mismatch` 与 `growth_refused`。
 - 收到 reject 后 agent 固定等 5 分钟才重连（普通断线从 1 秒翻倍退避到 30 秒；server 回带 `Retry-After` 的 503 时按它等，见[控制面集群](../explanation/control-plane-cluster.md#故障时的行为)）；systemd 安装的节点修好后可执行 `sudo systemctl restart gpuworks-agent` 立即重连，其他安装方式按对应方式重启 agent。接入方式见[接入节点](connect-nodes.md)。
 
 **可能原因**
@@ -137,6 +137,11 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
    与当前 agent 同用一个身份。识别靠 agent 握手时带的进程实例标识，至少一方是当前版本才会上报；两个都是旧版 agent 时
    server 日志里没有这条记录，只能按上面的现象和两台主机上的进程排查。
    停掉多余的 agent；克隆出来的主机删掉复制来的 state 目录，作为新节点重新接入。同一节点每小时最多记一次。
+7. `growth_refused`：整台服务端当前不接受新节点：禁止增长，或处于只读、锁定（由设限的模块决定，控制台顶部有提示），而这个节点虽然已经登记、拿到了令牌，却从未接入过；
+   首次接入就是增长，所以它的第一次连接被拒，detail 是限制的说明。节点停在「连接中」，详情「最近拒绝」显示这个原因；agent 日志
+   `server rejected connection` 带 `reason=growth_refused`、限制的 `code` 和下一步说明。主机上不需要改动：限制解除后，agent 在下一次
+   重试时自动接入（至多约 5 分钟），Server 发起连接的节点在下一次重拨时接入。接入过的节点不受影响，照常重连。见
+   [ADR 0131](../adr/0131-growth-refused-platform-limit.md) 的 2026-12-11 修订。
 
 时钟偏差**不是** reject 原因：握手里没有时间戳校验，`server_dial` 的 HMAC 只签一次性 nonce，不含时间。
 server_dial 节点的密钥不符时 agent 报 `invalid server_dial proof`。
@@ -1462,7 +1467,7 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
 1. 节点之间的路由、防火墙或端口不通（master 端口须在 1024–65535）。
 2. 各节点的参数网络不一致：`COMPUTE_NETWORK_MIXED`（有的节点有参数网络、有的没有，且管理网不能承载）、
    `COMPUTE_NETWORK_MISMATCH`（不在同一参数网络，且管理网不能承载）、`COMPUTE_NETWORK_NONE`（没有能承载参数流量的网络），
-   以及 runveil 节点不能用 RDMA 的 `COMPUTE_NETWORK_RUNTIME`。管理网允许承载参数流量时，部分 rank 有参数网络会整组回落到管理网并给出
+   以及 runveil 节点不能用 RDMA 的 `COMPUTE_NETWORK_RUNTIME`；某个 rank 的节点在组共用的网络上没有地址时，它启动失败并记 `COMPUTE_NETWORK_NO_ADDRESS`（`params` 有 `node`，知道网络时另有 `network`）。管理网允许承载参数流量时，部分 rank 有参数网络会整组回落到管理网并给出
    `COMPUTE_NETWORK_FALLBACK` 警告。
 3. RDMA 是强制 IB（平台注入 `NCCL_IB_DISABLE=0`、`NCCL_NET=IB`、`NCCL_IB_HCA`）：容器看不到 verbs 设备时启动即失败，
    **不会**悄悄退回 TCP。

@@ -61,18 +61,18 @@
    2. 启动。`persistGeneration` 在预留外部资源与 `CreateInstances` 之前，用这一代的卡数、显存与副本对两层上限查一次；超出时记下 `scheduler.Reason`，码 `count_limit_reached`，参数 `{dimension, gpu_model, level, limit, used, asked}`，按 `recordReservationRefused` 的方式每个窗口记一次，副本等待，什么都不写。补一个失败实例也是新的启动。调低上限使它低于当前用量时，运行中的实例照常运行，只是不再启动新的（ADR 0071 决策 13）；不为腾出额度去让卡、迁移或停任何实例。唤醒休眠的实例不是启动，不查（休眠实例本来就按醒着计数）。
    3. 网关。`Handler` 在 `authenticate` 之后立刻查，`AuthenticatedHandler`（控制台 playground，计入会话的账号）与进程内请求（批处理代用户发的请求，`proxy/inprocess.go`）同样查：一次原子读快照，按账号、按租户各一次 map 查找，再对查到的条目里的原子计数器做一次比较并加一；放行路径零分配。超出时回 429 与 `REQUEST_LIMIT_EXCEEDED`，参数 `{dimension, level, limit}`，`type` 为 `invalid_request_error`（ADR 0083 决策 6：只有 5xx 用 `server_error`），带 `Retry-After`：在途数为 1 秒，每分钟为拿到下一个令牌所需的秒数（向上取整，至少 1）。拒绝值在快照编译时按行预先建好。被拒的请求不是任何部署的请求：不留请求记录，不更新部署的最近请求时间（同 ADR 0083 决策 6）。在途数在响应结束时减去，包括客户端断开。`requests_per_minute` 是容量为 `max`、每 60 秒补满 `max` 的令牌桶。
 
-4. **资源范围是限制类表 `resource_scope`，按租户、每一类各自取交集。**
-   - 一行属于一个租户，四类各自可选：`nodes`（`ids` 与 `selectors`）、`models`（`{source, source_id, revision}`，`revision` 可省）、`images`（镜像仓库，不带 tag 与 digest）、`priority_classes`（优先级类 id）。某一类没写，这一类全部可用（今天的行为）；写了空列表，这一类一个都不能用。多个推送方的行，每一类各自取交集。只按租户，不按账号：放置与目录是租户的边界，账号级的收窄不在本 ADR。
+4. **资源范围是限制类表 `resource_scope`，按租户、每一类各自取交集；`nodes` 支持按账号进一步收窄（2026-12-11 补充）。**
+   - 一行是（`tenant_id`、可选的 `user_id` 与四类各自可选的范围）：`nodes`（`ids` 与 `selectors`）、`models`（`{source, source_id, revision}`，`revision` 可省）、`images`（镜像仓库，不带 tag 与 digest）、`priority_classes`（优先级类 id）。`user_id` 省略或为 0 表示租户级；`user_id > 0` 表示账号级，**只允许填写 `nodes`**（账号级行携带 `models`、`images` 或 `priority_classes` 时整表校验拒绝；目录与优先级类仍是租户的边界）。账号行点名的账号不在该租户里、或已不存在时，这一行不匹配任何东西，与决策 1 的 `count_limits` 相同。某一类没写，这一类全部可用（今天的行为）；写了空列表，这一类一个都不能用。同一层（同租户或同账号）多个推送方的行，每一类各自取交集；`nodes` 在执行时取租户级集合与部署属主账号（`owner_account_id`）级集合的交集，所以账号级范围只能进一步收窄租户范围，从不放宽。
    - 节点用 `ids`（核心节点 id）或 `selectors`，任一命中即在范围内。选择器用部署节点要求的语言（`nodelabel.Requirements`：每个键都要满足，节点带该键的任一值即满足；系统键按 `planning.SystemLabels`，与 `MatchRequirements` 相同）。schema 1 只接受写入的标签与从节点行和卡推出的系统键；网络与存储的键在校验时拒绝：它们依赖的事实不在节点变更主题上，编译出的节点集合跟不上它们。
    - 模型按身份选目录条目，而不按目录 id：来源与来源 id（`models.source`、`models.source_id`），可再带 `revision`，省略时该模型的每个 revision 都在范围内。模型是平台的共享目录行（[ADR 0099](0099-resource-ownership-classified.md)），按 id 也能引用，但身份更合适：范围要能写下平台还没登记的模型，而一个模型删掉后再登记会得到新 id，按 id 的范围会悄悄不再匹配它；推送方本来就按仓库 id 认识模型。这是 ADR 0071 决策 8「行引用核心 id」的一个例外，理由同样适用于镜像：镜像按仓库（不带 tag 与 digest），因为部署的 `image` 是一个引用字符串，不一定对应镜像表里的一行。优先级类是平台数据（ADR 0094 决策 9），按 id；全局默认类总在范围内，因为不带类的请求跑在它上面。
-   - 编译：快照重建时把每个租户的节点范围算成节点 id 集合，在 `store.NodeFleetTopic` 事件与节点标签写入（`Store.SetNodeLabels`）之后合并重算，一次读舰队。放置时每个候选只做一次 map 查找，不分配；不在每个候选上为范围再跑一遍 `MatchRequirements`（它会分配）。
+   - 编译：快照重建时把每个租户的节点范围与每个带 `nodes` 行的账号的节点范围分别算成节点 id 集合（账号集合在编译期即与所属租户集合求交），在 `store.NodeFleetTopic` 事件与节点标签写入（`Store.SetNodeLabels`）之后合并重算，一次读舰队。放置时按部署的 `(tenant_id, owner_account_id)` 取对应节点集合（无账号行时回退到租户集合），每个候选仍只做一次 map 查找，不分配；不在每个候选上为范围再跑一遍 `MatchRequirements`（它会分配）。
    - 执行点：
-     - 放置的候选过滤：`poolNodes` 读出的候选、创建时的自动选点与部署表单的自动放置预览，范围外的节点不是候选。
-     - 写入前的校验，回 403 与 `SCOPE_NOT_ALLOWED`，参数 `{kind, name}`（`kind` 为 `node`、`model`、`image` 或 `priority_class`）：创建、编辑（`PUT /deployments/{id}`）、克隆与扩容的 `place_on` 点名的节点、模型与镜像；API key 的优先级绑定（`setAPIKeyPriority`）；批处理与基准测试所带的优先级类。
+     - 放置的候选过滤：`poolNodes` 读出的候选、创建时的自动选点与部署表单的自动放置预览，范围外的节点不是候选；按部署的 `owner_account_id`（创建时为当前调用方）叠加账号级 `nodes` 范围。
+     - 写入前的校验，回 403 与 `SCOPE_NOT_ALLOWED`，参数 `{kind, name}`（`kind` 为 `node`、`model`、`image` 或 `priority_class`）：创建、编辑（`PUT /deployments/{id}`）、克隆与扩容的 `place_on` 点名的节点、模型与镜像；API key 的优先级绑定（`setAPIKeyPriority`）；批处理与基准测试所带的优先级类。节点校验对创建与克隆按当前调用方、对编辑与扩容已有部署按该部署的 `owner_account_id`（与决策 1 的计数上限归属一致，避免同租户其他账号编辑时绕过原属主节点范围）叠加账号级 `nodes` 范围。本条不放宽 ADR 0101 决策 9 对非默认租户节点列表读面的限制。
      - 网关：`decidePriority` 之后，请求所用的类不在范围内时回同一个码，一次查找，拒绝值预先建好。
    - 范围的变化从不移动运行中的实例。收窄后，范围外节点上的实例继续运行，但不在那里补；钉在范围外节点上的部署补不了，等待，原因 `outside_resource_scope`；模型或镜像出了范围的部署，运行中的实例继续，新的启动以同一原因等待。
    - 范围只缩小可用的东西，从不增加：它不能让租户用到核心没有的镜像或模型，不授予设备，不改节点要求。
-   - 行同样持久化为带类型的行，平台数据；每个租户每一类的条目数上限与 `MaxNodeHolds`（10000）相同。
+   - 行同样持久化为带类型的行，平台数据，带 `user_id` 列（默认 0）；单个归属方（租户或账号）每一类的条目数上限与 `MaxNodeHolds`（10000）相同，表总行数上限同 `MaxCountLimits`（20000）。
 
 5. **与现有的保持并存，全部放行才放行。** `node_holds`、`fleet_capacity` 与卡级保持仍然按整台安装，线上格式、持久化与黄金文件不变。新的两种按归属方。一个节点要不被保持、在租户的范围内、满足部署的节点要求，才是候选；一次启动要放得进容量，也不超过两层计数上限，才写下。各自的拒绝用各自的码，不合并成一个。
 

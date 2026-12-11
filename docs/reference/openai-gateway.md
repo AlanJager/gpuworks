@@ -41,9 +41,30 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 每个档位（spec）的 API contract（接口契约）声明该部署可用的操作和 endpoint（接口路径）。两个入口的检查范围不同：
 
 - 控制台试验场（`/api/v1/playground/v1/*`）按 contract 限定，不在其中的路径返回 404。例外是[分词](#分词tokenize)的 `/v1/tokenize`、`/v1/detokenize`：它们不属于 contract，试验场与公网 `/v1` 一样提供（server 发压的评测经试验场取引擎的分词器）。
-- 公网 `/v1` 不做 contract 检查，只按 `model` 选副本并转发；引擎不支持的路径由引擎自己返回（通常是 404）。
+- 公网 `/v1` 不做 contract 检查，只按 `model` 选副本并转发；引擎不支持的路径由引擎自己返回（通常是 404）。命中 callable 模板声明的路由时，按路由改写上游路径，见[部署地址](#部署地址)。
 
 视频异步任务还提供 `GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` 和 `DELETE /v1/videos/{id}`。
+
+## 部署地址
+
+除共享的 `/v1`，每个部署还有一个按路径寻址的地址：`/serve/<服务名>/<路径>`（[ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)）。路径的第二段就是部署的服务名，网关据此选部署，请求不需要再带模型名；服务名里有 `/` 时写成 `%2F`（`/serve/Qwen%2FQwen3-8B/v1/chat/completions`）。
+
+- 部署地址下可以调用 `/v1/...`，处理与共享地址完全一样，相当于给每个部署一个独立的 OpenAI base URL（`base_url = http://<server>/serve/<服务名>/v1`）。其中 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches` 是平台自己的接口，在部署地址下也由平台应答（与 `/v1` 相同），不转给引擎。
+- 部署地址下还可以调用 callable 模板在 [`api.routes`](inference-catalog-spec.md#apiroutescallable-引擎的自带接口) 里声明的自带接口，路径与原服务一致：`POST /serve/bianque/api/v4/bianque-inference`。`path` 在 `/v1/` 下的路由，在共享地址上也可用，这时按模型名（`X-GPUWorks-Model` 头或 `?model=`）选部署。
+- 声明路由上的请求按原样转发：网关不读也不改请求体和回复（`model`、`priority`、`kv_transfer_params` 等字段原样送达，服务自己的 4xx/5xx 错误也原样返回），照常选副本、在拿到上游响应前重试、记账、留请求记录，token 用量记为未知。为了能重试，请求体会先缓存（受请求体上限约束，见[配置](configuration.md)），不是边收边转。
+- 路径不存在或方法不对的请求，在选副本、唤醒休眠部署之前就被拒绝。
+- 认证、租户与 key 的部署范围与 `/v1` 相同。
+
+部署地址的错误：
+
+| 情形 | 状态码 | 码 |
+|---|---|---|
+| `/serve/` 后没有服务名，或服务名后没有路径 | 404 | `ROUTE_NOT_FOUND` |
+| 服务名在 key 所在租户里不存在 | 404 | `MODEL_NOT_FOUND` |
+| 路径既不在 `/v1/` 下，也不是部署声明的路由 | 404 | `MODEL_ROUTE_NOT_EXPOSED` |
+| 路由不接受该方法 | 405，带 `Allow` 头 | `METHOD_NOT_ALLOWED` |
+
+`/serve/` 与 `/v1` 一样属于网关功能：按功能分开监听时，它只在网关地址上应答（见[配置](configuration.md)的 `listen.gateway`）。
 
 ## 副本选择与重试
 

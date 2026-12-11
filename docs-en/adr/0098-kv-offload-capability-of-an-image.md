@@ -91,6 +91,12 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 3. The generator retains a superseded version with the declaration as `manual`, so a deployment that references the old version or one of its declared mirrors still sees the quota restriction. Each other version requires its own evidence.
 4. Schema 6 is the catalog with `vllm_omni`. Schema 7 adds `capabilities` and publishes the full catalog at `image_catalog_v7` in the signed index. The `image_catalog_v6` projection drops `capabilities` and preserves the Omni and KV declarations. Schema 5 also removes Omni, schema 4 removes KV offload, and schema 3 retains its existing selection behavior. Every projection is resealed with its own integrity hash and marked with its target schema. Schema 7 servers reject uploads of marked older projections to preserve the full declarations.
 
+## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities`
+
+1. In `build/runner-images/matrix.yaml`, what an image item can and cannot do is written only under that item's `capabilities`: `dgpu`, `vllm_omni` and `kv_offload`. The `vllm_omni` key and the `kv_offload` block that used to sit at the top level of an item move into `capabilities`, with the same values and meaning. "The `kv_offload` block of each item" in decision 1 means `capabilities.kv_offload`.
+2. Only the matrix, a build input, changes. The field positions of the image catalog (`catalog-seed.json`), its schema version, its projections and the `images` table stay as they are: the generator writes `capabilities.vllm_omni` and `capabilities.kv_offload` back to the version's existing `vllm_omni` and `kv_offload`, and `capabilities.dgpu` still goes into the version's `capabilities`. The catalog generated before and after the move is byte-for-byte identical.
+3. The generator decodes the matrix strictly: a capability key outside `capabilities`, or an undeclared key under it, is an error. A new image capability starts with an amendment to this ADR and is then declared in the generator's `matrixCapabilities`; no capability key of any kind goes at the top level of an item.
+
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
 
 <!-- translation-source-sha256: dd7a339445365b5d7bce308abccefb8ca5837c8483129a2b1214e0aa57216090 ## Background -->
@@ -99,4 +105,6 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: b118505c8fe1d9e3510f3318ba7a57efbf06395db4beaabe75655b1dd24b9b90 ## Consequences -->
 
-<!-- translation-source-sha256: 56d95888ec048abec960f061fe175212be627fd9dbb67f7b5431fde04c78eed2 ## 2026-12-03 amendment: dGPU memory quotas -->
+<!-- translation-source-sha256: da5e041b55a2fb66f02beafd4eb8aa0801e51067bf9541ccb5cbc2fcaadd0493 ## 2026-12-03 amendment: dGPU memory quotas -->
+
+<!-- translation-source-sha256: 91705733a55aaf2ebc21a1f536e8bc9163383f0d4ba04ff8608f57bfcb7d6ffc ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->

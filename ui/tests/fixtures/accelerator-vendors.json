@@ -120,6 +120,16 @@
       "partition_backend": "hygon-dgpu"
     },
     {
+      "id": "metax",
+      "brand": "MetaX",
+      "frameworks": [
+        "maca",
+        "cu-bridge"
+      ],
+      "runtimes": [],
+      "features": []
+    },
+    {
       "id": "apple",
       "brand": "Apple",
       "frameworks": [
@@ -150,6 +160,17 @@
       ]
     },
     {
+      "id": "iluvatar",
+      "brand": "Iluvatar",
+      "frameworks": [
+        "corex"
+      ],
+      "runtimes": [
+        "docker"
+      ],
+      "features": []
+    },
+    {
       "id": "mthreads",
       "brand": "Moore Threads",
       "frameworks": [
@@ -167,5 +188,5 @@
       ]
     }
   ],
-  "total": 8
+  "total": 10
 }
