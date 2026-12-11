@@ -772,7 +772,7 @@ specs:
   weight_bytes: 360000192888
   gpus:
     vendor: hygon
-    name: (?i)(^|[^a-z0-9])K100[ _-]?AI([^a-z0-9]|$)
+    name: ^(?:Hygon +)?(?:DCU +)?K100[ _-]?AI$
   args:
   - --trust-remote-code
   - --enable-expert-parallel
@@ -833,7 +833,7 @@ specs:
   weight_bytes: 360000192888
   gpus:
     vendor: hygon
-    name: (?i)(^|[^a-z0-9])BW1000([^a-z0-9]|$)
+    name: ^(?:Hygon +)?(?:DCU +)?BW[ _-]?1000$
   args:
   - --trust-remote-code
   - --enable-expert-parallel
@@ -878,7 +878,7 @@ specs:
   weight_bytes: 360000192888
   gpus:
     vendor: hygon
-    name: (?i)(^|[^a-z0-9])BW1100([^a-z0-9]|$)
+    name: ^(?:Hygon +)?(?:DCU +)?BW[ _-]?1100$
   args:
   - --trust-remote-code
   - --moe-backend

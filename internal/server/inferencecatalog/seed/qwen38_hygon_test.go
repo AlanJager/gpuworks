@@ -1,10 +1,10 @@
 package seed
 
 import (
-	"regexp"
 	"slices"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
@@ -20,10 +20,18 @@ func TestQwen38HygonProfilesRenderForTheirTarget(t *testing.T) {
 		{"bw1100", "BW1100", "aiter", 96, false},
 	} {
 		t.Run(tc.chip, func(t *testing.T) {
-			_, spec := catalogSpec(t, "qwen/qwen3.8-flash-next", "bf16-vllm-hygon-"+tc.chip+"-tp8")
-			name := regexp.MustCompile(spec.GPUs.Name)
-			if spec.GPUs.Vendor != "hygon" || !name.MatchString(tc.reportedName) || name.MatchString("BW100") {
-				t.Fatalf("unexpected DCU selector %+v", spec.GPUs)
+			model, spec := catalogSpec(t, "qwen/qwen3.8-flash-next", "bf16-vllm-hygon-"+tc.chip+"-tp8")
+			candidates := make([]chipmatch.Spec, len(model.Specs))
+			for i, candidate := range model.Specs {
+				candidates[i] = chipmatch.Spec{
+					Name:         candidate.Name,
+					GPUs:         chipmatch.Predicate{Vendor: candidate.GPUs.Vendor, Name: candidate.GPUs.Name, CC: candidate.GPUs.CC, ArchID: candidate.GPUs.ArchID},
+					Quantization: candidate.Weights.Quantization,
+				}
+			}
+			selected := chipmatch.Select(chipmatch.ReportedGPU(tc.reportedName, "hygon", "", ""), candidates, nil)
+			if !selected.Matched || selected.Ambiguous || selected.SpecIndex < 0 || candidates[selected.SpecIndex].Name != spec.Name {
+				t.Fatalf("%s should uniquely select %s: %+v", tc.reportedName, spec.Name, selected)
 			}
 			gpu := placement.GPU{Vendor: "hygon", Count: 8, NNodes: 1, MinMemoryGiB: tc.gib}
 			resolved, err := placement.Resolve(t.Context(), spec.Placement.Resolver, gpu)
@@ -46,6 +54,7 @@ func TestQwen38HygonProfilesRenderForTheirTarget(t *testing.T) {
 			}
 			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 				Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API, PlacementVariables: resolved.Variables,
+				TemplateMemlockUnlimited: spec.MemlockUnlimited,
 				Params: deploy.Params{Vendor: gpu.Vendor, AssignedGPUs: gpu.Count, TensorParallel: gpu.Count,
 					ModelPath: "/model", APIPort: 30000, TemplateArgs: spec.Args, TemplateEnv: spec.Env},
 			})
@@ -57,8 +66,9 @@ func TestQwen38HygonProfilesRenderForTheirTarget(t *testing.T) {
 				commandFlagValue(cmd, "--tensor-parallel-size") != "8" || commandFlagValue(cmd, "--moe-backend") != tc.backend {
 				t.Fatalf("unexpected launch command %v", cmd)
 			}
-			if slices.Contains(cmd, "--engram-config.cpu_offload=true") != tc.cpuOffload || spec.MemlockUnlimited != tc.cpuOffload {
-				t.Errorf("expected PLE CPU offload and memlock=%v, got %v with memlock=%v", tc.cpuOffload, cmd, spec.MemlockUnlimited)
+			if slices.Contains(cmd, "--engram-config.cpu_offload=true") != tc.cpuOffload ||
+				(commandFlagValue(launch.DockerArgs, "--ulimit") == "memlock=-1:-1") != tc.cpuOffload {
+				t.Errorf("expected PLE CPU offload and unlimited memlock=%v, got %v with docker args %v", tc.cpuOffload, cmd, launch.DockerArgs)
 			}
 		})
 	}
