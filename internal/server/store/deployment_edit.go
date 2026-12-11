@@ -180,7 +180,12 @@ type editWake struct {
 }
 
 // editWakeEntry prepares the entry of edit's wake (DeploymentEdit.WakeRecord);
-// none when the edit does not wake or names no entry.
+// none when the edit does not wake or names no entry. It reads which
+// instances are under a sleep order before the edit's transaction, without
+// the order lock: a sleep committed in between is woken by the edit but not
+// named in the entry. That errs the safe way - the guard finds no order for
+// that instance and counts its wake from its first sighting, holding a sleep
+// back longer, never shorter.
 func (s *Store) editWakeEntry(id uint, edit DeploymentEdit) (editWake, error) {
 	rec := edit.WakeRecord
 	if !edit.Wake || rec.Code == "" {
