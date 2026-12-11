@@ -109,7 +109,7 @@ After a storage download sends HTTP 200, an interruption can only abort the conn
 
 - `GET /api/v1/agent/rejects` returns recently rejected connections: `token_prefix` (the first 8 characters of the token), `reason`, `remote`, and `at`;
   only the latest 64 records are kept in memory and are lost on restart. `bad_token` cannot be associated with a node, so it appears only here and in the server logs
-  (`agent session failed`); “Latest rejection” in node details records only `proto_mismatch`.
+  (`agent session failed`); “Latest rejection” in node details records only `proto_mismatch` and `growth_refused`.
 - After a rejection, the agent waits a fixed 5 minutes before reconnecting (ordinary disconnections use exponential backoff from 1 second to 30 seconds; a 503 from the server with `Retry-After` is waited out as it says, see [Control-Plane Cluster](../explanation/control-plane-cluster.md#故障时的行为)). After fixing a node installed with systemd, run `sudo systemctl restart gpuworks-agent` to reconnect immediately; for other installation methods, restart the agent using the corresponding method. See [Connect Nodes](connect-nodes.md) for connection methods.
 
 **Possible causes**
@@ -137,6 +137,11 @@ After a storage download sends HTTP 200, an interruption can only abort the conn
    sharing an identity with a current one. Detection relies on the process instance ID the agent sends in its handshake, so it is reported only when at least one side is a current agent;
    when both are older agents the server log has no such entry, and you can only go by the symptoms above and the processes on the two hosts.
    Stop the extra agent; on a cloned host, delete the copied state directory and connect it again as a new node. It is logged at most once an hour per node.
+7. `growth_refused`: the whole server currently refuses new nodes, because it refuses growth or is read-only or locked (the module that limits it decides; the console shows a notice at the top), and this node, although registered and given its token, has never joined;
+   joining is growth, so its first connection is refused, with the limit's text as the detail. The node stays "Connecting" and "Latest rejection" in its details shows this reason; the agent log line
+   `server rejected connection` carries `reason=growth_refused`, the limit's `code` and the next step. Nothing needs to change on the host: once the limit is lifted, the agent joins at its next
+   retry (within about 5 minutes), and a node with server-initiated connections joins at the server's next redial. Nodes that joined before are not affected and keep reconnecting. See
+   the 2026-12-11 amendment of [ADR 0131](../adr/0131-growth-refused-platform-limit.md).
 
 Clock skew is **not** a reason for rejection: the handshake does not validate timestamps, and the HMAC for `server_dial` signs only a one-time nonce, with no time component.
 If the key for a server_dial node does not match, the agent reports `invalid server_dial proof`.
@@ -1665,7 +1670,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 184fb2451dd13860d1b0ea1e0cee5a962890feac02f6b68f290dde06f1d8f8d9 ### Streaming Requests and File Transfers -->
 
-<!-- translation-source-sha256: 768dfac252f537e57e02ade8c46c06c04b09046e0aeae8d1abe3750a16399ecd ## Node Stays Connecting or Does Not Come Online -->
+<!-- translation-source-sha256: b7a8d7241e96c48615114a37cd6c46ab3a5d2ce4a8a5e6a4dd3bbd1139834bf6 ## Node Stays Connecting or Does Not Come Online -->
 
 <!-- translation-source-sha256: 4e88c242b7d798e14784d6acb75049fa1e1623c6d5461c8e998995323782fe80 ## Kubernetes Node Does Not Join or Does Not Come Online -->
 
