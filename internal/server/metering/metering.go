@@ -21,6 +21,11 @@ const (
 	// MaxClosePerPass bounds the hours one closing transaction closes, so
 	// catching up after a long shutdown is spread over the minutes after.
 	MaxClosePerPass = 24
+	// MinuteKeyLead is how far a new term's first minute key may lie ahead
+	// of the leader's clock before the server warns (refinement 8.10): the
+	// clock agreement writers are held to. Keys only order minutes, so one
+	// further ahead is still used, never clamped.
+	MinuteKeyLead = 5 * time.Minute
 	// flushMargin covers a request whose end the gateway computed before
 	// handing it to the accumulator: a write at T has everything ending
 	// before T less this margin.

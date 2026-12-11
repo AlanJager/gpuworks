@@ -47,4 +47,5 @@ export interface DataRetentionStatus {
   retain: { at_ms: number; error?: string };
   rollup: { at_ms: number; error?: string };
   usage_flush: { at_ms: number; rows: number; ms: number; error?: string; late_rows: number; unresolved_writes: number; unresolved_since_ms: number };
+  metering: { first_period_ms: number; closed_through_ms: number; hour_ms: number; card_samples: number; partial_samples: number; minute_key_lead_ms: number; dropped_pending_rows: number; dropped_latest_recorded_hour_ms: number };
 }

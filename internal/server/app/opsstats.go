@@ -46,6 +46,15 @@ type opsStats struct {
 	// cardModels names each card's model as the inventory last did, for the
 	// GPU rows a flush writes; refreshed with every card-time sample.
 	cardModels atomic.Pointer[map[rollup.GPUKey]string]
+	// meteringSamples counts this process's metering workers running
+	// (opsstats_metering.go): while one runs it takes the minute's sample
+	// for both copies of card time, and run does not take one of its own. A
+	// count rather than a flag, so a term that ends after the next began
+	// does not hand the sample back.
+	meteringSamples atomic.Int32
+	// minuteKeys holds the key of the last metering minute this process
+	// took (opsstats_metering.go).
+	minuteKeys meteringMinuteKeys
 
 	// fallback is what the configuration asks for, used when the setting
 	// row is broken.
@@ -79,8 +88,9 @@ type opsPasses struct {
 	// size grows with the key x deployment combinations in use.
 	flushRows int
 	flushMS   int64
-	// lateRows counts the usage rows this process's writes moved out of a
-	// closed metering hour since it started (ADR 0103 decision 2).
+	// lateRows counts the usage and card time rows this process's writes
+	// moved out of a closed metering hour since it started (ADR 0103
+	// decision 2).
 	lateRows int64
 	// unresolvedWrites and unresolvedSince are this process's token writes
 	// of unknown outcome and when the oldest was made (zero when none).
@@ -367,6 +377,9 @@ func (o *opsStats) run(ctx context.Context) {
 			}
 			o.flushScheduling(ctx, false)
 		case at := <-gpuTick.C:
+			if o.meteringSamples.Load() > 0 {
+				continue
+			}
 			if err := o.sampleGPUTime(at, gpuTimeEvery); err != nil {
 				o.log.Warn("card time sample failed", "err", err)
 			}

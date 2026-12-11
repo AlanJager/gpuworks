@@ -118,11 +118,12 @@
      | `debug_session`：运行中的调试会话 | 只在 leader 上 | 会话记录本成员网关的请求、拉起本成员能联系到的节点；换主后旧 leader 上的会话停不掉，新 leader 也看不到它 |
      | `event_retention`：部署事件保留 | 只在 leader 上 | 每个成员重复删除复制库 |
      | `usage_rollup`：token 用量的日汇总（`RollupUsageDay`、`usage_rolled_days`）与保留（`RetainUsage`） | 只在 leader 上 | 用量行与已汇总标记在复制库里，一个成员写；从 `opsStats` 的统计循环拆出，本成员 stats.db 的汇总与保留留在每个成员 |
+     | `metering`：每分钟的持卡采样（计量卡时与本成员 stats.db 的分析卡时出自同一次读）与计量周期的关闭 | 只在 leader 上 | 卡时与采样次数在调度事务里写，旧 leader 的写入被调度代拒绝并丢弃；关闭读全部写出者的行、写复制库，一个成员做；它运行期间本成员的 `ops_statistics` 不另外采样（ADR 0103 决策 2） |
      | `usage_backfill`：从请求日志一次性回填用量 | 只在 leader 上 | 回填写复制库的用量与唯一一行进度（`UsageRollupState`），读的是当时 leader 自己的请求日志 |
      | `extension_scheduling_holds`、`extension_plugins` | 只在 leader 上 | 调度保持写复制库；插件进程服务只有 leader 回答的业务请求并写推送状态 |
      | `benchmarks`：评测准入与 server 发压执行（[ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增，已实施） | 只在 leader 上 | 执行协程不属于任期，换主后仍在旧 leader 上发压，新 leader 取消不到；启动恢复在每个成员上运行，follower 重启会把 leader 正在执行的运行写失败 |
      | `node_queues`：报告队列落库 | 每个成员 | 落的是本成员持有的会话的报告；没有会话的成员队列为空 |
-     | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留；卡时在调度事务里写，旧 leader 的写入被调度代拒绝（ADR 0103） |
+     | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留，以及分析卡时的采样（leader 上由 `metering` 采样） |
      | `usage_flush`：token 用量写出 | 每个成员 | 每分钟把本成员服务过的请求的 token 增量加进复制库，各成员只加自己的增量；每个进程是一个计量写出者，没有新请求也写，所有成员都写过一个小时之后它才关闭（ADR 0103 决策 2）；从 `ops_statistics` 拆出，一次慢的汇总或清理不会让它停写 |
      | `ops_scheduling_replay`、`self_logs` | 每个成员 | 本成员内存里的调度活动与本成员的服务器日志，别的成员没有 |
      | `replicated_settings_follow`：复制库设置的跟随（2026-12-09 由 `telemetry_follow` 改名并扩展，GWKS-804） | 每个成员 | 设置在复制库里，应用它们的是本成员自己的数据保留、导出器，集群上还有本成员的更新检查、用量上报与出站传输 |
@@ -167,6 +168,7 @@
      | `debug_session` | Forgets | 任期结束时会话随之结束，结束原因写进复制库的会话记录（集群上 `leader_change`，单机 `server_stopped`），不在下一个任期接着采集；采集的文件留在运行它的成员上，按 [ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 3 诊断包的规则处理；下一个任期开始时把仍记为打开的会话（旧 leader 没来得及写结束的）记为随换主结束，新 leader 显示这条记录。诊断信息收集同样只在发起时的任期内运行，读记录走任期视图：任期结束时正在进行的收集被停下，在最终写入时限内记为失败，原因码 `DIAGNOSTICS_COLLECTION_TERM_ENDED`，不在下一个任期接着收集，由管理员重新发起；两个任期之间发起的收集以同一个码拒绝（503）；进程停止时留下的运行中收集读出为失败 `DIAGNOSTICS_COLLECTION_INTERRUPTED`，下一个任期开始时按此写回（GWKS-1024） | T1 |
      | `batches` | Resumes | 库里未完成的批次，从检查点接着执行；在途请求重发，没有部分结果文件的成员从头执行 | 缺口 |
      | `usage_rollup` | Resumes | 还没汇总的已结束日（`usage_rolled_days`），每个任期从保留期的起点重新找 | 缺口 |
+     | `metering` | Resumes | 计量周期与写出者的行（`metering_periods`、`metering_writers`）：每一遍从最后一个关闭的小时接着关；一分钟是一次经调度代护栏的写入，不会做一半，被任期打断的那一分钟在它所在小时的 `card_samples` 里少一次 | M1 |
      | `usage_backfill` | Resumes | 回填进度（`UsageRollupState`）；读的是当时 leader 自己的请求日志 | 缺口 |
      | `extension_plugins` | Resumes | 任期开始时、任何插件启动之前从库里重新读回推送状态（最新代数的推送表、生效的覆盖、掉线记录）；被另一个任期取代的任期不再写入，它还在处理的推送或覆盖以 `PLUGIN_STATE_TERM_ENDED` 拒绝、重新提交；下一个任期按本成员保存的包重新启动每个已启用的常驻插件，还在健康门里的升级在任期结束时回滚 | 缺口 |
      | `extension_scheduling_holds` | Resumes | 库里的调度保持：每个任期从对整个集群的一遍开始 | 缺口 |

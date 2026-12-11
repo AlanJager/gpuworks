@@ -100,20 +100,25 @@ func meteringPeriods(t *testing.T, db *gorm.DB) []MeteringPeriod {
 // assertMeteringSchema checks the tables and indexes migration 318 leaves.
 func assertMeteringSchema(t *testing.T, schema map[string]string) {
 	t.Helper()
-	for name, want := range map[string]string{
-		"card_time_hourly":                 "PRIMARY KEY (`hour_ms`,`tenant_id`,`owner_account_id`,`deployment_id`,`gpu_model`)",
-		"card_time_daily":                  "PRIMARY KEY (`day`,`tenant_id`,`owner_account_id`,`deployment_id`,`gpu_model`)",
-		"idx_card_time_hourly_tenant_page": "(`tenant_id`,`hour_ms`,`owner_account_id`,`deployment_id`,`gpu_model`)",
-		"idx_card_time_daily_tenant_page":  "(`tenant_id`,`day`,`owner_account_id`,`deployment_id`,`gpu_model`)",
-		"idx_usage_hourly_tenant_page":     "(`tenant_id`,`hour_ms`,`api_key_id`,`user_id`,`deployment_id`,`source`)",
-		"idx_usage_daily_tenant_page":      "(`tenant_id`,`day`,`api_key_id`,`user_id`,`deployment_id`,`source`)",
-		"metering_periods":                 "`dropped_rows` integer NOT NULL DEFAULT 0",
-		"idx_metering_periods_dropped":     "(`dropped_rows`) WHERE dropped_rows > 0",
-		"metering_writers":                 "`last_flush_ms` integer NOT NULL",
-		"usage_rolled_days":                "`card_samples` integer",
+	for _, c := range []struct{ name, want string }{
+		{"card_time_hourly", "PRIMARY KEY (`hour_ms`,`tenant_id`,`owner_account_id`,`deployment_id`,`gpu_model`)"},
+		{"card_time_daily", "PRIMARY KEY (`day`,`tenant_id`,`owner_account_id`,`deployment_id`,`gpu_model`)"},
+		{"idx_card_time_hourly_tenant_page", "(`tenant_id`,`hour_ms`,`owner_account_id`,`deployment_id`,`gpu_model`)"},
+		{"idx_card_time_daily_tenant_page", "(`tenant_id`,`day`,`owner_account_id`,`deployment_id`,`gpu_model`)"},
+		{"idx_usage_hourly_tenant_page", "(`tenant_id`,`hour_ms`,`api_key_id`,`user_id`,`deployment_id`,`source`)"},
+		{"idx_usage_daily_tenant_page", "(`tenant_id`,`day`,`api_key_id`,`user_id`,`deployment_id`,`source`)"},
+		{"metering_periods", "`dropped_rows` integer NOT NULL DEFAULT 0"},
+		{"metering_periods", "`started_minute_ms` integer NOT NULL DEFAULT 0"},
+		{"metering_periods", "`finished_minute_ms` integer NOT NULL DEFAULT 0"},
+		{"metering_periods", "`partial_samples` integer NOT NULL DEFAULT 0"},
+		{"card_time_hourly", "`last_minute_ms` integer NOT NULL DEFAULT 0"},
+		{"idx_metering_periods_dropped", "(`dropped_rows`) WHERE dropped_rows > 0"},
+		{"metering_writers", "`last_flush_ms` integer NOT NULL"},
+		{"usage_rolled_days", "`card_samples` integer"},
+		{"usage_rolled_days", "`partial_samples` integer"},
 	} {
-		if !strings.Contains(schema[name], want) {
-			t.Fatalf("%s = %q, want %s", name, schema[name], want)
+		if !strings.Contains(schema[c.name], c.want) {
+			t.Fatalf("%s = %q, want %s", c.name, schema[c.name], c.want)
 		}
 	}
 	for _, table := range []string{"card_time_hourly", "card_time_daily"} {
@@ -131,7 +136,8 @@ func assertMeteringSchema(t *testing.T, schema map[string]string) {
 
 // The migration creates the card time, period and writer tables, writes
 // the anchor (an open period for the first whole hour after it ran),
-// gives usage_rolled_days its card_samples (nil on the days rolled before),
+// gives usage_rolled_days its card_samples and partial_samples (nil on the
+// days rolled before),
 // widens the per-tenant usage indexes and writes the metering marker,
 // changing no row; running it again changes nothing.
 func TestMeteringFactsMigrationCreatesTheTablesTheAnchorAndTheMarker(t *testing.T) {
@@ -151,8 +157,8 @@ func TestMeteringFactsMigrationCreatesTheTablesTheAnchorAndTheMarker(t *testing.
 		t.Fatalf("periods = %+v, want one open period at %d", got, anchor)
 	}
 	var unset, days int64
-	if err := db.Raw(`SELECT COUNT(*) FILTER (WHERE card_samples IS NULL), COUNT(*) FROM usage_rolled_days`).Row().Scan(&unset, &days); err != nil || days != 1 || unset != 1 {
-		t.Fatalf("days rolled before = %d, %d without card_samples (%v), want 1 and 1", days, unset, err)
+	if err := db.Raw(`SELECT COUNT(*) FILTER (WHERE card_samples IS NULL AND partial_samples IS NULL), COUNT(*) FROM usage_rolled_days`).Row().Scan(&unset, &days); err != nil || days != 1 || unset != 1 {
+		t.Fatalf("days rolled before = %d, %d without card_samples and partial_samples (%v), want 1 and 1", days, unset, err)
 	}
 	var writers int64
 	if err := db.Model(&MeteringWriter{}).Count(&writers).Error; err != nil || writers != 0 {

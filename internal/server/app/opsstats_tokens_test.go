@@ -1,9 +1,12 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 	"time"
 
@@ -179,6 +182,58 @@ func TestTokenWritesDropAWriteThatCommittedDespiteAnError(t *testing.T) {
 	}
 	if len(ops.tokens.pending) != 0 {
 		t.Fatalf("pending = %d after a write that committed", len(ops.tokens.pending))
+	}
+}
+
+// A writer whose row was forgotten while a write of unknown outcome was
+// pending cannot tell whether that write committed: here it did, and the
+// closer, its clock a day ahead, deleted the row a minute later. The next
+// write drops it rather than count it twice, and the log says so.
+func TestTokenWritesDropAPendingWriteWhoseRowWasForgotten(t *testing.T) {
+	now := time.Date(2026, 6, 1, 10, 5, 0, 0, time.UTC)
+	ops, st, _ := newTestOpsStats(t, &now)
+	var logged bytes.Buffer
+	ops.log = slog.New(slog.NewTextHandler(&logged, nil))
+	ctx := context.Background()
+	write := ops.tokens.write
+	if err := ops.flushUsage(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	ops.observeRequest(finished(17, 3, now, 100, 0))
+	ops.tokens.write = func(ctx context.Context, f store.TokenFlush) (store.TokenFlushResult, error) {
+		if _, err := write(ctx, f); err != nil {
+			t.Fatal(err)
+		}
+		return store.TokenFlushResult{}, errors.New("commit outcome unknown: leader lost")
+	}
+	if err := ops.flushUsage(ctx, false); err == nil {
+		t.Fatal("the write reported success")
+	}
+	ahead := now.Add(25 * time.Hour).UnixMilli()
+	if _, err := st.FlushTokenUsage(ctx, store.TokenFlush{Writer: "leader", AtMS: ahead, Stamp: ahead}); err != nil {
+		t.Fatal(err)
+	}
+	if out, err := st.CommitMeteringMinute(ctx, store.MeteringMinute{Writer: "leader", NowMS: ahead}); err != nil || out.Forgotten != 1 {
+		t.Fatalf("the closer a day ahead = %+v, %v, want this writer's row forgotten", out, err)
+	}
+	now = now.Add(time.Minute)
+	ops.observeRequest(finished(17, 3, now, 100, 0))
+	ops.tokens.write = write
+	if err := ops.flushUsage(ctx, false); err != nil {
+		t.Fatal(err)
+	}
+	if got := tokenRequests(t, st); got != 2 {
+		t.Fatalf("requests = %d, want 2: the pending write that committed is not counted again", got)
+	}
+	if !strings.Contains(logged.String(), "dropped_writes=1") || !strings.Contains(logged.String(), "requests=1") {
+		t.Fatalf("log = %q, want the dropped write and its request", logged.String())
+	}
+	// The drop is counted where it outlives the process, and the status
+	// shows it.
+	// Nothing is closed, so the drop is recorded on the first period, the
+	// anchor.
+	if state, err := st.MeteringState(ctx, now.UnixMilli(), 0); err != nil || state.DroppedRows != 1 || state.DroppedLatestRecordedHourMS != state.FirstPeriodMS {
+		t.Fatalf("metering state = %+v, %v, want the dropped row recorded on the first period", state, err)
 	}
 }
 

@@ -210,7 +210,7 @@ type usageDailyV273 struct {
 func (usageDailyV273) TableName() string { return "usage_daily" }
 
 // usageRolledDayBeforeMetering is usage_rolled_days before migration 318
-// added card_samples, as migration 170 creates it.
+// added card_samples and partial_samples, as migration 170 creates it.
 type usageRolledDayBeforeMetering struct {
 	Day int32 `gorm:"primaryKey;autoIncrement:false"`
 }

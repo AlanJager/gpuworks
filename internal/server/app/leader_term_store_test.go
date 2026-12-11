@@ -55,6 +55,7 @@ var leaderWorkerStores = map[string]leaderStore{
 	// ops_statistics writes on every member.
 	"usage_rollup":               termView(),
 	"usage_backfill":             termView(),
+	"metering":                   termView(),
 	"extension_plugins":          termView(),
 	"extension_scheduling_holds": termView(),
 	// On a cluster only: the seed writes through the rows it is given.

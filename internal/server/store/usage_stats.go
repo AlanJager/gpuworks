@@ -98,6 +98,10 @@ type UsageRolledDay struct {
 	// day's coverage outlives its hours. Nil for a day that is no metering
 	// day: before metering began, or the day it began in.
 	CardSamples *int64
+	// PartialSamples is likewise the day's minutes cut part-way, summed
+	// from its hours' periods (ADR 0103 decision 2, amendment of
+	// 2026-12-10); nil exactly when CardSamples is.
+	PartialSamples *int64
 }
 
 func (UsageRolledDay) TableName() string { return "usage_rolled_days" }
@@ -136,7 +140,8 @@ type DeletedDeployment struct {
 
 // createOperationsUsage is migration 170. It builds the usage tables in their
 // shapes before migration 273 gave them their tenant (usage_tenants),
-// usage_rolled_days before migration 318 gave it card_samples, and
+// usage_rolled_days before migration 318 gave it card_samples and
+// partial_samples, and
 // deleted_deployments in its shape before migration 265.
 func createOperationsUsage(db *gorm.DB) error {
 	return db.AutoMigrate(&usageHourlyBeforeTenants{}, &usageDailyBeforeTenants{}, &usageRolledDayBeforeMetering{}, &UsageRollupState{}, &deletedDeploymentBeforeTenants{})

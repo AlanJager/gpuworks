@@ -26,6 +26,13 @@ type CardTimeHourly struct {
 	DeploymentID   uint   `gorm:"primaryKey;autoIncrement:false;index:idx_card_time_hourly_tenant_page,priority:4"`
 	GPUModel       string `gorm:"primaryKey;autoIncrement:false;index:idx_card_time_hourly_tenant_page,priority:5"`
 	CardTimeCounts `gorm:"embedded"`
+	// LastMinuteMS is the key of the last minute added to the row
+	// (MeteringMinute.MinuteMS), 0 before any. A minute is written in
+	// transactions of at most cardTimeMinuteChunk rows, and a row takes a
+	// minute only while this is below its key, so a chunk written again
+	// adds nothing (ADR 0103 decision 2, amendment of 2026-12-10). It cannot
+	// be derived: the counts do not say which minutes made them.
+	LastMinuteMS int64 `gorm:"not null;default:0"`
 }
 
 func (CardTimeHourly) TableName() string { return "card_time_hourly" }
@@ -73,8 +80,19 @@ type MeteringPeriod struct {
 	HourMS int64 `gorm:"primaryKey;autoIncrement:false"`
 	// CardSamples is how many minutes of the hour the scheduling leader
 	// sampled card time in, so a reader tells "no card held" from "not
-	// observed".
+	// observed". A minute counts here in the last transaction of its write,
+	// with its last card time rows (ADR 0103 decision 2, amendment of
+	// 2026-12-10).
 	CardSamples int64 `gorm:"not null;default:0"`
+	// PartialSamples is how many minutes of the hour were begun and not
+	// finished: counted in a minute's first transaction, before its card
+	// time, and moved to CardSamples by its last, so a minute cut between
+	// them (its leader lost its term or failed) stays here, some card time
+	// rows holding it and others not. No card time row ever holds more
+	// minutes than CardSamples plus PartialSamples (amendment of
+	// 2026-12-10). It cannot be derived: the rows do not say which minutes
+	// made them.
+	PartialSamples int64 `gorm:"not null;default:0"`
 	// ClosedAtMS is when the hour closed; nil while it is open.
 	ClosedAtMS *int64
 	// DroppedRows counts the token usage rows writers dropped while this
@@ -86,6 +104,15 @@ type MeteringPeriod struct {
 	// idx_metering_periods_dropped holds only the hours that have any, so
 	// the status reads them without a scan.
 	DroppedRows int64 `gorm:"not null;default:0;index:idx_metering_periods_dropped,where:dropped_rows > 0"`
+	// StartedMinuteMS is the key of the last minute begun on this hour
+	// (MeteringMinute.MinuteMS) and FinishedMinuteMS of the last one
+	// finished, 0 before any. A minute is begun only while its key is above
+	// StartedMinuteMS and finished only while it is the one begun and above
+	// FinishedMinuteMS, so a transaction of a minute written again counts
+	// nothing (amendment of 2026-12-10). The newest StartedMinuteMS over all
+	// periods is where a new leader's keys begin.
+	StartedMinuteMS  int64 `gorm:"not null;default:0"`
+	FinishedMinuteMS int64 `gorm:"not null;default:0"`
 }
 
 func (MeteringPeriod) TableName() string { return "metering_periods" }
