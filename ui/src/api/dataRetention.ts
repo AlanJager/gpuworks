@@ -46,5 +46,5 @@ export interface DataRetentionStatus {
   backfill: { usage_done: boolean; usage_through_ms: number; quality_done: boolean; quality_through_ms: number };
   retain: { at_ms: number; error?: string };
   rollup: { at_ms: number; error?: string };
-  usage_flush: { at_ms: number; rows: number; ms: number; error?: string };
+  usage_flush: { at_ms: number; rows: number; ms: number; error?: string; late_rows: number; unresolved_writes: number; unresolved_since_ms: number };
 }

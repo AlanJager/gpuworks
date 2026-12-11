@@ -161,12 +161,12 @@ func TestDataRetentionRoutes(t *testing.T) {
 	fake.status = dto.DataRetentionStatus{
 		Stores:      []dto.DataRetentionStore{{Kind: "usage", File: "main", HourlyRows: new(int64)}},
 		LiveSinceMS: 5, Backfill: dto.StatisticsBackfill{UsageDone: true, UsageThroughMS: 3},
-		UsageFlush: dto.UsageFlush{AtMS: 9, Rows: 2, MS: 1},
+		UsageFlush: dto.UsageFlush{AtMS: 9, Rows: 2, MS: 1, LateRows: 4, UnresolvedWrites: 2, UnresolvedSinceMS: 7},
 	}
 	code, body = call(http.MethodGet, "/api/v1/data-retention/status", rig.session, "")
 	want := `{"stores":[{"kind":"usage","file":"main","file_bytes":null,"hourly_rows":0,"daily_rows":null,"earliest_ms":null}],` +
 		`"live_since_ms":5,"backfill":{"usage_done":true,"usage_through_ms":3,"quality_done":false,"quality_through_ms":0},` +
-		`"retain":{"at_ms":0},"rollup":{"at_ms":0},"usage_flush":{"at_ms":9,"rows":2,"ms":1}}` + "\n"
+		`"retain":{"at_ms":0},"rollup":{"at_ms":0},"usage_flush":{"at_ms":9,"rows":2,"ms":1,"late_rows":4,"unresolved_writes":2,"unresolved_since_ms":7}}` + "\n"
 	if code != http.StatusOK || body != want {
 		t.Fatalf("status = %d\n%s\nwant\n%s", code, body, want)
 	}

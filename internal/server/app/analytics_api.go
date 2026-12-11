@@ -176,7 +176,8 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 		rollupErr = strings.TrimPrefix(rollupErr+"; token usage: "+last.usageRollupErr, "; ")
 	}
 	out.Rollup = dto.DataRetentionPass{AtMS: passMS(last.rollupAt), Error: rollupErr}
-	out.UsageFlush = dto.UsageFlush{AtMS: passMS(last.flushAt), Rows: last.flushRows, MS: last.flushMS, Error: last.flushErr}
+	out.UsageFlush = dto.UsageFlush{AtMS: passMS(last.flushAt), Rows: last.flushRows, MS: last.flushMS, Error: last.flushErr, LateRows: last.lateRows,
+		UnresolvedWrites: last.unresolvedWrites, UnresolvedSinceMS: passMS(last.unresolvedSince)}
 	return out, nil
 }
 
