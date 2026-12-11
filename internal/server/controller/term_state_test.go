@@ -107,6 +107,38 @@ func TestRegainedLeadershipStartsTheControllerWithFreshMemory(t *testing.T) {
 	}
 }
 
+// A term drops the wake sightings it kept when it ends, not only when the
+// next term begins: a member that leads again may serve a sleep from its API
+// before its next term has begun (GWKS-1097), and must not count a wake from
+// what it saw before it stepped down. The term's first look at the clock,
+// after it began, stands for its own work: it sights a wake.
+func TestATermEndsWithoutTheWakeSightingsItKept(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	c := New(st, nil, nil)
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	sighted := false
+	c.now = func() time.Time {
+		if !sighted {
+			sighted = true
+			c.orders.Sightings().Ordered(7, "inst", now.Add(-2*time.Hour))
+		}
+		return now
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	c.Run(ctx)
+	if !sighted {
+		t.Fatal("the term never looked at the clock, so it sighted nothing to drop")
+	}
+	if c.orders.Sightings().Holds(7) {
+		t.Error("the ended term left its wake sightings for whatever reads them before the next term begins")
+	}
+}
+
 // Every Controller field is either memory of a leadership term, dropped by
 // beginTerm (termMemories), or said here to outlive a term.
 func TestEveryControllerFieldIsTermClassified(t *testing.T) {

@@ -46,8 +46,12 @@ import (
 // Past the lookback that rule cannot tell: the timeline would not place the
 // remembered order either. A wake slept over by another server is then
 // dropped from this server's memory only because another server writes
-// business only while this one does not lead, and a server that leads again
-// starts its term from no sightings (the controller's beginTerm resets them).
+// business only while this one does not lead, and the controller resets the
+// sightings when a term ends and again when the next begins (beginTerm).
+// Known gap (GWKS-1097): nothing orders a regained leader's API after that
+// reset. The reset at the end covers what the earlier term remembered;
+// what the API sights while serving after the term ended and before the
+// next begins is not covered.
 //
 // The guard stands in for what the agent's report does not say: which order
 // it answers. Once a report carries the generation of the order it answers

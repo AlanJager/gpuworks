@@ -210,6 +210,10 @@ func (c *Controller) Run(ctx context.Context) {
 	// Each Run is a leadership term: it starts from the store, not from
 	// what an earlier term kept in memory (term_state.go).
 	c.beginTerm()
+	// The wake sightings go with the term when it ends too, so a member that
+	// leads again holds none from before it stepped down, whether its API or
+	// its next term starts first (GWKS-1097).
+	defer c.orders.Sightings().Reset()
 	c.watchingSince = c.now()
 	// A server App may be stopped and started again in-process (and embedders
 	// commonly do this during graceful restarts). The previous worker closes its
