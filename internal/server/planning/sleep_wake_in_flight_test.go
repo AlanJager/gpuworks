@@ -382,31 +382,47 @@ func wakeAgainUnplaced(t *testing.T, st *store.Store, dep *store.Deployment, uui
 //   - another server wrote it, so this one's memory still holds the earlier
 //     order: within the lookback the timeline would still place that order,
 //     and since it does not, the wake may have landed unseen and another
-//     begun - the count starts again.
+//     begun - the count starts again;
+//   - another server wrote it and the earlier order is past the lookback: the
+//     timeline would not place that order either, so the restart rule cannot
+//     tell, and only the reset of this server's sightings when it leads again
+//     (the controller's beginTerm) drops the earlier start. Another server
+//     writes business only while this one does not lead.
 func TestANewWakeIsNotCountedFromAnEarlierFailedWake(t *testing.T) {
 	for name, c := range map[string]struct {
 		earlier     time.Duration // how long ago the failed wake was ordered
 		sleptByThis bool          // this server wrote the sleep over it
+		ledAgain    bool          // this server's sightings were reset as it led again
 	}{
-		"slept over here, the earlier order within the lookback": {earlier: WakeLandingLimit + time.Minute, sleptByThis: true},
-		"slept over here, the earlier order past the lookback":   {earlier: wakeOrderLookback + 10*time.Minute, sleptByThis: true},
-		"slept over by another server":                           {earlier: WakeLandingLimit + time.Minute},
+		"slept over here, the earlier order within the lookback":                       {earlier: WakeLandingLimit + time.Minute, sleptByThis: true},
+		"slept over here, the earlier order past the lookback":                         {earlier: wakeOrderLookback + 10*time.Minute, sleptByThis: true},
+		"slept over by another server":                                                 {earlier: WakeLandingLimit + time.Minute},
+		"slept over by another server, the earlier order past the lookback, led again": {earlier: wakeOrderLookback + 10*time.Minute, ledAgain: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			st, _, dep := residueFixture(t, 40<<30, "bfloat16")
 			stillWaking(t, st, dep, "residue-1", c.earlier)
-			seen := newSightings()
+			sightings := new(lifecycle.Orders).Sightings()
+			seen := WakeSightings(sightings)
 			// This server read the earlier order when the timeline placed it.
 			seen.Ordered(dep.ID, "residue-1", time.Now().Add(-c.earlier))
 			sleeper := seen
 			if !c.sleptByThis {
+				// The other server read the same order while the timeline
+				// still placed it.
 				sleeper = newSightings()
+				sleeper.Ordered(dep.ID, "residue-1", time.Now().Add(-c.earlier))
 			}
 			ordered, refusal, err := OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}, Whole: true, Sightings: sleeper}, nil)
 			if err != nil || refusal != nil || ordered.Level == 0 {
 				t.Fatalf("sleep over the failed wake: %+v refusal %+v err %v, want it to go ahead", ordered, refusal, err)
 			}
 			wakeAgainUnplaced(t, st, dep, "residue-1")
+			if c.ledAgain {
+				// The other server led while it slept the wake over; this
+				// one starts its new term from no sightings.
+				sightings.Reset()
+			}
 			ordered, refusal, err = OrderSleep(st, dep, SleepOrder{Pref: yieldpolicy.LevelL2, Mode: proto.SleepModeAbort, Instances: []string{"residue-1"}, Whole: true, Sightings: seen}, nil)
 			if err != nil || refusal == nil || refusal.Code != messages.ErrorSleepWakeInFlight {
 				t.Fatalf("sleep a minute after the new wake: %+v refusal %+v err %v, want SLEEP_WAKE_IN_FLIGHT", ordered, refusal, err)

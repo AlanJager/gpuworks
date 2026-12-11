@@ -32,7 +32,8 @@ import (
 // counted from the first time this server saw it in flight. Either is kept
 // until the wake is seen landed, a sleep is written over it once it failed
 // (OrderSleep), or the instance is gone, however seldom a sleep asks: a wake
-// that never lands holds a sleep back for one limit.
+// that never lands holds a sleep back for one limit, and for at most one more
+// from when the timeline stops placing an order it placed (below).
 //
 // A remembered order is trusted only while the timeline could still be
 // placing it. An order it remembers within wakeOrderLookback that the
@@ -41,6 +42,12 @@ import (
 // begun whose own entry the timeline does not place (pushed out of the page
 // it reads). That is missing evidence, so the count starts again from now
 // rather than read the new wake as past its limit.
+//
+// Past the lookback that rule cannot tell: the timeline would not place the
+// remembered order either. A wake slept over by another server is then
+// dropped from this server's memory only because another server writes
+// business only while this one does not lead, and a server that leads again
+// starts its term from no sightings (the controller's beginTerm resets them).
 //
 // The guard stands in for what the agent's report does not say: which order
 // it answers. Once a report carries the generation of the order it answers
