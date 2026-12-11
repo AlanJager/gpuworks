@@ -56,6 +56,17 @@ func validateReplicaShape(req *dto.DeployRequest, kept int) error {
 	if req.NNodes > 1 && req.Replicas != 1 && req.Replicas != kept {
 		return productError(messages.ErrorDistributedReplicaCount, "distributed deployments support exactly one replica", map[string]any{"required": 1})
 	}
+	// Edits keep their stored units, including placements admitted before this check.
+	if req.NNodes > 1 && kept == 0 && req.Placement != nil {
+		for index, unit := range req.Placement.Units {
+			if ranks := 1 + len(unit.Followers); ranks != req.NNodes {
+				return productError(messages.ErrorReplicaUnitRanks,
+					fmt.Sprintf("replica %d has %d ranks, the deployment runs %d per replica", index+1, ranks, req.NNodes),
+					map[string]any{"index": index, "replica": index + 1, "ranks": ranks, "want": req.NNodes,
+						"field": fmt.Sprintf("placement.units[%d].followers", index)})
+			}
+		}
+	}
 	return nil
 }
 
