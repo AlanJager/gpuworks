@@ -22,11 +22,14 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
 1. **Key files come in two tiers, recorded in the member data registry as part of each class's definition.** Every class in `memberdata` declares its tier, and a new class must declare one; code no longer branches on class names to decide whether something closes.
    - **Trust-root tier**: `master-secret`, `member-identity`, `ssh-host-keys`, `agent-override`. The first three decide whether a member is the member it claims to be, whether it can decrypt the replicated secrets, and which hosts it trusts; `agent-override` decides what runs as root on every GPU node, its only check is the manifest kept in the same directory (`agentbin`'s manifest), and no database row can authorize it. Degrading them silently is a security gap (ADR 0120 decision 7.3). `agent-override` behaves as today: a difference is a negative finding; a ready member has installed every source's published overrides (the proof's `installed_paths`), so `agentbin` falls back to its embedded binary only when no override was put in place, never because one member lacks the bytes and so serves a different program from the others.
    - **Data tier**: `catalog-package`, `runtime-asset`, `offline-image`, `benchmark-input`, `benchmark-detail`, `model-logo`, `batch-file`. Each of their items is named by a row in the replicated database that gives its digest (or is named by content), so a reader can trust the bytes once it has checked the digest: the database is the trust root, and members talk over mutual TLS with pinned fingerprints.
-   - **Secrets never leave their member.** The bytes of the master key and of member identity are never copied into `material-replicas/` and never served by a member endpoint; the manifest carries only their paths, sizes and digests. A receiver compares the master key's digest with its own copy (`ReceiveCheckOnly`); member identity is checked only by its own member against its own publication (`ReceiveOwnIdentity`). The holder endpoints (`GET /_cluster/material-replicas/{digest}` and decision 4's package archive endpoint) authorize by caller and tier: the caller presents a client certificate issued by the cluster CA (mutual TLS with pinned fingerprints), and the holder checks the certificate's key in its own read of the replicated database:
-     - a current member that is not revoked may read digests of the data tier, `ssh-host-keys` and `agent-override`;
-     - a joiner with a claimed, unrevoked admission that is not yet a database member (the baseline of ADR 0137 decision 19) may read data-tier digests only;
-     - a revoked key, an unclaimed invitation or a certificate of another cluster gets 403;
-     - digests of the master key and member identity are served to no caller (they are not in canonical copies in the first place).
+   - **Secrets never leave their member.** The bytes of the master key and of member identity are never copied into `material-replicas/` and never served by a member endpoint; the manifest carries only their paths, sizes and digests. A receiver compares the master key's digest with its own copy (`ReceiveCheckOnly`); member identity is checked only by its own member against its own publication (`ReceiveOwnIdentity`). Today the bytes of both are copied into every member's canonical copies, and any admitted member can read a peer's private key from that peer (GWKS-1107).
+   - **Authorization on the holder endpoints** (`GET /_cluster/material-replicas/{digest}` and decision 4's package archive endpoint) is decided in the route's authorization layer, not in the fetch callback. The caller presents a client certificate issued by the cluster CA (mutual TLS with pinned fingerprints); the holder gets its key fingerprint with `trust.VerifyMember`, checks the certificate's host name, and then decides by the tier of the digest:
+     - **Data-tier digests**: allowed when the caller's fingerprint has a claimed, unrevoked admission, read with `store.ClusterAdmissionForVerifiedKey` (a single-statement snapshot read with `revoked_at IS NULL`, outside the writer queue). Database members have admission rows too, so this one rule covers current members and joiners that are not yet database members (the baseline of ADR 0137 decision 19). The baseline export route uses the same predicate. `GrantClusterMaterials` is not used: it is a majority-confirmed write each time, one write per fetched file breaks the scale rule, and it fails whenever a write cannot commit, which is exactly when a joiner most needs to read.
+     - **Digests of `ssh-host-keys`, `agent-override` and manifest files**: the caller must be a current database member, authorized with `GrantClusterMaterials` as today; these reads are infrequent and belong to replicating and checking the trust-root tier.
+     - **Digests of the master key and member identity**: served to no caller; they are not in canonical copies in the first place.
+     - No admission row, a revoked key, a certificate of another cluster, or a caller with only an admission asking for a trust-root digest: 403 with code `MATERIAL_READ_FORBIDDEN`, without saying whether the digest is on this member; a failed read of the replicated database: 503 with the "no verdict" refusal header.
+     - At most 4 reads in flight per admission fingerprint, above that 429 with `Retry-After`, counted separately from baseline exports.
+     - Both endpoints belong to the `cluster_management` route class (ADR 0109 addendum of 2026-12-10), stay mounted while business is closed, and are listed in the full route inventory.
    - **Once SSH host keys move into the replicated database** (ADR 0143, proposed): the `ssh-host-keys` class stays in the append-only class list and in the trust-root tier, but registers no paths; the old `ssh-hostkeys.json` and `compshare-hostkeys.json` are imported once, renamed to `*.imported`, and registered as member-local. The `stats.db` row's reason becomes: the rollups moved into the replicated database, card time and capacity stay on the member. The three rows land in the same change as ADR 0143's implementation. Until then, `ssh-hostkeys.json` is rewritten by this process when it trusts a host on first use (TOFU): the writer keeps the digest it wrote in memory, and when the self-check finds that the current bytes' digest is the one this process last wrote, the difference is pending republication, not a negative finding; any other difference is still a negative finding.
 
 2. **The manifest's class list is unchanged and its files list only the trust-root tier; the eligibility proof covers only the trust-root tier.**
@@ -43,7 +46,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
    - **The first member's transport policy is a trust root, but it is not replicated (GWKS-1092).** A file's class is the most specific registered path that covers it. `gpuworks.db.dqlite/.transport/policy.json` and its writer's temporary files `.transport-policy-*` are registered as a new kind, "a trust root this member derives from the replicated database, not replicated", the same kind as a joined member's `gpuworks.db.join/transport-policy.json`, and stay out of the manifest. Its guard, written in the registry row's reason, is its writer: it is rebuilt from the replicated admissions every second (`RefreshTransportAuthorization`); publishing requires the revision to advance by one, the authority to stay, the source revision not to decrease, revocation tombstones never to be dropped and removed keys to be revoked (`identity.PublishTransportPolicy`); a file on disk that disagrees with the replicated database in an unsafe direction makes the refresh fail and closes the member with `transport_refresh_refused`. When the published manifest is compared with the current scan, both sides take only the entries the current registry counts as trust-root tier. Certificate renewal rewriting `member.pem` stays member identity and is handled in a separate ticket.
 
 4. **The data tier is completed in the background from a "wanted set", and the member missing bytes fetches them itself.**
-   - **The wanted set** is a `[]wantedMaterial`, each item a class, the key of its fetch unit and its consumer path. The fetch unit by class:
+   - **The wanted set** is a `[]wantedMaterial`, each item a class, the key of its fetch unit, its consumer path and its size in bytes (the whole tree's for a package); it has a fixed JSON form that means the same on both sides, and the baseline export uses it as is (ADR 0137 decision 19). A tokenizer prefix is resolved to a full digest through the holders during derivation; one that cannot be resolved, or is ambiguous, stays out of the set and is recorded as a gap. The fetch unit by class:
      | Class | Key | Fetch unit and check |
      |---|---|---|
      | `offline-image` | `offline_blob_sha256` on the row | One file, by digest |
@@ -99,6 +102,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
 
 | Ticket | Outcome |
 |---|---|
+| GWKS-1107 | Decision 1: the master key and member identity stay out of canonical copies and are never served, and the holder endpoints authorize by tier and admission |
 | GWKS-1105 | Decisions 2 and 4 resolve the three scenarios: a member down, every member online (receivers no longer check consumer references, and the data tier is in neither the manifest nor the proof), and bytes held only in canonical copies (completion installs locally first and writes the replica index row, and the other members fetch from it); catalog packages are fetched by package digest |
 | GWKS-1098 | Resolved by decisions 2, 4 and 5; at execution a bounded wait, then failure with `BENCHMARK_TOKENIZER_UNAVAILABLE` |
 | GWKS-869 | Resolved by decisions 2 and 4 |
@@ -146,13 +150,13 @@ Adding a data-tier file takes only: registering its path and class in the regist
 - A cluster backup first fetches data-tier files this member lacks, within a deadline; what is still missing stays out of the archive and is listed one by one in the command's output (class, key, `MATERIAL_NOT_ON_THIS_MEMBER`), and the backup does not fail because of it; a restore from it does not refuse because of it, and completion fetches the files after the restore.
 - The proof checks fewer files and takes less time.
 - The trust-root tier behaves as before; the bytes of the master key and member identity no longer leave their member.
-- New: the codes `MATERIAL_NOT_ON_THIS_MEMBER`, `MATERIAL_TRANSFER_INTERRUPTED` and `BENCHMARK_TOKENIZER_UNAVAILABLE`, the self-report gap `material_unstable`, the metrics `gpuworks_cluster_material_missing` and `gpuworks_cluster_material_missing_oldest_seconds`, each with en/zh copy; removed: the code `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`.
+- New: the codes `MATERIAL_NOT_ON_THIS_MEMBER`, `MATERIAL_TRANSFER_INTERRUPTED`, `MATERIAL_READ_FORBIDDEN` and `BENCHMARK_TOKENIZER_UNAVAILABLE`, the self-report gap `material_unstable`, the metrics `gpuworks_cluster_material_missing` and `gpuworks_cluster_material_missing_oldest_seconds`, each with en/zh copy; removed: the code `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`.
 
 ## Test plan
 
 - Registry: every class declares a tier and there are only two tiers; removing a class's tier fails the test. The fetch guarantee: for every data-tier class in the registry, with the bytes missing locally and no holder, the fetch returns `*memberdata.NotHeldError` and never closes the member.
 - Outcome set: in unit tests every finding about the data tier (missing, digest mismatch, not listed by a manifest, reference out of bounds, row of the wrong shape) closes no member; the same findings about the trust-root tier (including `agent-override`) all close.
-- Replica endpoint: digests of the master key and member identity answer other members 404 and are not in `material-replicas/`; a revoked member is refused any digest; a joiner with a claimed admission that is not yet a database member can read data-tier digests and is refused `ssh-host-keys` and `agent-override` digests; an unclaimed invitation is refused.
+- Replica endpoint (the GWKS-1107 regression): with each of three members' `cluster-enrollment/`, a joined member's `gpuworks.db.join/member.key` and the first member's `gpuworks.db.dqlite/.transport/*` all present, the digests of the master key and of these member-identity files are in no member's `material-replicas/` and answer other members 403 `MATERIAL_READ_FORBIDDEN`; more than 4 reads in flight for one admission answer 429; a revoked member is refused any digest; a joiner with a claimed admission that is not yet a database member can read data-tier digests and is refused `ssh-host-keys` and `agent-override` digests; an unclaimed invitation is refused.
 - Three members, the real database helper, strict mode (`make test-dqlite-engine`), with the GWKS-1105 reproduction as the scenario:
   - With every member online, import a catalog package and add an offline image: no member closes, and all three hold the files within 3 full passes;
   - The source stops after the reference commits, after the bytes reached B, and before B installs and writes its replica index row: B installs from its own copy, C fetches from B within 3 full passes, and no member closes;
@@ -186,9 +190,9 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 <!-- translation-source-sha256: 81da763041ebf11a72ef20c332797866a57026930d9c3bad6a3bf9b9dfc112aa ## Background -->
 
-<!-- translation-source-sha256: f93777c4d7a51c7858bafdbf3fc42e9120ee9759cf9c6764902197467394be0b ## Decision -->
+<!-- translation-source-sha256: f44626e0d6db8a94f6c1236f28c10a34c1810628ea56b2d0c714e1cf77027d2b ## Decision -->
 
-<!-- translation-source-sha256: cb5231eb71bda50ba9270055dd42b591d81366489657274157d435723039fbc1 ## Where each ticket goes -->
+<!-- translation-source-sha256: d0b2f877cbe732917198af695939eaa9e1beec90216888328aac09a4aeb5d250 ## Where each ticket goes -->
 
 <!-- translation-source-sha256: b79c98f2c3638310a9c5f231495e1d0fe2e3770102a0165b3ab443b0176c0219 ## Earlier decisions reversed or narrowed -->
 
@@ -196,8 +200,8 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 <!-- translation-source-sha256: bcdbc19f94703fa3aedd0886dcbb98006475492d692f2d787b2cb8da3a11df9a ## Trade-offs -->
 
-<!-- translation-source-sha256: 1822f26693ecdfdec3d97535ad88a004519a80609a0ebb9096f057eca105f7cd ## Consequences -->
+<!-- translation-source-sha256: fc218eb8813ad4729aaef0211898a654838c17b2dbb71df63590436404591d49 ## Consequences -->
 
-<!-- translation-source-sha256: 7fdb4a7179603746d4acd678023b34514a8b6c5a3020766e17a57bd17c9f7a88 ## Test plan -->
+<!-- translation-source-sha256: 404b256c53e6dd677617ea2b5baa7a23ce9d485d11e2bb201f80e44dda121044 ## Test plan -->
 
 <!-- translation-source-sha256: 4cbe1abaeb3ae516fe92ae5d01f9ad7b85598e10f6b1aec11166aaff57e9467d ## Implementation steps -->
