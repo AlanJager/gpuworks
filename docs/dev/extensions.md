@@ -97,6 +97,7 @@ type LeaderHandover interface {
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
+| `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | 按创建顺序分页的租户（`store.TenantDirectoryPage`），与按 slug 找一个租户（`store.TenantSummary`），见[租户](#租户) |
 | `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码 `ClusterProgressReason`；各成员同时问，一个不回答的成员让观察多等至多一个时限）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限，除 Raft 进度（各成员同时问，单个至多 5 秒）外依次进行 |
 | `HostIdentity(salt)` | 管理 server 所在机器的加盐身份（`hostidentity.Salted`），见[管理 server 的主机身份](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
@@ -106,11 +107,11 @@ type LeaderHandover interface {
 | `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`Tenants`、`TenantBySlug`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
-路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。扩展路由还没有声明自己的范围，所以除 `AccessPublic` 外都按平台范围的动作经角色上限判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）：默认租户之外的账号，管理员也好成员也好，调用任何一条都回 403 `ACTION_NOT_ALLOWED`，控制台清单也不给他们列扩展的菜单项。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
+路由的访问级别（`api.RouteSpec.Access`）有四档：`AccessRead`（任意登录用户与平台令牌，读令牌只能读）、`AccessAdmin`（管理员，会话或平台令牌）、`AccessAdminSession`（管理员的登录会话）与 `AccessPublic`（不认证）。除 `AccessPublic` 外，路由的动作按 `api.RouteSpec.Scope` 的范围经角色上限判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。零值 `RouteScopePlatform` 是平台范围：默认租户之外的账号，管理员也好成员也好，都回 403 `ACTION_NOT_ALLOWED`。`RouteScopeTenant` 是调用方自己租户的数据：任何租户的账号按访问级别都能调用，处理函数从 `auth.ClaimsFrom` 取调用方的租户，只给它这个租户的数据。缺的只是级别时（成员调用管理员的路由），在功能门之前回 403 `ADMINISTRATOR_REQUIRED`，与默认租户的成员相同；范围的拒绝在功能门之后，所以隐藏功能的路由先回 404。公开路由没有调用方，不能声明范围，否则挂载时 panic。控制台清单仍不给默认租户之外的账号列扩展的菜单项。公开路由按客户端地址限流，规则与插件包的 `public` 路由相同（默认每分钟 60 次、突发 30，超出回 429 `TOO_MANY_REQUESTS` 与 `Retry-After`）；这条链路从不读取、也从不续期会话，处理函数拿不到调用方是谁；它不能对 AI 助手可读。`RouteSpec.SignIn` 标明一条公开路由属于登录流程（身份连接器的起始与回调，包括 SAML 回传结果的 POST），只有 `AccessPublic` 的路由能设，否则挂载时 panic；整台服务端受限时它照常放行（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。
 
 所有 `Init` 结束后，server 先释放本构建没有任何模块认领的扩展停止调度与卡的保持（换了构建或去掉了模块时，它们不会一直留着），有保持者（节点或卡）时再对全部节点及其卡应用一次保持，然后构建功能门（`featuregate.New`）并交给 API。
 
@@ -212,6 +213,14 @@ type LeaderHandover interface {
 - 插件经宿主接口 `POST /host/v1/host-identity` 读同样的事实（线上格式见[插件协议](../reference/plugin-protocol.md#主机身份)），需要 `read:host_identity` 权限与 `host.host_identity@1` 能力；盐与节点读取一样由 `pluginhost.IdentityKey` 绑定到包 id。
 - 诊断信息收集（控制台与 `gpuworks support-bundle`）带上 `server/host-identity.json`：用固定的密钥 `core\0support_bundle` 加盐的同一组事实，所以同一台机器在不同的收集里摘要相同，原始值不进压缩包。
 
+## 租户
+
+模块用 `Host.Tenants` 与 `Host.TenantBySlug` 读租户，把自己的账号或设置对应到租户（例如目录连接器按分支把人登录到各自的租户，[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 4）。租户只经核心的接口创建与停用，模块只读，不建也不停用。
+
+- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名与创建时间（`store.TenantSummary`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
+- `TenantBySlug(ctx, slug)` 按 slug 返回一个租户；没有这个 slug 时返回 `store.ErrTenantNotFound`，读失败时返回那个错误，两者可以用 `errors.Is` 区分。
+- 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
+
 ## 表与迁移
 
 扩展迁移只服务编译进来的模块（分叉与测试）；插件包将用自己数据目录里的存储，核心为插件持久化的表是核心表，都不用这套机制（ADR 0071）。
@@ -253,7 +262,7 @@ type LeaderHandover interface {
 
 开源代码只说可用性：功能来源对每个功能键给出完整、只读、锁定或隐藏，可附限额、链接与带码的说明。
 
-- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，登录路由在行末加 `[sign-in]`。
+- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，租户范围的路由在访问级别之后加 `[scope=tenant]`，登录路由在行末加 `[sign-in]`。
 - 完整：放行。只读：放行读，以及标记 `WriteWhenReadOnly` 的写（只做删除或放宽的写）；其他写返回 403 `FEATURE_READ_ONLY`。锁定：403 `FEATURE_UNAVAILABLE`。隐藏，或声明为隐藏呈现的功能被锁定：404。功能来源给了自己的说明时，返回它的码。
 - 没有模块提供功能来源时，所有声明过的功能都是锁定（`FEATURE_PROVIDER_ABSENT`）。
 - 社区路径从不查询功能门；正在运行的负载从不因可用性变化而中断。核心代码不以字面量点名功能键：交给功能门的键形字面量、`featuregate.Key("…")` 转换、赋给 `featuregate.Key` 常量的字面量、功能声明的 `Key: "…"`（`featuregate.Feature{Key: …}`）与路由的 `Feature: "…"`，在非测试代码里由架构预算 `feature_key_literals_in_core`（上限 0）守护。
@@ -510,10 +519,10 @@ server 的 cgroup 算作已委派，要求 cgroup v2、`cgroup.subtree_control` 
 
 1. **规范路径**：用原始路径（有 `RawPath` 时用它）。含 `.`、`..` 段、空段（`//`）、反斜杠，或转义的 `/`、反斜杠、`.`、`%`（`%2F`、`%5C`、`%2E`、`%25`，大小写不限）的请求回 400 `PLUGIN_ROUTE_PATH_INVALID`，不认证、不匹配、不调用插件。没有指明包的路径（`/api/v1/x`、`/api/v1/x/`，或以 `/api/v1/x//` 开头）不属于任何插件，回核心的 404，与没有挂载时相同。匹配和转发用同一个字符串，其他转义（如 `%20`）原样交给插件。
 2. **匹配**：没有这个路径回核心的 404（未登录时 401，与没有挂载时逐字节相同），有路径没有这个方法回核心的 405；插件都不会被调用。
-3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；除 `public` 外都按平台范围的动作经角色上限判断，默认租户之外的账号回 403 `ACTION_NOT_ALLOWED`（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
-4. **授权**：认证之后的一个接口点，今天总是通过；以后的授权层放在这里，隐藏功能的 404 仍然先于禁止动作的 403。
-5. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。随后按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时回 403 `ACTION_NOT_ALLOWED{action, extension}`，插件不被调用；`public` 路由没有调用方，不查。
-6. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+3. **认证**：按路由的 `access` 用核心的中间件：`admin` 要管理员（会话或平台令牌，读令牌只能读）、`admin_session` 要管理员的登录会话、`member` 要任意登录用户或平台令牌（读令牌只能读）；`role`（清单 schema 2）在认证这一步与 `member` 相同，谁能调用由第 6 步决定。这里只拒绝缺级别的调用方（成员调用管理员的路由，403 `ADMINISTRATOR_REQUIRED`），范围留到功能门之后；会话的跨站写入照常拒绝，会话照常续期。`public` 不认证，按客户端地址限流：每条路由、每个地址一个令牌桶（清单的 `rate`，未声明时每分钟 60 次、突发 30），地址按登录限流同样的规则取（只信任可信代理转发的地址，IPv6 按 /64 合并），桶表是至多 1 万个地址的 LRU；超出回 429 `TOO_MANY_REQUESTS` 并带 `Retry-After`。
+4. **功能门**：路由声明了 `feature` 时与编译扩展的路由同样处理：隐藏回 404，锁定回 403，只读时只放行读与 `write_when_read_only` 的写。`ungated` 路由不经过功能门。
+5. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
+6. **动作**：先按路由的范围（清单 schema 2 的 `scope`，未声明为平台）问角色上限：平台范围的路由对默认租户之外的账号回 403 `ACTION_NOT_ALLOWED{action, extension}`，租户范围的路由对每个租户的账号按级别放行（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。再按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时同样回 403 `ACTION_NOT_ALLOWED{action, extension}`。`role` 路由还要求调用方持有被授予这个动作的角色，或是平台管理员；还没有包授予角色，所以只有平台管理员通过，其余调用方同样回 403 `ACTION_NOT_ALLOWED{action, extension}`（[ADR 0081](../adr/0081-role-gated-plugin-routes.md) 决策 1，ADR 0101 决策 7）。这些检查都在功能门之后，所以隐藏功能的路由先回 404，不暴露功能的存在；被拒绝时插件不被调用。`public` 路由没有调用方，不查。
 7. **请求体上限**：`Content-Length` 超过 `max_body` 时在调用插件之前回 413 `REQUEST_TOO_LARGE{max_bytes}`；没有长度的请求体读到超过上限时中止转发，同样回 413。
 8. **审计**：非 GET 请求结束后（包括被请求体上限拒绝的）写一条 `audit=true` 的结构化日志：包、版本、动作、方法、路由、调用方种类与用户、状态码、请求 id、耗时。
 9. **截止时间**：普通路由整个请求以 `timeout_s` 为限；`stream` 路由的 `timeout_s` 只限制等待响应头的时间，之后插件每次写出都重新计时，1 分钟没有写出就断开连接。`on_demand` 插件的冷启动算在 `timeout_s` 里。
@@ -605,7 +614,7 @@ func TestConformance(t *testing.T) {
 - **合并**：一个账号在一个命名空间的有效动作是上限 ∩ 该租户 `user_id` 为 0 的行 ∩ 该账号的行；没有行就是上限。多个所有者对同一个键各推一行时取交集（合并规则「全体放行」，`mergeIntersect`）。核心以后新增的动作对已有行的命名空间默认不放行。
 - **持久化**：`pstate_action_restriction`，每行一条带类型的记录（所有者、租户、账号、命名空间），允许集合是整体读写的 JSON 数组（Go 类型 `pstate.ActionSet`）；每次推送整表写入。版本标记 `pstate.actions.restrictions`。
 - **执行**：合并后的行编成不可变的 `auth.ActionRestrictions` 随快照发布（核心动作按序号的位集，扩展动作按名字的集合）。`managementAuth` 认证时把这个指针（一次原子读）放进调用方的 `auth.Claims.Restrictions`，此后同一个请求的每次检查都问 `Claims.Decide`：先是角色上限，缺级别仍回 `ADMINISTRATOR_REQUIRED`，再查至多两次 map；被限制时回 403 `ACTION_NOT_ALLOWED{action}`，拒绝对象随路由预先建好。核心路由的检查站在 `managementAdmin` 原来的位置，处理器里的第二个动作（`requireAction`）、DTO 的动作字段（`canRequest`）、长连接的重新认证与 `Claims.May` 的其余调用方同样经过它；编译扩展与插件路由在功能门之后查自己命名空间的动作（`ACTION_NOT_ALLOWED{action, extension}`）。放行路径零分配（`auth` 的 `TestDecideAllocatesNothing`、`api` 的 `TestTheRouteChecksAllocateNothing`、`pushstate` 的 `TestHooksDoNotAllocate`）。
-- **提供给调用方的动作**：DTO 的动作字段与控制台的动作集合问 `Claims.Offers`（扩展问 `Claims.OffersExtension`），它在 `Decide` 放行之后再按凭据的范围收窄：用平台令牌认证、范围窄于 `write` 时，`managementAuth` 在 `Claims.Reach` 里放进这个令牌能走到的范围，一个动作的每条路由都在令牌范围之内才算提供（核心动作按 `actionEffect`，扩展动作按它挂载的路由，非 GET 的扩展路由一律算不可逆，没挂载过的动作同样如此）。所以只读令牌只会看到读动作。编译扩展的处理器经 `auth.ClaimsFrom` 拿到同一份 Claims，算自己 DTO 的动作字段时用 `OffersExtension`。这只决定显示什么，路由本身仍按请求所走路由的作用由令牌规则检查（预览类写路由对只读令牌照常开放）；`api` 的 `TestExtensionOffersAgreeWithTheTokenRuleRouteByRoute` 与 `TestCoreOffersNeverExceedTheTokenRule` 钉住提供的动作与令牌规则一致。
+- **提供给调用方的动作**：DTO 的动作字段与控制台的动作集合问 `Claims.Offers`（扩展问 `Claims.OffersExtension`），它在 `Decide` 放行之后再按凭据的范围收窄：用平台令牌认证、范围窄于 `write` 时，`managementAuth` 在 `Claims.Reach` 里放进这个令牌能走到的范围，动作的影响等级在令牌范围之内才算提供。核心动作按 `internal/server/api/action_effects.go` 逐条登记的等级（`actionEffect`）：登记值不低于它的核心路由，路由看不出的动作（如只有 GET 路由、打开 root shell 的 `nodes.terminal`）登记得更高并写明理由，表里没有的动作算不可逆（[ADR 0133](../adr/0133-assistant-and-token-changes-by-effect.md) 2026-12-10 补充）。扩展动作按它挂载的路由，非 GET 的扩展路由一律算不可逆，没挂载过的动作同样如此。所以只读令牌只会看到登记为读的动作。编译扩展的处理器经 `auth.ClaimsFrom` 拿到同一份 Claims，算自己 DTO 的动作字段时用 `OffersExtension`。这只决定显示什么，路由本身仍按请求所走路由的作用由令牌规则检查（预览类写路由对只读令牌照常开放）；`api` 的 `TestExtensionOffersAgreeWithTheTokenRuleRouteByRoute` 与 `TestCoreOffersNeverExceedTheTokenRule` 钉住提供的动作与令牌规则一致。
 - **`/v1` 批处理路由**：按 key 所属账号的角色、租户与同一个快照检查每条路由的动作（`batch.V1RouteActions`：读为 `batches.read`，写为 `batches.submit`），被限制时以 OpenAI 的错误形状回 403，`code` 为 `ACTION_NOT_ALLOWED`、`params.action` 为动作；没有行时答案不变。
 - **豁免**：平台管理员（默认租户里 `role` 为 `admin`）与本地管理员不受任何行约束，点名他们的行也不约束他们；租户管理员与成员（包括默认租户的成员）受约束。
 - **控制台**：`GET /api/v1/console/manifest` 的 `actions` 是提供给调用方的核心动作（角色上限减去收紧，再按平台令牌的范围收窄，即 `Claims.Offers`），供控制台隐藏入口而不另写规则；控制台今天还没有读它。
@@ -627,6 +636,18 @@ func TestConformance(t *testing.T) {
 - **热路径**：`State.CountLimits()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`）；没有行的租户在意图与启动处只多一次原子读加一次 map 查找，不分配。
 - **掉线与覆盖**：上限永不失效。管理员可以按条目删除一行或调高它（`State.Override`，调低或不变被拒）；`gpuworks plugin pstate clear <id> count_limits` 离线清掉整张表。
 - **没有行时**：计数器什么都不读，没有任何写入或启动被拒，答案与没有这种表时相同。
+
+### 租户容量
+
+`tenant_capacity` 是一种限制类推送表（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11.4），扩展用它定下这台安装最多能有多少个租户：
+
+- **谁能推**：与 `count_limits` 相同，只有编译模块，在 `Host.DeclarePushedState` 里声明后经 `Host.PushState` 推；`pkg/extapi` 定义表体 `TenantCapacityV1`，只在 `extapi.ModuleTableKinds` 里，插件包既不能要求也不能推送它。
+- **表**：整张表一条：`{max_tenants, refuse}`。`max_tenants` 是 1 到 2^53−1 的整数，数的是全部租户（默认租户在内），`null` 或不给表示这一方不设上限；`refuse` 是超出时给出的通知 `{code, params}`，只能用模块声明的码（否则 `PLUGIN_STATE_NOT_OWNER`）。schema 1 之外的字段由严格解码拒绝；以后的版本只加字段。
+- **合并**：多个所有者取最小的 `max_tenants`（`mergeMin`），带上那一方的 `refuse`，相同时取所有者 id 在前的那一方；不设上限的一方放不松别的一方。没有人设上限时快照为 nil。
+- **持久化**：`pstate_tenant_capacity`，每个所有者一行（`max_tenants` 可为 NULL，通知码），通知参数是 `pstate_notice_param` 的行；迁移 317 给已有的库建表。
+- **热路径**：`State.TenantCapacity()` 是一次原子读（`pushstate` 的 `TestHooksDoNotAllocate`），拒绝是预先建好的 `*messages.ProductError`。
+- **掉线与覆盖**：容量永不失效。管理员可以删除条目 `max_tenants` 或调高它（`State.Override`，调低或不变被拒），所有者再推并改了容量时覆盖被取代；`gpuworks plugin pstate clear <id> tenant_capacity` 离线清掉整张表。
+- **执行**：`POST /api/v1/tenants` 在建租户的写事务里数租户行，到了容量时回 409，码与参数就是 `refuse`（`store.CreateTenant` 的 `TenantLimit`）；`GET /api/v1/tenants` 的 `actions.can_create` 与 `create_refusal` 由同一个容量算出。它只限制新建租户，调低到已有的租户数之下不动任何已有的租户，读与改名照常。契约测试是 `internal/testenv/extmodule/contract_tenant_capacity_test.go` 的 `TestATenantCapacityRefusesNewTenantsAndKeepsTheRest`。
 
 ## 开源代码不做的事
 

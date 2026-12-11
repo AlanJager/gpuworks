@@ -98,7 +98,11 @@ type Handlers interface {
 	OnRPC(ctx context.Context, method string, params json.RawMessage) (any, error)
 	RuntimeDriverName() string
 	// StreamLogs writes a container's logs (identified by ref = instance uuid)
-	// into w until ctx is cancelled or the container ends.
+	// into w, one line each. A follow runs until ctx is cancelled (its error)
+	// or ends with a reason, returned as a *proto.LogtailEnd (the container
+	// stopped, the runtime's log reader keeps ending, no reader opens), which
+	// handleLogtail sends to a server that accepts it as the stream's end
+	// frame.
 	StreamLogs(ctx context.Context, ref string, follow bool, w io.Writer) error
 	StreamModelArchive(ctx context.Context, path string, w io.Writer) error
 	ReceiveModelArchive(ctx context.Context, path string, r io.Reader) error
@@ -271,7 +275,7 @@ func helloCapabilitiesForRuntime(prober gpu.Prober, runtimeDriver string) []stri
 		// name; the handler must provide the concrete PTY implementation.
 	}
 	caps = append(caps, proto.CapNetworkUpdate, proto.CapBench, proto.CapBenchWarmup, proto.CapBenchArrival, proto.CapBenchInteractivity, proto.CapBenchEvidence, proto.CapBenchRequestTimeout, proto.CapImagePullCandidates,
-		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount)
+		proto.CapStorageFiles, proto.CapCardChecks, proto.CapLaunchNameVerbatim, proto.CapPeersFile, proto.CapStorageRemount, proto.CapHealthProbeResponds)
 	if upgradeSupported() {
 		caps = append(caps, proto.CapUpgradePush)
 		if kubeboot.Running() {
@@ -398,7 +402,7 @@ func (c *Conn) statusLoop(ctx context.Context) {
 // reportStatus collects sysinfo + GPUs and sends a status.node envelope.
 func (c *Conn) reportStatus(ctx context.Context) {
 	sys := c.creds.Simulated.SysInfo(sysinfo.Collect())
-	gpus, probeErr := c.prober.Probe(ctx)
+	gpus, topoRaw, probeErr := gpu.ProbeWithTopology(ctx, c.prober)
 	// Whether the vendor CLI answered, and whether that leaves the node's
 	// accelerators unknown, are two questions. The optional queries below
 	// go on the first; what the server is told goes on the second.
@@ -514,7 +518,7 @@ func (c *Conn) reportStatus(ctx context.Context) {
 	st := proto.NodeStatus{Sys: sys, GPUs: gpus, GPUProbeOK: &probeOK, GPUProbeError: probeError, Images: images, PathUsage: pathUsage, Network: &network}
 	st.GPUProbeTimedOut = !probeOK && gpu.IsCLIUnresponsive(probeErr)
 	if cliAnswered {
-		st.TopoRaw = c.prober.Topology(ctx)
+		st.TopoRaw = topoRaw
 	}
 	// Only a runtime whose daemon does the pulling has a proxy to report.
 	if h, ok := c.handlers.(interface {

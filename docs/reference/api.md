@@ -118,6 +118,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 窗口内第一条立即推送，其余合并为窗口结束时的一条，`key` 为空。节点的其他变化（上下线、调度、删除等）不合并。
 连接建立时先推送 `node`（`reason` 为 `connected`）和一条 `ping`，之后每 2 秒推送一条 `ping`（`event: ping`、`data: {}`）。`ping` 不对应任何资源，只说明连接仍在传输，客户端不需要为它重新拉取；它是具名事件而不是 SSE 注释，因为 `EventSource` 不把注释交给页面。控制台在收到过 `ping` 的连接上约 4 秒没有收到任何事件时，认为连接已经失效（例如控制面地址切换到另一个成员后，旧连接既不断开也不再传输），断开并立即重连；没有推送过 `ping` 的连接不按此判断。
 `/api/v1/instances/{uuid}/logs` 打开时先推送容器最近 200 行，之后跟随新输出；实例所在节点的 agent 暂未连接时返回 503 并带 `Retry-After: 2`，客户端按它的秒数等待后重新打开。
+跟随结束时（客户端断开除外），流的最后一个事件是 `event: end`，`data` 为 `{"code", "error", "params"?, "retry"}`：`code` 说明原因，`error` 是英文 fallback，`retry` 由服务器决定客户端是否应重新打开。`LOG_FOLLOW_CONTAINER_STOPPED`（容器没在运行）与 `LOG_FOLLOW_BROKEN`（容器运行中，但运行时的日志读取进程反复刚开始就退出，`params` 带 `runtime`、`restarts`；容器日志文件多半已损坏，重建实例才能恢复）的 `retry` 为 `false`；`LOG_FOLLOW_UNAVAILABLE`（agent 打不开容器日志，`params.runtime`）、`LOG_FOLLOW_NO_RUNTIME`（节点没有配置容器运行时）与 `LOG_STREAM_ENDED`（agent 没有给出原因，例如老版本 agent）的 `retry` 为 `true`。
 
 常规管理资源接口返回 `Content-Type: application/json` 时，请求带 `Accept-Encoding: gzip` 可启用 gzip 压缩。
 事件流、日志流、文件与镜像传输保持原样，WebSocket 升级不受影响。
@@ -136,7 +137,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | POST | `/api/v1/auth/activity` | 报告真实操作并延长空闲期限；无请求体，成功返回 204 | 管理会话 |
 | POST | `/api/v1/auth/password` | 修改当前登录用户自己的密码；成功后该用户的全部管理会话失效 | 管理会话 |
 | PUT | `/api/v1/auth/display-name` | 设置当前账号自己的显示名：`{display_name}`，返回与 `auth/me` 相同的结构；只对没有链接外部身份的账号开放 | 管理会话 |
-| GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?}` | 无 |
+| GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式 | 无 |
 | GET | `/api/v1/auth/sign-in/start?source=<来源>` | 通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由 | 无 |
 | GET | `/api/v1/auth/complete?ticket=<票据>` | 在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台 | 无（浏览器绑定 Cookie） |
 
@@ -149,6 +150,7 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 |---|---|---|
 | `username` | 字符串，必填 | 用户名；查找用户时去除首尾空白，最多 256 个字符，不得包含控制字符 |
 | `password` | 字符串，必填 | 该用户的密码，按原值校验，不去除空白 |
+| `tenant` | 字符串，可选 | 账号所在租户的 slug，来自登录页路径 `/t/<slug>/login`；不给或为 `""` 时是默认租户（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 3.1）。只在这个租户里查找账号；没有租户用这个 slug 时与用户名或密码错误一样回答 `401 INVALID_CREDENTIALS`，并且与未知用户名一样先做一次密码哈希，回答与耗时都不透露租户是否存在；限流按这个 slug 下的账号计，与未知用户名相同 |
 
 请求体上限为 1 MiB，必须是一个 JSON 对象，不能拼接多个 JSON 值。
 成功返回 HTTP 200，并通过 `Set-Cookie` 写入 `gpuworks_session`。响应结构示意：
@@ -163,14 +165,15 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 `token` 是后续请求使用的 JWT；`user` 包含用户 ID、用户名和角色（`admin` 或 `user`）。
 完整请求示例见[设置地址并登录](api-conventions.md#1-设置地址并登录)。
 
-`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128}}`。
+`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`。
+`tenant` 是账号所在的租户，也就是会话所在的租户，不论从哪个登录页开始；控制台据此显示登录后实际所在的租户。`tenant.sign_in_path` 是这个租户的登录页（默认租户是 `/login`，别的租户是 `/t/<slug>/login`），控制台退出登录后回到这里。
 `display_name` 是账号的[显示名](#显示名)，没有时为 `""`。`can_set_display_name` 表示当前请求能否用 `PUT /api/v1/auth/display-name` 改自己的显示名：用登录会话访问、且账号没有链接任何外部身份时为 `true`；平台 API Token 总是 `false`。控制台只按它决定是否给出入口。
 `local_admin` 表示当前请求是否享有插件宿主的本地管理员兜底（见[可安装扩展](../dev/extensions.md#本地管理员兜底)）：只有角色为 `admin`、库里标记为本地管理员、且用登录会话访问时才为 `true`；平台 API Token 总是 `false`。它只用于显示。
 Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话凭证，不是 JWT。
 请求同时带 Bearer 与 Cookie 时优先使用 Bearer；无效 Bearer 不会回退到 Cookie。
 
 用户名或密码错误返回 `401 INVALID_CREDENTIALS`；登录过于频繁返回 `429 LOGIN_THROTTLED`，
-按响应头 `Retry-After` 指定的秒数等待后重试。账号已停用返回 `403 USER_DISABLED`；账号已锁定返回 `403 ACCOUNT_LOCKED`（`params.reason`，有结束时间时另带 `params.until`）；`server.yaml` 的
+按响应头 `Retry-After` 指定的秒数等待后重试。失败按账号所在租户里的账号计数：猜一个租户的账号不会让另一个租户的同名账号变慢，同一账号的改密码（`POST /api/v1/auth/password`）与登录共用这个计数。账号已停用返回 `403 USER_DISABLED`；账号已锁定返回 `403 ACCOUNT_LOCKED`（`params.reason`，有结束时间时另带 `params.until`）；`server.yaml` 的
 `auth.local_password` 为 `local_admin` 而该用户不是本地管理员时返回 `403 LOCAL_PASSWORD_DISABLED`
 （这几种都在密码校验通过之后才判断，不向其他人透露账号状态）。其他错误见[常见 HTTP 状态与错误码](api-conventions.md#常见-http-状态与错误码)。
 
@@ -194,6 +197,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
 | `entries[].url` | 按钮链接，即 server 的登录起点 |
 | `refusal` | 这个浏览器上一次经连接器登录被拒的原因，是一条产品消息 `{code, params, message}`（同评估接口的产品消息：`message` 是英文兜底文字，`SERVICE_UNAVAILABLE` 时为空，界面按 `code` 与 `params` 显示本地化文字）；没有时不出现。来自拒绝 Cookie（见下文），码只会是下表之一 |
+| `tenant` | 带 `?tenant=<slug>` 时，这个登录页登录到的租户 `{slug, name}`；默认租户的 `/login`（不带参数）没有这个字段。没有租户用这个 slug（含空值）时回答 `404 TENANT_NOT_FOUND`（`params.slug`），参数给了不止一次时回答 `400 FIELD_INVALID`。知道 slug 才能看到租户的名字，没有租户列表。连接器的入口出现在每个租户的登录页上，经连接器登录落在登录工单写明的租户，与登录页无关（ADR 0136 决策 4） |
 | `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时，登录页说明除本地管理员外没人能登录的原因：连接器提供了入口但现在不可用（功能被锁定或隐藏）时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`，根本没有连接器提供入口时为 `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}`；其他时候不出现 |
 
 所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示什么拒绝，都由 server 决定；地址栏里的参数不起作用。
@@ -244,7 +248,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | 新密码含控制字符或不是合法 UTF-8 | `PASSWORD_CHARACTERS` | |
 | 新密码与当前密码相同 | `PASSWORD_UNCHANGED` | 只在当前密码正确时判断 |
 
-校验当前密码与登录共用限流（按来源地址和用户名计数），过于频繁返回 `429 LOGIN_THROTTLED` 并带 `Retry-After`。
+校验当前密码与登录共用限流（按来源地址和账号所在租户里的用户名计数），过于频繁返回 `429 LOGIN_THROTTLED` 并带 `Retry-After`。
 
 ### 会话什么时候失效
 
@@ -277,7 +281,11 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/users` | 本租户的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段) | 管理员登录会话 |
+| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时按 id 顺序只返回那一页：`{items, page, page_size, total}`，`total` 是租户的账号数；不带这两个参数时返回租户的全部账号（为脚本保留），控制台应分页读取；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| POST | `/api/v1/users` | 在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/password` | 管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/grant-admin` | 让账号成为它所在租户的管理员，不带请求体；已是管理员原样返回。返回更新后的账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/revoke-admin` | 让账号成为成员，不带请求体；已是成员原样返回。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/disable` | 停用账号：删除其全部会话，登录、平台令牌与推理 API key 一律拒绝。返回更新后的账号 | 管理员登录会话 |
 | PUT | `/api/v1/users/{id}/display-name` | 设置账号的[显示名](#显示名)：`{display_name}`，`""` 清除。管理员与链接了外部身份的账号也可以改。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/enable` | 恢复账号；数据与 key 照常可用，锁定不受影响。返回更新后的账号 | 管理员登录会话 |
@@ -292,9 +300,12 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 - 账号不存在（或 id 不是正整数）返回 `404 USER_NOT_FOUND`；链接不存在、或属于别的账号，返回 `404 EXTERNAL_IDENTITY_NOT_FOUND`。
 - `source` 是身份连接器的来源名，须匹配 `[a-z][a-z0-9_]{1,31}`；`subject` 是身份源里不变的 id，1 到 256 字节。不合规返回 `400 EXTERNAL_IDENTITY_INVALID`，同一对已经链接过返回 `409 EXTERNAL_IDENTITY_TAKEN`。
 - 整台服务端被限制（只读或锁定）时，停用账号与删除链接照常可用：它们只收回权限；启用账号与新增链接会给出权限，按改动拒绝（`403 PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`）。
-- 账号不存在、id 不是正整数，或账号属于别的租户，`lock`、`unlock`、`revoke-api-keys`、`display-name` 返回 `404 USER_NOT_FOUND`。
+- 账号不存在、id 不是正整数，或账号属于别的租户，`lock`、`unlock`、`revoke-api-keys`、`display-name`、`password`、`grant-admin` 与 `revoke-admin` 返回 `404 USER_NOT_FOUND`。
+- 租户（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 1、2）：这些路由都只作用于一个租户的账号，不带参数时是调用方自己的租户。平台管理员可以带 `?tenant_id=<id>` 读写那个租户的账号，不改变自己的租户；参数不是恰好一个、不带前导零的正整数（不超过 4294967295）返回不带参数的 `404 TENANT_NOT_FOUND`，是这样的整数但没有这个租户时带 `{tenant_id}`。别的调用方带这个参数一律 `403 ACTION_NOT_ALLOWED{action}`（`action` 是路由的动作 `users.read` 或 `users.manage`），即使它指的是自己的租户。
+- 角色：默认租户的管理员就是平台管理员，所以默认租户里的账号（本地管理员在内）不能经 `grant-admin` 或 `revoke-admin` 改角色，不论谁调用，都返回 `409 PLATFORM_ADMIN_ROLE_FIXED{id}`。其他租户没有管理员底线：可以撤销最后一个租户管理员，再由平台管理员授予。角色与停用、锁定无关，停用或锁定的账号也可以改角色。改角色在本进程立即作用于该账号的平台令牌与 API key，其他成员在缓存到期时（平台令牌 1 分钟，API key 5 分钟）跟上；会话按请求读库，下一个请求就按新角色。`actions` 里的 `can_grant_admin` 与 `can_revoke_admin` 给出此刻能做哪一个，默认租户里两者都是 `false`。
+- 建账号与设置密码的输入：`username` 是 1 到 64 个字符、首尾没有空白、不含控制或不可见字符的文本，不合规返回 `400 USERNAME_INVALID{max}`；租户里已有这个用户名返回 `409 IDENTITY_USERNAME_TAKEN{username}`；密码不合规则返回与修改密码相同的 `400 PASSWORD_LENGTH` 等码；显示名不合规返回 `400 DISPLAY_NAME_INVALID`。服务端配置为只有本地管理员能用密码登录（`auth.local_password: local_admin`）时，带 `password` 的建账号与设置密码返回 `409 LOCAL_PASSWORD_DISABLED`（先于读账号），不带密码的建账号照常可用。设置密码的拒绝依次是：自己的账号 `OWN_PASSWORD_RESET`，账号不存在 `USER_NOT_FOUND`，本地管理员 `LOCAL_ADMIN_PASSWORD_RESET`，最后才按密码规则校验。
 - 锁定的输入：`reason` 不在 `admin`、`policy`、`security` 之中（包括省略）返回 `400 STATE_REASON_INVALID{reason}`；`until` 不晚于当前时间返回 `400 ACCOUNT_LOCK_UNTIL_INVALID{until}`；输入先于账号检查。
-- 整台服务端被限制时，锁定账号与吊销全部 key 照常可用（只收回权限）；解锁会给出权限，按改动拒绝。设置显示名（管理员的与账号自己的）按改动拒绝。
+- 整台服务端被限制时，锁定账号、吊销全部 key 与 `revoke-admin` 照常可用（只收回权限）；解锁、`grant-admin`、建账号与设置密码会给出权限，按改动拒绝。设置显示名（管理员的与账号自己的）按改动拒绝。只拒绝增长写入时，建账号、设置密码、`grant-admin` 与 `revoke-admin` 照常：账号不占任何资源。
 - 不能停用或锁定最后一个能登录的本地管理员（`local_admin` 为真、已启用且此刻没有锁定的管理员），返回 `403 LAST_LOCAL_ADMIN`：平台要保留一个能在身份源不可达时登录的账号，这也让管理员无法把自己挡在外面。带 `until` 的锁在到期之前算锁定；已经不能登录的本地管理员不在这条底线里。停用或锁定普通管理员或成员不受限制。
 - 停用立即生效于本进程；集群里其他成员最晚 5 秒后拒绝该用户的推理 API key（缓存的 key 每 5 秒重读一次所属用户；成员读不到数据库时最晚 30 秒，30 秒内没能成功重读的 key 按暂时不可用回 503），平台令牌最晚在缓存（1 分钟）到期时失效。会话按请求读库，所有成员立即失效。锁定同样立即删除会话，平台令牌在本进程立即拒绝、其他成员最晚 1 分钟后拒绝；锁定不动 API key。吊销全部 key 在本进程立即生效，其他成员同样最晚 5 秒后生效（读不到数据库时最晚 30 秒）。
 - 锁定按读判断是否到期，不写库：`until` 过了之后，账号读作未锁定，`lock` 为 `null`，不发事件；过期的锁留在行上，直到下一次锁定或解锁。
@@ -314,12 +325,12 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `lock` | 此刻生效的锁 `{reason, locked_at, until}`（停用的账号上也给出），没有锁或锁已到期时为 `null`；`until` 为 `null` 表示直到手动解锁 |
 | `api_keys_active` | 该账号未吊销的 API key 数 |
 | `api_keys_usable` | 这些 key 此刻能否调用网关：锁定的账号为 `true`（锁定不切断 key），停用的账号为 `false` |
-| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys}`：`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
+| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin}`：`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真；`can_grant_admin` 在成员上、`can_revoke_admin` 在管理员上为真，默认租户里两者都是 `false`。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
 
 凭据疑似泄露时，锁定挡不住拿着 API key 的人：要停用账号，或吊销它的 key。
 
 ```json
-{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
 
 ### 显示名
@@ -330,6 +341,42 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 - 有三个来源会写它：管理员用 `PUT /api/v1/users/{id}/display-name`；身份连接器在创建账号与目录同步时按身份源的资料写（不能改管理员的，见[可安装扩展](../dev/extensions.md#身份连接器)）；没有链接外部身份的账号用 `PUT /api/v1/auth/display-name` 改自己的。
 - 链接了外部身份的账号改自己的显示名返回 `403 DISPLAY_NAME_SET_BY_IDENTITY_SOURCE`：显示名由身份源决定，下一次同步会覆盖它；管理员仍可以改。
 - 每次修改写一行 `account changed` 日志，`action` 为 `display_name`，不记新值与旧值。
+
+## Tenants（租户）
+
+平台管理员在这里建租户、读租户与改租户的名字（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 11）。四条路由都属于动作 `tenants.manage`（平台范围、管理员级别），只有平台管理员能调：默认租户的成员返回 `403 ADMINISTRATOR_REQUIRED`，别的租户的调用方（管理员在内）返回 `403 ACTION_NOT_ALLOWED{action}`。租户不删除，也还不能停用。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/tenants` | 按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| POST | `/api/v1/tenants` | 建租户：`{slug, name, admin?: {username, password?, display_name?}}`。给了 `admin` 时，在同一个事务里按 `POST /api/v1/users` 的规则建这个账号并让它成为新租户的管理员；任何一步被拒都什么也不建。返回 201 与租户，另带 `admin`（建出的账号，字段同账号列表；没有要求时为 `null`） | 管理员登录会话 |
+| GET | `/api/v1/tenants/{id}` | 读一个租户 | 管理员登录会话 |
+| PATCH | `/api/v1/tenants/{id}` | 改租户的名字：`{name}`，只有 `name` 能改，`slug` 建好之后不变。名字与原来相同时什么也不写。返回改后的租户 | 管理员登录会话 |
+
+租户的字段：
+
+| 字段 | 含义 |
+|---|---|
+| `id` | 租户 id，默认租户是 1 |
+| `slug` | 登录路径里的名字，建好之后不变 |
+| `name` | 显示的名字 |
+| `state` | 现在总是 `enabled`：租户还不能停用 |
+| `created_at` | 建租户的时间（UTC） |
+| `sign_in_path` | 这个租户的用户登录的页面：默认租户是 `/login`，别的租户是 `/t/<slug>/login` |
+| `actions` | 此刻能做的动作 `{can_rename, can_disable, can_enable}`：server 被限制（只读或锁定）时 `can_rename` 为 `false`；租户还不能停用，后两者总是 `false` |
+
+列表的 `actions.can_create` 说此刻 `POST /api/v1/tenants` 能不能建租户；不能时 `create_refusal` 是建租户会得到的拒绝 `{code, params?, message}`，能时为 `null`。控制台据此在提交之前显示拒绝。
+
+```json
+{"items":[{"id":1,"slug":"default","name":"Default","state":"enabled","created_at":"2026-12-10T08:00:00Z","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}},{"id":2,"slug":"acme","name":"Acme","state":"enabled","created_at":"2026-12-10T09:30:00Z","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}],"page":1,"page_size":50,"total":2,"actions":{"can_create":true},"create_refusal":null}
+```
+
+- `slug` 是 2 到 32 个字符的 `a-z`、`0-9` 与 `-`，以字母开头、不以 `-` 结尾，不合规返回 `400 TENANT_SLUG_INVALID{min, max}`；已有租户用这个 slug（`default` 是默认租户的）返回 `409 TENANT_SLUG_TAKEN{slug}`。`name` 去掉首尾空白后不能为空、最多 128 个字符、不含控制字符，否则返回 `400 TENANT_NAME_INVALID{max}`（建租户与改名都一样，改名时省略 `name` 也是这个码）。依次检查 slug、名字、管理员；管理员的拒绝码与 `POST /api/v1/users` 相同（`USERNAME_INVALID`、`DISPLAY_NAME_INVALID`、`PASSWORD_LENGTH` 等），服务端配置为只有本地管理员能用密码登录时，带 `admin.password` 返回 `409 LOCAL_PASSWORD_DISABLED`。
+- 租户不存在或 id 不是正整数返回 `404 TENANT_NOT_FOUND`（id 是数字时带 `tenant_id`）。
+- 能建多少个租户由编译进服务端的模块推送的租户容量决定（[可安装扩展](../dev/extensions.md#租户容量)）：数的是全部租户（默认租户在内），超出时返回 `409`，码与参数是推送方给出的通知。容量调低到已有的租户数之下时，已有的租户一个也不动，只是不能再建。没有模块推送时不设上限。
+- 整台服务端被限制为只读或锁定时，建租户与改名按改动拒绝（`403 PLATFORM_READ_ONLY` 或 `PLATFORM_LOCKED`，或限制方给出的通知），列表的 `create_refusal` 就是这条拒绝；只拒绝增长写入时两者照常：租户不占任何资源。
+- 建租户在回答 201 之前把本成员 `ux.db` 与 `stats.db` 的租户记录提到数据库 `tenancy` 标记的版本（[升级与兼容](../how-to/upgrade-and-compatibility.md)）；这一步失败时回答 500，租户已经建好，下一次启动按标记补上；所以建租户回答 500 之后先重新读租户列表，不要重发同一个请求（重发得到 409 `TENANT_SLUG_TAKEN`）。集群里的其他成员在各自下一次启动时提升。
+- 每次建租户与改名写一行 `tenant changed` 日志：`action`（`create` 或 `rename`）、`actor_user_id`、`tenant_id`，建租户另带 `slug` 与给了管理员时的 `admin_user_id`。
 
 ## Nodes（节点接入）
 
@@ -389,7 +436,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | PUT | `/api/v1/nodes/{uuid}/server-dial-address` | 修改 Server 发起连接节点的地址，见[下文](#修改-server-发起连接节点的地址) | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | 手动触发一次离线节点恢复探测；什么都没做时 `skipped_code`（`RECOVERY_SKIPPED_*`）说明原因，失败时 `error_code` 是记在节点上的同一个码，`skipped_reason`、`error` 是英文原文 | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/token/regenerate` | 重新生成节点 token（会踢掉当前连接） | JWT(admin) |
-| DELETE | `/api/v1/nodes/{uuid}` | 默认通过保存的 SSH 凭据卸载 agent（Kubernetes 节点不卸载：agent 属于集群的 DaemonSet，只要 DaemonSet 仍选中该节点就会重新接入），确认完成后删除记录，返回 `{"status":"deleted","agent_uninstalled":true}`。没有已保存的 SSH 凭据时回 409 `NODE_DELETE_SSH_REQUIRED`，保留节点并提示配置 SSH 后重试，或手动卸载后使用 `?force=true`。卸载未确认回 409 `NODE_UNINSTALL_UNCONFIRMED`，保留节点及 SSH 凭据，并提示修复 SSH 后重试或手动卸载后强制移除。显式 `?force=true` 跳过卸载，仅删除记录，返回 `agent_uninstalled:false`。有部署使用该节点（在其上有实例，或把它列为部署节点）时两种方式都先于卸载返回 409 `NODE_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是它的条数；节点由所有租户共用，这里只点名调用方租户的部署，别的租户使用该节点的部署只给个数 `other_tenants`（没有时不出现）。`deletable_with_deployments` 表示调用方能否把它们与节点一起删除：它们全部已停止且已没有任何实例记录，并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与节点在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝，什么都不删；计算实例数时不算该节点上只等待被移除的实例行（它们随节点一起清掉）。SSH 卸载完成后才因新出现的部署被拒时，参数另带 `agent_uninstalled: true`，节点保留，可改用 `force=true` 重试。force 非布尔值或重复参数回 400；节点不存在回 404 | JWT |
+| DELETE | `/api/v1/nodes/{uuid}` | 默认通过保存的 SSH 凭据卸载 agent（Kubernetes 节点不卸载：agent 属于集群的 DaemonSet，只要 DaemonSet 仍选中该节点就会重新接入），确认完成后删除记录，返回 `{"status":"deleted","agent_uninstalled":true}`。没有已保存的 SSH 凭据时回 409 `NODE_DELETE_SSH_REQUIRED`，保留节点并提示配置 SSH 后重试，或手动卸载后使用 `?force=true`。卸载未确认回 409 `NODE_UNINSTALL_UNCONFIRMED`，保留节点及 SSH 凭据，并提示修复 SSH 后重试或手动卸载后强制移除。显式 `?force=true` 跳过卸载，仅删除记录，返回 `agent_uninstalled:false`。有部署使用该节点（在其上有实例，或把它列为部署节点）时两种方式都先于卸载返回 409 `NODE_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是调用方租户的这些部署数（列表至多 20 项）；节点由所有租户共用，这里只点名调用方租户的部署，别的租户使用该节点的部署只给个数 `other_tenants`（没有时不出现），`deployment_count` 是所有租户里的总数（参数形状见[「仍被使用」的拒绝](api-conventions.md#仍被使用的拒绝)）。`deletable_with_deployments` 表示调用方能否把它们与节点一起删除：它们全部已停止且已没有任何实例记录，并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与节点在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝，什么都不删；节点上还有不属于任何部署的实例时回 409 `NODE_DELETE_HAS_INSTANCES`（`instance_count`）；计算实例数时不算该节点上只等待被移除的实例行（它们随节点一起清掉）。SSH 卸载完成后才因新出现的部署被拒时，参数另带 `agent_uninstalled: true`，节点保留，可改用 `force=true` 重试。force 非布尔值或重复参数回 400；节点不存在回 404 | JWT |
 | GET | `/api/v1/events` | SSE 变更事件流 | JWT |
 
 ### Agent 批量升级
@@ -654,7 +701,7 @@ macOS 忽略 `no_systemd`。
 | POST | `/api/v1/kube/clusters/{uuid}/revoke` | 吊销接入令牌：已接入节点不受影响，新节点不能再接入 | JWT(admin) |
 | POST | `/api/v1/kube/clusters/{uuid}/apply` | 把集群的 manifest 应用到它的来源集群：`{dry_run}`（必填，缺省回 400 `KUBE_CLUSTER_INVALID`，不会默认执行）；server 向云账号现取短期 kubeconfig（不保存，ADR 0063），逐个对象 server-side apply，`dry_run` 时只让 API server 检查；PriorityClass 的数值或 `preemptionPolicy` 变了时 Kubernetes 不允许原地更新，server 先删后建，这一项的 `action` 是 `replace`。返回 `{dry_run, results:[{kind,name,namespace?,action(create\|update\|replace\|failed\|not_tried\|dependent),error?}]}`；云账号签不出凭据或集群拒绝时回 424，体内同样带 `results`，另有 `code: KUBE_CLUSTER_OPERATION_FAILED`、`params:{step(kubeconfig\|api_server),reason}`；手动建的条目或云账号已删除回 409 `KUBE_CLUSTER_NO_SOURCE` | JWT(admin) |
 | POST | `/api/v1/kube/clusters/{uuid}/remove` | 从来源集群删除 manifest 的对象（先删 DaemonSet，再按相反顺序删其余对象；集群级对象按命名空间命名，同一集群其他条目的不受影响；`action` 另有 `delete\|absent`）；请求、响应与错误同 apply | JWT(admin) |
-| DELETE | `/api/v1/kube/clusters/{uuid}` | 删除集群，返回 204；仍有节点时回 409 `KUBE_CLUSTER_HAS_NODES` | JWT(admin) |
+| DELETE | `/api/v1/kube/clusters/{uuid}` | 删除集群，返回 204；仍有节点时回 409 `KUBE_CLUSTER_HAS_NODES`（`node_count`） | JWT(admin) |
 | GET | `/kube/manifest.yaml?token=` | 凭接入令牌取 manifest，供 `kubectl apply -f`；令牌未知或已吊销回 404 | 接入令牌 |
 | GET | `/kube/check.sh?token=` | 凭接入令牌取 apply 之后的检查脚本（`text/x-shellscript`），供 `curl … \| bash`：只读条目命名空间里的 `gpuworks-agent` DaemonSet，每个节点输出一行“节点 状态码 详情”（状态码见 `GET /kube/defaults` 的 `check_codes.verify`）；令牌未知或已吊销回 404 | 接入令牌 |
 | POST | `/api/v1/kube/enroll` | agent 用 `{token, cluster_uid, node_name}` 换节点 token：返回 `{node_uuid, node_token, idle_return_seconds}`；同一集群的同一节点总是得到同一个节点；令牌首次使用时绑定集群 UID，之后其他集群回 403 `KUBE_ENROLL_REFUSED`（`params.reason: other_cluster`），未知或已吊销回 403（`params.reason: unknown_token`；注册过的 agent 保留自己保存的身份）；一个 Kubernetes 节点同一时间只属于一个条目：同一集群的另一个条目选中同一节点，且那个条目在该节点上的 agent 在线或 15 分钟内见过时，回 403（`params.reason: node_taken`，`params.entry` 是占着节点的条目名），之后节点可以转到另一个条目 | 接入令牌 |
@@ -672,7 +719,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/slurm/clusters/{uuid}/setup` | 管理员在集群上执行的命令：`{setup_command?, check_command?, remove_command, uninstall_agents_command, setup_url?, check_script_url?, default_interval_seconds}`，都在 Slurm 管控节点上以 root 执行；吊销后没有 `setup_command`、`check_command`、`setup_url`、`check_script_url`。卸载分两步：先执行 `uninstall_agents_command`，等一个健康检查周期（各节点上的 agent 在下一次检查时自行卸载），再执行 `remove_command`（还原 slurm.conf 并 `scontrol reconfigure`） | JWT(admin)；平台令牌须为 `write`（交出接入令牌按不可恢复处理） |
 | GET | `/api/v1/slurm/clusters/{uuid}/script` | 控制台「查看脚本」：Slurm 管控节点会拿到的 setup 脚本全文（`text/x-shellscript`，内含检查脚本），与 `GET /slurm/setup.sh` 的区别只有接入令牌，令牌在这里一律显示为 `REDACTED-ENROLLMENT-TOKEN`；吊销过的条目也能取，未知条目回 404；AI 助手读不了这个接口 | JWT(admin) |
 | POST | `/api/v1/slurm/clusters/{uuid}/revoke` | 吊销接入令牌：已接入节点不受影响，新节点不能再接入；`remove_command` 与两个脚本仍然可取，以便卸载；返回列表里的一项 | JWT(admin) |
-| DELETE | `/api/v1/slurm/clusters/{uuid}` | 删除条目，返回 204；仍有节点时回 409 `SLURM_CLUSTER_HAS_NODES`（节点页删除这些节点不需要 SSH）。卸载了 agent 的集群用 `?with_offline_nodes=true` 连节点一起删：没有节点在线、也没有节点上有实例时才执行，否则 409 `SLURM_CLUSTER_NODES_ONLINE`（`count`）或 `SLURM_CLUSTER_NODES_HAVE_INSTANCES`（`count`），有部署指定其中的节点（包括已停止的）时 409 `SLURM_CLUSTER_NODES_IN_USE`（`deployments` 列出调用方租户的部署 `{id, name, state, instances}`，`count` 是它的条数，别的租户的部署只给个数 `other_tenants`，没有时不出现），都是什么都不吊销、不删；只等待被移除的实例行随节点一起清掉；先吊销条目再删节点、最后删条目（吊销后健康检查不能再把刚删的节点登记回来；吊销之后某一步失败，条目保持吊销）；`with_offline_nodes` 不是单个布尔值回 400 `SLURM_CLUSTER_INVALID` | JWT(admin) |
+| DELETE | `/api/v1/slurm/clusters/{uuid}` | 删除条目，返回 204；仍有节点时回 409 `SLURM_CLUSTER_HAS_NODES`（`node_count`；节点页删除这些节点不需要 SSH）。卸载了 agent 的集群用 `?with_offline_nodes=true` 连节点一起删：没有节点在线、也没有节点上有实例时才执行，否则 409 `SLURM_CLUSTER_NODES_ONLINE`（`count`）或 `SLURM_CLUSTER_NODES_HAVE_INSTANCES`（`count`），有部署指定其中的节点（包括已停止的）时 409 `SLURM_CLUSTER_NODES_IN_USE`（`deployments` 列出调用方租户的部署 `{id, name, state, instances}`，`count` 是调用方租户的这些部署数（列表至多 20 项），别的租户的部署只给个数 `other_tenants`，没有时不出现，`deployment_count` 是所有租户里的总数），都是什么都不吊销、不删；只等待被移除的实例行随节点一起清掉；先吊销条目再删节点、最后删条目（吊销后健康检查不能再把刚删的节点登记回来；吊销之后某一步失败，条目保持吊销）；检查之后才有部署指定某个节点或节点上才有实例时，按调用方回 409 `NODE_IN_USE` 或 `NODE_DELETE_HAS_INSTANCES`，那个节点保留，条目保持吊销；`with_offline_nodes` 不是单个布尔值回 400 `SLURM_CLUSTER_INVALID` | JWT(admin) |
 | POST | `/api/v1/slurm/clusters/{uuid}/apply` | 由平台在集群的 Slurm 管控节点上执行 setup（阿里云 E-HPC 经云助手；Slurm 管控节点的实例 ID 来自 `ehpc:GetCluster`），仅 `can_apply` 为 true 的条目；请求体 `{"dry_run": bool}`，`dry_run` 必填（缺省、不是布尔值或不是单个 JSON 对象回 400，缺省回 `SLURM_CLUSTER_INVALID`，`params.field` 为 `dry_run`），不会因为漏写而直接应用：`true` 只做检查（见下），`false` 才应用；可重复执行（扩容出的计算节点下一次会补上 `gres.conf` 行）。先给 Slurm 自己列出的节点（`scontrol -o show node`）里配置的 `Gres=` 含 `gpu:N` 而 `gres.conf` 里没有它的 gpu 行的追加 `NodeName=<n> Name=gpu File=/dev/nvidia0`（多卡为 `/dev/nvidia[0-<N-1>]`，N 是它的 `gpu:N`，带类型和插槽后缀的写法也认；节点和卡数不依赖云账号同步到的实例，所以没同步过的新集群、名字不合 `<集群>_<主机>` 的节点照样补），已有它的 gpu 行（含 `NodeName` 表达式覆盖、`NodeName` 在行内任何位置、没有 `NodeName` 的通用 gpu 行）一律不动；再取并执行条目的 setup 脚本（写检查脚本与接入令牌文件、必要时分发到各节点、改 slurm.conf、`scontrol reconfigure`）；最后把仍因缺 GPU 被 drain 的节点 `state=resume`，管理员自己设的 drain 不动。同一 Slurm 管控节点上同时只执行一次：客户端等待超时断开后重试，上一次可能还在 Slurm 管控节点上执行，这时回 424 `SLURM_APPLY_FAILED`（`step: run`，`reason: busy`），等几分钟再重试。等待至多 6.5 分钟，成功返回 `{status, manager_instance, steps:[{id,status}], gres:{added,present,no_gpu_gres}, distribute:{shared,ok,failed}, resumed_nodes, resume_failed_nodes, reach, cluster}`：`status` 为 `ok` 或 `partial`（做完了但有要手工处理的，见各步），`steps` 依次为 `gres`、`check_script`、`distribute`、`slurm_conf`、`reconfigure`、`resume`，询问过主机时最后还有 `reach`，状态 `pass`、`warn`、`skip`；`reach` 是 server 地址（`server_url` 的 `/healthz`）能否被访问的逐主机答案 `{hosts:[{role, name, status, reason?}], nodes_unlisted?, nodes_permission?}`：`role` 为 `controller` 或 `node`，`status` 为 `ok`、`failed` 或 `unknown`（没能询问，不算失败），`reason` 对 `failed` 是 `dns`、`connect`、`timeout`、`tls`、`http`、`no_curl`、`other`，对 `unknown` 是 `not_asked`、`node_not_running`、`assistant_offline`、`command_failed`；Slurm 管控节点由 setup 脚本自己问（也问经 root ssh 够得到的节点，除非平台自己问节点），GPU 计算节点由平台经云助手逐个问（节点清单来自 E-HPC 的 `ListNodes`，只问有卡且在运行的节点，最多 8 个并发、总共 90 秒，与 Slurm 管控节点上的执行同时进行），`nodes_unlisted` 是列不出计算节点的原因（`permission_missing`，此时 `nodes_permission` 是缺的权限，如 `ehpc:ListNodes`；或 `failed`），有主机 `failed` 时 `reach` 步为 `warn`、`status` 为 `partial`；`no_gpu_gres` 是云账号同步列出有卡、而 Slurm 的 `Gres=` 里没有 `gpu` 的节点名（没有追加：补了 slurmd 会拒绝这些节点；没同步到的节点没有这一项）。不能执行时 409 `SLURM_APPLY_NOT_APPLICABLE`（`reason`：`no_source`、`no_provider`、`not_slurm_cluster`、`cluster_unknown`（最近一次同步里没有该集群的节点）、`cluster_listing_pending`、`cluster_listing_failed`（见条目列表）、`provider_unsupported`、`revoked`）；其余失败 424：`SLURM_APPLY_PERMISSION_MISSING`（`permission`，如 `ehpc:GetCluster`、`ecs:RunCommand`）、`SLURM_APPLY_MANAGER_UNKNOWN`、`SLURM_APPLY_FAILED`（`step`：`cluster`、`assistant`、`run`、`gres`、`setup`、`resume`；`reason` 是脚本给的稳定词，如 `busy`、`server_unreachable`、setup 预检的 `not_root`、`slurmctld_unreachable`、`conf_unreadable`；`output` 是 Slurm 管控节点上最后几行输出；`reason` 为 `server_unreachable` 时另有 `url`（Slurm 管控节点访问不到的管理节点接入地址，不含一次性地址的随机码）和 `kind`（`dns`、`connect`、`timeout`、`tls`、`http`、`no_curl`、`other`，取自 curl 的退出码））。**`dry_run: true` 只检查，什么都不改**：不追加 `gres.conf` 行、不写文件、不分发、不改 slurm.conf、不 `scontrol reconfigure`、不 resume 节点，用的是同一份只读逻辑，所以它报告的就是随后 `dry_run: false` 要做的事；失败和拒绝的错误码同应用（Slurm 管控节点打印的不是计划同样回 424 `SLURM_APPLY_FAILED`），成功返回 `{dry_run: true, status, manager_instance, slurm_cluster, gres:{would_add:[{node,files,line}],present,no_gpu_gres}, script:{check_script,token_file,shared,fstype,copy_to,copy_files}, conf:{path,changed,interval,node_state,block,chained_program?,chained_state?,commented:[{line,key,value}],includes,unnamed_program?}, configless, rearm, resume_nodes, warnings, reach, cluster}`：`would_add` 是会追加的 gres 行（`line` 是写进 `gres.conf` 的原文），`shared` 为 false 时 `copy_to` 是会复制到的节点、`copy_files` 是文件，`conf.block` 是会加进 slurm.conf 的块里的三行设置原文，`conf.changed` 为 false 表示 slurm.conf 已经是 setup 会写成的样子，`commented` 是会按原位注释掉的集群原有 `HealthCheck*` 设置（它的程序由检查脚本接着调用，`chained_program`、`chained_state`），`includes`、`unnamed_program` 是 setup 看不到的 `Include` 文件和 slurmctld 在跑而 slurm.conf 没写的程序，`configless` 为 false 时 slurm.conf 要自己复制到各节点，`rearm` 为 true 表示会取消之前武装的 agent 卸载，`resume_nodes` 是会被 resume 的节点；`warnings` 是代码，各自会让 setup 以 `partial` 结束：`conf_include`、`program_not_in_conf`、`not_configless`、`no_gpu_gres`、`server_unreachable`（有主机访问不到 server 地址，`reach` 说是哪些，读取方式同上，只读），`status` 有警告时为 `partial`，否则 `ok`；只读脚本打印的 `GWKS_APPLY`、`GWKS_SLURM` 标记行。云助手的命令里只有一次性 setup 地址（`/slurm/setup.sh?once=<码>`，随机码只存在 server 内存里，十分钟内有效、取一次即作废，apply 结束时没用掉的也作废），接入令牌只出现在 Slurm 管控节点下载到的脚本正文里（由它写进仅 root 可读的令牌文件），所以云账号里保留 30 天的调用记录里没有令牌；卸载的两步（`remove`）同样 | JWT(admin) |
 | POST | `/api/v1/slurm/clusters/{uuid}/remove` | 卸载的两步由平台在 Slurm 管控节点上执行，条件同 apply（吊销过的条目也可以）：`{"step":"uninstall_agents"}` 让各节点的检查脚本在下一次运行时卸载 agent，返回 `wait_seconds`（一个健康检查周期）与 `next_step: "remove_check"`；等够之后 `{"step":"remove_check"}` 还原 slurm.conf 并 `scontrol reconfigure`（没有可还原的返回 `status: "noop"`）。返回 `{step, status, manager_instance, wait_seconds, next_step?, cluster}`；`step` 不认识回 400 `SLURM_CLUSTER_INVALID`；失败码同 apply | JWT(admin) |
 | GET | `/slurm/setup.sh?token=` | 凭接入令牌取 Slurm 管控节点上执行的 setup 脚本（`text/x-shellscript`；命令行选项 `--remove`、`--uninstall-agents`、`--interval N`、`--check`（只检查，什么都不改，打印同样的 `GWKS_SLURM` 标记，`status=plan` 代替 `status=ok`，再加 `install_mode`、`distribute_plan`、`conf_comment`，最后 `step=done mode=check`；不能和 `--remove`、`--uninstall-agents` 同用）；每步输出一行 `GWKS_SLURM key=value` 标记）；令牌未知回 404，吊销过的令牌仍可取（卸载要用）；平台自己在云集群 Slurm 管控节点上执行时改用 `?once=<码>`（一次性，见 apply），码未知、已用或过期回 404 | 接入令牌 / 一次性码 |
@@ -696,7 +743,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/models/{id}/logo` | 模型 logo 图片 | JWT |
 | GET | `/api/v1/models/{id}` | 模型详情 | JWT |
 | PATCH | `/api/v1/models/{id}` | 修改本地 / HTTP 目录模型的来源 ID（`{"source_id"}`，详情的 `source_id_editable` 表示可改）；公共仓库模型 400 `MODEL_SOURCE_ID_FIXED`，与已有模型重名 409 `MODEL_SOURCE_ID_TAKEN`，有进行中的复制、下载或删除 409 `MODEL_TRANSFER_ACTIVE`；已有副本路径不变 | JWT |
-| DELETE | `/api/v1/models/{id}` | 删除模型。有部署引用时返回 409 `MODEL_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是它的条数；模型由所有租户共用，这里只点名调用方租户的部署，别的租户引用它的部署只给个数 `other_tenants`（没有时不出现）。`deletable_with_deployments` 表示调用方能否把它们与模型一起删除：它们全部已停止且已没有任何实例记录（还留着停止或失败的实例记录，说明容器清理或资源释放尚未完成），并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与模型在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝 | JWT(admin) |
+| DELETE | `/api/v1/models/{id}` | 删除模型。有部署引用时返回 409 `MODEL_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是调用方租户的这些部署数（列表至多 20 项）；模型由所有租户共用，这里只点名调用方租户的部署，别的租户引用它的部署只给个数 `other_tenants`（没有时不出现），`deployment_count` 是所有租户里的总数（参数形状见[「仍被使用」的拒绝](api-conventions.md#仍被使用的拒绝)）。`deletable_with_deployments` 表示调用方能否把它们与模型一起删除：它们全部已停止且已没有任何实例记录（还留着停止或失败的实例记录，说明容器清理或资源释放尚未完成），并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与模型在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝 | JWT(admin) |
 | POST | `/api/v1/models/batch-delete` | 批量删除模型（规则见[批量操作的实现规则](../dev/batch-operations.md)）。请求体给 `ids`（所选或当前页）或 `filter`（当前筛选结果：`{q, source[], operation[], source_id[]}`，含义同 `GET /api/v1/models` 的查询参数）二者之一；`filter` 必须同时带用户确认时看到的数量 `expected_total`，server 重新求值后数量不同返回 409 `BATCH_SELECTION_CHANGED`（`params.expected`、`params.matched`），不删除任何模型。可选 `delete_stopped_deployments`，含义同单条删除。范围为空返回 400 `BATCH_SELECTION_EMPTY`；超过 `batch_delete_limit`（200）返回 400 `BATCH_SELECTION_TOO_LARGE`（`params.limit`、`params.count`）；范围写法不对返回 400 `FIELD_INVALID`。每个模型按单条删除的语义处理，所有模型在同一个事务里删除，但每个模型各用一个 savepoint，一个被拒绝不影响其他模型。返回 200 `{total, deleted, not_found, failed, items[]}`，`items` 按 id 升序，每条 `{id, name?, status, code?, params?, message?, deleted_deployments?, deleted_other_tenants?}`：`status` 为 `deleted`、`not_found`（已不存在，不算失败）或 `failed`；`deleted_deployments` 是一起删除的调用方租户的部署 `{id, name}`，`deleted_other_tenants` 是一起删除的别的租户的部署个数（只有平台管理员能删，没有时不出现）；失败条目的 `code`、`params` 与单条 `DELETE` 对同一原因返回的一致（如 `MODEL_IN_USE` 及其 `deployments`、`other_tenants`、`deletable_with_deployments`；缓存删除未确认等单条以 409 `CONFLICT` 回答的原因，条目上同样是 `CONFLICT`，`message` 为同一段英文）。数据库写失败时整批返回 500，什么都没删除 | JWT(admin) |
 | POST | `/api/v1/models/{id}/metadata/refresh` | 重新拉取模型元数据（config/README/logo）。什么都没读到时按来源站点的回答报错：404 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`、403 `MODEL_REPO_ACCESS_DENIED`（`params.host`、`params.repo`、`params.status` 为站点与它的 HTTP 状态码）；站点没有给出关于仓库的回答时 502 `MODEL_METADATA_UNREACHABLE` 或 `MODEL_METADATA_FORBIDDEN` | JWT |
 | POST | `/api/v1/models/{id}/download` | 发起公共仓库下载：`storage_id` 选存储（省略为默认存储），本地存储再给 `node_uuid` 或 `node_uuids`，共享存储由一台写入节点下载一次；已经有这个模型的节点或共享存储不重新下载，全部已有时回 200 `{"status":"present"}`，否则回 202 `{"status":"downloading"}` | JWT |
@@ -714,7 +761,7 @@ macOS 忽略 `no_systemd`。
 
 ### 列表筛选与就位汇总
 
-模型详情的本地节点行与共享存储行可带 `transfer_error_code`，列文件阶段的终态分类为：`MODEL_DOWNLOAD_NETWORK_EXHAUSTED`（瞬时网络或上游错误重试耗尽）、`MODEL_DOWNLOAD_SOURCE_NOT_FOUND`（仓库或版本不存在）、`MODEL_DOWNLOAD_SOURCE_ACCESS_DENIED`（401/403）、`MODEL_DOWNLOAD_SOURCE_THROTTLED`（持续限流）、`MODEL_DOWNLOAD_SOURCE_REJECTED`（其他确定的来源拒绝）。`message` 保留原始平台和地址错误详情，页面同时展示分类与详情。`retry` 在下载正等待向同一地址重试时出现，为 `{attempt, attempts, wait_seconds, throttled, cause, file, listing}`（`file` 是正在重试的仓库内文件路径，最多 256 字节：更长时从前面截掉、保留结尾的文件名并加 `…` 前缀，控制字符、双向控制字符和行、段分隔符替换为 U+FFFD，所以它不一定是原样路径，不能拿去和仓库文件列表做精确匹配；重试的是文件列表时 `listing` 为 `true`、不带 `file`）：下一次是第 `attempt` 次（共 `attempts` 次）、`wait_seconds` 秒后重试；`throttled` 表示来源主动要求等待（429/503），否则 `cause` 是上次失败的最内层原文（最多 160 字节，仅作证据展示）。它来自 agent 的实时进度、只在内存中保留，字节继续到达或换地址即消失，不落库；旧 agent 不发送时省略。旧 agent、未知错误或多个来源失败类型不一致时可省略该字段；省略不代表成功。重新发起下载会清理旧下载错误码、分配新的传输 ID，迟到的旧任务回报不能覆盖新任务。节点间同步停在 `download_required` 的行，`transfer_error_code` 说明这次复制为什么结束：`PEER_TRANSFER_CANCELED`（操作员取消）、`PEER_TRANSFER_INTERRUPTED`（协调它的 server 进程停止，接手时源节点不在）、`PEER_SOURCE_DISCONNECTED`（源节点在发送中与协调它的 server 断开会话，`message` 是会话错误）、`PEER_DIRECT_CONNECT_FAILED`（源节点连不上目标节点且未经中继，`message` 是连接错误）、`PEER_SOURCE_UNAVAILABLE`（所选源节点在选定或开始时、或两次中继忙的尝试之间已离线、已没有完整副本或与目标没有存储同步网络）、`NODE_OFFLINE`（两次中继忙的尝试之间目标节点离线）、`PEER_TARGET_UNCONFIRMED`（源已发完，目标没有在确认等待内上报装好）、`PEER_PUBLIC_DOWNLOAD_UNAVAILABLE`（自动选源的复制失败后，改用公共下载没能准备好，`message` 是原因）、`PEER_TRANSFER_FAILED`（其他失败，`message` 是原文），都可以重试；`PEER_NO_SOURCE`（没有在线节点有这个模型，模型也没有公共来源）要先让有副本的节点上线或给模型设置来源。目标节点自己上报的失败不带码，`message` 是节点的原文。
+模型详情的本地节点行与共享存储行可带 `transfer_error_code`，列文件阶段的终态分类为：`MODEL_DOWNLOAD_NETWORK_EXHAUSTED`（瞬时网络或上游错误重试耗尽）、`MODEL_DOWNLOAD_SOURCE_NOT_FOUND`（仓库或版本不存在）、`MODEL_DOWNLOAD_SOURCE_ACCESS_DENIED`（401/403）、`MODEL_DOWNLOAD_SOURCE_THROTTLED`（持续限流）、`MODEL_DOWNLOAD_SOURCE_REJECTED`（其他确定的来源拒绝）。`message` 保留原始平台和地址错误详情，页面同时展示分类与详情。`retry` 在下载正等待向同一地址重试时出现，为 `{attempt, attempts, wait_seconds, throttled, cause, file, listing}`（`file` 是正在重试的仓库内文件路径，最多 256 字节：更长时从前面截掉、保留结尾的文件名并加 `…` 前缀，控制字符、双向控制字符和行、段分隔符替换为 U+FFFD，所以它不一定是原样路径，不能拿去和仓库文件列表做精确匹配；重试的是文件列表时 `listing` 为 `true`、不带 `file`）：下一次是第 `attempt` 次（共 `attempts` 次）、`wait_seconds` 秒后重试；`throttled` 表示来源主动要求等待（429/503），否则 `cause` 是上次失败的最内层原文（最多 160 字节，仅作证据展示）。它来自 agent 的实时进度、只在内存中保留，字节继续到达或换地址即消失，不落库；旧 agent 不发送时省略。旧 agent、未知错误或多个来源失败类型不一致时可省略该字段；省略不代表成功。重新发起下载会清理旧下载错误码、分配新的传输 ID，迟到的旧任务回报不能覆盖新任务。节点间同步停在 `download_required` 的行，`transfer_error_code` 说明这次复制为什么结束：`PEER_TRANSFER_CANCELED`（操作员取消）、`PEER_TRANSFER_INTERRUPTED`（协调它的 server 进程停止，接手时源节点不在）、`PEER_SOURCE_DISCONNECTED`（源节点在发送中与协调它的 server 断开会话，`message` 是会话错误）、`PEER_DIRECT_CONNECT_FAILED`（源节点连不上目标节点且未经中继，`message` 是连接错误）、`PEER_SOURCE_UNAVAILABLE`（所选源节点在选定或开始时、或两次中继忙的尝试之间已离线、已没有完整副本或与目标没有存储同步网络）、`NODE_OFFLINE`（两次中继忙的尝试之间目标节点离线）、`PEER_TARGET_UNCONFIRMED`（源已发完，目标没有在确认等待内上报装好）、`PEER_PUBLIC_DOWNLOAD_UNAVAILABLE`（自动选源的复制失败后，改用公共下载没能准备好，`message` 是原因）、`PEER_TRANSFER_FAILED`（其他失败，`message` 是原文），都可以重试；`PEER_NO_SOURCE`（没有在线节点有这个模型，模型也没有公共来源）要先让有副本的节点上线或给模型设置来源。源或目标节点的存储正在重新挂载、拒绝这次复制时，行保持 `syncing`、`transfer_error_code` 为 `STORAGE_REMOUNTING`，从原源再试一次；紧接着的下一次又被重新挂载拒绝，就停在 `download_required`：源节点拒绝记 `PEER_SOURCE_UNAVAILABLE`，目标节点拒绝记 `PEER_TARGET_STORAGE_UNAVAILABLE`，`message` 是节点的原文。目标节点上报的失败与它的拒绝带目标侧的码，`message` 是节点的原文：`PEER_RECEIVE_INTERRUPTED`（归档没有完整到达：连接断开，或源没有及时连上）、`PEER_TARGET_DISK_FULL`（目标空间不够）、`PEER_COPY_INVALID`（收到的副本解不开或校验不过）、`PEER_TARGET_STORAGE_UNAVAILABLE`（目标存储不可用）、`PEER_TARGET_UNSUPPORTED`（目标运行时不能载入镜像归档）、`PEER_ARCHIVE_TOO_LARGE`、`IMAGE_ARCHIVE_LOAD_FAILED`（镜像归档到了，载入失败）；它们取代 server 的 `PEER_TRANSFER_FAILED` 与 `PEER_TARGET_UNCONFIRMED`。旧 agent 不带码的失败上报记 `PEER_TRANSFER_FAILED`。
 
 `GET /api/v1/models` 不带分页参数时返回全部模型及逐节点、存储的就位明细。
 带 `page` 或 `page_size` 时返回 `{items, page, page_size, total, summary}`：
@@ -760,10 +807,10 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/images/community/repos` | 社区镜像仓库卡片（内置六类与 `image_community_catalog` 设置合并后的结果，不含 tag） | JWT |
 | GET | `/api/v1/images/community/browse` | `?repo=` 列出该仓库上游的全部 tag（任意仓库均可，不做 semver 过滤；内存缓存 1 小时）；仓库名为空或格式错误返回 400，上游报告仓库不存在返回 404 | JWT |
 | PATCH | `/api/v1/images/versions/{id}` | 修改镜像版本行：只接受 `enabled` 与 `registry_sources`（系统版本也可加获取地址）；其他键回 400 `REQUEST_FIELD_UNKNOWN`（`params.field` 为该键），请求体不是合法 JSON 时 400 `IMAGE_VERSION_PATCH_INVALID`，镜像目录不承载启动配置（ADR 0031） | JWT(admin) |
-| GET | `/api/v1/images/{id}` | 镜像系列详情；各版本的节点行带 `node_name`、`node_state`、`image_digest_id`、`updated_at`，节点间同步来的行另带 `source_node_name`。`state` 只表示节点运行时里有没有该镜像；上一次获取的结局看 `transfer_error_code` 与 `message`：`present` 且 `transfer_error_code=IMAGE_REFETCH_FAILED` 表示强制重新获取失败、节点保留了原有镜像，`message` 是失败原因，保留到下一次获取；`PEER_TRANSFER_CANCELED` 表示节点间传输被操作员取消；`PEER_DIRECT_CONNECT_FAILED` 表示源节点连不上目标节点且未经中继，`message` 是连接错误；`PEER_TRANSFER_INTERRUPTED` 表示协调这次节点间传输的 server 进程停止，接手时源节点不可用，可以重试；`PEER_SOURCE_DISCONNECTED` 表示源节点在发送中与协调它的 server 断开会话，`message` 是会话错误，可以重试；`PEER_SOURCE_UNAVAILABLE` 表示所选源节点在选定或开始时、或两次中继忙的尝试之间已离线、不再有这个镜像或与目标没有存储同步网络；`NODE_OFFLINE` 表示两次中继忙的尝试之间目标节点离线；`PEER_TARGET_BUSY` 表示目标正在另一次传输中接收这个镜像；`PEER_ARCHIVE_TOO_LARGE` 表示镜像归档超过节点间传输的大小上限；`PEER_TARGET_UNCONFIRMED` 表示归档已发完，目标没有在确认等待内上报载入；`PEER_TAKEOVER_FAILED` 表示协调它的 server 进程停止后，源节点在线，但宽限内没能重新开始复制；`PEER_TRANSFER_FAILED` 表示其他失败，`message` 是原文；这些都可以重试。目标节点自己上报的失败不带码，`message` 是节点的原文。`present` 行带上面某个节点间传输码时，表示强制重新获取以这个码失败、节点保留了原有镜像 | JWT |
+| GET | `/api/v1/images/{id}` | 镜像系列详情；各版本的节点行带 `node_name`、`node_state`、`image_digest_id`、`updated_at`，节点间同步来的行另带 `source_node_name`。`state` 只表示节点运行时里有没有该镜像；上一次获取的结局看 `transfer_error_code` 与 `message`：`present` 且 `transfer_error_code=IMAGE_REFETCH_FAILED` 表示强制重新获取失败、节点保留了原有镜像，`message` 是失败原因，保留到下一次获取；`PEER_TRANSFER_CANCELED` 表示节点间传输被操作员取消；`PEER_DIRECT_CONNECT_FAILED` 表示源节点连不上目标节点且未经中继，`message` 是连接错误；`PEER_TRANSFER_INTERRUPTED` 表示协调这次节点间传输的 server 进程停止，接手时源节点不可用，可以重试；`PEER_SOURCE_DISCONNECTED` 表示源节点在发送中与协调它的 server 断开会话，`message` 是会话错误，可以重试；`PEER_SOURCE_UNAVAILABLE` 表示所选源节点在选定或开始时、或两次中继忙的尝试之间已离线、不再有这个镜像或与目标没有存储同步网络；`NODE_OFFLINE` 表示两次中继忙的尝试之间目标节点离线；`PEER_TARGET_BUSY` 表示目标正在另一次传输中接收这个镜像；`PEER_ARCHIVE_TOO_LARGE` 表示镜像归档超过节点间传输的大小上限；`PEER_TARGET_UNCONFIRMED` 表示归档已发完，目标没有在确认等待内上报载入；`PEER_TAKEOVER_FAILED` 表示协调它的 server 进程停止后，源节点在线，但宽限内没能重新开始复制；`PEER_TRANSFER_FAILED` 表示其他失败，`message` 是原文；这些都可以重试。目标节点上报的失败与它的拒绝带目标侧的码，`message` 是节点的原文：`PEER_RECEIVE_INTERRUPTED`（归档没有完整到达：连接断开，或源没有及时连上）、`PEER_TARGET_DISK_FULL`（目标空间不够）、`PEER_COPY_INVALID`（收到的副本解不开或校验不过）、`PEER_TARGET_STORAGE_UNAVAILABLE`（目标存储不可用）、`PEER_TARGET_UNSUPPORTED`（目标运行时不能载入镜像归档）、`PEER_ARCHIVE_TOO_LARGE`、`IMAGE_ARCHIVE_LOAD_FAILED`（镜像归档到了，载入失败）；它们取代 server 的 `PEER_TRANSFER_FAILED` 与 `PEER_TARGET_UNCONFIRMED`。旧 agent 不带码的失败上报记 `PEER_TRANSFER_FAILED`。`present` 行带上面某个节点间传输码时，表示强制重新获取以这个码失败、节点保留了原有镜像 | JWT |
 | PATCH | `/api/v1/images/{id}` | 修改镜像系列：`enabled`；社区/自定义系列另可改 `common_args`/`common_env`（系统系列 400 `OFFICIAL_IMAGE_SERIES_MANAGED`） | JWT(admin) |
-| DELETE | `/api/v1/images/{id}` | 删除社区/自定义镜像版本；系统镜像 400 `OFFICIAL_IMAGE_DELETE_FORBIDDEN`，仍被部署、未结束的实例或模型引用时 409 `IMAGE_IN_USE`（与系统镜像删除/弃用同一引用口径） | JWT(admin) |
-| DELETE | `/api/v1/image-series/{id}` | 删除社区/自定义镜像系列；任一版本仍被引用时 409 `IMAGE_IN_USE` | JWT(admin) |
+| DELETE | `/api/v1/images/{id}` | 删除社区/自定义镜像版本；系统镜像 400 `OFFICIAL_IMAGE_DELETE_FORBIDDEN`，仍被部署、未结束的实例或模型引用时 409 `IMAGE_IN_USE`（`deployment_count`、`instance_count`、`model_count`，与系统镜像删除/弃用同一引用口径） | JWT(admin) |
+| DELETE | `/api/v1/image-series/{id}` | 删除社区/自定义镜像系列；任一版本仍被引用时 409 `IMAGE_IN_USE`（参数同上，为各版本之和） | JWT(admin) |
 | POST | `/api/v1/images/import` | 两种请求体：带 `schema_version` 的系统目录 manifest（schema 2/3，其他值 400），或社区/自定义添加用的 `{"series":[...]}`（不能写 `source=official`）。自定义添加的 JSON 按[请求体](api-conventions.md#请求体)规则读，未知键、类型错误、重复键回 `REQUEST_FIELD_*`；旧版导出文件里的旧键照收不用：系列的 `vendors`，每个版本的 `vendors`、`supported_gpus`、`unsupported_gpus` 与已移出目录的启动默认值（`command_mode`、`model_mount_path`、`entrypoint_display`、`cmd_display`、`env`、`docker_args`、`extra_mounts`，ADR 0031）；响应在 `{items, total}` 之外带 `ignored_keys`，按文件顺序列出收下未用的每个旧键的路径（如 `series[0].versions[1].env`），没有时为 `[]`。这些键保留到 ADR 0031 之前的版本不再支持为止，之后与其他未声明的键一样回 `REQUEST_FIELD_UNKNOWN`。YAML（`Content-Type` 为 YAML，或不是 JSON 的请求体）按同样的规则读：未知键、重复键、类型不对（含该写文本的地方写了列表或映射）回同样的 `REQUEST_FIELD_*` 与路径；YAML 只报出错的行，按值的种类、原文与目标类型仍定不下是同一行里哪一个（flow 写法）时，`params.field` 为 `body`，不带 `expected` | JWT(admin) |
 | POST | `/api/v1/images/sync` | 从发布通道更新系统镜像目录；忽略请求体，返回版本计数与系列。当前目录是手工上传的且与渠道目录不同时，须带 `?replace_uploaded=true` 才替换。错误见[目录导入结果](#目录导入结果) | JWT(admin) |
 | POST | `/api/v1/images/preview-archive-url` | 下载前解析 `docker save` 归档 URL：`{"url"}` → `url`、`size_bytes`、`repo_tags`、`previewable`，可选的 `metadata_by_tag` 按引用返回引擎、框架、各自版本和宿主架构 | JWT(admin) |
@@ -780,7 +827,7 @@ macOS 忽略 `no_systemd`。
 | GET | `/api/v1/storages/{id}` | 单个存储；`?all_nodes=1` 返回每个节点的状态。节点状态带 `checks`（每项 `id`、`status`、可选 `message`）；检查 `mount_options` 比较节点挂载时用的选项与存储现在的有效选项：`pass` 一致，`warn` 码 `STORAGE_MOUNT_OPTIONS_OUTDATED`（`params`：`mounted`、`wanted`），无法比较时 `skip`，码为 `STORAGE_MOUNT_OPTIONS_UNKNOWN`（不知道节点用的选项）、`STORAGE_MOUNT_OPTIONS_NOT_MOUNTED`（尚未挂好）或 `STORAGE_MOUNT_OPTIONS_NODE_OFFLINE`（节点离线），不由 agent 挂载的（本地、已挂好的共享目录、使用已有挂载）为 `na`；过期不影响节点可用。节点状态还带 `can_remount` 与不能时的 `remount_blocked`（码加参数：`STORAGE_REMOUNT_NOT_NEEDED`、`STORAGE_REMOUNT_NODE_OFFLINE`、`STORAGE_REMOUNT_AGENT_TOO_OLD`，或 `STORAGE_REMOUNT_IN_USE`，`params.instances` 为读取它的运行中实例数），列表接口不带 | JWT |
 | POST | `/api/v1/storages` | 添加存储；NFS 类先在一台节点上试挂，写不进去的保存为停用（只读）。校验错误按原因区分，均为 400：`STORAGE_PATH_INVALID`（路径格式不对，`params.path`）、`STORAGE_PATH_DENIED`（位于 `storage_denied_paths` 下，`params.path`）、`STORAGE_PATH_REQUIRED`（缺目录）、`STORAGE_CACHE_LIMIT_NEGATIVE`（缓存上限为负）；修改、试挂与节点覆盖同样适用 | admin |
 | PATCH | `/api/v1/storages/{id}` | 修改名称、启用、默认、节点范围、路径、挂载选项、缓存目录与上限、`nfs`↔`nfs_cache` 类型；`nfs_cache` 改为 `nfs` 时节点缓存须先清空，否则 409 `STORAGE_CACHE_NOT_EMPTY`（`params`：`entries`、`nodes`、`transferring`、`node_uuids`）；可带读取时的 `expected_updated_at` 防止覆盖并发修改，版本变化返回409 `STORAGE_CONFIG_CHANGED` | admin |
-| DELETE | `/api/v1/storages/{id}` | 移除存储对象（不删文件），并从模型列表移除只存放在此存储上的模型；有部署绑定、或部署所用模型只存放在此存储上时 409 `STORAGE_IN_USE` | admin |
+| DELETE | `/api/v1/storages/{id}` | 移除存储对象（不删文件），并从模型列表移除只存放在此存储上的模型；有部署绑定、或部署所用模型只存放在此存储上时 409 `STORAGE_IN_USE`：`deployments` 列出 `{id, name}`，`instances` 列出仍在读它的文件的实例 `{id, name}`（`id` 是实例 uuid，`name` 是其部署名），另有 `deployment_count`、`instance_count`（参数形状见[「仍被使用」的拒绝](api-conventions.md#仍被使用的拒绝)） | admin |
 | POST | `/api/v1/storages/probe` | 在一台节点上试挂一个存储定义，不留下挂载。结果含实际 `node_uuid`、`node_name`、`target`（本次实际检查的 export 或目录 path）及 `checked_at`（控制面收到并解码结果的时间），只说明这台节点这次检查的结果；旧版本响应可缺后两字段 | admin |
 | GET | `/api/v1/storages/{id}/control-planes` | 共享存储上还有哪些 gpuworks 在用（心跳），同时刷新本安装的心跳。本安装的控制面身份读不出或存不进时不写心跳、不问节点：与数据库的连接断开回 503（可重试），其他数据库错误回 500；没有在线可写节点等其余失败回 409 | JWT |
 | PATCH | `/api/v1/storages/{id}/node-overrides` | 原子修改固定 `node_uuids` 的缓存例外；`cache_path`/`cache_max_bytes` 缺省保持、null继承，限额0表示不限；新例外不扩大节点范围 | admin |
@@ -875,7 +922,7 @@ const importBody = {
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/inference-templates` | 推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。每行的 `master_state`（`present`/`absent`/`unregistered`）说明对应的已登记模型是否有就位文件，规则见上文「节点与部署：页码、筛选和排序」 | JWT |
-| DELETE | `/api/v1/inference-templates?model_id=…` | 按 model_id 删除自定义模板及全部档位。存在部署或其他模板引用时返回 409，并保留全部档位。 | JWT(admin) |
+| DELETE | `/api/v1/inference-templates?model_id=…` | 按 model_id 删除自定义模板及全部档位。存在部署引用时返回 409 `INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE`（`deployments` 列出 `{id, name}`，`deployment_count`），其他模板引用时返回 409，都保留全部档位。删除单个档位（`DELETE /api/v1/inference-templates/spec`）被部署钉住时回 409 `INFERENCE_SPEC_DEPLOYMENT_REFERENCE`（`spec` 加同样的 `deployments`、`deployment_count`）。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/index` | 模板索引（轻量列表，用于选择器） | JWT |
 | GET | `/api/v1/inference-templates/organizations` | 模板涉及的组织/发布方列表 | JWT |
 | GET | `/api/v1/inference-templates/chips` | 模板声明支持的静态加速卡目录；可选 `arch_id` 表示模板需要的架构 ID，其他厂商字段保持原样 | JWT |
@@ -933,7 +980,7 @@ const importBody = {
 | POST | `/api/v1/deployments/{id}/stop` | 停止部署：删除全部实例，保留配置 | JWT |
 | POST | `/api/v1/deployments/{id}/start` | 启动已停止的部署，按保留的配置重新调度（每个副本的重试次数重新计）；已在运行则不做任何事；删除中的部署 409 `DEPLOYMENT_DELETING`；可休眠的部署按创建同样检查所在节点的宿主内存，海光节点放不下休眠显存池时 409 `SLEEP_HOST_BACKING_INSUFFICIENT`（参数同创建），部署保持停止。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
 | DELETE | `/api/v1/deployments/{id}` | 删除部署 | JWT |
-| POST | `/api/v1/deployments/{id}/sleep` | 休眠部署（`?level=1\|2`，默认 1；`?mode=wait\|abort`，默认 wait；`?wake_on_request=true\|false`，请求能否唤醒这次休眠，默认取部署的 `sleep_wakes_on_request`，其他值 400 `SLEEP_INVALID_WAKE_ON_REQUEST`）：睡眠意图写进每个活跃实例的期望状态，网关立即不再派发给它们。保持休眠（`wake_on_request` 为 false）时部署记为"整体处于睡眠命令下"（此后新起的实例也按此睡眠并被保持）；请求能唤醒时只点名醒着的副本，部署整体不在命令下。响应 `{"status":"sleeping","level","mode","wake_on_request"}`，时间线 `SLEEP_ORDERED` 记 `wake_on_request`。`?role=prefill` 只睡 PD 部署该角色的实例（响应带 `role`、`instances`），部署整体不算在睡眠命令下；非 PD 400 `PD_NOT_PD`，不是该部署模式的角色 400 `PD_ROLE_UNKNOWN`，模式不允许为空的角色（如 decode）400 `SLEEP_ROLE_CANNOT_EMPTY`。`level=1` 时本节点主机内存放不下将卸载的权重（可用内存减去 max(总量 5%, 4 GiB) 余量）409 `SLEEP_HOST_MEMORY_INSUFFICIENT`（`params.node`、`need_gib`、`available_gib`），改用 L2；节点没有最近的主机内存观测时不拦；实例带容器内存上限、而要搬进引擎进程的权重份额加上 CPU KV 层超过上限时 409 `SLEEP_MEMORY_LIMIT_INSUFFICIENT`（`params.node`、`limit_gib`、`need_gib`），改用 L2 或调高上限 | JWT |
+| POST | `/api/v1/deployments/{id}/sleep` | 休眠部署（`?level=1\|2`，默认 1；`?mode=wait\|abort`，默认 wait；`?wake_on_request=true\|false`，请求能否唤醒这次休眠，默认取部署的 `sleep_wakes_on_request`，其他值 400 `SLEEP_INVALID_WAKE_ON_REQUEST`）：睡眠意图写进每个活跃实例的期望状态，网关立即不再派发给它们。保持休眠（`wake_on_request` 为 false）时部署记为"整体处于睡眠命令下"（此后新起的实例也按此睡眠并被保持）；请求能唤醒时只点名醒着的副本，部署整体不在命令下。响应 `{"status":"sleeping","level","mode","wake_on_request"}`，时间线 `SLEEP_ORDERED` 记 `wake_on_request`。`?role=prefill` 只睡 PD 部署该角色的实例（响应带 `role`、`instances`），部署整体不算在睡眠命令下；非 PD 400 `PD_NOT_PD`，不是该部署模式的角色 400 `PD_ROLE_UNKNOWN`，模式不允许为空的角色（如 decode）400 `SLEEP_ROLE_CANNOT_EMPTY`。`level=1` 时本节点主机内存放不下将卸载的权重（可用内存减去 max(总量 5%, 4 GiB) 余量）409 `SLEEP_HOST_MEMORY_INSUFFICIENT`（`params.node`、`need_gib`、`available_gib`），改用 L2；节点没有最近的主机内存观测时不拦；实例带容器内存上限、而要搬进引擎进程的权重份额加上 CPU KV 层超过上限时 409 `SLEEP_MEMORY_LIMIT_INSUFFICIENT`（`params.node`、`limit_gib`、`need_gib`），改用 L2 或调高上限。要睡的副本里有唤醒还没落地的（已下令醒来、引擎仍上报休眠级别）时，这是部署范围的休眠命令，留下还在唤醒的副本：这些副本留下不睡，其余照常休眠，响应 200 另带 `instances`（休眠了的实例）和 `held_back`（每条 `{instance, code, params, message}`，码 `SLEEP_WAKE_IN_FLIGHT`，`params.instances` 是该实例，`waited_sec` 是唤醒已下达多少秒，时间线说不出时不出现，`limit_sec` 是唤醒的期限），部署整体不在这条命令下；要睡的全部都还在唤醒时，与休眠单个副本被拒一样整条 409 `SLEEP_WAKE_IN_FLIGHT`（参数同上），什么都不改。唤醒超过期限（10 分钟）还没落地按失败处理，不再留下，休眠照常写入，时间线记 `WAKE_NOT_LANDED` | JWT |
 | POST | `/api/v1/deployments/{id}/wake` | 唤醒部署：已睡着的实例须放得回原卡，否则 409 `WAKE_INSUFFICIENT_GPU_MEMORY`（全有或全无）。`?role=` 只唤醒 PD 该角色的实例。`?partial=true` 唤醒放得下的那部分，响应 `{"status":"waking","woken":[...],"refused":[{"instances","node","gpu_indexes","shortfall_gib","occupants"}]}`；一个也放不下时仍 409。409 的参数描述第一个被拒的节点，`refused` 列出全部被拒的副本；任何唤醒都会撤销部署整体的睡眠命令并解除被唤醒实例的保持休眠，要等位的唤醒（202 `waiting`）同时解除等位实例的保持。卡被平台外进程占着时 409 `WAKE_GPU_HELD_OUTSIDE`（参数同上，`refused[].held_outside` 为 true）。`?wait=true` 放得下的先醒、其余等位，`?yield=true`（可加 `&yield_level=1\|2`，默认 1，占用者主机放不下 L1 时自动改 2）先让占用者休眠再等位；响应见[唤醒等位与让位唤醒](#唤醒等位与让位唤醒) | JWT |
 | POST | `/api/v1/deployments/{id}/units/suggest` | 为多机部署推荐一个副本的节点；请求体 `{"units":[...]}` 为已选副本，返回推荐 `unit` 或无法放置的原因，不保存；见[推荐多机副本节点](#推荐多机副本节点) | JWT |
 | POST | `/api/v1/deployments/{id}/units/retry` | 让一个副本重新获得重试次数：请求体 `{"role","index"}`（普通部署 `role` 为空），该副本的失败尝试被移除（容器清理、时间线保留），控制器随后重建它，其他副本不受影响；没有该副本 404 `UNIT_UNKNOWN`，没有失败尝试或仍有实例 409 `UNIT_NOT_FAILED`，部署非运行中 409 `UNIT_RETRY_NOT_ACTIVE` | JWT |
@@ -961,7 +1008,7 @@ const importBody = {
 | GET | `/api/v1/instances/{uuid}/events` | 实例事件时间线（最新优先、游标分页、读取时折叠） | JWT |
 | GET | `/api/v1/instances/{uuid}/launch-facts` | 实例启动事实三层投影（intent/resolved/runtime observation，unknown 不降级，敏感文本脱敏） | JWT |
 | GET | `/api/v1/instances/{uuid}/logs` | 实例容器日志（SSE，经 agent logtail 隧道） | JWT |
-| POST | `/api/v1/instances/{uuid}/sleep` | 只睡该实例所在的副本（`?level=`、`?mode=`、`?wake_on_request=` 同部署级）；多机副本的任一 rank 都代表整个副本，意图写在它的全部实例上，由 leader 的引擎带着 follower 一起睡，响应的 `instances` 列出全部 rank。部署其余副本照常服务，部署不算整体睡眠（该副本被重建时新实例醒着）。部署不可睡 400（同部署级的码）；实例没有在承担副本 409 `INSTANCE_NOT_SERVING`；PD 模式不允许为空的角色的最后一个醒着的副本 409 `SLEEP_ROLE_CANNOT_EMPTY` | JWT |
+| POST | `/api/v1/instances/{uuid}/sleep` | 只睡该实例所在的副本（`?level=`、`?mode=`、`?wake_on_request=` 同部署级）；多机副本的任一 rank 都代表整个副本，意图写在它的全部实例上，由 leader 的引擎带着 follower 一起睡，响应的 `instances` 列出全部 rank。部署其余副本照常服务，部署不算整体睡眠（该副本被重建时新实例醒着）。部署不可睡 400（同部署级的码）；实例没有在承担副本 409 `INSTANCE_NOT_SERVING`；PD 模式不允许为空的角色的最后一个醒着的副本 409 `SLEEP_ROLE_CANNOT_EMPTY`；副本的唤醒还没落地（期限之内）409 `SLEEP_WAKE_IN_FLIGHT`（参数同部署级），一个副本整体睡或不睡 | JWT |
 | POST | `/api/v1/instances/{uuid}/wake` | 唤醒该实例所在的副本（多机副本同上，按整个副本），只检查这个副本放不放得回原卡（409 `WAKE_INSUFFICIENT_GPU_MEMORY`）；部署整体的睡眠命令随之撤销，其余睡着的副本保持睡眠。同样接受 `?wait=true`、`?yield=true`、`yield_level`，并可能返回 409 `WAKE_GPU_HELD_OUTSIDE` | JWT |
 | POST | `/api/v1/instances/{uuid}/restart` | 重启该实例所在的副本（follower 代表它所在的整代）：默认让副本的 leader 进入 `draining`（网关不再派发新请求，处理完手上的请求后退役），同时启动替换实例；`?drain=false` 立即移除整代；不占用副本的重试次数；记部署事件 `REPLICA_RESTARTED{instance,drain}`；部署非 active 409 `DEPLOYMENT_NOT_ACTIVE`，实例没有在承担副本（失败、排空中、移除中）409 `INSTANCE_NOT_SERVING` | JWT |
 
@@ -1294,6 +1341,7 @@ const importBody = {
 - `yield`：先把占着所需卡的醒着的部署休眠（`yield_level` 为 1 或 2，默认 1；1 就是出让策略的 `auto`：占用者的主机内存放不下 L1 时自动改 2，不因此拒绝），再等位。占用者的出让策略不是 `never` 时这次休眠请求能唤醒（不保持），`never` 的保持休眠（与 `sleep_wakes_on_request` 同一条规则）。占用者的休眠记 `YIELDED_FOR_WAKE`，带 `for_deployment`（为谁让位）和 `wake_on_request`，按调度记录与统计里的「让位」计数。让位给别的租户的部署时，占用者所在租户的时间线不点名它：这一条（以及驻留仲裁为别的租户抢占时记的 `AUTO_SLEEP`、抢占休眠失败的 `SCHEDULE_ACTION_FAILED`）的 `params` 去掉 `deployment` 与 `for_deployment`，带 `for_other_tenant: true`。
 - 全部放得下时 200 `{"status":"waking","woken":[…],"waiting":[],"yielded":[],"yielded_held":[]}`；有的要等时 202 `{"status":"waiting",…}`，`waiting` 是在等的实例 UUID，`yielded` 是被让位休眠的部署名，`yielded_held` 是其中被保持休眠的。卡由所有租户共用，但这两个列表只点名被唤醒部署所在租户的部署；别的租户被让位休眠的部署只给个数 `yielded_other_tenants`，没有时不出现。
 - 占用者不能休眠（部署不可休眠、PD 最后一个醒着的角色、平台外进程）时 409 `WAKE_YIELD_BLOCKED`（`params.occupants` 名字列表、`woken`；别的租户不能休眠的占用者不点名，只给个数 `params.other_tenants`，没有时不出现），什么都不改；`yield_level` 不是 1 或 2 时 400 `SLEEP_INVALID_LEVEL`。
+- 要让卡的占用者自己的唤醒还没落地（已下令醒来、引擎仍上报休眠级别，且在 10 分钟期限之内）时 409 `SLEEP_WAKE_IN_FLIGHT`（`params.occupants`、`other_tenants` 同上，`woken`，`waited_sec` 是其中等得最久的唤醒已下达多少秒，说不出时不出现，`limit_sec` 是唤醒的期限），什么都不休眠，等它醒来后再试：这时让它睡，休眠会按唤醒之前的上报被当作已落地，卡被当作已腾出，而它的引擎正在把卡要回来。
 - 不带 `yield` 时放不下的 409 `WAKE_INSUFFICIENT_GPU_MEMORY` 与 `WAKE_GPU_HELD_OUTSIDE` 同样只点名被唤醒部署所在租户的部署：`occupants`、`sleepers` 与 `shortfalls[]`、`refused[]` 里的名字都是本租户的；别的租户在这些卡上醒着或睡着的部署只给个数，答案与每个 `shortfalls[]` 条目上的 `other_tenants`、`refused[]` 条目上的 `other_tenants`（醒着的），没有时不出现。它们照样占着显存，所以 `held_by` 与 `can_yield` 把它们算在内。
 
 不带这两个参数的唤醒行为不变。用法见[操作 sleep / wake](../how-to/sleep-wake.md#放不下时等位与让位)。
@@ -1578,8 +1626,8 @@ curl --fail-with-body -sS \
 
 | 类别 | 事件码 |
 |---|---|
-| `auto` | `AUTO_SLEEP`、`AUTO_WAKE`、`AUTO_SCALE`、`WAKE_WAITING`、`WAKE_WAIT_TIMEOUT`、`SCHEDULE_ACTION_FAILED`、`SCHEDULE_ACTION_SKIPPED`、`YIELDED_FOR_WAKE`、`UNIT_PLACED`、`NODE_DRAIN_MOVED` |
-| `failure` | `NODE_REPLACED`、`NODE_REPLACE_REVERTED`、`NODE_REPLACE_NO_CANDIDATE`、`REPLICA_REBUILT`、`UNIT_RETRY_EXHAUSTED`、`DEPLOYMENT_UNSCHEDULABLE`、`DEPLOYMENT_ROLLING_STALLED` |
+| `auto` | `AUTO_SLEEP`、`AUTO_WAKE`、`AUTO_SCALE`、`WAKE_WAITING`、`WAKE_WAIT_TIMEOUT`、`SCHEDULE_ACTION_FAILED`、`SCHEDULE_ACTION_SKIPPED`、`YIELDED_FOR_WAKE`、`RESIDENCY_OVERLAP`、`UNIT_PLACED`、`NODE_DRAIN_MOVED` |
+| `failure` | `NODE_REPLACED`、`NODE_REPLACE_REVERTED`、`NODE_REPLACE_NO_CANDIDATE`、`WAKE_NOT_LANDED`、`REPLICA_REBUILT`、`UNIT_RETRY_EXHAUSTED`、`DEPLOYMENT_UNSCHEDULABLE`、`DEPLOYMENT_ROLLING_STALLED` |
 | `manual` | `REPLICAS_CHANGED`、`REPLICA_RESTARTED`、`UNIT_RETRIED`、`DEPLOYMENT_RESTARTED`、`DEPLOYMENT_ROLLING_RESTARTED`、`SLEEP_ORDERED`、`WAKE_ORDERED` |
 
 运维通过接口下的指令会在部署时间线记一条事件并带 `params.actor`：
@@ -1676,6 +1724,7 @@ curl --fail-with-body -sS \
 chat 发送内容为 `1` 的消息、`max_tokens:1`；仅有 embedding 时发送输入 `1`；仅有 System One 决策时对状态 `1` 问一个是/否问题。
 
 - 只报告结果，不重启或摘除副本；没有醒着且运行中的副本时不发送。
+- 并发上限按每次派发批次计算：常规轮次与恢复探测的批次各最多同时执行 32 个检查，两个批次可以重叠。同一部署跨批次最多有一个已排队或在途检查，不会重复派发。
 - 网关不计入请求数、token、TTFT/TPOT，不保存请求记录，也不刷新最近请求时间。
   引擎自己的指标仍可能计入每分钟一次、1 个 token 的检查，网关不能替引擎扣除。
 - 仅在内存保留最近 10 次结果；重启服务端后一分钟内重新产生结果。
@@ -1684,7 +1733,7 @@ chat 发送内容为 `1` 的消息、`max_tokens:1`；仅有 embedding 时发送
 
 | 字段 | 语义 |
 |---|---|
-| `status` | `ok`（阈值内回复）、`timeout`（阈值内没回复）、`failed`（回复了错误，或网关连不上副本）、`off`（未开启）、`no_replica`（没有可检查的副本，未发送；最近一次检查回复正常、但现在已没有就绪副本时也是它，那次检查仍在 `last`）、`pending`（已开启、还没检查过；或上次检查在没有就绪副本时得到 `no_replica` 或 `failed`、现在已有就绪副本：检查器约 10 秒内会再检查一次，结果出来前是它，那次检查仍在 `last`） |
+| `status` | `ok`（阈值内回复）、`timeout`（阈值内没回复）、`failed`（回复了错误，或网关连不上副本）、`off`（未开启）、`no_replica`（没有可检查的副本，未发送；最近一次检查回复正常、但现在已没有就绪副本时也是它，那次检查仍在 `last`）、`pending`（已开启、还没检查过；或上次检查在没有就绪副本时得到 `no_replica` 或 `failed`、现在已有就绪副本：检查器约每 10 秒运行恢复轮次；如果该部署已有排队或在途检查，会去重并留待后续轮次处理。结果出来前是它，那次检查仍在 `last`） |
 | `threshold_sec` | 阈值 |
 | `last` | 最近一次检查 `{at_ms, status, latency_ms, http_status?, instance_uuid?, message?}`：`instance_uuid` 是回复它的副本，`message` 是错误回复的开头或没有回复的原因；超时的 `latency_ms` 记为阈值；没有时为 `null` |
 | `recent` | 最近至多 10 次检查，旧的在前 |
@@ -1897,7 +1946,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | GET | `/api/v1/benchmarks/{id}` | 评测任务详情 | JWT |
 | GET | `/api/v1/benchmarks/{id}/curve` | 评测负载曲线数据 | JWT |
 | GET | `/api/v1/benchmarks/{id}/report` | 下载评测报告 | JWT |
-| DELETE | `/api/v1/benchmarks/{id}` | 删除评测任务；排队、等待开始或运行中的评测回 409，先取消 | JWT |
+| DELETE | `/api/v1/benchmarks/{id}` | 删除评测任务；排队、等待开始或运行中的评测回 409 `BENCHMARK_ACTIVE`，先取消 | JWT |
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | 下载某负载点的明细数据（完整的 gzip JSONL）；没有明细或明细不是完整的 gzip 流时 404 | JWT |
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | 读取点位请求时间线（有界、脱敏的计时与请求身份）；`status` 为 `complete`、`disabled`、`unavailable`、`truncated` 或 `incomplete`（评测已结束而没有完整明细） | JWT |
 | POST | `/api/v1/benchmarks/{id}/cancel` | 取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行 | JWT |
@@ -1976,7 +2025,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | GET | `/api/v1/priority-classes` | 优先级列表，按数值从大到小：`items[]`（`name`、`display_name`、`description`、`value`、`builtin`、`default`、`deletable`（能否删除：非内置、非默认且没有未吊销 key 绑定）、`created_at`），以及 `min_value`/`max_value`（数值范围，-100 到 100）、`policies`（key 可用的策略，界面按此展示）、`default_policy`、`ceiling_policies`（有上限的策略） | JWT |
 | POST | `/api/v1/priority-classes` | 新建优先级 `{"name":"gold","display_name":"Gold","description":"","value":30}`：`name` 为小写字母、数字和连字符并以字母开头、最多 32 个字符，`value` 必填且在范围内，否则 400 `PRIORITY_CLASS_INVALID`（`params.field`）；同名 409 `PRIORITY_CLASS_EXISTS`。返回 201 与新的优先级 | JWT（管理员） |
 | PUT | `/api/v1/priority-classes/{name}` | 修改 `display_name`、`description`、`value`（省略的不变）；内置优先级改数值 409 `PRIORITY_CLASS_BUILTIN`，不存在 404 `PRIORITY_CLASS_NOT_FOUND` | JWT（管理员） |
-| DELETE | `/api/v1/priority-classes/{name}` | 删除优先级，成功 204；内置优先级 409 `PRIORITY_CLASS_BUILTIN`，默认优先级、仍有未吊销 key 绑定（作为优先级或上限）或有未结束的批处理、评测使用 409 `PRIORITY_CLASS_IN_USE`，不存在 404 `PRIORITY_CLASS_NOT_FOUND` | JWT（管理员） |
+| DELETE | `/api/v1/priority-classes/{name}` | 删除优先级，成功 204；内置优先级 409 `PRIORITY_CLASS_BUILTIN`，默认优先级、仍有未吊销 key 绑定（作为优先级或上限）或有未结束的批处理、评测使用 409 `PRIORITY_CLASS_IN_USE`（`is_default`、`api_key_count`、`batch_count`、`benchmark_count`），不存在 404 `PRIORITY_CLASS_NOT_FOUND` | JWT（管理员） |
 | PUT | `/api/v1/priority-classes/{name}/default` | 设为默认优先级（没有绑定优先级的 key、试验场、无需 key 的请求使用它），返回整个列表；不存在 404 `PRIORITY_CLASS_NOT_FOUND` | JWT（管理员） |
 
 ## 计数上限
@@ -2056,7 +2105,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | POST | `/api/v1/providers` | 新增云厂商账号 | JWT |
 | GET | `/api/v1/providers/{id}` | 编辑回读：已保存的 endpoint/public_key 及字典声明的非 secret extra；不回填厂商默认值，不返回密钥。读取凭据失败返回 500，列表仍可用 | 登录会话（平台令牌及 AI/MCP 不可读） |
 | PUT | `/api/v1/providers/{id}` | 更新云厂商账号 | JWT |
-| DELETE | `/api/v1/providers/{id}` | 删除云厂商账号，连同它的实例记录及该账号的 Cloud 主机发现快照缓存（同一事务，失败回滚）；不释放云上的实例和集群，已接入的节点保留；从它接入的集群条目保留，`source` 去掉、`pool_ids` 不变，此后按独立接入的集群处理（`can_apply`、`can_remove` 为 false，`operation_blocked` 为 `no_source`） | JWT |
+| DELETE | `/api/v1/providers/{id}` | 删除云厂商账号，连同它的实例记录及该账号的 Cloud 主机发现快照缓存（同一事务，失败回滚）；不释放云上的实例和集群，已接入的节点保留；从它接入的集群条目保留，`source` 去掉、`pool_ids` 不变，此后按独立接入的集群处理（`can_apply`、`can_remove` 为 false，`operation_blocked` 为 `no_source`）；账号仍有关联的节点或未确认释放的资源租约时回 409 `PROVIDER_IN_USE`（`reason` 为 `linked_nodes` 或 `unreleased_leases`） | JWT |
 | POST | `/api/v1/providers/{id}/sync` | 同步该账号下的实例：列出的实例写入/更新，云端已不存在的实例行移除（关联节点保留，带外恢复置 `stopped`）；返回的 `count` 与 `instances` 同实例列表，不含托管 Kubernetes 集群的节点和 HPC 集群的计算节点；成功时把当前时间记为账号的 `synced_at`；列举失败返回 424、不改动实例行和 `synced_at` | JWT |
 | POST | `/api/v1/providers/test` | 测试一组尚未保存的凭据：`{kind, endpoint?, api_key?, public_key?, private_key?, extra?}`；以 SSE 逐项返回检查结果，测试失败仍是 200，见[云平台连接测试](#云平台连接测试)；`kind` 未注册返回 400 `PROVIDER_KIND_UNKNOWN`（`kind`） | JWT |
 | POST | `/api/v1/providers/{id}/test` | 测试已保存的账号；请求体可省略，给出时为 `{endpoint?, api_key?, public_key?, private_key?, extra?}`，非空字段只在本次测试里覆盖已保存的值（留空的密钥沿用已保存的值，规则同更新账号），不落库、不返回已保存的密钥；响应同上，见[云平台连接测试](#云平台连接测试)；账号不存在返回 404 | JWT |
@@ -3105,6 +3154,10 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/telemetry/export` | `settings.read` | 平台 | 成员 |
 | PUT | `/api/v1/telemetry/export` | `settings.manage` | 平台 | 管理员 |
 | POST | `/api/v1/telemetry/export/test` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/tenants` | `tenants.manage` | 平台 | 管理员 |
+| POST | `/api/v1/tenants` | `tenants.manage` | 平台 | 管理员 |
+| GET | `/api/v1/tenants/{id}` | `tenants.manage` | 平台 | 管理员 |
+| PATCH | `/api/v1/tenants/{id}` | `tenants.manage` | 平台 | 管理员 |
 | GET | `/api/v1/terminal/sessions` | `nodes.terminal` | 平台 | 管理员 |
 | GET | `/api/v1/updates` | `server.upgrade` | 平台 | 管理员 |
 | PUT | `/api/v1/updates/auto-check` | `server.upgrade` | 平台 | 管理员 |
@@ -3117,13 +3170,17 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | PUT | `/api/v1/usage-report/enabled` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/usage-report/preview` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/users` | `users.read` | 租户 | 管理员 |
+| POST | `/api/v1/users` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | 租户 | 管理员 |
 | PUT | `/api/v1/users/{id}/display-name` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/grant-admin` | `users.manage` | 租户 | 管理员 |
 | GET | `/api/v1/users/{id}/identities` | `users.read` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | 租户 | 管理员 |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/lock` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/password` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/revoke-admin` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/unlock` | `users.manage` | 租户 | 管理员 |
 | GET | `/v1/batches` | `batches.read` | 租户 | 成员 |
@@ -3168,7 +3225,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 另行构建的服务端可以在 `/api/v1/x/<名称>/` 下挂载自己的管理路由（`api.Deps.Extensions`）。社区版不挂载任何扩展路由，路由清单与没有扩展时完全相同。
 
 - **命名空间与冲突**：扩展名须符合 `[a-z][a-z0-9_]{1,31}`；路由（相对 `/api/v1`）须为 `/x/<名称>` 或以 `/x/<名称>/` 开头。核心不在 `/api/v1/x/` 下注册任何路由，所以扩展名可以与核心路径段同名（如 `nodes`），`/api/v1/nodes` 仍是核心路由。命名空间越界、同一方法与路径重复注册，`Router` 都会在启动时直接 panic。
-- **鉴权**：扩展路由与核心路由走同一套管理鉴权（含会话的来源检查与续期）。按声明分四档：`read`（任何已登录用户与平台令牌，读令牌只能 GET/HEAD/OPTIONS）、`admin`（另需管理员，否则 `403 ADMINISTRATOR_REQUIRED`）、`admin-session`（管理员且只接受登录会话，平台令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`）、`public`（不认证；这条链路不读取、也不续期会话，处理函数拿不到调用方；按客户端地址限流，默认每分钟 60 次、突发 30，超出回 `429 TOO_MANY_REQUESTS` 与 `Retry-After`；不能对 AI 助手可读）。路由声明范围之前都是平台范围（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）：除 `public` 外，默认租户之外的账号不论管理员还是成员，都返回 `403 ACTION_NOT_ALLOWED`，`params` 为路由的 `action` 与 `extension`。
+- **鉴权**：扩展路由与核心路由走同一套管理鉴权（含会话的来源检查与续期）。按声明分四档：`read`（任何已登录用户与平台令牌，读令牌只能 GET/HEAD/OPTIONS）、`admin`（另需管理员，否则 `403 ADMINISTRATOR_REQUIRED`）、`admin-session`（管理员且只接受登录会话，平台令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`）、`public`（不认证；这条链路不读取、也不续期会话，处理函数拿不到调用方；按客户端地址限流，默认每分钟 60 次、突发 30，超出回 `429 TOO_MANY_REQUESTS` 与 `Retry-After`；不能对 AI 助手可读）。除 `public` 外，路由的动作按它声明的范围判断（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。未声明时是平台范围：默认租户之外的账号不论管理员还是成员，都返回 `403 ACTION_NOT_ALLOWED`，`params` 为路由的 `action` 与 `extension`。租户范围的路由（编译模块的 `RouteScopeTenant`，插件清单 schema 2 的 `scope: tenant`）对每个租户的账号按上面的级别开放，只给调用方自己租户的数据。缺的只是级别时在功能门控之前回 `403 ADMINISTRATOR_REQUIRED`，范围的拒绝在功能门控之后，所以隐藏功能的路由先回 404。插件清单 schema 2 的 `access: role` 路由在还没有包授予角色时只对平台管理员开放，其余调用方在功能门控之后回 `403 ACTION_NOT_ALLOWED`。
 - **功能可用性**：每条扩展路由要么属于一个功能（feature），要么明确标为社区路由，二者必居其一。功能的可用性为 `full`、`read_only`、`locked` 或 `hidden`，在 server 端执行：`read_only` 时只放行读请求（以及声明为只读时可写的路由），写请求返回 `403 FEATURE_READ_ONLY`；`locked` 时返回 `403 FEATURE_UNAVAILABLE`；`hidden` 时返回 `404 FEATURE_UNAVAILABLE`；没有组件回答可用性时按不可用处理，返回 `FEATURE_PROVIDER_ABSENT`。错误的 `params.feature` 是功能名。
 - **整台服务端的可用性**：另行构建的服务端可以把整台服务端设为 `read_only` 或 `locked`。`read_only` 时读请求、`/v1/*` 和 `/api/v1/playground/v1/*` 照常，改动返回 `403 PLATFORM_READ_ONLY`；`locked` 时读请求照常，登录、健康检查、控制台清单、已接入机器的连接、插件包管理、服务端升级、诊断包、只收回权限的账号操作（停用账号、删除账号的外部身份链接；启用账号与新增链接仍按改动拒绝）以及设置该限制的扩展自己的路由也可用，改动和 `/v1/*` 返回 `403 PLATFORM_LOCKED`。只缩减占用的写入在只读和锁定时都可用：停止部署、删除部署、单机部署减少副本、删除节点、节点设为 `cordoned` 或 `draining`、卡设为 `stopped`；取决于请求体的按请求体判断，读不出或不是缩减就按改动拒绝；创建、启动、扩容、添加节点与恢复调度仍拒绝（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)）。维护写入只在只读时可用、锁定时返回 `403 PLATFORM_LOCKED`：唤醒部署或副本、`wake-on-request`、撤回等卡的唤醒，所有设置写入（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`、`/telemetry/export` 及其测试、`/mcp/settings`、`/storages/settings`、`/pull/source-rules` 与 `/pull/proxies`），以及 API key 的创建、删除、范围与优先级（ADR 0091 2026-12-04 修订）。扩展里不需要登录的路由按方法分类：读照常，改动在只读和锁定时直接返回 403 与限制的码，不先鉴权；只有扩展声明为登录流程的路由在任何限制下可用。`/api/v1` 下的请求先鉴权再拒绝，未登录的请求得到的仍是 401；`/v1/*` 的拒绝是网关的错误形状，码相同。安装和升级插件包按改动拒绝。另行构建的服务端也可以在完整可用时只拒绝增长写入（[ADR 0131](../adr/0131-growth-refused-platform-limit.md)）：新建、克隆、启动、重启部署与副本，重试单元，驱逐节点，扩容、调大副本数或每副本卡数、换节点、带 `start` 或会重新放置副本的编辑，PD 角色的单元或卡变多，恢复节点或卡的调度，添加节点与接入集群、云主机（含改配），发放接入材料，以及 Slurm 集群不带 `dry_run: true` 的 apply，都返回 403 与该服务端给的码；其余请求照常。整台服务端受限时，定时计划里增加副本的动作跳过，锁定时定时唤醒也跳过，跳过记 `SCHEDULE_ACTION_SKIPPED`。受限时 `GET /api/v1/console/manifest` 带 `platform`（`access` 为 `read_only`、`locked` 或 `growth_refused`，`message`，以及只给管理员的 `link`）；社区版从不受限，清单里没有这个字段。
 - **AI 助手与 MCP**：扩展的 GET 路由默认不对 AI 助手和 MCP 开放，只有显式标记的才会出现在可读路由列表里并能被读取。

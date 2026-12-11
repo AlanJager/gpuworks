@@ -165,11 +165,11 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 			continue
 		}
 		if _, ok := covered[source.KeyFingerprint]; !ok {
-			return fail(proofStagePointerNotCovered)
+			return materialProofInterrupted(ctx, proofStagePointerNotCovered)
 		}
 		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageReceivedManifest, err)
+			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		consumerStarted := candidateProofStart(ctx)
 		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
@@ -230,7 +230,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		// recording wrappers would otherwise take first.
 		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
 		if err != nil {
-			return fail(proofStageRecheckReceivedManifest, err)
+			return fail(proofStageRecheckReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
 		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
 			return fail(proofStageRecheckConsumerReferences, err)
@@ -256,10 +256,39 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return fail(proofStageClosingGrant, err)
 	}
 	latest, err := joinedMaterialPointers(ctx, st, expected, current, memberID)
+	if err == nil && !maps.Equal(pointers, latest) && materialPointersOnlyGrew(pointers, latest) {
+		return materialProofInterrupted(ctx, proofStagePointersChangedDuringProof)
+	}
 	if err != nil || !maps.Equal(pointers, latest) {
 		return fail(proofStagePointersChangedDuringProof, err)
 	}
 	return true, nil
+}
+
+// materialProofInterrupted ends a proof that met a source publishing its
+// first manifest while the proof ran (a member that has just joined): no
+// verdict, like a lost leader. The next proof reads the new key set and
+// pointers (ADR 0095 decision 16).
+func materialProofInterrupted(ctx context.Context, stage candidateProofFailureStage) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	recordCandidateProofStage(ctx, stage, nil)
+	return false, context.DeadlineExceeded
+}
+
+// materialPointersOnlyGrew reports sources that published while the proof
+// ran beside unchanged pointers of every source it read.
+func materialPointersOnlyGrew(previous, latest map[uint64]store.MaterialManifestRecord) bool {
+	if len(latest) <= len(previous) {
+		return false
+	}
+	for id, pointer := range previous {
+		if seen, ok := latest[id]; !ok || seen != pointer {
+			return false
+		}
+	}
+	return true
 }
 
 // materialProofGrantKeys enumerates the local key and every published source
@@ -329,9 +358,11 @@ func materialPeerVote(err error) (bool, error) {
 	return false, err
 }
 
-// materialMembershipInterrupted reports a lost leader or a grant that only
-// dropped members already observed. A new member, a changed key, or any other
-// definitive mismatch stays a negative proof.
+// materialMembershipInterrupted reports a lost leader, a grant that only
+// dropped members already observed, or one that only added members that
+// joined meanwhile: no verdict, the next proof reads the new list (ADR 0095
+// decision 16; GWKS-453). A changed key or any other definitive mismatch
+// stays a negative proof.
 func materialMembershipInterrupted(ctx context.Context, err error, previous, current []store.ClusterTransportMember) (bool, error) {
 	if err == nil && slices.Equal(previous, current) {
 		return false, nil
@@ -339,7 +370,7 @@ func materialMembershipInterrupted(ctx context.Context, err error, previous, cur
 	if cerr := ctx.Err(); cerr != nil {
 		return true, cerr
 	}
-	if proofClusterLost(err) || (err == nil && observedMembersOnlyShrink(previous, current)) {
+	if proofClusterLost(err) || (err == nil && (observedMembersOnlyShrink(previous, current) || observedMembersOnlyGrow(previous, current))) {
 		return true, context.DeadlineExceeded
 	}
 	return false, nil

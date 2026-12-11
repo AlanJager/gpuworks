@@ -143,7 +143,24 @@ const (
 	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0121). An
 	// agent without it says why in Hello.ResourceLimitsUnavailable.
 	CapLaunchResourceLimits = "launch.resource_limits"
+	// CapHealthProbeResponds: the agent reads a launch's HealthProbe, so a
+	// launch that takes any answer below 500 as ready is not held to 200.
+	CapHealthProbeResponds = "launch.health_probe_responds"
 )
+
+// HealthProbeResponds is the ResolvedLaunch.HealthProbe that takes any HTTP
+// answer below 500 from the health path as ready: a service without a health
+// endpoint of its own is ready once it answers at all.
+const HealthProbeResponds = "responds"
+
+// HealthAnswerReady reports whether a health answer with status shows the
+// engine ready under probe.
+func HealthAnswerReady(probe string, status int) bool {
+	if probe == HealthProbeResponds {
+		return status >= 200 && status < 500
+	}
+	return status == 200
+}
 
 // Server capabilities, advertised in the server's Hello.Caps.
 const (
@@ -516,6 +533,9 @@ type ImageNodeStatus struct {
 	Source           string `json:"source,omitempty"`
 	Message          string `json:"message,omitempty"`
 	ImageID          string `json:"image_id,omitempty"`
+	// TransferErrorCode is the code of a peer copy's failure the target
+	// reports (IsPeerTargetErrorCode); message is its English fallback.
+	TransferErrorCode string `json:"transfer_error_code,omitempty"`
 }
 
 // Path usage kinds that measure a storage: its directory or mount point on the

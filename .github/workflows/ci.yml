@@ -13,6 +13,12 @@ name: ci
 
 on:
   pull_request:
+  # The merge queue runs the same gates on the commit it would merge, beside
+  # ha-guards.yml. A check the queue requires but no workflow runs on
+  # merge_group never reports, and the queue waits on it until it times
+  # out. The change scope gets no base here, so every suite runs
+  # (scripts/ci_change_scope.py; check_ci_yaml.sh keeps it that way).
+  merge_group:
   workflow_dispatch:
   # release.yml: with release_gates only the fast deterministic gates run, the
   # ones .release-build needs in .gitlab-ci.yml. The UI suite and L2/L3 flake
@@ -241,6 +247,10 @@ jobs:
           path: bin/seed-catalog/manifest.yaml
       - run: ./scripts/check_time_policy.sh
       - run: ./scripts/check_architecture.sh
+      # Compatibility markers inside the support window (ADR 0122). The
+      # lists are compared with the merge base with origin/master, which the
+      # full-history checkout above has; strict mode fails without it.
+      - run: GPUWORKS_TEST_STRICT=1 make check-compat-markers
       - run: make check-ci-yaml
       - run: CGO_ENABLED=0 go run ./scripts/artifactsindex
       # make test runs these two; CI ran neither, so a broken doc link or an

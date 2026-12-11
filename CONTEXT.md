@@ -1037,6 +1037,10 @@ _Avoid_: 禁用动作、拒绝列表、权限授予
 ADR 0102（按租户的 `cards`、`gpu_memory_mib`、`deployments` 三个维度已实施，编译模块推送，`internal/server/countlimit` 与 `internal/server/pushstate/kind_count_limits.go`；按账号的行、其余维度与网关尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。超出时写入回 `409 LIMIT_EXCEEDED`，启动以调度原因 `count_limit_reached` 等待。
 _Avoid_: 配额（易与可用性的 limits 混淆）、限流（只指网关的两个维度）
 
+**租户容量 — Tenant Capacity**:
+ADR 0136 决策 11.4（推送表已实施，`internal/server/pushstate/kind_tenant_capacity.go`；建租户时的判断随建租户的路由落地）。限制类推送表 `tenant_capacity`：这台安装最多能有多少个租户（默认租户在内），多个推送方取最小，带上那一方的拒绝通知；只限制新建，从不动已有的租户。
+_Avoid_: 租户配额、租户许可
+
 **资源范围 — Resource Scope**:
 ADR 0102（尚未实施）。限制类推送表 `resource_scope`：一个租户的部署能用的节点、模型、镜像与优先级类，按类取交集；某一类没写即全部可用，只收窄，范围变化不移动运行中的实例。
 _Avoid_: 资源池、可见范围（它不决定谁看得见什么）
@@ -1138,6 +1142,14 @@ _Avoid_: 在下游用 `strings.Contains(err.Error(), ...)` 判断错误类别
 _Avoid_: 评测（那是[[评测]]，用负载压测并产出报告）、随时出让的部署（那是[[出让策略]]里的一个值，批处理可以指向它，但两者独立）、一次请求里的 batch 参数（引擎自己的批量大小）
 
 ### 推理网关
+
+**部署地址 — Deployment Address**:
+每个部署在网关上按路径寻址的入口 `/serve/<服务名>/<路径>`：由路径里的服务名选部署，请求不必带模型名，可达该部署的 `/v1/...` 与它声明的[[声明路由]]。与共享地址 `/v1`（按模型名选部署）并存，鉴权、租户与 key 范围相同。见 `docs/reference/openai-gateway.md` 与 ADR 0139。
+_Avoid_: 直连实例（请求仍经网关选副本，不是直达某个实例端口）、自定义前缀（前缀固定为 `/serve/`）
+
+**声明路由 — Declared Route**:
+callable 模板在 `api.routes` 里声明的自带 HTTP 接口：客户端路径、引擎路径与方法，`/*` 结尾为前缀路由。网关按路由改写上游路径，对请求体与回复不读不改（不透明流量），照常选副本、记账与留请求记录。只放行声明过的路径。见 `docs/reference/inference-catalog-spec.md` 与 ADR 0139。
+_Avoid_: 透传（不提供整个引擎的原样透传）、操作（操作是注册表里的已知协议，路由不是）
 
 **令牌信息 — Key Information**:
 网关对一个 API 令牌的自我说明，由 `GET /v1/key` 用该令牌鉴权后返回：令牌绑定的优先级类（不带请求头时用的类、请求头所能用到的全部类、更高的类按哪个类处理）、本 server 支持的网关能力（`features`，只增不减），以及令牌有权调用的每个模型有多少运行中的副本按优先级调度。供放在 GPUWorks 前面的网关在转发之前判断该怎么带头。它不是推理流量：不计入网关请求数、不留请求记录，从网关的路由表与优先级类快照回答，不读部署表。见 `docs/reference/openai-gateway.md` 与 ADR 0083。

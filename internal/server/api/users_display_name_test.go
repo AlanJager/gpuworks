@@ -37,7 +37,7 @@ func TestDisplayNameAdministratorWireJSON(t *testing.T) {
 	assertNoSecret(t, rec.Body.String())
 	fixAccountTimes(t, rig)
 	want := `{"id":2,"username":"member","display_name":"Mia Member","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"enabled","lock":null,"api_keys_active":0,"api_keys_usable":true,` +
-		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":true,"can_enable":false,"can_revoke_api_keys":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}`
+		`"actions":{"can_lock":true,"can_unlock":false,"can_disable":true,"can_enable":false,"can_revoke_api_keys":false,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}`
 	rec = rig.do(rig.session, http.MethodGet, "/api/v1/users", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), want) {
 		t.Fatalf("list after naming:\n got: %s\nwant item: %s", rec.Body, want)
@@ -164,7 +164,7 @@ func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
 	t.Cleanup(func() { _ = rig.st.Close() })
 	user, member := disabledAccountUser(t, rig, "member")
 	wantMe := func(name string, may bool) string {
-		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"can_set_display_name":%t,"password_policy":{"min_length":8,"max_length":128}}`, user.ID, name, may)
+		return fmt.Sprintf(`{"id":%d,"username":"member","display_name":%q,"role":"user","local_admin":false,"can_set_display_name":%t,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`, user.ID, name, may)
 	}
 	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != wantMe("", true) {
 		t.Fatalf("me = %d\n got: %s\nwant: %s", rec.Code, rec.Body, wantMe("", true))
@@ -252,6 +252,7 @@ func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 		Action string `json:"action"`
 		Actor  uint   `json:"actor_user_id"`
 		Target uint   `json:"target_user_id"`
+		Tenant uint   `json:"tenant_id"`
 	}
 	var got []entry
 	for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
@@ -260,7 +261,7 @@ func TestDisplayNameChangesAreLoggedWithoutTheName(t *testing.T) {
 			got = append(got, e)
 		}
 	}
-	want := []entry{{"account changed", "display_name", 1, user.ID}, {"account changed", "display_name", user.ID, user.ID}}
+	want := []entry{{"account changed", "display_name", 1, user.ID, 1}, {"account changed", "display_name", user.ID, user.ID, 1}}
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("logs:\n got %+v\nwant %+v", got, want)
 	}

@@ -56,10 +56,8 @@ func ManagedTokenizerRef(file, loadOrigin string) bool {
 	if name, ok := ArtifactTokenizerName(file); ok {
 		return name != ""
 	}
-	if !filepath.IsAbs(file) || filepath.Clean(file) != file {
-		return false
-	}
-	return filepath.Base(filepath.Dir(file)) == artifactDirectoryName && strings.HasPrefix(filepath.Base(file), "tokenizer-")
+	_, ok := legacyArtifactTokenizerName(file)
+	return ok
 }
 
 // ArtifactTokenizerName answers the file name an artifact:// reference
@@ -102,6 +100,18 @@ func ManagedTokenizerName(file string) (string, bool) {
 	if name, ok := ArtifactTokenizerName(file); ok {
 		return name, name != ""
 	}
+	return legacyArtifactTokenizerName(file)
+}
+
+// legacyArtifactTokenizerName answers the file name of a clean absolute path
+// whose directory is named benchmark-artifacts and whose file name starts
+// with tokenizer-: the reference tokenizer upload and node fetch answered
+// before they answered artifact:// (ADR 0120 decision 2.4). Run rows those
+// servers wrote keep it, and the create endpoint still takes one in its own
+// directory (checkBenchmarkTokenizerFile), which goes together with this.
+//
+// compat: until v26.12 run rows and callers holding an absolute benchmark-artifacts tokenizer path
+func legacyArtifactTokenizerName(file string) (string, bool) {
 	if !filepath.IsAbs(file) || filepath.Clean(file) != file || filepath.Base(filepath.Dir(file)) != artifactDirectoryName {
 		return "", false
 	}

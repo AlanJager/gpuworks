@@ -12,6 +12,8 @@ export interface AuthUser {
   local_admin?: boolean;
   /** Whether this session may set its own display name; /auth/me only, decided by the server. */
   can_set_display_name?: boolean;
+  /** The tenant the account, and so the session, is in, with the page its users sign in on; /auth/me only. */
+  tenant?: { id: number; slug: string; name: string; sign_in_path: string };
 }
 
 /** GET /api/v1/auth/sign-in-options: how this server signs people in. */
@@ -26,6 +28,8 @@ export interface SignInOptions {
   refusal?: ProductMessage;
   /** Why the page offers most people no way in now (IDENTITY_SOURCES_UNAVAILABLE, or IDENTITY_SOURCES_NOT_CONFIGURED when none is offered); absent otherwise. */
   notice?: ProductMessage;
+  /** The tenant this page signs in to, when it names one by slug (/t/<slug>/login); absent on /login. */
+  tenant?: { slug: string; name: string };
 }
 
 /** One "sign in with ..." button: url is the core's sign-in start. */

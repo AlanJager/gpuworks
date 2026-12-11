@@ -66,3 +66,25 @@ func contractFromJSON(raw json.RawMessage) (Contract, bool) {
 	}
 	return normalized, true
 }
+
+// DeploymentRoutes are the declared routes (routes.go) of the API contract a
+// deployment was created with, in its catalog selection snapshot: routes are
+// serving behaviour, so a template edit reaches a deployment when it is
+// updated, not before. A snapshot that names no routes is not decoded, and
+// one that cannot be read has none.
+func DeploymentRoutes(deployment *store.Deployment) []Route {
+	if deployment == nil || !strings.Contains(deployment.CatalogSelectionSnapshot, `"routes"`) {
+		return nil
+	}
+	var selection struct {
+		API *Contract `json:"api"`
+	}
+	if json.Unmarshal([]byte(deployment.CatalogSelectionSnapshot), &selection) != nil || selection.API == nil {
+		return nil
+	}
+	routes, err := NormalizeRoutes(selection.API.Routes)
+	if err != nil {
+		return nil
+	}
+	return routes
+}

@@ -123,19 +123,23 @@ var platformRecoveryRoutes = map[string]bool{
 	// again when it starts without it (its pod was replaced); the answer is
 	// the identity it had. A machine that is new is a node insert, which
 	// the module that limits the server refuses through its insert guard.
-	"POST /api/v1/kube/enroll":  true,
-	"POST /api/v1/slurm/enroll": true,
-	"GET /slurm/check.sh":       true,
-	"GET /slurm/token-status":   true,
+	"POST /api/v1/kube/conflict": true,
+	"POST /api/v1/kube/enroll":   true,
+	"POST /api/v1/slurm/enroll":  true,
+	"GET /slurm/check.sh":        true,
+	"GET /slurm/token-status":    true,
 	// The check of a Kubernetes cluster's agents only reads the cluster.
 	"GET /kube/check.sh": true,
 	// Writes that only take access away (ADR 0071: a limit never stops an
 	// administrator from tightening): disabling or locking an account,
-	// revoking all of its API keys, and removing one of its links to an
+	// revoking all of its API keys, removing one of its links to an
 	// external identity, which removes a way to sign in (ADR 0100 decision
-	// 6). Enabling or unlocking an account and adding a link give access,
-	// so they stay refused like any other change.
+	// 6), and revoking a tenant administrator's role (ADR 0136 decision 1).
+	// Enabling or unlocking an account, adding a link and granting the
+	// administrator role give access, so they stay refused like any other
+	// change.
 	"POST /api/v1/users/{id}/disable":                   true,
+	"POST /api/v1/users/{id}/revoke-admin":              true,
 	"POST /api/v1/users/{id}/lock":                      true,
 	"POST /api/v1/users/{id}/revoke-api-keys":           true,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": true,
@@ -231,10 +235,12 @@ var platformReadingPosts = map[string]bool{
 	"POST /api/v1/notices/read": true,
 }
 
-// platformServePatterns are the data plane: the OpenAI-compatible address
-// and the console's own entry to it, which reaches the same models.
+// platformServePatterns are the data plane: the OpenAI-compatible address,
+// the deployments' own addresses, and the console's own entry to them,
+// which reaches the same models.
 var platformServePatterns = map[string]bool{
 	"/v1/*":                   true,
+	"/serve/*":                true,
 	"/api/v1/playground/v1/*": true,
 }
 

@@ -10,7 +10,8 @@ import { compactModelMetadata } from "../inferenceTemplateFlat";
 import { TemplateMasterStateIcon } from "./TemplateMasterStateIcon";
 import { inputModalitiesOf, inputModalityLabelKey } from "../../modelInference";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
-import { compareVendors, vendorFallbackName } from "../../vendors";
+import { compareVendors } from "../../vendors";
+import { vendorName } from "../../vendorName";
 
 // One spelling per value, shared by a column's filter options, its filter test
 // and its cell, so what a cell shows is always something its filter can pick.
@@ -64,7 +65,7 @@ export function TemplateCatalogTable({ models, catalogQuery, onRefresh }: {
       <span className="resource-table-sub" title={model.model_id}>{compactModelMetadata(model) || model.model_id}</span>
     </> },
     { key: "vendor", title: t("columns.vendor"), width: 230,
-      filters: vendors.map(value => ({ value, text: t(`vendor.${value}`, { defaultValue: vendorFallbackName(value) }) })),
+      filters: vendors.map(value => ({ value, text: vendorName(value, t) })),
       onFilter: (value, model) => model.specs.some(spec => specVendor(spec) === value),
       render: (_, model) => <div className="template-table-vendors">{modelVendors(model).map(vendor => <VendorLogo key={vendor} vendor={vendor} size={18} />)}</div> },
     { key: "input", title: t("columns.inputModalities"), width: 150, render: (_, model) => <div className="template-table-tags">{inputModalitiesOf(model.input_modalities).map(value => <Badge key={value} size="sm">{t(inputModalityLabelKey[value])}</Badge>)}</div> },

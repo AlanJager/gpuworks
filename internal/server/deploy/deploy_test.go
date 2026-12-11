@@ -1322,6 +1322,24 @@ func TestResolveLaunchUsesAPIContractHealthEndpoint(t *testing.T) {
 	}
 }
 
+// A contract's health_probe reaches the launch, so the agent reads the
+// health path's answer the way the template asked; without it the launch
+// carries none.
+func TestResolveLaunchCarriesTheAPIContractHealthProbe(t *testing.T) {
+	for contract, want := range map[string]string{
+		`{"health_probe":"responds","operations":[],"routes":[{"name":"a","path":"/a"}]}`: proto.HealthProbeResponds,
+		`{"health_endpoint":"/ready","operations":[{"type":"openai.chat"}]}`:              "",
+	} {
+		launch, err := ResolveLaunch(ResolveLaunchInput{Engine: launchTestEngine{launch: ResolvedLaunch{}}, HealthPath: "/health", APIContract: json.RawMessage(contract)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if launch.HealthProbe != want {
+			t.Errorf("contract %s: health probe = %q, want %q", contract, launch.HealthProbe, want)
+		}
+	}
+}
+
 func TestResolveLaunchValidatesEngineTopologyAfterVariableExpansion(t *testing.T) {
 	tests := []struct {
 		name    string

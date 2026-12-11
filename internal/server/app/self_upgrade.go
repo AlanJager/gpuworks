@@ -135,6 +135,17 @@ func (s *serverSettings) ReleaseRefusedByData(release, builtAt string) error {
 	return datafloor.CheckRelease(markers, target)
 }
 
+// RaiseDataFileTenancy raises this member's data files' tenancy records,
+// so a release older than them refuses the files as ReleaseRefusedByData
+// refuses it the database (ADR 0136 decision 8.2). Nothing to raise before
+// serve has opened them.
+func (s *serverSettings) RaiseDataFileTenancy(version int) error {
+	if s.dataFileTenancy == nil {
+		return nil
+	}
+	return s.dataFileTenancy(version)
+}
+
 func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error) {
 	layout, blocker := s.installLayout()
 	if blocker != "" {

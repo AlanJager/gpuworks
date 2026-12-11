@@ -625,6 +625,39 @@ api:
 操作。模型已有的非空操作不会被后续部署覆盖，但登记模型时按仓库任务推断出的、只有类型的操作视为未配置，会被模板声明替换；空列表（包括在模型页显式清空成的 `[]`）会由下一次部署且声明了操作的模板补齐。
 预览（evaluate）不写模型。
 
+### api.routes：callable 引擎的自带接口
+
+`engine: callable` 的服务若有自己的 HTTP 接口（路径不在 `/v1` 下，或不是上面任何一种操作），用 `routes` 声明，不必在容器里再写一层路径映射（[ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)）。`api` 段可以只有 `routes`、没有 `operations`。
+
+```yaml
+api:
+  health_probe: responds           # 可选：健康路径回 2xx–4xx 即就绪，适合没有健康接口的服务
+  routes:
+  - name: inference                # 档位内唯一，lower_snake
+    path: /api/v4/bianque-inference  # 客户端调用的路径
+  - name: inference_v1             # 也可以在 /v1 下给一个别名，按模型名调用
+    path: /v1/bianque-inference
+    upstream: /api/v4/bianque-inference  # 引擎上的路径；缺省同 path
+  - name: threshold
+    path: /api/v4/bianque-threshold
+    methods: [GET, POST]           # 缺省 [POST]
+  - name: files                    # 前缀路由：/files/a/b → /data/a/b
+    path: /files/*
+    upstream: /data/*
+    methods: [GET]
+```
+
+- 每个部署都可以经自己的地址调用：`/serve/<服务名><path>`，例如 `POST /serve/bianque/api/v4/bianque-inference`；服务名里的 `/` 写成 `%2F`。`path` 在 `/v1/` 下的路由，在共享地址 `/v1` 上同样可用（按模型名选部署）。地址与错误码见 [OpenAI 兼容网关的部署地址](openai-gateway.md#部署地址)。
+- 只放行声明过的路径；部署地址下，没声明的路径中只有 `/v1/...` 可达。
+- 路径只能用 URL 中不需转义的字符（不含 `$`、`!`），不能有空段、`.`、`..`、`?`、`#`；`*` 只能作为结尾的 `/*`，且 `path` 与 `upstream` 要么都是前缀、要么都不是。同一档位内名字、路径不重复。精确匹配优先，否则取最长前缀；前缀之后含 `.` 或 `..` 段的路径不匹配。
+- 不能声明平台路径（如 `/v1/chat/completions`、`/v1/models`、`/v1/tokenize`、`/v1/responses`）；这些要用 `operations`。前缀路由在运行时也不会匹配平台路径。
+- 只有 `engine: callable` 可以写 `routes`，其他引擎写了，导入时报错。
+- 路由上的请求按原样转发：网关不读也不改请求体（`model`、`priority` 等字段原样送达）和回复，照常选副本、重试、记账和留请求记录，token 用量记为未知。
+- 路由以部署创建时的模板快照为准：改模板后要更新部署才生效。
+- 只有路由、没有操作的部署没有服务端健康检查，也不出现在试验场和评测里。部署详情的「调用示例」给出第一条路由在部署地址上的 curl 与 Python 写法。
+
+`health_probe: responds` 让就绪探测对健康路径（`health_endpoint`，缺省 `/health`）的任何 2xx–4xx 应答都算就绪，5xx 与连不上不算：服务的 HTTP 端开始应答（哪怕回 404）即就绪。这比只检查端口可靠，但仍可能早于服务内部加载完成，有就绪接口时应写 `health_endpoint`。用到它的部署只会调度到支持该探测的 agent，较旧的 agent 所在节点会给出 `agent_capability_missing`（能力 `launch.health_probe_responds`），升级 agent 即可。
+
 ### api.tokenizer_ref：独立 Tokenizer 来源
 
 权重仓库没有独立 Tokenizer 文件时，可声明经验证的 Tokenizer 仓库，供评测的**自动**来源使用：
@@ -817,7 +850,7 @@ performance_tradeoffs:
 | 警告码 | 触发条件 | 后果 |
 |---|---|---|
 | `CATALOG_CALLABLE_METRICS_UNDECLARED` | `engine: callable` 且没有 `api.metrics` | 监控中心没有该档位的引擎指标，除非引擎的 `/metrics` 恰好用 vLLM / SGLang 的指标名（见[为推理模板声明引擎指标](../how-to/declare-engine-metrics.md)） |
-| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` 且没有 `api.health_endpoint` | 就绪探测用默认的 `/health`；`vllm` / `sglang` 的 `/health` 是引擎自带的，不提示 |
+| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` 且既没有 `api.health_endpoint` 也没有 `api.health_probe` | 就绪探测用默认的 `/health`；`vllm` / `sglang` 的 `/health` 是引擎自带的，不提示 |
 | `CATALOG_ARG_PASSED_THROUGH` | `args` 里某个字典参数的值字典读不出来（`params.flag` / `value` / `key`） | 原样传给引擎；部署表单和显存估算看不到这个值 |
 | `CATALOG_DISPLAY_PROFILE_RETIRED` | spec 还写着 `display_profile` 或 `gpus.display_target` | 这两个字段已被忽略，界面显示的是 `display_name_zh_cn` / `display_name_en`（都没有时显示 `name`） |
 | `CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT` | spec 写了 `performance_tradeoffs` | 已校验但不保留：平台只读取内置目录里的理由（见 [performance_tradeoffs](#performance_tradeoffs降速参数的理由)） |

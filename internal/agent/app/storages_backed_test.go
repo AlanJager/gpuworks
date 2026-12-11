@@ -131,6 +131,9 @@ func TestPeerReceiverRefusesADroppedMount(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "not mounted on this node any more") {
 		t.Fatalf("listen err = %v, want the dropped-mount refusal", err)
 	}
+	if code := refusalCode(t, err); code != proto.ErrorPeerTargetStorageUnavailable {
+		t.Fatalf("dropped-mount refusal code = %q, want %s", code, proto.ErrorPeerTargetStorageUnavailable)
+	}
 	r.syncMu.Lock()
 	syncs := len(r.modelSyncs)
 	r.syncMu.Unlock()

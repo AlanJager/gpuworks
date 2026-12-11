@@ -324,7 +324,7 @@ ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignI
 ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,APIKeyDeployment,NoticeRead"
 ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession"
 ownership_cloud="CloudHost,CloudResourceLease"
-ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,NoticeParam,Down,Override,Clock,Marker"
+ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,TenantCapacity,NoticeParam,Down,Override,Clock,Marker"
 
 measure() {
   key="$1"
@@ -839,12 +839,18 @@ measure() {
     # called or handed on as a function), the fan-out reader's own
     # construction, app/diagnostics.go, whose collection holds this
     # member's own records by design (ADR 0120 decision 3), and the ux.db
-    # store handed to the startup tenancy check (checkDataFileTenancy reads
-    # only this member's own file's tenancy record). Only that argument is
-    # removed; the line is then counted again, so another read on the same
-    # line, or a tenancyFile anywhere else, still counts.
+    # store handed to readyDataFiles at serve open in
+    # app/monitor_requests.go (it reads only this member's own file's
+    # tenancy record and highest ids, ADR 0136 后果; the raiser it returns
+    # writes only that tenancy record and is called only from tenant
+    # creation, pinned by TestTheDataFileRaiseWritesOnlyTheTenancyRecord).
+    # Only that argument at that call site is removed; the line is then
+    # counted again, so another read on the same line, or a readyDataFiles
+    # call anywhere else, still counts. Taken back if readyDataFiles reads
+    # more, the raiser writes more, or either is called from anywhere but
+    # serve open and tenant creation (scripts/arch-constraints.md).
     grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' 2>/dev/null \
-      | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+      | sed -E 's/^(internal\/server\/app\/monitor_requests\.go:[0-9]+:.*)readyDataFiles\(ctx, a\.store, a\.log, dataFile\{"ux\.db", a\.obs\.UX\(\)\}/\1readyDataFiles(ctx, a.store, a.log, /' \
       | grep -E '\.(TSDB|Logs|UX)\(\)' \
       | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
       | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
@@ -933,12 +939,39 @@ measure() {
       | grep -vE 'With(Timeout|Deadline)\(context\.WithoutCancel\(' \
       | grep -c . || true
     ;;
+  sleep_order_writes_outside_planning)
+    # Calls of the store methods that write a sleep order outside planning:
+    # every sleep is ordered through planning.OrderSleep, which refuses one
+    # whose instances are still waking (SLEEP_WAKE_IN_FLIGHT, ADR 0059), and
+    # a wake through planning's wake (level 0). The store's own wrappers of
+    # one method by another are excluded.
+    grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep)\(' internal cmd pkg --include='*.go' 2>/dev/null \
+      | grep -v '_test\.go:' | grep -v '^internal/server/planning/' | grep -v '^internal/server/store/' | grep -c . || true
+    ;;
   template_recipes_without_readme)
     # Directories under build/inference-templates with no README.md. Every
     # new directory needs one (build/inference-templates/test_layout.py); the
     # ones that predate the rule are the exceptions, and this budget keeps
     # their number from growing.
     for d in build/inference-templates/*/; do [ "$d" = build/inference-templates/__pycache__/ ] || [ -f "${d}README.md" ] || echo "$d"; done | grep -c . || true
+    ;;
+  delete_routes_pending)
+    # Delete routes whose resource is not in the deletion registry yet
+    # (ADR 0138 decision 7): the entries of deleteRoutesPending, which
+    # TestEveryDeleteRouteIsOnTheRule holds to the route inventory.
+    awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
+         inside && /^\}/ {exit}
+         inside && /^\t"/ {n++}
+         END {print n+0}' internal/server/api/delete_rule_routes_test.go
+    ;;
+  delete_tables_pending)
+    # Tables whose resource is not in the deletion registry yet (ADR 0138
+    # decision 7): the entries of deleteRegistryPending, which
+    # TestDeleteRegistryCoversEveryTable holds to the migrated tables.
+    awk '/^var deleteRegistryPending = \[\]string\{/ {inside=1; next}
+         inside && /^\}/ {exit}
+         inside && /^\t"/ {n++}
+         END {print n+0}' internal/server/store/deleters_test.go
     ;;
   published_tags_outside_grammar)
     # Published runner tags outside the release tag grammar. The image

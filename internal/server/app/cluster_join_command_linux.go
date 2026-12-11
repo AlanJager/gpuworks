@@ -67,7 +67,7 @@ func JoinCluster(ctx context.Context, cfg Config, target ClusterJoinTarget) (_ *
 	if err != nil {
 		return nil, ClusterCatchUp{}, err
 	}
-	observed.MaterialsReady, err = checkJoinedMaterialReadiness(ctx, session, cfg)
+	observed.MaterialsReady, err = awaitJoinedMaterials(ctx, session, cfg)
 	if err != nil {
 		return nil, ClusterCatchUp{}, err
 	}

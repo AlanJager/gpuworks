@@ -334,6 +334,7 @@ triggered by pull requests that touch the docs; it fetches the OINK theme from t
 uploaded as an artifact) and `release.yml` (release packages, see the
 [release guide](release.md#github-actions-发布)). L4 still runs only in GitLab.
 `ha-guards.yml` has no GitLab counterpart: it runs the high-availability guards (`make test-ha-guards`, see above) in the merge queue only, with a repository secret and self-hosted runners labelled `ha-helper`.
+`ci.yml` runs in the merge queue too (`merge_group`), with the same gates on the commit about to merge: a check the queue requires that no workflow runs on `merge_group` never reports, and the queue waits on it until it times out. `ci.yml` gives the change scope a base on pull requests only, not in the queue, so every suite runs there and the docs-only relaxation does not apply. `check_ci_yaml.sh` guards the trigger and rejects a job or step skipped by event, or a base for the change scope in the queue.
 
 The scripts read CI-neutral variable names: `GPUWORKS_BUILD_COMMIT` (the commit built), `GPUWORKS_BUILT_AT`
 (one build time shared by every job of a run) and `GPUWORKS_ARCH_BASELINE` (the merge request's base commit,
@@ -578,7 +579,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
 
-<!-- translation-source-sha256: 6f6bfd2165be4e0d7fade0e1daedf111a7a290e12ca72e41d5482f9bfd8d1a1f ## GitHub Actions Mirror Gates -->
+<!-- translation-source-sha256: a1e885b2f33b2f1d33de71e7930c0d2b39fe23850f0d26cbce26be33f892c48d ## GitHub Actions Mirror Gates -->
 
 <!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
 

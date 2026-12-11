@@ -3,6 +3,7 @@ package app
 import (
 	"archive/tar"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -122,7 +123,7 @@ func (n *NodeRuntime) receiveModelArchiveAtomic(ctx context.Context, root string
 		return false, fmt.Errorf("model archive stream: %w", err)
 	}
 	if _, err := validateModelDir(stage); err != nil {
-		return false, err
+		return false, invalidCopy(err)
 	}
 	// MkdirTemp creates the stage 0700 and the rename keeps it: a model
 	// directory synced from a peer would then be unreadable to an engine
@@ -174,12 +175,15 @@ func extractModelArchive(ctx context.Context, root string, r io.Reader) error {
 		if err == io.EOF {
 			break
 		}
+		// The stream's own failure is told apart by the receiver
+		// (ErrReceiveInterrupted); any other failure to read the next entry
+		// is an archive that does not unpack.
 		if err != nil {
-			return err
+			return invalidCopy(err)
 		}
 		dst, err := safeTarPath(root, hdr.Name)
 		if err != nil {
-			return err
+			return invalidCopy(err)
 		}
 		switch hdr.Typeflag {
 		case tar.TypeDir:
@@ -196,6 +200,10 @@ func extractModelArchive(ctx context.Context, root string, r io.Reader) error {
 			}
 			_, copyErr := io.Copy(f, tr)
 			closeErr := f.Close()
+			if errors.Is(copyErr, io.ErrUnexpectedEOF) {
+				// The entry is shorter than its header says.
+				return invalidCopy(copyErr)
+			}
 			if copyErr != nil {
 				return copyErr
 			}
@@ -203,7 +211,7 @@ func extractModelArchive(ctx context.Context, root string, r io.Reader) error {
 				return closeErr
 			}
 		default:
-			return fmt.Errorf("model archive contains unsupported entry type %d: %s", hdr.Typeflag, hdr.Name)
+			return invalidCopy(fmt.Errorf("model archive contains unsupported entry type %d: %s", hdr.Typeflag, hdr.Name))
 		}
 	}
 	return nil

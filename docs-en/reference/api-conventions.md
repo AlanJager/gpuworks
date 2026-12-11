@@ -214,6 +214,24 @@ The following table lists common management API cases. The HTTP status indicates
 | `429` | `LOGIN_THROTTLED` | Sign-in attempts are too frequent. Wait for the number of seconds specified by the `Retry-After` response header before retrying. |
 | `500` / `503` | Depends on the failure; `INTERNAL_ERROR` / `SERVICE_UNAVAILABLE` when there is no specific cause | An internal service error occurred / the service is currently unavailable. Retain the error content and check the control plane logs. `AUTH_NOT_CONFIGURED` means management authentication is not configured (`503`). |
 
+### Refusals of Something Still in Use
+
+Deleting a resource that other objects still use returns `409` with the resource's own `code` (such as `NODE_IN_USE`, `MODEL_IN_USE`, `STORAGE_IN_USE`, `IMAGE_IN_USE`), and `params` give the users by kind ([ADR 0138](../adr/0138-one-set-delete-per-resource.md) decision 4):
+
+| Parameter | Meaning |
+|---|---|
+| `<kind>s` | The users the caller can see, each `{id, name}` (a deployment also carries `state` and `instances`), at most 20; only objects of the caller's tenant and platform objects are listed. A kind that is only counted has no list |
+| `<kind>_count` | How many users there are, in every tenant; a count above the list's length means there are users the caller cannot see |
+| `deletable_with_<kind>s` | Whether the caller may delete those users together with the resource (such as the stopped deployments of a node or a model: all stopped with no instance record, and all in the caller's tenant or the caller is a platform administrator); present only on codes that offer it |
+
+For example, a model still referenced by one stopped deployment:
+
+```json
+{"error": "The model is referenced by a deployment. Delete the related deployments first.", "code": "MODEL_IN_USE", "params": {"count": 1, "deletable_with_deployments": true, "deployment_count": 1, "deployments": [{"id": 12, "instances": 0, "name": "chat", "state": "stopped"}]}}
+```
+
+`NODE_IN_USE`, `MODEL_IN_USE` and `SLURM_CLUSTER_NODES_IN_USE` also keep `count` (how many deployments the caller's tenant has; the list holds at most 20) and `other_tenants` (how many deployments other tenants have, absent when there are none) for older clients. Whether to refuse is decided only inside the deletion's write transaction.
+
 Clients first check the HTTP status, then read `code` and `params`. For a generic or unrecognized code, they must still retain and display `error`.
 These conventions apply to the management API. For the inference gateway's error format, see [OpenAI-Compatible Gateway](openai-gateway.md). Error codes are defined in
 `internal/server/api/errors.go`, the per-area `errors_<area>.go` files (such as `errors_images.go` for the image catalog and update sources), and `internal/server/messages` (generic codes in `messages/http.go`). Individual endpoints may also return business-specific error codes.
@@ -252,7 +270,9 @@ This check is included in `make test-unit`.
 
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 
-<!-- translation-source-sha256: cb388e3848fa195a7309f1a0919d7a4929771780566a15c846143abb41e244a2 ### Common HTTP Statuses and Error Codes -->
+<!-- translation-source-sha256: 81caebc1fd4a638b7a52ff820004191e4bc9e63fec045bab81ae9da3cb67a461 ### Common HTTP Statuses and Error Codes -->
+
+<!-- translation-source-sha256: 921821f688ec08b0a3cd5e3ce7eff04a24b5abfec54fd5f633f165b4b17d7989 ### Refusals of Something Still in Use -->
 
 <!-- translation-source-sha256: bdd75ee5112cec32ed080569cff9a49c8a785efea72efb8951bb812243add9a4 ## Checks -->
 

@@ -80,5 +80,6 @@ func recordCandidateProofStage(ctx context.Context, stage candidateProofFailureS
 	if recorder.metrics.FailureStage == "" {
 		recorder.metrics.FailureStage = string(stage)
 		recorder.metrics.FailureClass = class
+		recorder.cause = cause
 	}
 }

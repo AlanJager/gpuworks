@@ -188,6 +188,10 @@ node scripts/ui_copy_audit.mjs clauses  # 或 command；list 逐条列出
 全部见 `ui/src/i18n/locales/en/`），没有合适的文件就新建一个。存量记为基线，只降不升：把某个功能的 key 搬出
 `common` 时，在同一个 MR 里把限额收紧到新实测值。
 
+按一个会随产品增长的枚举取值的整张表（厂商 id、检查 id、原因码之类）放进以这个枚举命名的独立 namespace（厂商译名在
+`vendor.json`，加速卡能力名在 `acceleratorFeature.json`），不放进 `common`，也不在页面 namespace 里各留一份：
+否则每接入一个厂商、每加一个检查或原因码，`common` 就要涨一条，这个预算挡住的是正常的新增。例外只有下面排除的 `apiError.*`；`common` 里现存的其他按码取值的表是待搬的存量，搬出时同样收紧限额。
+
 计数对象是 `en/common.json` 里值为字符串的叶子 key（`zh` 与 `en` 的 key 一致，由 `make i18n-check` 保证，数一份即可）。
 
 ```sh
@@ -725,7 +729,6 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deploy.go` `UpdateDeploymentLaunchConfig`（c）：启动时规范化部署的启动配置。
 - `deploy.go` `UpdateInstanceDesiredState`（c）：controller 按 uuid 改实例的目标状态。
 - `deploy.go` `addPhaseSummary`（c）：agent 上报写事件前读同一实例上一段的事件。
-- `deploy.go` `deleteInstanceRecords`（c）：删除实例的行与它的模型读取。
 - `deployment_tenant.go` `deploymentTenant`（c）：平台流程在部署下写行之前读出部署的租户，再经该租户的句柄写（决策 6）。
 - `deployment_tenant.go` `deploymentTenants`（c）：读出一批部署各自的租户：平台流程在部署下写行之前（同上）、只点名调用方租户的拒绝与时间线（删除模型文件时的 `MODEL_IN_USE`，让位给别的租户时的时间线去名），以及补用量时取请求的租户。
 - `deploy.go` `scheduleEvent`（c）：controller 与 AI 助手的上下文读部署最早、最新的调度事件。
@@ -749,8 +752,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_routes.go` `DeploymentIDsOnNodes`（c）：controller 按节点找要收敛的部署。
 - `deployment_routes.go` `InstanceRefs`（c）：controller 按实例 uuid 找它的部署与节点。
 - `deployment_settle.go` `DeploymentSettleFacts`（c）：controller 的收敛读所有部署的实例计数（决策 6）。
-- `deployment_sleep.go` `OrderDeploymentSleep`（c）：规划与 API 按 id 下达部署的睡眠。
-- `deployment_sleep.go` `OrderInstancesSleepHeld`（c）：规划与 API 按实例下达保持的睡眠。
+- `deployment_sleep.go` `orderDeploymentSleep`（c）：规划与 API 按 id 下达部署的睡眠或唤醒（`OrderDeploymentSleep`、`OrderWake` 在事务里调用）。
+- `deployment_sleep.go` `orderInstancesSleep`（c）：规划与 API 按实例下达睡眠或唤醒（`OrderInstancesSleepHeld`、`OrderWake` 在事务里调用）。
 - `deployment_sleep.go` `rollbackSleepIntent`（c）：agent 上报睡眠失败时回滚实例与部署的睡眠目标。
 - `deployment_sleep.go` `stampDeploymentSleep`（c）：建实例前读部署的睡眠目标。
 - `deployment_sleep.go` `writeSleepHeld`（c）：写实例的保持睡眠标记。
@@ -765,10 +768,12 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `fleet_ledger.go` `ledgerDeploymentsQuery`（c）：卡的占用读所有部署的让出策略与模型。
 - `fleet_ledger.go` `liveInstancesQuery`（c）：卡的占用（`planning/fleet_cards.go`）读所有节点上活的实例，卡不分租户。
 - `fleet_ledger.go` `yieldEventsQuery`（c）：让出统计读所有租户的自动化事件。
-- `image_references.go` `imageReferenceCounts`（c）：删除镜像前读引用它的部署与实例。
+- `image_references.go` `imageReferenceKinds`（c）：删除镜像前按种类读引用它的部署与实例。
 - `images.go` `ApplyImageNodeStatus`（c）：节点上报镜像状态后唤醒等它的实例。
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
+- `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
 - `inference_catalog_delete.go` `refusePinnedInferenceTemplate`（c）：删除推理模板前读钉住它的部署（决策 7）。
+- `instance_delete.go` `deleteInstancesTx`（c）：按集合删除实例的行与它们的模型读取（ADR 0138 决定 1）。
 - `instance_gpu_binding.go` `realignInstanceGPUs`（c）：节点上报卡后按卡的身份重排它上面所有实例的卡号。
 - `instance_model_files.go` `InstanceModelFiles`（c）：列表快照与诊断读实例的模型读取。
 - `instance_model_files.go` `liveReads`（c）：模型文件与存储是否在用：读所有活的实例的模型读取。
@@ -802,8 +807,9 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `model_delete.go` `modelReferences`（c）：删除模型前读引用它的部署（决策 6、7）。
 - `model_eviction.go` `modelFilesInUse`（c）：淘汰模型文件前读在用它的实例。
 - `model_file_retract.go` `retractMissingModelFiles`（c）：agent 上报模型路径缺失后收回节点上实例读的模型文件。
-- `node_delete.go` `DeleteNodeAndDeployments`（c）：删除节点与它上面空闲的部署（决策 7）。
 - `node_delete.go` `nodeUsers`（c）：删除节点前读用它的部署（决策 6、7）。
+- `node_delete_set.go` `deleteNodesTx`（c）：按集合删除节点与它们上面空闲的部署、只等待被移除的实例（决策 7；ADR 0138 决定 1）。
+- `node_delete_set.go` `nodeRefusals`（c）：删除一组节点前，一次读出用它们的部署，并按节点数它们上面不只在离开的实例（ADR 0138 决定 1）。
 - `node_drain_feedback.go` `LatestDrainFailure`（c）：清空节点时读部署最近失败的实例。
 - `node_occupancy.go` `AwakeGPUHolders`（c）：规划读所有醒着的实例占的卡（`planning/cards.go` 的 `HeldGPUs`）。
 - `node_occupancy.go` `SleepingGPUHolders`（c）：规划读所有睡着的实例占的卡。
@@ -1196,6 +1202,8 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
   `route_sessions_test.go`、`deps_sessions_test.go` 在 `go test` 里同样拦截，这两个键让 `make check-architecture` 的输出里也看得见。
 - `api_routes_session`：归 `session` 的路由数，只降不升。新路由要归 `session` 时先看能否让它不经会话；
   确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
+
+- 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，
@@ -1848,7 +1856,7 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 收紧到 18：`logs.db`、`metrics.db` 由 `app.TestLogsAndMetricsAnOldLeaderTookInReadOnTheNewLeader`，`ux.db`、`diagnostics/bundles/`
 由 `app.TestRequestsAndBundlesAnOldLeaderKeptReadOnTheNewLeader` 覆盖（三成员真实数据库与成员通道，换主后在新 leader 上读，旧 leader 停下时读到的是缺口并点名它）。
 
-### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797）
+### member_local_reads_outside_fanout（初值 13，2026-12-09，GWKS-797；收紧到 2，2026-12-09，GWKS-797；排除移到 serve 打开时的 `readyDataFiles`，2026-12-10，ADR 0136）
 
 意图：控制面集群上，日志（`logs.db`）、指标样本（`metrics.db`）与请求记录（`ux.db`）是成员本地数据，留在接收它的成员上；
 读取要经 `internal/server/obsfan` 问每个成员、按时间合并，并带出 `partial` 与 `unavailable_members`
@@ -1859,7 +1867,7 @@ grep -cE '^[[:space:]]+"[^"]+": +handoverGap\(' internal/server/memberdata/hando
 
 ```sh
 grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
-  | sed -E 's/checkDataFileTenancy\(([^()]*)tenancyFile\{"ux\.db", [A-Za-z_.]+\.UX\(\)\}/checkDataFileTenancy(\1/' \
+  | sed -E 's/^(internal\/server\/app\/monitor_requests\.go:[0-9]+:.*)readyDataFiles\(ctx, a\.store, a\.log, dataFile\{"ux\.db", a\.obs\.UX\(\)\}/\1readyDataFiles(ctx, a.store, a.log, /' \
   | grep -E '\.(TSDB|Logs|UX)\(\)' \
   | grep -v '_test\.go:' | grep -v '^internal/server/obsingest/' | grep -v '^internal/server/obsfan/' \
   | grep -v '^internal/server/app/diagnostics\.go:' | grep -v 'obsfan\.Reader{' \
@@ -1870,8 +1878,14 @@ grep -rnE '\.(TSDB|Logs|UX)\(\)' internal/server --include='*.go' \
 排除：测试文件；存储自己的包 `obsingest`；扇出读取 `obsfan` 与构造它的那一行；与 nil 的比较；写入
 （`WriteBatch`、`Append`、`Retain`、`Checkpoint`、`SetLimits`、`Observe`、`Sync`，直接调用或作为函数值交出去都算写入）；`app/diagnostics.go`
 （诊断包收的是本成员自己的记录，按 ADR 0120 决策 3 留在生成它的成员上，列表另经成员通道扇出）；
-启动时数据文件租户检查 `checkDataFileTenancy(…)` 里交给它的 `tenancyFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：它只读本成员自己这份文件的租户记录，与数据库里的标记比对，同 `app/diagnostics.go` 的理由；
-只去掉这个参数后再按行计一次，同一行上别的读取、别处的 `tenancyFile` 照样计数；回落条件：`checkDataFileTenancy` 从这个存储读的不止租户记录时，去掉这条排除）。
+serve 打开时 `app/monitor_requests.go` 里 `readyDataFiles(…)` 交给它的 `dataFile{"ux.db", ….UX()}` 这一个参数（2026-12-10，规则变更：原先排除的是同一处启动检查 `checkDataFileTenancy` 的 `tenancyFile` 参数；
+[ADR 0136](../docs/adr/0136-tenant-accounts-sign-in-and-compatibility.md)「后果」2026-12-10 的修订要每个成员在 serve 打开时读出自己文件里点名的最大 id，以提升主库的自增序列，
+所以这一处现在读本成员自己这份文件的租户记录与最大 id，同 `app/diagnostics.go` 的理由，不是回答请求的读取。
+这条排除管两件事：一是 serve 打开时读租户记录与最大 id；二是 `readyDataFiles` 返回的提升函数，它只写同一条租户记录（含 `RaiseTenancy` 在同一事务里标的 `user_version`），
+只由建租户调用（`ServerSettings.RaiseDataFileTenancy`，ADR 0136 决策 11.6），所以请求路径 `POST /api/v1/tenants` 经它写本成员的文件是这条排除明说允许的，不是绕过计数；
+`app/data_file_raise_test.go` 的 `TestTheDataFileRaiseWritesOnlyTheTenancyRecord` 钉住它只改租户记录。
+只在这个文件的这次调用里去掉这个参数后再按行计一次，同一行上别的读取、别处对 `readyDataFiles` 的调用照样计数；
+回落条件：`readyDataFiles` 读的超出租户记录与最大 id，或者提升函数写了租户记录以外的任何东西，或者两者之一在 serve 打开与建租户以外的地方被调用时，去掉这条排除）。
 初值 13：改动前 master 上实测 17 处，第一个提交把 API 的日志检索、上下文、直方图与指标区间查询改经 `obsfan`。
 第二个提交把监控中心（指标与请求记录）、`MetricsLatest` 与主机内存、AI 助手的种子日志、体验环境的历史、PD 校验的 RDMA 读数、
 用户体验改进计划的请求计数与数据保留页的最早日期也改经 `obsfan`，并把写入函数当值交出去的 `UX().Observe` 从计数里排除（误报，修模式），收紧到 2。
@@ -1969,6 +1983,59 @@ grep -rnE 'context\.WithoutCancel\(' internal/server --include='*.go' \
 经变量间接调用（`detach := context.WithoutCancel`）、在 `go` 语句里直接用 `context.Background()` 起工作的不在计数之内，评审里拦。
 新增一处是一次要写放宽记录的上调；修掉一处（加期限或绑到任期、会话周期上）同一改动里把限额降 1 并删去对应条目。
 可能的下一步：把没有期限的 `context.Background()`（同样范围内约 59 行，多数是组件自己的生命周期与关停路径）也纳入一个同样逐条说明的预算。
+
+### sleep_order_writes_outside_planning（初值 0，2026-12-09）
+
+意图：休眠命令只经 `planning.OrderSleep` 写入（唤醒经 planning 的唤醒，级别 0），它把命令点到的、唤醒还没落地（在期限之内）的实例留下不睡，
+码 `SLEEP_WAKE_IN_FLIGHT`（[ADR 0059](../docs/adr/0059-service-levels-and-the-residency-arbiter.md) 2026-12-09 修订决策 8，GWKS-979）。
+planning 之外直接调用 store 写休眠命令的方法，就绕过了这道守卫：一条在唤醒落地前下的休眠会按唤醒之前的上报被当作已落地，
+留下两个都醒着的共卡部署。计数对象是 `internal`、`cmd`、`pkg` 生产代码里对 `OrderInstancesSleep`、`OrderInstancesSleepHeld`、
+`OrderDeploymentSleep`、`SetDeploymentSleep` 的调用，单位是**行**。
+
+```sh
+grep -rnE '\.(OrderInstancesSleep|OrderInstancesSleepHeld|OrderDeploymentSleep|SetDeploymentSleep)\(' internal cmd pkg --include='*.go' \
+  | grep -v '_test\.go:' | grep -v '^internal/server/planning/' | grep -v '^internal/server/store/' | grep -c .
+```
+
+排除：测试文件（测试要直接摆出休眠的期望状态）；`planning` 包本身；`store` 包里一个方法包装另一个的两处。初值 0，2026-12-09 在
+分支基线 `d10c45f540` 与当时最新的 master `f0f20f659e` 上各测一次，都是 0：调用只在 `planning/lifecycle.go`（唤醒）与 `planning/sleep_level.go`（`OrderSleep`）。看不到的：
+经接口或函数值间接调用这些方法，这种写法在评审里拦。上报带上所回答命令的代际之后（GWKS-999），守卫可以收窄，这条预算仍然守住唯一写入口。
+
+### delete_routes_pending（初值 33，2026-12-07）
+
+意图：每个删除路由（`fullRouteInventory` 里的每个 `DELETE` 和每个 `POST .../batch-delete`）删的是删除登记表
+（`internal/server/store/deleters.go`）里的一种资源、经它的集合函数删，或者在写明原因的封闭清单
+`deleteRoutesNotResources` 上（[ADR 0138](../docs/adr/0138-one-set-delete-per-resource.md) 决策 7）。还没迁到这条规则上的路由
+列在 `internal/server/api/delete_rule_routes_test.go` 的 `deleteRoutesPending` 里；`TestEveryDeleteRouteIsOnTheRule` 要求每个路由恰好在一份清单上、
+清单不点名清单外的路由。计数对象是 `deleteRoutesPending` 的条目，单位是**路由**；迁移结束时为 0。
+
+```sh
+awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
+     inside && /^\}/ {exit}
+     inside && /^\t"/ {n++}
+     END {print n+0}' internal/server/api/delete_rule_routes_test.go
+```
+
+初值 33：40 个删除路由里，节点与部署的删除路由在登记表上，5 个不删资源（控制台兜底路由、推理网关、playground 网关、
+停止调试会话、撤回等待中的唤醒）。看不到的：路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住，所以新路由不会漏数。
+
+### delete_tables_pending（初值 69，2026-12-08）
+
+意图：每张迁移建出的表在删除登记表（`internal/server/store/deleters.go`）里有去向：属于某种资源（删、置空、保留或拒绝），
+或写明原因永不由删除动它（[ADR 0138](../docs/adr/0138-one-set-delete-per-resource.md) 决策 7）。资源还没登记的表列在
+`internal/server/store/deleters_test.go` 的 `deleteRegistryPending` 里；`TestDeleteRegistryCoversEveryTable` 要求每张表恰好有一种去向、清单不点名不存在的表。
+计数对象是 `deleteRegistryPending` 的条目，单位是**表**；迁移结束时为 0。新表不写去向测试就失败，写进待迁移清单则本预算超限，
+所以新表只能进登记表。
+
+```sh
+awk '/^var deleteRegistryPending = \[\]string\{/ {inside=1; next}
+     inside && /^\}/ {exit}
+     inside && /^\t"/ {n++}
+     END {print n+0}' internal/server/store/deleters_test.go
+```
+
+初值 69：store 迁移出的表里，节点、部署、实例三种资源的表与 `tablesNoDeletionOwns`（两张迁移记录表、只由推送状态写入与删除的计数上限：推送替换或清空、属主卸载时删除，租户从不删除；调试会话记录：不指向节点、部署或实例，只由写入方 `OpenDebugSession` 删去最旧的）之外的全部。看不到的：扩展经 `store.MigrationSet`
+在自己的命名空间里建的表不在测试用的 store 里，不在本测试的范围内。
 
 ---
 

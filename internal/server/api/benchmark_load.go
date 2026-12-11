@@ -98,5 +98,8 @@ func (a *apiHandlers) benchmarkLoadSupport(origin string, raw json.RawMessage) (
 }
 
 // legacyAgentRequestTimeout is the fixed per-request bound of an agent
-// without CapBenchRequestTimeout.
+// without CapBenchRequestTimeout. It goes together with the request-timeout
+// warning in benchmarkLoadSupport that compares with it.
+//
+// compat: until v26.11 agents without CapBenchRequestTimeout
 const legacyAgentRequestTimeout = 5 * time.Minute

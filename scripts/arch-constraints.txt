@@ -25,7 +25,7 @@ ui_copy_clauses_strings	24	max
 ui_copy_command_strings	12	max
 ui_copy_en_strings	56	max
 ui_copy_inline_help_refs	94	max
-ui_common_locale_keys	578	max
+ui_common_locale_keys	569	max
 ee_ui_internal_imports	0	max
 setting_key_literal	0	max
 vendor_normalize_funcs	1	max
@@ -76,7 +76,7 @@ api_raw_request_body_reads	18	max
 api_route_session_violations	0	max
 api_routes_unclassified	0	max
 api_deps_members_unclassified	0	max
-api_routes_session	127	max
+api_routes_session	137	max
 store_domain_imports	7	max
 agent_direct_exec	3	max
 bare_time_now_ctrl_hub	13	max
@@ -114,3 +114,6 @@ api_detached_contexts	3	max
 leader_workers_without_handover_cell	15	max
 leader_workers_on_member_store	0	max
 server_unbounded_detached_contexts	13	max
+sleep_order_writes_outside_planning	0	max
+delete_routes_pending	33	max
+delete_tables_pending	69	max

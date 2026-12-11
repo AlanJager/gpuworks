@@ -9,10 +9,10 @@ import (
 )
 
 // tokenReach is a platform token's reach (auth.ActionReach): its scope
-// takes an action when it may make every route of the action, judged as
-// tokensWithinScope judges the route of a request - the most a core
-// action's routes do (actionEffect), and for an extension's action the most
-// its mounted routes do (extensionEffects).
+// takes an action when it reaches what the action does - a core action's
+// declared effect (actionEffect, never below its routes as tokensWithinScope
+// judges them), and for an extension's action the most its mounted routes
+// do (extensionEffects).
 type tokenReach struct {
 	token *store.PlatformToken
 	// extensions is what each extension action's routes do at most, by

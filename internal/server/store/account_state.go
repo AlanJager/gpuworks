@@ -385,9 +385,13 @@ func (s *Store) accountChanged(tenant TenantID, id uint, c accountChange) {
 // them as they are: Lock unless the floor forbids it (a locked account can
 // be locked again with another reason or end), Unlock while a lock is in
 // force, Disable while enabled and the floor allows, Enable while disabled,
-// RevokeAPIKeys while the account has an unrevoked key.
+// RevokeAPIKeys while the account has an unrevoked key. GrantAdmin and
+// RevokeAdmin (ADR 0136 decision 1) are never open in the default tenant,
+// whose role is fixed; elsewhere GrantAdmin while the account is a member
+// and RevokeAdmin while it is an administrator.
 type AccountActions struct {
 	Lock, Unlock, Disable, Enable, RevokeAPIKeys bool
+	GrantAdmin, RevokeAdmin                      bool
 }
 
 // AccountView is an account's state as the administration shows it: the
@@ -431,6 +435,8 @@ func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
 			Disable:       state.DisabledSince == nil && keeps,
 			Enable:        state.DisabledSince != nil,
 			RevokeAPIKeys: keys[u.ID] > 0,
+			GrantAdmin:    t.id != DefaultTenantID && !u.IsAdmin(),
+			RevokeAdmin:   t.id != DefaultTenantID && u.IsAdmin(),
 		}}
 	}
 	return out, nil

@@ -11,16 +11,18 @@ import (
 )
 
 // TenancyMarker is the core version marker of the tenant (ADR 0094
-// decision 7.4). Migration 257 writes it at TenancyMarkerVersion in its own
-// transaction, so every database whose account tables carry a tenant has
-// it, and a release from v26.12.0 on that does not know it refuses to start
-// (PLUGIN_STATE_TOO_NEW) instead of failing every account insert on the
-// NOT NULL tenant_id. Creating the first other tenant raises it to 2; it is
-// never deleted or lowered. compat.CoreMarkers lists it, and a test keeps
-// the two equal.
+// decision 7.4). Migration 257 writes it at OneTenantMarkerVersion in its
+// own transaction, so every database whose account tables carry a tenant
+// has it, and a release from v26.12.0 on that does not know it refuses to
+// start (PLUGIN_STATE_TOO_NEW) instead of failing every account insert on
+// the NOT NULL tenant_id. Creating the first other tenant raises it to
+// TenancyMarkerVersion (CreateTenant, ADR 0136 decision 8); it is never
+// deleted or lowered. TenancyMarkerVersion is the highest version this
+// build reads: compat.CoreMarkers lists it, and a test keeps the two equal.
 const (
-	TenancyMarker        = "tenancy"
-	TenancyMarkerVersion = 1
+	TenancyMarker          = "tenancy"
+	OneTenantMarkerVersion = 1
+	TenancyMarkerVersion   = 2
 )
 
 // Index names migration 257 replaces and adds (ADR 0094).
@@ -62,9 +64,9 @@ func addTenants(db *gorm.DB) error {
 	return writeTenancyMarker(db)
 }
 
-// writeTenancyMarker records TenancyMarker at TenancyMarkerVersion.
+// writeTenancyMarker records TenancyMarker at OneTenantMarkerVersion.
 func writeTenancyMarker(db *gorm.DB) error {
-	return writeCoreMarker(db, TenancyMarker, TenancyMarkerVersion)
+	return writeCoreMarker(db, TenancyMarker, OneTenantMarkerVersion)
 }
 
 // writeCoreMarker records the core marker name at least at v, written by

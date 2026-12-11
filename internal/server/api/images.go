@@ -189,12 +189,13 @@ func (a *apiHandlers) patchImageVersion(w http.ResponseWriter, r *http.Request) 
 	writeJSON(w, http.StatusOK, a.imageDTO(row, true))
 }
 
-func writeImageDeleteError(w http.ResponseWriter, err error) {
+func writeImageDeleteError(w http.ResponseWriter, r *http.Request, err error) {
+	if writeInUse(w, r, err) {
+		return
+	}
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)
-	case errors.Is(err, store.ErrReferenced):
-		writeProductError(w, http.StatusConflict, ErrorImageInUse, "The image is still referenced by a deployment, an unfinished instance, or a model. Delete those references first.", nil)
 	case errors.Is(err, store.ErrCatalogManaged):
 		writeProductError(w, http.StatusBadRequest, ErrorOfficialImageDeleteForbidden, "System images are managed by the catalog and can only be deprecated, not deleted directly.", nil)
 	default:
@@ -204,7 +205,7 @@ func writeImageDeleteError(w http.ResponseWriter, err error) {
 
 func (a *apiHandlers) deleteImage(w http.ResponseWriter, r *http.Request) {
 	if err := a.d.Store.DeleteImage(parseUint(chi.URLParam(r, "id"))); err != nil {
-		writeImageDeleteError(w, err)
+		writeImageDeleteError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -212,7 +213,7 @@ func (a *apiHandlers) deleteImage(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) deleteImageSeries(w http.ResponseWriter, r *http.Request) {
 	if err := a.d.Store.DeleteImageSeries(parseUint(chi.URLParam(r, "id"))); err != nil {
-		writeImageDeleteError(w, err)
+		writeImageDeleteError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
