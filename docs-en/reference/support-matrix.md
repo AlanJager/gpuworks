@@ -41,6 +41,7 @@ The table below is generated from each vendor's definition (`internal/accelerato
 | MetaX | `maca`, `cu-bridge` | `mx-smi` | any | none | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation`, `cpu_weight_offload` | none |
+| Iluvatar | `corex` | `ixsmi` | `linux/amd64` | `docker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 <!-- declared-support:end -->
 
 After changing a definition, regenerate it with `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/`, then record this page's new source hash with `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md`; otherwise the translation check reports the section as changed.
@@ -159,7 +160,7 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: b90b59092a29cdd91f9d873c517f5c2a5d09efe8283d2b04a7e1f178c62ffef9 # Vendor Support Matrix -->
 
-<!-- translation-source-sha256: b4b9740c1a02305993e4afdae1c4141e933d244a6af6f56399c5735e31ef0077 ## Support Declared in the Definitions -->
+<!-- translation-source-sha256: f863e6d67a1525816124faf6cff081707c22860780d292378020f87fe8be33b6 ## Support Declared in the Definitions -->
 
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
 

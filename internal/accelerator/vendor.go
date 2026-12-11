@@ -14,6 +14,7 @@ const (
 	VendorApple     = "apple"
 	VendorKunlunxin = "kunlunxin"
 	VendorMetaX     = "metax"
+	VendorIluvatar  = "iluvatar"
 )
 
 // FrameworkVendor returns the canonical vendor that owns a framework's

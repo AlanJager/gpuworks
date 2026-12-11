@@ -31,6 +31,8 @@ func InferVendor(vendor, name, arch, computeCapability string) string {
 		return VendorHygon
 	case strings.Contains(hay, "ppu"), strings.Contains(hay, "beethoven"), strings.Contains(hay, "zw810e"):
 		return VendorPPU
+	case strings.Contains(hay, "iluvatar"), strings.Contains(hay, "corex"), strings.Contains(hay, "mr-v100"):
+		return VendorIluvatar
 	case strings.Contains(hay, "apple"), strings.Contains(hay, "metal"):
 		return VendorApple
 	case strings.Contains(hay, "amd"), strings.Contains(hay, "rocm"), strings.Contains(hay, "gfx"), strings.Contains(hay, "instinct"), strings.Contains(hay, "mi300"):
