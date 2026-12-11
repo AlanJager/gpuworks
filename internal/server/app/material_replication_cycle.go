@@ -29,8 +29,13 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 		return veto.result(err)
 	}
 	selfChecked := sameMembers && installedDigest != "" && !forceInstall
+	// rewritten says the periodic check found this member's own files
+	// changing: the pass scans and judges them once more before it may
+	// copy or publish anything (ADR 0148 decision 3).
+	rewritten := false
 	if selfChecked {
-		pointer, err := checkMaterialReplicationRestart(ctx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members)
+		pointer, err := checkMaterialReplicationRestart(ctx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members, &a.materialStability)
+		rewritten = errors.Is(err, errMaterialOwnRewritten)
 		a.logMaterialMembersPending(err)
 		if canceled := ctx.Err(); canceled != nil {
 			if materialCycleHasLiveCause(err) {
@@ -59,7 +64,7 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 	}
 	a.takeOverBatchFiles(ctx, bundle)
 	err := replicateRequiredMaterialsObserving(ctx, a.cfg.DataDir, a.store, bundle, installedDigest, forceInstall, a.log, a.yieldWarmMaterialBatch,
-		func(inventory MaterialInventory) {
+		func(inventory MaterialInventory) error {
 			now := time.Now()
 			a.materialReferencesPendingObserved(now, inventory.Pending)
 			a.unmanagedTokenizerRunsObserved(now, inventory.UnmanagedTokenizerRuns)
@@ -69,12 +74,20 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 			// such a difference is a verdict on every pass, enforced when
 			// the pass publishes (ADR 0095 decision 3). New material alone
 			// is not one.
-			if !selfChecked && veto.err == nil {
-				if err := checkOwnPublishedMaterial(ctx, a.cfg.DataDir, a.store, sourceID, sourceKey, expected, inventory); err != nil && materialReplicationFailureInvalidates(err) {
+			if (!selfChecked || rewritten) && veto.err == nil {
+				err := checkOwnPublishedMaterial(ctx, a.cfg.DataDir, a.store, sourceID, sourceKey, expected, inventory, &a.materialStability)
+				a.materialUnstableObserved(now, a.materialStability.unstableCount())
+				if errors.Is(err, errMaterialOwnRewritten) {
+					// Files still being written are neither published nor
+					// judged; the next pass scans them again.
+					return err
+				}
+				if err != nil && materialReplicationFailureInvalidates(err) {
 					a.invalidateCandidateMaterialEligibility(closeMaterialCheck)
 					veto = veto.with(err, closeMaterialCheck)
 				}
 			}
+			return nil
 		},
 		func() { a.enforceAtPublication(&veto) })
 	return veto.result(err)

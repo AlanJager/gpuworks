@@ -78,6 +78,26 @@ func (a *App) unmanagedTokenizerRunsObserved(now time.Time, runs []uint) {
 	}
 }
 
+// materialUnstableObserved reports the files of this member that differed
+// from its publication and kept changing for materialUnstablePasses
+// self-checks in a row: they are neither published nor judged while they
+// change, so this line is how an operator learns of them (ADR 0148
+// decision 3).
+func (a *App) materialUnstableObserved(now time.Time, unstable int) {
+	report, ended, since := a.materialUnstable.observe(now, unstable)
+	if a.log == nil {
+		return
+	}
+	if ended {
+		a.log.Info("this member's material files are stable again", "were_unstable_for", now.Sub(since).Round(time.Second).String())
+		return
+	}
+	if report {
+		a.log.Warn("this member's material files keep changing between passes; they are not published until they settle",
+			"files", unstable, "unstable_for", now.Sub(since).Round(time.Second).String())
+	}
+}
+
 // materialRowFaultsObserved reports the replicated rows one full pass left
 // out for what the row alone says (material_rows.go): their count and the
 // first of them, with its class, row and reason. They close nothing, every

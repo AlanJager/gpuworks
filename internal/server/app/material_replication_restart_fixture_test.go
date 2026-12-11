@@ -62,7 +62,7 @@ func (f *restartMaterialFixture) grant(ctx context.Context) (uint64, []store.Clu
 }
 
 func (f *restartMaterialFixture) check(ctx context.Context) (store.MaterialManifestRecord, error) {
-	return checkMaterialReplicationRestartWithGrant(ctx, f.root, f.st, f.bundle, f.members[0].ID, f.members[0].KeyFingerprint, f.expected, slices.Clone(f.members), f.grant)
+	return checkMaterialReplicationRestartWithGrant(ctx, f.root, f.st, f.bundle, f.members[0].ID, f.members[0].KeyFingerprint, f.expected, slices.Clone(f.members), nil, f.grant)
 }
 
 func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixture {

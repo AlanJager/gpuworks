@@ -45,7 +45,7 @@ func TestNativeRowsWrongByThemselvesCloseNoMember(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = checkMaterialReplicationRestart(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], sourceID, sourceKey, expected, members)
+		_, err = checkMaterialReplicationRestart(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], sourceID, sourceKey, expected, members, nil)
 		return err
 	}
 	ready := func(i int) {
