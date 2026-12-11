@@ -238,7 +238,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Online":                                   memberRead,
 	"OpenTerminal":                             memberCall,
 	"Orders.ConsumePlacementHint":              memberNone,
-	"Orders.ForgetEveryWakeSighting":           memberNone,
 	"Orders.ForgetPlacementHint":               memberNone,
 	"Orders.ForgetPlacementHints":              memberNone,
 	"Orders.ForgetWakeSightings":               memberNone,

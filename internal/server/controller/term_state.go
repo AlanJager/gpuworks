@@ -32,8 +32,10 @@ func (c *Controller) termMemories() []func() {
 		// The operator's queued nodes for the next replicas, and where a
 		// sleep's guard counts each wake in flight from; the order lock
 		// itself is not memory of a term.
-		c.orders.ForgetPlacementHints,
-		c.orders.ForgetEveryWakeSighting,
+		func() {
+			c.orders.ForgetPlacementHints()
+			c.orders.Sightings().Reset()
+		},
 		func() { c.nodeStatusDirty.Store(false) },
 		func() {
 			select {
