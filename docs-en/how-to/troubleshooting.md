@@ -1425,7 +1425,7 @@ See [Sleep / Wake](sleep-wake.md).
 |---|---|
 | `SCHEDULE_ACTION_FAILED` | The automatic action was refused. `params.reason` is the cause and `reason_code` the matching error code (see the table above); the failed occurrence is not retried, so fix the cause and wait for the next one, or run it by hand |
 | `SCHEDULE_ACTION_SKIPPED` | The whole server is limited and the due action did not run: an action that adds replicas is skipped while read-only, locked or growth refused, and a wake while locked; `reason_code` is the limit's code. The next occurrence is judged again. A `reason_code` of `SLEEP_WAKE_IN_FLIGHT` is a different case: a replica of the due sleep kept waiting for its wake to land, and the sleep was given up only at the end of the catch-up window (12 hours); check why the instance's engine did not wake |
-| `WAKE_NOT_LANDED` | A wake did not land within 10 minutes (from the wake order; from the server's first sighting of it waking when the timeline does not tell when the wake was ordered) and counts as failed; the sleeps after it go ahead. `params.instances` lists the instances. Check why the instance's engine did not wake (the agent's log, whether the node is online) |
+| `WAKE_NOT_LANDED` | A wake did not land within 10 minutes (from the wake order; from the server's first sighting of it waking when neither the timeline nor the server's memory tells when the wake was ordered) and counts as failed; the sleeps after it go ahead. `params.instances` lists the instances. Check why the instance's engine did not wake (the agent's log, whether the node is online) |
 | `WAKE_WAITING` | A scheduled wake did not fit and now waits for room; look at the scheduling board to see who holds the cards |
 | `WAKE_WAIT_TIMEOUT` | The wait ended after 30 minutes with no room; free the cards and wake again |
 | `AUTO_SLEEP` (`trigger` is `preempt`) | The deployment yielded its cards to another one; `reason` is `idle` (idle for the idle time), `rank` (the other ranks higher), or `turn` (it was the other yield-on-a-turn deployment's turn, and it had served the longest serving time), and `for_deployment` is the one it yielded for. Set the yield policy to never yield automatically if the deployment must not be preempted (health checks and other requests the platform makes itself are not user requests and do not reset the idle clock). A deployment does not sleep on its own while nobody waits for its cards; one that used to sleep through “auto sleep when not preempted” should use a schedule instead |
@@ -1770,7 +1770,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: e7cd0382c16a7e159ee5b39e8eb8fc832a33fe54c797c857cb2cc300158350de ## Sleep / Wake Failure -->
 
-<!-- translation-source-sha256: 15eaccf8f99fe19b438ea9836917ef98f608cc50761c1e974b583bb115c91b0e ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
+<!-- translation-source-sha256: a36e7c7d6fc09b71fa017c4a9e225bd891971cc77309cb5c7319fa1dae4d0bcb ### Schedules, Yielding, or Waiting Did Not Run as Expected -->
 
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 

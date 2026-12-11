@@ -1267,7 +1267,7 @@ Conflicts and limits:
 - When a restart is needed, shared storage is checked as by the restart API; unreachable storage returns 409.
 - A deployment being deleted returns 409 `DEPLOYMENT_DELETING`; a missing one returns 404.
 
-The timeline records `DEPLOYMENT_EDITED` with `fields` (the changed fields, comma-separated), `count`, and `apply`.
+The timeline records `DEPLOYMENT_EDITED` with `fields` (the changed fields, comma-separated), `count`, and `apply`. An edit with `wake` that withdraws a sleep order also records `WAKE_ORDERED` in the same transaction (`instances` lists the instances that were under the sleep order), as the wake API does.
 
 `POST /api/v1/evaluate` accepts `deployment_id`: the evaluation is treated as an edit of that deployment, so placement does not count the GPU memory its existing instances hold, and its own instances are not suggested for sleep.
 
@@ -3340,7 +3340,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 
-<!-- translation-source-sha256: 98769d9a4cc6fb0a959abf6b23e2923f30c4c7b8cacae5107831189b4ef5d0bc ### Edit a Deployment -->
+<!-- translation-source-sha256: c74e6638fc26aa3c5494d4fd7d118e5e4164e8958febf2160fa13f564144d963 ### Edit a Deployment -->
 
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 
