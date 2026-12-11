@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -281,15 +282,75 @@ var ascendSharedDeviceNodes = []string{
 	"/dev/uburma",
 }
 
-// deviceNodeExists is the test seam for the check above; the offline suite
-// must not depend on what the build host happens to have under /dev. A
-// privileged container's own /dev is a copy made at container start, so a
-// device node created later (the driver finishing its init after the agent
-// started) is missing there; statTool checks the host's live /dev instead
-// when CLIs run on it.
-var deviceNodeExists = func(path string) bool {
+// resolveDeviceNodes returns the concrete device node paths for a host path:
+// single device nodes return []string{path}; directory-shaped device trees
+// (such as Ascend 950DT's /dev/uburma/udmac* and /dev/ummu/tid) are expanded
+// recursively to their sorted non-directory entries so nerdctl (which rejects
+// directory `--device` values with "not a device node") and Kubernetes CRI
+// device plugins receive concrete device paths. Missing paths and empty
+// directories return nil; directory read errors are logged as warnings.
+//
+// Overridden in tests so the offline suite does not depend on the build host's
+// /dev. Uses statTool/readDirTool so a containerized agent inspects the host's
+// live /dev.
+var resolveDeviceNodes = resolveHostDeviceNodes
+
+func resolveHostDeviceNodes(path string) []string {
+	fi, err := statTool(path)
+	if err != nil {
+		return nil
+	}
+	if !fi.IsDir() {
+		return []string{path}
+	}
+	const maxDeviceDirDepth = 8
+	var out []string
+	var walk func(dir string, depth int)
+	walk = func(dir string, depth int) {
+		if depth > maxDeviceDirDepth {
+			slog.Warn("ascend device directory recursion limit reached", "vendor", accelerator.VendorAscend, "path", dir)
+			return
+		}
+		entries, err := readDirTool(dir)
+		if err != nil {
+			slog.Warn("failed to read ascend device directory", "vendor", accelerator.VendorAscend, "path", dir, "err", err)
+			return
+		}
+		for _, entry := range entries {
+			child := filepath.Join(dir, entry.Name())
+			isDir := entry.IsDir()
+			if !isDir && entry.Type()&os.ModeSymlink != 0 {
+				if cfi, err := statTool(child); err == nil && cfi.IsDir() {
+					isDir = true
+				}
+			}
+			if isDir {
+				walk(child, depth+1)
+				continue
+			}
+			out = append(out, child)
+		}
+	}
+	walk(path, 0)
+	sort.Strings(out)
+	return out
+}
+
+// hostPathExists is the test seam for optional host driver library paths
+// (such as /usr/lib64/urma on Ascend 950DT).
+var hostPathExists = func(path string) bool {
 	_, err := statTool(path)
 	return err == nil
+}
+
+func ascendOptionalHostMounts() []RuntimeMount {
+	var mounts []RuntimeMount
+	for _, m := range ascendOptionalDriverMounts {
+		if hostPathExists(m.Source) {
+			mounts = append(mounts, m)
+		}
+	}
+	return mounts
 }
 
 // ascendNerdctlDriverMounts are the host driver/DCMI paths that the Ascend
@@ -302,12 +363,19 @@ var deviceNodeExists = func(path string) bool {
 //
 // npu-smi is mounted from wherever the host has it: driver packages put it in
 // /usr/local/bin or /usr/local/sbin (openEuler 24.03, driver 25.5.1).
+// Generation-specific libraries (ascendOptionalDriverMounts, e.g. URMA on
+// Ascend 950DT) are appended read-only only when present on the host.
 func ascendNerdctlDriverMounts() []RuntimeMount {
 	smi := "/usr/local/bin/npu-smi"
 	if p, err := lookCLI("npu-smi"); err == nil && filepath.IsAbs(p) {
 		smi = p
 	}
-	return append([]RuntimeMount{{Source: smi, Target: smi, ReadOnly: true}}, ascendDriverMounts...)
+	opt := ascendOptionalHostMounts()
+	mounts := make([]RuntimeMount, 0, 1+len(ascendDriverMounts)+len(opt))
+	mounts = append(mounts, RuntimeMount{Source: smi, Target: smi, ReadOnly: true})
+	mounts = append(mounts, ascendDriverMounts...)
+	mounts = append(mounts, opt...)
+	return mounts
 }
 
 var ascendDriverMounts = []RuntimeMount{
@@ -315,6 +383,10 @@ var ascendDriverMounts = []RuntimeMount{
 	{Source: "/usr/local/Ascend/driver/lib64", Target: "/usr/local/Ascend/driver/lib64", ReadOnly: true},
 	{Source: "/usr/local/Ascend/driver/version.info", Target: "/usr/local/Ascend/driver/version.info", ReadOnly: true},
 	{Source: "/etc/ascend_install.info", Target: "/etc/ascend_install.info", ReadOnly: true},
+}
+
+var ascendOptionalDriverMounts = []RuntimeMount{
+	{Source: "/usr/lib64/urma", Target: "/usr/lib64/urma", ReadOnly: true},
 }
 
 // RuntimeInjectionForDriver implements DriverAwareInjector. A runtime where
@@ -339,6 +411,7 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 		}
 		base.Env[accelerator.AscendEnvRTVisibleDevices] = visible
 		base.Env[accelerator.AscendEnvNPUVisible] = visible
+		base.Mounts = append(base.Mounts, ascendOptionalHostMounts()...)
 		return base
 	}
 	// A runtime with the vendor's plugin, or one nothing is known about,
@@ -353,8 +426,8 @@ func (p *AscendProber) RuntimeInjectionForDriver(indexes []int, target runtime.T
 		devices = append(devices, runtime.Device{Path: fmt.Sprintf("/dev/davinci%d", idx)})
 	}
 	for _, node := range ascendSharedDeviceNodes {
-		if deviceNodeExists(node) {
-			devices = append(devices, runtime.Device{Path: node})
+		for _, resolved := range resolveDeviceNodes(node) {
+			devices = append(devices, runtime.Device{Path: resolved})
 		}
 	}
 	return RuntimeInjection{

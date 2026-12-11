@@ -1,0 +1,40 @@
+{
+  "menu": "租户",
+  "title": "租户",
+  "description": "每个租户有自己的账号，用户在租户自己的登录页登录。",
+  "create": "新建租户",
+  "loadFailed": "无法读取租户列表。",
+  "column": {
+    "name": "名称",
+    "slug": "Slug",
+    "signInPage": "登录页",
+    "state": "状态",
+    "created": "创建时间",
+    "actions": "操作"
+  },
+  "state": {
+    "enabled": "已启用"
+  },
+  "rename": "重命名",
+  "renameTenant": "重命名 {{name}}",
+  "createDialog": {
+    "title": "新建租户",
+    "slug": "Slug",
+    "slugHint": "租户登录页地址的一部分，建好后不能修改。",
+    "name": "名称",
+    "admin": "第一个管理员",
+    "adminHint": "可选。用户名留空时，可以以后再添加管理员。",
+    "username": "用户名",
+    "password": "密码",
+    "passwordHint": "可选。不设密码时，这个管理员经链接的外部身份登录。",
+    "displayName": "显示名",
+    "submit": "新建"
+  },
+  "created": "已新建 {{name}}，它的用户在 {{path}} 登录。",
+  "renameDialog": {
+    "title": "重命名租户",
+    "name": "名称",
+    "submit": "保存"
+  },
+  "renamed": "租户已重命名。"
+}

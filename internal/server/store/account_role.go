@@ -47,22 +47,9 @@ func (t *TenantStore) setAdmin(id uint, admin bool) (*User, error) {
 		if err := t.users(tx).First(&out, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
-		if t.id == DefaultTenantID {
-			return ErrPlatformAdminRoleFixed
-		}
-		if out.IsAdmin() == admin {
-			return nil
-		}
-		role := memberRole
-		if admin {
-			role = auth.RoleAdmin
-		}
-		now := time.Now().UTC()
-		if err := t.updateUserTx(tx, &out, map[string]any{"role": role}, now); err != nil {
-			return err
-		}
-		out.Role, changed = role, true
-		return nil
+		var err error
+		changed, err = t.setRoleTx(tx, &out, admin)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -73,4 +60,26 @@ func (t *TenantStore) setAdmin(id uint, admin bool) (*User, error) {
 		t.s.publishManagementSession(strconv.FormatUint(uint64(out.ID), 10), "role-changed")
 	}
 	return &out, nil
+}
+
+// setRoleTx writes u's role in tx, the one place an account's role is set
+// (ADR 0136 decision 11.3): ErrPlatformAdminRoleFixed in the default
+// tenant, nothing written when u already has it. It reports whether the
+// role changed.
+func (t *TenantStore) setRoleTx(tx *gorm.DB, u *User, admin bool) (bool, error) {
+	if t.id == DefaultTenantID {
+		return false, ErrPlatformAdminRoleFixed
+	}
+	if u.IsAdmin() == admin {
+		return false, nil
+	}
+	role := memberRole
+	if admin {
+		role = auth.RoleAdmin
+	}
+	if err := t.updateUserTx(tx, u, map[string]any{"role": role}, time.Now().UTC()); err != nil {
+		return false, err
+	}
+	u.Role = role
+	return true, nil
 }

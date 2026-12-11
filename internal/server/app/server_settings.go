@@ -54,6 +54,9 @@ type serverSettings struct {
 	// releases a console upgrade may switch to (datafloor.CheckRelease); nil
 	// when there is no database.
 	markers func() ([]extapi.Marker, error)
+	// dataFileTenancy raises the tenancy records of this member's ux.db and
+	// stats.db (readyDataFiles); nil when serve opened none.
+	dataFileTenancy func(version int) error
 	// executablePath replaces os.Executable in tests.
 	executablePath string
 	// inSharedRoot is selfinstall.Layout.InSharedRoot; tests, which cannot

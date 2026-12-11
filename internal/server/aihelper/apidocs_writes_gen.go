@@ -95,6 +95,8 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/storages/{}/node-overrides": "原子修改固定 `node_uuids` 的缓存例外；`cache_path`/`cache_max_bytes` 缺省保持、null继承，限额0表示不限；新例外不扩大节点范围",
 
+	"PATCH /api/v1/tenants/{}": "改租户的名字：`{name}`，只有 `name` 能改，`slug` 建好之后不变。名字与原来相同时什么也不写。返回改后的租户",
+
 	"POST /api/v1/agent-upgrades": "创建升级批次，提交预览的 UUID 快照、目标和 manifest 指纹及幂等键",
 
 	"POST /api/v1/agent-upgrades/preview": "预览全平台或指定节点的升级资格与目标版本",
@@ -366,6 +368,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/storages/{}/scan": "扫描共享存储里的模型目录，分页（`cursor`）",
 
 	"POST /api/v1/telemetry/export/test": "用请求体里的草稿设置（同 PUT，不保存、不要求 `enabled`）发一个名为 `gpuworks test span` 的测试 span，只发一次不重试：200 `{ok, trace_id, traces_url, error}`，`ok=false` 时 `error` 是 Collector 的答复或连接错误；草稿本身不合法时同 PUT 的 400",
+
+	"POST /api/v1/tenants": "建租户：`{slug, name, admin?: {username, password?, display_name?}}`。给了 `admin` 时，在同一个事务里按 `POST /api/v1/users` 的规则建这个账号并让它成为新租户的管理员；任何一步被拒都什么也不建。返回 201 与租户，另带 `admin`（建出的账号，字段同账号列表；没有要求时为 `null`）",
 
 	"POST /api/v1/updates/prefetch": "登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、自动检测已关闭、或版本类型没有在线渠道时什么也不做，所以无论调用多频繁，server 对外的检查次数不变",
 

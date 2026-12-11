@@ -66,7 +66,12 @@ func (s *Store) AuthenticateUser(username, password string) (*User, error) {
 func (t *TenantStore) AuthenticateUser(username, password string) (*User, error) {
 	var u User
 	if err := t.users(t.db()).Where("username = ?", username).First(&u).Error; err != nil {
-		return nil, sessionLookupError(err)
+		err = sessionLookupError(err)
+		if errors.Is(err, ErrNotFound) {
+			// An unknown username takes as long as a wrong password.
+			auth.RefusePassword(password)
+		}
+		return nil, err
 	}
 	if !auth.VerifyPassword(password, u.PasswordHash) {
 		return nil, ErrNotFound

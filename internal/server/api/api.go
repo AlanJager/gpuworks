@@ -119,6 +119,15 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
 		})
+		// Tenants (ADR 0136 decision 11): tenants.manage, a platform
+		// administrator's, from a login session like the accounts.
+		r.Group(func(r chi.Router) {
+			r.Use(a.managementAuth, sessionOnly)
+			r.Get("/tenants", a.listTenants)
+			r.Post("/tenants", a.createTenant)
+			r.Get("/tenants/{id}", a.getTenant)
+			r.Patch("/tenants/{id}", a.renameTenant)
+		})
 		// Platform tokens are managed from a login session only, so no token
 		// can mint itself a wider one.
 		r.Group(func(r chi.Router) {

@@ -1037,6 +1037,10 @@ _Avoid_: 禁用动作、拒绝列表、权限授予
 ADR 0102（按租户的 `cards`、`gpu_memory_mib`、`deployments` 三个维度已实施，编译模块推送，`internal/server/countlimit` 与 `internal/server/pushstate/kind_count_limits.go`；按账号的行、其余维度与网关尚未实施）。限制类推送表 `count_limits` 的一行：某租户或（租户、账号）在一个封闭维度上的上限，多个推送方取最小；核心自己数用量，在意图、启动与网关处只拒绝新工作，从不驱逐。超出时写入回 `409 LIMIT_EXCEEDED`，启动以调度原因 `count_limit_reached` 等待。
 _Avoid_: 配额（易与可用性的 limits 混淆）、限流（只指网关的两个维度）
 
+**租户容量 — Tenant Capacity**:
+ADR 0136 决策 11.4（推送表已实施，`internal/server/pushstate/kind_tenant_capacity.go`；建租户时的判断随建租户的路由落地）。限制类推送表 `tenant_capacity`：这台安装最多能有多少个租户（默认租户在内），多个推送方取最小，带上那一方的拒绝通知；只限制新建，从不动已有的租户。
+_Avoid_: 租户配额、租户许可
+
 **资源范围 — Resource Scope**:
 ADR 0102（尚未实施）。限制类推送表 `resource_scope`：一个租户的部署能用的节点、模型、镜像与优先级类，按类取交集；某一类没写即全部可用，只收窄，范围变化不移动运行中的实例。
 _Avoid_: 资源池、可见范围（它不决定谁看得见什么）

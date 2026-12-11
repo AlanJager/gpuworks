@@ -47,6 +47,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w4a8-vllm-hygon-bw-tp2` | 同上，**但需要 DTK 26.10 一代的驱动** | 海光给出的 vLLM 0.28.1（DTK 26.10）W4A8 配方，逐个参数原样收录：`slimquant_w4a8` 权重、aiter MoE、boltops 稀疏注意力、MTP 3 个草稿 token、128K 上下文、前缀缓存。**本平台未验证**，详见下节 |
 | `bf16-vllm-flagos-hygon-bw-tp2` | 同上 | 同样两张卡、同样 BF16 权重，换成智源 FlagOS 这套栈：vLLM 0.32 + `vllm-plugin-FL` 平台插件 + FlagGems 算子库 + FlagTree 编译器，用 FlagRelease 为这张卡出的镜像与配套权重。**同卡数、同精度、不量化也不投机，单流 60.6 tok/s、峰值 2,043 tok/s，是上面 BF16 档的 2.1 倍与 4.4 倍**，GSM8K 全量 1,319 题 95.22%。插件把 20B 的 n-gram 表放在锁页主机内存（与 SGLang 相反，这里搬上卡没有收益），所以每卡权重只占 34.2 GiB，32K 上下文仍有 150 万 KV token、并发余量 45.9×。权重 config 用的是 Qwen4 发布名 `qwen4_moe`，镜像认的是预发布名 `qwen4_exp`，模板的 `pre_start_script` 注册一个精确匹配、幂等的别名；`--max-num-seqs` 从权重 README 的 64 提到 256（实测 +98% 吞吐）；不传 `--moe-backend`（插件接管 MoE，该参数静默失效）、不开 MTP（这套栈上是负收益） |
 | `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；启动约 1 分钟 |
+| `nvfp4-qwen4fast-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 4500 / 6000，sm120，x86-64） | [qwen4_fast](https://github.com/chenwainuo/qwen4_fast) v0.4.0（Apache-2.0）官方发行包：专为本模型写的 C++/CUDA 单卡引擎，配自带的 OpenAI 兼容服务（也提供 Anthropic Messages 与 Responses 接口）。权重是作者预打包的 `nvfp4/` 目录（ModelScope `gpuworks/Qwen4-35B-A3B-qwen4_fast` 为原样转存，41.5 GiB）：NVFP4 专家，`--fp6` 下注意力与共享权重 MXFP6/MXFP8、输出头精确 BF16，N-gram 表 FP8 锁页放主机内存（20.5 GB），DFlash2 投机解码，FP8 KV，上下文 256K。**一次只服务一个请求**，其余排队；没有前缀缓存，不读图片（图片会被忽略），没有 Prometheus 指标。单用户速度最高，约 40 秒就绪 |
+| `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
 
 ## 实测（RTX PRO 6000 Blackwell Server 96 GB，FP8，vLLM）
 
@@ -145,6 +147,36 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 真实文本（与上面 DFlash2 小节同一份 240 条数据集，开思考，平台评测，节点本地发压）：并发 1 单用户 **657 tok/s**（TPOT P50 1.52 ms，TTFT P50 101 ms，输出 504 tok/s），同卡 SGLang DFlash2 为 502 tok/s；并发 2 / 4 / 8 / 16 输出 659 / 877 / 1,190 / 1,718 tok/s（TPOT P50 1.9 / 2.7 / 4.1 / 5.8 ms），而 SGLang 在单张 5090 上只能跑 1 路。
 - GSM8K 全量 1319 题 96.74%（开思考，并发 8，用时 238 s），比 SGLang NVFP4 档位低约 1 个百分点：Basalt 的稠密层与输出头是 int8，官方对 BF16 的 KLD 为 0.072。
 - 贪心输出与是否开投机逐位一致（官方说明）；采样默认值取 checkpoint 的 temperature 1.0、top-p 0.95、top-k 20。
+
+## 实测（RTX 5090，qwen4_fast 0.4.0 与 Basalt 0.7.0 同机对比）
+
+2026-12-10，Vast RTX 5090 32 GB（驱动 610.57，400 W，AMD EPYC 9755，108 GB 内存）。两个引擎用同一台机器、同一套客户端轮流测：本机直连引擎的 HTTP 接口，贪心（temperature 0），关思考，除注明外单路。qwen4_fast 为模板参数（`--fp6 --kv fp8 --max-seq 262144`），Basalt 为其模板参数（`--kv int8 --ple-io ram --max-context 262144`）。
+
+| 负载（输出 token） | qwen4_fast `--fp6` | qwen4_fast `--fp4` | Basalt |
+| --- | ---: | ---: | ---: |
+| 代码（2048） | **903 tok/s** | 964 | 850 |
+| 结构化 JSON（2048） | **958** | 1,011 | 929 |
+| 改写函数（2048，大段复制） | **1,298** | 1,317 | 1,254 |
+| 散文（约 1,100） | **485** | — | 434 |
+| 对话（约 1,600） | **445** | 486 | 413 |
+| 开思考：代码 / 对话（4096） | **702 / 636** | — | 628 / 435 |
+| 并发 4 / 16 合计 | 836 / 863 | 928 / 917 | **1,529 / 2,776** |
+| 并发 16 首 token P50 | 17.6 s（排队） | 16.6 s | **0.89 s** |
+| 并发 32 / 64 合计 | 不支持并发 | — | **3,158 / 3,485** |
+| GSM8K 全量 1,319 题（关思考） | 96.29% | 95.38% | 96.36% |
+| GSM8K 前 300 题（开思考） | 98.00% | 98.33% | 97.33% |
+| HumanEval 164 题 pass@1 | 90.24% | 93.29% | 92.68% |
+| 约 94K token 输入的预填速度 | 17.4K tok/s | 18.1K | **27.4K** |
+
+- 单路 qwen4_fast 比 Basalt 快 4–8%，开思考的对话快 46%；`--fp4` 再快约 7%，准确率与 `--fp6` 互有高低，模板用作者默认的 `--fp6`。
+- qwen4_fast 的服务进程持有一把全局锁，一次只把一个请求交给引擎：并发 4 和 16 的合计吞吐与单路相同，首 token 随排队线性变长。Basalt 是连续批处理，16 路合计 2,776 tok/s、64 路 3,485 tok/s。多人共用或批量任务用 Basalt。
+- qwen4_fast 没有前缀缓存：同一段 94K token 输入连发两次，第二次首 token 仍是 5.4 s。
+- 两者的工具调用、思考分离、停止串、Anthropic Messages 接口都正常。qwen4_fast 收到图片时不报错而是忽略图片；Basalt 读图要加 `--vision dynamic`（模板默认关）。
+- 显存：qwen4_fast 启动即占 29.4 / 31.4 GiB（权重、256K 的 FP8 KV、CUDA graph 一次分配），另需 20.5 GB 锁页主机内存；Basalt 首个请求时加载，约 25 GB 显存，KV 按需增长，主机内存约 11 GiB。
+
+- 24 GB 档位：2026-12-10 在 Vast RTX 4090（300 W，驱动 610.57，AMD EPYC 9654）上从平台部署（权重来自 ModelScope），经网关单路代码 627 / JSON 641 / 对话 343 tok/s，HumanEval 90.24%，约 94K token 的大海捞针 TTFT 8.7 s（预填约 1.1 万 tok/s）；原生测 GSM8K 全量 96.44%（关思考）、前 300 题 98.33%（开思考）。256K INT4 KV 也放得下（21.6 GiB），但长上下文回答里混进了一个 `</think>`，档位用 128K INT8。
+- 经平台网关的数字与直连一致：5090 上 qwen4_fast 单路代码 904 tok/s、HumanEval 90.24%，Basalt 64 路合计 3,517 tok/s。
+- 作者公布的 5090「1,480 tok/s」是 HumanEval-164 用作者 `tools/eval_accuracy.py`（`--fp4`，助手回复预填代码块、引擎内部计时）测出的平均值；同一张卡上原样复现为 `--fp4` 1,486.5、`--fp6` 1,370.8 tok/s（作者 1,480.4 / 1,370.9）。上表是经 HTTP 的另一组负载，数字不可直接对比。
 
 ## H20-3e 单卡实测 · vLLM DFlash2 与 MTP
 

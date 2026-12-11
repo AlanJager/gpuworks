@@ -149,6 +149,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Plugins.Upgrade":               memberNone,
 	"Extensions.Plugins.WriteMetrics":          memberNone,
 	"Extensions.Restrictions":                  memberNone,
+	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
@@ -319,6 +320,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
 	"Server.LoopbackURL":                       memberNone,
+	"Server.RaiseDataFileTenancy":              memberNone, // this server's own files
 	"Server.ReleaseRefusedByData":              memberNone,
 	"Server.Restart":                           memberNone,
 	"Server.RollbackResult":                    memberNone,

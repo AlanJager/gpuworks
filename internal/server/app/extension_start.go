@@ -213,6 +213,7 @@ func (set *extensionSet) apiDeps() (api.ExtensionDeps, error) {
 	// learns which actions the compiled extensions' routes take.
 	if state := set.state.Load(); state != nil {
 		deps.Restrictions, deps.RouteActions = state.ActionRestrictions, state.SetExtensionActions
+		deps.TenantCapacity = func() *store.TenantLimit { return tenantLimit(state.TenantCapacity()) }
 	}
 	return deps, nil
 }
@@ -269,3 +270,12 @@ func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
 func (r signInRedeemer) BindingKey() []byte { return r.key }
 
 func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
+
+// tenantLimit is pushed state's tenant capacity as the store judges a
+// creation against it; nil limits nothing.
+func tenantLimit(c *pushstate.TenantCapacity) *store.TenantLimit {
+	if c == nil {
+		return nil
+	}
+	return &store.TenantLimit{Max: c.Max, Refuse: c.Refuse}
+}

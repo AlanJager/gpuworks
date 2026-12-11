@@ -106,6 +106,7 @@ served PATCH /api/v1/security/settings
 served PATCH /api/v1/storages/settings
 served PATCH /api/v1/storages/{id}
 served PATCH /api/v1/storages/{id}/node-overrides
+served PATCH /api/v1/tenants/{id}
 served PATCH /serve/*
 served PATCH /v1/*
 served POST /*
@@ -237,6 +238,7 @@ served POST /api/v1/storages/{id}/import
 served POST /api/v1/storages/{id}/remount
 served POST /api/v1/storages/{id}/scan
 served POST /api/v1/telemetry/export/test
+served POST /api/v1/tenants
 served POST /api/v1/updates/prefetch
 served POST /api/v1/updates/server
 served POST /api/v1/updates/server/upload

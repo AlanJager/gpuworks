@@ -15,8 +15,8 @@ import UpdateNotice from "./components/UpdateNotice";
 import NoticeBell from "./components/NoticeBell";
 import AssistantPanel from "./assistant/AssistantPanel";
 import { AssistantProvider, useAssistant } from "./assistant/AssistantContext";
-import { Navigate, Route, Routes, useLocation } from "react-router-dom";
-import { Suspense, useState } from "react";
+import { Navigate, Route, Routes, useLocation, useNavigate } from "react-router-dom";
+import { Suspense, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SessionBoundary from "./components/SessionBoundary";
 import ClusterUpgradeBoundary from "./components/ClusterUpgradeScreen";
@@ -66,6 +66,7 @@ const CloudProvidersPage = lazyPage(() => import("./pages/CloudProvidersPage"));
 const SettingsPage = lazyPage(() => import("./pages/SettingsPage"));
 const LogsPage = lazyPage(() => import("./pages/LogsPage"));
 const NotFoundPage = lazyPage(() => import("./pages/NotFoundPage"));
+const TenantsPage = lazyPage(() => import("./pages/TenantsPage"));
 const ImagesPage = lazyPage(() => import("./pages/ImagesPage"));
 const StoragePage = lazyPage(() => import("./pages/StoragePage"));
 const NetworksPage = lazyPage(() => import("./pages/networks/NetworksPage"));
@@ -76,13 +77,23 @@ const PlaygroundPage = lazyPage(() => import("./pages/playground/PlaygroundPage"
 
 
 export default function App() {
+  const navigate = useNavigate();
+  // After signing out, a tenant's user lands on their tenant's sign-in page,
+  // the path /auth/me gave; the default tenant's /login keeps the address.
+  const signedOut = useCallback((signInPath?: string) => {
+    signOutPlayground();
+    // The default tenant's page is where the console already goes; only a
+    // path of this console is followed.
+    if (signInPath && signInPath !== "/login" && signInPath.startsWith("/") && !signInPath.startsWith("//")) navigate(signInPath, { replace: true });
+  }, [navigate]);
   return (
     <ClusterUpgradeBoundary>
       <FeedbackHost />
-      <SessionBoundary onLogout={signOutPlayground}>
+      <SessionBoundary onLogout={signedOut}>
         {(logout) => <AppErrorBoundary>
           <Routes>
             <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
             {/* The terminal uses the full viewport and shares the session gate. */}
             <Route path="/nodes/:uuid/terminal" element={<Suspense fallback={<PageLoading />}><TerminalPage /></Suspense>} />
             <Route path="*" element={<AuthenticatedShell onLogout={logout} />} />
@@ -135,6 +146,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
           <Routes>
             <Route path="/" element={<Navigate to="/dashboard" replace />} />
             <Route path="/login" element={<Navigate to="/dashboard" replace />} />
+            <Route path="/t/:slug/login" element={<Navigate to="/dashboard" replace />} />
             <Route path="/dashboard" element={<DashboardPage />} />
             <Route path="/monitor" element={<MonitorPage />} />
             <Route path="/monitor/d/:id" element={<ServiceMonitorPage />} />
@@ -168,6 +180,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
             <Route path="/apikeys" element={<APIKeysPage />} />
             <Route path="/logs" element={<LogsPage />} />
             <Route path="/settings" element={<SettingsPage />} />
+            <Route path="/tenants" element={<TenantsPage />} />
             {/* Console extensions' pages (ui/src/extensions); none in the community build. */}
             {extensionRoutes().map((route) => (
               <Route key={route.path} path={route.path} element={<ExtensionRoutePage route={route} notFound={<NotFoundPage />} />} />
