@@ -510,6 +510,8 @@ elif command -v hy-smi >/dev/null 2>&1 && out="$(hy-smi -L 2>&1 || hy-smi 2>&1)"
   printf '%s\n' "$out" | head -20
 elif command -v amd-smi >/dev/null 2>&1 && out="$(amd-smi list 2>&1 || amd-smi 2>&1)"; then
   printf '%s\n' "$out" | head -20
+elif command -v mthreads-gmi >/dev/null 2>&1 && out="$(mthreads-gmi -L 2>&1)"; then
+  printf '%s\n' "$out" | head -20
 elif out="$(` + accelerator.KunlunPrecheckCommand + `)"; then
   printf '%s\n' "$out" | head -20
 else

@@ -79,12 +79,12 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 			seriesOf[version.Name] = series
 		}
 	}
-	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
+	wantSeries := "Basalt · CUDA,Hyperflare · CUDA,MLX Audio · Metal,MLX-VLM · Metal,SGLang · CANN,SGLang · CUDA,SGLang · DTK,SGLang · HGGC,SGLang · XRE,Strata · CUDA,System One · CUDA,llama.cpp · Metal,qwen4_fast · CUDA,vLLM Omni · CANN,vLLM Omni · CUDA,vLLM Omni · MUSA,vLLM · CANN,vLLM · CUDA,vLLM · DTK,vLLM · HGGC,vLLM · MUSA,vLLM · Metal,vLLM · ROCm,vLLM · XRE"
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 60 {
-		t.Fatalf("versions = %d, want 60", len(versions))
+	if len(versions) != 62 {
+		t.Fatalf("versions = %d, want 62", len(versions))
 	}
 	for name, version := range versions {
 		dgpu := version.Capabilities.DGPU

@@ -169,7 +169,24 @@
         "docker"
       ],
       "features": []
+    },
+    {
+      "id": "mthreads",
+      "brand": "Moore Threads",
+      "frameworks": [
+        "musa"
+      ],
+      "runtimes": [
+        "docker",
+        "nerdctl",
+        "udocker"
+      ],
+      "features": [
+        "engine_sleep",
+        "prefill_decode_disaggregation",
+        "pipeline_parallelism"
+      ]
     }
   ],
-  "total": 9
+  "total": 10
 }

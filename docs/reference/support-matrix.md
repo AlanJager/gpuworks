@@ -42,6 +42,7 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation`、`cpu_weight_offload` | 无 |
 | Iluvatar | `corex` | `ixsmi` | `linux/amd64` | `docker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
+| Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`、`nerdctl`、`udocker` | `multi_node`、`kv_disk_tier`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 <!-- declared-support:end -->
 
 修改定义后用 `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/` 重新生成，再用 `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md` 记下本页新的来源哈希，否则翻译检查会报这一节已变。
@@ -118,6 +119,7 @@ agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 
 | PPU | `ppu-smi topo -m` | 链路矩阵（ICN# 为高速互联） |
 | 昆仑芯 | `xpu-smi topo -m` | 链路矩阵（XL 即 XPULink 为高速互联）与 CPU 亲和性 |
 | 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
+| 摩尔线程 | `mthreads-gmi topo -m` | 链路矩阵（MT# 与同卡双芯 INT 为高速互联，另有 SPB/MPB/HPB/NODE/SYS）与 CPU 亲和性；不支持 `topo -m` 时回退为各卡的 NUMA 分组 |
 | AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
 | Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
 

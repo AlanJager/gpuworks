@@ -126,5 +126,9 @@ var catalog = func() []GPU {
 	result = append(result, domestic(accelerator.VendorHygon, "Hygon K100", "Hygon K500", "Hygon BW1000", "Hygon BW1100")...)
 	result = append(result, domestic(accelerator.VendorPPU, "PPU ZW810E", "PPU M890")...)
 	result = append(result, GPU{Vendor: accelerator.VendorKunlunxin, Name: "Kunlunxin P800 PCIe", Category: CategoryDomestic, Architecture: "KL3"})
+	// MTT S4000: measured on real hardware (mp_22, 48 GiB). The other
+	// products of the line are not listed, because nothing has been read
+	// off one of them.
+	result = append(result, GPU{Vendor: accelerator.VendorMooreThreads, Name: "MTT S4000", Category: CategoryDomestic, Architecture: "MP_22", ArchID: "mp_22"})
 	return result
 }()

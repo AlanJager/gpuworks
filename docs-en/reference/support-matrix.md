@@ -42,6 +42,7 @@ The table below is generated from each vendor's definition (`internal/accelerato
 | Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation`, `cpu_weight_offload` | none |
 | Iluvatar | `corex` | `ixsmi` | `linux/amd64` | `docker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
+| Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`, `nerdctl`, `udocker` | `multi_node`, `kv_disk_tier`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 <!-- declared-support:end -->
 
 After changing a definition, regenerate it with `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/`, then record this page's new source hash with `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md`; otherwise the translation check reports the section as changed.
@@ -119,6 +120,7 @@ The agent reports the vendor tool's topology output with each node status (every
 | PPU | `ppu-smi topo -m` | Link matrix (ICN# is high-speed) |
 | Kunlun | `xpu-smi topo -m` | Link matrix (XL, XPULink, is high-speed) and CPU affinity |
 | Hygon | The Link Type table and per-card NUMA lines of `hy-smi --showtopo` | Link matrix: XGMI and HSW (through the HSL switches, as on 8-card BW hosts) are high-speed; `PCIE` does not say the path, so it is classed by the two cards' NUMA nodes as within one NUMA node (NODE) or across CPUs (SYS). An hy-smi without `--showtopo` gives NUMA groups only |
+| Moore Threads | `mthreads-gmi topo -m` | Link matrix (MT# and intra-card INT are high-speed; also SPB/MPB/HPB/NODE/SYS) and CPU affinity; falls back to NUMA groups when `topo -m` is unavailable |
 | AMD | No link matrix | The cards' NUMA groups only |
 | Apple | Not collected | One unified-memory card, no inter-card topology |
 
@@ -160,7 +162,7 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: b90b59092a29cdd91f9d873c517f5c2a5d09efe8283d2b04a7e1f178c62ffef9 # Vendor Support Matrix -->
 
-<!-- translation-source-sha256: f863e6d67a1525816124faf6cff081707c22860780d292378020f87fe8be33b6 ## Support Declared in the Definitions -->
+<!-- translation-source-sha256: 6caa55e7ad439fb4fdc3b55d74afd8ff1b95b9d0b89cad97f1238db57d257d17 ## Support Declared in the Definitions -->
 
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
 
@@ -174,6 +176,6 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
 
-<!-- translation-source-sha256: e6d86338ff444e7e41e32daf492289e3f879e175041594383eb3fcc0d2c117a5 ## Inter-card Topology -->
+<!-- translation-source-sha256: 81e9ea82c7c583b54feb422656b04a1a39a2767481d94e8edb435ea0dac0acf2 ## Inter-card Topology -->
 
 <!-- translation-source-sha256: d00c2a58e70ba70b69cf9e58cacffd44dda830a3706a993446f26e49935a1520 ## GPU Models and Architectures -->
