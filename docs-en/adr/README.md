@@ -808,7 +808,7 @@ Metering facts: token usage and a new `card_time_hourly` (per tenant, owning acc
 
 [Decision record](0103-metering-facts.md) · 2026-12-02
 
-**Status** Accepted (2026-12-09, the owner answered Q0–Q7), not yet implemented; addendum (2026-12-04, ADR 0120) confirmed
+**Status** Accepted (2026-12-09, the owner answered Q0–Q7), partly implemented (steps 1–2); addendum (2026-12-04, ADR 0120) confirmed
 
 ## ADR 0104
 
@@ -1312,7 +1312,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: fdc6d5e4fe2dee49581ea693de40f91c9e73744f0af89140f850da40fa2dc4c9 ## ADR 0102 -->
 
-<!-- translation-source-sha256: 507d721eac9fe539ff95e6982a3bd858a7a823ea98461694ba94143cdc0c7e9d ## ADR 0103 -->
+<!-- translation-source-sha256: 843f1fc26e7f90db78c80e73b4ee0792bb0a559c8c5cd0275dd9c513e37ac3a9 ## ADR 0103 -->
 
 <!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
 
