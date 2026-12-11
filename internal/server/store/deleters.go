@@ -130,6 +130,8 @@ var deleters = []deleter{
 			{"deleted_deployments", "id", rowsKept, "the names the deletion writes, for the usage and statistics it leaves"},
 			{"usage_hourly", "deployment_id", rowsKept, "usage history; retention removes it"},
 			{"usage_daily", "deployment_id", rowsKept, "usage history; retention removes it"},
+			{"card_time_hourly", "deployment_id", rowsKept, "metered card time: written under the tenant and owner it was sampled with and never rewritten when the deployment goes (ADR 0103 decision 1); no retention removes it yet (ADR 0103 step 3)"},
+			{"card_time_daily", "deployment_id", rowsKept, "metered card time: written under the tenant and owner it was sampled with and never rewritten when the deployment goes (ADR 0103 decision 1); no retention removes it yet (ADR 0103 step 3)"},
 			{"model_files", "download_deployment_id", rowsKept, "says which service started or withdrew a download, which a deleted deployment's id still answers"},
 			{"benchmark_runs", "deployment_id", rowsKept, "a benchmark's record outlives what it measured"},
 		},

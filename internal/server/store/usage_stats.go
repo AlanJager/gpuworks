@@ -29,20 +29,22 @@ import (
 //
 // Ownership: tenant.
 type UsageHourly struct {
-	HourMS int64 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:2;index:idx_usage_hourly_tenant_hour,priority:2"`
+	HourMS int64 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:2;index:idx_usage_hourly_tenant_page,priority:2"`
 	// TenantID is the tenant the requests acted in (ADR 0099 decisions 1
 	// and 4): their key's, the playground account's, the default tenant's
 	// for a request the gateway accepted without a key. It is in the
 	// primary key, which is the upsert's conflict target, so a row never
 	// adds up two tenants' usage, even of a key id a snapshot restore gave
 	// out again (ADR 0099 decision 3). No default (ADR 0094 decision 6).
-	// idx_usage_hourly_tenant_hour reads one tenant's hours in order.
-	TenantID     TenantID `gorm:"primaryKey;autoIncrement:false;not null;check:tenant_id > 0;index:idx_usage_hourly_tenant_hour,priority:1"`
-	APIKeyID     uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:1"`
-	UserID       uint     `gorm:"primaryKey;autoIncrement:false"`
-	DeploymentID uint     `gorm:"primaryKey;autoIncrement:false"`
+	// idx_usage_hourly_tenant_page reads one tenant's hours in the order of
+	// the rest of the primary key, the order a metering page goes in
+	// (migration 318, ADR 0103 decision 1).
+	TenantID     TenantID `gorm:"primaryKey;autoIncrement:false;not null;check:tenant_id > 0;index:idx_usage_hourly_tenant_page,priority:1"`
+	APIKeyID     uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_key,priority:1;index:idx_usage_hourly_tenant_page,priority:3"`
+	UserID       uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_tenant_page,priority:4"`
+	DeploymentID uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_tenant_page,priority:5"`
 	// Source is uxrecord.Source: 0 the /v1 gateway, 1 the playground.
-	Source      uint8 `gorm:"primaryKey;autoIncrement:false"`
+	Source      uint8 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_hourly_tenant_page,priority:6"`
 	UsageCounts `gorm:"embedded"`
 }
 
@@ -53,14 +55,14 @@ func (UsageHourly) TableName() string { return "usage_hourly" }
 //
 // Ownership: tenant.
 type UsageDaily struct {
-	Day int32 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:2;index:idx_usage_daily_tenant_day,priority:2"`
+	Day int32 `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:2;index:idx_usage_daily_tenant_page,priority:2"`
 	// TenantID is its hours' tenant, in the primary key as on UsageHourly.
-	// idx_usage_daily_tenant_day reads one tenant's days in order.
-	TenantID     TenantID `gorm:"primaryKey;autoIncrement:false;not null;check:tenant_id > 0;index:idx_usage_daily_tenant_day,priority:1"`
-	APIKeyID     uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:1"`
-	UserID       uint     `gorm:"primaryKey;autoIncrement:false"`
-	DeploymentID uint     `gorm:"primaryKey;autoIncrement:false"`
-	Source       uint8    `gorm:"primaryKey;autoIncrement:false"`
+	// idx_usage_daily_tenant_page reads one tenant's days in page order.
+	TenantID     TenantID `gorm:"primaryKey;autoIncrement:false;not null;check:tenant_id > 0;index:idx_usage_daily_tenant_page,priority:1"`
+	APIKeyID     uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_key,priority:1;index:idx_usage_daily_tenant_page,priority:3"`
+	UserID       uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_tenant_page,priority:4"`
+	DeploymentID uint     `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_tenant_page,priority:5"`
+	Source       uint8    `gorm:"primaryKey;autoIncrement:false;index:idx_usage_daily_tenant_page,priority:6"`
 	UsageCounts  `gorm:"embedded"`
 }
 
@@ -89,6 +91,13 @@ func (c UsageCounts) Rollup() rollup.Usage {
 // Ownership: platform.
 type UsageRolledDay struct {
 	Day int32 `gorm:"primaryKey;autoIncrement:false"`
+	// CardSamples is how many minutes of the day the scheduling leader
+	// sampled card time in, to be summed from its hours' periods when the
+	// day is rolled up after every one of them closed (ADR 0103 decision 2,
+	// implementation step 3; nothing writes it before that step), so the
+	// day's coverage outlives its hours. Nil for a day that is no metering
+	// day: before metering began, or the day it began in.
+	CardSamples *int64
 }
 
 func (UsageRolledDay) TableName() string { return "usage_rolled_days" }
@@ -126,10 +135,11 @@ type DeletedDeployment struct {
 }
 
 // createOperationsUsage is migration 170. It builds the usage tables in their
-// shapes before migration 273 gave them their tenant (usage_tenants), and
+// shapes before migration 273 gave them their tenant (usage_tenants),
+// usage_rolled_days before migration 318 gave it card_samples, and
 // deleted_deployments in its shape before migration 265.
 func createOperationsUsage(db *gorm.DB) error {
-	return db.AutoMigrate(&usageHourlyBeforeTenants{}, &usageDailyBeforeTenants{}, &UsageRolledDay{}, &UsageRollupState{}, &deletedDeploymentBeforeTenants{})
+	return db.AutoMigrate(&usageHourlyBeforeTenants{}, &usageDailyBeforeTenants{}, &usageRolledDayBeforeMetering{}, &UsageRollupState{}, &deletedDeploymentBeforeTenants{})
 }
 
 // AddUsage adds a delta to the hour rows in one transaction, each tenant's

@@ -87,7 +87,7 @@ No installation has a second tenant today, and no code can create one. Until one
    | Interfaces to create, disable and manage tenants | Step 3 | With one tenant there is nothing to manage |
    | One database per tenant | Not done, unless physical isolation is a hard requirement | Platform-owned data must span tenants, so it could only be a hybrid of "tenant-owned data in separate databases, platform-owned data shared", decided at installation time, not switched at runtime; with isolation at the Store boundary it is just an implementation behind the handle |
 
-9. **The constraints apply to all new code from this ADR on**, regardless of implementation progress. Every existing core entity type (87 in `internal/server/store`, plus `Tenant` from step 1; 2 in `store/zstack/cloud`; plus the pushed-state tables of `store/pstate`) is in exactly one of the three lists below, and the lists are closed ([ADR 0099](0099-resource-ownership-classified.md) decision 1 has classified the types "classified in step 2": `APIKeyDeployment` and 7 other types became child tables that take their tenant from the parent row, 18 became platform-owned data, and `ClientRequestClaim` was deleted; the current lists by type are in `scripts/check_architecture.sh`, 88 types in `store` today; the lists below are kept as this ADR wrote them):
+9. **The constraints apply to all new code from this ADR on**, regardless of implementation progress. Every existing core entity type (87 in `internal/server/store`, plus `Tenant` from step 1; 2 in `store/zstack/cloud`; plus the pushed-state tables of `store/pstate`) is in exactly one of the three lists below, and the lists are closed ([ADR 0099](0099-resource-ownership-classified.md) decision 1 has classified the types "classified in step 2": `APIKeyDeployment` and 7 other types became child tables that take their tenant from the parent row, 18 became platform-owned data, and `ClientRequestClaim` was deleted; the current lists by type are in `scripts/check_architecture.sh`, 92 types in `store` today, of which `CardTimeHourly` and `CardTimeDaily`, added by [ADR 0103](0103-metering-facts.md), are tenant data storing the tenant, and `MeteringPeriod` and `MeteringWriter` are platform data; the lists below are kept as this ADR wrote them):
    - **Tenant-owned data, step decided**: `User`, `UserIdentity` (step 1); `APIKey`, `APIKeyDeployment` (step 2); `ManagementSession`, `PlatformToken`, `SignInTicket` (step 3).
    - **Platform-owned data**:
      - Nodes, hardware and access to nodes: `Node`, `GPU`, `CardHealthEpisode`, `DeletedNode`, `AgentUpgradeRun`, `AgentUpgradeItem`, `NodeSSHCredential`, `PlatformSSHKey`.
@@ -139,7 +139,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: 77d69deb5844761b7de8f4af68941906614b0f0ac7d2b7bd605886577ebec474 ## Decision -->
+<!-- translation-source-sha256: 9bc35184fd8b21850526a7a9f3ee686f3ac70bf6d0a8d77f8dc8ae192744ec32 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 
