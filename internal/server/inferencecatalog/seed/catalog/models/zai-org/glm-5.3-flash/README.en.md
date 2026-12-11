@@ -138,7 +138,7 @@ checked against the ARM64 image's sources and refuses to start on different ones
 
 ## Hygon BW1000 profiles (4-card W4A8 + EAGLE / 8-card W8A8 + DFlash2)
 
-Both profiles use the pre-patched `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2` image (publicly pullable from Docker Hub, quay.io, and Huawei SWR), bundling HCU fused mHC pre/post kernels, HCU `FusedRMSNormGated`, BW1000 `E=36, N=2048` W8A8 MoE tuning tables, BF16-MFMA fused Hadamard-128 + standard TP+EP W4A8 DeepGEMM dispatch, and HCU NextN quantization prefix fixes:
+Both profiles use the pre-patched `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` image (publicly pullable from Docker Hub, quay.io, and Huawei SWR), bundling HCU fused mHC pre/post kernels, HCU `FusedRMSNormGated`, BW1000 `E=36, N=2048` W8A8 MoE tuning tables, BF16-MFMA fused Hadamard-128 + standard TP+EP W4A8 DeepGEMM dispatch, and HCU NextN quantization prefix fixes:
 
 | Profile | Hardware & Weights | Single-stream decode (chat / code / math) | 32-conc aggregate throughput | Accuracy & Long-context |
 | --- | --- | --- | --- | --- |

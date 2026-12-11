@@ -30,7 +30,7 @@
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | 同一引擎与权重，用配方的极速档（`--profile max-speed`）：FP4 解码权重、专家裁剪、放宽的草稿门控。各并发吞吐约为无损档的 1.6–1.9 倍；输出不再精确（HumanEval 94.5%，无损档 97.6%） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，每节点 1 卡，**环形组网（无交换机）** | 同一引擎与权重，走 pico 的有线环形组网（`--topology ring`）：无交换机，4 根点对点线缆；不带引擎的两个仅交换机适用的开关（`DSGB10_RING_DIRECT`、`DSGB10_RING_RSBAL`）。已用 pico 自己的环形 fleet 文件做单元测试，**尚未在真机上验证** |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | Hyperflare 官方 `gb202` 核心：TP4，64 个并发槽，DSpark 7 个草稿 token，1M 上下文，文本与图片；Engram 表放主机内存（需要约 260 GiB 主机内存）；单用户代码约 680 token/s，见下文实测 |
-| `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23 `dtk26.04-sglang0.5.23-r2`：W4A8 量化、189 GiB Engram 主机内存卸载、DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5 与完整 Draft CUDA Graph，支持 Radix 前缀缓存，见下文实测 |
+| `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23 `dtk26.04-sglang0.5.23-r3`：W4A8 量化、189 GiB Engram 主机内存卸载、DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5 与完整 Draft CUDA Graph，支持 Radix 前缀缓存，见下文实测 |
 
 H200 × 4 的两个 SGLang 配方是本平台补充的组合，所用开关均来自上游文档。
 
@@ -169,7 +169,7 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 
 ## 海光 BW1000（8 卡 W4A8 + Engram 卸载 + DSPARK）
 
-`w4a8-sglang-hygon-bw-dp8-dspark` 面向单机 8 × 64 GiB 海光 BW1000（`gfx936`，全互联 HSW，主机内存建议 ≥ 384 GiB）。权重 `hygon/DeepSeek-V4.1-Flash-1017-Channel-INT4-w4a8` 总计 458.77 GiB，其中 189.13 GiB Engram 表卸载至主机内存，269.61 GiB 主干与注意力权重在 DP8+EP8 下每卡占 48.34 GiB 目标权重与 1.68 GiB DSPARK 草稿权重（合计 50.02 GiB/卡，故 4 卡 64 GiB 物理容量无法容纳）。镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2` 内置了为 `gfx936` 编译的 `_dsv41_int8_ops.so` hipBLASLt INT8 投影算子、DSPARK `mhc_stream_mean` 补丁与 LightOp 稀疏预填充兼容保护。
+`w4a8-sglang-hygon-bw-dp8-dspark` 面向单机 8 × 64 GiB 海光 BW1000（`gfx936`，全互联 HSW，主机内存建议 ≥ 384 GiB）。权重 `hygon/DeepSeek-V4.1-Flash-1017-Channel-INT4-w4a8` 总计 458.77 GiB，其中 189.13 GiB Engram 表卸载至主机内存，269.61 GiB 主干与注意力权重在 DP8+EP8 下每卡占 48.34 GiB 目标权重与 1.68 GiB DSPARK 草稿权重（合计 50.02 GiB/卡，故 4 卡 64 GiB 物理容量无法容纳）。镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` 内置了为 `gfx936` 编译的 `_dsv41_int8_ops.so` hipBLASLt INT8 投影算子、DSPARK `mhc_stream_mean` 补丁与 LightOp 稀疏预填充兼容保护。
 
 通过设置 `--max-total-tokens 524288`（8 卡合计 420 万 KV tokens），释放约 2.54 GiB 显存以同时开启 **0.51 GiB DSPARK Draft CUDA Graph** 与 30K+ 长上下文预填充工作区，并开启 Radix 前缀缓存与 `--max-running-requests 128`。
 

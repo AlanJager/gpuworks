@@ -1228,7 +1228,7 @@ specs:
 # Eight Hygon BW (gfx936, 64 GiB/card) with W4A8 channelwise INT4 MoE / INT8
 # attention weights, 189 GiB Engram tables offloaded to host RAM (per_rank
 # HSA IPC layout), DP8+EP8 DeepEP + DeepGEMM + DSPARK (block size 5) on
-# gpuworks-runner:dtk26.04-sglang0.5.23-r2. Capping --max-total-tokens 524288
+# gpuworks-runner:dtk26.04-sglang0.5.23-r3. Capping --max-total-tokens 524288
 # per rank (4.2M total KV tokens) preserves headroom for the 0.51 GiB DSpark
 # draft decode CUDA graph and 30K+ sparse prefill workspace. Measured on 8x
 # BW1000: 67.2-105.7 tok/s single stream (2.06x-3.24x over non-DSPARK),
@@ -1239,10 +1239,10 @@ specs:
   display_name_en: Hygon BW · W4A8 · 8 cards · Engram offload · DSPARK
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   weights:
     quantization: w4a8
     sources:

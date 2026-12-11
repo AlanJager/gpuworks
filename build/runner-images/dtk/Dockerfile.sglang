@@ -35,7 +35,7 @@ RUN <<EOF
     fi
 EOF
 
-## diffusion 依赖（仅当 REQUIRES 包含 diffusion 时安装，避免 0.5.23 档改动厂商基础依赖）
+## diffusion 依赖（仅当 REQUIRES 包含 diffusion 时按缺补装，避免覆盖厂商基础包）
 RUN <<EOF
     set -eux
     case " ${REQUIRES} " in

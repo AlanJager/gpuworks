@@ -738,7 +738,7 @@ specs:
   shm_bytes: 536870912000
 # Eight Hygon BW (gfx936, 64 GiB/card) with W8A8 INT8 weights plus incoai's
 # DFlash2 block-diffusion draft (block size 8) on the pre-patched
-# gpuworks-runner:dtk26.04-sglang0.5.23-r2 image (fused HCU mHC pre/post,
+# gpuworks-runner:dtk26.04-sglang0.5.23-r3 image (fused HCU mHC pre/post,
 # HCU FusedRMSNormGated, BW1000 E=36 N=2048 W8A8 MoE tuning configs, KDA/kpool
 # fixes). Native HSW CustomAllreduce (--custom-all-reduce-backend native)
 # replaces AiterCustomAllreduce. Measured on 8x BW1000: 59.5 tok/s chat /
@@ -749,10 +749,10 @@ specs:
   display_name_en: Hygon BW · W8A8 · 8 cards · 128K · DFlash2
   scenario: latency
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   weights:
     quantization: w8a8
     sources:
@@ -848,7 +848,7 @@ specs:
       mode: stream
 # Four Hygon BW (gfx936, 64 GiB/card) with W4A8 INT4/INT8 dynamic weights and
 # built-in EAGLE/MTP speculative decoding (layer 45) on
-# gpuworks-runner:dtk26.04-sglang0.5.23-r2. The checkpoint applies a block-128
+# gpuworks-runner:dtk26.04-sglang0.5.23-r3. The checkpoint applies a block-128
 # Sylvester Hadamard transform to routed expert down_proj inputs (declared under
 # kunlun_online_transforms); SGLANG_W4A8_MOE_DOWN_HADAMARD_SIZE=128 activates
 # the fused BF16-MFMA SiLU*up+H128+INT8 quant kernel in standard TP4+EP4
@@ -860,10 +860,10 @@ specs:
   display_name_en: Hygon BW · W4A8 · 4 cards · 64K · EAGLE speculative
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3
   weights:
     quantization: w4a8
     sources:

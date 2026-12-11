@@ -173,7 +173,7 @@ Undeclared AMD, Hygon, PPU and Apple combinations are outside this template's co
 
 ## Hygon BW1000 (8-card W4A8 + Engram offload + DSPARK)
 
-`w4a8-sglang-hygon-bw-dp8-dspark` targets a single node with 8 × 64 GiB Hygon BW1000 (`gfx936`, full-mesh HSW, >= 384 GiB host RAM recommended). The `hygon/DeepSeek-V4.1-Flash-1017-Channel-INT4-w4a8` checkpoint totals 458.77 GiB, offloading 189.13 GiB of Engram tables to host RAM while placing 48.34 GiB target + 1.68 GiB DSPARK draft weights per card under DP8+EP8 (50.02 GiB/card, so 4 × 64 GiB cards cannot fit the 269.61 GiB backbone). The `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2` image ships the compiled `gfx936` `_dsv41_int8_ops.so` hipBLASLt INT8 projection operators, DSPARK `mhc_stream_mean` fix, and LightOp sparse-prefill compatibility guard.
+`w4a8-sglang-hygon-bw-dp8-dspark` targets a single node with 8 × 64 GiB Hygon BW1000 (`gfx936`, full-mesh HSW, >= 384 GiB host RAM recommended). The `hygon/DeepSeek-V4.1-Flash-1017-Channel-INT4-w4a8` checkpoint totals 458.77 GiB, offloading 189.13 GiB of Engram tables to host RAM while placing 48.34 GiB target + 1.68 GiB DSPARK draft weights per card under DP8+EP8 (50.02 GiB/card, so 4 × 64 GiB cards cannot fit the 269.61 GiB backbone). The `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` image ships the compiled `gfx936` `_dsv41_int8_ops.so` hipBLASLt INT8 projection operators, DSPARK `mhc_stream_mean` fix, and LightOp sparse-prefill compatibility guard.
 
 Capping `--max-total-tokens 524288` per rank (4.2M total KV tokens across 8 cards) frees ~2.54 GiB per card to enable the **0.51 GiB DSPARK draft CUDA graph** and 30K+ sparse prefill workspace, paired with Radix prefix caching and `--max-running-requests 128`.
 

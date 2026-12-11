@@ -137,7 +137,7 @@ ACLGraph（捕获 1/2/4/8/16/32），保留异步调度和共享专家多流重�
 
 ## 海光 BW1000（4 卡 W4A8 + EAGLE / 8 卡 W8A8 + DFlash2）
 
-基于预打补丁的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r2` 镜像（支持 Docker Hub、quay.io 与华为 SWR 公网匿名拉取，内置 HCU 融合 mHC、HCU `FusedRMSNormGated`、BW1000 `E=36, N=2048` W8A8 MoE 调优表、BF16-MFMA 融合 Hadamard-128 与标准 TP+EP W4A8 DeepGEMM、以及 HCU NextN 量化前缀修复），提供 4 卡与 8 卡两档实测配方：
+基于预打补丁的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` 镜像（支持 Docker Hub、quay.io 与华为 SWR 公网匿名拉取，内置 HCU 融合 mHC、HCU `FusedRMSNormGated`、BW1000 `E=36, N=2048` W8A8 MoE 调优表、BF16-MFMA 融合 Hadamard-128 与标准 TP+EP W4A8 DeepGEMM、以及 HCU NextN 量化前缀修复），提供 4 卡与 8 卡两档实测配方：
 
 | 档位 | 硬件与权重 | 单流解码（对话 / 代码 / 数学） | 高并发聚合吞吐 | 精度与长上下文 |
 | --- | --- | --- | --- | --- |
