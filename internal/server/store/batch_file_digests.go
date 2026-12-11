@@ -9,6 +9,7 @@ import (
 type BatchFileDigest struct {
 	ID     string
 	SHA256 string
+	Bytes  int64
 }
 
 // BatchFileDigestsAcrossTenants lists every batch file whose digest is
@@ -17,7 +18,7 @@ type BatchFileDigest struct {
 // (ADR 0120 decision 1.2). Only the two columns are read.
 func (s *Store) BatchFileDigestsAcrossTenants(ctx context.Context) ([]BatchFileDigest, error) {
 	var rows []BatchFileDigest
-	err := acrossTenants(s.reader().WithContext(ctx)).db.Model(&BatchFile{}).Select("id", "sha256").Where("sha256 <> ''").Order("id").Scan(&rows).Error
+	err := acrossTenants(s.reader().WithContext(ctx)).db.Model(&BatchFile{}).Select("id", "sha256", "bytes").Where("sha256 <> ''").Order("id").Scan(&rows).Error
 	return rows, err
 }
 

@@ -34,10 +34,8 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 }
 
 // replicateRequiredMaterialsObserving is a full pass that also hands its
-// scan to onScan once the scan is done (the references this member has not
-// received, and the benchmark runs whose tokenizer no member keeps); an
-// error from onScan ends the pass before anything is copied or published. It
-// calls
+// scan of the trust roots to onScan once the scan is done; an error from
+// onScan ends the pass before anything is copied or published. It calls
 // onPublished once a new manifest of this member is committed as its
 // publication, before anything is installed on the peers. A pass whose
 // manifest is the one already published does not call it.
@@ -49,11 +47,10 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	if len(members) < 2 {
 		return nil
 	}
-	inventory, err := InspectRequiredMaterials(ctx, dataDir, st)
+	// The manifest lists the trust roots only; data-class files reach the
+	// members through the completion (ADR 0148 decisions 2 and 4).
+	inventory, err := inspectTrustRootMaterials(ctx, dataDir, st)
 	if err != nil {
-		return err
-	}
-	if err := checkOwnPublishedMaterialPending(ctx, dataDir, st, routeID, localKey, expected, inventory.Pending); err != nil {
 		return err
 	}
 	if onScan != nil {
@@ -339,7 +336,7 @@ func persistLocalMaterialInventory(ctx context.Context, dataDir string, st *stor
 // A shorter remote verification pass finds lost copies without rescanning the
 // source or reinstalling unchanged consumer paths on every tick.
 func materialReplicationDue(now time.Time, interval time.Duration, lastFull, lastProbe time.Time, sameMembers bool) (full, probe bool) {
-	if !sameMembers || lastFull.IsZero() || now.Before(lastFull) || now.Sub(lastFull) >= 5*interval {
+	if !sameMembers || lastFull.IsZero() || now.Before(lastFull) || now.Sub(lastFull) >= materialFullSyncTicks*interval {
 		return true, false
 	}
 	if lastProbe.IsZero() || now.Before(lastProbe) || now.Sub(lastProbe) >= 2*interval {
@@ -398,6 +395,7 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 	if interval <= 0 {
 		interval = time.Minute
 	}
+	a.materialCompletion.setInterval(materialFullSyncInterval(interval))
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 	var lastFull, lastProbe, lastInstall time.Time

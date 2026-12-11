@@ -45,6 +45,9 @@ type memberState struct {
 	// materialRowFaults says since when full passes have left out
 	// replicated rows for what the row alone says (ADR 0095 decision 12).
 	materialRowFaults materialReferencePendingNotice
+	// materialWantedGaps says since when derivations have found files
+	// the rows name that resolve to no one content.
+	materialWantedGaps materialReferencePendingNotice
 	// materialStability remembers what the last self-check saw of the
 	// files that differed from this member's publication, so that only
 	// stable bytes are a finding (ADR 0148 decision 3).
@@ -52,6 +55,10 @@ type memberState struct {
 	// materialUnstable says since when self-checks have found files that
 	// keep changing without settling.
 	materialUnstable materialReferencePendingNotice
+	// materialCompletion is the data-class completion's state: the last
+	// wanted set and the copies this process knows are indexed (ADR 0148
+	// decision 4).
+	materialCompletion materialCompletion
 	// batchFilesTakenOver says this process has given every batch file on
 	// its disk written before digests were recorded its digest (ADR 0120
 	// decision 1, existing rows).

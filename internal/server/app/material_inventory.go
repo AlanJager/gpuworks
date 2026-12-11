@@ -4,11 +4,8 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -89,7 +86,15 @@ func (i MaterialInventory) CheckCoverage(covered []MaterialClass) error {
 // Referenced files that are absent do not stop the scan: it reads on and
 // fails with all of them (materialsMissingError).
 func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
-	return inspectRequiredMaterials(ctx, dataDir, "", st)
+	return inspectMaterials(ctx, dataDir, "", st, false)
+}
+
+// inspectTrustRootMaterials is InspectRequiredMaterials over the trust-root
+// classes only, the files a material manifest lists (ADR 0148 decision 2):
+// it reads no data-class row and hashes no data-class file. Classes still
+// lists every class.
+func inspectTrustRootMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
+	return inspectMaterials(ctx, dataDir, "", st, true)
 }
 
 // inspectRequiredMaterials is InspectRequiredMaterials over files that a
@@ -97,6 +102,12 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 // stages them: a reference by full path below served is read at the same
 // place below dataDir. An empty served is dataDir itself.
 func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *store.Store) (MaterialInventory, error) {
+	return inspectMaterials(ctx, dataDir, served, st, false)
+}
+
+// inspectMaterials is inspectRequiredMaterials, over the trust-root classes
+// only when trustRoots is set.
+func inspectMaterials(ctx context.Context, dataDir, served string, st *store.Store, trustRoots bool) (MaterialInventory, error) {
 	if st == nil || dataDir == "" {
 		return MaterialInventory{}, errors.New("material inventory requires a store and data directory")
 	}
@@ -513,6 +524,13 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if !ok {
 			return MaterialInventory{}, fmt.Errorf("material class %q has no inventory scan", class)
 		}
+		tier, ok := memberdata.TierOf(class)
+		if !ok {
+			return MaterialInventory{}, fmt.Errorf("material class %q has no tier", class)
+		}
+		if trustRoots && tier != memberdata.TierTrustRoot {
+			continue
+		}
 		if err := scan(); err != nil {
 			return MaterialInventory{}, err
 		}
@@ -538,38 +556,6 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	slices.Sort(result.Pending)
 	result.Pending = slices.Compact(result.Pending)
 	return result, nil
-}
-
-func hashMaterialFile(ctx context.Context, path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", err
-	}
-	defer file.Close()
-	return hashMaterialReader(ctx, file)
-}
-
-func hashMaterialReader(ctx context.Context, reader io.Reader) (string, error) {
-	hash := sha256.New()
-	buffer := make([]byte, 128<<10)
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		n, err := reader.Read(buffer)
-		if n > 0 {
-			_, _ = hash.Write(buffer[:n])
-		}
-		if errors.Is(err, io.EOF) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return hex.EncodeToString(hash.Sum(nil)), nil
-		}
-		if err != nil {
-			return "", err
-		}
-	}
 }
 
 // registeredMaterialOf reports whether file, under root, is material of

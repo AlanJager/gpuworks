@@ -158,44 +158,72 @@ func localMaterialReceiver(dataDir string, self uint64) (*materialReceiver, erro
 // they are kept. A *materialNotHeldError, which is errMaterialNotHeld, when no
 // reachable member answered with them.
 func fetchMaterialToPath(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, digest string, size int64, path string) error {
-	route, ok := st.ClusterSessionRoute()
-	if !ok {
-		return errors.New("this member has no live cluster route")
-	}
-	receiver, err := localMaterialReceiver(dataDir, route.ID)
+	canonical, err := fetchMaterialCopy(ctx, dataDir, st, bundle, digest, size, true)
 	if err != nil {
 		return err
 	}
+	return copyMaterialFile(canonical, path)
+}
+
+// fetchMaterialCopy makes sure this member's canonical copy holds the bytes
+// whose SHA-256 is digest and answers its path: the copy it has, or the bytes
+// of a member that may hold them, checked and indexed as this member's own
+// copy. size is their length, or 0 when no row records it: the bytes are then
+// checked against the digest alone, up to maxMaterialReplicaBytes. index
+// false leaves the index row of fetched bytes to the caller, which writes
+// many in one transaction (ADR 0148 decision 4).
+func fetchMaterialCopy(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, digest string, size int64, index bool) (string, error) {
+	route, ok := st.ClusterSessionRoute()
+	if !ok {
+		return "", errors.New("this member has no live cluster route")
+	}
+	receiver, err := localMaterialReceiver(dataDir, route.ID)
+	if err != nil {
+		return "", err
+	}
 	canonical := filepath.Join(receiver.root, digest[:2], digest)
-	if verifyMaterialFile(canonical, digest, size) != nil {
-		holders, err := st.MaterialHoldersWithPrefix(ctx, digest)
-		if err != nil {
-			return err
-		}
-		_, tried, err := streamMaterialFromHolders(ctx, st, bundle, holders, size, func(got string, body io.Reader, length int64) error {
-			if got != digest || (length >= 0 && length != size) {
-				return errors.New("the member answered with other bytes")
-			}
-			receipt, err := receiver.receive(ctx, digest, body)
-			if err != nil {
-				return err
-			}
-			if receipt.Bytes != size {
-				return errors.New("the member answered with other bytes")
-			}
-			return nil
-		})
-		if err != nil {
-			if errors.Is(err, errMaterialNotHeld) {
-				return &materialNotHeldError{holders: len(holders), tried: tried}
-			}
-			return err
-		}
-		if err := st.RecordLocalMaterialReplicaReference(ctx, digest, route.ID, canonical); err != nil {
-			return err
+	if size > 0 && verifyMaterialFile(canonical, digest, size) == nil {
+		return canonical, nil
+	}
+	if size <= 0 {
+		if info, err := os.Lstat(canonical); err == nil && info.Mode().IsRegular() && verifyMaterialFile(canonical, digest, info.Size()) == nil {
+			return canonical, nil
 		}
 	}
-	return copyMaterialFile(canonical, path)
+	limit := size
+	if limit <= 0 {
+		limit = maxMaterialReplicaBytes
+	}
+	holders, err := st.MaterialHoldersWithPrefix(ctx, digest)
+	if err != nil {
+		return "", err
+	}
+	_, tried, err := streamMaterialFromHolders(ctx, st, bundle, holders, limit, func(got string, body io.Reader, length int64) error {
+		if got != digest || (size > 0 && length >= 0 && length != size) {
+			return errors.New("the member answered with other bytes")
+		}
+		receipt, err := receiver.receive(ctx, digest, body)
+		if err != nil {
+			return err
+		}
+		if size > 0 && receipt.Bytes != size {
+			return errors.New("the member answered with other bytes")
+		}
+		return nil
+	})
+	if err != nil {
+		if errors.Is(err, errMaterialNotHeld) {
+			return "", &materialNotHeldError{holders: len(holders), tried: tried}
+		}
+		return "", err
+	}
+	if !index {
+		return canonical, nil
+	}
+	if err := st.RecordLocalMaterialReplicaReference(ctx, digest, route.ID, canonical); err != nil {
+		return "", err
+	}
+	return canonical, nil
 }
 
 // materialNotHeldError is errMaterialNotHeld from fetchMaterialToPath, with

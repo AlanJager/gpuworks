@@ -83,8 +83,8 @@ func TestTransportPolicyRewriteIsNoFindingAgainstAnOlderPublication(t *testing.T
 			t.Fatal("the rewritten policy entered the scan")
 		}
 	}
-	if unpublished, err := judgeOwnMaterialAgainstPublication(root, rescanned, older, olderRaw, replicas, expected, memberID, key, nil); err != nil || unpublished {
-		t.Fatalf("a rewritten transport policy judged against an older publication: unpublished=%v err=%v, want no finding", unpublished, err)
+	if err := judgeOwnMaterialAgainstPublication(root, rescanned, older, olderRaw, replicas, expected, memberID, key, nil); err != nil {
+		t.Fatalf("a rewritten transport policy judged against an older publication: %v, want no finding", err)
 	}
 
 	// A changed transport key is still a difference from the publication.
@@ -95,7 +95,7 @@ func TestTransportPolicyRewriteIsNoFindingAgainstAnOlderPublication(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := judgeOwnMaterialAgainstPublication(root, changed, older, olderRaw, replicas, expected, memberID, key, nil); err == nil {
+	if err := judgeOwnMaterialAgainstPublication(root, changed, older, olderRaw, replicas, expected, memberID, key, nil); err == nil {
 		t.Fatal("a changed transport key was no finding")
 	}
 }

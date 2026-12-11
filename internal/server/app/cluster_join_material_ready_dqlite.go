@@ -189,12 +189,6 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		if err != nil {
 			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
-		consumerStarted := candidateProofStart(ctx)
-		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
-		candidateProofObserve(ctx, proofConsumerReferences, consumerStarted, 0)
-		if consumerErr != nil {
-			return fail(proofStageConsumerReferences, consumerErr)
-		}
 		manifestsBySource[source.ID] = manifest
 		sources = append(sources, source)
 	}
@@ -270,12 +264,8 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		pointer := pointers[source.ID]
 		// The unrecorded checkers: the recheck names its own stage, which the
 		// recording wrappers would otherwise take first.
-		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
-		if err != nil {
+		if _, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
 			return fail(proofStageRecheckReceivedManifest, &materialOfSource{source: source.ID, err: err})
-		}
-		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
-			return fail(proofStageRecheckConsumerReferences, err)
 		}
 	}
 	// The closing grant re-increments the same key set in one transaction and
@@ -461,6 +451,15 @@ func materialReadinessFailure(ctx context.Context, cause ...error) (bool, error)
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	// A manifest of another version is no answer, not a negative one: a
+	// member of the earlier version that has not come back leaves its
+	// publication until it publishes again (ADR 0148 decision 2).
+	for _, err := range cause {
+		if errors.Is(err, errMaterialManifestVersion) {
+			return false, context.DeadlineExceeded
+		}
+	}
+
 	for _, err := range cause {
 		if proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) {
 			return false, context.DeadlineExceeded

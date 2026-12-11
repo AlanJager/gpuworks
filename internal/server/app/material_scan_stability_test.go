@@ -130,8 +130,7 @@ func TestOwnMaterialDifferenceClosesOnlyOnceStable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		_, err = judgeOwnMaterialAgainstPublication(root, scan, manifest, raw, replicas, expected, memberID, key, &stability)
-		return err
+		return judgeOwnMaterialAgainstPublication(root, scan, manifest, raw, replicas, expected, memberID, key, &stability)
 	}
 	judge := func() error { t.Helper(); return judgeInPass(true) }
 	if err := judge(); err != nil {

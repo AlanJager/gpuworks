@@ -229,7 +229,6 @@ func TestManifestRefusalCodes(t *testing.T) {
 	}{
 		{manifestNotCurrent, errors.New("digest mismatch"), "MATERIAL_MANIFEST_NOT_CURRENT"},
 		{manifestInterrupted, nil, "MATERIAL_MANIFEST_INTERRUPTED"},
-		{manifestReferencesNotPortable, noLeader, "MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE"},
 		{manifestInstallFailed, noLeader, "MATERIAL_MANIFEST_INSTALL_FAILED"},
 		{manifestNotInstalled, noLeader, "MATERIAL_MANIFEST_NOT_INSTALLED"},
 		{manifestChangedInstalling, noLeader, "MATERIAL_MANIFEST_CHANGED_DURING_CHECK"},

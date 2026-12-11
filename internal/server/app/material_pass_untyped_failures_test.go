@@ -42,7 +42,6 @@ var untypedMaterialPassFailures = map[string]string{
 	"material restart membership differs from observation":            "the grant returned no revision, so it observed no list",
 	"material restart pointer differs from current source":            "this member's own publication names another key or cluster",
 	"material restart phase or pointer changed":                       "maintenance began, or this member's own publication changed, under the check",
-	"published %s material %s is missing locally":                     "a file this member published is gone from its disk",
 	"local %s material is unavailable: %v":                            "a file this member is sending is gone from its disk",
 	"periodic material check observed a different installed manifest": "the installed manifest is not this member's publication",
 	"material replication requires a local member identity":           "this member has no identity to replicate with",

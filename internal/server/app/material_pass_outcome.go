@@ -21,11 +21,11 @@ type materialPassOutcome string
 const (
 	// Pending: the next pass repeats the work; the member keeps serving on
 	// its proof, which still runs out on its own.
-	passPendingUnpublished       materialPassOutcome = "pending_unpublished"        // references newer than the publication (decision 1)
+	passPendingUnpublished       materialPassOutcome = "pending_unpublished"        // the publication is of an earlier manifest version (ADR 0148 decision 2)
 	passPendingMember            materialPassOutcome = "pending_member"             // a skipped member has not received the manifest yet (decision 7)
 	passPendingCheckpoint        materialPassOutcome = "pending_checkpoint"         // the database was checkpointing
 	passPendingUnreachable       materialPassOutcome = "pending_unreachable"        // a member did not answer, or has no HTTPS origin yet
-	passPendingUndecided         materialPassOutcome = "pending_undecided"          // no leader, too few answers, or a commit of unknown outcome
+	passPendingUndecided         materialPassOutcome = "pending_undecided"          // no leader, too few answers, a commit of unknown outcome, or a manifest of another version
 	passPendingMembershipChanged materialPassOutcome = "pending_membership_changed" // the member list changed around this member (decision 16)
 	passPendingRewritten         materialPassOutcome = "pending_rewritten"          // a file of this member changed while the pass read it (ADR 0148 decision 3)
 
@@ -89,7 +89,8 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 		return passPendingCheckpoint
 	case peerUnreachable(err), errors.As(err, &noOrigin):
 		return passPendingUnreachable
-	case store.ReplicationUndecided.Unanswered(err):
+	case store.ReplicationUndecided.Unanswered(err), errors.Is(err, errMaterialManifestVersion):
+		// A manifest of another version is no answer (ADR 0148 decision 2).
 		return passPendingUndecided
 	case errors.As(err, &changed):
 		if changed.selfAbsent {
