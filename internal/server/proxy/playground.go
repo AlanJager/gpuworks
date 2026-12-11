@@ -28,7 +28,7 @@ func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 		caller := uxrecord.Caller{Source: uxrecord.SourcePlayground, ReceivedMS: time.Now().UnixMilli()}
 		claims, signedIn := auth.ClaimsFrom(r.Context())
 		if signedIn {
-			caller.UserID = claims.UserID
+			caller.UserID, caller.TenantID = claims.UserID, claims.TenantID
 		}
 		// Any class may be named here only by a caller who may assign one
 		// (priority_classes.assign, as binding a key to a class); anyone
@@ -64,6 +64,10 @@ func (p *Proxy) PlaygroundHandler(box *auth.Secretbox) http.HandlerFunc {
 		// chosen or woken, as on /v1.
 		r, ok := p.decidePriority(w, r)
 		if !ok {
+			return
+		}
+		if route, ok := inferenceapi.AuxiliaryRouteFor(r.URL.Path); ok {
+			p.servePlaygroundAuxiliary(w, r, route, modelName)
 			return
 		}
 		// A pinned refusal for sleep is the same event the load balancing path

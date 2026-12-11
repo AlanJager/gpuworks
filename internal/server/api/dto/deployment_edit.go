@@ -14,6 +14,13 @@ type DeploymentDraft struct {
 	// a multi-node or PD deployment, the nodes it names rank by rank. Cloning
 	// changes them.
 	Locked []string `json:"locked"`
+	// TemplateParamKeys are the dictionary keys of the flags the deployment's
+	// template snapshot keeps whole - a flag several keys share, such as vLLM's
+	// --speculative-config - each one, including a key the flag's value does
+	// not set. quick_params states none of them, yet the deployment runs with
+	// the flag, so the deploy form does not read them as cleared. Omitted when
+	// the snapshot keeps no such flag.
+	TemplateParamKeys []string `json:"template_param_keys,omitempty"`
 }
 
 // DeploymentEditRequest is PUT /deployments/{id}: the draft with the edit
@@ -64,6 +71,11 @@ type DeploymentEditPlan struct {
 	Changes []DeploymentChange `json:"changes"`
 	// Restart is whether any change takes a new launch.
 	Restart bool `json:"restart"`
+	// OutdatedInstances is how many of the deployment's instances run a
+	// configuration older than its own before the edit (ADR 0128). While it
+	// is above zero, an edit with no restart change still offers rolling or
+	// all to replace them; its default stays none. Omitted at zero.
+	OutdatedInstances int `json:"outdated_instances,omitempty"`
 	// ApplyOptions are the ways the edit may reach the instances, in the
 	// deployment's current state; DefaultApply is the one an edit that names
 	// none takes.

@@ -74,8 +74,8 @@ func TestUninstallCLIPreviewsPersistedWorkloadsWithoutChangingDatabase(t *testin
 	layout, db := serverChecklistFixture(t)
 	for _, query := range []string{
 		`INSERT INTO nodes (id, uuid, name, state, token) VALUES (7,'node-7','gpu node','offline','DO-NOT-LEAK-node-token')`,
-		`INSERT INTO deployments (id, name, desired_state) VALUES (8,'chat model','active')`,
-		`INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-9',8,7,'running','gpuworks-instance',8000,'[0]')`,
+		`INSERT INTO deployments (id, tenant_id, owner_account_id, name, desired_state) VALUES (8,1,0,'chat model','active')`,
+		`INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-9',8,7,'running','gpuworks-instance',8000,'[0]')`,
 		`INSERT INTO provider_instances (id, provider_id, external_id, name, power, node_id, ssh_connections) VALUES (1,2,'vendor-vm','rented vm','running',7,'DO-NOT-LEAK-ssh')`,
 		`INSERT INTO cloud_resource_leases (id, provider_id, cloud_host_id, node_uuid, instance_uuid, resource_type, resource_id, amount, unit, state) VALUES (1,2,3,'node-7','instance-9','gpu','gpu-id',1,'card','reserved')`,
 	} {
@@ -164,14 +164,14 @@ func TestUninstallCLIBlocksActiveOrUnreadableResourcesBeforeCleanup(t *testing.T
 		name, query string
 		breakDB     bool
 	}{
-		{name: "running instance", query: `INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-active',8,7,'running','workload',8000,'[0]')`},
-		{name: "draining instance", query: `INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-active',8,7,'draining','workload',8000,'[0]')`},
-		{name: "removing instance", query: `INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-active',8,7,'removing','workload',8000,'[0]')`},
-		{name: "active deployment", query: `INSERT INTO deployments (id, name, desired_state) VALUES (8,'chat','active')`},
+		{name: "running instance", query: `INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-active',8,7,'running','workload',8000,'[0]')`},
+		{name: "draining instance", query: `INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-active',8,7,'draining','workload',8000,'[0]')`},
+		{name: "removing instance", query: `INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-active',8,7,'removing','workload',8000,'[0]')`},
+		{name: "active deployment", query: `INSERT INTO deployments (id, tenant_id, owner_account_id, name, desired_state) VALUES (8,1,0,'chat','active')`},
 		{name: "offline node unverified", query: `INSERT INTO nodes (id, uuid, name, state, token) VALUES (7,'node-7','node','offline','secret')`},
 		{name: "unreleased reservation", query: `INSERT INTO cloud_resource_leases (id, provider_id, cloud_host_id, node_uuid, instance_uuid, resource_type, resource_id, amount, unit, state) VALUES (1,2,3,'node-7','instance-9','gpu','gpu-id',1,'card','release_pending')`},
 		{name: "incomplete schema", query: `DROP TABLE instances`},
-		{name: "unknown instance state", query: `INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-active',8,7,'future-state','workload',8000,'[0]')`},
+		{name: "unknown instance state", query: `INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-active',8,7,'future-state','workload',8000,'[0]')`},
 		{name: "damaged database", breakDB: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -233,7 +233,7 @@ func checklistTree(t *testing.T, root string) map[string]string {
 
 func TestUninstallCLIKeepResourcesRetainsEvidenceAfterPurge(t *testing.T) {
 	layout, db := serverChecklistFixture(t)
-	if _, err := db.Exec(`INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,'instance-kept',8,7,'running','workload-kept',8000,'[0]')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (9,1,'instance-kept',8,7,'running','workload-kept',8000,'[0]')`); err != nil {
 		t.Fatal(err)
 	}
 	if err := db.Close(); err != nil {
@@ -322,7 +322,7 @@ func TestUninstallCLIRechecksInventoryAfterConfirmation(t *testing.T) {
 	layout, db := serverChecklistFixture(t)
 	streams, out := uninstallStreams("", true)
 	streams.In = &checklistConfirmation{Reader: strings.NewReader("yes\n"), beforeRead: func() {
-		if _, err := db.Exec(`INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (15,'arrived-during-confirmation',8,7,'starting','new-workload',8001,'[1]')`); err != nil {
+		if _, err := db.Exec(`INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (15,1,'arrived-during-confirmation',8,7,'starting','new-workload',8001,'[1]')`); err != nil {
 			t.Fatal(err)
 		}
 	}}
@@ -367,7 +367,7 @@ func TestUninstallCLICancelledConfirmationPreservesInstallation(t *testing.T) {
 
 func TestUninstallCLIPrivateWALSnapshotIsRemovedAndDoesNotTouchSource(t *testing.T) {
 	layout, db := serverChecklistFixture(t)
-	if _, err := db.Exec(`INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (20,'only-in-WAL',8,7,'running','workload',8000,'[0]')`); err != nil {
+	if _, err := db.Exec(`INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (20,1,'only-in-WAL',8,7,'running','workload',8000,'[0]')`); err != nil {
 		t.Fatal(err)
 	}
 	before := checklistTree(t, layout.Dir)
@@ -403,7 +403,7 @@ func TestUninstallCLIDoesNotTreatRollbackTransactionAsEmptyInventory(t *testing.
 		t.Fatal(err)
 	}
 	defer tx.Rollback()
-	if _, err := tx.Exec(`INSERT INTO instances (id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (30,'not-committed',8,7,'running','workload',8000,'[0]')`); err != nil {
+	if _, err := tx.Exec(`INSERT INTO instances (id, tenant_id, uuid, deployment_id, node_id, state, container_id, api_port, gp_uindexes) VALUES (30,1,'not-committed',8,7,'running','workload',8000,'[0]')`); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tx.Exec(`INSERT INTO padding VALUES (zeroblob(1048576))`); err != nil {

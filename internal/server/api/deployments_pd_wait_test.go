@@ -39,7 +39,7 @@ func TestDeploymentPDPinnedWaitOnlyNamesTheUnscheduledUnit(t *testing.T) {
 		"node": "pd-a", "gpus": []any{float64(0)},
 		"holders": []any{map[string]any{"deployment": "chat-bot", "state": "running"}},
 	}
-	f.store.AddDeploymentEventCode(f.id, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{
+	f.store.AddDeploymentEventCode(store.DefaultTenantID, f.id, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{
 		"role": "prefill", "unit": 0, "unit_key": prefillKey,
 		"scheduler": map[string]any{"code": "pinned_gpus_unavailable", "params": params},
 	})

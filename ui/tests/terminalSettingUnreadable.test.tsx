@@ -62,7 +62,7 @@ function stubAPI(settings: Record<string, unknown> | Error) {
   apiModule.api.putSetting = async (key: string, value: unknown) => {
     puts.push({ key, value });
   };
-  apiModule.api.securitySettings = async () => ({ playground_preview_network: false, inference_open_access: false }) as never;
+  apiModule.api.securitySettings = async () => ({ playground_preview_network: false, inference_open_access: false, container_host_access: false }) as never;
   apiModule.api.mcpStatus = async () => ({ enabled: false, path: "/api/v1/mcp", protocol_version: "", tools: [] }) as never;
   outboundPolicyApi.get = async () => { throw new Error("not under test"); };
   return {

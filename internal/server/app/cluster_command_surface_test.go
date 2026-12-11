@@ -22,7 +22,9 @@ func TestClusterCommandsReachTheInstallationSurface(t *testing.T) {
 		_ app.ClusterCatchUp
 		// A module of that server reads the cluster's state through its Host.
 		_ func(*app.Host, context.Context, time.Duration) (app.ClusterObservation, error) = (*app.Host).ClusterObservation
-		_                                                                                 = app.ClusterObservedMember{}
+		_                                                                                 = app.ClusterObservedMember{RaftProgress: &app.ClusterRaftProgress{State: app.ClusterRaftFollower}, RaftProgressUnknown: &app.ClusterRaftProgressUnknown{Reason: app.ClusterProgressRefused}}
+		_                                                                                 = []app.ClusterProgressReason{app.ClusterProgressNotAsked, app.ClusterProgressNoTransport, app.ClusterProgressTimeout, app.ClusterProgressNoAnswer, app.ClusterProgressRefused, app.ClusterProgressUnusable}
+		_                                                                                 = []app.ClusterRaftState{app.ClusterRaftUnavailable, app.ClusterRaftFollower, app.ClusterRaftCandidate, app.ClusterRaftLeader}
 		_                                                                                 = app.ClusterShortfall{Kind: app.ClusterShortfallFewVoters}
 		_                                                                                 = []app.ClusterShortfallKind{app.ClusterShortfallNone, app.ClusterShortfallVotersMissing}
 		_                                                                                 = []app.ClusterFaultTolerance{app.ClusterTolerant, app.ClusterNotTolerant, app.ClusterToleranceUnverified}
@@ -32,6 +34,10 @@ func TestClusterCommandsReachTheInstallationSurface(t *testing.T) {
 		_                                                                                 = selfinstall.NewIO
 		_ *selfinstall.IO
 		_ error = selfinstall.ErrNoTerminal
+		// A cluster upgrade's precheck holds a target to this floor, not to
+		// ConsoleUpgradeProtocol (docs/adr/0040 amendment 2026-12-09).
+		_ int = selfinstall.ConsoleProtocolReplica
+		_ int = selfinstall.ConsoleUpgradeProtocol
 		// The backup commands read and prune archives in every build.
 		_ func(string) (app.ClusterBackup, error)   = app.InspectClusterBackup
 		_ func(string) ([]app.ClusterBackup, error) = app.ListClusterBackups
@@ -42,6 +48,9 @@ func TestClusterCommandsReachTheInstallationSurface(t *testing.T) {
 		_ error                                     = app.ErrClusterBackupInvalid
 		_                                           = dto.ClusterInvitationResponse{}
 	)
+	if selfinstall.ConsoleProtocolReplica > selfinstall.ConsoleUpgradeProtocol {
+		t.Fatalf("the cluster floor %d is above the protocol this build answers, %d", selfinstall.ConsoleProtocolReplica, selfinstall.ConsoleUpgradeProtocol)
+	}
 	if selfinstall.DefaultDir == "" {
 		t.Fatal("the default install directory is empty")
 	}

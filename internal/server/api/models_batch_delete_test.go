@@ -91,30 +91,30 @@ func TestBatchDeleteReportsEveryModelWithTheSingleDeletesCode(t *testing.T) {
 	}
 
 	kept, pending, free := r.model("huggingface", "org/kept", "kept"), r.model("local", "shard-1", ""), r.model("huggingface", "org/free", "free")
-	dep, err := r.st.CreateDeployment(&store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
+	dep, err := createDeployment(r.st, &store.Deployment{Name: "shell", ServedName: "shell", ModelID: kept.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := r.st.DB().Create(&store.ModelFile{ModelID: pending.ID, NodeID: 1, StorageID: 1, State: proto.MFDeleting}).Error; err != nil {
 		t.Fatal(err)
 	}
-	inUse := fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"shell","state":"stopped"}]}`, dep.ID)
+	inUse := fmt.Sprintf(`{"count":1,"deletable_with_deployments":true,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"shell","state":"stopped"}]}`, dep.ID)
 	pendingText := store.ErrCacheDeletionPending.Error()
 	r.log.Reset()
 	r.expect(r.do(r.admin, http.MethodPost, batchDeletePath, fmt.Sprintf(`{"ids":[%d,%d,%d,%d]}`, free.ID, kept.ID, pending.ID, a.ID)), http.StatusOK,
 		fmt.Sprintf(`{"total":4,"deleted":1,"not_found":1,"failed":2,"items":[`+
 			`{"id":%d,"status":"not_found"},`+
 			`{"id":%d,"name":"kept","status":"failed","code":"MODEL_IN_USE","params":%s,"message":"The model is referenced by a deployment. Delete the related deployments first."},`+
-			`{"id":%d,"name":"shard-1","status":"failed","code":"CONFLICT","message":%q},`+
+			`{"id":%d,"name":"shard-1","status":"failed","code":"CACHE_DELETION_PENDING","message":%q},`+
 			`{"id":%d,"name":"free","status":"deleted"}]}`, a.ID, kept.ID, inUse, pending.ID, pendingText, free.ID))
-	if !strings.Contains(r.log.String(), fmt.Sprintf(`items=%d:not_found,%d:failed:MODEL_IN_USE,%d:failed:CONFLICT,%d:deleted`, a.ID, kept.ID, pending.ID, free.ID)) {
+	if !strings.Contains(r.log.String(), fmt.Sprintf(`items=%d:not_found,%d:failed:MODEL_IN_USE,%d:failed:CACHE_DELETION_PENDING,%d:deleted`, a.ID, kept.ID, pending.ID, free.ID)) {
 		t.Fatalf("audit line = %s", r.log)
 	}
 	// The same refusals as one DELETE /models/{id} each.
 	r.expect(r.do(r.admin, http.MethodDelete, fmt.Sprintf("/api/v1/models/%d", kept.ID), ""), http.StatusConflict,
 		`{"code":"MODEL_IN_USE","error":"The model is referenced by a deployment. Delete the related deployments first.","params":`+inUse+`}`)
 	r.expect(r.do(r.admin, http.MethodDelete, fmt.Sprintf("/api/v1/models/%d", pending.ID), ""), http.StatusConflict,
-		fmt.Sprintf(`{"code":"CONFLICT","error":%q}`, pendingText))
+		fmt.Sprintf(`{"code":"CACHE_DELETION_PENDING","error":%q}`, pendingText))
 
 	r.expect(r.do(r.admin, http.MethodPost, batchDeletePath, fmt.Sprintf(`{"ids":[%d],"delete_stopped_deployments":true}`, kept.ID)), http.StatusOK,
 		fmt.Sprintf(`{"total":1,"deleted":1,"not_found":0,"failed":0,"items":[{"id":%d,"name":"kept","status":"deleted","deleted_deployments":[{"id":%d,"name":"shell"}]}]}`, kept.ID, dep.ID))
@@ -191,7 +191,7 @@ func TestBatchDeleteEvaluatesTheFilterAsTheListDoes(t *testing.T) {
 	// (one matching model gone, another arrived) deletes what the filter
 	// matches now.
 	first, second := r.model("local", "shard-x", "").ID, r.model("local", "shard-y", "").ID
-	if _, err := r.st.DeleteModel(first, false); err != nil {
+	if _, err := r.st.DeleteModel(first, false, store.PlatformProcess); err != nil {
 		t.Fatal(err)
 	}
 	third := r.model("local", "shard-z", "").ID

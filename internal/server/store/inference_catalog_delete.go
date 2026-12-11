@@ -109,27 +109,34 @@ func (s *Store) DeleteUserInferenceTemplate(modelID string) error {
 }
 
 // An empty specName checks every deployment that pins the template.
-func refusePinnedInferenceTemplate(query *gorm.DB, modelID uint, specName string) error {
+func refusePinnedInferenceTemplate(tx *gorm.DB, modelID uint, specName string) error {
+	// The references of a platform catalog row are every tenant's (ADR
+	// 0099 decision 7).
+	query := acrossTenants(tx).db
 	if specName != "" {
 		query = query.Where("template_spec_source = ? AND template_spec_name = ?", "user", specName)
 	}
-	var names []string
-	if err := query.Model(&Deployment{}).Where("template_id = ? AND desired_state <> ?", modelID, string(DeployDeleting)).
-		Order("name").Pluck("name", &names).Error; err != nil {
+	var deps []Deployment
+	if err := query.Model(&Deployment{}).Select("ID", "Name", "TenantID").Where("template_id = ? AND desired_state <> ?", modelID, string(DeployDeleting)).
+		Order("name").Find(&deps).Error; err != nil {
 		return err
 	}
-	if len(names) == 0 {
+	if len(deps) == 0 {
 		return nil
 	}
-	deployments := strings.Join(names, ", ")
-	if specName != "" {
-		return messages.WrapProductError(messages.ErrorInferenceSpecDeploymentReference,
-			fmt.Sprintf("deployments %s still use spec %s", deployments, specName),
-			map[string]any{"deployments": deployments, "spec": specName}, ErrInferenceSpecInUse)
+	group := ReferrerGroup{Kind: "deployment", Count: len(deps), Listed: true}
+	names := make([]string, len(deps))
+	for i, dep := range deps {
+		group.Items = append(group.Items, Referrer{ID: dep.ID, Name: dep.Name, Tenant: dep.TenantID})
+		names[i] = dep.Name
 	}
-	return messages.WrapProductError(messages.ErrorInferenceTemplateDeploymentReference,
-		fmt.Sprintf("deployments %s still use this template", deployments),
-		map[string]any{"deployments": deployments}, ErrInferenceSpecInUse)
+	refused := &InUseError{Code: messages.ErrorInferenceTemplateDeploymentReference, Referrers: []ReferrerGroup{group},
+		Fallback: fmt.Sprintf("deployments %s still use this template", strings.Join(names, ", ")), Err: ErrInferenceSpecInUse}
+	if specName != "" {
+		refused.Code, refused.Spec = messages.ErrorInferenceSpecDeploymentReference, specName
+		refused.Fallback = fmt.Sprintf("deployments %s still use spec %s", strings.Join(names, ", "), specName)
+	}
+	return refused
 }
 
 // refuseDanglingComponentReference mirrors

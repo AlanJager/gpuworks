@@ -81,7 +81,7 @@ func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 			}
 			wantStage := name
 			if name == "received_manifest_after_quorum" {
-				wantStage = "received_manifest"
+				wantStage = "recheck_received_manifest"
 			}
 			if metrics.FailureStage != wantStage || metrics.FailureClass != "other" {
 				t.Fatalf("actual checker diagnostic=%+v want=%s/other", metrics, wantStage)

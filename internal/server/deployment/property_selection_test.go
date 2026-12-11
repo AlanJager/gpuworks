@@ -50,12 +50,12 @@ func TestSelectedModelIsNeverSubstituted(t *testing.T) {
 		ctx := context.Background()
 
 		initial := f.snapshot(rt)
-		resp, evalErr := f.svc.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: f.request(w)})
+		resp, evalErr := f.svc.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: f.request(w)})
 		before := f.snapshot(rt)
 		rows.add(checkEvaluationRows(rt, f, w, resp, initial, before))
 		evaluations.add(checkSelectionEvaluation(rt, f, w, resp, evalErr))
 
-		created, createErr := f.svc.Create(ctx, f.request(w))
+		created, createErr := f.svc.Create(ctx, testCaller, f.request(w))
 		after := f.snapshot(rt)
 		if createErr != nil {
 			code, typed := stableCode(createErr)

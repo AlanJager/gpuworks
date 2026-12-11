@@ -35,12 +35,12 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 |---|---|---|---|---|---|---|
 | NVIDIA | `cuda` | `nvidia-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `nvidia-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
 | AMD | `rocm` | `rocminfo` | `linux/amd64` | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `amd-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
-| Ascend | `cann` | `npu-smi info` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `ascend-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
+| Ascend | `cann` | `npu-smi info` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | `cpu_weight_offload` | `ascend-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
 | T-Head | `hggc` | `ppu-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `ppu-dgpu`（`docker`、`kube`） |
 | Hygon | `dtk` | `hy-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `hygon-dgpu`（`docker`、`udocker`） |
-| MetaX | `maca`、`cu-bridge` | `mx-smi` | 不限 | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
-| Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache` | 无 |
-| Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation` | 无 |
+| MetaX | `maca`、`cu-bridge` | `mx-smi` | 不限 | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
+| Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
+| Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation`、`cpu_weight_offload` | 无 |
 <!-- declared-support:end -->
 
 修改定义后用 `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/` 重新生成，再用 `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md` 记下本页新的来源哈希，否则翻译检查会报这一节已变。
@@ -106,6 +106,22 @@ runveil/udocker 为每个实例单独绑定整个 `/etc/vdev` 视图，里面只
 
 helper 在宿主锁下创建 vdev，并保存配置快照和归属令牌，阻止旧请求释放后来复用相同 ID 的 gpuworks vdev。容器移除成功后才释放 vdev；清理失败时保留记录，实例维持 `removing`，同一实例不会启动替代容器。agent 重启后不会自动扫描遗留记录，需人工核查；同机其他 vdev 管理工具若绕过 helper 的锁与令牌，不受此归属保护。
 
+## 卡间拓扑
+
+agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 解析成卡间链路矩阵、高速互联分组与 NUMA 分组，在节点详情的「加速卡」页展示；调度多卡实例时先选同一高速互联分组的卡，其次同一 NUMA 的卡。
+
+| 厂商 | 来源 | 得到的拓扑 |
+|---|---|---|
+| NVIDIA | `nvidia-smi topo -m` | 链路矩阵（NV# 为高速互联，另有 PIX/PXB/NODE/PHB/SYS）与 CPU 亲和性 |
+| 昇腾 | `npu-smi info -t topo` | 链路矩阵（HCCS、910C 同卡两芯片间的 SIO、950 系列的 UB 为高速互联）与 CPU 亲和性 |
+| PPU | `ppu-smi topo -m` | 链路矩阵（ICN# 为高速互联） |
+| 昆仑芯 | `xpu-smi topo -m` | 链路矩阵（XL 即 XPULink 为高速互联）与 CPU 亲和性 |
+| 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
+| AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
+| Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
+
+解析不了的输出不覆盖已存的链路矩阵；从未得到矩阵的节点保存上报的各卡 NUMA 分组。当某张卡未从 PCIe sysfs 读到 NUMA（`NUMANode < 0`，如 UB 直连的 950DT 或部分虚拟化/容器环境）时，agent 优先采用拓扑表中的 `NUMA Affinity`；若拓扑未提供 NUMA 列，则按拓扑中的 `CPU Affinity` 对照宿主 `/sys/devices/system/node/node*/cpulist` 推导，仅在亲和 CPU 严格落入唯一 NUMA 节点时补全（跨多 NUMA 或无 sysfs 时保持未知）。
+
 ## GPU 型号与架构
 
 server 收到节点上报时把型号名规范化后再存（`accelerator.NormalizeGPUName`）：去掉开头的厂商词
@@ -131,7 +147,7 @@ server 收到节点上报时把型号名规范化后再存（`accelerator.Normal
 agent 探测不到任何加速卡（各厂商 CLI 都不应答、都没装、也没有厂商设备文件）时节点厂商为空，不再按 NVIDIA 上报。
 
 昆仑芯使用 `kunlunxin` 厂商与 `xre` framework；CUDA 兼容版本不作为 CUDA 身份或 XRE 版本。
-能力由 `internal/accelerator` 统一声明，按候选卡及所选卡判断。P800 支持整卡 TP、PP 和引擎 DP，不开放 PD、分区或 sleep；所需宿主为 Linux amd64 和 Docker/nerdctl，或 Kubernetes 节点（整卡，经 agent 的 device plugin 取得设备节点），runveil 尚未开放。不兼容的卡返回结构化放置拒绝，不阻止继续尝试其他候选。2026-11-10 已实测单卡生产启动、网关 chat、设备覆盖清理与 agent 重启并通过；单机多卡越过 loopback 接口问题后仍受测试环境 XRE OAM/XLink 初始化错误阻断，跨机未测，不能据此声明多卡或跨机已验收。2026-11-14 在 P800 真机上用临时 k3s 实测 Kubernetes 节点：自动识别、agent 的 device plugin 只把所选卡（`/dev/xpuN` 与 `/dev/xpuctrl`）交给实例 Pod、单卡 vLLM 经网关 chat、删除后清理均通过；vLLM 须带模板的 `--enforce-eager` 等参数，否则 CUDA graph 捕获时 `speculative_attention` 失败（与运行时无关）。
+能力由 `internal/accelerator` 统一声明，按候选卡及所选卡判断。P800 支持整卡 TP、PP 和引擎 DP，不开放 PD、分区、sleep 或 CPU 权重卸载（`cpu_offload_gb`，请求时返回 `ACCELERATOR_FEATURE_UNSUPPORTED`）；所需宿主为 Linux amd64 和 Docker/nerdctl，或 Kubernetes 节点（整卡，经 agent 的 device plugin 取得设备节点），runveil 尚未开放。不兼容的卡返回结构化放置拒绝，不阻止继续尝试其他候选。2026-11-10 已实测单卡生产启动、网关 chat、设备覆盖清理与 agent 重启并通过；单机多卡越过 loopback 接口问题后仍受测试环境 XRE OAM/XLink 初始化错误阻断，跨机未测，不能据此声明多卡或跨机已验收。2026-11-14 在 P800 真机上用临时 k3s 实测 Kubernetes 节点：自动识别、agent 的 device plugin 只把所选卡（`/dev/xpuN` 与 `/dev/xpuctrl`）交给实例 Pod、单卡 vLLM 经网关 chat、删除后清理均通过；vLLM 须带模板的 `--enforce-eager` 等参数，否则 CUDA graph 捕获时 `speculative_attention` 失败（与运行时无关）。
 
 昆仑必须显式选择非空卡组；手写未知命令按 `LAUNCH_FEATURES_UNKNOWN` / `launch_features_unknown` fail closed。启动时先清理模板或用户参数中由后端接管的 XPU/XDR 设备映射与冲突 runtime 选项，再注入本次选卡，保留无关设备映射。单机多卡还需非 loopback 集合通信接口，启动装配使用节点管理网络上报的真实接口，agent 派生 `BKCL_SOCKET_IFNAME`；缺失时在容器创建前拒绝，单卡不受此限制。
 

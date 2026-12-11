@@ -52,6 +52,16 @@ AI service/cloud provider credentials (AI/provider) are encrypted with the serve
 - The server neither stores nor infers its own external address. The address in node installation commands is supplied explicitly by the caller (browser, API caller, or `--server`); see [ADR 0025](../adr/0025-server-holds-no-external-address.md).
 - Both installation and upgrades write audit records to `<data>/install-history.jsonl` (`0600` by default; `0660` for installations shared with the trusted Linux platform group).
 
+## Host Access from Inference Containers
+
+The docker arguments and mounts written by anyone who can create a deployment (a member is enough) cannot, by default, give the container access to the node itself: `--privileged`, host namespaces, capabilities beyond docker's defaults, loosened security profiles, host devices, and mounts of host system directories such as `/etc`, `/var/run` and `/var/lib` are all refused. The full list is in [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项), and the rationale in [ADR 0129](../adr/0129-container-host-access-refused-by-default.md).
+
+- A platform administrator can allow them by turning on `container_host_access` in the security settings (off by default; "Settings → Security" in the console, or `PATCH /api/v1/security/settings`); once it is on, anyone who can create a deployment can give its container root on the node.
+- Such arguments a template brings still apply and are only warned about in evaluation: only a platform administrator can write templates.
+- Deployments that already carry these items are not affected by the switch and keep running; members may keep them when editing but cannot add new ones, and a clone is refused.
+- Mounts are judged by the path as written; a symlink on the node pointing at a protected directory is not caught.
+- Among a deployment's environment keys, the switches a vendor's runtime reads to hand over host devices (such as `NVIDIA_MOFED=enabled`) share the same setting as these items; the Ascend options that change host state (`ASCEND_VNPU_SPECS`, `ASCEND_RUNTIME_OPTIONS`) are refused whatever the setting says; card selection keys are only warned about, and the agent makes them unread. See [Environment Variables Vendor Runtimes Read](deployment-launch-sources.md#厂商运行时读取的环境变量).
+
 ## Directory Permissions for udocker/runveil
 
 When a root agent runs udocker/runveil as the dedicated user (`udocker`), the state directory contains both the patched PRoot and runtime-mounts that this user must execute or access, and the agent's private identity and logs.
@@ -84,10 +94,19 @@ Private files retain their own 0600 permissions.
 For security model tradeoffs (reliance on reverse proxy TLS, token visibility in target processes, and trust boundaries), see [Security Model](../explanation/security-model.md). Production deployments should also back up the database and master key, and rotate the admin password/API key.
 
 <!-- translation-source-sha256: c9ce93fd4823244e35879da7e24461e9a84ffec265a5fcfbcd2ec63319e6ebcb # Security Defaults Checklist -->
+
 <!-- translation-source-sha256: aac3119b73509a682a6ec67c6f42ef53ec1fdfa62b50855dc07acf49b1423697 ## Management Sessions and API Tokens -->
+
 <!-- translation-source-sha256: 06efdb235396d02fc597b8e0091392f333d6af9eb4663ce3e746a6f987f167a7 ## Administrator Password -->
+
 <!-- translation-source-sha256: bb990b7fda19035c050662b07f523381206c5e0c76b29c7cb2e23a7b4d71adb1 ## Credential Encryption and Installation Files -->
+
 <!-- translation-source-sha256: 582510246b3bea0f808e8375b784ba9f6999a3cc1002313cdafa4cf3102eddc4 ### Agent Installation -->
+
 <!-- translation-source-sha256: c23bee76d4b2a5e61d30b0d9679be219be185065ea8282b6f65d85fd17c15bc3 ### Control Plane Installation and Upgrades -->
+
+<!-- translation-source-sha256: 1f975bcab6fcf09a56e72f4ff68bfc2e7a2c16c7504bc9f64de7ecb2492c249e ## Host Access from Inference Containers -->
+
 <!-- translation-source-sha256: fd0c5424e439da2be0e3d92acedded1073cc6c0326c12004f973de495eab8d24 ## Directory Permissions for udocker/runveil -->
+
 <!-- translation-source-sha256: 09a437d60caa4714d647529929a7e618b2c6d5b4fe4936c1f6f047a76c6b6a21 ## Network Connections and Terminal Access -->

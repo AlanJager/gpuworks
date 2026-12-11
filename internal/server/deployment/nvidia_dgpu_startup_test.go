@@ -33,7 +33,7 @@ func TestNVIDIAVLLMDGPUStartupBudget(t *testing.T) {
 		{"offloaded weights", 8, 0.90, map[string]any{"cpu_offload_gb": 2}, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			s, req := dgpuPreflightRig(t, strings.ReplaceAll(t.Name(), "/", "_"), 1, "vllm", image, `["--max-model-len","2048"]`)
+			s, req := dgpuPreflightRig(t, strings.ReplaceAll(t.Name(), "/", "_"), 1, "vllm", image, `["--max-model-len","2048"]`, accelerator.VendorNVIDIA)
 			if err := s.d.Store.UpdateNodeStatus("dgpu-node", proto.NodeStatus{
 				Sys: proto.SysInfo{
 					Hostname: "dgpu-node", Arch: "amd64", GPUVendor: "nvidia", Framework: "cuda",
@@ -62,12 +62,12 @@ func TestNVIDIAVLLMDGPUStartupBudget(t *testing.T) {
 				req.PartitionBackend = backend
 			}
 
-			resp, err := s.Evaluate(t.Context(), dto.EvaluateRequest{DeployRequest: req})
+			resp, err := s.Evaluate(t.Context(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 			plan, planned := resp.Plan.(scheduler.Result)
 			if err != nil || !planned || resp.OK != tc.fits || plan.OK != tc.fits {
 				t.Fatalf("evaluate: ok=%t plan=%+v errors=%+v err=%v, want fit=%t", resp.OK, resp.Plan, resp.Errors, err, tc.fits)
 			}
-			_, err = s.Create(t.Context(), req)
+			_, err = s.Create(t.Context(), testCaller, req)
 			if tc.fits {
 				if err != nil {
 					t.Fatalf("create refused a fitting request: %v", err)

@@ -1,7 +1,7 @@
-import type { ModelLocationRef } from "../../storageTypes";
+import type { ModelDirFinding, ModelFilesDeleted, ModelLocationRef } from "../../storageTypes";
 import type { InferenceAPIOperation } from "../../inferenceApi";
 import { getJSON, listQueryString, sendJSON, type List, type ListQuery } from "../http";
-import type { LocalModelPreview, Model, ModelBatchDeleteRequest, ModelBatchDeleteResult, ModelPage, ModelPresenceSummary, URLModelPreview } from "../models";
+import type { LocalModelPreview, Model, ModelBatchDeleteRequest, ModelBatchDeleteResult, ModelPage, ModelPresenceSummary, RegisteredModel, URLModelPreview } from "../models";
 
 export const modelsApi = {
   models: () => getJSON<List<Model>>("/api/v1/models"),
@@ -62,12 +62,13 @@ export const modelsApi = {
       path,
     }),
   registerLocalModel: (body: {
+    force?: boolean;
     node_uuid: string;
     path: string;
     source_id?: string;
     name?: string;
     storage_id?: number;
-  }) => sendJSON<Model>("POST", "/api/v1/models/local", body),
+  }) => sendJSON<RegisteredModel>("POST", "/api/v1/models/local", body),
   previewURLModel: (url: string) =>
     sendJSON<URLModelPreview>("POST", "/api/v1/models/preview-url", { url }),
   registerURLModel: (body: {
@@ -90,10 +91,10 @@ export const modelsApi = {
     sendJSON<{ state?: string; transfer_id?: string; message?: string }>("POST", `/api/v1/models/${id}/copy`, body),
   /** Delete a model's copy in a shared storage; force overrides other gpuworks using it. */
   deleteModelInStorage: (id: number, storageId: number, force = false) =>
-    sendJSON<void>("DELETE", `/api/v1/models/${id}/storages/${storageId}${force ? "?force=1" : ""}`),
+    sendJSON<ModelFilesDeleted>("DELETE", `/api/v1/models/${id}/storages/${storageId}${force ? "?force=1" : ""}`),
   /** Delete a node's local model files or cache; storageId picks one when the node has several. */
   deleteModelOnNode: (id: number, nodeUuid: string, storageId?: number) =>
-    sendJSON<void>("DELETE", `/api/v1/models/${id}/nodes/${nodeUuid}${storageId ? `?storage_id=${storageId}` : ""}`),
+    sendJSON<ModelFilesDeleted>("DELETE", `/api/v1/models/${id}/nodes/${nodeUuid}${storageId ? `?storage_id=${storageId}` : ""}`),
   syncModel: (id: number, nodeUuid: string, sourceNode?: string, rateLimitKiB?: number) =>
     sendJSON<{ state: string; transfer_id?: string; message?: string }>(
       "POST",
@@ -105,9 +106,10 @@ export const modelsApi = {
       "POST",
       `/api/v1/models/${id}/nodes/${nodeUuid}/sync/cancel`,
     ),
-  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number) =>
-    sendJSON<void>("POST", `/api/v1/models/${id}/register-path`, {
+  registerModelPath: (id: number, nodeUuid: string, path: string, storageId?: number, force?: boolean) =>
+    sendJSON<{ status: string; registration_findings?: ModelDirFinding[] }>("POST", `/api/v1/models/${id}/register-path`, {
       node_uuid: nodeUuid,
+      ...(force ? { force: true } : {}),
       path,
       ...(storageId ? { storage_id: storageId } : {}),
     }),

@@ -55,7 +55,7 @@ func newListsFixture(t *testing.T) *listsFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.dep, err = st.CreateDeployment(&store.Deployment{Name: "lists", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+	f.dep, err = createDeployment(st, &store.Deployment{Name: "lists", ModelID: model.ID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -121,14 +121,14 @@ func TestListsSeeEveryAnnouncedChangeAtOnce(t *testing.T) {
 	}{
 		{"deployment created", func() error {
 			var err error
-			created, err = f.st.CreateDeployment(&store.Deployment{Name: "second", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
+			created, err = createDeployment(f.st, &store.Deployment{Name: "second", ModelID: f.modelID, NodeID: f.node.ID, Replicas: 1, State: store.DeployActive})
 			return err
 		}, func(r *ListRows) bool { return created != nil && r.Deployment(created.ID) != nil }},
 		{"instance state", func() error {
 			return f.st.UpdateInstanceStatus(proto.InstanceStatus{UUID: f.instance, State: proto.InstRunning})
 		}, func(r *ListRows) bool { return r.Instances(f.dep.ID)[0].State == proto.InstRunning }},
 		{"scheduling event", func() error {
-			f.st.AddDeploymentEventCode(created.ID, store.EventKindSchedule, "DEPLOYMENT_UNSCHEDULABLE", map[string]any{"reason": "no_gpu"})
+			f.st.AddDeploymentEventCode(created.TenantID, created.ID, store.EventKindSchedule, "DEPLOYMENT_UNSCHEDULABLE", map[string]any{"reason": "no_gpu"})
 			return nil
 		}, func(r *ListRows) bool { _, ok := r.FirstScheduleEvent(created.ID); return ok }},
 		{"model file state", func() error {

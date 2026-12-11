@@ -122,6 +122,9 @@ func (r *modelSyncRuns) reset() {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.byKey = map[string]*modelSyncRun{}
+	r.orphanSince = map[string]time.Time{}
+	r.awaited = nil
+	r.ended = false
 }
 
 func (r *eventRoutes) reset() {

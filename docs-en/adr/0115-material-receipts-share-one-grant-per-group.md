@@ -173,12 +173,21 @@ Implemented; the implementation and its tests are one merge request. The enterpr
 - Existing tests whose expectations changed (rule changes): warm33 in `material_receipt_hints_dqlite_test.go` goes from 35 grants to 4 (2 receiver reads + 2 groups); `material_warm_hint_before_proof_test.go` from 5 to 4; in `material_warm_hint_contract_test.go` the shared-budget, partial-bytes and no-yield sequences each lose the per-file grants for one group grant, and shared-budget goes from 3 yields to 2; in `material_warm_batch_yield_test.go`, `TestMaterialWarmBatchYieldChecksBeforeEveryFreshGrant` goes from 35 yields to 4, the successful group of `TestMaterialWarmBatchYieldAtFullByteLimit` from 3 to 2, and `TestMaterialWarmBatchYieldRenewalStartingAfterFirstCheck` is rewritten as `TestMaterialWarmBatchYieldRenewalStartingDuringBatchRead` (a renewal that starts during the batch read is yielded to before the group grant); in `material_warm_wait_budget_test.go`, `TestMaterialWarmWaitBudgetRepeatedValidRenewalsAndNextGroup` now starts the second renewal after the batch read, with both yields sharing the allowance, and goes from 6 hooks to 4. `TestMaterialWarmBatchYieldFailedHintsYieldBeforeEachFallback` and the inventory in `store/replicated_writer_test.go` are unchanged.
 
 <!-- translation-source-sha256: f8a2086c650f0d524d1b79b68a6030dae4ac472a95b436860fd4531916dda093 # ADR 0115: Material Replication Takes One Membership Grant per Group of Files, Committed in the Same Transaction as That Group's Receipts -->
+
 <!-- translation-source-sha256: e816d19dd24c65ce354b3bb0caa4f2904300a04689a357340dcb1ec4a2163278 ## Background -->
+
 <!-- translation-source-sha256: e2075f324cc9ccd0183e60b49c4579275d6ca83e19375eebcbb158dad258a913 ## What the per-file grant guarantees -->
+
 <!-- translation-source-sha256: c512ae9071ac818ef1cee73cb7fac76ee2014ac98bda2ff4f82601c33795a5e3 ## Decision -->
+
 <!-- translation-source-sha256: 6923441d0bf81a1c50e3264f9cc9afabf689f2892f74544f66a144ddb29cddd4 ## Out of scope -->
+
 <!-- translation-source-sha256: 778a1b95dfa63b8de2b17abf95b56bdea9943b5ae225dcbd0b8cabce0563dd22 ## Trade-offs -->
+
 <!-- translation-source-sha256: 3008417c712578cb27ad958a4ec3638dee8740079a5268376abb3fc2b4e033d5 ## Consequences -->
+
 <!-- translation-source-sha256: 021c3a2bf31f4965ed56da3e08eb9b6456667690b64437bb90ec4da725a91e0c ## Tests -->
+
 <!-- translation-source-sha256: 172def2c9677ff093533e2afa99dc23a0fd8f83e6153bb4bdf640b606d59f41a ## Doc changes -->
+
 <!-- translation-source-sha256: 9b3aa93700e79418250d31fddb57a6e7b51ae692e71d0a35c83fa5bfecad2655 ## Implementation status -->

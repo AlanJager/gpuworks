@@ -46,7 +46,7 @@
 
 更换更新渠道、使用内网发布站或限制目标版本时，按 [CLI 参数](../reference/cli.md#gpuworks-upgrade)设置，检查与执行使用相同参数。从发布渠道降级或替换本地构建时，需明确使用 `--force`；降级前先核对下文的[版本兼容](#版本不一致时会怎样)。
 
-控制面若由旧版安装器直接装在 `/opt/gpuworks`（目录属主为服务账户、模式 `2775`），命令行升级须以 root 执行（`sudo ./gpuworks upgrade`）：升级会先把这个目录改为 root 所有、组与其他用户不可写，再继续。没有 root 权限时命令拒绝执行并给出要运行的命令。详见[安装布局](../reference/install-layout.md#控制面装在-agent-共享根目录时)。
+控制面若由旧版安装器直接装在 `/opt/gpuworks`（目录属主为服务账户、模式 `2775`），命令行升级须以 root 执行（`sudo ./gpuworks upgrade`）：升级会先把这个目录改为 root 所有、组与其他用户不可写，再继续。没有 root 权限时命令拒绝执行并给出要运行的命令。这类安装不能在控制台升级，不论目录此刻是否可写：设置页的更新卡片显示原因并给出可复制的 `sudo /opt/gpuworks/gpuworks upgrade`。详见[安装布局](../reference/install-layout.md#控制面装在-agent-共享根目录时)。
 
 ### 使用离线包升级
 
@@ -129,15 +129,24 @@
 
 server 和 agent 目前没有强制的最低发行版本检查，**能连接不代表全部功能兼容**。升级期间可以逐节点处理，完成后应统一到目标版本。
 
+**支持范围**：发布线是版本号的 `YY.M` 部分。一个版本只为它自己的发布线和比它早的两条发布线保留兼容（N-2，[ADR 0122](../adr/0122-compat-code-support-window.md)），这同样适用于 server 与 agent 之间、安装形态（服务单元、agent 的安装目录与配置、安装器的目录布局），以及升级的起点：
+
+- 例如下一条发布线的 server 支持它自己、26.12 与 26.11 的 agent；再下一条发布线起不再支持 26.11。早于 v26.11.0 的构建不在任何版本的支持范围内。
+- 从支持范围以外的版本升级，先升到范围内的某个版本，再升到目标版本。升级程序不强制检查这一点。
+- 范围以外的 server 或 agent 不会被拒绝连接，但为它们保留的兼容会随新发布线删除。删除之后，这些对端上报的部分失败只显示英文原文、不再带码，部分检查结果可能显示为跳过或失败，部分操作被拒绝并提示升级。
+
 **新 server + 老 agent** 时，各功能按下列条件判断；遇到升级提示，先更新对应节点：
 
 - **Web 终端**：agent 需声明宿主机终端能力；容器终端还需声明对应运行时的容器终端能力。缺少对应能力时，终端无法打开，提示不支持或升级 agent。
 - **拉取镜像、从 URL 加载镜像**：agent 需支持对应操作；不支持时拉取或加载失败，提示升级 agent。
+- **登记节点已有模型目录、预览本地模型、从共享存储导入模型**：agent 需支持 `model.inspect_dir`；不支持时返回 `AGENT_UPGRADE_REQUIRED`，先升级对应节点的 agent。不传 `force` 和强制登记都需要该能力。共享存储的自动扫描仍可使用，导入扫描结果需要升级 agent。删除登记或导入来的模型文件同样需要该能力（共享存储只需有一个可写节点支持）；不支持时返回 `AGENT_UPGRADE_REQUIRED`，文件和记录都不动。
 - **从 HTTP 目录下载模型**：可解析的发行版本需不低于 `1.0.0`；低于该版本时拒绝下载，返回 `MODEL_SOURCE_REQUIRES_NEWER_AGENT`。`dev`、裸 commit 等不可解析版本不按此门槛拒绝，仍以实际下载结果为准。
 - **评测的 tokenizer 文件探测**：agent 不支持文件检查时，仍尝试记录的路径；加载失败时给出 tokenizer 警告，允许估算的负载按估算模式继续。
 - **dGPU**：agent 需上报所需安全能力或当前格式的分区探测结果；缺少所需报告时，dGPU 显示不可用并提示升级 agent。上报后仍须通过对应后端的能力检查。
 
-**老 server + 新 agent** 时，新功能未必可用，不建议长期保持；先升级 server。
+**老 server + 新 agent** 时，新功能未必可用，不建议长期保持；先升级 server。新 agent 已移除 `model.register_path`，仍调用旧 RPC 的 server 无法登记节点模型目录或导入共享存储模型。控制面滚动升级时，先完成所有控制面成员升级，再升级 agent；混合版本期间暂停这些登记和导入操作，也暂停删除登记或导入来的模型文件：老 server 删除前不重新检查，强制登记的上级目录会被整个删除。
+
+**早于 v26.11.0 的 server 或 agent** 不在支持窗口内（[ADR 0122](../adr/0122-compat-code-support-window.md)），与当前版本混用不受支持。当前 server 下发模型文件任务只带 `path` 或 `rel_path`，不再带只有早于 v26.11.0 的 agent 才读的 `target_path`；当前 agent 只按 server 下发的 `served_model_name` 核对引擎端口上的模型名，不再从启动命令里解析 `--served-model-name`，server 没有给出名字时（例如参数里用了 `$变量`，或者启动脚本 server 解析不了）跳过这项核对。先把两端都升级到 v26.11.0 或更新的版本。
 
 节点列表默认显示 **Agent 版本**。保存过列布局的用户可在列设置中开启该列。离线 Agent 的版本号旁显示“离线前版本”标签。从未上报版本时只显示“未上报”标签。重连后按实际上报的版本判断。
 
@@ -145,7 +154,7 @@ server 和 agent 目前没有强制的最低发行版本检查，**能连接不�
 
 通过控制台在线升级服务端或上传离线升级包成功后，如果有上述在线 Agent，**版本与更新**会在服务端行下方显示数量。点击“查看计算节点”打开已筛选出这些节点的列表，在那里批量升级或自行选择维护范围。只有离线或已同版的 Agent 时，设置页保持安静。提示最多保留 30 分钟，刷新沿用剩余时间。关闭、离开、没有节点或全体确认同版时结束。CLI 升级后可直接到计算节点核对版本。首次从尚未提供此提示的旧控制台升级时，也可到计算节点核对。批量预览显示可执行节点的当前和目标版本或构建号，并列出同版和离线节点的跳过原因。
 
-数据库迁移随 server 启动自动执行，无需另跑命令。**迁移只向前，不支持反向迁移**；降级需恢复升级前快照，不能仅替换旧二进制。账号带租户之后，数据库带核心版本标记 `tenancy`：换到 v26.12.0 及以后、不认识它的旧版本（例如 `gpuworks upgrade --force`），旧版本以 `PLUGIN_STATE_TOO_NEW`（标记 `tenancy`）拒绝启动，`upgrade` 探活失败后自动回滚；换到早于 v26.12.0 的版本，旧版本能启动，但新建账号、连接器建号与链接外部身份都会失败。账号可以锁定之后，数据库另带核心版本标记 `account_states`（版本 1；[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 9）：它的意思是库里可能有被锁定的账号，不认识锁定的版本会让这些账号照常登录，所以 v26.12.0 及以后、不认识它的版本同样以 `PLUGIN_STATE_TOO_NEW`（标记 `account_states`）拒绝启动；这个标记写下后不再删除、不再降低，即使已经没有被锁定的账号。换到早于 v26.12.0 的版本，旧版本不读任何标记，被锁定的账号又能登录。两种情况都按[回滚](#回滚)恢复升级前快照，快照里没有升级之后写下的锁定。被拒的版本在 server 日志里写一行 `msg="server exited"`，带码与参数（`code=PLUGIN_STATE_TOO_NEW params.marker=tenancy params.needs=<要运行的版本>`）；v26.12.0 及更早的版本这一行只有英文说明，要看码与参数就在该版本上执行只读的 `gpuworks plugin compat`（见 [CLI 参考](../reference/cli.md)）。观测库 `ux.db` 与统计库 `stats.db` 不在升级备份中，旧版不兼容时需单独处理，见[回滚](#回滚)。
+数据库迁移随 server 启动自动执行，无需另跑命令。**迁移只向前，不支持反向迁移**；降级需恢复升级前快照，不能仅替换旧二进制。账号带租户之后，数据库带核心版本标记 `tenancy`：换到 v26.12.0 及以后、不认识它的旧版本（例如 `gpuworks upgrade --force`），旧版本以 `PLUGIN_STATE_TOO_NEW`（标记 `tenancy`）拒绝启动，`upgrade` 探活失败后自动回滚；换到早于 v26.12.0 的版本，旧版本能启动，但新建账号、连接器建号与链接外部身份都会失败。存在过第二个租户之后，`tenancy` 升到版本 2，早于 v26.12.0 的版本不读标记，会把各租户的账号当成一个租户服务，所以换到这些版本一律被拒（`SERVER_RELEASE_TOO_OLD_FOR_DATA`，参数 `release`、`needs`（v26.12.0）、`marker`、`version`）：`gpuworks upgrade` 在停服之前拒绝，`--force`、`--check` 同样；控制台的版本列表把它们标为「早于此服务端数据所需的版本」，不能选择，上传的升级包也被拒。nightly 构建没有版本号，按构建时间判断：早于 v26.12.0 打标签的提交（2026-11-26）的构建同样被拒。数据库的标记读不出来时，这些版本一律不放行；单成员副本库在服务运行时读不出标记，要换到这些版本先停服。账号可以锁定之后，数据库另带核心版本标记 `account_states`（版本 1；[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 9）：它的意思是库里可能有被锁定的账号，不认识锁定的版本会让这些账号照常登录，所以 v26.12.0 及以后、不认识它的版本同样以 `PLUGIN_STATE_TOO_NEW`（标记 `account_states`）拒绝启动；这个标记写下后不再删除、不再降低，即使已经没有被锁定的账号。换到早于 v26.12.0 的版本，旧版本不读任何标记，被锁定的账号又能登录。两种情况都按[回滚](#回滚)恢复升级前快照，快照里没有升级之后写下的锁定。被拒的版本在 server 日志里写一行 `msg="server exited"`，带码与参数（`code=PLUGIN_STATE_TOO_NEW params.marker=tenancy params.needs=<要运行的版本>`）；v26.12.0 及更早的版本这一行只有英文说明，要看码与参数就在该版本上执行只读的 `gpuworks plugin compat`（见 [CLI 参考](../reference/cli.md)）。`gpuworks migrate`、`reset-password`、`plugin` 子命令与诊断信息收集打开数据库时与 server 启动做同样的检查：库里有本构建不认识的核心版本标记时以 `PLUGIN_STATE_TOO_NEW` 拒绝，命令要做的修改不会发生（只读的 `gpuworks plugin compat` 除外，它正是用来列出这些标记的）。观测库 `ux.db` 与统计库 `stats.db` 不在升级备份中，旧版不兼容时需单独处理，见[回滚](#回滚)。两者各记着写入时主数据库 `tenancy` 标记的版本；主数据库恢复到这个版本之前的快照时，server 以 `DATA_FILE_AHEAD_OF_DATABASE`（参数 `file`、`version`、`database_version`）拒绝启动，因为文件里可能有另一个租户的记录，而恢复后的数据库会把同样的编号再发给别人。恢复到建第二个租户之后的快照时，两边记着同一个版本，启动照常；server 每次启动时，在记录请求、发出编号之前，读出这两个库的记录用到的最大部署、API key 与账号编号，把主数据库这三种编号提到它们之上，所以恢复后的数据库不会再发出这些编号，不需要任何操作。只有默认租户时，这两个库的 schema 版本不变，换回更早的版本照常打开；建过第二个租户之后，它们的 schema 版本升高，更早的版本拒绝打开。
 
 ## 遇到问题时
 
@@ -167,8 +176,8 @@ server 和 agent 目前没有强制的最低发行版本检查，**能连接不�
 1. 执行 `./gpuworks stop`，确认 server 已退出。二进制无法运行或旧版不支持 `stop` 时，按原服务管理方式停服；未确认退出前，不修改数据库。
 2. 从安装目录的 `backups/` 选择目标旧版的备份，解压到临时目录。确认备份属于这套安装，并用其中的 `server.yaml` 核对实际数据目录。
 3. 删除实际数据目录中当前的 `gpuworks.db-wal`、`gpuworks.db-shm`，再将备份的 `data/` 成员恢复到数据目录、`bin/gpuworks` 恢复为安装目录中的 `gpuworks`、`server.yaml` 恢复到安装目录。保留程序执行权限，确保原服务账户能读写恢复的文件。
-4. **只在旧版不支持现有 `ux.db` 时处理观测库。** 若日志提示 `uxstore: file schema version N is newer than M`，在停服状态下把实际数据目录中的 `ux.db` 及存在的 `ux.db-wal`、`ux.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理；旧版将新建空观测库，原有请求观测记录不会显示在新库中。兼容时无需移动。
-5. **只在旧版不支持现有 `stats.db` 时处理统计库。** 若日志提示 `stats.db was written by a newer release (schema N, this release reads M)`，旧版会拒绝启动；在停服状态下把实际数据目录中的 `stats.db` 及存在的 `stats.db-wal`、`stats.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理：新版已经升级过统计库时，自动回滚恢复的旧版同样起不来，需按本步骤处理后再启动。旧版将新建空统计库：用量分析里的 GPU 利用率与卡时历史、[调度分析](scheduling-center.md)里 24 小时之前的历史不会显示在新库中；用量分析的服务质量按 `ux.db` 仍保留的天数重新填入；按令牌的 token 用量在主数据库里，随备份恢复。从 26.11 升到 26.12 后回滚属于这种情况。兼容时无需移动。
+4. **只在旧版不支持现有 `ux.db` 时处理观测库。** 若日志提示 `uxstore: file schema version N is newer than M`，或 server 以 `DATA_FILE_AHEAD_OF_DATABASE`（`file` 为 `ux.db`）拒绝启动，在停服状态下把实际数据目录中的 `ux.db` 及存在的 `ux.db-wal`、`ux.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理；旧版将新建空观测库，原有请求观测记录不会显示在新库中。兼容时无需移动。
+5. **只在旧版不支持现有 `stats.db` 时处理统计库。** 若日志提示 `stats.db was written by a newer release (schema N, this release reads M)`（旧版会拒绝启动），或 server 以 `DATA_FILE_AHEAD_OF_DATABASE`（`file` 为 `stats.db`）拒绝启动，在停服状态下把实际数据目录中的 `stats.db` 及存在的 `stats.db-wal`、`stats.db-shm` 移到独立目录保留。它们不在升级备份中，自动回滚也不会处理：新版已经升级过统计库时，自动回滚恢复的旧版同样起不来，需按本步骤处理后再启动。旧版将新建空统计库：用量分析里的 GPU 利用率与卡时历史、[调度分析](scheduling-center.md)里 24 小时之前的历史不会显示在新库中；用量分析的服务质量按 `ux.db` 仍保留的天数重新填入；按令牌的 token 用量在主数据库里，随备份恢复。从 26.11 升到 26.12 后回滚，以及建过第二个租户之后回滚，都属于这种情况。兼容时无需移动。
 6. 执行 `./gpuworks restart`，检查 `/healthz` 的 `version` 为目标旧版；登录控制台，确认节点在线和模型响应恢复。
 7. **只在 systemd 模式下、旧版的主机身份 drop-in 还是以 root 执行 `host-identity-exec` 的那一代时处理。** 旧 server 只读 `/run/gpuworks/host-identity.json`，而留下的新 drop-in 不写它，系统 UUID 与主板序列号因此未知，服务本身不受影响。以 root 执行一次 `./gpuworks install`，`--dir`、`--service-user` 与原安装相同（保留既有 `server.yaml` 的值），换回旧版自己的 drop-in，再执行 `./gpuworks restart`（[控制面安装布局](../reference/install-layout.md#systemd-单元)）。
 

@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -60,11 +61,35 @@ type Deps struct {
 	// HostMemory is a node's host memory as its agent recently reported it
 	// (planning.RecentHostMemory); nil knows nothing and refuses nothing.
 	HostMemory planning.HostMemory
+	// CountLimits judges the writes that ask for more against their
+	// tenant's count limits; nil limits nothing.
+	CountLimits CountLimits
 }
 
 // Service runs the deployment use cases over Deps. It keeps no state of its
 // own, so building one per request costs nothing.
 type Service struct{ d Deps }
+
+// Caller is who asks for a use case that writes a deployment: the tenant
+// it is made in and the account it is owned by (ADR 0099 decision 3). The
+// API takes both from the request; a deployment is never made for no
+// account.
+type Caller struct {
+	Tenant  store.TenantID
+	Account uint
+}
+
+// errNoCaller refuses a write for a caller that names no account or tenant.
+// The API's authentication names both on every request that reaches a
+// deployment write, so it is the server's own failure, never the request's.
+var errNoCaller = errors.New("a deployment is written for an account of a tenant; the caller names none")
+
+func (c Caller) check() error {
+	if c.Tenant == 0 || c.Account == 0 {
+		return internal(errNoCaller)
+	}
+	return nil
+}
 
 // New is the deployment use cases over d.
 func New(d Deps) *Service { return &Service{d: d} }

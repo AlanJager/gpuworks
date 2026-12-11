@@ -2,6 +2,7 @@ package api
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -62,12 +63,12 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 	checkBothSpecs(builtin)
 
 	model := checkBothSpecs(custom)
-	pin, err := st.CreateDeployment(&store.Deployment{Name: "active-pin", TemplateID: model.ID, TemplateSpecSource: "user", TemplateSpecName: "second", State: store.DeployActive})
+	pin, err := createDeployment(st, &store.Deployment{Name: "active-pin", TemplateID: model.ID, TemplateSpecSource: "user", TemplateSpecName: "second", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	body = deleteTemplate(custom, http.StatusConflict)
-	if !strings.Contains(body, `"code":"INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE"`) || !strings.Contains(body, `"deployments":"active-pin"`) {
+	if !strings.Contains(body, `"code":"INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE"`) || !strings.Contains(body, fmt.Sprintf(`"deployment_count":1,"deployments":[{"id":%d,"name":"active-pin"}]`, pin.ID)) {
 		t.Fatalf("missing deployment reference: %s", body)
 	}
 	checkBothSpecs(custom)
@@ -141,7 +142,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	legacy, err := st.CreateDeployment(&store.Deployment{Name: "legacy-pin", TemplateID: parent.ID, State: store.DeployActive})
+	legacy, err := createDeployment(st, &store.Deployment{Name: "legacy-pin", TemplateID: parent.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -154,7 +155,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 	}
 	// Removing the final spec would remove that pinned template as well.
 	rec := call("acme/useronly", "solo")
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE"`) || !strings.Contains(rec.Body.String(), `"deployments":"legacy-pin"`) {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE"`) || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"deployment_count":1,"deployments":[{"id":%d,"name":"legacy-pin"}]`, legacy.ID)) {
 		t.Fatalf("last spec with legacy pin: status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	if survivor, err := st.InferenceModelByModelID("acme/useronly"); err != nil || len(survivor.Specs) != 1 || survivor.Specs[0].ID != model.Specs[0].ID {
@@ -208,14 +209,14 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
 	// a deployment pinning the spec blocks deletion with 409
-	pinner, err := st.CreateDeployment(&store.Deployment{Name: "pinned", TemplateID: base.ID, TemplateSpecSource: "user", TemplateSpecName: "tuned", State: store.DeployActive})
+	pinner, err := createDeployment(st, &store.Deployment{Name: "pinned", TemplateID: base.ID, TemplateSpecSource: "user", TemplateSpecName: "tuned", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fbase&spec=tuned", nil)
 	rec := httptest.NewRecorder()
 	h.deleteInferenceTemplateSpec(rec, req)
-	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"INFERENCE_SPEC_DEPLOYMENT_REFERENCE"`) || !strings.Contains(rec.Body.String(), `"spec":"tuned"`) || !strings.Contains(rec.Body.String(), `"deployments":"pinned"`) {
+	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"INFERENCE_SPEC_DEPLOYMENT_REFERENCE"`) || !strings.Contains(rec.Body.String(), `"spec":"tuned"`) || !strings.Contains(rec.Body.String(), fmt.Sprintf(`"deployment_count":1,"deployments":[{"id":%d,"name":"pinned"}]`, pinner.ID)) {
 		t.Fatalf("in-use status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// a deleting deployment no longer pins

@@ -1,4 +1,5 @@
 import { openLiveStream, type LiveStream } from "../liveStream";
+import { CHANGE_STREAM_IDLE_MS, CHANGE_STREAM_KEEPALIVE_EVENT } from "./keepalive";
 
 // One cookie-authenticated change stream per origin / session generation,
 // read with fetch so a refusal's Retry-After is honoured (a native
@@ -12,8 +13,9 @@ let open = false;
 let down = false;
 
 // A refusal without Retry-After (a proxy's 502, a lost login) is asked again
-// after a growing wait; one with Retry-After after what it says, and a
-// dropped connection after 2 s (liveStream.ts).
+// after a growing wait; one with Retry-After after what it says, a dropped
+// connection after 2 s (liveStream.ts), and one that went silent after its
+// keepalive at once (keepalive.ts).
 const initialRetry = 3_000;
 const refusedDelay = (refusals: number) =>
   Math.min(30_000, initialRetry * 2 ** (refusals - 1)) * (0.8 + 0.2 * Math.random());
@@ -56,6 +58,7 @@ function syncTopics() {
   source = openLiveStream({
     url: "/api/v1/events",
     refusedDelay,
+    keepalive: { event: CHANGE_STREAM_KEEPALIVE_EVENT, idleMs: CHANGE_STREAM_IDLE_MS },
     onOpen: () => {
       open = true;
       for (const port of pendingRefresh) {

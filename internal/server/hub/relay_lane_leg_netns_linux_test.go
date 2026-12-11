@@ -5,18 +5,10 @@ package hub
 import (
 	"context"
 	"fmt"
-	"io"
-	"net"
 	"os"
 	"os/exec"
-	"sync/atomic"
-	"syscall"
 	"testing"
 	"time"
-
-	"github.com/libp2p/go-yamux/v5"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // The leader's check of a forwarded current lane judges the leg between the
@@ -122,210 +114,6 @@ func iptablesDrop(t *testing.T, port int) func() {
 	return restore
 }
 
-// stallableConn reads only while stalled is false, and while slow is true
-// reads at most slowChunk bytes every slowEvery (a congested agent link).
-type stallableConn struct {
-	net.Conn
-	stalled *atomic.Bool
-	slow    *atomic.Bool
-	got     *atomic.Int64 // bytes read
-}
-
-const (
-	slowChunk = 256
-	slowEvery = 100 * time.Millisecond
-)
-
-func (c stallableConn) Read(p []byte) (int, error) {
-	for c.stalled.Load() {
-		time.Sleep(10 * time.Millisecond)
-	}
-	if c.slow.Load() {
-		time.Sleep(slowEvery)
-		if len(p) > slowChunk {
-			p = p[:slowChunk]
-		}
-	}
-	n, err := c.Conn.Read(p)
-	c.got.Add(int64(n))
-	return n, err
-}
-
-// legLane is a forwarded current lane over three real legs.
-type legLane struct {
-	s        *Session
-	lane     *yamux.Session
-	activity *laneActivity
-	fPort    int          // the leader's port F connects to: the leg the test cuts
-	stalled  *atomic.Bool // the agent's reader
-	slow     *atomic.Bool // the agent's reader, throttled
-	got      *atomic.Int64
-	notices  *atomic.Int32 // data.lane_lost notices sent on the session's ctrl
-	agent    *yamux.Session
-	push     func() // starts the leader pushing on one stream for as long as the lane is open
-}
-
-func listenTCP(t *testing.T) (net.Listener, int) {
-	t.Helper()
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = ln.Close() })
-	return ln, ln.Addr().(*net.TCPAddr).Port
-}
-
-func acceptOne(t *testing.T, ln net.Listener) <-chan net.Conn {
-	t.Helper()
-	out := make(chan net.Conn, 1)
-	go func() {
-		c, err := ln.Accept()
-		if err == nil {
-			t.Cleanup(func() { _ = c.Close() })
-			out <- c
-		}
-	}()
-	return out
-}
-
-func dialTCP(t *testing.T, port int, control func(string, string, syscall.RawConn) error) net.Conn {
-	t.Helper()
-	c, err := (&net.Dialer{Control: control}).Dial("tcp", fmt.Sprintf("127.0.0.1:%d", port))
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = c.Close() })
-	return c
-}
-
-// smallBuffers gives a socket small kernel buffers, so a stalled reader shuts
-// the window within a second instead of after megabytes.
-func smallBuffers(_, _ string, raw syscall.RawConn) error {
-	var setErr error
-	if err := raw.Control(func(fd uintptr) {
-		for _, opt := range []int{syscall.SO_RCVBUF, syscall.SO_SNDBUF} {
-			if err := syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, opt, 4096); err != nil {
-				setErr = err
-			}
-		}
-	}); err != nil {
-		return err
-	}
-	return setErr
-}
-
-func newLegLane(t *testing.T, clock *livenessClock) *legLane {
-	t.Helper()
-	return newLegLaneKeepAlive(t, clock, productionKeepAliveCount)
-}
-
-// productionKeepAliveCount is the member route's keepalive probe count at
-// the standard tier (cluster.ConfigureMemberRouteSocket: the peer liveness
-// limit, 3 s, over a 1 s interval).
-const productionKeepAliveCount = 3
-
-// newLegLaneKeepAlive is newLegLane with count keepalive probes on the
-// leader's end before the kernel aborts the connection.
-func newLegLaneKeepAlive(t *testing.T, clock *livenessClock, count int) *legLane {
-	t.Helper()
-	h := newTestHub(t)
-	if clock != nil {
-		h.livenessTimer = clock.after
-	}
-	ctrl, _ := yamuxPairData(t)
-	pa, pb := net.Pipe()
-	t.Cleanup(func() { _ = pa.Close(); _ = pb.Close() })
-	go func() { _, _ = io.Copy(io.Discard, pb) }()
-	s := newSession(h, ctrl, pa)
-	s.NodeUUID, s.sessionID = "node-770", "sess-770"
-	notices := &atomic.Int32{}
-	s.sendFn = func(typ string, _ uint64, _ any) error {
-		if typ == proto.TDataLaneLost {
-			notices.Add(1)
-		}
-		return nil
-	}
-
-	// The leader ↔ F leg, with the member route's keepalive on the
-	// leader's end as production sets it at the standard tier
-	// (cluster.ConfigureMemberRouteSocket: 1 s idle, 1 s interval, a count of
-	// the peer liveness limit, 3 s): the kernel's own abort must not be what
-	// closes a cut lane before the check does.
-	leaderLn, fPort := listenTCP(t)
-	leaderAccepted := acceptOne(t, leaderLn)
-	fToLeader := dialTCP(t, fPort, smallBuffers)
-	leaderEnd := (<-leaderAccepted).(*net.TCPConn)
-	if err := leaderEnd.SetKeepAliveConfig(net.KeepAliveConfig{Enable: true, Idle: time.Second, Interval: time.Second, Count: count}); err != nil {
-		t.Fatal(err)
-	}
-	// F ↔ the agent.
-	fLn, agentPort := listenTCP(t)
-	fAccepted := acceptOne(t, fLn)
-	agentEnd := dialTCP(t, agentPort, smallBuffers)
-	fToAgent := <-fAccepted
-	// Small buffers on F's side towards the agent too, so that what is held
-	// between the leader and a stalled agent stays well under the lane's
-	// stream window: the leader's leg, not its yamux window, is what stops.
-	if err := fToAgent.(*net.TCPConn).SetWriteBuffer(4096); err != nil {
-		t.Fatal(err)
-	}
-	// F's relay.
-	go func() { _, _ = io.Copy(fToAgent, fToLeader) }()
-	go func() { _, _ = io.Copy(fToLeader, fToAgent) }()
-
-	leg := tcpLegOf(leaderEnd)
-	if leg == nil {
-		t.Fatal("no reader for a TCP connection")
-	}
-	if _, ok := leg(); !ok {
-		t.Fatal("TCP_INFO could not be read")
-	}
-	activity := &laneActivity{leg: leg}
-	lane, err := yamux.Server(activityConn{Conn: leaderEnd, activity: activity}, laneYamuxConfig(proto.LaneData, io.Discard), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = lane.Close() })
-
-	stalled, slow, got := &atomic.Bool{}, &atomic.Bool{}, &atomic.Int64{}
-	agent, err := yamux.Client(stallableConn{Conn: agentEnd, stalled: stalled, slow: slow, got: got}, laneYamuxConfig(proto.LaneData, io.Discard), nil)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = agent.Close() })
-	t.Cleanup(func() { stalled.Store(false); slow.Store(false) }) // runs first: a stalled reader never lets the agent close
-	go func() {
-		for {
-			stream, err := agent.AcceptStream()
-			if err != nil {
-				return
-			}
-			go func() { _, _ = io.Copy(io.Discard, stream) }()
-		}
-	}()
-	l := &legLane{s: s, lane: lane, activity: activity, fPort: fPort, stalled: stalled, slow: slow, got: got, notices: notices, agent: agent}
-	l.push = func() {
-		stream, err := lane.OpenStream(context.Background())
-		if err != nil {
-			t.Error(err)
-			return
-		}
-		go func() {
-			chunk := make([]byte, 32<<10)
-			for {
-				if _, err := stream.Write(chunk); err != nil {
-					return
-				}
-			}
-		}()
-	}
-	return l
-}
-
-func (l *legLane) attach() {
-	l.s.attachDataVia(l.lane, laneVia{memberRoute: true, id: "lane-770", activity: l.activity})
-}
-
 // The bound on a cut leg (ADR 0110 decision 10.6): the last sample that
 // sees the acknowledgement fresh is at most legAckFresh after the cut, and
 // the verdict a timeout after it; where it was already stale, a ping
@@ -383,9 +171,8 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 		{"idle lane, closed by the check", 30, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			l := newLegLaneKeepAlive(t, nil, tc.count)
-			l.stalled.Store(true)
-			time.Sleep(time.Second) // what the agent sent before its reader stalled arrives
+			l := newLegLaneKeepAlive(t, nil, tc.count, true)
+			l.settle(t)
 			l.attach()
 			start := l.activity.read.Load()
 			time.Sleep(hold)
@@ -399,12 +186,22 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 			iptablesDrop(t, l.fPort)
 			waitFor(t, legCutBound()+time.Second, l.lane.IsClosed, "the lane whose leg to the forwarding member was cut to close")
 			took := time.Since(cut)
-			t.Logf("closed %s after the cut, %d data.lane_lost notices", took, l.notices.Load())
+			t.Logf("closed %s after the cut", took)
 			if took > legCutBound() {
 				t.Fatalf("closed %s after the cut, want within %s", took, legCutBound())
 			}
-			if tc.byCheck && l.notices.Load() != 1 {
-				t.Fatalf("%d data.lane_lost notices: the check did not close the lane", l.notices.Load())
+			if tc.byCheck {
+				// The check sends the notice after it closes the lane and
+				// writes its log line, on the same goroutine
+				// (watchRelayedLane): wait for it.
+				waitFor(t, time.Second, func() bool { return l.notices.Load() >= 1 }, "the data.lane_lost notice after the check closed the lane")
+				// One attach runs one check, which sends once, and only
+				// after it took the lane off (detachDataIfCurrent): a second
+				// notice could only be there already.
+				if n := l.notices.Load(); n != 1 {
+					t.Fatalf("%d data.lane_lost notices, want one", n)
+				}
+				t.Logf("one data.lane_lost notice")
 			}
 			if got := l.s.endedFor(); got != "" {
 				t.Fatalf("the session ended as %q; only its lane is dead", got)
@@ -413,8 +210,8 @@ func TestARelayedLaneOnAStalledAgentLinkIsJudgedByItsLegToTheForwardingMember(t 
 	}
 
 	t.Run("lane with a push the agent does not read", func(t *testing.T) {
-		l := newLegLane(t, nil)
-		l.stalled.Store(true)
+		l := newStalledLegLane(t, nil)
+		l.settle(t)
 		l.push()
 		time.Sleep(time.Second) // the buffers on the way fill
 		l.attach()
@@ -492,9 +289,8 @@ func TestEachLegSignalKeepsARelayedLaneAlone(t *testing.T) {
 		}
 	})
 	t.Run("bytes read", func(t *testing.T) {
-		l := newLegLane(t, nil)
+		l := newStalledLegLane(t, nil)                                            // no pong
 		l.activity.leg = func() (legReading, bool) { return legReading{}, false } // only the bytes count
-		l.stalled.Store(true)                                                     // no pong
 		l.attach()
 		// The agent's side keeps sending a trickle on streams of its own:
 		// the bytes arrive at the leader while its pongs cannot (the agent
@@ -530,8 +326,10 @@ func TestEachLegSignalKeepsARelayedLaneAlone(t *testing.T) {
 		}
 	})
 	t.Run("keepalive answered", func(t *testing.T) {
-		l := newLegLane(t, nil)
-		l.stalled.Store(true)
+		// Stalled from the start, the agent sends nothing during the hold
+		// (not even its own keepalive), so only the leg can keep the lane.
+		l := newStalledLegLane(t, nil)
+		l.settle(t)
 		l.attach()
 		time.Sleep(hold)
 		if l.lane.IsClosed() {
@@ -558,8 +356,7 @@ func TestABusyLaneCutDuringAPingIsJudgedATimeoutAfterTheCut(t *testing.T) {
 		return
 	}
 	clock := newLivenessClock()
-	l := newLegLane(t, clock)
-	l.stalled.Store(true) // the agent reads nothing, so no pong
+	l := newStalledLegLane(t, clock) // the agent reads nothing, so no pong
 	l.attach()
 	ofLane := func(k *livenessTick) bool { return k.s == l.s && k.checked == l.lane && k.check == checkCurrentLane }
 	clock.await(t, ofLane, "the first ping").fire()

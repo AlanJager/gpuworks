@@ -166,7 +166,7 @@ func TestASwitchIsRefusedWhileInstancesRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.st.CreateDeployment(&store.Deployment{Name: "acc", ServedName: "acc", ModelID: model.ID, NodeID: nodeID, State: "active", Engine: "vllm"})
+	dep, err := createDeployment(a.st, &store.Deployment{Name: "acc", ServedName: "acc", ModelID: model.ID, NodeID: nodeID, State: "active", Engine: "vllm"})
 	if err != nil {
 		t.Fatal(err)
 	}

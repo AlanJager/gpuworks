@@ -46,8 +46,22 @@ type Options struct {
 	// to the log store, so the fixture must produce them too. Nil disables.
 	Logf func(format string, args ...any)
 
-	// Dialect selects the metric and rerank response formats: vllm (default) or sglang.
+	// Dialect selects the metric, rerank and tokenizer endpoint formats: vllm
+	// (default) or sglang.
 	Dialect string
+	// Vocabulary, when above 256, is the size of the vocabulary detokenize
+	// knows: past the 256 byte tokens, each id below it decodes to a whole
+	// word of its own, as the merged entries of a BPE vocabulary do. Zero
+	// keeps the byte tokens alone. Tokenize stays byte-level either way.
+	Vocabulary int
+	// EmptyTokens are ids inside the vocabulary that decode to nothing, as a
+	// SentencePiece word-start piece on its own does, or a special token
+	// SGLang's detokenize skips by default.
+	EmptyTokens []int
+	// SlowTokenizer makes the sglang dialect's detokenize fail on an id past
+	// the vocabulary, as SGLang over a slow (SentencePiece) tokenizer does;
+	// a fast tokenizer drops such an id instead.
+	SlowTokenizer bool
 	// ReverseEmbeddings exercises consumers that must match batched rows by index.
 	ReverseEmbeddings bool
 	// MetricsObservationsPerScrape is how many identical-value observations
@@ -139,6 +153,10 @@ type engineStats struct {
 	// this lets one already-running instance be flipped between "answer
 	// normally" and "force this HTTP status" without a redeploy.
 	statusOverride atomic.Int32
+	// healthOverride, when nonzero, is the status /health answers with; set
+	// at runtime through /debug/health-override, so a running instance can
+	// be made unhealthy (and back) the way statusOverride forces chat.
+	healthOverride atomic.Int32
 }
 
 type videoJob struct {
@@ -183,6 +201,10 @@ func New(opts Options) *Engine {
 	registerMetrics(mux, opts, &stats)
 	registerTokenize(mux, opts)
 	mux.HandleFunc("/health", func(w http.ResponseWriter, _ *http.Request) {
+		if code := int(stats.healthOverride.Load()); code != 0 {
+			http.Error(w, "forced health override", code)
+			return
+		}
 		if opts.Health503 {
 			http.Error(w, "unhealthy", http.StatusServiceUnavailable)
 			return
@@ -354,6 +376,28 @@ func New(opts Options) *Engine {
 			writeJSON(w, map[string]int{"status_override": code})
 		case http.MethodGet:
 			writeJSON(w, map[string]int{"status_override": int(stats.statusOverride.Load())})
+		default:
+			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
+			writeAPIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method is not allowed")
+		}
+	})
+	// /debug/health-override does for /health what status-override does
+	// for chat: POST ?code=N makes /health answer N (a status from 400 to
+	// 599; N=0 clears it), GET reports the current value. The agent retires
+	// an engine whose /health keeps failing, so a test can make a running
+	// instance need recovery without killing its process.
+	mux.HandleFunc("/debug/health-override", func(w http.ResponseWriter, r *http.Request) {
+		switch r.Method {
+		case http.MethodPost:
+			code, err := strconv.Atoi(r.URL.Query().Get("code"))
+			if err != nil || code != 0 && (code < 400 || code > 599) {
+				writeAPIError(w, http.StatusBadRequest, "invalid_request_error", "code must be an HTTP error status from 400 to 599 (0 clears the override)")
+				return
+			}
+			stats.healthOverride.Store(int32(code))
+			writeJSON(w, map[string]int{"health_override": code})
+		case http.MethodGet:
+			writeJSON(w, map[string]int{"health_override": int(stats.healthOverride.Load())})
 		default:
 			w.Header().Set("Allow", http.MethodGet+", "+http.MethodPost)
 			writeAPIError(w, http.StatusMethodNotAllowed, "invalid_request_error", "method is not allowed")

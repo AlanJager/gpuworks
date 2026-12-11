@@ -552,9 +552,30 @@
     "view": "拓扑视图",
     "legend": {
       "fast": "高速互联",
+      "switch": "经 PCIe 交换芯片",
       "other": "其他互联",
       "selected": "已选中",
       "cardDescription": "GPU 卡片内显示名称、架构和健康态"
+    },
+    "spread": {
+      "numaGroup": "NUMA {{numa}}：GPU {{gpus}}",
+      "listSeparator": "、",
+      "groupSeparator": " · ",
+      "crossTitle": "GPU {{pairs}} 之间跨 CPU，多卡并行请选同一 NUMA 节点上的卡",
+      "crossHelp": "这几对卡之间的通信要经过 CPU 之间的互联（nvidia-smi topo -m 里的 SYS）。在它们上面做张量并行，多并发吞吐可能只有同一颗 CPU 下的几分之一。",
+      "crossBadge": "跨 CPU {{count}} 对",
+      "sameBadge": "卡间不跨 CPU"
+    },
+    "matrix": {
+      "title": "卡间连接",
+      "tier": {
+        "fast": "高速互联",
+        "switch": "经 PCIe 交换芯片",
+        "host": "经 CPU 的 PCIe 主桥",
+        "cross_cpu": "跨 CPU",
+        "self": "本卡",
+        "unknown": "未知"
+      }
     }
   },
   "terminalView": {

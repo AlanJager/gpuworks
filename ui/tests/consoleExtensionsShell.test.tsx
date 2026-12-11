@@ -13,6 +13,7 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider, useTranslation } from "react-i18next";
 import { dom, createI18n } from "./helpers/dom.ts";
+import { serverRouteActions } from "./helpers/serverRouteActions.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 register(pathToFileURL(new URL("./deploySleepableCssHook.mjs", import.meta.url).pathname));
@@ -412,4 +413,160 @@ test("an admin-only card is not shown to a viewer who is not an administrator", 
   await mountApp("/settings");
   assert.ok(await screen.findByRole("region", { name: "Audit clock" }));
   assert.equal(screen.queryByRole("region", { name: "Admin clock" }), null);
+});
+
+test("navGroupsFor keeps an entry that needs an action only once the manifest lists it, and an entry that reads only when it lists one of its reads or could not be read", async () => {
+  const { navGroupsFor, nonEmptyNavGroups } = await import("../src/navigation.tsx");
+  const groups = [
+    { id: "a", items: [
+      { key: "/free", icon: null, labelKey: "x" },
+      { key: "/gated", icon: null, labelKey: "y", action: "tenants.manage" },
+      { key: "/keys", icon: null, labelKey: "k", reads: ["apikeys.read", "platform_tokens.manage"] },
+    ] },
+    { id: "b", labelKey: "z", items: [{ key: "/only-gated", icon: null, labelKey: "w", action: "tenants.manage" }] },
+    { id: "c", labelKey: "n", items: [{ key: "/nodes", icon: null, labelKey: "v", reads: ["nodes.read"] }] },
+  ];
+  const keys = (manifest: Parameters<typeof navGroupsFor>[1]) => nonEmptyNavGroups(navGroupsFor(groups, manifest)).map((g) => [g.id, g.items.map((i) => i.key)]);
+  assert.deepEqual(navGroupsFor(groups, { state: "pending" }).map((g) => g.id), ["a", "b", "c"], "an emptied group stays for extension entries");
+  assert.deepEqual(keys({ state: "pending" }), [["a", ["/free"]]], "nothing gated before the manifest answers");
+  assert.deepEqual(keys({ state: "unread" }), [["a", ["/free", "/keys"]], ["c", ["/nodes"]]], "an unread manifest hides no reading entry and every acting one");
+  assert.deepEqual(keys({ state: "answered", actions: new Set() }), [["a", ["/free"]]]);
+  assert.deepEqual(keys({ state: "answered", actions: new Set(["platform_tokens.manage"]) }), [["a", ["/free", "/keys"]]], "any one of the reads serves");
+  assert.deepEqual(keys({ state: "answered", actions: new Set(["tenants.manage", "nodes.read", "apikeys.read"]) }),
+    [["a", ["/free", "/gated", "/keys"]], ["b", ["/only-gated"]], ["c", ["/nodes"]]]);
+});
+
+test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  function Probe() {
+    return <p>{`manifest ${useConsoleActions().manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [] }) as unknown as import("../src/consoleManifest.ts").ConsoleManifest;
+    render(<Probe />);
+    assert.ok(await screen.findByText("manifest unread"));
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+test("a first manifest read that does not answer in time counts as unread, and its late answer is still taken", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions, setManifestDeadlineForTest } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  function Probe() {
+    return <p>{`manifest ${useConsoleActions().manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    setManifestDeadlineForTest(30);
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    render(<Probe />);
+    assert.ok(screen.getByText("manifest pending"));
+    assert.ok(await screen.findByText("manifest unread"), "the deadline passed");
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["deployments.read"] });
+    assert.ok(await screen.findByText("manifest answered"), "the late answer is taken");
+  } finally {
+    setManifestDeadlineForTest();
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+test("a manifest that could not be read stays unread while it is read again, so the menu does not flicker", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions, refreshConsoleManifest } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  const seen: string[] = [];
+  function Probe() {
+    const { manifest } = useConsoleActions();
+    seen.push(manifest.state);
+    return <p>{`manifest ${manifest.state}`}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreadable"); };
+    render(<Probe />);
+    assert.ok(await screen.findByText("manifest unread"));
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    seen.length = 0;
+    const reread = refreshConsoleManifest();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.ok(screen.getByText("manifest unread"), "still unread while the reread is out");
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["nodes.read"] });
+    await reread;
+    assert.ok(await screen.findByText("manifest answered"));
+    assert.ok(!seen.includes("pending"), `states while rereading: ${seen.join(" ")}`);
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
+});
+
+// The routes of each page's main view, as its client calls them. Main means
+// the call the page cannot render without: not every call it makes (the
+// monitor's distributions and the analytics' retention read are side panels
+// the page does without).
+const mainRoutes: Record<string, string[]> = {
+  "/dashboard": ["/api/v1/dashboard/summary"], "/monitor": ["/api/v1/monitor/overview"], "/scheduling": ["/api/v1/scheduling/overview"],
+  "/analytics": ["/api/v1/analytics/usage"], "/providers": ["/api/v1/providers"], "/nodes": ["/api/v1/nodes"], "/gpus": ["/api/v1/gpus"],
+  "/storage": ["/api/v1/storages"], "/networks": ["/api/v1/networks"], "/models": ["/api/v1/models"],
+  "/inference-templates": ["/api/v1/inference-templates"], "/images": ["/api/v1/images"], "/deployments": ["/api/v1/deployments"],
+  "/batches": ["/api/v1/batches"], "/playground/chat": ["/api/v1/playground/models"], "/evaluations": ["/api/v1/benchmarks"],
+  "/apikeys": ["/api/v1/apikeys", "/api/v1/platform-tokens"], "/logs": ["/api/v1/logs/search"], "/settings": ["/api/v1/settings"],
+  "/tenants": ["/api/v1/tenants"],
+};
+
+test("each menu entry names exactly the actions of the routes its page's main view reads, as the server's route table gives them", async () => {
+  const { navGroups } = await import("../src/navigation.tsx");
+  const actionOf = new Map(serverRouteActions().filter((route) => route.method === "GET").map((route) => [route.path, route.action]));
+  assert.ok(actionOf.size > 50, `read ${actionOf.size} GET routes from the route table`);
+  const items = navGroups.flatMap((group) => group.items);
+  assert.deepEqual(items.map((item) => item.key).sort(), Object.keys(mainRoutes).sort(), "every entry has its main routes here");
+  for (const item of items) {
+    const want = [...new Set(mainRoutes[item.key].map((route) => {
+      const action = actionOf.get(route);
+      assert.ok(action, `${route} is not in the route table`);
+      return action!;
+    }))].sort();
+    const named = [...(item.action ? [item.action] : []), ...(item.reads ?? [])].sort();
+    assert.deepEqual(named, want, `${item.key} names ${named.join(", ")}, its page reads with ${want.join(", ")}`);
+  }
+});
+
+test("useConsoleActions lists no action until the manifest answers, and none when it cannot be read", async () => {
+  const manifestModule = await import("../src/consoleManifest.ts");
+  const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
+  const original = manifestModule.consoleManifestApi.manifest;
+  const seen: string[] = [];
+  function Probe() {
+    const { actions, settled } = useConsoleActions();
+    seen.push(`${settled}:${[...actions].join(",")}`);
+    return <p>{settled ? `settled ${[...actions].join(",") || "none"}` : "pending"}</p>;
+  }
+  try {
+    resetConsoleManifestForTest();
+    let answer: (value: import("../src/consoleManifest.ts").ConsoleManifest) => void = () => {};
+    manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => { answer = resolve; });
+    render(<Probe />);
+    assert.ok(screen.getByText("pending"));
+    answer({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] });
+    assert.ok(await screen.findByText("settled tenants.manage"));
+    assert.ok(seen.every((s) => s.startsWith("true:") || s === "false:"), `no action before the answer: ${seen.join(" ")}`);
+    cleanup();
+
+    resetConsoleManifestForTest();
+    manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreadable"); };
+    render(<Probe />);
+    assert.ok(await screen.findByText("settled none"));
+  } finally {
+    manifestModule.consoleManifestApi.manifest = original;
+    resetConsoleManifestForTest();
+  }
 });

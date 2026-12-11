@@ -49,7 +49,7 @@ func TestTheRecoverableCountUsesTheControllersRetryBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed, _ := json.Marshal([]uint{node.ID})
-	dep, err := a.store.CreateDeployment(&store.Deployment{Name: "budget", NodeID: node.ID, NodeIDs: string(listed), Replicas: 1, State: store.DeployActive})
+	dep, err := createDeployment(a.store, &store.Deployment{Name: "budget", NodeID: node.ID, NodeIDs: string(listed), Replicas: 1, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}

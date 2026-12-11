@@ -121,9 +121,30 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.
 		CPULimitMillis: -1, MemoryLimitBytes: -1,
-		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{{Type: inferenceapi.OperationChat}, {Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4}},
+		API: &inferencecatalog.APIContract{Operations: []inferenceapi.Operation{
+			{Type: inferenceapi.OperationChat},
+			{Type: inferenceapi.OperationImageEdit, MaxReferenceImages: 4},
+			{
+				Type: inferenceapi.OperationDecide,
+				Inputs: []inferenceapi.InputField{
+					{Name: "audios", Kind: "audio", Encoding: "data_url", Required: true, Multiple: true, MaxItems: 2, MaxBytes: 20971520, Formats: []inferenceapi.MediaFormat{{MIME: "audio/wav", Extensions: []string{".wav"}}}},
+					{Name: "audio_roles", Kind: "select", Multiple: true, MaxItems: 2, Options: []string{"input", "reference", "comparison"}, DefaultsByCount: [][]string{{"input"}, {"reference", "comparison"}}},
+				},
+			},
+		},
 			Metrics:      &inferenceapi.Metrics{Format: "json", Map: inferenceapi.MetricMap{"totals.output_tokens": {To: "generation_tokens_total"}}},
 			RequestStats: inferenceapi.MetricMap{"timings.prompt_ms": {To: "prefill_seconds", Scale: 0.001}}},
+	}
+	// A callable spec with its own interface: routes and a probe that takes
+	// any answer (ADR 0139).
+	ownInterface := inferencecatalog.InferenceSpec{
+		Name: "own-interface", Engine: "callable", Image: "gpuworks/bianque:test", Weights: weights(fullTemplateID),
+		GPUs:       inferencecatalog.GPUSelector{Vendor: "nvidia"},
+		Entrypoint: []string{"python3", "/opt/serve.py"}, Args: []string{"--port", "${GPUWORKS_API_PORT}"},
+		API: &inferencecatalog.APIContract{HealthProbe: inferenceapi.HealthProbeResponds, Routes: []inferenceapi.Route{
+			{Name: "inference", Path: "/api/v4/bianque-inference"},
+			{Name: "files", Path: "/files/*", Upstream: "/data/*", Methods: []string{"GET", "HEAD"}},
+		}},
 	}
 	full := inferencecatalog.InferenceModel{
 		ModelID: fullTemplateID, Source: "user", DisplayTitle: "Full", ParameterCount: "70B", Architecture: "Qwen3ForCausalLM",
@@ -132,7 +153,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		KVBytesPerToken: map[string]int64{"vllm": 49152, "sglang": 12284},
 		ContextLength:   40960, ReleaseDate: "2026-09-29",
 		Unsupported: []inferencecatalog.UnsupportedGPU{{GPUs: inferencecatalog.GPUSelector{Vendor: "nvidia", CC: "<8.0"}, Quantization: "fp8", Reason: "no fp8 tensor cores"}},
-		Specs:       []inferencecatalog.InferenceSpec{accelerated, scripted},
+		Specs:       []inferencecatalog.InferenceSpec{accelerated, scripted, ownInterface},
 	}
 	return inferencecatalog.FlatCatalog{Models: []inferencecatalog.InferenceModel{full, {ModelID: fullDraftID, Source: "user", DisplayTitle: "Full draft"}}}
 }
@@ -294,7 +315,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(before.Specs) != 2 || before.PackageDigest == "" {
+	if len(before.Specs) != 3 || before.PackageDigest == "" {
 		t.Fatalf("fixture import stored %+v", before)
 	}
 	for _, spec := range before.Specs {

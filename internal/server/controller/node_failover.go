@@ -210,7 +210,7 @@ func (c *Controller) failoverPoolReplicas(deployment *unitDeployment, insts []st
 	for _, inst := range lost {
 		node := nodes[inst.NodeID]
 		c.log.Warn("replica's node lost; replacing it on another node", "dep", dep.ID, "instance", inst.UUID, "node", node.UUID)
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaced, map[string]any{
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaced, map[string]any{
 			"from": node.DisplayName(), "instances": []string{inst.UUID}, "after_sec": dep.NodeReplaceAfterSec,
 			store.EventParamNodeUUIDs: []string{node.UUID},
 		})
@@ -263,7 +263,7 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 	if len(deployment.units) == 0 || deployment.units[0].Pool() {
 		return false, nil
 	}
-	if reverted, err := c.revertFailovers(dep, deployment, match); reverted || err != nil {
+	if reverted, err := c.revertFailovers(ctx, dep, deployment, match); reverted || err != nil {
 		return reverted, err
 	}
 	after := replaceAfter(dep)
@@ -290,7 +290,10 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 	if err != nil || plan == nil {
 		return false, err
 	}
-	if err := c.writeUnits(dep, deployment, plan.units); err != nil {
+	if err := c.writeUnits(ctx, dep, deployment, plan.units); err != nil {
+		if staleTerm(err) {
+			return false, err
+		}
 		c.log.Warn("node replacement could not be written", "dep", dep.ID, "err", err)
 		return false, nil
 	}
@@ -303,7 +306,7 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 		if move.Role != "" {
 			params["role"] = move.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaced, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaced, params)
 		c.log.Warn("rank's node lost; unit moved to another node", "dep", dep.ID, "role", move.Role, "unit", move.Unit, "rank", move.Rank, "from", move.From, "to", move.To)
 	}
 	c.failover.set(dep.ID, moves)
@@ -316,7 +319,7 @@ func (c *Controller) failoverNamedUnits(ctx context.Context, deployment *unitDep
 // unit runs there; an undone move is forgotten once the unit runs on its
 // node again, or what it starts with is edited (returnedLaunch). It reports
 // whether it rewrote the placement.
-func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDeployment, match planning.UnitMatch) (bool, error) {
+func (c *Controller) revertFailovers(ctx context.Context, dep *store.Deployment, deployment *unitDeployment, match planning.UnitMatch) (bool, error) {
 	var pd *planning.PDPlacement
 	if deployment.pd != nil {
 		pd = deployment.pd.placement
@@ -350,7 +353,10 @@ func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDepl
 		c.failover.set(dep.ID, keep)
 		return false, nil
 	}
-	if err := c.writeUnits(dep, deployment, units); err != nil {
+	if err := c.writeUnits(ctx, dep, deployment, units); err != nil {
+		if staleTerm(err) {
+			return false, err
+		}
 		c.log.Warn("node replacement could not be undone", "dep", dep.ID, "err", err)
 		c.failover.set(dep.ID, append(keep, reverted...))
 		return false, nil
@@ -368,7 +374,7 @@ func (c *Controller) revertFailovers(dep *store.Deployment, deployment *unitDepl
 		if move.Role != "" {
 			params["role"] = move.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, params)
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaceReverted, params)
 	}
 	c.failover.set(dep.ID, keep)
 	c.q.add(depKey(dep.ID))
@@ -462,7 +468,7 @@ func (c *Controller) recordNoCandidate(dep *store.Deployment, lost map[string]bo
 		params["ucx_netlink_hang"] = counts.UCXNetlink
 		params["ucx_netlink_nodes"] = counts.UCXNetlinkNodes
 	}
-	c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeReplaceNoCandidate, params)
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeReplaceNoCandidate, params)
 	c.q.addAfter(depKey(dep.ID), time.Minute)
 }
 

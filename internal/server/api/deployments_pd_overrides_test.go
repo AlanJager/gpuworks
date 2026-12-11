@@ -20,7 +20,7 @@ func TestCreatePDStoresContainerOverrides(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
 	extra := `,"container_overrides":{"env":{"PD_OVERRIDE_TEST":"enabled"},"shm_bytes":4294967296,"docker_args":["--ulimit","nofile=65536:65536"],"extra_mounts":[{"host_path":"/srv/data","container_path":"/data","read_only":true}],"command_mode":"manual","cmd_display":"echo ${GPUWORKS_PD_ROLE}; exec vllm serve /model"}`
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, extra))))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, extra)))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 	}

@@ -237,7 +237,7 @@ func (c *Controller) pickPoolNode(ctx context.Context, deployment *unitDeploymen
 			// No node met the user image's advisory floor: the replica runs
 			// below it, and the deployment's timeline says so.
 			if refusal := planning.DriverFloorRefusal(floor, picked); refusal != nil {
-				c.store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule, store.EventDeploymentDriverBelowFloor, refusal.Params)
+				c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule, store.EventDeploymentDriverBelowFloor, refusal.Params)
 			}
 		}
 		return picked, true

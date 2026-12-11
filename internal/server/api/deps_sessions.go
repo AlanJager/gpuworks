@@ -76,6 +76,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Batches.List":                             memberNone, // model states through the shared lists and preparation
 	"Benchmarks.ArtifactDir":                   memberNone,
 	"Benchmarks.Executions.Cancel":             memberCall, // waits for the run's requests to instances to end
+	"Benchmarks.Tokenizers.Path":               memberNone, // a missing file comes from another control-plane member
+	"Benchmarks.Tokenizers.Store":              memberNone,
 	"Bus.Advance":                              memberNone,
 	"Bus.Generation":                           memberNone,
 	"Bus.Publish":                              memberNone,
@@ -83,7 +85,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Bus.Subscribe":                            memberNone,
 	"CallNode":                                 memberCall,
 	"CardHealth.Detail":                        memberCall,
-	"CardHealth.ForgetNode":                    memberNone,
 	"CardHealth.LiveEpisodes":                  memberRead, // kept from the agents' status reports
 	"CardHealth.Node":                          memberRead, // kept from the agents' status reports
 	"CatalogPackages.Load":                     memberNone,
@@ -98,10 +99,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.ReadDocumentation":        memberNone,
 	"CatalogPackages.Remove":                   memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
-	"Diagnostics.Bundle":                       memberNone,
-	"Diagnostics.Bundles":                      memberNone,
 	"Diagnostics.DebugStatus":                  memberNone,
+	"Diagnostics.ListBundles":                  memberNone, // asks the other control-plane members, no agent
+	"Diagnostics.LocateBundle":                 memberNone, // asks the other control-plane members, no agent
 	"Diagnostics.OpenBundle":                   memberNone,
+	"Diagnostics.OpenKeptBundle":               memberNone, // streams from another control-plane member
 	"Diagnostics.StartBundle":                  memberCall, // collects from nodes after the answer
 	"Diagnostics.StartDebug":                   memberCall, // calls each node to raise its log level
 	"Diagnostics.StopDebug":                    memberCall, // calls each node to end its debug logs
@@ -114,6 +116,10 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Accounts.RedeemSignInTicket":   memberNone,
 	"Extensions.Accounts.RefusalKey":           memberNone,
 	"Extensions.Banners":                       memberNone,
+	"Extensions.CountLimits.Check":             memberNone, // the counter's snapshot of what each tenant holds
+	"Extensions.CountLimits.DeploymentsCap":    memberNone,
+	"Extensions.CountLimits.Limited":           memberNone,
+	"Extensions.CountLimits.TenantLimits":      memberNone,
 	"Extensions.Dynamic":                       memberNone,
 	"Extensions.Edition":                       memberNone,
 	"Extensions.Extensions":                    memberNone,
@@ -143,6 +149,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Extensions.Plugins.Upgrade":               memberNone,
 	"Extensions.Plugins.WriteMetrics":          memberNone,
 	"Extensions.Restrictions":                  memberNone,
+	"Extensions.TenantCapacity":                memberNone, // pushed state's snapshot
 	"Extensions.RouteActions":                  memberNone,
 	"Extensions.SignIns":                       memberNone,
 	"FetchModelMeta":                           memberNone,
@@ -157,6 +164,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"InstallSh":                                memberNone,
 	"KickNode":                                 memberCall,
 	"Lists.Rows":                               memberRead, // assembled with Online and the preparation reads
+	"Lists.TenantRows":                         memberRead, // Rows over one tenant: the same read
 	"Log.*":                                    memberNone, // the server's log: every method, by type (deps_sessions_test.go)
 	"LogsContext":                              memberNone,
 	"LogsHistogram":                            memberNone,
@@ -235,6 +243,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Orders.HintPlacement":                     memberNone,
 	"Orders.Lock":                              memberNone,
 	"Orders.NextPlacementHint":                 memberNone,
+	"Orders.Sightings":                         memberNone,
 	"Outside.AllowPrivateHosts":                memberNone,
 	"Outside.Channel.Download":                 memberNone,
 	"Outside.Channel.FetchIndex":               memberNone,
@@ -277,6 +286,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Providers.Install":                        memberCall, // installs the agent over SSH
 	"Providers.InstanceDetail":                 memberNone,
 	"Providers.KindCapabilities":               memberNone,
+	"Providers.ObservedAccountIssues":          memberNone,
 	"Providers.OnCreateFailed":                 memberNone,
 	"Providers.Power":                          memberNone,
 	"Providers.PreDeleteCheck":                 memberNone,
@@ -310,6 +320,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
 	"Server.LoopbackURL":                       memberNone,
+	"Server.RaiseDataFileTenancy":              memberNone, // this server's own files
+	"Server.ReleaseRefusedByData":              memberNone,
 	"Server.Restart":                           memberNone,
 	"Server.RollbackResult":                    memberNone,
 	"Server.SelfUpgradeBlocker":                memberNone,

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -153,8 +154,8 @@ func TestAIAskForwardsReferenceAndReturnsAnswerWire(t *testing.T) {
 		t.Fatalf("read as the asker = %d %s %v", status, body, err)
 	}
 	ai.req.API = nil
-	wantReq := aihelper.AskRequest{Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
-		History: []aihelper.Message{{Role: "user", Content: "diagnose"}, {Role: "assistant", Content: "OOM"}}}
+	wantReq := aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
+		History: []aihelper.Message{{Role: "user", Content: "diagnose"}, {Role: "assistant", Content: "OOM"}}, Mode: aihelper.ModeReadOnly}
 	if !reflect.DeepEqual(ai.req, wantReq) {
 		t.Fatalf("forwarded %+v", ai.req)
 	}
@@ -200,6 +201,7 @@ func TestAIAskErrors(t *testing.T) {
 		{"not configured", &fakeAI{available: false}, http.StatusServiceUnavailable, `"code":"AI_ENDPOINT_NOT_CONFIGURED"`},
 		{"unknown instance", &fakeAI{available: true, err: store.ErrNotFound}, http.StatusNotFound, `"error":"not found"`},
 		{"endpoint failed", &fakeAI{available: true, err: errors.New("llm http 429: rate limited")}, http.StatusBadGateway, `"error":"llm http 429: rate limited"`},
+		{"endpoint stalled", &fakeAI{available: true, err: &aihelper.StalledError{Idle: 5 * time.Minute}}, http.StatusGatewayTimeout, `"code":"AI_UPSTREAM_STALLED"`},
 	} {
 		h, token := aiRouter(t, c.ai)
 		rec := aiDo(t, h, token, "POST", "/api/v1/ai/ask", `{"task":"instance.diagnose","instance_uuid":"i1"}`)
@@ -329,6 +331,16 @@ func TestAIAskStreamErrors(t *testing.T) {
 	if rec.Code != http.StatusOK || !strings.HasSuffix(rec.Body.String(), "event: error\ndata: {\"error\":\"llm stream ended before the answer finished\"}\n\n") {
 		t.Fatalf("mid-stream error wire = %s", rec.Body)
 	}
+	// A stalled upstream carries its stable code, so the client can say so in
+	// its own language rather than show a transport error.
+	h, token = aiRouter(t, &fakeAI{available: true, events: []aihelper.Event{
+		{Kind: aihelper.EventText, Delta: "half"},
+		{Kind: aihelper.EventError, Err: fmt.Errorf("ask: %w", &aihelper.StalledError{Idle: 5 * time.Minute})},
+	}})
+	rec = aiStream(t, h, token, `{"task":"instance.diagnose","instance_uuid":"i1"}`)
+	if !strings.HasSuffix(rec.Body.String(), "event: error\ndata: {\"error\":\"ask: llm stream stalled: the AI service sent nothing for 5m0s\",\"code\":\"AI_UPSTREAM_STALLED\"}\n\n") {
+		t.Fatalf("stalled error wire = %s", rec.Body)
+	}
 }
 
 // An idle stream pings; a client that leaves ends the handler.
@@ -373,7 +385,7 @@ func TestAIReadsRouteOnTheirOwnFromInsideTheAsk(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("ask = %d %s", rec.Code, rec.Body)
 	}
-	if ai.readErr != nil || ai.readStatus != http.StatusOK || strings.TrimSpace(ai.readBody) != `{"available":true,"image_input":false}` {
+	if ai.readErr != nil || ai.readStatus != http.StatusOK || strings.TrimSpace(ai.readBody) != `{"available":true,"image_input":false,"permission_modes":["read_only","confirm","auto_recoverable","auto_all"],"default_permission_mode":"confirm"}` {
 		t.Fatalf("read inside the ask = %d %q %v", ai.readStatus, ai.readBody, ai.readErr)
 	}
 }

@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -31,7 +32,7 @@ func TestCreateInstancesWritesAGenerationWholeOrNotAtAll(t *testing.T) {
 	t.Cleanup(sub.Close)
 
 	reads := [][]InstanceModelFile{{{ModelID: 1, ModelFileID: 7, HostPath: "/opt/gpuworks/models/m"}}, {{ModelID: 1, ModelFileID: 7, HostPath: "/opt/gpuworks/models/m"}}}
-	err = st.CreateInstances([]*Instance{
+	err = st.CreateInstances(context.Background(), []*Instance{
 		{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID},
 		{UUID: "taken", DeploymentID: dep.ID, NodeID: node.ID},
 	}, reads)
@@ -60,7 +61,7 @@ func TestCreateInstancesWritesAGenerationWholeOrNotAtAll(t *testing.T) {
 	default:
 	}
 
-	if err := st.CreateInstances([]*Instance{
+	if err := st.CreateInstances(context.Background(), []*Instance{
 		{UUID: "leader", DeploymentID: dep.ID, NodeID: node.ID},
 		{UUID: "follower", DeploymentID: dep.ID, NodeID: node.ID},
 	}, reads); err != nil {

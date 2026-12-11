@@ -67,9 +67,9 @@ type countedSleeps struct {
 	orders *atomic.Int32
 }
 
-func (c countedSleeps) Sleep(uint, int, bool) (int, error) {
+func (c countedSleeps) Sleep(_ uint, level int, _ bool, _ []string) (automation.SleepResult, error) {
 	c.orders.Add(1)
-	return 1, nil
+	return automation.SleepResult{Level: level}, nil
 }
 
 // Before a leader change completes two members can both be running the
@@ -82,7 +82,7 @@ func TestAScheduleOccurrenceFiresOnceAcrossThreeMembers(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Minute)
 	defer cancel()
 	stores := memberStores(t, ctx)
-	dep, err := stores[0].CreateDeployment(&store.Deployment{Name: "scheduled", ServedName: "scheduled", State: store.DeployActive})
+	dep, err := createDeployment(stores[0], &store.Deployment{Name: "scheduled", ServedName: "scheduled", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestAScheduleOccurrenceFiresOnceAcrossThreeMembers(t *testing.T) {
 		if n := orders.Load(); n != 1 {
 			t.Fatalf("round %d: the occurrence was ordered %d times across three members", round, n)
 		}
-		got, err := stores[1].LifecycleSchedule(dep.ID, sc.ID)
+		got, err := stores[1].InTenant(store.DefaultTenantID).LifecycleSchedule(dep.ID, sc.ID)
 		if err != nil || got.LastFiredAt == nil || !got.LastFiredAt.Equal(occurrence) {
 			t.Fatalf("round %d: claim mark = %+v, %v; want %v", round, got, err, occurrence)
 		}

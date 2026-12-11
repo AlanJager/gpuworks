@@ -55,7 +55,7 @@ func TestEvaluatePreviewCarriesTheTemplateDockerArgs(t *testing.T) {
 	}{
 		"the spec's own docker args":           {body("privileged-recipe", ""), []string{"--cap-add=SYS_PTRACE", "--security-opt=seccomp=unconfined"}},
 		"a spec stating none adds nothing":     {body("plain", ""), nil},
-		"the deployment's own args come after": {body("privileged-recipe", `,"container_overrides":{"docker_args":["--cap-add","SYS_NICE"]}`), []string{"--cap-add=SYS_PTRACE", "--security-opt=seccomp=unconfined", "--cap-add", "SYS_NICE"}},
+		"the deployment's own args come after": {body("privileged-recipe", `,"container_overrides":{"docker_args":["--group-add","video"]}`), []string{"--cap-add=SYS_PTRACE", "--security-opt=seccomp=unconfined", "--group-add", "video"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			status, raw := evaluateForFieldErrors(t, h, test.body)

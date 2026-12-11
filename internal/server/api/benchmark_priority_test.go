@@ -30,7 +30,7 @@ func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat-model", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "chat", ModelID: benchmarkChatModel(t, st, "chat").ID, ServedName: "chat-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

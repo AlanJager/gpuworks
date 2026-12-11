@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -44,14 +45,14 @@ func (a *apiHandlers) localStorageForNode(modelID uint, node *store.Node, reques
 	return a.d.Store.StorageByID(a.d.Store.DefaultLocalStorageID())
 }
 
-func writeStorageWriteErr(w http.ResponseWriter, storage *store.Storage, err error) {
+func writeStorageWriteErr(w http.ResponseWriter, r *http.Request, storage *store.Storage, err error) {
 	switch {
 	case errors.Is(err, store.ErrStorageDisabled):
 		writeProductError(w, http.StatusConflict, ErrorStorageDisabled, "storage "+storage.Name+" is read-only (disabled)", map[string]any{"storage": storage.Name})
 	case errors.Is(err, store.ErrStorageNotWritable):
 		writeProductError(w, http.StatusConflict, ErrorStorageNotWritable, "no node can write to storage "+storage.Name, map[string]any{"storage": storage.Name})
 	default:
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 	}
 }
 
@@ -89,15 +90,15 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		}
 		storage, err = a.localStorageForNode(m.ID, node, 0)
 		if err != nil {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 			return
 		}
 	} else if storage, err = a.targetStorage(req.StorageID); err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if err := a.d.Store.StorageAcceptsWrites(storage); err != nil {
-		writeStorageWriteErr(w, storage, err)
+		writeStorageWriteErr(w, r, storage, err)
 		return
 	}
 	if proto.StorageShared(storage.Type) {
@@ -120,6 +121,10 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelPathRequired, "choose the nodes to download onto", nil)
 		return
 	}
+	// downloading counts the nodes left downloading; a node that already
+	// holds the model is left as it is, as a shared storage that holds it is
+	// (downloadIntoShared).
+	downloading := 0
 	for _, uuid := range uuids {
 		node, err := a.d.Store.NodeByUUID(uuid)
 		if err != nil {
@@ -146,9 +151,13 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 		}
 		// Every preparation names a new transfer, which would restart a
 		// download already under way; asking again leaves that one running.
+		if err == nil && current.Ready() {
+			continue
+		}
+		downloading++
 		if err == nil && current.Acquisition == proto.ModelAcquireDownload && store.TransferUnderWay(current) {
 			if err := a.d.Store.SetDownloadDeployment(current.ID, current.TransferID, 0); err != nil {
-				writeStoreErr(w, err)
+				writeStoreErr(w, r, err)
 				return
 			}
 			continue
@@ -168,6 +177,10 @@ func (a *apiHandlers) downloadModel(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
+	}
+	if downloading == 0 {
+		writeJSON(w, http.StatusOK, map[string]string{"status": "present"})
+		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"status": "downloading"})
 }
@@ -235,7 +248,7 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 	if src.StorageID == dst.StorageID {
 		storage, err := a.d.Store.StorageByID(src.StorageID)
 		if err != nil {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 			return
 		}
 		if proto.StorageShared(storage.Type) || src.NodeID == dst.NodeID {
@@ -255,7 +268,7 @@ func (a *apiHandlers) copyModel(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		err = deployment.ModelFilePathProductError(err)
 		if errors.Is(err, store.ErrStorageDisabled) || errors.Is(err, store.ErrStorageNotWritable) || errors.Is(err, store.ErrNotFound) {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 			return
 		}
 		writeErr(w, http.StatusConflict, err)
@@ -273,7 +286,7 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if _, err := a.d.Store.GetModel(modelID); err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	node, err := a.d.Store.NodeByUUID(chi.URLParam(r, "uuid"))
@@ -287,11 +300,11 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	}
 	storage, err := a.localStorageForNode(modelID, node, storageRefFromQuery(r))
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if !store.NodeFilesDeletable(storage) {
-		writeStorageWriteErr(w, storage, store.ErrStorageDisabled)
+		writeStorageWriteErr(w, r, storage, store.ErrStorageDisabled)
 		return
 	}
 	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID, NodeID: node.ID}
@@ -302,9 +315,9 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := a.d.Store.CheckModelFileEviction(ref); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 		} else {
 			writeErr(w, http.StatusInternalServerError, err)
 		}
@@ -316,7 +329,14 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if mf != nil && a.d.CallNode != nil {
+	removal := removeDir
+	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
+		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
+	}
+	if mf != nil && a.d.CallNode != nil && removal == removeDir {
 		if _, err := a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": mf.Path}); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
@@ -325,15 +345,15 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	result, err := a.d.Store.EvictModelFile(ref)
 	if err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 		} else {
 			writeErr(w, http.StatusInternalServerError, err)
 		}
 		return
 	}
-	writeJSON(w, http.StatusOK, result)
+	writeJSON(w, http.StatusOK, dto.ModelFileEviction{LogicalBytes: result.LogicalBytes, PhysicalBytes: result.PhysicalBytes, FilesKept: removal == keepDir})
 }
 
 // deleteModelInStorage removes a model from a shared storage: the one copy
@@ -343,7 +363,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	modelID := parseUint(chi.URLParam(r, "id"))
 	storage, err := a.d.Store.StorageByID(parseUint(chi.URLParam(r, "storage_id")))
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if !proto.StorageShared(storage.Type) {
@@ -353,20 +373,20 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 	ref := store.FileRef{ModelID: modelID, StorageID: storage.ID}
 	row, err := a.d.Store.ModelFileAt(ref)
 	if err != nil {
-		writeStoreErr(w, err)
+		writeStoreErr(w, r, err)
 		return
 	}
 	if err := a.d.Store.StorageAcceptsWrites(storage); err != nil {
-		writeStorageWriteErr(w, storage, err)
+		writeStorageWriteErr(w, r, storage, err)
 		return
 	}
 	// The storage's copy and, for nfs_cache, every node's cache of it: an
 	// instance reads the cache, not the authoritative row.
 	if err := a.d.Store.CheckModelFilesInStorage(modelID, storage.ID); err != nil {
 		if errors.Is(err, store.ErrReferenced) {
-			writeModelFileReferenced(w, err)
+			writeModelFileReferenced(w, r, err)
 		} else if errors.Is(err, store.ErrCacheDeletionPending) {
-			writeStoreErr(w, err)
+			writeStoreErr(w, r, err)
 		} else {
 			writeErr(w, http.StatusInternalServerError, err)
 		}
@@ -390,6 +410,19 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			map[string]any{"control_planes": inUse, "storage": storage.Name})
 		return
 	}
+	// An operator's directory is removed only through a writer that
+	// inspected it; any other directory through the first writer.
+	removal := removeDir
+	var node *store.Node
+	if operatorDirectory(row) {
+		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
+	} else {
+		node, err = a.storageWriteNode(storage)
+	}
+	if err != nil {
+		writeErr(w, http.StatusConflict, err)
+		return
+	}
 	// Node caches of an nfs_cache storage go first: they are this control
 	// plane's own and must not outlive the authoritative copy.
 	if storage.Type == proto.StorageNFSCache {
@@ -405,22 +438,19 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 			}
 		}
 	}
-	node, err := a.storageWriteNode(storage)
-	if err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
-	}
-	ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
-	defer cancel()
-	if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
-		writeErr(w, http.StatusConflict, err)
-		return
+	if removal == removeDir {
+		ctx, cancel := context.WithTimeout(r.Context(), 60*time.Second)
+		defer cancel()
+		if _, err := a.d.CallNode(ctx, node.UUID, proto.RPCStorageRemove, proto.StorageRemoveParams{StorageID: storage.ID, RelPath: row.Path}); err != nil {
+			writeErr(w, http.StatusConflict, err)
+			return
+		}
 	}
 	if err := a.d.Store.DeleteModelFileRow(row.ID); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"deleted": row.Path, "size_bytes": row.SizeBytes})
+	writeJSON(w, http.StatusOK, dto.StorageModelDeleted{Deleted: row.Path, SizeBytes: row.SizeBytes, FilesKept: removal == keepDir})
 }
 
 func (a *apiHandlers) storageWriteNode(storage *store.Storage) (*store.Node, error) {

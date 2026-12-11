@@ -31,7 +31,7 @@ func TestStorageDeleteModelReferenceWithoutInstances(t *testing.T) {
 			used := f.model("used-second", f.target)
 			var users []uint
 			for _, name := range []string{"first-service", "second-service"} {
-				dep, err := f.st.CreateDeployment(&store.Deployment{
+				dep, err := createDeployment(f.st, &store.Deployment{
 					Name: name, ServedName: name, ModelID: used.ID, State: state, SaveToStorageID: f.target.ID,
 				})
 				if err != nil {
@@ -87,7 +87,7 @@ func TestStorageDeleteModelReferenceWithOtherSource(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			dep, err := f.st.CreateDeployment(&store.Deployment{
+			dep, err := createDeployment(f.st, &store.Deployment{
 				Name: "no-instance", ServedName: "no-instance", ModelID: m.ID, State: store.DeployActive,
 			})
 			if err != nil {
@@ -150,11 +150,11 @@ func TestStorageDeleteOtherCopyDoesNotOverrideExplicitReader(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := f.st.CreateDeployment(&store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID})
+	dep, err := createDeployment(f.st, &store.Deployment{Name: "reader", ServedName: "reader", ModelID: m.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.CreateInstances([]*store.Instance{{UUID: "stopped-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstStopped}},
+	if err := f.st.CreateInstances(context.Background(), []*store.Instance{{UUID: "stopped-reader", DeploymentID: dep.ID, NodeID: f.node.ID, State: proto.InstStopped}},
 		[][]store.InstanceModelFile{{{ModelID: m.ID, ModelFileID: file.ID, HostPath: filepath.Join(f.target.Path, file.Path)}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,14 +171,27 @@ func (f *storageDeleteFixture) expectModelReferenceRefusal(users ...uint) {
 	var response struct {
 		Code   string
 		Params struct {
-			DeploymentIDs []uint   `json:"deployment_ids"`
-			InstanceUUIDs []string `json:"instance_uuids"`
+			Deployments []struct {
+				ID   uint   `json:"id"`
+				Name string `json:"name"`
+			} `json:"deployments"`
+			DeploymentCount int               `json:"deployment_count"`
+			Instances       []json.RawMessage `json:"instances"`
+			InstanceCount   *int              `json:"instance_count"`
 		}
 	}
 	if err := json.Unmarshal(body, &response); err != nil {
 		f.t.Fatal(err)
 	}
-	if response.Code != ErrorStorageInUse || !slices.Equal(response.Params.DeploymentIDs, users) || len(response.Params.InstanceUUIDs) != 0 {
+	ids := make([]uint, 0, len(response.Params.Deployments))
+	for _, dep := range response.Params.Deployments {
+		if dep.Name == "" {
+			f.t.Errorf("a listed deployment has no name: %s", body)
+		}
+		ids = append(ids, dep.ID)
+	}
+	noInstances := response.Params.Instances != nil && len(response.Params.Instances) == 0 && response.Params.InstanceCount != nil && *response.Params.InstanceCount == 0
+	if response.Code != ErrorStorageInUse || !slices.Equal(ids, users) || response.Params.DeploymentCount != len(users) || !noInstances {
 		f.t.Errorf("refusal must identify service references without inventing instances: %s", body)
 	}
 }

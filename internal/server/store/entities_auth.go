@@ -48,6 +48,13 @@ type User struct {
 	LockedAt    *time.Time
 	LockedUntil *time.Time
 	LockReason  *string `gorm:"size:16"`
+	// DisplayName is what the person is called, shown beside the username
+	// (ADR 0135): "" for none. It is not unique and never used to find,
+	// link or judge an account; sign-in goes by the username and the
+	// external identities. Every write goes through displayname.Clean
+	// (trimmed, at most 128 characters, no control characters); migration
+	// 295 adds the column with a CHECK on its length.
+	DisplayName string `gorm:"not null;default:''"`
 	CreatedAt   time.Time
 	UpdatedAt   time.Time
 }
@@ -101,7 +108,12 @@ func (u User) IsAdmin() bool { return u.Role == "admin" }
 type SignInTicket struct {
 	// TokenHash is HashToken of the ticket the connector was handed.
 	TokenHash string `gorm:"primaryKey;size:64"`
-	UserID    uint   `gorm:"not null"`
+	// TenantID is the tenant of the ticket's account (ADR 0094 decision 4),
+	// copied from the account's row when the ticket is issued, so the
+	// redemption reads the account in that tenant. No default, as for
+	// User.TenantID (decision 6).
+	TenantID TenantID `gorm:"not null;check:tenant_id > 0"`
+	UserID   uint     `gorm:"not null"`
 	// IdentityID is the user_identities row the sign-in went through; its
 	// last_sign_in_at is set when the ticket is redeemed.
 	IdentityID uint `gorm:"not null"`
@@ -127,11 +139,18 @@ func (SignInTicket) TableName() string { return "sign_in_tickets" }
 //
 // Ownership: tenant.
 type APIKey struct {
-	ID         uint   `gorm:"primaryKey"`
-	Name       string `gorm:"size:128"`
-	Prefix     string `gorm:"uniqueIndex;size:16"` // first chars, clear
-	Hash       string `gorm:"size:256"`            // argon2id of full key
-	UserID     uint   `gorm:"index"`
+	ID uint `gorm:"primaryKey"`
+	// TenantID is the tenant the key belongs to (ADR 0099 decision 1),
+	// copied from its owner when it is made (the dynamic check compares
+	// them); the default key, which has no owner, is the default tenant's.
+	// No default, as for User.TenantID (ADR 0094 decision 6).
+	// idx_api_keys_tenant lists one tenant's keys in id order, and
+	// idx_api_keys_tenant_user counts an account's (ADR 0102).
+	TenantID   TenantID `gorm:"not null;check:tenant_id > 0;index:idx_api_keys_tenant;index:idx_api_keys_tenant_user,priority:1"`
+	Name       string   `gorm:"size:128"`
+	Prefix     string   `gorm:"uniqueIndex;size:16"` // first chars, clear
+	Hash       string   `gorm:"size:256"`            // argon2id of full key
+	UserID     uint     `gorm:"index;index:idx_api_keys_tenant_user,priority:2"`
 	CreatedAt  time.Time
 	LastUsed   *time.Time
 	RevokedAt  *time.Time
@@ -160,8 +179,14 @@ type APIKeyDeployment struct {
 //
 // Ownership: tenant.
 type ManagementSession struct {
-	TokenHash         string `gorm:"primaryKey;size:64"`
-	UserID            uint   `gorm:"index"`
+	TokenHash string `gorm:"primaryKey;size:64"`
+	// TenantID is the tenant of the session's account (ADR 0094 decision
+	// 4), copied from the account's row when the session is made, so every
+	// request reads the account in that tenant. No default, as for
+	// User.TenantID (decision 6). idx_management_sessions_tenant serves
+	// deleting a tenant's sessions at once.
+	TenantID          TenantID `gorm:"not null;check:tenant_id > 0;index:idx_management_sessions_tenant"`
+	UserID            uint     `gorm:"index"`
 	CreatedAt         time.Time
 	ExpiresAt         time.Time `gorm:"index"`
 	AbsoluteExpiresAt time.Time `gorm:"index"`

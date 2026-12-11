@@ -15,10 +15,10 @@ func checkStorageReaderTargets(tx *gorm.DB, before, after Storage, previousTarge
 	}
 	var nodes []Node
 	readers := liveReads(tx).Where("model_files.storage_id = ?", before.ID).Select("instances.node_id")
-	if err := tx.Where("id IN (?)", readers).Order("id asc").Find(&nodes).Error; err != nil {
+	if err := acrossTenants(tx).db.Where("id IN (?)", readers).Order("id asc").Find(&nodes).Error; err != nil {
 		return err
 	}
-	var inUse StorageInUseError
+	var inUse StorageUserIDs
 	for _, node := range nodes {
 		labels, err := NodeLabels(node.Labels)
 		if err != nil {
@@ -35,8 +35,8 @@ func checkStorageReaderTargets(tx *gorm.DB, before, after Storage, previousTarge
 		}
 		inUse.InstanceUUIDs = append(inUse.InstanceUUIDs, uuids...)
 	}
-	if len(inUse.InstanceUUIDs) > 0 {
-		return &inUse
+	if inUse.Any() {
+		return storageInUse(tx, inUse)
 	}
 	return nil
 }

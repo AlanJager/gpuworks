@@ -48,9 +48,7 @@ Native TLS does not obtain certificates for you. Restart the server after updati
 
 ### Reverse Proxy Configuration Essentials (Console)
 
-Browser console write requests (login, logout, and all modifications) carry an `Origin` header. The server compares it with
-its observed “scheme + host + port” and rejects mismatches with 403 `MANAGEMENT_ORIGIN_REJECTED`. The reverse proxy must forward the host and port
-used by the browser unchanged.
+The browser sends its `Origin` when signing in, signing out or changing settings. Forward the external protocol, host and port so GPUWorks can compare that address with the one it sees. When a trusted HTTP proxy rewrites the address, GPUWorks can also use the browser's same-origin signal.
 
 1. Define the backend in the Nginx `http` configuration and configure the TLS `server` below. If you already have a TLS virtual host, merge the corresponding `location` into the existing block to avoid creating a duplicate entry point with the same name. Replace `192.0.2.10:8800` below with the console listener address that Nginx can access:
 
@@ -85,7 +83,16 @@ server {
 2. In GPUWorks `server.yaml`, add the source address Nginx uses to connect to the server to `trusted_proxies`. For Nginx on the same host, use the loopback address it actually uses. For remote Nginx, use its source IP or a controlled network range. Do not use user addresses, domain resolution addresses, or `0.0.0.0/0`.
 3. Redirect the plaintext port 80 endpoint to HTTPS, and restrict direct external access to the HTTP port behind the reverse proxy. If you need an inference endpoint, complete the `/v1/` configuration in the next section before applying and verifying it.
 
-Keeping `$http_host` forwards the browser's port unchanged, especially for non-default ports such as `https://<address>:8808`. Trusted proxies also use `X-Forwarded-Proto` and `X-Forwarded-Port` to reconstruct the external entry point. Incorrect configuration can cause login or modification operations to return `MANAGEMENT_ORIGIN_REJECTED`.
+For example, a browser opens `https://console.example.com:18800` while Nginx forwards to an HTTP listener on port 8800. The browser still sees one origin. Preserve the browser's `Origin` and `Sec-Fetch-Site` headers unchanged. With a trusted proxy, `same-origin` allows the request even if the upstream sees its internal address. Requests marked `cross-site` or `same-site` are refused.
+
+If the browser's `Sec-Fetch-Site` header is missing and the addresses differ, list the exact console entry in `server.yaml` and restart GPUWorks. Use the address in the browser, including the external port. Wildcards, credentials, paths and CIDR ranges are invalid. In a control-plane cluster, configure each member.
+
+```yaml
+trusted_origins:
+  - "https://console.example.com:18800"
+```
+
+On a 403 with `MANAGEMENT_ORIGIN_REJECTED`, compare `browser_origin` and `observed_origin` in the server log. A missing or malformed origin is logged as an empty string.
 
 ### Reverse Proxy Configuration Essentials (/v1 Gateway)
 
@@ -145,7 +152,7 @@ Switch both ends on together. When the server lists the entry but the entry send
 
 ### The Entry Must Pass the Client Address
 
-The login throttle counts per client address (and separately per account name): after 5 failed logins from one address in all (the count clears only 30 minutes after the last attempt that was not refused), logins from that address get 429 `LOGIN_THROTTLED`, and the backoff doubles with each further failure up to 15 minutes; logins in flight plus uncleared failures reaching 5 also get 429, and past that only one login at a time is let through. A successful login does not clear the address's count, so that a known account cannot cover guesses at other accounts. So when the server is behind an entry that opens its own connection to the server (or source-NATs), so that the server sees the entry's address (a reverse proxy, a load balancer, a VIP that forwards connections; a single server or a control-plane cluster alike), the entry must hand the real client address to the server, in one of two ways:
+The login throttle counts per client address (and separately per account name): after 5 failed logins from one address in all (a wrong username or password, or a disabled or locked account; a login the server answered 503 because of its own error does not count) (the count clears only 30 minutes after the last attempt that was not refused), logins from that address get 429 `LOGIN_THROTTLED`, and the backoff doubles with each further failure up to 15 minutes; logins in flight plus uncleared failures reaching 5 also get 429, and past that only one login at a time is let through. A successful login does not clear the address's count, so that a known account cannot cover guesses at other accounts. So when the server is behind an entry that opens its own connection to the server (or source-NATs), so that the server sees the entry's address (a reverse proxy, a load balancer, a VIP that forwards connections; a single server or a control-plane cluster alike), the entry must hand the real client address to the server, in one of two ways:
 
 - A layer-7 entry (Nginx, a layer-7 load balancer) carries the client in `X-Forwarded-For` (`proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for` in the Nginx configuration above), and the source address the entry connects to the server from is listed in `trusted_proxies` (`--trusted-proxies`).
 - A layer-4 entry sends the PROXY protocol header, and the entry's source address is listed in `proxy_protocol_from` (`--proxy-protocol-from`); see the previous section.
@@ -220,7 +227,7 @@ Environment="TMPDIR=/srv/gpuworks-tmp"
 3. Retest the original load and observe listen queue overflows, memory, and disk usage to confirm that the corresponding issues have improved.
 
 API keys: the gateway caches validated keys in memory for 5 minutes and reads each key's record, owner and scope again every 5 seconds meanwhile. Revoking a key through the management API invalidates it immediately on the server that handles the request,
-and within 5 seconds on other server processes (the other members of a control-plane cluster) and for changes made directly to the database. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
+and within 5 seconds on other server processes (the other members of a control-plane cluster) and for changes made directly to the database; while a server cannot read the database, within 30 seconds at most: a key it has not re-read successfully for 30 seconds is refused as temporarily unavailable (503 `SERVICE_UNAVAILABLE` with `Retry-After`, not 401), and a re-read that succeeds restores it without the full check. Use a separate key for each caller to simplify revocation and troubleshooting with `last_used`
 (at minute granularity).
 
 `/v1` requires an API key by default, and production should keep that default. Keyless access is an exception an administrator turns on explicitly:
@@ -265,19 +272,35 @@ After the configuration takes effect, check from a client that uses the actual e
 If verification fails, first check the server and reverse proxy logs. Check trusted proxy addresses, forwarded headers, upstream listeners, and timeout settings separately, then repeat the corresponding checks after correcting the configuration.
 
 <!-- translation-source-sha256: b5efd595f4e6db32a000756c62c9efd4e4c58c3c2db52b387e33938f8b7054ab # Deploy in Production -->
+
 <!-- translation-source-sha256: f83675d1797d796e99bff14fe666a5488559e93a8ba516ddd8bcf7265dc330fd ## Reverse Proxy and TLS -->
+
 <!-- translation-source-sha256: 49d448e1b11f585bd14259753dfa3117298c110a5b483fe2d51f6cb9b1141645 ### Native HTTPS -->
-<!-- translation-source-sha256: 52c3d90bcf19135dd81c9ab7bd2f85a8c2476ea4abd47d7abdf8b6ad495f22bc ### Reverse Proxy Configuration Essentials (Console) -->
+
+<!-- translation-source-sha256: 92392901243bfb52dcd404a8f48f8ffd91ea49190a66a05998dd3f4ed53aeb08 ### Reverse Proxy Configuration Essentials (Console) -->
+
 <!-- translation-source-sha256: 014cc43e38831fc511bbc43b79ca1f735a916664bd9f0332a4c1f5bcadd9d849 ### Reverse Proxy Configuration Essentials (/v1 Gateway) -->
+
 <!-- translation-source-sha256: 9158a1925942c1f405d56136a523969834a06a0546213ae7011af2aea959eff3 ### Layer-4 Entry (HAProxy TCP Mode) -->
-<!-- translation-source-sha256: 786e541014d599980435ffa945e3e64b813dbccd18a30cb5a893b266b2f24471 ### The Entry Must Pass the Client Address -->
+
+<!-- translation-source-sha256: 23e26ce9686f5072e8a58be309b841834ea6bf671a31206f2d1796af71ab73b9 ### The Entry Must Pass the Client Address -->
+
 <!-- translation-source-sha256: 0a60dc338ef02b0fafac6d0e24ec2489ee2c6c8f95d465c76469798668e9284a ## Gateway Capacity and Host Tuning -->
+
 <!-- translation-source-sha256: 4d69d1d973719f6d91cb02314f3d91590793c01de843ca82b35fdd1feb0497b8 ### Read the Current Configuration -->
+
 <!-- translation-source-sha256: 434ca176ac1bd3ffdbf0ef18ec39e36857610ce725594c333537996a529711b2 ### Select Changes Based on Load -->
-<!-- translation-source-sha256: 0c5e50fc5543c7b6ba7499ae2c123d50d668241308bab1f1c66cd6b5e1628e36 ### Apply Changes and Retest -->
+
+<!-- translation-source-sha256: 3b00700e6d934522b65960beb70a96720bccd5e1665c78c318c458b8fa4e3c4c ### Apply Changes and Retest -->
+
 <!-- translation-source-sha256: 408608807f3943735d745698f7891db5eb2de06cba6b88349cef76bfd1dccb83 ## Credentials and Backups -->
+
 <!-- translation-source-sha256: bf25e6ef25bb8383db7f6e9c1718903ff2da37a5e181cbee3758371cdb6f05de ## Operation and Upgrades -->
+
 <!-- translation-source-sha256: 11e71812cfb7e4cda4dfffa9d2b6ba55ea172b68153d80db49d53ae76f82ce4c ## Verify the Entry Points -->
+
 <!-- translation-localized-code-block: b9f0ff7e24801b61361f174f58cb4bf4e0289d4ac22ee08fe498f0700e7e3332 ebf9b53f86336622e196e80e77241ebedc8e44b4c9b7d406d7458163d1d55406 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: fd7ea10d8cc1f307458fbadfea50f2e737556c5911abe820ea3bea73c5bea8e7 79eb89d2bfd4c89f0cb2c677658b50d4e0ab41fddb57f1547a31530c06570133 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: 0175e6cb54fd74da958ba053ae4fda8a38db6cab82cf94c2f859f4a443dbfd63 9cf026a019796cac04e148e868f41bf926be178c46cda3e8335d0ea1d77732e1 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

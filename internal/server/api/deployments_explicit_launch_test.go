@@ -65,7 +65,7 @@ func TestQuickEagerDictionaryPayloadResolvesEngineFlag(t *testing.T) {
 				t.Fatalf("quick eager did not reach %s launch: params=%v command=%v", tc.engine, resolved.EffectiveParams, resolved.Command)
 			}
 			created := httptest.NewRecorder()
-			h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if created.Code != http.StatusCreated {
 				t.Fatalf("create=%d %s", created.Code, created.Body.String())
 			}
@@ -113,7 +113,7 @@ func TestCustomImagePreviewAndCreateKeepExplicitLaunchContract(t *testing.T) {
 		t.Fatalf("preview lost explicit launch inputs: %+v", evaluated)
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create=%d %s", created.Code, created.Body.String())
 	}
@@ -170,7 +170,7 @@ func TestEvaluateAndCreateShareReplicaValidation(t *testing.T) {
 					}
 					return
 				}
-				h.createDeployment(rec, request)
+				h.createDeployment(rec, asDeploymentCaller(request))
 				if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.code) {
 					t.Fatalf("status/body=%d %s", rec.Code, rec.Body.String())
 				}
@@ -227,7 +227,7 @@ func TestDirectCreateRejectsInvalidLaunchBeforeModelRegistration(t *testing.T) {
 			}
 			body := fmt.Sprintf(`{"template_id":%d,"template_spec_name":"fp8-balanced","node_uuid":"invalid-create-node"%s,"container_overrides":%s}`, template.ID, quick, tc.overrides)
 			rec := httptest.NewRecorder()
-			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			(&apiHandlers{d: Deps{Store: st}}).createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("create status/body=%d %s", rec.Code, rec.Body.String())
 			}

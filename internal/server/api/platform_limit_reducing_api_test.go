@@ -37,7 +37,12 @@ type reducingRig struct {
 
 func newReducingRig(t *testing.T) *reducingRig {
 	t.Helper()
-	limiter := newSwitchLimiter(featuregate.Locked)
+	return newLimitedRig(t, newSwitchLimiter(featuregate.Locked))
+}
+
+// newLimitedRig is the reducing rig's server, its limit answered by limiter.
+func newLimitedRig(t *testing.T, limiter PlatformLimiter) *reducingRig {
+	t.Helper()
 	var signer *auth.TokenSigner
 	rig := newTokenRig(t, func(d *Deps) { d.Extensions, signer = ExtensionDeps{Platform: limiter}, d.AuthSigner })
 	t.Cleanup(func() { _ = rig.st.Close() })
@@ -57,7 +62,7 @@ func newReducingRig(t *testing.T) *reducingRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := rig.st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: store.DeployActive, NodeID: node.ID, Replicas: 4})
+	dep, err := createDeployment(rig.st, &store.Deployment{Name: "plain", ServedName: "plain", State: store.DeployActive, NodeID: node.ID, Replicas: 4})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,12 +71,12 @@ func newReducingRig(t *testing.T) *reducingRig {
 			t.Fatal(err)
 		}
 	}
-	pd, err := rig.st.CreateDeployment(&store.Deployment{Name: "pd", ServedName: "pd", State: store.DeployActive, NodeID: node.ID, Replicas: 2,
+	pd, err := createDeployment(rig.st, &store.Deployment{Name: "pd", ServedName: "pd", State: store.DeployActive, NodeID: node.ID, Replicas: 2,
 		Placement: `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"n1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"n1","gpus":[0]}]}}}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	deleting, err := rig.st.CreateDeployment(&store.Deployment{Name: "deleting", ServedName: "deleting", State: store.DeployDeleting, NodeID: node.ID, Replicas: 2})
+	deleting, err := createDeployment(rig.st, &store.Deployment{Name: "deleting", ServedName: "deleting", State: store.DeployDeleting, NodeID: node.ID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -42,7 +42,7 @@ func TestDeleteStorageSelectedModelsPreserveGuards(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if _, err := f.st.DeleteModel(removed.ID, false); err != nil {
+				if _, err := f.st.DeleteModel(removed.ID, false, PlatformProcess); err != nil {
 					t.Fatal(err)
 				}
 				modelIDs = append(modelIDs, removed.ID)
@@ -52,8 +52,8 @@ func TestDeleteStorageSelectedModelsPreserveGuards(t *testing.T) {
 			err = f.st.DeleteStorage(f.nfs.ID, modelIDs...)
 			switch reason {
 			case "referenced_model":
-				var inUse *StorageInUseError
-				if !errors.As(err, &inUse) || !slices.Equal(inUse.DeploymentIDs, users) {
+				var inUse *InUseError
+				if !errors.As(err, &inUse) || !slices.Equal(referrerIDs(inUse, "deployment"), users) {
 					t.Fatalf("selected model references must block the transaction: %v", err)
 				}
 			case "pending_deletion_on_other_storage":

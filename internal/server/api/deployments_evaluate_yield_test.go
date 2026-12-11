@@ -47,7 +47,7 @@ func newYieldEvaluate(t *testing.T) *yieldEvaluate {
 	if err != nil {
 		t.Fatal(err)
 	}
-	batch, err := st.CreateDeployment(&store.Deployment{Name: "batch", ModelID: model.ID, NodeID: node.ID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
+	batch, err := createDeployment(st, &store.Deployment{Name: "batch", ModelID: model.ID, NodeID: node.ID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: store.DeployActive, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

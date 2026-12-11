@@ -33,7 +33,7 @@ func TestALaunchWaitsForTheDeploymentsThatShareItsCards(t *testing.T) {
 		dep := &store.Deployment{Name: name, ModelID: 1, NodeID: node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: "active"}
 		p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
 		dep.SetPolicy(p)
-		created, err := st.CreateDeployment(dep)
+		created, err := createDeployment(st, dep)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -130,7 +130,7 @@ func TestALaunchWaitsForASleepAlreadyOrdered(t *testing.T) {
 	dep := &store.Deployment{Name: "batch", ModelID: 1, NodeID: node.ID, ServedName: "batch", Engine: "vllm", Sleepable: true, State: "active"}
 	p, _ := yieldpolicy.Parse(yieldpolicy.Anytime, yieldpolicy.Overrides{})
 	dep.SetPolicy(p)
-	batch, err := st.CreateDeployment(dep)
+	batch, err := createDeployment(st, dep)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,10 +21,11 @@ import (
 	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
-func TestRPCRegisterPathValidatesModelDirectory(t *testing.T) {
+func TestRPCModelInspectDirRecognizesModelDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"model_type":"qwen3"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -34,28 +36,21 @@ func TestRPCRegisterPathValidatesModelDirectory(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "model.safetensors"), []byte("weights"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := &NodeRuntime{}
-	got, err := n.OnRPC(context.Background(), proto.RPCRegisterPath, mustRaw(t, map[string]string{"path": dir}))
-	if err != nil {
-		t.Fatal(err)
-	}
+	got := inspectModelDirRPC(t, dir)
 	b, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
 	}
-	var out struct {
-		Path      string `json:"path"`
-		SizeBytes int64  `json:"size_bytes"`
-	}
+	var out modelmetadata.DirInspection
 	if err := json.Unmarshal(b, &out); err != nil {
 		t.Fatal(err)
 	}
-	if out.Path != dir || out.SizeBytes <= 0 {
-		t.Fatalf("register path result = %+v", out)
+	if !out.Report.Recognized() || out.Path != dir || out.SizeBytes <= 0 {
+		t.Fatalf("model directory inspection = %+v", out)
 	}
 }
 
-func TestRPCRegisterPathValidatesSymlinkedModelDirectory(t *testing.T) {
+func TestRPCModelInspectDirRecognizesSymlinkedModelDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte(`{"model_type":"qwen3"}`), 0o644); err != nil {
 		t.Fatal(err)
@@ -70,13 +65,9 @@ func TestRPCRegisterPathValidatesSymlinkedModelDirectory(t *testing.T) {
 	if err := os.Symlink(dir, link); err != nil {
 		t.Fatal(err)
 	}
-	n := &NodeRuntime{}
-	result, err := n.OnRPC(context.Background(), proto.RPCRegisterPath, mustRaw(t, map[string]string{"path": link}))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := result.(registerPathResult); got.Path != link || got.SizeBytes <= 0 {
-		t.Fatalf("symlinked model registration=%+v", got)
+	got := inspectModelDirRPC(t, link)
+	if !got.Report.Recognized() || got.Path != link || got.SizeBytes <= 0 {
+		t.Fatalf("symlinked model inspection=%+v", got)
 	}
 }
 
@@ -125,25 +116,25 @@ func TestModelDiskFullRecognizesPreflightAndWriteENOSPC(t *testing.T) {
 	}
 }
 
-func TestRPCRegisterPathRejectsInvalidDirectory(t *testing.T) {
+func TestRPCModelInspectDirReportsEmptyDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte{}, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := &NodeRuntime{}
-	if _, err := n.OnRPC(context.Background(), proto.RPCRegisterPath, mustRaw(t, map[string]string{"path": dir})); err == nil {
-		t.Fatal("expected invalid model directory error")
+	got := inspectModelDirRPC(t, dir)
+	if got.Report.Recognized() || got.SizeBytes != 0 || !slices.Contains(got.Findings, modelmetadata.Finding{Check: modelmetadata.CheckEmptyModelDir}) {
+		t.Fatalf("empty directory inspection=%+v", got)
 	}
 }
 
-func TestRPCRegisterPathAcceptsAGGUFOnlyDirectory(t *testing.T) {
+func TestRPCModelInspectDirRecognizesAGGUFOnlyDirectory(t *testing.T) {
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "model.gguf"), registrationGGUF(), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	n := &NodeRuntime{}
-	if _, err := n.OnRPC(context.Background(), proto.RPCRegisterPath, mustRaw(t, map[string]string{"path": dir})); err != nil {
-		t.Fatalf("GGUF-only directory rejected: %v", err)
+	got := inspectModelDirRPC(t, dir)
+	if !got.Report.Recognized() || got.Report.Entries[0].Format != "gguf" {
+		t.Fatalf("GGUF-only directory inspection=%+v", got)
 	}
 }
 
@@ -193,7 +184,7 @@ func TestDownloadRepoCompletesAGGUFOnlySubfolder(t *testing.T) {
 	})
 	task := proto.ModelFileTask{
 		Key: "gguf", Source: modelrepo.SourceHF, SourceID: "org/gguf", Revision: "main", Subfolder: "IQ2_XS",
-		Endpoint: server.URL, TargetPath: "gguf", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: server.URL, RelPath: "gguf", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.downloadRepo(context.Background(), task, target, target)
 	want := int64(len(shards["IQ2_XS/model-00001-of-00002.gguf"]) + len(shards["IQ2_XS/model-00002-of-00002.gguf"]))
@@ -229,7 +220,7 @@ func TestReconcilePresentPeerModelPreservesTransferIdentity(t *testing.T) {
 		return nil
 	})
 	n.reconcileModelFile(context.Background(), proto.ModelFileTask{
-		Key: "1-2", TargetPath: "model", DesiredState: "present",
+		Key: "1-2", RelPath: "model", DesiredState: "present",
 		Acquisition: proto.ModelAcquirePeer, TransferID: "persisted-transfer",
 	})
 	if got.State != proto.MFPresent || got.TransferID != "persisted-transfer" || got.Acquisition != proto.ModelAcquirePeer {
@@ -251,7 +242,7 @@ func TestReconcileMissingRegisteredModelReportsAbsent(t *testing.T) {
 		return nil
 	})
 	n.reconcileModelFile(context.Background(), proto.ModelFileTask{
-		Key: "7-9", TargetPath: "missing", DesiredState: "present", Acquisition: proto.ModelAcquireRegistered,
+		Key: "7-9", RelPath: "missing", DesiredState: "present", Acquisition: proto.ModelAcquireRegistered,
 	})
 	if got.State != proto.MFAbsent || got.Acquisition != proto.ModelAcquireRegistered || !strings.Contains(got.Message, "absent") {
 		t.Fatalf("missing registered model status=%+v", got)
@@ -289,7 +280,7 @@ func TestDownloadRepoBackfillsVerifiedLegacyCache(t *testing.T) {
 	})
 	task := proto.ModelFileTask{
 		Key: "7-9", Source: "huggingface", SourceID: "org/model", Revision: "main",
-		Endpoint: server.URL, TargetPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: server.URL, RelPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.downloadRepo(context.Background(), task, model, model)
 	if got.State != proto.MFPresent || got.BytesTotal != int64(len(config)+len(weights)) || got.BytesDone != got.BytesTotal {
@@ -332,7 +323,7 @@ func TestDownloadRepoSelectsSubfolderAndPreservesRepositoryLayout(t *testing.T) 
 	})
 	task := proto.ModelFileTask{
 		Key: "subset", Source: modelrepo.SourceHF, SourceID: "org/video", Revision: "main", Subfolder: "FL2VA",
-		Endpoint: server.URL, TargetPath: "fl2va", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: server.URL, RelPath: "fl2va", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.downloadRepo(context.Background(), task, target, target)
 	if got.State != proto.MFPresent || got.BytesTotal != int64(len(config)+len(weights)) {
@@ -395,7 +386,7 @@ func TestReconcileDownloadRepairsPartialLegacyCache(t *testing.T) {
 	})
 	task := proto.ModelFileTask{
 		Key: "8-10", Source: "huggingface", SourceID: "org/partial", Revision: "main",
-		Endpoint: server.URL, TargetPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: server.URL, RelPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.reconcileModelFile(context.Background(), task)
 	// The repair is a five-byte download from a local httptest server, so on an
@@ -524,7 +515,7 @@ func TestDownloadRepoUsesNodeProxyAndModelScopePinnedRevision(t *testing.T) {
 	})
 	task := proto.ModelFileTask{
 		Key: "11-12", Source: modelrepo.SourceMS, SourceID: "org/model", Revision: "",
-		Endpoint: "http://" + host, TargetPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: "http://" + host, RelPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.downloadRepo(context.Background(), task, target, target)
 	if got.State != proto.MFPresent || got.Revision != commit {
@@ -591,7 +582,7 @@ func TestDownloadRepoUsesProxyWithoutARuntime(t *testing.T) {
 	})
 	task := proto.ModelFileTask{
 		Key: "11-13", Source: modelrepo.SourceMS, SourceID: "org/model", Revision: "",
-		Endpoint: "http://" + host, TargetPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
+		Endpoint: "http://" + host, RelPath: "model", DesiredState: "present", Acquisition: proto.ModelAcquireDownload,
 	}
 	n.downloadRepo(context.Background(), task, filepath.Join(root, "model"), filepath.Join(root, "model"))
 	if got.State != proto.MFPresent || got.Revision != commit {

@@ -30,7 +30,7 @@ func newRecheckFixture(t *testing.T) *recheckFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d-served", State: "active", Image: "engine:1"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "d", ServedName: "d-served", State: "active", Image: "engine:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -50,7 +50,7 @@ func (f *recheckFixture) queued(t *testing.T, origin, entry, instance string) *s
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := f.st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "q", TargetKind: "instance", DeploymentID: f.dep.ID, InstanceUUID: instance, LoadOrigin: origin, TargetSnapshot: snapshot, State: "queued"}, store.BenchmarkConflictQueue)
+	run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "q", TargetKind: "instance", DeploymentID: f.dep.ID, InstanceUUID: instance, LoadOrigin: origin, TargetSnapshot: snapshot, State: "queued"}, store.BenchmarkConflictQueue)
 	if err != nil {
 		t.Fatal(err)
 	}

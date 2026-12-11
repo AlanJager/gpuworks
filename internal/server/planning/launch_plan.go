@@ -107,7 +107,9 @@ type LaunchRequest struct {
 	// ExplainHolders asks a refusal to name the awake holders yield policy
 	// keeps the launch from (Input.ExplainHolders): the deploy form's
 	// evaluation sets it, the controller does not.
-	ExplainHolders     bool
+	ExplainHolders bool
+	// Tenant is the tenant the launch is for (Input.Tenant).
+	Tenant             store.TenantID
 	MasterAddr         string
 	MasterPort         int
 	VRAMLimitBytes     int64
@@ -224,6 +226,11 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
 	req.ImageKV = req.catalogImage.kvOffload()
+	if refusal := targetLaunchRefusal(deploy.ValidateImageDGPUMemoryQuota(req.Source.Image, req.catalogImage.capabilities(), req.VRAMLimitBytes)); refusal != nil {
+		return LaunchPlan{Output: Output{Result: scheduler.Result{
+			Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}},
+		}}, Topology: req.Topology, Source: req.Source}, nil
+	}
 	if req.Preview && req.NeedsMetricsPort() {
 		req.MetricsPort = PreviewMetricsPort
 	}
@@ -327,7 +334,7 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		Host:               deploy.RuntimeBindHost(req.Node.RuntimeDriver),
 		ImplicitServedName: req.ImplicitServedName,
 		RuntimeDriver:      req.Node.RuntimeDriver, VRAMLimitBytes: req.VRAMLimitBytes, Partitioned: req.PartitionBackend != "", PartitionBackend: req.PartitionBackend,
-		ImageKV: req.ImageKV,
+		ImageKV: req.ImageKV, ImageCapabilities: req.catalogImage.capabilities(),
 	}
 	if params.PD != nil && LoadConfig(req.Model).HasRecurrentLayers() {
 		// A copy: the PD launch is the rank's, shared with the request.
@@ -431,6 +438,7 @@ func launchInput(st *store.Store, req LaunchRequest) (Input, error) {
 		DeploymentID:         req.Source.DeploymentID,
 		YieldPolicy:          req.YieldPolicy,
 		ExplainHolders:       req.ExplainHolders,
+		Tenant:               req.Tenant,
 		Parallel:             parallel,
 		ExpertParallel:       deploy.ExpertParallelAcrossReplicas(req.Engine, req.Selection.ExtraArgs, req.ExtraArgs),
 		GPUIndexes:           req.Placement.GPUIndexes,

@@ -113,7 +113,7 @@ func TestGPUInventoryRebuildReadsAFixedNumberOfStatements(t *testing.T) {
 			}); err != nil {
 				t.Fatal(err)
 			}
-			dep, err := st.CreateDeployment(&store.Deployment{Name: uuid, ServedName: uuid, ModelID: model.ID, NodeID: node.ID, Engine: "vllm", Replicas: 1, State: store.DeployActive})
+			dep, err := createDeployment(st, &store.Deployment{Name: uuid, ServedName: uuid, ModelID: model.ID, NodeID: node.ID, Engine: "vllm", Replicas: 1, State: store.DeployActive})
 			if err != nil {
 				t.Fatal(err)
 			}

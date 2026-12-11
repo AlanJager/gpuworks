@@ -53,7 +53,13 @@ type podOptions struct {
 // dockerTranslation is what a workload's docker-style arguments amount to
 // in a pod.
 type dockerTranslation struct {
-	Env          map[string]string
+	Env map[string]string
+	// GPUs is the card selection --gpus makes (NVIDIA_VISIBLE_DEVICES) and
+	// GPUsGiven whether there is one. Only the grant passes --gpus (the
+	// server refuses it in a deployment's own arguments), so the selection
+	// is the platform's and the pod's environment cannot widen it.
+	GPUs         string
+	GPUsGiven    bool
 	RuntimeClass string // from --runtime; "nvidia" means the node's NVIDIA class
 	Privileged   bool
 	Devices      []string // --device values, handed over by the device plugin
@@ -98,11 +104,11 @@ func translateDockerArgs(args []string) (dockerTranslation, error) {
 		case "--gpus":
 			// The NVIDIA runtime class does what --gpus does in docker: the
 			// selected host devices, renumbered from zero in the container.
+			t.GPUs, t.GPUsGiven = val, true
 			if devices, ok := strings.CutPrefix(val, "device="); ok {
-				t.Env["NVIDIA_VISIBLE_DEVICES"] = devices
-			} else {
-				t.Env["NVIDIA_VISIBLE_DEVICES"] = val
+				t.GPUs = devices
 			}
+			t.Env["NVIDIA_VISIBLE_DEVICES"] = t.GPUs
 			if t.RuntimeClass == "" {
 				t.RuntimeClass = "nvidia"
 			}
@@ -216,10 +222,16 @@ func instancePod(spec runtime.WorkloadSpec, o podOptions) (kubeapi.Pod, error) {
 	for k, v := range tr.Env {
 		env[k] = v
 	}
-	for k, v := range spec.Env {
+	for k, v := range spec.GrantedEnv() {
 		env[k] = v
 	}
-	if v, ok := tr.Env["NVIDIA_VISIBLE_DEVICES"]; ok && o.NVIDIAVisible != nil && env["NVIDIA_VISIBLE_DEVICES"] == v {
+	// The grant's cards are set last, as docker appends the --gpus selection
+	// after the container's own variables: a value the workload states does
+	// not widen them. One that selects no card only narrows, and is kept.
+	if own := env["NVIDIA_VISIBLE_DEVICES"]; tr.GPUsGiven && own != "void" && own != "none" {
+		env["NVIDIA_VISIBLE_DEVICES"] = tr.GPUs
+	}
+	if v := env["NVIDIA_VISIBLE_DEVICES"]; tr.GPUsGiven && o.NVIDIAVisible != nil && v == tr.GPUs {
 		q, err := o.NVIDIAVisible(v)
 		if err != nil {
 			return kubeapi.Pod{}, err

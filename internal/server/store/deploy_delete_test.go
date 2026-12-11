@@ -24,7 +24,6 @@ func TestDeleteDeploymentRemovesInstancesButKeepsEvents(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.AddInstanceEvent(inst.ID, "state", "created", "")
 	st.AddInstanceEventCode(inst, "state", instanceEventStateChanged,
 		map[string]any{"state": "failed", "detail": "engine exited"})
 
@@ -89,7 +88,7 @@ func TestDeploymentEventWithoutInstance(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	st.AddDeploymentEventCode(dep.ID, EventKindSchedule, EventDeploymentUnschedulable,
+	st.AddDeploymentEventCode(dep.TenantID, dep.ID, EventKindSchedule, EventDeploymentUnschedulable,
 		map[string]any{"code": "no_free_gpu", "tp": 2})
 
 	ev, found, err := st.LatestScheduleEvent(dep.ID)

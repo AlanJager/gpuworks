@@ -101,9 +101,13 @@ Every new Ascend template must pin a complete immutable weight snapshot. A per-f
 
 The GLM-5.3-Flash Docker result applies only to the pinned rc2 A3 image under native Docker. Under runveil/PRoot, CANN Fill/Transpose tiling registration failures or thread starvation remain even after bypassing the Python operator and group-initialization issues, so this spec does not claim runveil support. Docker does not inject the PRoot compatibility script. The MiniMax-M3 Docker result likewise does not extend to runveil.
 
-Shared Ascend container device nodes (`davinci_manager`, `devmm_svm`, `hisi_hdc`, `ummu` and `uburma`) are passed through only when present on the host; every selected `/dev/davinciN` must be passed to the container. Multi-node specs do not hardcode interface names. The agent discovers the interface from the node's advertised IP and fills the collective-communication variables, while explicit settings retain precedence.
+Shared Ascend container device nodes (`davinci_manager`, `devmm_svm`, `hisi_hdc`, `ummu` and `uburma`) are passed through only when present on the host; directory-shaped device trees (such as `/dev/uburma/*` and `/dev/ummu/tid` on 950DT) are recursively expanded to concrete device paths (empty directories are skipped and directory read errors are logged as warnings). Every selected `/dev/davinciN` must be passed to the container. When `/usr/lib64/urma` exists on the host, `nerdctl`, `kube` and `udocker` also bind-mount it read-only; hosts without it skip the mount, and Docker continues to delegate to `ascend-docker-runtime`. Multi-node specs do not hardcode interface names. The agent discovers the interface from the node's advertised IP and fills the collective-communication variables, while explicit settings retain precedence.
+
+Ascend does not offer vLLM's CPU weight offload (`cpu_offload_gb` / `--cpu-offload-gb` above 0): vllm-ascend exits while loading the weights with `get_accelerator_view_from_cpu_tensor is currently not supported in: npu`. Evaluate and create judge the effective command, whether the value comes from a quick parameter, template arguments, extra arguments or a hand-written JSON argv, and answer `ACCELERATOR_FEATURE_UNSUPPORTED` (`feature` is `cpu_weight_offload`); the scheduler refuses Ascend cards with the same reason, and the agent refuses a launch that carries the feature. A hand-written command the platform cannot read still runs, and the engine reports its weight offload itself. Kunlunxin and Apple do not offer this feature either.
 
 Nodes with host CANN check each die by creating an ACL context and allocating 4 KiB. Only failure explicitly attributable to that die marks it `RUNTIME_UNUSABLE`. A driver-only node without `libascendcl.so` skips the check rather than treating a missing tool as a hardware fault. See [Runtime-Unusable Cards](../how-to/troubleshooting.md#某张卡运行时不可用或驱动初始化失败) for failure classification, backoff and diagnosis.
+
+Ascend does not offer the LMCache KV offload backend. Its connector is imported from the lmcache package in the inference image, no Ascend runner image ships that package, and an instance that selected it exits at start with `ModuleNotFoundError`. The deploy form does not list LMCache on Ascend cards, and evaluate, create and launch return `KV_OFFLOAD_BACKEND_UNSUPPORTED_ON_TARGET` (`backend` is `lmcache`). vLLM's native memory and disk tiers are not offered on Ascend either, so Ascend has no KV offload to choose today ([ADR 0069](../adr/0069-kv-offload-backends.md), "Amendment (2026-12-07)").
 
 ## Coverage Levels
 
@@ -202,16 +206,29 @@ All `/dev/davinci0..15` devices exist and map one-to-one to Phy-ID (`Phy-ID = 2 
 For 910B, NPU ID equals Phy-ID, so single-chip cards continue to use NPU ID.
 
 <!-- translation-source-sha256: cc5f8a23e276bde71455b1efc96d341b916254f7e901a2e12c40ead2872c0fd1 # Ascend Support Matrix -->
+
 <!-- translation-source-sha256: 71844888282348cd1ac3cc7e5a5eea094dfd2a8a2fe7c061ce9882439f62e938 ## Current Tested Matrix -->
+
 <!-- translation-source-sha256: 83d1e244e13fbb288f180fc28f61a423e705e2fa051561081e6133ef42e938e2 ## 910C Catalog Contracts and Tested Boundaries -->
+
 <!-- translation-source-sha256: a6eec493830998b2bac7278ce2f091cbdf17f36b6da1c6f6e7cd8cdca4e175aa ### Frontier Model Catalog and Real-Hardware Status -->
-<!-- translation-source-sha256: 553ad7485e78b1e5be8fde774452fbe914f1e001a7fd9eda4e8b53a4b3c21fb4 ### Startup and Runtime Boundaries -->
+
+<!-- translation-source-sha256: b0a06fbcea9f23fababd12005d0b1598b006db8d56aa1855c7b6ae1d77b3227b ### Startup and Runtime Boundaries -->
+
 <!-- translation-source-sha256: 80af016178533396533c80c1b86f6b843bd8223c2b71de645111efe1e8fb2f8c ## Coverage Levels -->
+
 <!-- translation-source-sha256: 736581e05c3d2e8d8b32ba928722169b9d545530cdfeaf74fee0e8067e2fb180 ## Corrected Misdiagnoses -->
+
 <!-- translation-source-sha256: 17533d7d452bde92f7051bdc2a6c7a147a2b6d1d7bafc5903d0189aa2f68e6ce ### Behavioral Probe Always Queried Logical Device 0 -->
+
 <!-- translation-source-sha256: f7fe706da547afc65b978950999625a62421b41878230023b2a4727f270e4730 ### runveil Inference Device Selection and ARM64 Path Resolution -->
+
 <!-- translation-source-sha256: d2e5750443bfb4da3ba3d43445e235a4008da7a96ba1a56acaed8eb7d7327b6c ### CANN 8.5.1 DCMI detection and TSD device translation -->
+
 <!-- translation-source-sha256: 92d5e993e80f2413963be811fd53a6839c084c608b212759a32a57176b32f449 ### “No Runtime” -->
+
 <!-- translation-source-sha256: f103b2b35128a56370424727e085e07f492c64c50b2d7f4380b6ac02d2740039 ### `libvruntime.so` Is Distinguished Only by CPU Architecture -->
+
 <!-- translation-source-sha256: 26b0ba9bd986b2e593b1e28cfde7f4c90437b07b6a51eaa5c2080c6c17da77a0 ## CI Ownership -->
+
 <!-- translation-source-sha256: 901b3e502aa4599a7553190bab14138227a95f50045751c355885dcedcbb3bc0 ## Cards and Chips: Identification and Numbering -->

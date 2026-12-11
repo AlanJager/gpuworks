@@ -15,9 +15,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net/url"
 	"os"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -167,6 +165,9 @@ func New(o Options) *Driver {
 		api: o.API, kubelet: o.Kubelet, ns: o.Namespace, node: o.NodeName, cards: o.Cards, cardBDFs: o.CardBDFs,
 		idleReturn: o.IdleReturn, now: time.Now, log: o.Log, poll: o.Poll,
 		hamiScheduler: cmp.Or(o.HAMiScheduler, DefaultHAMiScheduler), podsTTL: 10 * time.Second,
+	}
+	if o.CardDevices != nil && o.Images != nil {
+		d.cards.holdCards = d.holdCardIndexes
 	}
 	return d
 }
@@ -505,18 +506,6 @@ func (d *Driver) Status(ctx context.Context, id string) (runtime.Status, error) 
 		st.ExitCode = 1 // evicted or refused by the kubelet
 	}
 	return st, nil
-}
-
-// Logs implements runtime.Driver.
-func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	q := url.Values{"container": {ContainerName}}
-	if follow {
-		q.Set("follow", "true")
-	}
-	if tail > 0 {
-		q.Set("tailLines", strconv.Itoa(tail))
-	}
-	return d.o.API.Stream(ctx, kubeapi.PodPath(d.o.Namespace, id)+"/log?"+q.Encode())
 }
 
 // containerID is the pod's engine container in containerd.

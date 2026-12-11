@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/rollup"
 	"gpuworks.ai/gpuworks/internal/server/statsdb"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -27,7 +28,7 @@ func newTestOpsStats(t *testing.T, now *time.Time) (*opsStats, *store.Store, *ob
 		t.Fatal(err)
 	}
 	t.Cleanup(obs.Close)
-	ops, err := newOpsStats(dir, 72*time.Hour, time.Time{}, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ops, err := newOpsStats(replicated.NewGroup(slog.New(slog.DiscardHandler)), dir, 72*time.Hour, time.Time{}, st, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,8 +217,8 @@ func TestOpsStatsSamplesCardTime(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	whole, _ := st.CreateDeployment(&store.Deployment{Name: "whole", ServedName: "whole", State: store.DeployActive})
-	dgpu, _ := st.CreateDeployment(&store.Deployment{Name: "dgpu", ServedName: "dgpu", State: store.DeployActive, VRAMLimitBytes: 21 << 30})
+	whole, _ := createDeployment(st, &store.Deployment{Name: "whole", ServedName: "whole", State: store.DeployActive})
+	dgpu, _ := createDeployment(st, &store.Deployment{Name: "dgpu", ServedName: "dgpu", State: store.DeployActive, VRAMLimitBytes: 21 << 30})
 	for _, in := range []store.Instance{
 		{UUID: "w", DeploymentID: whole.ID, NodeID: node.ID, State: "running", GPUIndexes: "[0]", GPUIdents: `["GPU-a"]`},
 		{UUID: "d", DeploymentID: dgpu.ID, NodeID: node.ID, State: "running", GPUIndexes: "[1]", GPUIdents: `["GPU-b"]`},
@@ -276,7 +277,7 @@ func TestOpsStatsBackfillsFromTheRequestLogOnce(t *testing.T) {
 	if err := obs.UX().Sync(); err != nil {
 		t.Fatal(err)
 	}
-	ops, err := newOpsStats(dir, 72*time.Hour, time.Time{}, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	ops, err := newOpsStats(replicated.NewGroup(slog.New(slog.DiscardHandler)), dir, 72*time.Hour, time.Time{}, st, st, obs, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatal(err)
 	}

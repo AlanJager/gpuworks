@@ -40,7 +40,7 @@ func TestDGPUListSaysWhichReadingsABackendKeeps(t *testing.T) {
 		t.Fatal(err)
 	}
 	node, _ = st.NodeWithGPUs(node.UUID)
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "usage", NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "usage", NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}

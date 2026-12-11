@@ -7,7 +7,6 @@
   "filters": { "clear": "清空筛选", "title": "筛选", "modelType": "模型类型", "all": "全部", "operationAria": "按任务类型筛选" },
   "columns": { "model": "模型", "inputModalities": "输入模态", "weightVariants": "权重制品", "vendor": "GPU 厂商", "engine": "引擎" },
   "masterState": { "present": "模型文件已就位", "absent": "模型已登记，文件未就位" },
-  "vendor": { "nvidia": "英伟达", "amd": "AMD", "ascend": "昇腾", "hygon": "海光", "ppu": "平头哥", "kunlunxin": "昆仑芯", "apple": "Apple", "hygonAlt": "海光" },
   "scenario": { "general": "通用" },
   "weightSources": { "title": "权重来源", "huggingface": "Hugging Face", "modelscope": "ModelScope", "local": "已注册的本地权重" },
   "flat": { "description": "浏览扁平目录中的可部署模型档位", "hypotheticalPrompt": "GPU 型号名称", "vendorPrompt": "GPU 厂商", "importTemplates": "导入模板", "importHint": "支持扁平 YAML，或带适配器资产与说明文档的 .gpuworks-catalog.tar.gz 模板包", "imported": "模板已导入", "overwritePrompt": "同名用户档位已存在，是否覆盖？{{detail}}", "overwritten": "同名用户档位已覆盖", "overwriteTitle": "覆盖同名用户档位？", "overwriteOk": "覆盖", "cancel": "取消", "search": "搜索模型或权重仓库", "modelCount": "{{count}} 个原始模型", "deployableCount": "{{count}} 个可部署档位", "selectedChip": "已选芯片：{{chip}}", "retry": "重试", "empty": "没有符合筛选条件的模型", "myTemplates": "我的模板", "saved": "模板已保存", "edit": "编辑", "context": "上下文", "specCount": "档位数", "specID": "档位标识", "builtInSource": "内置", "userSource": "用户", "details": "详情", "emptySpecs": "该引擎没有档位", "gpus": "适用 GPU", "sources": "下载源", "imageSources": "镜像来源", "commandPreview": "服务端命令预览", "editYAML": "编辑扁平 YAML", "save": "保存", "addHypothetical": "添加芯片", "chooseChip": "从静态硬件目录选择芯片", "add": "添加", "alternativeAvailable": "当前集群还有其他量化的可部署档位。" },
@@ -42,6 +41,66 @@
     "CATALOG_DISPLAY_PROFILE_RETIRED": "{{model_id}} 的档位“{{spec}}”用了已停用的 display_profile 或 gpus.display_target，导入时已忽略；请改用 display_name_zh_cn 和 display_name_en。",
     "CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT": "{{model_id}} 的档位“{{spec}}”写了 performance_tradeoffs：已校验，但平台只读取内置模板里的理由，导入的档位不保留它们。",
     "CATALOG_ARG_PASSED_THROUGH": "{{model_id}} 的档位“{{spec}}”给 {{flag}} 写了 {{value}}，平台参数字典读不出这个值。它会原样传给引擎，但部署表单和显存估算看不到它。"
+  },
+  "runtime": {
+    "copy": "复制{{field}}",
+    "previewLoading": "正在获取启动命令…"
+  },
+  "usageGuide": {
+    "mode": {
+      "sync": "同步返回",
+      "stream": "流式返回",
+      "async": "异步任务",
+      "realtime": "实时连接"
+    },
+    "example": "调用示例"
+  },
+  "facts": {
+    "parameters": "参数规模",
+    "architecture": "模型架构",
+    "released": "发布日期",
+    "health": "健康检查路径",
+    "monitoring": "模板监控配置",
+    "metricCollection": "指标采集",
+    "metricsEndpoint": "指标端点",
+    "metricsFormatHelpLabel": "指标格式说明",
+    "prometheusEndpointHelp": "此端点返回 Prometheus 格式的文本，GPUWorks 按指标名称读取数值。",
+    "jsonEndpointHelp": "此端点返回 JSON，GPUWorks 按字段路径读取数值。",
+    "separatePort": "独立采集端口",
+    "inherit": "继承 {{engine}} 指标映射",
+    "sourceField": "来源字段",
+    "platformMetric": "平台指标",
+    "scale": "换算系数",
+    "metricMap": "引擎指标映射",
+    "metricMapHelpLabel": "引擎指标映射说明",
+    "metricMapHelp": "GPUWorks 用这张表统一不同引擎上报的指标，方便在监控中比较。",
+    "mappingColumnHelpLabel": "{{table}}的{{column}}说明",
+    "metricMapColumns": {
+      "sourceFieldHelp": "引擎指标端点返回的 Prometheus 指标名或 JSON 字段路径，例如 tensorfold:requests_waiting。",
+      "platformMetricHelp": "GPUWorks 用来汇总和展示该数值的监控指标。例如，requests_waiting 表示正在排队的请求数。",
+      "scaleHelp": "换算系数用于换算单位，默认为 1。例如，引擎按百分数上报命中率 80，乘以 0.01 后，平台按比例记录为 0.8。"
+    },
+    "requestStatsHelpLabel": "逐请求统计映射说明",
+    "requestStatsHelp": "GPUWorks 从每次请求的响应中读取引擎统计，记录这次请求各阶段的耗时。",
+    "requestStatsColumns": {
+      "sourceFieldHelp": "单次请求响应中的 JSON 字段路径，例如 tensorfold.prefill_s。流式响应从最后一个事件中取值。",
+      "platformMetricHelp": "GPUWorks 为这次请求记录的统计项。例如，prefill_seconds 表示这次请求的预填充耗时，单位为秒。",
+      "scaleHelp": "原始耗时乘以换算系数得到平台记录的耗时，默认系数为 1。例如，引擎按毫秒上报耗时 250，乘以 0.001 后，平台按秒记录为 0.25。"
+    },
+    "requestStats": "逐请求统计映射",
+    "noMonitoring": "此档位未自定义监控配置。部署时，平台会按推理引擎的默认规则采集指标。",
+    "showDetails": "查看明细",
+    "hideDetails": "收起明细",
+    "assets": "随包附件",
+    "file": "文件路径",
+    "size": "文件大小",
+    "unpackTo": "解包位置",
+    "primaryWeightSources": "主模型权重来源",
+    "modelCount": "{{count}} 个模型",
+    "roles": {"speculative_draft": "草稿模型", "verifier": "验证模型", "auxiliary": "辅助模型"},
+    "mountPath": "挂载位置",
+    "quantization": "量化",
+    "weightSize": "权重大小"
   },
   "detail": {
     "operations": "推理能力", "inputModalities": "输入模态",

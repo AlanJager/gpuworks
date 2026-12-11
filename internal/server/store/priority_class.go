@@ -8,6 +8,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/priority"
 )
 
@@ -209,7 +210,7 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 	var rows []struct {
 		Class, Ceiling *uint
 	}
-	if err := s.reader().Model(&APIKey{}).Select("priority_class_id AS class, priority_ceiling_class_id AS ceiling").
+	if err := acrossTenants(s.reader()).db.Model(&APIKey{}).Select("priority_class_id AS class, priority_ceiling_class_id AS ceiling").
 		Where("revoked_at IS NULL AND (priority_class_id IS NOT NULL OR priority_ceiling_class_id IS NOT NULL)").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
@@ -222,7 +223,8 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 		}
 	}
 	var named []uint
-	if err := s.reader().Model(&PriorityClass{}).Where("name IN (?) OR name IN (?)", unfinishedBatchClasses(s.reader()), activeBenchmarkClasses(s.reader())).
+	// Classes are platform data; a batch of any tenant may run at one.
+	if err := acrossTenants(s.reader()).db.Model(&PriorityClass{}).Where("name IN (?) OR name IN (?)", unfinishedBatchClasses(s.reader()), activeBenchmarkClasses(s.reader())).
 		Pluck("id", &named).Error; err != nil {
 		return nil, err
 	}
@@ -237,7 +239,7 @@ func (s *Store) PriorityClassesBound() (map[uint]bool, error) {
 // runs at: deleting one of those classes would change their requests' class
 // part way.
 func unfinishedBatchClasses(db *gorm.DB) *gorm.DB {
-	return db.Model(&Batch{}).Select("priority_class").
+	return acrossTenants(db).db.Model(&Batch{}).Select("priority_class").
 		Where("priority_class <> '' AND status IN ?", []string{BatchValidating, BatchInProgress, BatchFinalizing, BatchCancelling})
 }
 
@@ -258,8 +260,11 @@ func requirePriorityClass(tx *gorm.DB, name string) error {
 	return nil
 }
 
+// activeBenchmarkClasses are the classes the runs of every tenant that
+// still send requests ask for: classes are platform data, and a run of any
+// tenant may name one.
 func activeBenchmarkClasses(db *gorm.DB) *gorm.DB {
-	return db.Model(&BenchmarkRun{}).Select("priority_class").
+	return acrossTenants(db).db.Model(&BenchmarkRun{}).Select("priority_class").
 		Where("priority_class <> '' AND state IN ?", []string{"", "pending", "running"})
 }
 
@@ -275,26 +280,28 @@ func (s *Store) DeletePriorityClass(name string) error {
 		if c.Builtin {
 			return ErrPriorityClassBuiltin
 		}
-		if c.IsDefault {
-			return ErrPriorityClassInUse
-		}
-		var bound int64
-		if err := tx.Model(&APIKey{}).Where("revoked_at IS NULL AND (priority_class_id = ? OR priority_ceiling_class_id = ?)", c.ID, c.ID).Count(&bound).Error; err != nil {
+		// Every user is counted, so the refusal says how many of each
+		// (ADR 0138 decision 4): three counts on indexed or small tables.
+		// Classes are platform data, and a key of any tenant may name one.
+		var keys, batches, benchmarks int64
+		if err := acrossTenants(tx).db.Model(&APIKey{}).Where("revoked_at IS NULL AND (priority_class_id = ? OR priority_ceiling_class_id = ?)", c.ID, c.ID).Count(&keys).Error; err != nil {
 			return err
 		}
-		if bound > 0 {
-			return ErrPriorityClassInUse
-		}
-		for _, users := range []*gorm.DB{unfinishedBatchClasses(tx), activeBenchmarkClasses(tx)} {
-			if err := users.Where("priority_class = ?", c.Name).Count(&bound).Error; err != nil {
+		for _, users := range []struct {
+			q *gorm.DB
+			n *int64
+		}{{unfinishedBatchClasses(tx), &batches}, {activeBenchmarkClasses(tx), &benchmarks}} {
+			if err := users.q.Where("priority_class = ?", c.Name).Count(users.n).Error; err != nil {
 				return err
 			}
-			if bound > 0 {
-				return ErrPriorityClassInUse
-			}
+		}
+		if c.IsDefault || keys+batches+benchmarks > 0 {
+			return &InUseError{Code: messages.ErrorPriorityClassInUse, IsDefault: c.IsDefault, Referrers: []ReferrerGroup{
+				{Kind: "api_key", Count: int(keys)}, {Kind: "batch", Count: int(batches)}, {Kind: "benchmark", Count: int(benchmarks)},
+			}, Fallback: ErrPriorityClassInUse.Error(), Err: ErrPriorityClassInUse}
 		}
 		for _, col := range []string{"priority_class_id", "priority_ceiling_class_id"} {
-			if err := tx.Model(&APIKey{}).Where(col+" = ?", c.ID).Update(col, nil).Error; err != nil {
+			if err := acrossTenants(tx).db.Model(&APIKey{}).Where(col+" = ?", c.ID).Update(col, nil).Error; err != nil {
 				return err
 			}
 		}
@@ -339,13 +346,14 @@ type APIKeyPriority struct {
 	Policy  priority.Policy
 }
 
-// SetAPIKeyPriority binds a live key's requests to a class. An unknown key is
-// ErrNotFound; an unknown class ErrPriorityClassInvalid. The gateway applies
-// it from the key's next request.
-func (s *Store) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// SetAPIKeyPriority binds the requests of the tenant's live key prefix to a
+// class. A key that is unknown or another tenant's is ErrNotFound; an
+// unknown class ErrPriorityClassInvalid. The gateway applies it from the
+// key's next request.
+func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
+	err := t.db().Transaction(func(tx *gorm.DB) error {
 		var k APIKey
-		if err := tx.Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
+		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -377,13 +385,13 @@ func (s *Store) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
 		if policy == priority.DefaultPolicy {
 			policy = ""
 		}
-		return tx.Model(&APIKey{}).Where("id = ?", k.ID).Updates(map[string]any{
+		return t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
 			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
 		}).Error
 	})
-	s.apiKeys.forget(prefix)
+	t.s.apiKeys.forget(prefix)
 	if err == nil {
-		s.Bus.PublishChange("apikey", prefix, "updated")
+		t.s.Bus.PublishChange("apikey", prefix, "updated")
 	}
 	return err
 }

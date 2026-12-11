@@ -59,7 +59,7 @@ func TestRawPoolingDeploymentMaterializesTask(t *testing.T) {
 				t.Errorf("pooling preview lost task intent: %v", argv)
 			}
 			response := httptest.NewRecorder()
-			h.createDeployment(response, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+			h.createDeployment(response, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 			if response.Code != http.StatusCreated {
 				t.Fatalf("create=%d: %s", response.Code, response.Body.String())
 			}

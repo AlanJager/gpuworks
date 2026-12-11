@@ -48,44 +48,11 @@ func TestGatewayAnswersARequestOnALostRelayWithARetryable503(t *testing.T) {
 	// wait for its next session ends that try.
 	c.h.waits.tunnelBudget = 200 * time.Millisecond
 	port, got := heldEngine(t)
-	st := c.h.store
-	node, err := st.NodeByUUID(c.uuid)
-	if err != nil {
-		t.Fatal(err)
-	}
-	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/relay-lost", Revision: "main", Name: "relay-lost"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "relay-lost", Engine: "vllm", State: "active"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.CreateInstance(&store.Instance{UUID: "relay-lost-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: port}); err != nil {
-		t.Fatal(err)
-	}
-	key, err := st.CreateAPIKey("relay-lost", 0)
-	if err != nil {
-		t.Fatal(err)
-	}
-	gateway := proxy.New(storeplane.New(st), network.New(st, network.StoreCatalog{Store: st}), c.h, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
-	t.Cleanup(gateway.Close)
+	gw := newTestGateway(t, c.h, c.uuid, "relay-lost", port)
 
 	c.startAgent()
 	old, _ := c.session(nil)
-	type answer struct {
-		code   int
-		header http.Header
-		body   string
-	}
-	answered := make(chan answer, 1)
-	go func() {
-		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"relay-lost"}`))
-		req.Header.Set("Authorization", "Bearer "+key)
-		rec := httptest.NewRecorder()
-		gateway.Handler()(rec, req)
-		answered <- answer{rec.Code, rec.Header(), rec.Body.String()}
-	}()
+	answered := gw.ask()
 	select {
 	case <-got:
 	case <-time.After(sessionEndWait):
@@ -102,7 +69,7 @@ func TestGatewayAnswersARequestOnALostRelayWithARetryable503(t *testing.T) {
 	}, "the unanswered ping's deadline").fire()
 	fired := time.Now()
 
-	var a answer
+	var a gatewayAnswer
 	select {
 	case a = <-answered:
 	case <-time.After(sessionEndWait):
@@ -114,6 +81,69 @@ func TestGatewayAnswersARequestOnALostRelayWithARetryable503(t *testing.T) {
 	if got := old.endedFor(); got != endRelayLost {
 		t.Fatalf("the session ended as %q, want %q", got, endRelayLost)
 	}
+	a.requireDataLaneUnavailable(t)
+}
+
+// testGateway is the real gateway in front of a hub, serving one deployment
+// with one replica on the node, its engine on port.
+type testGateway struct {
+	gateway *proxy.Proxy
+	model   string
+	key     string
+}
+
+func newTestGateway(t *testing.T, h *Hub, nodeUUID, name string, port int) *testGateway {
+	t.Helper()
+	st := h.store
+	node, err := st.NodeByUUID(nodeUUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/" + name, Revision: "main", Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&store.Instance{UUID: name + "-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: port}); err != nil {
+		t.Fatal(err)
+	}
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(name, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gateway := proxy.New(storeplane.New(st), network.New(st, network.StoreCatalog{Store: st}), h, slog.New(slog.NewTextHandler(io.Discard, nil)), 0)
+	t.Cleanup(gateway.Close)
+	return &testGateway{gateway: gateway, model: name, key: key}
+}
+
+// gatewayAnswer is what the gateway answered a request.
+type gatewayAnswer struct {
+	code   int
+	header http.Header
+	body   string
+}
+
+// ask sends a chat request through the gateway; its answer arrives on the
+// channel.
+func (g *testGateway) ask() <-chan gatewayAnswer {
+	answered := make(chan gatewayAnswer, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions", strings.NewReader(`{"model":"`+g.model+`"}`))
+		req.Header.Set("Authorization", "Bearer "+g.key)
+		rec := httptest.NewRecorder()
+		g.gateway.Handler()(rec, req)
+		answered <- gatewayAnswer{rec.Code, rec.Header(), rec.Body.String()}
+	}()
+	return answered
+}
+
+// requireDataLaneUnavailable requires the retryable 503
+// DATA_LANE_UNAVAILABLE with Retry-After.
+func (a gatewayAnswer) requireDataLaneUnavailable(t *testing.T) {
+	t.Helper()
 	var body struct {
 		Error struct {
 			Code string `json:"code"`

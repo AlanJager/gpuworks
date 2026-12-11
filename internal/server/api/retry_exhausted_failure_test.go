@@ -50,7 +50,7 @@ func failedAttempts(t *testing.T, st *store.Store, base store.Instance, n int, c
 func TestRetryExhaustedCarriesTheNewestAttemptsCodedFailure(t *testing.T) {
 	h, st, created := createPDForOps(t)
 	pd := mustDeployment(t, st, created.ID)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 1})
+	plain, err := createDeployment(st, &store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ const codedFailureWire = `{"code":"CONTAINER_EXITED","params":{"arch":"",` +
 func TestRetryExhaustedOfAnUncodedAttemptHasNoRuntimeFailure(t *testing.T) {
 	h, st, created := createPDForOps(t)
 	pd := mustDeployment(t, st, created.ID)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 1})
+	plain, err := createDeployment(st, &store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 1})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -50,13 +50,32 @@ func createFixture(t *testing.T) (*Service, *store.Store, uint) {
 // request or response - and stores what it answers.
 func TestCreateStoresTheDeploymentWithoutHTTP(t *testing.T) {
 	s, st, modelID := createFixture(t)
-	created, err := s.Create(context.Background(), dto.DeployRequest{Name: "uc", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"})
+	created, err := s.Create(context.Background(), testCaller, dto.DeployRequest{Name: "uc", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	stored, err := st.GetDeployment(created.ID)
 	if err != nil || stored.Name != "uc" || stored.ServedName != "uc-model" || stored.Replicas != 1 || stored.State != store.DeployActive {
 		t.Fatalf("stored = %+v, %v", stored, err)
+	}
+	// It is the caller's tenant's, owned by the caller (ADR 0099 decision 3).
+	if stored.TenantID != testCaller.Tenant || stored.OwnerAccountID != testCaller.Account {
+		t.Fatalf("stored in tenant %d owned by %d, want %+v", stored.TenantID, stored.OwnerAccountID, testCaller)
+	}
+}
+
+// A create for a caller that names no account or tenant is the server's
+// failure and stores nothing: the API names both on every request.
+func TestCreateRefusesACallerWithoutAnAccount(t *testing.T) {
+	s, st, modelID := createFixture(t)
+	for _, nobody := range []Caller{{}, {Tenant: store.DefaultTenantID}, {Account: 1}} {
+		_, err := s.Create(context.Background(), nobody, dto.DeployRequest{Name: "uc", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"})
+		if err == nil || KindOf(err) != KindInternal {
+			t.Fatalf("a create for %+v = %v, want the server's refusal", nobody, err)
+		}
+	}
+	if deps, err := st.ListDeployments(); err != nil || len(deps) != 0 {
+		t.Fatalf("refused creates stored %d deployments (%v)", len(deps), err)
 	}
 }
 
@@ -66,7 +85,7 @@ func TestCreateWithoutANodePicksTheEvaluatedOne(t *testing.T) {
 	s, st, modelID := createFixture(t)
 	var picked []string
 	s.d.AfterAutomaticPick = func(uuid string) { picked = append(picked, uuid) }
-	created, err := s.Create(context.Background(), dto.DeployRequest{Name: "auto", ModelID: modelID, Engine: "vllm", PlacementMode: "auto", TargetVendor: "nvidia"})
+	created, err := s.Create(context.Background(), testCaller, dto.DeployRequest{Name: "auto", ModelID: modelID, Engine: "vllm", PlacementMode: "auto", TargetVendor: "nvidia"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -84,7 +103,7 @@ func TestCreateWithoutANodePicksTheEvaluatedOne(t *testing.T) {
 // written for any of them.
 func TestCreateRefusalsCarryTheirKind(t *testing.T) {
 	s, st, modelID := createFixture(t)
-	if _, err := s.Create(context.Background(), dto.DeployRequest{Name: "first", ServedName: "taken", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"}); err != nil {
+	if _, err := s.Create(context.Background(), testCaller, dto.DeployRequest{Name: "first", ServedName: "taken", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -100,7 +119,7 @@ func TestCreateRefusalsCarryTheirKind(t *testing.T) {
 		{"served name in use", dto.DeployRequest{Name: "second", ServedName: "taken", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"}, KindConflict, messages.ErrorServedNameInUse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			created, err := s.Create(context.Background(), tc.req)
+			created, err := s.Create(context.Background(), testCaller, tc.req)
 			if err == nil || created != nil {
 				t.Fatalf("create = %+v, %v; want a refusal", created, err)
 			}
@@ -144,7 +163,7 @@ func TestEvaluatePutsLaunchRuleErrorsOnTheFieldTheyName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			req := tc.req
 			req.ModelID, req.Engine, req.Image, req.NodeUUID = modelID, "vllm", "example/vllm:test", "uc-node"
-			resp, err := s.Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: req})
+			resp, err := s.Evaluate(context.Background(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -159,14 +178,14 @@ func TestEvaluatePutsLaunchRuleErrorsOnTheFieldTheyName(t *testing.T) {
 // it, and refuses only what cannot be previewed at all.
 func TestEvaluateAnswersFieldErrorsInThePreview(t *testing.T) {
 	s, _, modelID := createFixture(t)
-	resp, err := s.Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: dto.DeployRequest{ModelID: modelID, Engine: "no-such-engine", NodeUUID: "uc-node"}})
+	resp, err := s.Evaluate(context.Background(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: dto.DeployRequest{ModelID: modelID, Engine: "no-such-engine", NodeUUID: "uc-node"}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.OK || len(resp.Errors) != 1 || resp.Errors[0].Field != "engine" || resp.Errors[0].Code != messages.ErrorEngineInvalid {
 		t.Fatalf("preview = ok %v errors %+v", resp.OK, resp.Errors)
 	}
-	resp, err = s.Evaluate(context.Background(), dto.EvaluateRequest{DeployRequest: dto.DeployRequest{ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"}})
+	resp, err = s.Evaluate(context.Background(), store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: dto.DeployRequest{ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", NodeUUID: "uc-node"}})
 	if err != nil || !resp.OK || resp.SchemaVersion != evaluateSchemaVersion {
 		t.Fatalf("preview = %+v, %v", resp, err)
 	}

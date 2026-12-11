@@ -42,7 +42,7 @@
      - 节头 `[Service]`，其他节一律不允许；
      - `ExecStartPre=`（产品的启动前步骤；`ExecStart=`、`ExecStartPost=` 都不在清单里）；
      - `KillMode=`；
-     - `Environment=`：按 systemd 的引号规则拆成单词，一行可以有多个赋值，每个单词都必须是 `名=值`，名字不能是 `GPUWORKS_DATA_DIR`、`GPUWORKS_ADDR`、`GPUWORKS_TRUSTED_PROXIES`。这三个是 `serve` 在没有 `server.yaml` 时从环境读的设置（`cli/server_config.go` 的 `applyLegacyEnv`），旧版单元靠它们指明数据目录；以后 `serve` 再从环境读别的设置，就把它加进来。
+     - `Environment=`：按 systemd 的引号规则拆成单词，一行可以有多个赋值，每个单词都必须是 `名=值`，名字不能是 `GPUWORKS_DATA_DIR`、`GPUWORKS_ADDR`、`GPUWORKS_TRUSTED_PROXIES`。这三个是 v26.11.0 之前的单元传给 `serve` 的设置，旧版单元靠它们指明数据目录（修订 2026-12-10：`serve` 不再读它们，不带 `--config` 时遇到它们有值就拒绝启动，见 `cli/server_config.go` 的 `refusePreServerYAMLEnv`；名单照旧保留，产品 drop-in 设它们只会看起来像一个设置）；以后 `serve` 再从环境读别的设置，就把它加进来。
    - 其余一律拒绝，包括 `User=`、`Group=`、`DynamicUser=`、`EnvironmentFile=`、`PassEnvironment=`、`RootDirectory=`、`RootImage=`、`BindPaths=`、`BindReadOnlyPaths=`，以及引号不配对等解析不了的行。清单之外的东西都当作可能改变单元运行什么、以谁运行、读哪份数据。
    - 产品写过的内容都在清单内：ADR 0092 之前（含 v26.12.0）的核心 drop-in 只有 `ExecStartPre=`；ADR 0092 之后的核心与企业版 drop-in 多一行 `Environment=…_HOST_IDENTITY_DIR=…`；`kill-mode.conf` 只有 `KillMode=mixed`。企业版更早的版本执行 `license-host-identity --write` 的那一份，也只有 `ExecStartPre=`。
    - 实施说明（2026-12-03）：

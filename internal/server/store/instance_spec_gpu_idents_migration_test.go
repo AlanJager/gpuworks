@@ -29,7 +29,7 @@ func legacySpecDB(t *testing.T, name string) *gorm.DB {
 			_ = sqlDB.Close()
 		}
 	})
-	if err := db.AutoMigrate(&SchemaMigration{}, &Instance{}); err != nil {
+	if err := db.AutoMigrate(&SchemaMigration{}, &instanceBeforeTenants{}); err != nil {
 		t.Fatal(err)
 	}
 	// Written as raw JSON, the way an older server serialized it: no

@@ -212,10 +212,10 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 
 	// Rows written before the rule may share a name; they are left alone and
 	// still hold it.
-	if err := st.DB().Create(&Deployment{Name: "legacy", ServedName: active.ServedName, State: DeployActive}).Error; err != nil {
+	if err := st.DB().Create(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "legacy", ServedName: active.ServedName, State: DeployActive}).Error; err != nil {
 		t.Fatal(err)
 	}
-	if shared, err := st.DeploymentsByServedName(active.ServedName); err != nil || len(shared) != 2 {
+	if shared, err := st.DeploymentsByServedName(DefaultTenantID, active.ServedName); err != nil || len(shared) != 2 {
 		t.Fatalf("legacy shared rows = %d, %v", len(shared), err)
 	}
 	var inUse *ServedNameInUseError

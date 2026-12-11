@@ -3,15 +3,12 @@ package tokenizer
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"math/rand"
 	"net/http"
-	"net/http/httptest"
 	"strings"
-	"sync/atomic"
 	"testing"
 )
 
@@ -84,126 +81,5 @@ func TestRepositoryRefFallsBackToTiktokenOnlyWhenTokenizerJSONIsMissing(t *testi
 		if strings.HasSuffix(path, "/tiktoken.model") {
 			t.Fatalf("a 403 on tokenizer.json fell back to %s", path)
 		}
-	}
-}
-
-// fakeEngine serves /v1/tokenize and /v1/detokenize as vLLM or SGLang do
-// over a vocabulary of size entries: id 198 is the newline, an id past the
-// vocabulary is refused with the engine's own status, and detokenize answers
-// in the engine's own field.
-type fakeEngine struct {
-	sglang   bool
-	size     int
-	disabled bool // the gateway's answer for a deployment with tokenize off
-	requests atomic.Int32
-	auth     atomic.Value
-}
-
-func (f *fakeEngine) token(id int) string {
-	if id == 198 {
-		return "\n"
-	}
-	return fmt.Sprintf(" w%d", id)
-}
-
-func (f *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	f.requests.Add(1)
-	f.auth.Store(r.Header.Get("Authorization"))
-	if f.disabled {
-		http.Error(w, `{"error":{"message":"deployment m does not expose POST /v1/tokenize: tokenize is turned off for it"}}`, http.StatusNotFound)
-		return
-	}
-	if r.Method != http.MethodPost {
-		w.Header().Set("Allow", "POST")
-		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
-		return
-	}
-	var body struct {
-		Model  string `json:"model"`
-		Prompt string `json:"prompt"`
-		Tokens []int  `json:"tokens"`
-	}
-	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || body.Model != "m" {
-		http.Error(w, `{"object":"error","message":"bad request"}`, http.StatusBadRequest)
-		return
-	}
-	switch r.URL.Path {
-	case "/v1/tokenize":
-		tokens := []int{}
-		if body.Prompt == "\n" {
-			tokens = []int{198}
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"count": len(tokens), "max_model_len": 262144, "tokens": tokens, "token_strs": nil})
-	case "/v1/detokenize":
-		var b strings.Builder
-		for _, id := range body.Tokens {
-			if id < 0 || id >= f.size {
-				if f.sglang {
-					http.Error(w, `{"error":{"message":"piece id is out of range."}}`, http.StatusInternalServerError)
-				} else {
-					http.Error(w, `{"object":"error","message":"Token id `+fmt.Sprint(id)+` is out of vocabulary","type":"BadRequestError","code":400}`, http.StatusBadRequest)
-				}
-				return
-			}
-			b.WriteString(f.token(id))
-		}
-		if f.sglang {
-			_ = json.NewEncoder(w).Encode(map[string]any{"text": b.String()})
-		} else {
-			_ = json.NewEncoder(w).Encode(map[string]any{"prompt": b.String()})
-		}
-	default:
-		http.NotFound(w, r)
-	}
-}
-
-func TestEngineVocabularyComesFromTheTargetsOwnDetokenizer(t *testing.T) {
-	for _, sglang := range []bool{false, true} {
-		t.Run(map[bool]string{false: "vllm", true: "sglang"}[sglang], func(t *testing.T) {
-			engine := &fakeEngine{sglang: sglang, size: 151_669}
-			srv := httptest.NewServer(engine)
-			defer srv.Close()
-			tok, err := LoadEngine(context.Background(), Engine{BaseURL: srv.URL, APIKey: "sk-test", Model: "m"}, 7)
-			if err != nil {
-				t.Fatal(err)
-			}
-			if n := engine.requests.Load(); n > 48 {
-				t.Fatalf("%d requests to build the vocabulary; it should take a few dozen", n)
-			}
-			if got := engine.auth.Load(); got != "Bearer sk-test" {
-				t.Fatalf("authorization = %v", got)
-			}
-			if len(tok.tokens) < engineMinTokens {
-				t.Fatalf("only %d tokens sampled", len(tok.tokens))
-			}
-			for _, entry := range tok.tokens {
-				var id int
-				if _, err := fmt.Sscanf(entry, " w%d", &id); err != nil || id >= engine.size {
-					t.Fatalf("entry %q is not a token of the vocabulary", entry)
-				}
-			}
-			if text := tok.Sample(rand.New(rand.NewSource(1)), 50); !strings.HasPrefix(text, " w") || strings.Count(text, " w") != 50 {
-				t.Fatalf("sample = %q, want 50 vocabulary tokens joined as they are", text)
-			}
-		})
-	}
-}
-
-func TestEngineThatDoesNotServeTokenizeSaysSo(t *testing.T) {
-	srv := httptest.NewServer(&fakeEngine{size: 1000, disabled: true})
-	defer srv.Close()
-	if _, err := LoadEngine(context.Background(), Engine{BaseURL: srv.URL, Model: "m"}, 1); !errors.Is(err, ErrEngineTokenize) {
-		t.Fatalf("err = %v, want ErrEngineTokenize", err)
-	}
-	broken := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/v1/tokenize" {
-			_, _ = io.WriteString(w, `{"count":1,"max_model_len":4096,"tokens":[198],"token_strs":null}`)
-			return
-		}
-		http.Error(w, "internal error", http.StatusInternalServerError)
-	}))
-	defer broken.Close()
-	if _, err := LoadEngine(context.Background(), Engine{BaseURL: broken.URL, Model: "m"}, 1); err == nil {
-		t.Fatal("an engine that cannot decode id 0 gave a vocabulary")
 	}
 }

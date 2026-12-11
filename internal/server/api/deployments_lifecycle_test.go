@@ -24,7 +24,7 @@ import (
 func TestRestartAllCoversEveryShape(t *testing.T) {
 	h, st, created := createPDForOps(t)
 	pd := mustDeployment(t, st, created.ID)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 2})
+	plain, err := createDeployment(st, &store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: pd.NodeID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func TestRestartAllCoversEveryShape(t *testing.T) {
 // the running instances to the controller, which replaces them one at a time.
 func TestRestartIsRollingByDefault(t *testing.T) {
 	h, st, created := createPDForOps(t)
-	plain, err := st.CreateDeployment(&store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: mustDeployment(t, st, created.ID).NodeID, Replicas: 2})
+	plain, err := createDeployment(st, &store.Deployment{Name: "plain", ServedName: "plain", State: "active", NodeID: mustDeployment(t, st, created.ID).NodeID, Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q06", ServedName: "q06", ModelID: model.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
+	dep, err := createDeployment(st, &store.Deployment{Name: "q06", ServedName: "q06", ModelID: model.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nearby, err := st.CreateDeployment(&store.Deployment{Name: "near", ServedName: "near", ModelID: nearModel.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
+	nearby, err := createDeployment(st, &store.Deployment{Name: "near", ServedName: "near", ModelID: nearModel.ID, State: store.DeployActive, NodeID: node.ID, Replicas: 1, SaveToStorageID: nfs.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +235,7 @@ func TestRestartIsRefusedWhileTheSharedStorageIsUnavailable(t *testing.T) {
 		t.Fatal(err)
 	}
 	inst := &store.Instance{UUID: "q06-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}
-	if err := st.CreateInstances([]*store.Instance{inst, {UUID: "near-0", DeploymentID: nearby.ID, NodeID: node.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{inst, {UUID: "near-0", DeploymentID: nearby.ID, NodeID: node.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: shared.ID, HostPath: "/mnt/gpuworks/team-nfs/Qwen/Qwen3-0.6B"}}, {{ModelID: nearModel.ID, ModelFileID: own.ID, HostPath: own.Path}}}); err != nil {
 		t.Fatal(err)
 	}

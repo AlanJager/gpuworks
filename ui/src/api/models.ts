@@ -1,4 +1,4 @@
-import type { ModelFetchRetry, ModelStoragePresence } from "../storageTypes";
+import type { ModelDirFinding, ModelFetchRetry, ModelStoragePresence } from "../storageTypes";
 import type { ProductMessage } from "../apiError";
 import type { InferenceAPIOperation } from "../inferenceApi";
 import type { ListPage } from "./http";
@@ -71,6 +71,12 @@ export interface Model {
   metadata_notice?: ProductMessage;
 }
 
+/** POST /models/local's answer (dto.RegisteredModel): the model, and what a
+ * forced registration went past. */
+export interface RegisteredModel extends Model {
+  registration_findings?: ModelDirFinding[];
+}
+
 export interface LocalModelPreview {
   node_uuid: string;
   path: string;
@@ -86,6 +92,8 @@ export interface LocalModelPreview {
   config_raw?: string;
   readme?: string;
   readme_truncated?: boolean;
+  /** Set when source_id is the directory name and one catalog repository has that name (params.repo). */
+  source_id_hint?: ProductMessage;
 }
 
 export interface URLModelPreview {

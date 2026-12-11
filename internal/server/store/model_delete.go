@@ -9,23 +9,16 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// ModelReferenceError is a refused model deletion: the deployments that name
-// the model. errors.Is(err, ErrReferenced) holds.
-type ModelReferenceError struct {
-	Deployments []DeploymentReference
+// modelInUse is a refused model deletion, MODEL_IN_USE: the deployments that
+// name the model, and whether by may delete them all with it
+// (Deleter.MayDeleteWith). errors.Is(err, ErrReferenced) holds.
+func modelInUse(refs []DeploymentReference, by Deleter) *InUseError {
+	return &InUseError{Code: messages.ErrorModelInUse, Referrers: []ReferrerGroup{deploymentReferrers(refs, &by)},
+		Fallback: "The model is referenced by a deployment. Delete the related deployments first.", Err: ErrReferenced}
 }
-
-func (e *ModelReferenceError) Error() string {
-	return fmt.Sprintf("%v: model is used by %d deployment(s)", ErrReferenced, len(e.Deployments))
-}
-
-func (e *ModelReferenceError) Unwrap() error { return ErrReferenced }
-
-// AllIdle reports whether every deployment that names the model is stopped
-// with no instance row left (DeploymentReference.Idle).
-func (e *ModelReferenceError) AllIdle() bool { return allIdle(e.Deployments) }
 
 // modelReferences lists, per model in ids, the deployments that name it in
 // tx, with each one's instance rows counted: three queries, however many
@@ -36,7 +29,7 @@ func modelReferences(tx *gorm.DB, ids []uint) (map[uint][]DeploymentReference, e
 		return nil, err
 	}
 	var owners []Deployment
-	if err := tx.Select("ID", "ModelID").Where("model_id IN ?", ids).Find(&owners).Error; err != nil {
+	if err := acrossTenants(tx).db.Select("ID", "ModelID").Where("model_id IN ?", ids).Find(&owners).Error; err != nil {
 		return nil, err
 	}
 	modelOf := make(map[uint]uint, len(owners))
@@ -59,7 +52,7 @@ type ModelDeletion struct {
 	// Deployments are the stopped deployments deleted together with it.
 	Deployments []DeploymentReference
 	// Err is why the model is still there, nil when it was deleted:
-	// ErrNotFound (no such model, deleted already), a *ModelReferenceError,
+	// ErrNotFound (no such model, deleted already), a MODEL_IN_USE *InUseError,
 	// ErrCacheDeletionPending (a node has not confirmed a cache deletion) or
 	// ErrStateChanged (a deployment it named went while it was deleted).
 	Err error
@@ -67,14 +60,16 @@ type ModelDeletion struct {
 
 // DeleteModel removes an unused model and its derived node/profile rows. A
 // deployment keeps the model definition authoritative, even after it stops:
-// a model any deployment names is refused with a *ModelReferenceError
-// listing them. With withIdleDeployments the deployments go too, in the same
-// transaction, when every one of them is stopped and has no instance row left;
-// any other still refuses the whole deletion (GWKS-530). It returns the
-// deployments it deleted. It is DeleteModels with one model, and answers
-// that model's refusal as its error.
-func (s *Store) DeleteModel(id uint, withIdleDeployments bool) ([]DeploymentReference, error) {
-	out, err := s.DeleteModels([]uint{id}, withIdleDeployments)
+// a model any deployment of any tenant names is refused with
+// MODEL_IN_USE (modelInUse) listing them. With withIdleDeployments the
+// deployments go too, in the same transaction, when by may delete them with
+// it (Deleter.MayDeleteWith: every one stopped with no instance row left,
+// and in by's tenant unless by is a platform administrator); any other
+// still refuses the whole deletion (GWKS-530, ADR 0099 decision 7). It
+// returns the deployments it deleted. It is DeleteModels with one model, and
+// answers that model's refusal as its error.
+func (s *Store) DeleteModel(id uint, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
+	out, err := s.DeleteModels([]uint{id}, withIdleDeployments, by)
 	if err != nil {
 		return nil, err
 	}
@@ -91,7 +86,11 @@ func (s *Store) DeleteModel(id uint, withIdleDeployments bool) ([]DeploymentRefe
 // deployments, a cache deletion not yet confirmed. The error is the
 // transaction's own failure, after which nothing was deleted. Changes are
 // published after the commit, one per deleted object.
-func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool) ([]ModelDeletion, error) {
+//
+// The rule on who may delete the deployments with a model is decided here,
+// in the transaction that deletes them, so a deployment another tenant
+// makes after a caller's read ahead is never deleted by it.
+func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) ([]ModelDeletion, error) {
 	ids = sortedUnique(ids)
 	var out []ModelDeletion
 	var gone map[uint]deletedDeployment
@@ -129,8 +128,8 @@ func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool) ([]ModelDelet
 			switch {
 			case out[i].Name == "":
 				out[i].Err = ErrNotFound
-			case len(refs[id]) > 0 && (!withIdleDeployments || !allIdle(refs[id])):
-				out[i].Err = &ModelReferenceError{Deployments: refs[id]}
+			case len(refs[id]) > 0 && (!withIdleDeployments || !by.MayDeleteWith(refs[id])):
+				out[i].Err = modelInUse(refs[id], by)
 			case pending[id]:
 				out[i].Err = ErrCacheDeletionPending
 			default:

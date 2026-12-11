@@ -82,14 +82,14 @@ func TestTemplateImageBelowTheDriverFloorIsRefused(t *testing.T) {
 	s, _, req := driverRig(t, "refused", "official", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
 
 	req.NodeUUID = "old-node"
-	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	resp, err := s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if resp.OK || !hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) {
 		t.Fatalf("550 evaluate ok=%t warnings=%+v, want a refusal with IMAGE_DRIVER_TOO_OLD", resp.OK, resp.Warnings)
 	}
-	_, createErr := s.Create(ctx, req)
+	_, createErr := s.Create(ctx, testCaller, req)
 	var refusal *messages.ProductError
 	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorImageDriverTooOld || KindOf(createErr) != KindInvalid {
 		t.Fatalf("550 create = %v, want an invalid IMAGE_DRIVER_TOO_OLD", createErr)
@@ -102,11 +102,11 @@ func TestTemplateImageBelowTheDriverFloorIsRefused(t *testing.T) {
 	}
 
 	req.NodeUUID = "new-node"
-	resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	resp, err = s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil || !resp.OK || hasWarningCode(resp.Warnings, messages.WarningImageDriverTooOld) || hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
 		t.Fatalf("580 evaluate ok=%t warnings=%+v errors=%+v err=%v, want a clean preview", resp.OK, resp.Warnings, resp.Errors, err)
 	}
-	if _, err := s.Create(ctx, req); err != nil {
+	if _, err := s.Create(ctx, testCaller, req); err != nil {
 		t.Fatalf("580 create = %v", err)
 	}
 }
@@ -117,7 +117,7 @@ func TestUserImageBelowTheDriverFloorStaysAdvisory(t *testing.T) {
 	ctx := context.Background()
 	s, _, req := driverRig(t, "advisory", "custom", driverNode("old-node", "550.144.03", "12.4"))
 	req.NodeUUID = "old-node"
-	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	resp, err := s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,7 +126,7 @@ func TestUserImageBelowTheDriverFloorStaysAdvisory(t *testing.T) {
 	}
 	// A caller that creates without evaluating first gets the same advisory,
 	// code and params, on the create's result (GWKS-625).
-	created, err := s.Create(ctx, req)
+	created, err := s.Create(ctx, testCaller, req)
 	if err != nil {
 		t.Fatalf("create = %v, want it created", err)
 	}
@@ -196,7 +196,7 @@ func TestEvaluateAutomaticPlacementSkipsNodesBelowTheDriverFloor(t *testing.T) {
 	ctx := context.Background()
 	s, _, req := driverRig(t, "auto_hard", "official", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
 	req.PlacementMode = "auto"
-	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	resp, err := s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,14 +209,14 @@ func TestEvaluateAutomaticPlacementSkipsNodesBelowTheDriverFloor(t *testing.T) {
 
 	s, _, req = driverRig(t, "auto_hard_only", "official", driverNode("old-node", "550.144.03", "12.4"))
 	req.PlacementMode = "auto"
-	if resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req}); err != nil {
+	if resp, err = s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req}); err != nil {
 		t.Fatal(err)
 	}
 	if resp.SelectedNode != nil || len(resp.Candidates) != 1 || resp.Candidates[0].Reason.Code != "image_driver_too_old" {
 		t.Fatalf("only a 550 node: selected %+v candidates %+v, want no placement and the driver reason", resp.SelectedNode, resp.Candidates)
 	}
 	// A create that leaves the node to the server answers the same way.
-	_, createErr := s.Create(ctx, req)
+	_, createErr := s.Create(ctx, testCaller, req)
 	var refusal *messages.ProductError
 	if !errors.As(createErr, &refusal) || refusal.Code() != messages.ErrorAutomaticPlacementUnavailable {
 		t.Fatalf("create = %v, want AUTOMATIC_PLACEMENT_UNAVAILABLE", createErr)
@@ -232,7 +232,7 @@ func TestEvaluateAutomaticPlacementFallsBackBelowAUserImageFloor(t *testing.T) {
 	ctx := context.Background()
 	s, _, req := driverRig(t, "auto_user", "custom", driverNode("old-node", "550.144.03", "12.4"), driverNode("new-node", "580.126.09", "13.0"))
 	req.PlacementMode = "auto"
-	resp, err := s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req})
+	resp, err := s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,14 +241,14 @@ func TestEvaluateAutomaticPlacementFallsBackBelowAUserImageFloor(t *testing.T) {
 	}
 	s, _, req = driverRig(t, "auto_user_only", "custom", driverNode("old-node", "550.144.03", "12.4"))
 	req.PlacementMode = "auto"
-	if resp, err = s.Evaluate(ctx, dto.EvaluateRequest{DeployRequest: req}); err != nil {
+	if resp, err = s.Evaluate(ctx, store.DefaultTenantID, dto.EvaluateRequest{DeployRequest: req}); err != nil {
 		t.Fatal(err)
 	}
 	if resp.SelectedNode == nil || resp.SelectedNode.UUID != "old-node" || !hasWarningCode(resp.Warnings, messages.WarningImageDriverCompatibility) {
 		t.Fatalf("no compatible node: selected %+v warnings %+v, want old-node with the advisory", resp.SelectedNode, resp.Warnings)
 	}
 	// A create that leaves the node to the server says so too.
-	created, err := s.Create(ctx, req)
+	created, err := s.Create(ctx, testCaller, req)
 	if err != nil {
 		t.Fatalf("create = %v", err)
 	}

@@ -294,6 +294,7 @@ How a batch interacts with a yield-anytime deployment:
 - A historical token without a recorded user (`user_id=0`) sees only the files and batches created by that original token; other historical tokens and anonymous callers cannot see them. Reissuing a personal token does not transfer old data. Administrators can still manage the old batches in the console and explicitly revoke the old token after switching.
 - Concurrency: 8 concurrent requests per batch and 64 in-flight requests across all batches.
 - Files are stored under `batch-files/` in the server data directory and use server disk; `GET /v1/files` lists your own files, so delete input files you no longer need.
+- On a control-plane cluster an uploaded file is copied to a majority of the members (the member that took the upload included) before the upload succeeds, within a second per MiB of the file and at least 60 seconds; when no majority takes it in time the upload answers 503 `BATCH_FILE_NOT_REPLICATED`, saves nothing and can be sent again. A member whose free disk space would fall below the storage reserve refuses its copy and does not count toward the majority. The output and error files of a finished batch are likewise recorded only once a majority holds them. An executor or a download on any member that lacks a file fetches it from a member that holds it and checks it against its content digest; when no member that holds it answers, the executor leaves the batch as it is (error field `input_file_not_on_member`) and a download answers 503 `BATCH_FILE_MEMBER_UNAVAILABLE`. Files written before the cluster upgrade, without a recorded content digest, are taken over by the member that holds them once the upgrade is finished; when no member has such a file a download answers 404 `BATCH_FILE_LOST`. Every file therefore takes disk space on at least two members. The rationale is in [ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) decision 1.
 - The completion window is a whole number of hours from `1h` to `72h`, `24h` by default.
 
 ## Troubleshooting
@@ -311,6 +312,8 @@ How a batch interacts with a yield-anytime deployment:
 | The batch stays in `in_progress` and the counts do not move | Open the batch detail and read "Requests are waiting to be retried": which model, in what state, and the gateway's latest answer. Fix and restart a failed deployment, start a stopped one, and wake a manually slept one or let requests wake it; for a deployment that is asleep or has yielded its cards, check the deployment timeline and the scheduling analysis. Requests are being retried and do not count as failures |
 | All requests land in the error file with status 404 | `model` does not match the deployment's served model name |
 | Reading the output file returns 404 | The batch ended more than 30 days ago and the file was deleted, or no request succeeded so the output file never existed |
+| An upload on a cluster answers 503 `BATCH_FILE_NOT_REPLICATED` | The file was not copied to a majority of the members in time: check that the members are up and keep free disk space above the storage reserve (server log `a control-plane member did not take a copy of a file`), then upload again |
+| Reading a file on a cluster answers 503 `BATCH_FILE_MEMBER_UNAVAILABLE`, or a batch stays at `input_file_not_on_member` | No member that holds the file answers (server log `batch file is held by no reachable member` lists the members tried); it continues once they are back |
 | 401 `invalid_api_key` | Check `Authorization: Bearer <key>` |
 
 <!-- translation-source-sha256: 248f051c840f74f3ebda3b4ee3b7b64b7c5ccb60147d5e3e9816fc22afbd3e30 # Run Batches: the Batch API and the Console -->
@@ -330,6 +333,6 @@ How a batch interacts with a yield-anytime deployment:
 <!-- translation-source-sha256: 6b21d334cff894934b0f861a19f9eaa25907ef4398e5586071fee11ad1ade514 ## Which Failures Are Retried Automatically -->
 <!-- translation-source-sha256: b848d15f33fa66c1846867840e54c51cca9b79575e96f4b04d30fb35afd00661 ## Batches in Usage and Request Records -->
 <!-- translation-source-sha256: 84fa482e5d4ef3a47a49399d7935beb573ac97e9177f50e9968e093ec298f397 ## Pairing with Yield Anytime -->
-<!-- translation-source-sha256: 4f15401316ac82ede025ee858017d749fe9f80e970b7aa183b1247a6dde550fd ## Scope and Limits -->
-<!-- translation-source-sha256: 7fa950be8feddb5ede7ab9e3b58ca3ada573c1c8d6d35a9380e68b1bbc35eeb1 ## Troubleshooting -->
+<!-- translation-source-sha256: ebf1d5a879a240a1b90f611c3243c09cf325f995652659441980222441ae77f2 ## Scope and Limits -->
+<!-- translation-source-sha256: 50203e00762e2dbaa4e66d17895fcb64c2e94685de3677ae8dbdd6027344f08c ## Troubleshooting -->
 <!-- translation-localized-code-block: 99c27d4c7c0f7c7f316e94615dd19c248a756fda2cd3f87c48828bbb4ffa1f84 f0fd6c6bfd121918a8813d6f5c64fdaa9479e8d6b3991fbccfc9c66c4a2110d5 Shell prompt text is translated; the commands are unchanged. -->

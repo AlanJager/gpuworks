@@ -52,11 +52,11 @@ func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "q05", ServedName: "q05", ModelID: model.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "q05", ServedName: "q05", ModelID: model.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreateInstances([]*store.Instance{{UUID: "q05-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}},
+	if err := st.CreateInstances(context.Background(), []*store.Instance{{UUID: "q05-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}},
 		[][]store.InstanceModelFile{{{ModelID: model.ID, ModelFileID: cached.ID, HostPath: cached.Path}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -122,12 +122,12 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 		t.Fatalf("duplicate name = %v", err)
 	}
 	rec := httptest.NewRecorder()
-	writeStoreErr(rec, fmt.Errorf("wrapped: %w", store.ErrStorageNameTaken))
+	writeStoreErr(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages", nil), fmt.Errorf("wrapped: %w", store.ErrStorageNameTaken))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+ErrorStorageNameTaken+`"`) {
 		t.Fatalf("duplicate name response = %d %s", rec.Code, rec.Body.String())
 	}
 
-	if _, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "d", ServedName: "d"},
+	if _, err := createDeploymentWithRequirements(st, &store.Deployment{Name: "d", ServedName: "d"},
 		map[string][]string{"gpuworks.ai/storage": {fmt.Sprint(nfs.ID)}}); err != nil {
 		t.Fatal(err)
 	}

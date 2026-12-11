@@ -20,7 +20,7 @@ import (
 // database carries (migration 257, ADR 0094 decision 7.4; migration 261,
 // ADR 0100 decision 9).
 var (
-	tenancyMarker       = extapi.Marker{Name: TenancyMarker, Version: TenancyMarkerVersion, WrittenBy: version.Version}
+	tenancyMarker       = extapi.Marker{Name: TenancyMarker, Version: OneTenantMarkerVersion, WrittenBy: version.Version}
 	accountStatesMarker = extapi.Marker{Name: AccountStatesMarker, Version: AccountStatesMarkerVersion, WrittenBy: version.Version}
 )
 
@@ -280,6 +280,16 @@ func TestReadPluginMarkersNeverWrites(t *testing.T) {
 	old.Close()
 	if got, err := ReadPluginMarkers(filepath.Join(dir, "old.db")); err != nil || len(got) != 0 {
 		t.Fatalf("pre-marker database = %v %v", got, err)
+	}
+
+	// A file SQLite cannot read is an error, not a database without
+	// markers: the downgrade checks refuse what they cannot read.
+	garbage := filepath.Join(dir, "garbage.db")
+	if err := os.WriteFile(garbage, []byte("not a database, but long enough to have a header"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ReadPluginMarkers(garbage); err == nil {
+		t.Fatalf("a file that is not a database read as markers %v", got)
 	}
 }
 

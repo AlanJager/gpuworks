@@ -15,13 +15,17 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
+	"gpuworks.ai/gpuworks/internal/server/aihelper/aihelpertest"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/logstore"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // scriptedLLM is an OpenAI-compatible endpoint that plays fixed turns and
-// records each request, so a test can see what the server sent the model.
+// records each request, so a test can see what the server sent the model. A
+// turn written as a whole completion is sent as one when the request does not
+// stream, and as the stream a real endpoint sends for it when it does; a turn
+// already written as SSE is sent as is.
 type scriptedLLM struct {
 	mu    sync.Mutex
 	turns []string
@@ -41,7 +45,11 @@ func (s *scriptedLLM) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "unexpected", http.StatusInternalServerError)
 		return
 	}
-	_, _ = w.Write([]byte(s.turns[n-1]))
+	if turn := s.turns[n-1]; strings.HasPrefix(turn, "{") {
+		aihelpertest.WriteCompletion(w, req.Stream, turn)
+	} else {
+		_, _ = w.Write([]byte(turn))
+	}
 }
 
 func toolCallTurn(name, args string) string {
@@ -136,7 +144,7 @@ func TestAskErrorSeedsContextAndRunsToolsOnRealStores(t *testing.T) {
 		t.Fatal("configured endpoint not reported available")
 	}
 
-	res, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "zh", API: api})
+	res, err := f.ai.Ask(context.Background(), aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "zh", API: api})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -256,7 +264,7 @@ func TestAskStreamEmitsStepsTextThenDone(t *testing.T) {
 		sseTurn(`{"choices":[{"delta":{"content":"Root "}}]}`, `{"choices":[{"delta":{"content":"cause"},"finish_reason":"stop"}]}`),
 	}}
 	f.configureLLM(t, llm)
-	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,16 +294,16 @@ func TestAskStreamEmitsStepsTextThenDone(t *testing.T) {
 
 func TestAskStreamFailsEarlyOrEndsWithErrorEvent(t *testing.T) {
 	f := newAIFixture(t, "app_ai_ask_stream_errors")
-	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, errNoAI) {
+	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, errNoAI) {
 		t.Fatalf("unconfigured err = %v", err)
 	}
 	llm := &scriptedLLM{turns: []string{"data: {\"choices\":[{\"delta\":{\"content\":\"half\"}}]}\n\n"}}
 	f.configureLLM(t, llm)
-	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: "nope"}, Question: "", Locale: "en"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown instance err = %v", err)
 	}
 	in := f.instance(t, "ai-stream-cut", proto.InstFailed, "x", nil)
-	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(context.Background(), aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -333,7 +341,7 @@ func TestAskStreamStopsWhenTheReaderLeaves(t *testing.T) {
 	f.ai.box = box
 	f.ai.outboundAllowPrivateHosts = []string{"127.0.0.1"}
 	ctx, cancel := context.WithCancel(context.Background())
-	events, err := f.ai.AskStream(ctx, aihelper.AskRequest{Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
+	events, err := f.ai.AskStream(ctx, aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: aihelper.TaskInstanceDiagnose, Target: aihelper.Target{InstanceUUID: in.UUID}, Question: "", Locale: "en"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -33,7 +33,7 @@ func TestDeploymentWritesRefuseKeysTheyDoNotTake(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			body := valid + tc.extra + "}"
-			for route, handler := range map[string]http.HandlerFunc{"/api/v1/deployments": h.createDeployment, "/api/v1/evaluate": h.evaluate} {
+			for route, handler := range map[string]http.HandlerFunc{"/api/v1/deployments": withDeploymentCaller(h.createDeployment), "/api/v1/evaluate": h.evaluate} {
 				rec := httptest.NewRecorder()
 				handler(rec, httptest.NewRequest(http.MethodPost, route, strings.NewReader(body)))
 				var refusal struct {
@@ -58,7 +58,7 @@ func TestDeploymentWritesRefuseKeysTheyDoNotTake(t *testing.T) {
 		t.Fatalf("evaluate of the valid request = %d %s", evaluated.Code, evaluated.Body)
 	}
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(valid+"}")))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(valid+"}"))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create of the valid request = %d %s", created.Code, created.Body)
 	}
@@ -71,7 +71,7 @@ func TestDeploymentWritesRefuseKeysTheyDoNotTake(t *testing.T) {
 
 	clone := func(body string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, "/api/v1/deployments/x/clone", strings.NewReader(body)), dep.ID))
+		h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, "/api/v1/deployments/x/clone", strings.NewReader(body)), dep.ID)))
 		return rec
 	}
 	if rec := clone(`{"name":"copy","replicas":3}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"REQUEST_FIELD_UNKNOWN"`) || !strings.Contains(rec.Body.String(), `"field":"replicas"`) {

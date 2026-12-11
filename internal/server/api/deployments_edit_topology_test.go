@@ -49,14 +49,14 @@ func twoCardFixture(t *testing.T) (*apiHandlers, *store.Store, uint) {
 func createOnTwoCards(t *testing.T, h *apiHandlers, body string) (int, string) {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	return rec.Code, rec.Body.String()
 }
 
 func cloneOf(t *testing.T, h *apiHandlers, id uint) dto.Deployment {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.cloneDeployment(rec, withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader(`{}`)), id))
+	h.cloneDeployment(rec, asDeploymentCaller(withID(httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/deployments/%d/clone", id), strings.NewReader(`{}`)), id)))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("clone = %d %s", rec.Code, rec.Body)
 	}
@@ -234,7 +234,7 @@ func TestEditOfAnAlreadyMismatchedDeployment(t *testing.T) {
 	}
 	stale := *read
 	stale.Placement = `{"gpus":[0,1],"tp":2}`
-	if err := st.EditDeployment(read, reqs, store.DeploymentEdit{Next: &stale, Apply: store.EditApplyNone}); err != nil {
+	if _, err := st.EditDeployment(read, reqs, store.DeploymentEdit{Next: &stale, Apply: store.EditApplyNone}); err != nil {
 		t.Fatal(err)
 	}
 

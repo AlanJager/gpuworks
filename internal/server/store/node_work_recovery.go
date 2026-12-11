@@ -8,8 +8,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // RecoveryRows is what the rule of which failed instances the controller may
@@ -164,22 +162,6 @@ func (r recoveryVersionRow) version(attempts int, nodes string) recoveryVersion 
 	return recoveryVersion{Updated: r.Updated, Instances: r.Instances, LastID: r.LastID, LastUpdate: r.LastUpdate, Attempts: attempts, Nodes: nodes}
 }
 
-// recoveryVersionsQuery selects the active deployments that have a failed
-// leader, in id order, with their versions: the failed instances found
-// through idx_instances_state, each deployment by its primary key, and each
-// one's instances counted through idx_instances_deployment_id
-// (TestNodeWorkQueryPlans). A row whose headless column was never written
-// reads as a leader, as it does in Go.
-func recoveryVersionsQuery() (string, []any) {
-	return `SELECT deployments.id AS id, COALESCE(CAST(deployments.updated_at AS TEXT), '') AS updated,
-	(SELECT COUNT(*) FROM instances WHERE instances.deployment_id = deployments.id) AS instances,
-	(SELECT COALESCE(MAX(instances.id), 0) FROM instances WHERE instances.deployment_id = deployments.id) AS last_id,
-	(SELECT COALESCE(CAST(MAX(instances.updated_at) AS TEXT), '') FROM instances WHERE instances.deployment_id = deployments.id) AS last_update
-	FROM deployments WHERE deployments.desired_state = ? AND deployments.id IN
-	(SELECT deployment_id FROM instances WHERE state = ? AND headless IS NOT ?) ORDER BY deployments.id`,
-		[]any{DeployActive, proto.InstFailed, true}
-}
-
 // recoveryInstanceColumns are the instance columns the rule reads
 // (planning.RecoverableAttempts: the unit match, the launches, the charged
 // attempts and when each failed); recoveryInstanceSkipped are the others.
@@ -195,31 +177,13 @@ var recoveryInstanceSkipped = []string{
 	"runtime_observation", "runtime_observation_received_at", "measured", "direct_addr",
 	"transcription_served", "phase", "progress", "bytes_done", "bytes_total", "rate_bps",
 	"sleep_level", "sleep_residue_bytes", "l1_host_buffer_held", "wake_waiting_since", "sleep_held",
-	"dist_role",
-}
-
-// recoveryInstancesQuery selects the columns the rule reads of every
-// instance of the deployments ids, each deployment's through
-// idx_instances_deployment_id.
-func recoveryInstancesQuery(ids []uint) (string, []any) {
-	return `SELECT ` + strings.Join(recoveryInstanceColumns, ", ") + ` FROM instances WHERE deployment_id IN ?`, []any{ids}
-}
-
-// recoveryDeploymentsQuery selects the deployments ids, by primary key.
-func recoveryDeploymentsQuery(ids []uint) (string, []any) {
-	return `SELECT * FROM deployments WHERE id IN ? ORDER BY id`, []any{ids}
+	"dist_role", "tenant_id", "replaces_instance",
 }
 
 // recoveryNodesQuery selects the id and UUID of the nodes ids, by primary
 // key.
 func recoveryNodesQuery(ids []uint) (string, []any) {
 	return `SELECT id, uuid FROM nodes WHERE id IN ?`, []any{ids}
-}
-
-// recoveryReturnedDeploymentsQuery selects which of the deployments ids are
-// active, by primary key.
-func recoveryReturnedDeploymentsQuery(ids []uint) (string, []any) {
-	return `SELECT id FROM deployments WHERE id IN ? AND desired_state = ?`, []any{ids, DeployActive}
 }
 
 // recoveryReturnedNodesQuery selects the id and UUID of the nodes uuids, by
@@ -253,7 +217,7 @@ func (c *RecoveryCounts) readReturned(tx *gorm.DB) (map[uint][]uint, error) {
 	}
 	var active []uint
 	query, args := recoveryReturnedDeploymentsQuery(deps)
-	if err := tx.Raw(query, args...).Scan(&active).Error; err != nil {
+	if err := acrossTenants(tx).db.Raw(query, args...).Scan(&active).Error; err != nil {
 		return nil, err
 	}
 	var named []struct {
@@ -292,7 +256,7 @@ func (c *RecoveryCounts) read(tx *gorm.DB) (recoveryRead, error) {
 	}
 	out.returned = returned
 	query, args := recoveryVersionsQuery()
-	if err := tx.Raw(query, args...).Scan(&out.versions).Error; err != nil {
+	if err := acrossTenants(tx).db.Raw(query, args...).Scan(&out.versions).Error; err != nil {
 		return recoveryRead{}, err
 	}
 	if len(out.versions) == 0 {
@@ -330,11 +294,11 @@ func (c *RecoveryCounts) read(tx *gorm.DB) (recoveryRead, error) {
 		return out, nil
 	}
 	query, args = recoveryDeploymentsQuery(recount)
-	if err := tx.Raw(query, args...).Scan(&out.recount.Deployments).Error; err != nil {
+	if err := acrossTenants(tx).db.Raw(query, args...).Scan(&out.recount.Deployments).Error; err != nil {
 		return recoveryRead{}, err
 	}
 	query, args = recoveryInstancesQuery(recount)
-	if err := tx.Raw(query, args...).Scan(&out.recount.Instances).Error; err != nil {
+	if err := acrossTenants(tx).db.Raw(query, args...).Scan(&out.recount.Instances).Error; err != nil {
 		return recoveryRead{}, err
 	}
 	listed = listed[:0]

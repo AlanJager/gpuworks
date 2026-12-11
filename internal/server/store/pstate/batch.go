@@ -1,6 +1,9 @@
 package pstate
 
-import "strconv"
+import (
+	"errors"
+	"strconv"
+)
 
 // StepSlot is the NoticeParam slot of the notice of a timeline's step i.
 func StepSlot(i int) string { return "step." + strconv.Itoa(i) }
@@ -26,6 +29,8 @@ type Rows struct {
 	BannerSteps        []BannerStep
 	Attestations       []Attestation
 	ActionRestrictions []ActionRestriction
+	CountLimits        []CountLimit
+	TenantCapacity     []TenantCapacity
 	Params             []NoticeParam
 }
 
@@ -35,7 +40,8 @@ type Rows struct {
 //
 // An entry is the unit a kind's rows are replaced in: a feature key
 // (availability), a node id in decimal (node_holds), a banner id, an
-// attestation name. fleet_capacity has the one entry "", and
+// attestation name, a count limit's key (extapi.CountLimitKey).
+// fleet_capacity and tenant_capacity have the one entry "", and
 // actions.restrictions is always written whole. The write deletes
 // every row (notice parameters included) of DeleteEntries, or of the whole
 // kind with DeleteAll, then inserts Insert, whose rows all belong to
@@ -73,6 +79,14 @@ func (b *Batch) Empty() bool {
 	return len(b.Uninstall) == 0 && len(b.Clear) == 0 && len(b.Tables) == 0 && len(b.Down) == 0 && len(b.Up) == 0 &&
 		len(b.Overrides) == 0 && len(b.DropOverrides) == 0 && b.Clock == nil && len(b.Markers) == 0
 }
+
+// ErrTermEnded is wrapped by the store's write of a batch that a superseded
+// leadership term made: another term began since this process's started
+// (the scheduling generation moved on) or this process lost the role, so
+// nothing of the batch was written. The writer's term is over; the
+// leader's term reads the database again as it begins (ADR 0109 decision
+// 2).
+var ErrTermEnded = errors.New("the leadership term that made this write has ended")
 
 // Result is what a committed batch did.
 type Result struct {

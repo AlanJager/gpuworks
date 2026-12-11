@@ -68,6 +68,7 @@ func seedScaleFleet(t *testing.T) *scaleFleet {
 	deployments := make([]store.Deployment, scaleDeploys)
 	for i := range deployments {
 		deployments[i] = store.Deployment{
+			TenantID: store.DefaultTenantID, OwnerAccountID: 1,
 			Name: fmt.Sprintf("dep-%03d", i), ServedName: fmt.Sprintf("dep-%03d", i), ModelID: models[i%len(models)].ID, Engine: "vllm", Sleepable: true,
 			State: store.DeployActive, Replicas: 1,
 		}
@@ -110,7 +111,8 @@ func seedScaleFleet(t *testing.T) *scaleFleet {
 	for i := range instances {
 		node, card := &nodes[(i*7)%scaleNodes], (i*5)%scaleCards
 		in := store.Instance{
-			UUID: fmt.Sprintf("inst-%05d", i), DeploymentID: deployments[i%scaleDeploys].ID, NodeID: node.ID, State: proto.InstRunning,
+			TenantID: store.DefaultTenantID,
+			UUID:     fmt.Sprintf("inst-%05d", i), DeploymentID: deployments[i%scaleDeploys].ID, NodeID: node.ID, State: proto.InstRunning,
 			GPUIndexes: fmt.Sprintf("[%d]", card), NNodes: 1, CreatedAt: now.Add(-2 * time.Hour),
 			DesiredStateJSON: fmt.Sprintf(`{"desired_sleep":0,"memory_claim_bytes":%d}`, int64(8+i%3*4)<<30),
 		}
@@ -358,7 +360,7 @@ func sharingAtFleetScale(t *testing.T, fleet *scaleFleet, statements *atomic.Int
 	for i := 0; i < 3; i++ {
 		statements.Store(0)
 		started := time.Now()
-		if _, err := fleet.a.sharingTimeline(time.Now().UTC(), sharingWindows[len(sharingWindows)-1]); err != nil {
+		if _, err := fleet.a.sharingTimeline(t.Context(), time.Now().UTC(), sharingWindows[len(sharingWindows)-1]); err != nil {
 			t.Fatal(err)
 		}
 		cold, most = min(cold, time.Since(started)), max(most, statements.Load())

@@ -29,7 +29,7 @@ func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "pd", ModelID: benchmarkChatModel(t, st, "pd").ID, ServedName: "pd-model", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "pd", ModelID: benchmarkChatModel(t, st, "pd").ID, ServedName: "pd-model", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,13 +132,13 @@ func TestBenchmarkGatewayCredentialsRemainRevocable(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				token, row, err := fixture.store.CreatePlatformToken(claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
+				token, row, err := fixture.store.InTenant(store.DefaultTenantID).CreatePlatformToken(claims.UserID, "benchmark", store.PlatformTokenWrite, nil)
 				if err != nil {
 					t.Fatal(err)
 				}
 				request.Header.Set("Authorization", "Bearer "+token)
 				revoke = func() {
-					if _, err := fixture.store.DeletePlatformToken(claims.UserID, row.ID); err != nil {
+					if _, err := fixture.store.InTenant(store.DefaultTenantID).DeletePlatformToken(claims.UserID, row.ID); err != nil {
 						t.Fatal(err)
 					}
 				}

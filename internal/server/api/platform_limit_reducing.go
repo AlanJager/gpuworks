@@ -133,15 +133,25 @@ func judgeCardOutOfService(body []byte) bool {
 // back, and the limit's refusal on its context for a handler that compares
 // with stored state). It reads the body only for a route with a judge.
 func servedAsReducing(r *http.Request, key string, refusal *messages.ProductError) (*http.Request, bool) {
-	judge := platformReducingWrites[key]
-	if judge != nil {
-		body, err := io.ReadAll(io.LimitReader(r.Body, platformJudgedBodyLimit+1))
-		if err != nil || len(body) > platformJudgedBodyLimit || !judge(body) {
+	if judge := platformReducingWrites[key]; judge != nil {
+		var served bool
+		if r, served = servedByBody(r, judge); !served {
 			return r, false
 		}
-		r.Body = judgedBody{Reader: bytes.NewReader(body), Closer: r.Body}
 	}
 	return r.WithContext(context.WithValue(r.Context(), platformReducingKey{}, refusal)), true
+}
+
+// servedByBody reads a judged write's body (at most platformJudgedBodyLimit)
+// and asks judge whether it is served; a served request gets its body put
+// back for the handler. A body that cannot be read or is too long is not.
+func servedByBody(r *http.Request, judge func([]byte) bool) (*http.Request, bool) {
+	body, err := io.ReadAll(io.LimitReader(r.Body, platformJudgedBodyLimit+1))
+	if err != nil || len(body) > platformJudgedBodyLimit || !judge(body) {
+		return r, false
+	}
+	r.Body = judgedBody{Reader: bytes.NewReader(body), Closer: r.Body}
+	return r, true
 }
 
 // judgedBody is a body the guard has read, put back for the handler; it

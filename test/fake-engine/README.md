@@ -15,10 +15,27 @@ Build locally with `make fake-engine`; build an optional image with
 `make fake-engine-image`. It is test infrastructure and must not be used as a
 production inference image.
 
+The default image is `FROM scratch` and has no shell. Tests that need one in
+the engine container (to write a log marker or open a terminal) use
+`make fake-engine-shell-image`, which builds `Dockerfile.shell` as
+`gpuworks/fake-engine:test-sh`: the same engine on busybox
+(`GPUWORKS_L3_SHELL_BASE_IMAGE`, default `busybox:1.36`), saved to
+`fake-engine-sh.tar`. It is a separate file, so building the default
+`Dockerfile` never needs the busybox base image.
+
 Set `FAKE_ENGINE_STARTUP_DELAY`, `FAKE_ENGINE_CRASH_ON_START`,
 `FAKE_ENGINE_HEALTH_503`, or `FAKE_ENGINE_OOM_EXIT` to exercise the matching
 reconcile/error paths. `--dialect vllm|sglang` is accepted for both CLI
 families; all arguments are recorded for assertions.
+
+Two debug switches force an error status on a running instance.
+`POST /debug/status-override?code=N` makes chat and text completions answer N.
+`POST /debug/health-override?code=N` makes `/health` answer N, which must be
+from 400 to 599. In both, `code=0` clears the switch and `GET` reads it back;
+a cleared health switch leaves `/health` as the engine started, so still 503
+under `FAKE_ENGINE_HEALTH_503=1`. The agent retires an awake engine whose
+`/health` has failed for 3 minutes in a row, so the health switch lets a test
+make an instance need recovery without killing the process.
 
 ## Generation fixture contract
 
@@ -82,6 +99,42 @@ console's realtime log shows.
 Like every `/v1` route except `/v1/models`, chat, image edits and the
 realtime upgrade wait while the engine sleeps and are served after
 `/wake_up`.
+
+## Multi-node launch
+
+A launch with `--nnodes` above 1 is one rank of a group, read as the engine
+reads it: vLLM's multiprocessing backend (`--distributed-executor-backend mp`,
+`--nnodes`/`-n`, `--node-rank`/`-r`, `--headless`, `--master-addr` default
+`127.0.0.1`, `--master-port` default 29501) or SGLang's (`--nnodes`,
+`--node-rank`, `--dist-init-addr`/`--nccl-init-addr host:port`). The dialect
+is `--dialect`, else SGLang for the `sglang` alias or a `launch_server` argv,
+else vLLM. What the engine refuses is refused with its words and status, in
+its order: a non-integer value (argparse, exit 2); for vLLM a
+`--api-server-count` with `--headless`, a world size (`dp × pp × tp`) the node
+count does not divide, a rank outside the group, then a backend other than mp;
+for SGLang its abbreviation `--pp` (ambiguous, exit 2), vLLM's flags (exit 2),
+a `tp × pp` the node count does not divide and data parallelism across nodes.
+Shapes the platform never launches are refused as unmodelled rather than
+imitated: vLLM data parallelism across nodes, a vLLM rank above 0 without
+`--headless`, a headless rank 0, SGLang without `--dist-init-addr`.
+
+The ranks meet over TCP before anything serves. Rank 0 listens on the
+rendezvous port (vLLM's master port, SGLang's dist-init port) on every
+address; the others dial it until it answers. Rank 0 checks that every join
+agrees on dialect, node count and world size, refuses a rank twice or one too
+many, and serves the OpenAI API only once the group is complete. A vLLM
+`--headless` worker serves no HTTP; a SGLang rank above 0 serves only SGLang's
+dummy health server on `--host:--port` (`/health`, `/health_generate`, `/ping`;
+`--port 0` is the OS's choice; `/metrics` only with `--enable-metrics`).
+
+Once formed, the ranks beat to each other. A rank whose process died closes
+its connections, and every other rank exits 1 at once naming the rank it lost,
+as vLLM's API server exits when its engine core dies; a cut between nodes that
+leaves the connections open ends the group on both sides after
+`FAKE_ENGINE_DIST_LOSS_TIMEOUT` of silence (default 30s; the real collective
+watchdog waits minutes). A group that does not form ends after
+`FAKE_ENGINE_DIST_JOIN_TIMEOUT` (default 10m, torch's rendezvous timeout). The
+rendezvous protocol is the fixture's own (JSON lines), not torch.distributed's.
 
 ## Sleep and weight validity
 

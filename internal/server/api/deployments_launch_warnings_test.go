@@ -169,7 +169,7 @@ func TestManualCommandPortTakenWarnsInEvaluateAndCreateSucceeds(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			holder, err := st.CreateDeployment(&store.Deployment{Name: "holder", ModelID: modelID, NodeID: node.ID, Replicas: 1, PlacementStrategy: store.PlacementSpread})
+			holder, err := createDeployment(st, &store.Deployment{Name: "holder", ModelID: modelID, NodeID: node.ID, Replicas: 1, PlacementStrategy: store.PlacementSpread})
 			if err != nil {
 				t.Fatal(err)
 			}

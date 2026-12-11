@@ -35,7 +35,7 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DB().Create(&Instance{UUID: "live-1", DeploymentID: live.ID, State: proto.InstRunning}).Error; err != nil {
+	if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: "live-1", DeploymentID: live.ID, State: proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
 	}
 	stopped, err := s.CreateDeployment(&Deployment{Name: "stopped", ServedName: "stopped", ModelID: idle.ID, State: DeployStopped})
@@ -52,7 +52,7 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 	defer sub.Close()
 
 	const missing = 9999
-	out, err := s.DeleteModels([]uint{missing, idle.ID, unnamed.ID, pending.ID, kept.ID, free.ID, free.ID}, false)
+	out, err := s.DeleteModels([]uint{missing, idle.ID, unnamed.ID, pending.ID, kept.ID, free.ID, free.ID}, false, PlatformProcess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,12 +66,12 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 	if !slices.Equal(gotIDs, wantIDs) {
 		t.Fatalf("outcome ids = %v, want each id once in order %v", gotIDs, wantIDs)
 	}
-	var refused *ModelReferenceError
-	if o := byID[kept.ID]; !errors.As(o.Err, &refused) || refused.AllIdle() || o.Name != "kept" {
+	var refused *InUseError
+	if o := byID[kept.ID]; !errors.As(o.Err, &refused) || refused.Code != "MODEL_IN_USE" || deletableWith(refused) || o.Name != "kept" {
 		t.Fatalf("kept = %+v", o)
 	}
 	// Without the opt-in a stopped deployment still keeps its model.
-	if o := byID[idle.ID]; !errors.As(o.Err, &refused) || !refused.AllIdle() || refused.Deployments[0].ID != stopped.ID {
+	if o := byID[idle.ID]; !errors.As(o.Err, &refused) || !deletableWith(refused) || referrerIDs(refused, "deployment")[0] != stopped.ID {
 		t.Fatalf("idle = %+v", o)
 	}
 	if o := byID[pending.ID]; !errors.Is(o.Err, ErrCacheDeletionPending) {
@@ -116,7 +116,7 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 
 	// With the opt-in the stopped deployment goes with its model; deleting
 	// the same ids again finds the deleted ones gone.
-	again, err := s.DeleteModels([]uint{idle.ID, free.ID}, true)
+	again, err := s.DeleteModels([]uint{idle.ID, free.ID}, true, PlatformProcess)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -129,7 +129,7 @@ func TestDeleteModelsReportsEachModelAndKeepsTheOthersDeleted(t *testing.T) {
 	if _, err := s.GetDeployment(stopped.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stopped deployment still there: %v", err)
 	}
-	if out, err := s.DeleteModels(nil, false); err != nil || len(out) != 0 {
+	if out, err := s.DeleteModels(nil, false, PlatformProcess); err != nil || len(out) != 0 {
 		t.Fatalf("no ids = %+v, %v", out, err)
 	}
 }
@@ -167,7 +167,7 @@ func TestDeleteModelsRollsBackOnlyTheModelThatFailed(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = s.DB().Callback().Delete().Remove(hook) })
 
-	out, err := s.DeleteModels(ids, true)
+	out, err := s.DeleteModels(ids, true, PlatformProcess)
 	if err != nil {
 		t.Fatal(err)
 	}

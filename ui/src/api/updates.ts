@@ -63,10 +63,16 @@ export interface UpdateStatus {
     installable: boolean;
     /** True when the console can upgrade this server in place. */
     self_upgrade: boolean;
-    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member or not_writable. */
+    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member, shared_root or not_writable. */
     self_upgrade_blocker?: string;
     /** The installation directory the server runs from, when it was installed. */
     install_dir?: string;
+    /** The command that upgrades this server on its host, when it cannot upgrade itself but can with the CLI; shown and copied as is, and no command is offered without it. */
+    upgrade_command?: string;
+    /** For an installed server nothing would restart: the command that hands it to its supervisor on its host; shown and copied as is. */
+    supervise_host_command?: string;
+    /** For an installed server nothing would restart: the container start command that supervises it; shown and copied as is. */
+    supervise_container_command?: string;
   };
   image_catalog: CatalogUpdate;
   template_catalog: CatalogUpdate;
@@ -110,7 +116,7 @@ export interface ServerVersionChoice {
   commit?: string;
   built_at: string;
   sha256?: string;
-  reason?: "installed" | "arch" | "older" | "backup";
+  reason?: "installed" | "arch" | "older" | "backup" | "data";
   /** The release's database schema is older than this server's: it refuses to start and the upgrade rolls back. */
   downgrades_schema?: boolean;
 }

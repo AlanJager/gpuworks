@@ -61,6 +61,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/instances/{uuid}/sleep":                       {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/instances/{uuid}/wake":                        {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/kube/clusters/{uuid}/revoke":                  {404, "NOT_FOUND", reasonRefusedFirst},
+	"POST /api/v1/kube/conflict":                                {400, "FIELD_INVALID", reasonAgentBody},
 	"POST /api/v1/kube/enroll":                                  {400, "BAD_REQUEST", reasonAgentBody},
 	"POST /api/v1/mcp":                                          {403, "MCP_DISABLED", reasonRefusedFirst},
 	"POST /api/v1/models/local":                                 {503, "NODE_RPC_UNAVAILABLE", reasonRefusedFirst},

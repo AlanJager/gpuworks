@@ -164,7 +164,7 @@ func TestScaleReplicasChecksTheNodesTheListNames(t *testing.T) {
 	nodeB, _ := st.NodeByUUID("pd-b")
 	// TP 4 over two ranks puts two GPUs on each rank's node; pd-a and pd-b
 	// have two each, so one replica fits and a second leads onto a full node.
-	wide, err := st.CreateDeployment(&store.Deployment{Name: "wide", ServedName: "wide", State: "active", NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), NNodes: 2, Replicas: 1, Placement: `{"tp":4,"pp":1}`})
+	wide, err := createDeployment(st, &store.Deployment{Name: "wide", ServedName: "wide", State: "active", NodeID: nodeA.ID, NodeIDs: fmt.Sprintf("[%d,%d]", nodeA.ID, nodeB.ID), NNodes: 2, Replicas: 1, Placement: `{"tp":4,"pp":1}`})
 	if err != nil {
 		t.Fatal(err)
 	}

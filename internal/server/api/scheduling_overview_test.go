@@ -87,7 +87,7 @@ func newOverviewRig(t *testing.T) *overviewRig {
 	c := node("gpu-c", "", held, store.GPU{Index: 1, Name: "H100", MemoryTotal: 80 * gib}, store.GPU{Index: 2, Name: "H100", MemoryTotal: 80 * gib})
 
 	mk := func(name, level string) *store.Deployment {
-		dep, err := base.st.CreateDeployment(presetDeployment(&store.Deployment{ModelID: 1, NodeID: a.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
+		dep, err := createDeployment(base.st, presetDeployment(&store.Deployment{ModelID: 1, NodeID: a.ID, Name: name, ServedName: name, Engine: "vllm", Sleepable: true, State: store.DeployActive}, level))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -105,7 +105,7 @@ func newOverviewRig(t *testing.T) *overviewRig {
 		{UUID: "night-c", DeploymentID: rig.night.ID, NodeID: c.ID, State: proto.InstRunning, GPUIndexes: "[1]", SleepLevel: 2, SleepResidueBytes: 4 * gib, DesiredStateJSON: spec(2, 0)},
 	} {
 		in := in
-		in.CreatedAt = time.Now().UTC().Add(-2 * time.Hour)
+		in.CreatedAt, in.TenantID = time.Now().UTC().Add(-2*time.Hour), store.DefaultTenantID
 		if err := base.st.DB().Create(&in).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -445,11 +445,11 @@ func TestSharingStatsAreKeptPerWindow(t *testing.T) {
 	six, _ := windowOf(sharingWindows, "6h")
 	quarter, _ := windowOf(sharingWindows, "15m")
 	for i := 0; i < 5; i++ {
-		if _, err := a.cachedSharingTimeline(now, six); err != nil {
+		if _, err := a.cachedSharingTimeline(t.Context(), now, six); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := a.cachedSharingTimeline(now, quarter); err != nil {
+	if _, err := a.cachedSharingTimeline(t.Context(), now, quarter); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.overview.sharing.reads.Load(); got != 2 {
@@ -458,7 +458,7 @@ func TestSharingStatsAreKeptPerWindow(t *testing.T) {
 	entry := a.overview.sharing.byKey["6h"]
 	entry.at = entry.at.Add(-sharingTTL)
 	a.overview.sharing.byKey["6h"] = entry
-	if _, err := a.cachedSharingTimeline(now, six); err != nil || a.overview.sharing.reads.Load() != 3 {
+	if _, err := a.cachedSharingTimeline(t.Context(), now, six); err != nil || a.overview.sharing.reads.Load() != 3 {
 		t.Fatalf("an old entry was not read again: %v", err)
 	}
 }
@@ -469,7 +469,7 @@ func TestSchedulingBoardQueuesOnly(t *testing.T) {
 	if err := rig.st.MarkWakeWaiting(rig.night.ID, []string{"night-a"}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
-	rig.st.AddDeploymentEventCode(rig.batch.ID, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{"scheduler": map[string]any{"code": "pool_empty"}})
+	rig.st.AddDeploymentEventCode(rig.batch.TenantID, rig.batch.ID, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{"scheduler": map[string]any{"code": "pool_empty"}})
 	// A refusal is pending only while a replica is unplaced: ask for one
 	// more replica than the instances fill.
 	if err := rig.st.DB().Model(&store.Deployment{}).Where("id = ?", rig.batch.ID).Update("replicas", 9).Error; err != nil {

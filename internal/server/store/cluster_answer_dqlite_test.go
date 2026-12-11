@@ -35,6 +35,7 @@ var answerPolicies = []struct {
 	{"ProofClusterLost", ProofClusterLost},
 	{"ManifestReadUnanswered", ManifestReadUnanswered},
 	{"ManifestRecheckInterrupted", ManifestRecheckInterrupted},
+	{"MaterialIndexUnanswered", MaterialIndexUnanswered},
 	{"ReplicationUndecided", ReplicationUndecided},
 	{"PeerUnreachable", PeerUnreachable},
 	{"StartupClassificationUnanswered", StartupClassificationUnanswered},

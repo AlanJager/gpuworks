@@ -66,7 +66,7 @@ Two yield-when-idle deployments may sit on the same card, but know how they beha
 
 1. A request arrives at a sleeping deployment. The gateway holds the request and notifies the residency arbiter (handled within 100 ms).
 2. The arbiter first tries a normal wake. If it fits, it wakes the deployment, and the gateway releases the request once the deployment is awake.
-3. If it does not fit, the arbiter judges the holder by the rule above. To yield:
+3. If it does not fit, the arbiter judges the holder by the rule above. A holder whose own wake has not landed yet (its engine has not reported it awake) is not judged yet: the last level it reported is still the sleep from before the wake, so a sleep ordered now would read as one that has already landed, and the waiter would be woken on the cards the holder is waking on. The arbiter looks every 2 seconds and judges it once it reports awake and serves; its turn and idle time count from then. A wake not landed within 10 minutes counts as failed, and the arbiter no longer waits for it. To yield:
    - If the holder yields because it is idle, it has nothing running and goes to sleep at once.
    - Otherwise the holder's `unfinished` setting decides what happens to the requests still running: `abort` puts it to sleep at once and cuts them off; `wait` first has the gateway stop sending new requests to the replica that yields: the deployment's other replicas take them as usual, and only when no other replica can are new requests held; it puts the replica to sleep once the requests in flight on it finish, waiting at most `unfinished_wait_sec` seconds and cutting off whatever is still running at that point. A holder that finished everything first sleeps with `mode=wait`; one cut off at the time limit sleeps with `mode=abort`.
 4. Once the holder is confirmed asleep and only its residue remains on the cards, the waiter is woken and the held requests are released. While a yield lands, the arbiter looks every 250 milliseconds, for up to two minutes, and only at the waiting wakes of the deployment the yield was for; that deployment's wake lands within one look of the holder going to sleep.
@@ -122,14 +122,25 @@ When a deployment that shares cards by yield policy (any policy other than never
 - A deployment does not sleep on its own while no other deployment waits for its cards. A deployment that had "auto sleep when not preempted" turned on before the upgrade no longer sleeps on its own when nobody waits for its cards; to sleep at fixed times, use a [schedule](../how-to/scheduling-center.md#定时计划).
 
 <!-- translation-source-sha256: 398bf21eaa39f0c434ba917176fce5d5e3cfe44eebcdfaaf33e05ecc90e45f62 # Yield Policy: How Deployments Share a Set of GPUs -->
+
 <!-- translation-source-sha256: fddc1ae2012ae1929b70fd9e2234e31c1237b924f65f333acca3d5ce007842e2 ## Why This Is Needed -->
+
 <!-- translation-source-sha256: 19600d73b70108bb6e5dc28d7e83ee21a5f2fe64629d309d71e01aad27f446e8 ## Yield Policy -->
+
 <!-- translation-source-sha256: e924de78cba0738a1793025491cea53d5c43201d9161dc83ea296e0079c623b3 ### Parameters -->
+
 <!-- translation-source-sha256: 00ab7644ef7af2dd96bdfce3259062c92e8a7a7c4c0bc0ae388f01fa863e713c ## The Yield Rule -->
+
 <!-- translation-source-sha256: 0b47c3692bb25148d3b655a229212b7af7ff39c2f7c3219650820d5e579da1ea ## Two Yield-When-Idle Deployments on One Card -->
-<!-- translation-source-sha256: b2879c1dfcde4d0d186a66925ccee987a379d8c5b8ab62f4e225d08027d80b83 ## One Yield, Step by Step -->
+
+<!-- translation-source-sha256: 248e6ce7daae8db1e2f5bc5c03c9fc1047a8d6c380706d4abce15c495c201340 ## One Yield, Step by Step -->
+
 <!-- translation-source-sha256: 422527261c4df45cec6478356e065e4d0ed6a9b480ef5292b131051f38899791 ## Why Platform-Chosen Sleeps Default to L1 -->
+
 <!-- translation-source-sha256: ff3b08ac0064219b5d306cb3f7c58f77e8acdda01becbb0e272493bdda706767 ## Held Sleep -->
+
 <!-- translation-source-sha256: b0cee88eaa0eb9ecf3ec6b46964641cf66caa86570fe6876b883ac6b0c8dacc3 ## How Placement Leaves Room for Sharing -->
+
 <!-- translation-source-sha256: e8f832f807fbd860a47c470150a746f961bdf8852a4814aa5df2433be5ffa334 ## How a New Replica Waits for Room -->
+
 <!-- translation-source-sha256: c643408b737bb33f4e3586091348d8ef319270ac8b4184f128b8d6ac3b5a44fb ## Limitations -->

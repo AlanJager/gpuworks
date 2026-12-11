@@ -143,7 +143,24 @@ const (
 	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0121). An
 	// agent without it says why in Hello.ResourceLimitsUnavailable.
 	CapLaunchResourceLimits = "launch.resource_limits"
+	// CapHealthProbeResponds: the agent reads a launch's HealthProbe, so a
+	// launch that takes any answer below 500 as ready is not held to 200.
+	CapHealthProbeResponds = "launch.health_probe_responds"
 )
+
+// HealthProbeResponds is the ResolvedLaunch.HealthProbe that takes any HTTP
+// answer below 500 from the health path as ready: a service without a health
+// endpoint of its own is ready once it answers at all.
+const HealthProbeResponds = "responds"
+
+// HealthAnswerReady reports whether a health answer with status shows the
+// engine ready under probe.
+func HealthAnswerReady(probe string, status int) bool {
+	if probe == HealthProbeResponds {
+		return status >= 200 && status < 500
+	}
+	return status == 200
+}
 
 // Server capabilities, advertised in the server's Hello.Caps.
 const (
@@ -487,35 +504,6 @@ type SysInfo struct {
 	// every report, so rolling an agent back revokes what it no longer keeps
 	// for new placements (not for what was placed under the higher level).
 	PartitionSafetyProtocol int `json:"partition_safety_protocol,omitempty"`
-}
-
-// ImagePresence is the directory-driven image catalog report from an agent.
-// SizeBytes is retained for legacy reports and transfer bookkeeping; it does
-// not establish a runtime measurement. Zero means the legacy value is unknown.
-type ImagePresence struct {
-	// RuntimeSizeBytes is a separate runtime observation, never archive/progress bytes.
-	// Nil means unknown; zero is a measured empty image.
-	RuntimeSizeBytes *int64 `json:"runtime_size_bytes,omitempty"`
-	ImageRef         string `json:"image_ref"`
-	Present          bool   `json:"present"`
-	SizeBytes        int64  `json:"size_bytes,omitempty"`
-	// ImageID is the runtime's immutable identity. Empty means this report
-	// did not observe one, so a digest already stored is left as it is.
-	ImageID string `json:"image_id,omitempty"`
-}
-
-// ImageNodeStatus is an explicit image distribution progress update.
-type ImageNodeStatus struct {
-	ImageRef         string `json:"image_ref"`
-	State            string `json:"state"`
-	SizeBytes        int64  `json:"size_bytes,omitempty"`
-	TransferredBytes int64  `json:"transferred_bytes,omitempty"`
-	RateBPS          int64  `json:"rate_bps,omitempty"`
-	TransferID       string `json:"transfer_id,omitempty"`
-	SourceNodeUUID   string `json:"source_node_uuid,omitempty"`
-	Source           string `json:"source,omitempty"`
-	Message          string `json:"message,omitempty"`
-	ImageID          string `json:"image_id,omitempty"`
 }
 
 // Path usage kinds that measure a storage: its directory or mount point on the

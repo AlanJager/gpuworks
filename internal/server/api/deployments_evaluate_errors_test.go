@@ -105,6 +105,11 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
+	// Host IPC is container host access (ADR 0129); allowed here, so the
+	// cases about it reach the rule they are about.
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
 	for name, tc := range map[string]struct {
 		body string
 		want dto.FieldError
@@ -246,7 +251,7 @@ func TestEvaluateRefusesAPlacementKeyItDoesNotTake(t *testing.T) {
 	for _, key := range []string{"node_labels", "nnodes", "mode"} {
 		rec := httptest.NewRecorder()
 		h.evaluate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/evaluate", strings.NewReader(fmt.Sprintf(`{"model_id":1,"engine":"vllm","placement":{"%s":{}}}`, key))))
-		want := fmt.Sprintf(`{"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.%s is not part of this request","params":{"field":"placement.%s"}}`, key, key)
+		want := fmt.Sprintf(`{"code":"REQUEST_FIELD_UNKNOWN","error":"request body field placement.%s is not part of this request","params":{"accepted":["gpu_indexes","gpus","pd","pp","tp","units"],"field":"placement.%s"}}`, key, key)
 		if rec.Code != http.StatusBadRequest || strings.TrimSpace(rec.Body.String()) != want {
 			t.Errorf("placement.%s = %d %s, want 400 %s", key, rec.Code, rec.Body, want)
 		}
@@ -304,6 +309,11 @@ func TestEvaluatePreviewCarriesTheResolvedShmSize(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
+	// Host IPC is container host access (ADR 0129); allowed here, so the
+	// cases about it reach the rule they are about.
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+		t.Fatal(err)
+	}
 	for body, want := range map[string]string{
 		fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm"}`, model.ID):                                                 "17179869184",
 		fmt.Sprintf(`{"model_id":%d,"node_uuid":"field-errors-node","engine":"vllm","container_overrides":{"shm_bytes":34359738368}}`, model.ID): "34359738368",

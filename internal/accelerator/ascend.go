@@ -76,8 +76,11 @@ var ascendVendor = vendorSpec{
 	arch:        func(archID, _ string) Arch { return Arch{ID: archID, Family: ascendFamily(archID)} },
 	cardNetwork: &ascendCardNetwork,
 
-	runtimes:        []string{RuntimeDocker, RuntimeNerdctl, RuntimeUdocker, RuntimeKube},
-	supports:        Features,
+	runtimes: []string{RuntimeDocker, RuntimeNerdctl, RuntimeUdocker, RuntimeKube},
+	// Every feature but CPU weight offload: vllm-ascend refuses
+	// --cpu-offload-gb when the weights load (GWKS-817, vllm-ascend in
+	// cann9.2-910b-vllm0.32.0rc1-r1).
+	supports:        []Feature{FeatureEngineSleep, FeatureMultiNode, FeaturePD, FeatureKVDiskTier, FeaturePipelineParallel, FeatureDataParallel, FeatureExternalKVCache},
 	partition:       ascendLogicalBackend{},
 	gpuPlugins:      map[string]string{RuntimeDocker: PluginAscendDockerRuntime},
 	assetBundles:    true,
@@ -101,5 +104,16 @@ var ascendVendor = vendorSpec{
 	},
 	healthGuide: func(card HealthCard, _ string, evidence []HealthField) (HealthGuide, bool) {
 		return ascendHealthGuide(card.Code, evidence)
+	},
+	// Ascend Docker Runtime (mind-cluster ascend-docker-runtime): the card
+	// selection; a vNPU carved on the host and the VIRTUAL/NODRV options,
+	// which the platform owns; the mount lists and links the node's
+	// administrator set up.
+	runtimeEnv: []RuntimeEnv{
+		{Key: AscendEnvVisibleDevices, Class: RuntimeEnvCardSelection},
+		{Key: "ASCEND_VNPU_SPECS", Class: RuntimeEnvPlatformOwned},
+		{Key: "ASCEND_RUNTIME_OPTIONS", Class: RuntimeEnvPlatformOwned},
+		{Key: "ASCEND_RUNTIME_MOUNTS", Class: RuntimeEnvRuntimeOption},
+		{Key: "ASCEND_ALLOW_LINK", Class: RuntimeEnvRuntimeOption},
 	},
 }

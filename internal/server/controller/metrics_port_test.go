@@ -62,7 +62,7 @@ func TestAMetricsPortIsHeldLikeAnyOtherReservedPort(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Instance{UUID: "held", NodeID: node.ID, State: proto.InstRunning, Ports: jsonInts([]int{30000, 30001}), APIPort: 30000}).Error; err != nil {
+	if err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, UUID: "held", NodeID: node.ID, State: proto.InstRunning, Ports: jsonInts([]int{30000, 30001}), APIPort: 30000}).Error; err != nil {
 		t.Fatal(err)
 	}
 	c := New(st, &distributedTestHub{online: map[string]bool{}, updates: map[string][]proto.StateUpdate{}}, nil)
