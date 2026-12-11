@@ -1114,6 +1114,14 @@ Store multi-node layouts and PD policies as whole values on a template spec
 
 **Status** Proposed
 
+## ADR 0148
+
+Key files come in two tiers: trust roots (the master key, member identity and transport, SSH host keys) stay in the published manifest and the eligibility proof, and a negative finding closes the member; the data tier (catalog packages, runtime assets, offline images, benchmark input and detail, model logos, agent overrides, batch files) enters neither, and `checkMaterialConsumerReferences` is removed; a member missing bytes fetches them from holders by the wanted set derived from the replicated database, a consumer that cannot fetch them fails only that request with a retryable 503 `MATERIAL_NOT_ON_THIS_MEMBER` (`BENCHMARK_TOKENIZER_UNAVAILABLE` for a benchmark), and the gap shows as degraded in `cluster-status`; a file rewritten during a pass is pending, and the transport policy written at run time from the replicated database is member-local; the proof fetches a missing manifest on the spot; a stopping receiver answers a coded "stopping"; narrows ADR 0095 decisions 1–3, 5 and 12–17 and ADR 0109 decision 17 (GWKS-1098, 869, 1092, 884, 1076, 941, 1094, 741, 1070, 1055)
+
+[Decision record](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
+
+**Status** Proposed
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0141 (the node holds its own boundary when the server is compromised) and 0142 (tighter management-plane access) were withdrawn and moved out of the ADR directory as pending designs, to take new numbers when taken up; decisions 3 and 6 of 0142, on TOTP, are superseded by 0143. Numbers 0141 and 0142 are no longer used.
@@ -1397,5 +1405,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
+
+<!-- translation-source-sha256: c8997efb92dcda4050bab329bf445ce25eb7b04cfc373c7120ece44754ff4ad7 ## ADR 0148 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->
