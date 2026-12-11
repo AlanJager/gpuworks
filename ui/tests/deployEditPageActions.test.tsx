@@ -323,3 +323,31 @@ test("a clone removes what the deployment does not state, except the keys its te
   assert.deepEqual(calls.creates[0].quick_params_unset, removed);
   assert.deepEqual(calls.evaluate.at(-1)?.quick_params_unset, removed, "the preview asks for what the create does");
 });
+
+test("editing a deployment with MTP in extra_args keeps its command through evaluation, review and save", async () => {
+  const vllm = engineProfiles.find((profile) => profile.name === "vllm")!;
+  const speculative = vllm.param_specs!.filter((spec) => spec.flag === "--speculative-config");
+  const profile: EngineProfile = engineProfile;
+  stub("engines", async () => list([{ ...profile, param_specs: [...(profile.param_specs ?? []), ...speculative] }]));
+  const source = draft();
+  source.deployment.extra_args = `--block-size 1024 --speculative-config '{"method":"mtp","num_speculative_tokens":3}'`;
+  draftAnswer = async () => ({ ...source, extra_arg_param_keys: speculative.map((spec) => spec.key) });
+
+  const user = await loaded();
+  await waitFor(() => assert.ok(calls.evaluate.length > 0, "an edit preview was sent"));
+  assert.equal(reviewButton().disabled, true, "opening the draft changes nothing");
+  const expectedUnset = ["enable_prefix_caching", "max_num_seqs"];
+  assert.deepEqual(calls.evaluate[0].quick_params_unset, expectedUnset);
+  await user.clear(replicasInput());
+  await user.type(replicasInput(), "3");
+  await waitFor(() => assert.equal(reviewButton().disabled, false));
+  await user.click(reviewButton());
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: deployLocale.edit.ok.save }));
+  await waitFor(() => assert.equal(calls.saves.length, 1));
+  for (const request of [calls.evaluate.at(-1)!, calls.dryRuns[0].body.deployment, calls.saves[0].body.deployment]) {
+    assert.equal(request.extra_args, source.deployment.extra_args);
+    assert.deepEqual(request.quick_params_unset, expectedUnset);
+    assert.deepEqual(request.quick_params, source.deployment.quick_params);
+  }
+});

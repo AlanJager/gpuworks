@@ -1204,13 +1204,14 @@ This endpoint does not simulate placement. Whether nodes that "appear to have fr
 
 ### Edit a Deployment
 
-`GET /api/v1/deployments/{id}/draft` returns `{"deployment": {...}, "revision": "...", "locked": [...], "template_param_keys": [...]}`:
+`GET /api/v1/deployments/{id}/draft` returns `{"deployment": {...}, "revision": "...", "locked": [...], "template_param_keys": [...], "extra_arg_param_keys": [...]}`:
 
 - `deployment` has the same shape as the `POST /api/v1/deployments` request. `quick_params` is the complete launch configuration the deployment stores, less the keys a request states in a field of its own: the engine-name marker a deployment created without a served name keeps is not in the draft, and an edit keeps it. A manual placement of a single-node deployment is written as `placement_mode: "manual"` with `node_uuid`, and the vendor as `target_vendor`; neither appears in `node_requirements`.
 - For a template deployment, `model_source.provider` is the weight source the deployment mounted, provided the template spec declares it. A spec is satisfied by any ready copy of its repository, and a model imported into a storage has the source `local`, which is not a choice the spec offers: the draft then states no `provider` and the evaluation picks the ready copy again (stating it would have the evaluation refuse it with `ACQUISITION_CANDIDATE_STALE`, and the field cannot change in an edit).
 - `revision` identifies the configuration the draft was read from. Send it back as `base_revision` when editing. It is a fingerprint of the draft's content, not a version number: once the configuration returns to what it was when the draft was read, the old revision matches the current one again.
 - `locked` lists the request fields this deployment cannot edit: model, template, engine, vendor, name and served model name, weight source, and node count. Multi-node and PD deployments also lock the per-rank nodes, replica count, the nodes each replica runs on (`placement.units`), dGPU quota, and related fields (change them with [Replica Adjustment for Regular Deployments](#普通部署的副本调整) and the PD API, which rewrite the deployment's node list with them); a PD deployment's `placement` is locked too. To change these fields, clone the deployment.
 - `template_param_keys` lists the dictionary keys of the flags the deployment's template snapshot keeps whole. A flag several keys share (such as vLLM's `--speculative-config`) is not split into `quick_params`; it stays verbatim in the template snapshot and the deployment runs with it. Every key of such a flag is listed, including keys its value does not set (a dspark spec without a draft model still lists `speculative_draft_model`). The deploy page initializes its form from this and does not treat these keys as removed; a request may still name them in `quick_params_unset`, and the server judges the removal by its unset rules. A flag of a single key is not listed. Omitted when the snapshot keeps no such flag.
+- `extra_arg_param_keys` lists the dictionary keys that share a flag in the deployment’s own `extra_args`. Editing or cloning preserves the original custom arguments. For example, an MTP `--speculative-config` still covers the algorithm, draft model and token count when its JSON omits the model. The field is omitted when there are no matches.
 
 `PUT /api/v1/deployments/{id}` request body:
 
@@ -3339,7 +3340,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: df36dcd2a36134ffcf559784263272ca22672ba639f387be636a64fd8aaff8bf ### Query the Candidate Pool -->
 
-<!-- translation-source-sha256: 5243c7318d97b1f5f50a43bc3aeada3f76b3a9ffe7b7c0bc0a993f25da89fcff ### Edit a Deployment -->
+<!-- translation-source-sha256: 98769d9a4cc6fb0a959abf6b23e2923f30c4c7b8cacae5107831189b4ef5d0bc ### Edit a Deployment -->
 
 <!-- translation-source-sha256: 87fa2929e5a7c7cf0fddcafe8c7b6e1f686f8af22a1f28b88c1241cf9781386f ### Modify Node Requirements -->
 
