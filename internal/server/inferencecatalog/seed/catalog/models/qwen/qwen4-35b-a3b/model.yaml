@@ -572,7 +572,13 @@ specs:
 #   --ple-io ram   the n-gram table's rows from host RAM (about 11 GiB) instead
 #                  of reading them from the pack on disk, as upstream measures;
 #   --max-context  262144 (default 8192): KV cells come from one pool that grows
-#                  with each conversation, so the cap costs no memory up front.
+#                  with each conversation, so the cap costs no memory up front;
+#   --vision dynamic  image input (off by default: requests with images get a
+#                  400). The engine encodes each image on the main card in
+#                  expert-cache slots it borrows and refills afterwards, so it
+#                  costs no GPU memory at rest, only some pinned host RAM.
+#                  Measured on an RTX 5090: reads the text in a test image
+#                  correctly, single-stream speed unchanged.
 - name: nvfp4-basalt-nvidia-rtx5090
   display_name_zh_cn: RTX 5090 / RTX PRO 6000 · NVFP4 · Basalt · DFlash2
   display_name_en: RTX 5090 / RTX PRO 6000 · NVFP4 · Basalt · DFlash2
@@ -610,6 +616,8 @@ specs:
   - ram
   - --max-context
   - '262144'
+  - --vision
+  - dynamic
   start_timeout_sec: 1800
   placement:
     language: starlark
