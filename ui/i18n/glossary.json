@@ -2354,6 +2354,18 @@
       }
     },
     {
+      "term_en": "Deployment Address",
+      "translations": {
+        "zh": "部署地址"
+      }
+    },
+    {
+      "term_en": "Declared Route",
+      "translations": {
+        "zh": "声明路由"
+      }
+    },
+    {
       "term_en": "Key Information",
       "translations": {
         "zh": "令牌信息"

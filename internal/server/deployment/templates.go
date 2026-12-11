@@ -223,6 +223,10 @@ func applyCurrentModelAPIContract(selection *templateSelection, model *store.Mod
 		if templateContract.Metrics != nil && templateContract.Metrics.Port != "" {
 			contract.Metrics = &inferenceapi.Metrics{Port: templateContract.Metrics.Port}
 		}
+		// Routes and the health probe are the service's, which the model
+		// row does not describe: they stay as the template declares (ADR 0139).
+		contract.Routes = templateContract.Routes
+		contract.HealthProbe = templateContract.HealthProbe
 	}
 	encoded, err := json.Marshal(contract)
 	if err == nil {

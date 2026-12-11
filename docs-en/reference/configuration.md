@@ -34,7 +34,7 @@ listen:                    # Example addresses: management 192.0.2.10, node acce
   agent:                   # Node access; defaults to console when omitted
     - 192.0.2.10:8800
     - 198.51.100.10:8800
-  gateway:                 # Inference API /v1; defaults to console when omitted
+  gateway:                 # Inference API /v1 and deployment addresses /serve/; defaults to console when omitted
     - 203.0.113.10:8800
 data_dir: /opt/gpuworks/server/data
 log:
@@ -61,7 +61,7 @@ auth:
 |---|---|---|---|
 | `listen.console` | Detected on first startup | List of `IP:port` addresses for the web console and management API | `--addr` (replaces the entire listen section; all functions use this single address) |
 | `listen.agent` | Same as console | Persistent agent connections, installation script, and agent downloads; installation commands point here | Same as above |
-| `listen.gateway` | Same as console | OpenAI-compatible `/v1` | Same as above |
+| `listen.gateway` | Same as console | OpenAI-compatible `/v1` and deployment addresses `/serve/<served name>/` | Same as above |
 | `data_dir` | `./data` | Database, master.key, metrics and log stores, inference catalog packages, and more | `--data` (the database path can also use `--db`) |
 | `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`, 10MB, 20 | File and rotation settings for the service's own logs (`max_size` uses KB/MB/GB in powers of 1024); empty entries use their defaults | `--log-file`, `--log-max-size`, `--log-keep` |
 | `log.level` | info | Log level: `debug` / `info` / `warn` / `error`; other values use info | `--log-level` |
@@ -137,7 +137,7 @@ Budgets and runtime counters belong to this server process; multiple management 
 - Identical `IP:port` entries merge into a single listener that routes by path; functions not served on an address return 404:
   - Console: Web UI, `/api/v1/*` (excluding `/api/v1/agent/connect`), and playground;
   - Node access: `/api/v1/agent/connect`, `/install.sh`, and `/dl/*`;
-  - Inference API: `/v1` and `/v1/*`;
+  - Inference API: `/v1`, `/v1/*`, and deployment addresses `/serve/*`;
   - All listeners respond to `/healthz`.
 - If `listen` is empty on first startup, the server detects the host address from the default route (without a default route, it selects the first IPv4 address on an up, non-loopback, non-virtual interface that is not link-local)
   and writes it back to the file as `<IP>:8800`. If it still cannot find an address, startup fails and prompts you to specify one with `--addr` during installation.
@@ -447,13 +447,13 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: 16aa55e13357c8ca794a46e32f6c0f066f61898dedddd6ac1c1817c6a449682d ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: a67a1033ec1ce77ff2a7d80d0c4d2571e85a4d823a9dab535dc7fbf11b89093d ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 
-<!-- translation-source-sha256: 0f9cebe5ca9c73fa634534ea356eeaa3ac27791558b3b42a9065ce31a744e7bc ### Listen Rules -->
+<!-- translation-source-sha256: ae9f3ebffb4a07e2e17b5afc3704c9b196d157e64b179c9bb9d5c1c1b9fb21ee ### Listen Rules -->
 
 <!-- translation-source-sha256: de9fcabb98d71d021a236facc289586e42ca5ee4a06a069091b98ced03bdade3 ### Change Listen Addresses in the Console -->
 
@@ -485,6 +485,6 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 2ffcca8478f313bc1166e7cc2552185fd88d3151cdff23b5c107d5e570d4a9df ### Internal Implementation Details -->
 
-<!-- translation-localized-code-block: 16f32ca36dcdf43dabc0be776f4af0a738b9625b46aa9375c7d4458d2e71c879 7d285066e7bde1e16973225f5a188341cb62b1b1e9224d6a380efb934e67dd0c Reviewed the auth example comments (local_password, external.provision); keys and values unchanged. -->
+<!-- translation-localized-code-block: e49acc741bc16e433f7936ee58890daaa51a51d6d08b764c7edba69cdad1290a 25ec1245f66f0c417e38a6d5f308af40f1ecf18f9faa0d724e8baccc2aa2ac57 -->
 
 <!-- translation-localized-code-block: 2a636013886e3274f9549d011376c48f05c387773ed46b7bf2ba8e5018147ee9 dcf0c95e55438a724e2ae70bef18a40f8ba32a257bab9f5a81a715cb374fc0e3 Reviewed the comments of the plugins example, including max_down_grace; keys and values unchanged. -->

@@ -282,6 +282,10 @@ func TestDataPlaneRoutesEachV1Path(t *testing.T) {
 		"/v1/models": "models", "/v1/key": "key", "/v1/key/x": "gateway", "/v1/keys": "gateway", "/v1/files": "batches", "/v1/files/file-1": "batches", "/v1/files/file-1/content": "batches",
 		"/v1/batches": "batches", "/v1/batches/batch_1/cancel": "batches",
 		"/v1/chat/completions": "gateway", "/v1/filesystem": "gateway", "/v1/batchesx": "gateway", "/v1/models/x": "gateway",
+		// A deployment's own address answers the platform's paths as /v1
+		// does, and sends the rest to the gateway.
+		"/serve/qwen/v1/models": "models", "/serve/qwen/v1/key": "key", "/serve/qwen/v1/batches/b_1": "batches",
+		"/serve/qwen/v1/chat/completions": "gateway", "/serve/qwen/api/v4/x": "gateway", "/serve/v1/models": "gateway",
 	} {
 		rec := httptest.NewRecorder()
 		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
