@@ -99,48 +99,49 @@ func fetchMaterialPackage(ctx context.Context, dataDir string, st *store.Store, 
 	if err != nil {
 		return err
 	}
-	return askMembersForPackage(ctx, self, members, func(ctx context.Context, member store.ClusterTransportMember) error {
-		client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
-		if err != nil {
-			return err
-		}
-		defer client.CloseIdleConnections()
-		body, _, err := openRemoteMemberMaterial(ctx, client, member.EnrollmentOrigin, materialPackagePath, digest, member.ID, catalogasset.MaxPackageBytes)
-		if err != nil {
-			return err
-		}
-		defer body.Close()
-		return installFetchedMaterialPackage(ctx, dataDir, digest, body)
+	return fetchMaterialPackageFrom(ctx, dataDir, bundle, self, members, digest)
+}
+
+// fetchMaterialPackageFrom is fetchMaterialPackage over the members given,
+// in their order, for a caller that reads no database: a joining member asks
+// the members its baseline names (ADR 0148 decision 7).
+func fetchMaterialPackageFrom(ctx context.Context, dataDir string, bundle *enrollmentBundle, self uint64, members []store.ClusterTransportMember, digest string) error {
+	return askMembersForPackage(ctx, self, members, func(ctx context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+		return askMaterialHolder(ctx, bundle, member, materialPackagePath, digest, catalogasset.MaxPackageBytes, func(body io.Reader, _ int64) error {
+			return installFetchedMaterialPackage(ctx, dataDir, digest, body)
+		})
 	})
 }
 
 // askMembersForPackage asks each member other than self in turn until one
-// of ask's calls succeeds. A member that refuses, answers another package or
-// cannot be reached counts as not holding it; the error is
-// errMaterialNotHeld, with each member asked and why it did not count, when
-// none did.
-func askMembersForPackage(ctx context.Context, self uint64, members []store.ClusterTransportMember, ask func(context.Context, store.ClusterTransportMember) error) error {
+// of ask's calls succeeds, and otherwise answers the outcome of ADR 0148
+// decision 8 from what each member's answer amounted to: no verdict, a
+// coded refusal, or not held (a *materialNotHeldError, which is
+// errMaterialNotHeld, with each member asked and why it did not count). A
+// member with no material endpoint is unreachable.
+func askMembersForPackage(ctx context.Context, self uint64, members []store.ClusterTransportMember, ask func(context.Context, store.ClusterTransportMember) (materialHolderAnswer, error)) error {
 	var tried []string
-	others := 0
+	var answers []materialHolderAnswer
 	for _, member := range members {
 		if member.ID == self {
 			continue
 		}
-		others++
 		if member.EnrollmentOrigin == "" {
+			answers = append(answers, answerUnreachable)
 			tried = append(tried, fmt.Sprintf("%d: not a live member", member.ID))
 			continue
 		}
-		err := ask(ctx, member)
+		answer, err := ask(ctx, member)
 		if err == nil {
 			return nil
 		}
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
+		answers = append(answers, answer)
 		tried = append(tried, fmt.Sprintf("%d: %v", member.ID, err))
 	}
-	return &materialNotHeldError{holders: others, tried: tried}
+	return materialFetchOutcome(answers, tried)
 }
 
 // installFetchedMaterialPackage reads a package archive from body and

@@ -45,10 +45,12 @@ func fetchMaterialFromHolders(ctx context.Context, st *store.Store, bundle *enro
 // streamMaterialFromHolders asks holders in turn, skipping this member, for
 // the bytes of their digest, at most limit of them, and hands the body of the
 // first that answers to take, which reads it and checks it against the
-// digest and size (the answer's length, -1 when it gave none). A holder whose
-// bytes take refuses counts as not holding them. tried lists each holder
-// asked and why it did not count; the error is errMaterialNotHeld when none
-// did.
+// digest and size (the answer's length, -1 when it gave none). Only current
+// members are asked: a hint naming any other member is ignored (ADR 0148
+// decision 8). tried lists each holder asked and why it did not count. A
+// fetch nothing served ends with the outcome of decision 8: a
+// *memberdata.NoVerdictError, a *memberdata.ReadForbiddenError, or a
+// *materialNotHeldError, which is errMaterialNotHeld.
 func streamMaterialFromHolders(ctx context.Context, st *store.Store, bundle *enrollmentBundle, holders []store.MaterialHolder, limit int64, take func(digest string, body io.Reader, size int64) error) (digest string, tried []string, err error) {
 	self, _, _, members, err := materialSenderMembers(ctx, st, bundle)
 	if err != nil {
@@ -58,38 +60,61 @@ func streamMaterialFromHolders(ctx context.Context, st *store.Store, bundle *enr
 	for _, member := range members {
 		live[member.ID] = member
 	}
+	var answers []materialHolderAnswer
 	for _, holder := range holders {
 		if holder.MemberID == self {
 			// This member was asked because it lacks the bytes.
 			continue
 		}
 		member, ok := live[holder.MemberID]
-		if !ok || member.EnrollmentOrigin == "" {
-			tried = append(tried, fmt.Sprintf("%d: not a live member", holder.MemberID))
+		if !ok {
+			tried = append(tried, fmt.Sprintf("%d: not a current member", holder.MemberID))
 			continue
 		}
-		err := func() error {
-			client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
-			if err != nil {
-				return err
-			}
-			defer client.CloseIdleConnections()
-			body, size, err := openRemoteMaterialReplica(ctx, client, member.EnrollmentOrigin, holder.Digest, member.ID, limit)
-			if err != nil {
-				return err
-			}
-			defer body.Close()
+		answer, err := askMaterialHolder(ctx, bundle, member, materialReplicaPath, holder.Digest, limit, func(body io.Reader, size int64) error {
 			return take(holder.Digest, body, size)
-		}()
+		})
 		if err == nil {
 			return holder.Digest, tried, nil
 		}
 		if ctx.Err() != nil {
 			return "", tried, ctx.Err()
 		}
+		answers = append(answers, answer)
 		tried = append(tried, fmt.Sprintf("%d: %v", holder.MemberID, err))
 	}
-	return "", tried, errMaterialNotHeld
+	return "", tried, materialFetchOutcome(answers, tried)
+}
+
+// askMaterialHolder asks member for digest on the holder route base and
+// hands the body to take, and answers what the member's answer amounts to
+// when take did not succeed (ADR 0148 decision 8): the route's refusal as
+// materialHolderAnswerOf classifies it; a body that broke off or came short
+// of the length the answer gave is no verdict; a whole body take refused
+// (other bytes, too long, another package) is unreachable for this fetch.
+func askMaterialHolder(ctx context.Context, bundle *enrollmentBundle, member store.ClusterTransportMember, base, digest string, limit int64, take func(body io.Reader, size int64) error) (materialHolderAnswer, error) {
+	if member.EnrollmentOrigin == "" {
+		return answerUnreachable, errors.New("the member has no material endpoint")
+	}
+	client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
+	if err != nil {
+		return answerUnreachable, err
+	}
+	defer client.CloseIdleConnections()
+	body, size, err := openRemoteMemberMaterial(ctx, client, member.EnrollmentOrigin, base, digest, member.ID, limit)
+	if err != nil {
+		return materialHolderAnswerOf(err), err
+	}
+	defer body.Close()
+	reader := &materialBodyReader{r: body}
+	err = take(reader, size)
+	switch {
+	case err == nil:
+		return 0, nil
+	case reader.brokeOff(size):
+		return answerNoVerdict, err
+	}
+	return answerUnreachable, err
 }
 
 // readRemoteMaterialReplica reads a member's canonical copy of digest over

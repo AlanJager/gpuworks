@@ -91,7 +91,7 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 			recorder := &candidateProofRecorder{}
 			ctx := context.WithValue(base, candidateProofMetricsKey{}, recorder)
 			want, wantErr := verifyReceivedMaterialManifestBytes(base, st, receiver, expected, pointer)
-			got, gotErr := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
+			got, gotErr := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer, nil)
 			if !reflect.DeepEqual(got, want) || (gotErr == nil) != (wantErr == nil) || (gotErr != nil && gotErr.Error() != wantErr.Error()) {
 				t.Fatalf("verifier result changed: got=%+v/%v want=%+v/%v", got, gotErr, want, wantErr)
 			}

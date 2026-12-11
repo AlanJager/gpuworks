@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/batch"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -310,5 +312,102 @@ func TestNativeAMemberTakesOverABatchFileWithoutADigest(t *testing.T) {
 	}
 	if won, err := b.stores[1].TakeOverBatchFileDigest(ctx, id, strings.Repeat("f", 64)); err != nil || won {
 		t.Fatalf("a second takeover of the same file = %v, %v", won, err)
+	}
+}
+
+// GWKS-941, ADR 0148 decision 8 over real holder routes: a fetch nothing
+// served ends with what its holders answered. A holder over its limit of
+// reads (429) or whose body breaks off gives no verdict, and the fetch is a
+// *memberdata.NoVerdictError even next to a holder that does not answer; a
+// holder that refuses with MATERIAL_READ_FORBIDDEN makes it a
+// *memberdata.ReadForbiddenError; one that answers 404 next to a coded
+// refusal is a disagreement, no verdict; 404s alone are not held. None of
+// them writes the target, and each reports the members it asked.
+//
+//	go test -tags dqlite,linux -count=1 -run TestNativeAFetchEndsWithWhatItsHoldersAnswered ./internal/server/app
+func TestNativeAFetchEndsWithWhatItsHoldersAnswered(t *testing.T) {
+	b := newBatchFileFixture(t)
+	ctx := b.ctx
+	content := []byte(strings.Repeat(`{"custom_id":"y","method":"POST","url":"/v1/embeddings","body":{}}`+"\n", 40))
+	path, digest := b.write(t, 0, "file-000000000000000000000004", content)
+	size := int64(len(content))
+	if err := holdMaterialOnMajority(ctx, b.bundles[0].dataDir, b.stores[0], b.bundles[0], digest, path, size, enrollmentNativeLog()); err != nil {
+		t.Fatal(err)
+	}
+	// Its row is committed and both holders' next derivation wants it.
+	b.want(0, digest)
+	b.want(1, digest)
+	// Member 2 lacks the file; members 0 and 1 hold it, and each answers
+	// member 2's read as answers says.
+	if err := os.Remove(b.canonical(2, digest)); err != nil && !errors.Is(err, os.ErrNotExist) {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	answers := map[int]func(http.ResponseWriter){}
+	b.candidateGrantFixture.mu.Lock()
+	b.intercept = func(index int, w http.ResponseWriter, r *http.Request) bool {
+		mu.Lock()
+		answer := answers[index]
+		mu.Unlock()
+		if answer == nil || !strings.HasPrefix(r.URL.Path, materialReplicaPath+"/") {
+			return false
+		}
+		answer(w)
+		return true
+	}
+	b.candidateGrantFixture.mu.Unlock()
+	tooMany := func(w http.ResponseWriter) { w.WriteHeader(http.StatusTooManyRequests) }
+	refused := func(w http.ResponseWriter) {
+		w.Header().Set(materialManifestRefusalHeader, messages.ErrorMaterialReadForbidden)
+		w.WriteHeader(http.StatusForbidden)
+	}
+	missing := func(w http.ResponseWriter) { w.WriteHeader(http.StatusNotFound) }
+	silent := func(http.ResponseWriter) { panic(http.ErrAbortHandler) }
+	// Member 0 starts its answer and stops halfway.
+	brokenOff := func(w http.ResponseWriter) {
+		w.Header().Set("X-Gpuworks-Material-Member", fmt.Sprint(b.member(0)))
+		w.Header().Set("Content-Length", fmt.Sprint(size))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(content[:size/2])
+		w.(http.Flusher).Flush()
+		panic(http.ErrAbortHandler)
+	}
+	noVerdict := func(err error) bool { var e *memberdata.NoVerdictError; return errors.As(err, &e) }
+	forbidden := func(err error) bool { var e *memberdata.ReadForbiddenError; return errors.As(err, &e) }
+	notHeld := func(err error) bool {
+		var e *memberdata.NotHeldError
+		return errors.As(err, &e) && !noVerdict(err) && !forbidden(err)
+	}
+	for _, tc := range []struct {
+		name   string
+		answer [2]func(http.ResponseWriter)
+		is     func(error) bool
+	}{
+		{"over the limit of reads, the other silent", [2]func(http.ResponseWriter){tooMany, silent}, noVerdict},
+		{"a body that breaks off, the other silent", [2]func(http.ResponseWriter){brokenOff, silent}, noVerdict},
+		{"both refuse the read", [2]func(http.ResponseWriter){refused, refused}, forbidden},
+		{"a refusal, the other silent", [2]func(http.ResponseWriter){refused, silent}, forbidden},
+		{"a refusal next to a 404", [2]func(http.ResponseWriter){refused, missing}, noVerdict},
+		{"404 and silent", [2]func(http.ResponseWriter){missing, silent}, notHeld},
+	} {
+		mu.Lock()
+		answers[0], answers[1] = tc.answer[0], tc.answer[1]
+		mu.Unlock()
+		target := filepath.Join(t.TempDir(), "input")
+		err := materialFetchError(fetchMaterialToPath(ctx, b.bundles[2].dataDir, b.stores[2], b.bundles[2], digest, size, target))
+		if !tc.is(err) || memberdata.FetchTried(err) != 2 {
+			t.Fatalf("%s: %T %v (tried %d), want the outcome after asking both holders", tc.name, err, err, memberdata.FetchTried(err))
+		}
+		if _, statErr := os.Stat(target); !errors.Is(statErr, os.ErrNotExist) {
+			t.Fatalf("%s: a fetch nothing served wrote the target: %v", tc.name, statErr)
+		}
+	}
+	// A holder that serves the bytes ends it.
+	mu.Lock()
+	answers[0], answers[1] = refused, nil
+	mu.Unlock()
+	target := filepath.Join(t.TempDir(), "input")
+	if err := fetchMaterialToPath(ctx, b.bundles[2].dataDir, b.stores[2], b.bundles[2], digest, size, target); err != nil {
+		t.Fatalf("member 1 serves the file: %v", err)
 	}
 }

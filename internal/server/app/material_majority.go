@@ -198,7 +198,7 @@ func fetchMaterialCopy(ctx context.Context, dataDir string, st *store.Store, bun
 	if err != nil {
 		return "", err
 	}
-	_, tried, err := streamMaterialFromHolders(ctx, st, bundle, holders, limit, func(got string, body io.Reader, length int64) error {
+	_, _, err = streamMaterialFromHolders(ctx, st, bundle, holders, limit, func(got string, body io.Reader, length int64) error {
 		if got != digest || (size > 0 && length >= 0 && length != size) {
 			return errors.New("the member answered with other bytes")
 		}
@@ -212,9 +212,7 @@ func fetchMaterialCopy(ctx context.Context, dataDir string, st *store.Store, bun
 		return nil
 	})
 	if err != nil {
-		if errors.Is(err, errMaterialNotHeld) {
-			return "", &materialNotHeldError{holders: len(holders), tried: tried}
-		}
+		// Decision 8's outcome, naming each holder tried.
 		return "", err
 	}
 	if !index {

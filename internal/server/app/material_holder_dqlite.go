@@ -55,11 +55,11 @@ func (h clusterMaterialHolder) Fetch(ctx context.Context, digest string, size in
 	if !ok {
 		return &memberdata.NotHeldError{}
 	}
-	err := fetchMaterialToPath(ctx, h.a.cfg.DataDir, h.a.store, bundle, digest, size, path)
-	if errors.Is(err, errMaterialNotHeld) && h.a.log != nil {
-		h.a.log.WarnContext(ctx, "material is held by no reachable member", "digest", digest, "err", err)
+	err := materialFetchError(fetchMaterialToPath(ctx, h.a.cfg.DataDir, h.a.store, bundle, digest, size, path))
+	if h.a.log != nil && memberdata.FetchFailed(err) {
+		h.a.log.WarnContext(ctx, "material could not be fetched from any member", "digest", digest, "err", err)
 	}
-	return materialFetchError(err)
+	return err
 }
 
 // holdOwnMaterialCopy tells the cleanup and the holder routes that this
@@ -73,12 +73,15 @@ func (a *App) holdOwnMaterialCopy(digest string) {
 	}
 }
 
-// materialFetchError is a fetch's error as memberdata reports it: a fetch no
-// reachable member answered is a *memberdata.NotHeldError counting the
-// members tried, which the batch service answers with
+// materialFetchError is a fetch's error as memberdata reports it (ADR 0148
+// decision 8): a fetch with no verdict or refused by its holders keeps its
+// type, and one no reachable member answered is a *memberdata.NotHeldError
+// counting the members tried. The batch service answers all three with
 // BATCH_FILE_MEMBER_UNAVAILABLE.
 func materialFetchError(err error) error {
-	if !errors.Is(err, errMaterialNotHeld) {
+	var noVerdict *memberdata.NoVerdictError
+	var forbidden *memberdata.ReadForbiddenError
+	if errors.As(err, &noVerdict) || errors.As(err, &forbidden) || !errors.Is(err, errMaterialNotHeld) {
 		return err
 	}
 	notHeld := &memberdata.NotHeldError{Err: err}

@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -175,23 +176,56 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	for _, key := range grantKeys {
 		covered[key] = struct{}{}
 	}
-	manifestsBySource := make(map[uint64]materialManifest, len(pointers))
 	sources := make([]store.ClusterTransportMember, 0, len(pointers))
 	for _, source := range members {
-		pointer, published := pointers[source.ID]
-		if !published {
+		if _, published := pointers[source.ID]; !published {
 			continue
 		}
 		if _, ok := covered[source.KeyFingerprint]; !ok {
 			return materialProofInterrupted(ctx, proofStagePointerNotCovered)
 		}
-		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
+		sources = append(sources, source)
+	}
+	// A manifest this member lacks, or a non-secret file it lists, is
+	// fetched from the proof's own members first, all of it within one
+	// deadline and indexed in one write; what was fetched, or is still
+	// missing at its consumer path, is installed once the manifest checks
+	// out (ADR 0148 decision 8).
+	fetch, fetchDone := newMaterialProofFetch(ctx, st, bundle, receiver, expected, members)
+	fetched := make(map[uint64]bool, len(sources))
+	fetchErrs := make(map[uint64]error, len(sources))
+	for _, source := range sources {
+		fetched[source.ID], fetchErrs[source.ID] = fetch.manifest(pointers[source.ID])
+	}
+	indexErr := fetch.index()
+	fetchDone()
+	manifestsBySource := make(map[uint64]materialManifest, len(pointers))
+	// proved are the pointers this proof judges: every source's but those of
+	// another member still publishing an earlier manifest version, which a
+	// proof leaves out as no answer instead of waiting for (ADR 0148
+	// decision 2). The closing check still compares every pointer.
+	proved := maps.Clone(pointers)
+	judged := sources[:0:0]
+	for _, source := range sources {
+		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointers[source.ID], errors.Join(fetchErrs[source.ID], indexErr))
+		if errors.Is(err, errMaterialManifestEarlierVersion) && source.ID != memberID {
+			log.DebugContext(ctx, "candidate material proof leaves out a source of an earlier manifest version; it is no answer until the source publishes again",
+				"source_member", source.ID, "digest", pointers[source.ID].Digest)
+			delete(proved, source.ID)
+			continue
+		}
 		if err != nil {
 			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
+		judged = append(judged, source)
+		// A conflict at a consumer path is for installed_paths to judge.
+		materialProofInstallLogged(ctx, receiver, manifest, fetched[source.ID], log)
 		manifestsBySource[source.ID] = manifest
-		sources = append(sources, source)
 	}
+	if len(judged) == 0 {
+		return materialProofInterrupted(ctx, proofStageReceivedManifest)
+	}
+	sources = judged
 	installedStarted := candidateProofStart(ctx)
 	installedErr := checkCandidateInstalledMaterialSets(ctx, receiver, manifestsBySource)
 	candidateProofObserve(ctx, proofInstalledPaths, installedStarted, 0)
@@ -235,7 +269,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 				return err
 			}
 			defer client.CloseIdleConnections()
-			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, pointers, manifestsBySource, peer.ID, progress)
+			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, proved, manifestsBySource, peer.ID, progress)
 		})
 		recordMaterialPeerOutcome(peer.EnrollmentOrigin, workCtx, err)
 		renewalPeerAnswered(ctx, peer.ID, err)
@@ -461,7 +495,10 @@ func materialReadinessFailure(ctx context.Context, cause ...error) (bool, error)
 	}
 
 	for _, err := range cause {
-		if proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) {
+		// A fetch no holder gave a verdict on leaves the proof unanswered,
+		// as a read it could not start does (ADR 0148 decision 8).
+		var noVerdict *memberdata.NoVerdictError
+		if proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) || errors.As(err, &noVerdict) {
 			return false, context.DeadlineExceeded
 		}
 	}

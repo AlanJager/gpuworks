@@ -163,8 +163,9 @@ func TestTheHoldBudgetGrowsWithTheFileSize(t *testing.T) {
 // ADR 0120 decision 1.3: a member asked for a file it does not have fetches
 // it from a member that holds it. A file no member is known to hold (written
 // before digests were recorded) is BATCH_FILE_LOST, 404; one whose holders do
-// not answer is BATCH_FILE_MEMBER_UNAVAILABLE, a retryable 503 that counts
-// the members tried; neither leaves a file behind. Other bytes than the
+// not answer, give no verdict or refuse the read is
+// BATCH_FILE_MEMBER_UNAVAILABLE, a retryable 503 that counts the members
+// tried; neither leaves a file behind. Other bytes than the
 // digest's are never served.
 func TestAMemberServesAFileFromTheMemberThatHoldsIt(t *testing.T) {
 	replicas := newFakeReplicas()
@@ -209,6 +210,12 @@ func TestAMemberServesAFileFromTheMemberThatHoldsIt(t *testing.T) {
 	// not lost, the read can be retried.
 	replicas.fetchErr = &NotHeldError{Tried: 2, Err: errors.New("2 holders did not answer")}
 	refuse("open with every holder silent", messages.ErrorBatchFileMemberUnavailable, 503)
+	// Holders that are closed for now, or that refuse this member the read,
+	// leave the file not here the same way (ADR 0148 decision 8).
+	replicas.fetchErr = &memberdata.NoVerdictError{Answers: 1, Tried: 2}
+	refuse("open while a holder gives no verdict", messages.ErrorBatchFileMemberUnavailable, 503)
+	replicas.fetchErr = &memberdata.ReadForbiddenError{Refused: 2, Tried: 2}
+	refuse("open every holder refuses", messages.ErrorBatchFileMemberUnavailable, 503)
 	replicas.fetchErr = nil
 	replicas.fetchBytes = []byte(inputLines(1))
 	_ = os.Remove(path)
