@@ -1024,7 +1024,7 @@ The whole server can refuse only growth: `PlatformLimit.Growth`, while access is
 
 [Decision record](0131-growth-refused-platform-limit.md) · 2026-12-07
 
-**Status** Accepted, implemented
+**Status** Accepted, implemented; amended 2026-12-11: a node that has never joined is growth at its first connection, refused in the handshake
 
 ## ADR 0132
 
@@ -1350,7 +1350,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f84c77f8160996085e8293f4f97578e42eac0c3f4f279db4ec22a0d9486a6ead ## ADR 0130 -->
 
-<!-- translation-source-sha256: e7063a7601cf275653dc83e6d4129dac61cfaab86a62170900f1d26e9f1b8fea ## ADR 0131 -->
+<!-- translation-source-sha256: d04991db9d4367f4f1afe7942245079911cea502e0f46056220ea51159fc3a8d ## ADR 0131 -->
 
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 
