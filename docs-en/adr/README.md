@@ -792,7 +792,7 @@ Every core route declares an action (`<resource>.<verb>`, 82, each with a scope 
 
 [Decision record](0101-action-authorization.md) · 2026-12-02
 
-**Status** Accepted, steps 1 and 2 implemented
+**Status** Accepted, steps 1, 2 and 4 implemented, steps 3 and 5 partly implemented; revised 2026-12-11: default-member fallback rows apply only to members to whom the same pusher gives no account row; revised 2026-12-12: corrects the previous revision, tenant administrators remain bound by tenant hard restriction rows and their own account rows and the role is decided at request time, not implemented yet
 
 ## ADR 0102
 
@@ -800,7 +800,7 @@ The pushed table `count_limits` gives per-tenant and per-account limits on a clo
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Proposed; revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope, not implemented yet
 
 ## ADR 0103
 
@@ -1308,9 +1308,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 1653dc43384f6e49ca8757a0280eae45a358f00a88c524a4dc9400a40eea920f ## ADR 0100 -->
 
-<!-- translation-source-sha256: 3cc719069b1fa430f8b7f9721a87f969181b2a37cb941a3ec8461e947a66d99b ## ADR 0101 -->
+<!-- translation-source-sha256: 15ebcfe16a0c0317f834d82dd9a94cf08daf1602d97bc51b058e4926275b6151 ## ADR 0101 -->
 
-<!-- translation-source-sha256: fdc6d5e4fe2dee49581ea693de40f91c9e73744f0af89140f850da40fa2dc4c9 ## ADR 0102 -->
+<!-- translation-source-sha256: e263f6bc370836752a3ee8e6e2f2be849f79a865d79fbadbbe2bf4c85ae70573 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
