@@ -868,7 +868,7 @@ serve 之外打开主库的命令（`migrate`、`reset-password`、`plugin` 各�
 
 ## ADR 0112
 
-server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 先排空请求、撤出成员，最后自己停数据库辅助程序，剩下的进程在 server 退出后由 systemd 以 SIGKILL 清理；修复集群成员与单成员副本库每次正常停止都以 `exit 1` 告终、优雅关闭被跳过的问题；不改「辅助程序意外退出 → server 退出」的规则；`TimeoutStopSec` 仍为 30 s，业务代际的停止时限改为 10 s，时限内停不完的停止仍以非零退出；存量安装由升级自动处理：`cluster upgrade` 在每台停服之前写 `kill-mode.conf` drop-in，没有单元的成员先停 server，单机由 `install` 与 `upgrade` 重写的单元得到，第一个默认使用副本库的发行版本必须包含本 ADR；停辅助程序时记 `database node stopped`；单元测试从钉「没有 `KillMode`」改为钉 `KillMode=mixed`
+server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 先排空请求、撤出成员，最后自己停数据库辅助程序，剩下的进程在 server 退出后由 systemd 以 SIGKILL 清理；修复集群成员与单成员副本库每次正常停止都以 `exit 1` 告终、优雅关闭被跳过的问题；不改「辅助程序意外退出 → server 退出」的规则；`TimeoutStopSec` 仍为 30 s，业务代际的停止时限改为 10 s（慢于 `slow-storage` 的档位，停止中取决于存储的时限按决策 10 随档位放大），时限内停不完的停止仍以非零退出；存量安装由升级自动处理：`cluster upgrade` 在每台停服之前写 `kill-mode.conf` drop-in，没有单元的成员先停 server，单机由 `install` 与 `upgrade` 重写的单元得到，第一个默认使用副本库的发行版本必须包含本 ADR；停辅助程序时记 `database node stopped`；单元测试从钉「没有 `KillMode`」改为钉 `KillMode=mixed`
 
 [决策原文](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 

@@ -868,7 +868,7 @@ Session migration: a session has one idempotent `End(reason)` whose synchronous 
 
 ## ADR 0112
 
-The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGTERM to the server only, which drains requests, withdraws the member and stops its database helper itself, last; systemd SIGKILLs what is left once the server has exited. Fixes every graceful stop of a cluster member or single-member replica ending in `exit 1` with the graceful close skipped; the rule that an unexpected helper exit takes the server down stays; `TimeoutStopSec` stays 30 s, the business generation's stop bound becomes 10 s, and a stop that cannot finish within the bounds still exits non-zero; upgrades handle existing installations automatically: `cluster upgrade` writes a `kill-mode.conf` drop-in before each member stops, members without a unit stop the server first, single servers get it from the unit that `install` and `upgrade` rewrite, and the first release defaulting to the replica must contain this ADR; stopping the helper logs `database node stopped`; the unit test pins `KillMode=mixed` instead of the absence of `KillMode`
+The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGTERM to the server only, which drains requests, withdraws the member and stops its database helper itself, last; systemd SIGKILLs what is left once the server has exited. Fixes every graceful stop of a cluster member or single-member replica ending in `exit 1` with the graceful close skipped; the rule that an unexpected helper exit takes the server down stays; `TimeoutStopSec` stays 30 s, the business generation's stop bound becomes 10 s (on tiers slower than `slow-storage`, the stop bounds that depend on storage scale with the tier under decision 10), and a stop that cannot finish within the bounds still exits non-zero; upgrades handle existing installations automatically: `cluster upgrade` writes a `kill-mode.conf` drop-in before each member stops, members without a unit stop the server first, single servers get it from the unit that `install` and `upgrade` rewrite, and the first release defaulting to the replica must contain this ADR; stopping the helper logs `database node stopped`; the unit test pins `KillMode=mixed` instead of the absence of `KillMode`
 
 [Decision record](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
@@ -1344,7 +1344,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 4244e5eab3c217c74ae8fee29ef36aaf103b40632c9ff885b05a6cd6d71cad4c ## ADR 0110 -->
 
-<!-- translation-source-sha256: 4bc19b3e6d28e1a737b5040804f4e0be57fc2d79ff035594bd04b629401f547c ## ADR 0112 -->
+<!-- translation-source-sha256: 1c21402750c2a44493c5aba5151b2c552988c810dfab13a7fcaf745e67ba1b0e ## ADR 0112 -->
 
 <!-- translation-source-sha256: e31e476283d4a313ba9b611bc87f2aaa093f903c69bba966286af57baff4850a ## ADR 0113 -->
 
