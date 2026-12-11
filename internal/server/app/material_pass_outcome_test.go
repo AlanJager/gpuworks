@@ -39,6 +39,7 @@ func TestEveryMaterialPassOutcomeIsDecided(t *testing.T) {
 		passPendingUnreachable:       {unreachable, false},
 		passPendingUndecided:         {fmt.Errorf("grant: %w", dqlitedriver.ErrNoAvailableLeader), false},
 		passPendingMembershipChanged: {materialMembershipChangedDuring("full replication", 1, "https://a.invalid", grown), false},
+		passPendingRewritten:         {fmt.Errorf("persist: %w", &materialLocalDigestMismatch{Class: MaterialMemberIdentity, Path: "/data/cluster-enrollment/server.pem", err: errMaterialTransferDigestMismatch}), false},
 		passMemberAbsent:             {materialMembershipChangedDuring("full replication", 1, "https://a.invalid", members[1:]), true},
 		passCanceled:                 {context.Canceled, true},
 		passVerdict:                  {fmt.Errorf("transfer: %w", errMaterialTransferDigestMismatch), true},

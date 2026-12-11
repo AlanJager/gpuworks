@@ -45,6 +45,13 @@ type memberState struct {
 	// materialRowFaults says since when full passes have left out
 	// replicated rows for what the row alone says (ADR 0095 decision 12).
 	materialRowFaults materialReferencePendingNotice
+	// materialStability remembers what the last self-check saw of the
+	// files that differed from this member's publication, so that only
+	// stable bytes are a finding (ADR 0148 decision 3).
+	materialStability materialScanStability
+	// materialUnstable says since when self-checks have found files that
+	// keep changing without settling.
+	materialUnstable materialReferencePendingNotice
 	// batchFilesTakenOver says this process has given every batch file on
 	// its disk written before digests were recorded its digest (ADR 0120
 	// decision 1, existing rows).

@@ -178,9 +178,11 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 		t.Fatalf("mismatch account %+v; want class %s, path %s, scan %s/%d/%v, current %d/%v", mismatch, MaterialMemberIdentity, path,
 			oldDigest, scanned.Size(), scanned.ModTime(), current.Size(), current.ModTime())
 	}
-	// It still fails the pass as a verdict, exactly as before.
-	if !materialReplicationFailureInvalidates(fmt.Errorf("replicate: %w", err)) {
-		t.Fatalf("the explained mismatch is no longer a verdict: %v", err)
+	// A file that changed between the scan and its copy is being written:
+	// the pass is pending and the next one scans again (ADR 0148 decision 3,
+	// GWKS-884). It used to close the member.
+	if materialReplicationFailureInvalidates(fmt.Errorf("replicate: %w", err)) || materialPassOutcomeOf(err) != passPendingRewritten {
+		t.Fatalf("a file rewritten during the pass is a verdict: %v (%s)", err, materialPassOutcomeOf(err))
 	}
 	fields := map[string]any{}
 	raw := materialLocalDigestMismatchFields(fmt.Errorf("pass: %w", err))
@@ -314,8 +316,8 @@ func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects
 		t.Fatalf("mismatch account %+v; want class %s, path %s, scan %s/%d/%v, current %s with the scan's size and time", mismatch,
 			MaterialMemberIdentity, path, oldDigest, scanned.ScanSize, scanned.ScanModTime, newDigest)
 	}
-	if !materialReplicationFailureInvalidates(fmt.Errorf("replicate: %w", err)) {
-		t.Fatalf("the explained mismatch is no longer a verdict: %v", err)
+	if materialReplicationFailureInvalidates(fmt.Errorf("replicate: %w", err)) {
+		t.Fatalf("a file rewritten during the pass is a verdict: %v", err)
 	}
 	for _, model := range []any{&store.MaterialReplica{}, &store.MaterialManifestRecord{}} {
 		var count int64

@@ -35,11 +35,13 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 
 // replicateRequiredMaterialsObserving is a full pass that also hands its
 // scan to onScan once the scan is done (the references this member has not
-// received, and the benchmark runs whose tokenizer no member keeps), and calls
+// received, and the benchmark runs whose tokenizer no member keeps); an
+// error from onScan ends the pass before anything is copied or published. It
+// calls
 // onPublished once a new manifest of this member is committed as its
 // publication, before anything is installed on the peers. A pass whose
 // manifest is the one already published does not call it.
-func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory), onPublished func()) error {
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory) error, onPublished func()) error {
 	routeID, localKey, expected, members, err := materialSenderMembers(ctx, st, bundle)
 	if err != nil {
 		return err
@@ -55,7 +57,9 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 		return err
 	}
 	if onScan != nil {
-		onScan(inventory)
+		if err := onScan(inventory); err != nil {
+			return err
+		}
 	}
 	local, err := persistLocalMaterialInventory(ctx, dataDir, st, routeID, inventory)
 	if err != nil {
@@ -426,8 +430,12 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 					return errors.New("local material origin did not stabilize after registration")
 				}
 				sameMembers := slices.Equal(lastObservedMembers, members)
+				// Every self-check of this tick, the startup check and the
+				// cycle's included, is one sighting of this member's files
+				// (ADR 0148 decision 3).
+				a.materialStability.begin()
 				if lastFull.IsZero() && lastInstalledDigest == "" {
-					pointer, restartErr := checkMaterialReplicationRestart(workCtx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members)
+					pointer, restartErr := checkMaterialReplicationRestart(workCtx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members, &a.materialStability)
 					a.logMaterialMembersPending(restartErr)
 					var canceled bool
 					startupRejected, canceled = a.materialStartupFailure(workCtx, restartErr)

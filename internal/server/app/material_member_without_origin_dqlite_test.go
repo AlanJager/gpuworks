@@ -118,7 +118,7 @@ func TestNativeAMemberWithoutAnOriginYetIsSkippedUntilItRegistersOne(t *testing.
 	if probeErr == nil || materialReplicationFailureInvalidates(probeErr) {
 		t.Fatalf("the probe beside a member without an origin: %v (outcome %q)", probeErr, materialPassOutcomeOf(probeErr))
 	}
-	if _, restartErr := checkMaterialReplicationRestart(ctx, bundle.dataDir, source, bundle, sourceID, sourceKey, expected, members); restartErr == nil || materialReplicationFailureInvalidates(restartErr) {
+	if _, restartErr := checkMaterialReplicationRestart(ctx, bundle.dataDir, source, bundle, sourceID, sourceKey, expected, members, nil); restartErr == nil || materialReplicationFailureInvalidates(restartErr) {
 		t.Fatalf("the restart check beside a member without an origin: %v (outcome %q)", restartErr, materialPassOutcomeOf(restartErr))
 	}
 

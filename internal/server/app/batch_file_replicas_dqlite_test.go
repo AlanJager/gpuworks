@@ -251,7 +251,7 @@ func TestNativeABatchFileAMemberLacksIsPendingUntilAPassBringsIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := checkMaterialReplicationRestart(ctx, b.bundles[2].dataDir, b.stores[2], b.bundles[2], sourceID, sourceKey, expected, members); err != nil {
+	if _, err := checkMaterialReplicationRestart(ctx, b.bundles[2].dataDir, b.stores[2], b.bundles[2], sourceID, sourceKey, expected, members, nil); err != nil {
 		t.Fatalf("member 2 self-check on an unreceived batch file: %v", err)
 	}
 	if err := replicateRequiredMaterials(ctx, b.bundles[2].dataDir, b.stores[2], b.bundles[2], published[2], false, enrollmentNativeLog()); err != nil {
