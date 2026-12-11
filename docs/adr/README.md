@@ -764,7 +764,7 @@ Agent 升级改为有上限的并发：全平台占用（在途 + 保留期内�
 
 ## ADR 0098
 
-vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定义：`matrix.yaml` 每档的 `kv_offload` 经镜像清单写进 `images` 表四个带类型的列（内存层、磁盘层各为 supported/unsupported，是否需关 HMA，磁盘层最低内核），只有系统镜像行带声明、每次目录同步覆盖；最终命令里生效的层被声明为 unsupported 时 `ResolveLaunch` 返回 `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE`（`image`、`tier`），需关 HMA 的镜像由平台注入 `--disable-hybrid-kv-cache-manager`（预览可见），与 `--no-disable-hybrid-kv-cache-manager` 冲突时返回 `KV_OFFLOAD_NEEDS_HMA_OFF`，磁盘层内核下限是调度过滤 `kv_disk_kernel_too_old`；未声明的镜像行为不变；首批声明海光 dtk26.04 vLLM 0.21.0 与 0.18.1、PPU hggc13.0 vLLM 0.23.0（GWKS-592、GWKS-594）
+vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定义：`matrix.yaml` 每档的 `capabilities.kv_offload` 经镜像清单写进 `images` 表四个带类型的列（内存层、磁盘层各为 supported/unsupported，是否需关 HMA，磁盘层最低内核），只有系统镜像行带声明、每次目录同步覆盖；最终命令里生效的层被声明为 unsupported 时 `ResolveLaunch` 返回 `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE`（`image`、`tier`），需关 HMA 的镜像由平台注入 `--disable-hybrid-kv-cache-manager`（预览可见），与 `--no-disable-hybrid-kv-cache-manager` 冲突时返回 `KV_OFFLOAD_NEEDS_HMA_OFF`，磁盘层内核下限是调度过滤 `kv_disk_kernel_too_old`；未声明的镜像行为不变；首批声明海光 dtk26.04 vLLM 0.21.0 与 0.18.1、PPU hggc13.0 vLLM 0.23.0（GWKS-592、GWKS-594）
 
 [决策原文](0098-kv-offload-capability-of-an-image.md) · 2026-12-02
 

@@ -764,7 +764,7 @@ When the selected runtime does not come up (such as a kube node that cannot reac
 
 ## ADR 0098
 
-How far vLLM's native KV offload goes is declared by the image version, not by the vendor definition: each `matrix.yaml` item's `kv_offload` reaches four typed columns of the `images` table through the image manifest (memory tier and disk tier, each supported or unsupported; whether HMA must be off; the disk tier's minimum kernel). Only system image rows carry a declaration, overwritten on every catalog sync. A tier in effect in the final command that the image declares unsupported makes `ResolveLaunch` return `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE` (`image`, `tier`); for an image that needs HMA off the platform injects `--disable-hybrid-kv-cache-manager` (visible in the preview), and a conflict with `--no-disable-hybrid-kv-cache-manager` returns `KV_OFFLOAD_NEEDS_HMA_OFF`; the disk tier's kernel floor is the scheduler filter `kv_disk_kernel_too_old`. Undeclared images behave as before. The first declarations cover Hygon dtk26.04 vLLM 0.21.0 and 0.18.1 and PPU hggc13.0 vLLM 0.23.0 (GWKS-592, GWKS-594)
+How far vLLM's native KV offload goes is declared by the image version, not by the vendor definition: each `matrix.yaml` item's `capabilities.kv_offload` reaches four typed columns of the `images` table through the image manifest (memory tier and disk tier, each supported or unsupported; whether HMA must be off; the disk tier's minimum kernel). Only system image rows carry a declaration, overwritten on every catalog sync. A tier in effect in the final command that the image declares unsupported makes `ResolveLaunch` return `KV_OFFLOAD_TIER_UNSUPPORTED_BY_IMAGE` (`image`, `tier`); for an image that needs HMA off the platform injects `--disable-hybrid-kv-cache-manager` (visible in the preview), and a conflict with `--no-disable-hybrid-kv-cache-manager` returns `KV_OFFLOAD_NEEDS_HMA_OFF`; the disk tier's kernel floor is the scheduler filter `kv_disk_kernel_too_old`. Undeclared images behave as before. The first declarations cover Hygon dtk26.04 vLLM 0.21.0 and 0.18.1 and PPU hggc13.0 vLLM 0.23.0 (GWKS-592, GWKS-594)
 
 [Decision record](0098-kv-offload-capability-of-an-image.md) · 2026-12-02
 
@@ -1286,7 +1286,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 61234234484b3408c373d89f0ea4b40844f5ea1da53e1c5c101bd85b43b5b8cb ## ADR 0097 -->
 
-<!-- translation-source-sha256: f897229924018c0f377449f12ebc00fc9d06753371aeb1078dc7895881a07a4e ## ADR 0098 -->
+<!-- translation-source-sha256: ac1610f1a5c34d69d1d7e6945c9ad50714466aebe2938430457d02754dbf771e ## ADR 0098 -->
 
 <!-- translation-source-sha256: 6b7af35bac1bfe4f3e86ca64ca185c3feecde8b156794fa18febc0045f11fab8 ## ADR 0099 -->
 
