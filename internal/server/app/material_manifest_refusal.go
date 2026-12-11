@@ -5,6 +5,7 @@ package app
 import (
 	"errors"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -94,16 +95,43 @@ func nothingAtCanonicalPaths(receiver *materialReceiver, digests []string) bool 
 // MATERIAL_MANIFEST_NOT_CURRENT.
 func refuseMaterialManifest(w http.ResponseWriter, reason materialManifestRefusal, cause error) {
 	clearMaterialManifestReceipt(w)
-	code, body := materialManifestRefusalCodes[reason], string(reason)
+	code, body, interrupted := materialManifestRefusalAnswer(reason, cause)
+	if interrupted {
+		w.Header().Set(materialRefusalHeader, materialRefusalInterrupted)
+	}
+	w.Header().Set(materialManifestRefusalHeader, code)
+	http.Error(w, body, http.StatusServiceUnavailable)
+}
+
+// materialManifestRefusalAnswer is what refuseMaterialManifest answers for
+// reason and cause: the code, the body, and whether it is labelled as
+// reaching no verdict.
+func materialManifestRefusalAnswer(reason materialManifestRefusal, cause error) (code, body string, interrupted bool) {
+	code, body = materialManifestRefusalCodes[reason], string(reason)
 	if reason == manifestNotCurrent && cause != nil && materialNeverReceived(cause) {
 		code, body = messages.ErrorMaterialManifestNotReceived, string(manifestNotReceived)
 	}
 	recheck := reason == manifestChangedInstalling || reason == manifestChangedInstalled
 	if reason == manifestInterrupted || (recheck && store.ManifestRecheckInterrupted.Unanswered(cause)) ||
 		(reason == manifestNotCurrent && store.ManifestReadUnanswered.Unanswered(cause)) {
-		w.Header().Set(materialRefusalHeader, materialRefusalInterrupted)
-		code = messages.ErrorMaterialManifestInterrupted
+		return messages.ErrorMaterialManifestInterrupted, body, true
 	}
-	w.Header().Set(materialManifestRefusalHeader, code)
-	http.Error(w, body, http.StatusServiceUnavailable)
+	return code, body, false
+}
+
+// logMaterialManifestRefusal logs why this member refused to confirm the
+// manifest digest of the source whose key is source for action (verify,
+// materialize or installed), with the code the source reads and the cause
+// it does not see (ADR 0148 decision 9, GWKS-741). A refusal that reached no
+// verdict is logged at info, a verdict at warn.
+func logMaterialManifestRefusal(r *http.Request, log *slog.Logger, action, source, digest string, reason materialManifestRefusal, cause error) {
+	if log == nil {
+		return
+	}
+	code, _, interrupted := materialManifestRefusalAnswer(reason, cause)
+	level := slog.LevelWarn
+	if interrupted {
+		level = slog.LevelInfo
+	}
+	log.Log(r.Context(), level, "cluster material manifest confirmation refused", "action", action, "source_key", source, "digest", digest, "code", code, "reason", string(reason), "err", cause)
 }

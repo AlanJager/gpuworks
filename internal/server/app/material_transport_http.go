@@ -44,23 +44,30 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 				http.Error(w, "material source identity rejected", http.StatusForbidden)
 				return
 			}
+			// Every refusal is logged with its cause, so a sender's failed
+			// confirmation can be traced to this member's reason (ADR 0148
+			// decision 9, GWKS-741).
+			refuse := func(reason materialManifestRefusal, cause error) {
+				refuseMaterialManifest(w, reason, cause)
+				logMaterialManifestRefusal(r, receiver.log, action, key, digest, reason, cause)
+			}
 			expected := store.ClusterIdentity{ClusterID: bundle.info.ClusterID, CAFingerprint: bundle.info.CAFingerprint, Protocol: bundle.info.Protocol}
 			var consumerRoot *os.Root
 			if action == "materialize" || action == "installed" {
 				consumerRoot, err = os.OpenRoot(filepath.Dir(receiver.root))
 				if err != nil {
-					refuseMaterialManifest(w, manifestNotCurrent, err)
+					refuse(manifestNotCurrent, err)
 					return
 				}
 				defer consumerRoot.Close()
 				if err := checkMaterialDataRoot(filepath.Dir(receiver.root), consumerRoot); err != nil {
-					refuseMaterialManifest(w, manifestNotCurrent, err)
+					refuse(manifestNotCurrent, err)
 					return
 				}
 			}
 			manifest, err := verifyReceivedMaterialManifest(r.Context(), st, receiver, expected, key, digest)
 			if err != nil {
-				refuseMaterialManifest(w, manifestNotCurrent, err)
+				refuse(manifestNotCurrent, err)
 				return
 			}
 			progress := materialManifestProgressReporter(w, r, requests, materialPeerIdleTimeout/4)
@@ -69,7 +76,7 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 				substageProgress = progress
 			}
 			if err := progress(); err != nil {
-				refuseMaterialManifest(w, manifestInterrupted, err)
+				refuse(manifestInterrupted, err)
 				return
 			}
 			verifyConsumerReceipt := func() error {
@@ -101,7 +108,15 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 				// The receipt call is reachable only after this check has
 				// returned. Run it again inside the receipt, immediately
 				// before the status is committed.
-				confirm = verifyConsumerReceipt
+				// The receipt's own recheck refuses through the receipt
+				// writer; its cause is logged here.
+				confirm = func() error {
+					err := verifyConsumerReceipt()
+					if err != nil {
+						logMaterialManifestRefusal(r, receiver.log, action, key, digest, changed, err)
+					}
+					return err
+				}
 				if action == "installed" {
 					changed = manifestChangedInstalled
 				}
@@ -109,28 +124,28 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 			if action == "materialize" {
 				installErr := materializeReceivedManifestWithProgress(r.Context(), receiver, manifest, consumerRoot, substageProgress)
 				if installErr != nil {
-					refuseMaterialManifest(w, manifestInstallFailed, installErr)
+					refuse(manifestInstallFailed, installErr)
 					return
 				}
 				if err := progress(); err != nil {
-					refuseMaterialManifest(w, manifestInterrupted, err)
+					refuse(manifestInterrupted, err)
 					return
 				}
 				if err := verifyConsumerReceipt(); err != nil {
-					refuseMaterialManifest(w, changed, err)
+					refuse(changed, err)
 					return
 				}
 			} else if action == "installed" {
 				if err := checkInstalledMaterialManifestWithProgress(r.Context(), receiver, manifest, substageProgress); err != nil {
-					refuseMaterialManifest(w, manifestNotInstalled, err)
+					refuse(manifestNotInstalled, err)
 					return
 				}
 				if err := progress(); err != nil {
-					refuseMaterialManifest(w, manifestInterrupted, err)
+					refuse(manifestInterrupted, err)
 					return
 				}
 				if err := verifyConsumerReceipt(); err != nil {
-					refuseMaterialManifest(w, changed, err)
+					refuse(changed, err)
 					return
 				}
 			}
