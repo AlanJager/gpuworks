@@ -60,7 +60,7 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionHeldActionsCollect:    {effectIrreversible, "its route is not added yet (ADR 0105): collecting runs the approved write, whatever it is"},
 	auth.ActionHeldActionsDecide:     {effectIrreversible, "its route is not added yet (ADR 0105): approving runs another account's write"},
 	auth.ActionLimitsRead:            {effectRead, ""},
-	auth.ActionTenantsManage:         {effectIrreversible, "its routes are not added yet (ADR 0100): disabling a tenant refuses its sign-ins and credentials"},
+	auth.ActionTenantsManage:         {effectIrreversible, ""},
 	auth.ActionModelsRead:            {effectRead, ""},
 	auth.ActionModelsCreate:          {effectRecoverable, ""},
 	auth.ActionModelsUpdate:          {effectRecoverable, ""},

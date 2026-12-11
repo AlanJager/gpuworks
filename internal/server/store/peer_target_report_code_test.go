@@ -176,3 +176,32 @@ func TestTheTargetsCodeWinsOverTheServersFallback(t *testing.T) {
 		}
 	})
 }
+
+// Every code the target gives a failure whose cause it knows
+// (proto.PeerTargetCauseCodes) stays on a model row the server then ends with
+// its fallback PEER_TRANSFER_FAILED; the target's own PEER_TRANSFER_FAILED
+// knows no more than the server's and gives way to it (GWKS-1048).
+//
+// go test ./internal/server/store -run '^TestEveryTargetCauseCodeOutlivesTheServersFallback$' -count=1
+func TestEveryTargetCauseCodeOutlivesTheServersFallback(t *testing.T) {
+	const serverText = "send peer model archive: target rejected model archive"
+	for _, code := range append(proto.PeerTargetCauseCodes(), proto.ErrorPeerTransferFailed) {
+		t.Run(code, func(t *testing.T) {
+			s, mf := peerModelRow(t)
+			if err := s.UpdateModelFileStatus(992, proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFFailed, TransferID: "copy", Acquisition: proto.ModelAcquirePeer, Message: "target text", TransferErrorCode: code}); err != nil {
+				t.Fatal(err)
+			}
+			ref := FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID}
+			if err := s.SetModelSyncDownloadRequiredCode(ref, "copy", serverText, proto.ErrorPeerTransferFailed); err != nil {
+				t.Fatal(err)
+			}
+			wantMessage := "target text"
+			if code == proto.ErrorPeerTransferFailed {
+				wantMessage = serverText
+			}
+			if got := modelRowAfter(t, s, mf); got.State != proto.MFDownloadRequired || got.TransferErrorCode != code || got.Message != wantMessage {
+				t.Fatalf("row = state %q code %q message %q, want download_required %s %q", got.State, got.TransferErrorCode, got.Message, code, wantMessage)
+			}
+		})
+	}
+}
