@@ -122,7 +122,8 @@
      | `extension_scheduling_holds`、`extension_plugins` | 只在 leader 上 | 调度保持写复制库；插件进程服务只有 leader 回答的业务请求并写推送状态 |
      | `benchmarks`：评测准入与 server 发压执行（[ADR 0124](0124-benchmark-runs-queue-on-conflict.md) 新增，已实施） | 只在 leader 上 | 执行协程不属于任期，换主后仍在旧 leader 上发压，新 leader 取消不到；启动恢复在每个成员上运行，follower 重启会把 leader 正在执行的运行写失败 |
      | `node_queues`：报告队列落库 | 每个成员 | 落的是本成员持有的会话的报告；没有会话的成员队列为空 |
-     | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留；把本成员服务过的请求的 token 增量加进复制库（`AddUsage`，各成员只加自己的增量）；卡时在调度事务里写，旧 leader 的写入被调度代拒绝（ADR 0103） |
+     | `ops_statistics` | 每个成员 | 本成员 stats.db 的写入、汇总与保留；卡时在调度事务里写，旧 leader 的写入被调度代拒绝（ADR 0103） |
+     | `usage_flush`：token 用量写出 | 每个成员 | 每分钟把本成员服务过的请求的 token 增量加进复制库，各成员只加自己的增量；每个进程是一个计量写出者，没有新请求也写，所有成员都写过一个小时之后它才关闭（ADR 0103 决策 2）；从 `ops_statistics` 拆出，一次慢的汇总或清理不会让它停写 |
      | `ops_scheduling_replay`、`self_logs` | 每个成员 | 本成员内存里的调度活动与本成员的服务器日志，别的成员没有 |
      | `replicated_settings_follow`：复制库设置的跟随（2026-12-09 由 `telemetry_follow` 改名并扩展，GWKS-804） | 每个成员 | 设置在复制库里，应用它们的是本成员自己的数据保留、导出器，集群上还有本成员的更新检查、用量上报与出站传输 |
      | `replicated_settings_seed`：集群上用本成员 `server.yaml` 补写复制库还没有的四项设置（ADR 0120 决策 6） | 只在 leader 上 | 写复制库；只写不存在的行 |

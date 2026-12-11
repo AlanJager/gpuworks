@@ -87,6 +87,16 @@ type UsageFlush struct {
 	Rows  int    `json:"rows"`
 	MS    int64  `json:"ms"`
 	Error string `json:"error,omitempty"`
+	// LateRows counts the usage rows this process's writes moved from a
+	// closed metering hour to the first open one since it started (ADR 0103
+	// decision 2).
+	LateRows int64 `json:"late_rows"`
+	// UnresolvedWrites counts this process's writes whose outcome is not
+	// known yet, kept to be told committed or not by the next write that
+	// succeeds; UnresolvedSinceMS is when the oldest of them was made, 0
+	// when there is none (ADR 0103 refinement 8.8).
+	UnresolvedWrites  int   `json:"unresolved_writes"`
+	UnresolvedSinceMS int64 `json:"unresolved_since_ms"`
 }
 
 // AnalyticsRange is the span a statistics answer covers, as the server

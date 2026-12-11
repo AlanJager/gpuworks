@@ -126,6 +126,8 @@ On 2026-12-09 the owner answered the eight questions asked before implementation
    4. **The token write-out is a worker of its own.** The minute's token write-out runs in the worker `usage_flush` on every member, no longer in the same `ops_statistics` loop as day roll-ups and retention, so one slow cleanup cannot keep this process from writing out for more than 5 minutes and get it taken for stopped.
    5. **The scheduling leader closes only while its own writer row is alive.** When this process's token write-outs keep failing, its row goes stale; the leader then closes no hour, since otherwise every token it has not written out yet would become a late row.
    6. **One pass closes at most 24 hours**, so catching up after a long shutdown is spread over the following minutes; writer rows silent for more than a day are deleted in the closing transaction.
+   7. **A clean exit marks the row stopped instead of deleting it.** In decision 2, "the last write-out deletes its own row" becomes: the last write-out marks this process's watermark as stopped (the largest value), so the row no longer holds any hour open, and it is deleted under item 6 once it has been silent for more than a day. Keeping the row lets the next write-out still decide from it when the last write-out's outcome was unknown; when the same process starts business again, its first write-out gives a watermark again.
+   8. **More than one write-out can have an unknown outcome.** A write-out that fails before its commit gives its delta back to the accumulator, as in decision 2; one that fails at or after its commit has an unknown outcome, and its delta stays in the process with that write-out's `last_flush_ms` instead of going back. Every later write-out carries all the write-outs not yet decided, so the `last_flush_ms` on this process's row says how far they committed: those not above it committed and are dropped; those above it did not and are added with this write-out.
 
 <!-- translation-source-sha256: 13ab7505588ece4297d5aebfa0bc9553ea4e05d153ca9ea26c4464b3dbefc4c0 # ADR 0103: Metering Facts: Card Time and Tokens Recorded by Owner, Unchanged Once a Period Closes; Pricing Is Not in the Core -->
 
@@ -141,4 +143,4 @@ On 2026-12-09 the owner answered the eight questions asked before implementation
 
 <!-- translation-source-sha256: b865271aa894f94e091ef43fccf7ca45013c506c66dad6706a3e18874d812eb3 ## Addendum (2026-12-04, ADR 0120): when a write-out's outcome is unknown, the writer row says whether it committed -->
 
-<!-- translation-source-sha256: f98d6fae8d01018ca592869b520bf3e4fdc64d0fddc417364a96488eca492923 ## Owner's decisions (2026-12-09) -->
+<!-- translation-source-sha256: 73764f80998cbba178207960fb9a8237f48884ba0736f48def6d47155aa8ce01 ## Owner's decisions (2026-12-09) -->

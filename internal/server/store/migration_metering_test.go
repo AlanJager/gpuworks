@@ -107,7 +107,8 @@ func assertMeteringSchema(t *testing.T, schema map[string]string) {
 		"idx_card_time_daily_tenant_page":  "(`tenant_id`,`day`,`owner_account_id`,`deployment_id`,`gpu_model`)",
 		"idx_usage_hourly_tenant_page":     "(`tenant_id`,`hour_ms`,`api_key_id`,`user_id`,`deployment_id`,`source`)",
 		"idx_usage_daily_tenant_page":      "(`tenant_id`,`day`,`api_key_id`,`user_id`,`deployment_id`,`source`)",
-		"metering_periods":                 "`hour_ms` integer",
+		"metering_periods":                 "`dropped_rows` integer NOT NULL DEFAULT 0",
+		"idx_metering_periods_dropped":     "(`dropped_rows`) WHERE dropped_rows > 0",
 		"metering_writers":                 "`last_flush_ms` integer NOT NULL",
 		"usage_rolled_days":                "`card_samples` integer",
 	} {
@@ -325,6 +326,7 @@ func TestMeteringPagesReadInIndexOrder(t *testing.T) {
 			"sqlite_autoindex_card_time_hourly_1", []any{0, 1}},
 		{`SELECT hour_ms FROM metering_periods WHERE closed_at_ms IS NOT NULL ORDER BY hour_ms DESC LIMIT 1`,
 			"", nil},
+		{droppedRowsQuery, "COVERING INDEX idx_metering_periods_dropped", nil},
 	} {
 		plan := queryPlan(t, st.DB(), c.query, c.args)
 		if !strings.Contains(plan, c.index) || strings.Contains(plan, "TEMP B-TREE") {

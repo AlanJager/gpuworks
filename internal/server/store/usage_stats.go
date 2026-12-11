@@ -145,15 +145,27 @@ func createOperationsUsage(db *gorm.DB) error {
 // AddUsage adds a delta to the hour rows in one transaction, each tenant's
 // rows through that tenant's handle (ADR 0099 decision 6). A key that names
 // no tenant is a request the gateway accepted without a key: the default
-// tenant's.
+// tenant's. A key of a closed metering hour goes to the first open one, as
+// the metering writers' do (FlushTokenUsage). The live requests are written
+// by FlushTokenUsage; this writes the history an experience environment
+// seeds.
 func (s *Store) AddUsage(ctx context.Context, delta map[rollup.UsageKey]rollup.Usage) error {
 	if len(delta) == 0 {
 		return nil
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return s.addUsageTx(tx, delta, func(rollup.UsageKey) TenantID { return DefaultTenantID })
+		moved, _, err := moveFromClosedHours(tx, delta)
+		if err != nil {
+			return err
+		}
+		return s.addUsageTx(tx, moved, keylessRequestTenant)
 	})
 }
+
+// keylessRequestTenant is the tenant of a live request whose key names
+// none: one the gateway accepted without a key, which is the default
+// tenant's (ADR 0099 decision 4).
+func keylessRequestTenant(rollup.UsageKey) TenantID { return DefaultTenantID }
 
 // AddUsageBackfill adds a delta filled in from the request log and records,
 // in the same transaction, that the fill now reaches back to throughMS: a

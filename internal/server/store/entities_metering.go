@@ -77,6 +77,15 @@ type MeteringPeriod struct {
 	CardSamples int64 `gorm:"not null;default:0"`
 	// ClosedAtMS is when the hour closed; nil while it is open.
 	ClosedAtMS *int64
+	// DroppedRows counts the token usage rows writers dropped while this
+	// hour was the open one their writes added to, because whether they had
+	// committed could not be told (ADR 0103 refinement 8.8). It is where the
+	// drop was recorded, not where the usage belonged: the dropped usage is
+	// of this hour or earlier ones, so the usage up to and including this
+	// hour may be short by them.
+	// idx_metering_periods_dropped holds only the hours that have any, so
+	// the status reads them without a scan.
+	DroppedRows int64 `gorm:"not null;default:0;index:idx_metering_periods_dropped,where:dropped_rows > 0"`
 }
 
 func (MeteringPeriod) TableName() string { return "metering_periods" }

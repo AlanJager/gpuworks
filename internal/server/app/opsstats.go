@@ -36,6 +36,9 @@ type opsStats struct {
 	now   func() time.Time
 
 	requests *rollup.Requests
+	// tokens writes the token usage out as this process's metering writer
+	// (opsstats_tokens.go).
+	tokens   *tokenWriter
 	gpus     *rollup.GPUs
 	gpuTimes *rollup.GPUTimes
 	// sched is the scheduling activity (schedactivity.go).
@@ -76,6 +79,13 @@ type opsPasses struct {
 	// size grows with the key x deployment combinations in use.
 	flushRows int
 	flushMS   int64
+	// lateRows counts the usage rows this process's writes moved out of a
+	// closed metering hour since it started (ADR 0103 decision 2).
+	lateRows int64
+	// unresolvedWrites and unresolvedSince are this process's token writes
+	// of unknown outcome and when the oldest was made (zero when none).
+	unresolvedWrites int
+	unresolvedSince  time.Time
 }
 
 const (
@@ -99,7 +109,7 @@ func newOpsStats(settings *replicated.Group, dataDir string, metricsRetention ti
 	}
 	o := &opsStats{
 		log: log, store: st, term: term, stats: stats, obs: obs, now: time.Now,
-		requests: rollup.NewRequests(), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
+		requests: rollup.NewRequests(), tokens: newTokenWriter(st), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
 		fallback: store.DefaultDataRetention(metricsRetention, serverTimeZone()),
 		kick:     make(chan struct{}, 1), usageKick: make(chan struct{}, 1),
 	}
@@ -285,24 +295,6 @@ func (o *opsStats) sampleAnalytics(at time.Time, interval time.Duration, h heldC
 	o.gpuTimes.Sample(at, interval, holdings, h.cards)
 }
 
-// flushUsage writes the token usage delta; a failed write is given back.
-func (o *opsStats) flushUsage(ctx context.Context) error {
-	delta := o.requests.TakeUsage()
-	if len(delta) == 0 {
-		return nil
-	}
-	started := o.now()
-	err := o.store.AddUsage(ctx, delta)
-	if err != nil {
-		o.requests.GiveBackUsage(delta)
-	}
-	o.mu.Lock()
-	o.last.flushAt, o.last.flushRows, o.last.flushMS = o.now(), len(delta), o.now().Sub(started).Milliseconds()
-	o.last.flushErr = errText(err)
-	o.mu.Unlock()
-	return err
-}
-
 // flushStats writes the quality, GPU and card time deltas to stats.db; a
 // switched-off statistic's delta is dropped.
 func (o *opsStats) flushStats(ctx context.Context) error {
@@ -345,14 +337,13 @@ func errText(err error) string {
 	return err.Error()
 }
 
-// run is the statistics' loop: flushes, card-time samples, day roll-ups and
-// retention, until ctx ends; then a last flush.
+// run is the statistics' loop: stats.db flushes, card-time samples, day
+// roll-ups and retention, until ctx ends; then a last flush. The token
+// usage is written by runTokenWrites.
 func (o *opsStats) run(ctx context.Context) {
-	usageTick := time.NewTicker(usageFlushEvery)
 	statsTick := time.NewTicker(statsFlushEvery)
 	gpuTick := time.NewTicker(gpuTimeEvery)
 	maintainTick := time.NewTicker(maintainEvery)
-	defer usageTick.Stop()
 	defer statsTick.Stop()
 	defer gpuTick.Stop()
 	defer maintainTick.Stop()
@@ -370,10 +361,6 @@ func (o *opsStats) run(ctx context.Context) {
 		case <-ctx.Done():
 			o.finalFlush()
 			return
-		case <-usageTick.C:
-			if err := o.flushUsage(ctx); err != nil {
-				o.log.Warn("token usage flush failed; kept for the next one", "err", err)
-			}
 		case <-statsTick.C:
 			if err := o.flushStats(ctx); err != nil {
 				o.log.Warn("statistics flush failed; kept for the next one", "err", err)
@@ -391,11 +378,12 @@ func (o *opsStats) run(ctx context.Context) {
 	}
 }
 
-// finalFlush writes what accumulated when the server stops.
+// finalFlush writes what accumulated when the server stops; its token write
+// marks this process's metering writer done.
 func (o *opsStats) finalFlush() {
 	ctx, cancel := context.WithTimeout(context.Background(), opsStatsFlushTime)
 	defer cancel()
-	if err := o.flushUsage(ctx); err != nil {
+	if err := o.flushUsage(ctx, true); err != nil {
 		o.log.Warn("final token usage flush failed", "err", err)
 	}
 	if err := o.flushStats(ctx); err != nil {

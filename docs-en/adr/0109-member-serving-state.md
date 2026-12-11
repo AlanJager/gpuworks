@@ -122,7 +122,8 @@ The cross-ticket analysis traces GWKS-633, 637, 641, 645, 652 and part of ADR 00
      | `extension_scheduling_holds`, `extension_plugins` | only on the leader | scheduling holds are written to the replicated database; plugin processes serve business requests only the leader answers and write pushed state |
      | `benchmarks`: benchmark admission and server-origin execution (added by [ADR 0124](0124-benchmark-runs-queue-on-conflict.md), implemented) | only on the leader | the execution goroutine belongs to no term, so after a leader change it keeps generating load on the old leader and the new leader cannot cancel it; startup recovery runs on every member, so a follower restart fails runs the leader is executing |
      | `node_queues`: persist queued reports | every member | it persists the reports of the sessions this member holds; a member without sessions has none queued |
-     | `ops_statistics` | every member | writes, rolls up and retains this member's own stats.db; adds the token usage of the requests this member served to the replicated database (`AddUsage`, each member only its own increments); card time is written in the scheduling transaction, where an old leader's write is refused by the scheduling generation (ADR 0103) |
+     | `ops_statistics` | every member | writes, rolls up and retains this member's own stats.db; card time is written in the scheduling transaction, where an old leader's write is refused by the scheduling generation (ADR 0103) |
+     | `usage_flush`: token usage write-out | every member | every minute adds the token usage of the requests this member served to the replicated database, each member only its own increments; each process is one metering writer and writes also when no request came in, and an hour closes only after every member has written it (ADR 0103 decision 2); split out of `ops_statistics`, so a slow roll-up or cleanup cannot stop it from writing |
      | `ops_scheduling_replay`, `self_logs` | every member | this member's in-memory scheduling activity and its own server log, which no other member holds |
      | `replicated_settings_follow`: following the replicated settings (renamed from `telemetry_follow` and extended on 2026-12-09, GWKS-804) | every member | the settings are replicated, but what applies them is this member's own: its data retention and exporter, and on a cluster its update checks, usage report and outbound transport |
      | `replicated_settings_seed`: on a cluster, writing the four settings the replicated database does not have yet from this member's `server.yaml` (ADR 0120 decision 6) | leader only | writes the replicated database; only rows that do not exist |
@@ -765,7 +766,7 @@ Consequences:
 
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
 
-<!-- translation-source-sha256: aadbd195417c744f43e0817226950149d47ba1b755f274ad785eb6c56fd40a9e ## Decision -->
+<!-- translation-source-sha256: 2d8322a0f7854ebb8fe92539d2fd57aae727f9ab2bb5d073f654bed8eb5b6167 ## Decision -->
 
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 
