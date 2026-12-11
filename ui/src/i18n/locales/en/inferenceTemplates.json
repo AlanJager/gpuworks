@@ -7,7 +7,6 @@
   "filters": { "clear": "Clear filters", "title": "Filters", "modelType": "Model type", "all": "All", "operationAria": "Filter by task type" },
   "columns": { "model": "Model", "inputModalities": "Input modalities", "weightVariants": "Weight artifacts", "vendor": "GPU vendor", "engine": "Engine" },
   "masterState": { "present": "Model files in place", "absent": "Model registered, files not in place" },
-  "vendor": { "nvidia": "NVIDIA", "amd": "AMD", "ascend": "Ascend", "hygon": "Hygon", "ppu": "PPU", "kunlunxin": "Kunlunxin", "apple": "Apple", "hygonAlt": "Hygon" },
   "scenario": { "general": "General" },
   "weightSources": { "title": "Weight sources", "huggingface": "Hugging Face", "modelscope": "ModelScope", "local": "Registered local weights" },
   "flat": { "description": "Browse deployable model specs from the flat catalog", "hypotheticalPrompt": "GPU model name", "vendorPrompt": "GPU vendor", "importTemplates": "Import Templates", "importHint": "A flat YAML file, or a .gpuworks-catalog.tar.gz package for templates with adapter assets or documentation", "imported": "Templates imported", "overwritePrompt": "A same-named user spec already exists. Overwrite it? {{detail}}", "overwritten": "Same-named user spec overwritten", "overwriteTitle": "Overwrite same-named user spec?", "overwriteOk": "Overwrite", "cancel": "Cancel", "search": "Search models or weight repositories", "modelCount": "{{count}} original models", "deployableCount": "{{count}} deployable specs", "selectedChip": "Selected chip: {{chip}}", "retry": "Retry", "empty": "No models match the filters", "myTemplates": "My Templates", "saved": "Template saved", "edit": "Edit", "context": "Context", "specCount": "Specs", "specID": "Spec ID", "builtInSource": "Built-in", "userSource": "User", "details": "Details", "emptySpecs": "No specs for this engine", "gpus": "Applicable GPU", "sources": "Download sources", "imageSources": "Image sources", "commandPreview": "Server command preview", "editYAML": "Edit flat YAML", "save": "Save", "addHypothetical": "Add Chip", "chooseChip": "Choose a GPU from the hardware catalog", "add": "Add", "alternativeAvailable": "Another quantization has a deployable spec for your cluster." },
@@ -42,6 +41,66 @@
     "CATALOG_DISPLAY_PROFILE_RETIRED": "Spec \"{{spec}}\" of {{model_id}} still sets the retired display_profile or gpus.display_target, which was ignored on import; use display_name_zh_cn and display_name_en instead.",
     "CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT": "Spec \"{{spec}}\" of {{model_id}} states performance_tradeoffs. They were checked, but only the built-in templates' reasons are read, so the imported spec does not keep them.",
     "CATALOG_ARG_PASSED_THROUGH": "Spec \"{{spec}}\" of {{model_id}} passes {{flag}} {{value}}, which the platform parameter dictionary cannot read. It goes to the engine verbatim, but the deploy form and the memory estimate do not see it."
+  },
+  "runtime": {
+    "copy": "Copy {{field}}",
+    "previewLoading": "Loading startup command…"
+  },
+  "usageGuide": {
+    "mode": {
+      "sync": "Synchronous",
+      "stream": "Streaming",
+      "async": "Asynchronous",
+      "realtime": "Realtime"
+    },
+    "example": "Example request"
+  },
+  "facts": {
+    "parameters": "Parameters",
+    "architecture": "Model architecture",
+    "released": "Release date",
+    "health": "Health endpoint",
+    "monitoring": "Template monitoring",
+    "metricCollection": "Metric collection",
+    "metricsEndpoint": "Metrics endpoint",
+    "metricsFormatHelpLabel": "About the metrics format",
+    "prometheusEndpointHelp": "This endpoint returns Prometheus text. GPUWorks reads values by metric name.",
+    "jsonEndpointHelp": "This endpoint returns JSON. GPUWorks reads values by field path.",
+    "separatePort": "Separate metrics port",
+    "inherit": "Inherits {{engine}} mappings",
+    "sourceField": "Source field",
+    "platformMetric": "Platform metric",
+    "scale": "Scale",
+    "metricMap": "Engine metric mappings",
+    "metricMapHelpLabel": "About engine metric mappings",
+    "metricMapHelp": "GPUWorks maps metrics from different engines to a common set so you can compare them in monitoring.",
+    "mappingColumnHelpLabel": "About {{column}} in {{table}}",
+    "metricMapColumns": {
+      "sourceFieldHelp": "The Prometheus metric name or JSON field path returned by the engine’s metrics endpoint, such as tensorfold:requests_waiting.",
+      "platformMetricHelp": "The GPUWorks monitoring metric that receives the value. For example, requests_waiting counts requests waiting in the queue.",
+      "scaleHelp": "Scale is the multiplier used to convert units. It defaults to 1. For example, if an engine reports a hit rate of 80 percent, a scale of 0.01 converts it to a ratio of 0.8."
+    },
+    "requestStatsHelpLabel": "About per-request statistic mappings",
+    "requestStatsHelp": "GPUWorks reads statistics from each response to record how long the phases of that request took.",
+    "requestStatsColumns": {
+      "sourceFieldHelp": "The JSON field path in a single response, such as tensorfold.prefill_s. For a streaming response, the value comes from the final event.",
+      "platformMetricHelp": "The statistic GPUWorks records for this request. For example, prefill_seconds is the time spent on prefill, in seconds.",
+      "scaleHelp": "Multiply the original duration by this factor to convert units. The default is 1. For example, a scale of 0.001 converts 250 milliseconds to 0.25 seconds."
+    },
+    "requestStats": "Per-request statistic mappings",
+    "noMonitoring": "This spec has no monitoring overrides. At deployment, the platform collects metrics using the inference engine’s default rules.",
+    "showDetails": "Show details",
+    "hideDetails": "Hide details",
+    "assets": "Packaged files",
+    "file": "File path",
+    "size": "File size",
+    "unpackTo": "Extraction path",
+    "primaryWeightSources": "Primary model weight sources",
+    "modelCount": "{{count}} models",
+    "roles": {"speculative_draft": "Draft model", "verifier": "Verifier model", "auxiliary": "Auxiliary model"},
+    "mountPath": "Mount path",
+    "quantization": "Quantization",
+    "weightSize": "Weight size"
   },
   "detail": {
     "operations": "Operations", "inputModalities": "Input modalities",

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -26,14 +27,14 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 		uninstalls++
 		return nil
 	}}}}
-	pinned, err := st.CreateDeployment(&store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
+	pinned, err := createDeployment(st, &store.Deployment{Name: "pinned", ServedName: "pinned", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
 
 	for _, query := range []string{"", "?force=true"} {
 		rec := deleteNodeRequest(&h, node.UUID, query)
-		want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, pinned.ID)
+		want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"}]}}`, pinned.ID)
 		if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 			t.Fatalf("refusal %q = %d %s\nwant %s", query, rec.Code, rec.Body, want)
 		}
@@ -49,14 +50,14 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 
 	// A deployment still running something on the node keeps it, and nothing
 	// goes, even when asked.
-	live, err := st.CreateDeployment(&store.Deployment{Name: "live", ServedName: "live", State: store.DeployActive})
+	live, err := createDeployment(st, &store.Deployment{Name: "live", ServedName: "live", State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "live-1", DeploymentID: live.ID, NodeID: node.ID, State: "running"}); err != nil {
 		t.Fatal(err)
 	}
-	refusal := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":2,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"},{"id":%d,"instances":1,"name":"live","state":"active"}]}}`, pinned.ID, live.ID)
+	refusal := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":2,"deletable_with_deployments":false,"deployment_count":2,"deployments":[{"id":%d,"instances":0,"name":"pinned","state":"stopped"},{"id":%d,"instances":1,"name":"live","state":"active"}]}}`, pinned.ID, live.ID)
 	if got := deleteNodeRequest(&h, node.UUID, "?delete_stopped_deployments=true"); got.Code != http.StatusConflict || strings.TrimSpace(got.Body.String()) != refusal {
 		t.Fatalf("with a live deployment = %d %s\nwant %s", got.Code, got.Body, refusal)
 	}
@@ -112,14 +113,14 @@ func TestForceDeletingADeadNodeTakesItsStoppedDeploymentAndStuckRow(t *testing.T
 		t.Fatal("force uninstalled the agent")
 		return nil
 	}}}}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "stuck", ServedName: "stuck", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
+	dep, err := createDeployment(st, &store.Deployment{Name: "stuck", ServedName: "stuck", NodeID: node.ID, NodeIDs: fmt.Sprintf("[%d]", node.ID), State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: "stuck-1", DeploymentID: dep.ID, NodeID: node.ID, State: "removing"}); err != nil {
 		t.Fatal(err)
 	}
-	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployments":[{"id":%d,"instances":0,"name":"stuck","state":"stopped"}]}}`, dep.ID)
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"count":1,"deletable_with_deployments":true,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"stuck","state":"stopped"}]}}`, dep.ID)
 	if rec := deleteNodeRequest(&h, node.UUID, "?force=true"); rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
@@ -145,14 +146,41 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 	var named *store.Deployment
 	h := apiHandlers{d: Deps{Store: st, NodeInstaller: nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
 		var err error
-		named, err = st.CreateDeployment(&store.Deployment{Name: "late", ServedName: "late", NodeID: node.ID, State: store.DeployActive})
+		named, err = createDeployment(st, &store.Deployment{Name: "late", ServedName: "late", NodeID: node.ID, State: store.DeployActive})
 		return err
 	}}}}
 	rec := deleteNodeRequest(&h, node.UUID, "")
 	if named == nil {
 		t.Fatal("the uninstall did not run")
 	}
-	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"agent_uninstalled":true,"count":1,"deletable_with_deployments":false,"deployments":[{"id":%d,"instances":0,"name":"late","state":"active"}]}}`, named.ID)
+	want := fmt.Sprintf(`{"code":"NODE_IN_USE","error":"deployments use this node; stop or delete them first, or delete the node together with its stopped deployments","params":{"agent_uninstalled":true,"count":1,"deletable_with_deployments":false,"deployment_count":1,"deployments":[{"id":%d,"instances":0,"name":"late","state":"active"}]}}`, named.ID)
+	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
+		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
+	}
+	if _, err := st.NodeByUUID(node.UUID); err != nil {
+		t.Fatalf("the node went: %v", err)
+	}
+}
+
+// An instance placed on the node while its agent is being uninstalled
+// keeps the node, with NODE_DELETE_HAS_INSTANCES counting it when no
+// deployment row names it; the refusal says the agent is already gone.
+//
+//	go test -tags tenantguard -count=1 -run '^TestAnInstancePlacedDuringUninstallKeepsTheNode$' ./internal/server/api/
+func TestAnInstancePlacedDuringUninstallKeepsTheNode(t *testing.T) {
+	st, node := nodeDeleteFixture(t)
+	placed := false
+	h := apiHandlers{d: Deps{Store: st, NodeInstaller: nodeUninstallerStub{uninstall: func(context.Context, provision.SSHProbeRequest) error {
+		// Its deployment row is gone, so only the instance keeps the node.
+		err := st.DB().Create(&store.Instance{TenantID: store.DefaultTenantID, DeploymentID: 999999, UUID: "late", NodeID: node.ID, State: proto.InstStarting}).Error
+		placed = err == nil
+		return err
+	}}}}
+	rec := deleteNodeRequest(&h, node.UUID, "")
+	if !placed {
+		t.Fatal("the uninstall did not place the instance")
+	}
+	const want = `{"code":"NODE_DELETE_HAS_INSTANCES","error":"stop deployments before deleting the node","params":{"agent_uninstalled":true,"instance_count":1}}`
 	if rec.Code != http.StatusConflict || strings.TrimSpace(rec.Body.String()) != want {
 		t.Fatalf("refusal = %d %s\nwant %s", rec.Code, rec.Body, want)
 	}
@@ -167,7 +195,7 @@ func TestANodeNamedDuringUninstallIsKeptAndSaysTheAgentIsGone(t *testing.T) {
 func TestAPDDeploymentKeepsEveryNodeItsUnitsName(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
 	created := httptest.NewRecorder()
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, ""))))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(pdBody(modelID, pdOneEach, "")))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", created.Code, created.Body)
 	}

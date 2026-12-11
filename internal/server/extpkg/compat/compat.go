@@ -28,7 +28,8 @@ import (
 // version only ever rises. Pushed state writes "pstate.<kind>" at version 1
 // for every table kind (package pushstate, Markers; a test keeps the two
 // equal). The store writes "tenancy" at version 1 once the account tables
-// carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4), and
+// carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4) and raises it
+// to 2 when a second tenant is created (ADR 0136 decision 8), and
 // "account_states" at version 1 once an account can be locked
 // (store.AccountStatesMarker, ADR 0100 decision 9); a store test keeps each
 // equal to what the store writes.
@@ -36,7 +37,7 @@ var coreMarkers = knownCoreMarkers()
 
 // The versions of "tenancy" and "account_states" this build reads.
 const (
-	tenancyMarkerVersion       = 1
+	tenancyMarkerVersion       = 2
 	accountStatesMarkerVersion = 1
 )
 

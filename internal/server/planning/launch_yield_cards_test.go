@@ -41,7 +41,7 @@ func (c *yieldCards) deployment(t *testing.T, name, yield string) *store.Deploym
 	dep := &store.Deployment{Name: name, ModelID: 1, NodeID: c.node.ID, ServedName: name, Engine: "vllm", Sleepable: true, State: "active", Replicas: 2}
 	p, _ := yieldpolicy.Parse(yield, yieldpolicy.Overrides{})
 	dep.SetPolicy(p)
-	created, err := c.st.CreateDeployment(dep)
+	created, err := createDeployment(c.st, dep)
 	if err != nil {
 		t.Fatal(err)
 	}

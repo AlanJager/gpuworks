@@ -23,7 +23,7 @@ func TestImageReferenceCountsBatchesAndUsesIndexes(t *testing.T) {
 	// One reference per batch of 500, plus an instance state on each side of
 	// the "unfinished" line.
 	for _, i := range []int{0, 600, 1199} {
-		if err := st.db.Create(&Deployment{Name: fmt.Sprintf("d%d", i), State: "running", Image: refs[i]}).Error; err != nil {
+		if err := st.db.Create(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: fmt.Sprintf("d%d", i), State: "running", Image: refs[i]}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestImageReferenceCountsBatchesAndUsesIndexes(t *testing.T) {
 		proto.InstFailed:         refs[2],
 		proto.InstPendingRemoval: refs[3],
 	} {
-		if err := st.db.Create(&Instance{UUID: "inst-" + state, State: state, Image: ref}).Error; err != nil {
+		if err := st.db.Create(&Instance{TenantID: DefaultTenantID, UUID: "inst-" + state, State: state, Image: ref}).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -81,7 +81,7 @@ func TestImageCatalogSimplifyMigrationIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 2; i++ {
-		if err := migrateImageCatalogSimplify(st.db); err != nil {
+		if err := migrateImageCatalogSimplify(uncheckedDB(st.db)); err != nil {
 			t.Fatal(err)
 		}
 	}

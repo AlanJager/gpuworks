@@ -12,6 +12,17 @@ type SleepOrder struct {
 	Instances []string `json:"instances,omitempty"`
 	// WakeOnRequest: a request wakes what the order put to sleep.
 	WakeOnRequest bool `json:"wake_on_request"`
+	// HeldBack are the instances the order did not put to sleep because
+	// their wake has not landed, each with the code and params a sleep of it
+	// alone is refused with (SLEEP_WAKE_IN_FLIGHT); Instances then lists
+	// those it did.
+	HeldBack []SleepHeldBack `json:"held_back,omitempty"`
+}
+
+// SleepHeldBack is one instance a sleep order held back, and why.
+type SleepHeldBack struct {
+	Instance string `json:"instance"`
+	ProductMessage
 }
 
 // WakeResult is the answer to a wake order. An order for one replica names
@@ -28,12 +39,16 @@ type WakeResult struct {
 // how much in total, and who is awake on them. HeldOutside says a process
 // outside the platform holds one of the GPUs, whose use the platform cannot
 // see. A refused wake carries the same fields as its error params.
+// Occupants names only the waking deployment's tenant's deployments;
+// OtherTenants counts those of other tenants awake on the GPUs, sent only
+// when there are any (ADR 0099 decision 7).
 type WakeRefusal struct {
 	Instances    []string `json:"instances"`
 	Node         string   `json:"node"`
 	GPUIndexes   []int    `json:"gpu_indexes"`
 	ShortfallGiB string   `json:"shortfall_gib"`
 	Occupants    []string `json:"occupants"`
+	OtherTenants int      `json:"other_tenants,omitempty"`
 	HeldOutside  bool     `json:"held_outside,omitempty"`
 }
 

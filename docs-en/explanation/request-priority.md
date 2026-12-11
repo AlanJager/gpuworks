@@ -102,11 +102,19 @@ Afterwards, call `GET /v1/key` with the gateway's key to check (see [Key Informa
 - Measured on a single NVIDIA card, turning it on changed throughput, time to first token and prefix-cache hit rate for same-priority load by no more than measurement noise.
 
 <!-- translation-source-sha256: d7e74375c5cd59bb288240923a8a8f631dac536b5e4f4511c9f8d60b5ba72683 # Request Priority -->
+
 <!-- translation-source-sha256: 0cbe3098670221077975fb0d59dc1994dd3810d41b38fc6bd0e64f49c655b47b ## The Switch on a Deployment -->
+
 <!-- translation-source-sha256: e68bb5553e31da8b61d16b83d68a2774087b167273eaee5b406fa2db9bda789c ## Priority Classes -->
+
 <!-- translation-source-sha256: 79a42ca4732c0d2c8691e80b541bd1984cd98117902a03aba80f9efe56474e29 ## Key Binding and Client Choice -->
+
 <!-- translation-source-sha256: c3e6ec30b3d17ad88cb0201462ebf5a15443cfeae174275ada4509afa8650ba4 ## Playground, Batches and Evaluations -->
+
 <!-- translation-source-sha256: ad69b3aed66393ea5f9b0dd604ead45756bffa34984279967de5b7bbf42a6151 ## How the Gateway Writes the Priority -->
+
 <!-- translation-source-sha256: 01165cd92505eddcfc41e12f3f1b2759daed743432a39e7cb6e4dbd6fe26919c ## Observation -->
+
 <!-- translation-source-sha256: 6be6137f5187a29d1a1852aba1bce2c31de0f3d6c7e58de3377f051b4f88e2d6 ## Connecting an Upstream Gateway -->
+
 <!-- translation-source-sha256: 245f7e46fb3f64ff70d4f3565e372fe1260ec1aeeb39f40ee88a85361bb15526 ## Effects and Limits -->

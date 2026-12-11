@@ -29,7 +29,7 @@ func TestTheLeaderTermFailsAGatewayRunWhoseCredentialLapsed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "d", ServedName: "d-served", State: store.DeployActive, Image: "engine:1"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "d", ServedName: "d-served", State: store.DeployActive, Image: "engine:1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestTheLeaderTermFailsAGatewayRunWhoseCredentialLapsed(t *testing.T) {
 	// A stored session token the gateway refuses: its signature is not
 	// this server's.
 	lapsed := "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJ1aWQiOjEsInNpZCI6ImdvbmUiLCJleHAiOjF9.c2lnbmF0dXJl"
-	run, err := st.CreateBenchmarkRun(&store.BenchmarkRun{Name: "queued", TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "leader", LoadOrigin: "server", APIKey: lapsed, State: "queued", DetailCapMB: 1}, store.BenchmarkConflictQueue)
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "queued", TargetKind: "instance", DeploymentID: dep.ID, InstanceUUID: "leader", LoadOrigin: "server", APIKey: lapsed, State: "queued", DetailCapMB: 1}, store.BenchmarkConflictQueue)
 	if err != nil {
 		t.Fatal(err)
 	}

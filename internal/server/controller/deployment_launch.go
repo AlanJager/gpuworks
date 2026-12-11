@@ -278,6 +278,13 @@ func (c *Controller) recordRefusalAs(dep *store.Deployment, reason scheduler.Rea
 			return
 		}
 	}
+	if c.waitsForItsOwnLeaving(dep, reason, at) {
+		// The leaving instance queues the deployment again as it goes
+		// (drainPoll while it drains, settleRetiring and its stopped report
+		// while it is removed); retryBackoff only bounds the wait.
+		c.q.addAfter(depKey(dep.ID), c.retryBackoff)
+		return
+	}
 	if rewrite != nil {
 		reason = rewrite.rewrite(reason)
 	}
@@ -302,7 +309,7 @@ func (c *Controller) recordRefusalAs(dep *store.Deployment, reason scheduler.Rea
 		c.log.Info("deployment not schedulable yet", "dep", dep.ID,
 			"code", reason.Code, "reason", reason.Message, "params", reason.Params)
 	}
-	c.store.AddDeploymentEventCode(dep.ID, store.EventKindSchedule,
+	c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindSchedule,
 		store.EventDeploymentUnschedulable, payload)
 	c.q.addAfter(depKey(dep.ID), window)
 }

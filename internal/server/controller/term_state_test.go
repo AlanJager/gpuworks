@@ -33,7 +33,7 @@ func TestRegainedLeadershipStartsTheControllerWithFreshMemory(t *testing.T) {
 	c := New(st, nil, nil)
 	now := time.Date(2026, 12, 4, 12, 0, 0, 0, time.UTC)
 	c.now = func() time.Time { return now }
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "earlier-term", NodeID: node.ID, State: store.DeployActive})
+	dep, err := createDeployment(st, &store.Deployment{Name: "earlier-term", NodeID: node.ID, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,23 +118,23 @@ func TestEveryControllerFieldIsTermClassified(t *testing.T) {
 		"imageRefsNotify": true,
 	}
 	outlives := map[string]string{
-		"cacheCopies":          "reseeded from the store by every Run (primeCacheCopyClaims)",
-		"watchingSince":        "set by every Run",
-		"q":                    "replaced by every Run once the earlier one closed it",
-		"cacheQ":               "replaced by every Run once the earlier one closed it",
-		"enginePorts":          "configuration",
-		"retryBackoff":         "configuration",
-		"offlineGrace":         "configuration",
-		"maxAttempts":          "configuration",
-		"startTimeout":         "configuration",
-		"store":                "a dependency",
-		"networks":             "a dependency",
-		"hub":                  "a dependency",
-		"log":                  "a dependency",
-		"servingDial":          "a dependency",
-		"views":                "dependencies",
-		"inferenceNodeHandler": "a dependency",
-		"now":                  "the clock",
+		"cacheCopies":   "reseeded from the store by every Run (primeCacheCopyClaims)",
+		"watchingSince": "set by every Run",
+		"q":             "replaced by every Run once the earlier one closed it",
+		"cacheQ":        "replaced by every Run once the earlier one closed it",
+		"enginePorts":   "configuration",
+		"retryBackoff":  "configuration",
+		"offlineGrace":  "configuration",
+		"maxAttempts":   "configuration",
+		"startTimeout":  "configuration",
+		"store":         "a dependency",
+		"networks":      "a dependency",
+		"hub":           "a dependency",
+		"log":           "a dependency",
+		"servingDial":   "a dependency",
+		"views":         "dependencies",
+		"gates":         "a dependency",
+		"now":           "the clock",
 	}
 	ty := reflect.TypeOf(Controller{})
 	seen := map[string]bool{}

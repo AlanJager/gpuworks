@@ -145,12 +145,21 @@ If submission fails, the error appears on the page with one of the following sta
 | `NODE_REQUIREMENTS_UNMET` | The selected node does not satisfy the deployment's node requirements (labels, vendor, and so on). Select a matching node or adjust the requirements |
 
 <!-- translation-source-sha256: 77ce487427a40545d777f3aaf4965af1b1c557f8f125b6109822e601cdd82914 # Deploy Models and Understand Scheduling Results -->
+
 <!-- translation-source-sha256: 6cfa09824c0d3b553216504929fd6587e9bdeca2c4bf9c0ef6bd66feab35e307 ## Steps -->
+
 <!-- translation-source-sha256: 21cd53b635c29d6251f732378ddd0e8a6a7856b64ab44a9cf3eb8fbb22639351 ### Select a Model and Runtime Scheme -->
+
 <!-- translation-source-sha256: d43c43ea3502d5ba7102dd532ca69e4ea51484a67c75e632520476bdbb1f21bf ### Select a Deployment Shape and Nodes -->
+
 <!-- translation-source-sha256: c960f19cba8cccd68f837ef5f7d531d45d9909fe410e414ab035cf9631035a57 ### Confirm the Launch Configuration, Image, and Weights -->
+
 <!-- translation-source-sha256: 1637f5fe2ef338110d48b27e727afc5590c0d787a0194a27f7e3dc63c23f02ee ### Evaluate and Deploy -->
+
 <!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
+
 <!-- translation-source-sha256: 1a4e1afd2c69c68470bf769500786511b52a9df9f4da82ad578cdb98a0acaaa7 ## Multiple Deployments for the Same Model Name -->
+
 <!-- translation-source-sha256: 5963673547ae5ea82c8ada770ad6eefa882495b28a11a44f1cbb2b75ebb12590 ## Common Issues -->
+
 <!-- translation-localized-code-block: 3f7bcea4babb3aa89f5841e7e49c5ec9ed2447d48c4ddd7fc3ec19b3540848b3 ec505cd5af4bae19eef698a2786536dfd7864a08dbf0655c03da288a7a89e580 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

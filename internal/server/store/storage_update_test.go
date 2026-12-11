@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"reflect"
 	"testing"
@@ -20,7 +21,7 @@ func addStorageCacheReader(t *testing.T, f *storageFixture, state string, sleepL
 		t.Fatal(err)
 	}
 	inst := &Instance{UUID: "reader", DeploymentID: dep.ID, NodeID: f.n1.ID, State: state, SleepLevel: sleepLevel}
-	if err := f.st.CreateInstances([]*Instance{inst}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: file.ID, HostPath: file.Path}}}); err != nil {
+	if err := f.st.CreateInstances(context.Background(), []*Instance{inst}, [][]InstanceModelFile{{{ModelID: f.model.ID, ModelFileID: file.ID, HostPath: file.Path}}}); err != nil {
 		t.Fatal(err)
 	}
 	return inst
@@ -117,8 +118,8 @@ func TestStorageTargetUpdatesKeepLiveReaders(t *testing.T) {
 			patch.Name = &name // A refused target must roll unrelated fields back too.
 			_, err = f.st.UpdateStorage(f.cache.ID, patch)
 			if tc.blocked {
-				var inUse *StorageInUseError
-				if !errors.As(err, &inUse) || !reflect.DeepEqual(inUse.InstanceUUIDs, []string{"reader"}) {
+				var inUse *InUseError
+				if !errors.As(err, &inUse) || !reflect.DeepEqual(referrerUUIDs(inUse, "instance"), []string{"reader"}) {
 					t.Fatalf("update = %v, want only the affected reader", err)
 				}
 				after, err := f.st.StorageByID(f.cache.ID)

@@ -91,14 +91,14 @@ func newMidRequestProxy(t *testing.T, name string, hub Tunneler) (*Proxy, string
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: name, Engine: "vllm", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateInstance(&store.Instance{UUID: name + "-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, err := st.CreateAPIKey(name, 0)
+	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(name, 0)
 	if err != nil {
 		t.Fatal(err)
 	}

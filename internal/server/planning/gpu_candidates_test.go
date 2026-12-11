@@ -37,7 +37,7 @@ func gpuCandidatesFixture(t *testing.T, state, phase, policy string) (*store.Sto
 		t.Fatal(violation)
 	}
 	dep.SetPolicy(p)
-	dep, err = st.CreateDeployment(dep)
+	dep, err = createDeployment(st, dep)
 	if err != nil {
 		t.Fatal(err)
 	}

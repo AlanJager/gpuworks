@@ -42,7 +42,7 @@ func reservedNode(t *testing.T, nnodes int, pd bool) (*store.Store, *store.Node,
 	}
 	chat := &store.Deployment{Name: "chat", ModelID: model.ID, NodeID: node.ID, ServedName: "chat", Engine: "vllm", Sleepable: true, State: "active"}
 	chat.SetPolicy(yieldpolicy.Defaults(yieldpolicy.Idle))
-	chat, err = st.CreateDeployment(chat)
+	chat, err = createDeployment(st, chat)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func reservedNode(t *testing.T, nnodes int, pd bool) (*store.Store, *store.Node,
 	if pd {
 		placement = `{"pd":{"prefill":{"units":[]},"decode":{"units":[]}}}`
 	}
-	other, err := st.CreateDeployment(&store.Deployment{Name: "wide", ModelID: model.ID, NodeID: node.ID, ServedName: "wide", Engine: "vllm", State: "active", NNodes: nnodes, Placement: placement})
+	other, err := createDeployment(st, &store.Deployment{Name: "wide", ModelID: model.ID, NodeID: node.ID, ServedName: "wide", Engine: "vllm", State: "active", NNodes: nnodes, Placement: placement})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestUnitChoiceCountsTheCardsSleepersKeep(t *testing.T) {
 func TestAMultiNodeRankRefusedForASleepersCardNamesIt(t *testing.T) {
 	st, node, chat, _ := reservedNode(t, 2, false)
 	// Card 1 is taken by an awake never instance: only card 0 could serve.
-	if _, err := st.CreateInstance(&store.Instance{UUID: "busy-1", DeploymentID: 99, NodeID: node.ID, State: "running", GPUIndexes: "[1]", NNodes: 1}); err != nil {
+	if _, err := st.CreateInstance(&store.Instance{UUID: "busy-1", DeploymentID: fixtureDeploymentID(t, st), NodeID: node.ID, State: "running", GPUIndexes: "[1]", NNodes: 1}); err != nil {
 		t.Fatal(err)
 	}
 	req := scheduler.Request{WeightBytes: 8 << 30, HeadCount: 8, GPUMemUtil: 0.9, AllowedTPs: []int{1}}

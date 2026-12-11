@@ -19,7 +19,7 @@ func (s *Store) DeploymentNames(ids []uint) (map[uint]DeploymentName, error) {
 		return out, nil
 	}
 	var live []Deployment
-	if err := s.reader().Select("ID", "Name", "ServedName").Where("id IN ?", ids).Find(&live).Error; err != nil {
+	if err := acrossTenants(s.reader()).db.Select("ID", "Name", "ServedName").Where("id IN ?", ids).Find(&live).Error; err != nil {
 		return nil, err
 	}
 	for _, d := range live {

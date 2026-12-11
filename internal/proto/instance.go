@@ -26,6 +26,10 @@ type RequestedFeatures struct {
 	// cache. An agent that predates the field ignores it; the server's
 	// target check is what enforces the backend's vendors.
 	ExternalKVCache bool `json:"external_kv_cache,omitempty"`
+	// CPUWeightOffload: the engine keeps part of the weights in host memory
+	// (vLLM's --cpu-offload-gb above zero). An agent that predates the field
+	// ignores it; the server's target check refuses it first.
+	CPUWeightOffload bool `json:"cpu_weight_offload,omitempty"`
 }
 
 // Names returns the stable capability identifiers represented by the snapshot.
@@ -37,7 +41,7 @@ func (f *RequestedFeatures) Names() []string {
 	for _, entry := range []struct {
 		name    string
 		enabled bool
-	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}} {
+	}{{"engine_sleep", f.EngineSleep}, {"multi_node", f.MultiNode}, {"prefill_decode_disaggregation", f.PD}, {"kv_disk_tier", f.KVDiskTier}, {"pipeline_parallelism", f.PipelineParallel}, {"data_parallelism", f.DataParallel}, {"external_kv_cache", f.ExternalKVCache}, {"cpu_weight_offload", f.CPUWeightOffload}} {
 		if entry.enabled {
 			out = append(out, entry.name)
 		}
@@ -78,10 +82,15 @@ type ResolvedLaunch struct {
 	ShmBytes int64 `json:"shm_bytes,omitempty"`
 	// Resources are the container's CPU and memory limits (ADR 0121); nil
 	// when the launch states none, so such a launch's wire form is unchanged.
-	Resources          *ContainerResources    `json:"resources,omitempty"`
-	Mounts             []MountSpec            `json:"mounts,omitempty"`
-	ModelMount         string                 `json:"model_mount"`
-	HealthPath         string                 `json:"health_path,omitempty"`
+	Resources  *ContainerResources `json:"resources,omitempty"`
+	Mounts     []MountSpec         `json:"mounts,omitempty"`
+	ModelMount string              `json:"model_mount"`
+	HealthPath string              `json:"health_path,omitempty"`
+	// HealthProbe is how readiness reads HealthPath: empty wants 200,
+	// HealthProbeResponds takes any answer below 500. An agent that
+	// predates it wants 200; the server launches it only on an agent that
+	// announces CapHealthProbeResponds.
+	HealthProbe        string                 `json:"health_probe,omitempty"`
 	APIContract        json.RawMessage        `json:"api_contract,omitempty"`
 	PlacementVariables map[string]interface{} `json:"placement_variables,omitempty"`
 

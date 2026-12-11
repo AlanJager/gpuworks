@@ -78,9 +78,9 @@ const originalMonitorDeployment = api.monitorDeployment;
 // never hit a real fetch(); a test that cares about the log stream's own
 // content overrides one or both before rendering.
 const SAFE_LOGS_SEARCH: typeof api.logsSearch = async () => ({ items: [] });
-const SAFE_INSTANCE_EVENTS: typeof api.instanceEvents = async () => cursorPage([]);
+const SAFE_DEPLOYMENT_EVENTS: typeof api.deploymentEvents = async () => cursorPage([]);
 api.logsSearch = SAFE_LOGS_SEARCH;
-api.instanceEvents = SAFE_INSTANCE_EVENTS;
+api.deploymentEvents = SAFE_DEPLOYMENT_EVENTS;
 // The request view and the distribution cards poll on their own; by default
 // they answer with nothing, and the tests about them override these.
 const SAFE_REQUESTS: typeof api.monitorRequests = async (_id, q) => ({ view: q.view, as_of: 0, counts: q.view === "live" ? { waiting: 0, thinking: 0, answering: 0 } : null, requests: [], next_cursor: "" });
@@ -100,7 +100,7 @@ afterEach(() => {
   cleanup();
   api.monitorDeployment = originalMonitorDeployment;
   api.logsSearch = SAFE_LOGS_SEARCH;
-  api.instanceEvents = SAFE_INSTANCE_EVENTS;
+  api.deploymentEvents = SAFE_DEPLOYMENT_EVENTS;
   api.monitorRequests = SAFE_REQUESTS;
   api.monitorDistributions = SAFE_DISTRIBUTIONS;
   api.monitorLatency = SAFE_LATENCY;
@@ -165,6 +165,20 @@ test("the subtitle shows a multi-node deployment as nodes x cards in rank order,
   await waitFor(() => assert.ok(screen.getByRole("heading", { name: "Qwen2.5-7B-Instruct" })));
   assert.ok(screen.getByText(/callable · 4 nodes × 1 GPU · gb10-1, gb10-2, gb10-3, gb10-4 · /));
   assert.equal(screen.queryByText(/TP\d/), null);
+});
+
+test("the log stream opens only the instances the server lists as live", async () => {
+  // A wide range: the second replica was removed, but its logs keep it in
+  // log_instances; live_instances names only the first.
+  api.monitorDeployment = async () => ({ ...deployment, live_instances: ["1111aaaa2222bbbb3333cccc4444dddd"] });
+  api.deploymentEvents = async () => cursorPage([
+    { id: 2, instance_uuid: "1111aaaa2222bbbb3333cccc4444dddd", kind: "state", code: "INSTANCE_STATE_CHANGED", params: { state: "running" }, created_at: new Date(2000).toISOString() },
+    { id: 1, instance_uuid: "5555eeee6666ffff7777000088889999", kind: "residency", code: "INSTANCE_REMOVED", params: { gpus: [0] }, created_at: new Date(1000).toISOString() },
+  ]);
+  renderPage();
+  await waitFor(() => assert.ok(!!screen.queryByRole("link", { name: "[1111aaaa]" }), "the live replica's label opens it"));
+  // A boolean, not the element: a failing assertion would print a whole DOM node.
+  assert.ok(!screen.queryByRole("link", { name: "[5555eeee]" }), "a removed replica's label opens no instance");
 });
 
 test("the merged log stream renders a filter chip for every replica", async () => {

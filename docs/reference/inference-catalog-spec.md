@@ -119,7 +119,7 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `memlock_unlimited` | 可选布尔，缺省 `false`；写成非布尔值（数字、字符串等）会被拒绝 | 为 `true` 时该部署的容器带 `--ulimit memlock=-1:-1`（只对这个容器取消锁定内存上限），给要锁页大块主机内存的引擎用（例如 DeepInfer 用 `cudaHostRegister` 锁住约 197 GB）。部署自己的 `docker_args` 已写 `memlock` 时以部署为准，不重复追加；与主机 RDMA 网络注入的 `memlock` 合并为一条。详见 [锁定内存](deployment-launch-sources.md#锁定内存memlock) |
 | `cpu_limit_millis` / `memory_limit_bytes` | 可选整数，毫核 / 字节；`0` 或不写表示沿用站点默认，`-1` 表示不限，小于 `-1` 报稳定错误码 `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID` | 容器 CPU 上限（CFS 配额，不是绑核）与内存硬上限的模板层；部署自己的值优先。内存上限须容纳引擎整块写入的 CPU 内存层与 CPU 卸载。详见 [容器 CPU 与内存上限](deployment-launch-sources.md#容器-cpu-与内存上限) |
 | `start_timeout_sec` | 可选整数，秒；60–86400（与部署自己的 `start_timeout_sec` 同界），否则报稳定错误码 `CATALOG_START_TIMEOUT_INVALID`；显式写 `0` 等同于不写 | 该档位实例的启动健康检查预算，给首次启动要转换权重、预热缓存、耗时数十分钟的配方用。它是启动等待上限的模板一步（来源 `template`）：集群默认 → 模板 → 引擎等待上限抬高 → 部署的 `start_timeout_sec`，顺序与规则见 [启动等待上限](deployment-launch-sources.md#启动等待上限)。随档位快照保存，之后改模板不影响已有部署 |
-| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；`--privileged`、`--pid` 不拒绝，部署评估时给出警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；取得宿主访问的项（`--privileged`、`--pid`、`--cap-add=SYS_PTRACE` 等，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)）在模板层不拒绝（模板只有平台管理员能写），部署评估时逐项警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | 可选，至多 8 项；`name` 为 1–32 个小写字母、数字或 `-`（首尾不为 `-`），spec 内唯一；`mount_path` 为容器绝对路径、规整、不是 `/`，与 spec 的其他容器路径不重叠（[一个容器路径空间](#模板与平台的分工)）；`limit_bytes` 为字节数，> 0 且 ≤ 64 TiB（`1<<46`）；`retain` 只能是 `deployment`，缺省时导入写回 | 平台为部署在它运行的每个节点上保留的可写主机目录，见 [dirs：托管的可写目录](#dirs托管的可写目录) |
 | `gpus` | 必填 | 见下 |
 | `args` | 字符串数组 | 进入引擎命令行，支持 `${VAR}` [变量展开](#变量展开)；部署时按参数字典拆分（见下） |
@@ -597,7 +597,7 @@ api:
     - {name: seconds, kind: number}
     - {name: size, kind: select, options: [640x360, 1280x720]}
     - {name: input_reference, kind: image, encoding: data_url}
-    example_input:                # 可选：文本主输入（prompt / input / query；chat 为 message）的可用示例值
+    example_input:                # 可选：主输入的可用示例值（prompt / input / query；chat 为 message；decide 为 state / questions）
       prompt: "A sunrise over mountains"
 ```
 
@@ -610,11 +610,17 @@ api:
 `openai.video.generate` 在 `/v1/videos` 上必须 `async`、在 `/v1/videos/sync`
 上必须 `sync`；`openai.audio.speech` 除 `/v1/audio/speech` 外还可声明 `/v1/audio/generate`
 （vllm-omni 给 Stable Audio 这类文生音频模型的路由，请求与响应形状相同，它们的
-`/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model`。
+`/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model` 或本操作的主输入名。`kind` 取 `text`、`number`、`select`、`json`、`audio`、`image`、`file`；媒体类（`audio` / `image` / `file`）必须指定 `encoding`（`data_url` 或 `multipart`），还可选填 `max_bytes`（单文件字节上限）与 `formats`（`[{mime, extensions[]}]`，限制浏览器选择器并将空/别名 MIME 归一到声明的规范 `mime`）。`audio`、`image`、`file`、`select` 可设 `multiple: true` 表示数组字段，并可选配 `max_items`（正整数条数上限）；多值 `select` 还可用 `defaults_by_count`（按条目数 `1..N` 给出每项默认值的二维数组，与 `default` 互斥，如单段默认 `[input]`、双段默认 `[reference, comparison]`）。
 
 `example_input` 给需要特定格式的模型（如 `pfnet/plamo-2-translate` 的标签提示词）提供一个能直接跑通的值：
 模板页「调用方法」的 curl / Python 示例和试验场各页面的初始输入用它代替通用示例，按原样保留（多行、结尾换行都不改）。
-它只影响示例和初始值，从不改写实际请求；键只能是该操作的文本主输入，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。示例同时带上 `request_defaults`。
+它只影响示例和初始值，从不改写实际请求；通常以该操作的文本主输入为键，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。`systemone.decide` 接受 `state`（状态字符串）与 `questions`（问题映射的无重复键 JSON 字符串，Choice 候选项保持声明顺序；仅声明 `questions` 未声明 `state` 时，示例的 `state` 置为空字符串，且必填多值 `audio` 输入自动附带合法最小 WAV 占位 Data URL）。示例同时带上 `request_defaults`。
+
+`openai.audio.speech` 还可为 `inputs` 中声明的 `text`、`select` 或 `audio` 字段指定示例值，例如 `voice: casual_female`。
+`data_url` 音频用 `"@reference.wav"` 这样的本地 WAV 文件名，执行示例前准备一段几秒长的清晰人声 WAV。仅在所用模型和 runner 支持参考音频时使用此字段。curl 示例用 `python3` 编码文件，Python 示例在发送前完成同一转换。
+
+本地 WAV 文件名仅适用于单值音频输入。两个示例默认将合成音频保存到 `speech.wav`。显式指定受支持的 `response_format` 时，文件扩展名与格式一致，例如 `speech.pcm`。其他格式使用 `speech.audio`。如果这个名字与参考文件冲突，示例会使用带数字后缀的文件名。若输出文件已存在，请先修改示例中的 `output` 路径。
+这些字段的示例值只写入调用示例，试验场输入与 API 请求默认值由各自的契约字段决定。部署和试验场的语音示例可以从所选模板补齐缺失的音色示例，模型已有的音色示例和默认值优先。
 
 `request_defaults` 在试验场里按页面合并（[ADR 0015](../adr/0015-playground-request-composition.md)）：表单类页面把它固定合并进请求；对话页用它初始化参数面板，面板有的项勾选并填入，其余写进「额外参数」，用户可以改。它不改写直接调用 API 的请求，服务端默认采样写在引擎参数里（vLLM 用 `--override-generation-config`）。
 
@@ -624,6 +630,39 @@ api:
 `input_modalities`）写入该模型，作为它的初始操作；部署页、Playground 及其代理只读模型上的
 操作。模型已有的非空操作不会被后续部署覆盖，但登记模型时按仓库任务推断出的、只有类型的操作视为未配置，会被模板声明替换；空列表（包括在模型页显式清空成的 `[]`）会由下一次部署且声明了操作的模板补齐。
 预览（evaluate）不写模型。
+
+### api.routes：callable 引擎的自带接口
+
+`engine: callable` 的服务若有自己的 HTTP 接口（路径不在 `/v1` 下，或不是上面任何一种操作），用 `routes` 声明，不必在容器里再写一层路径映射（[ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)）。`api` 段可以只有 `routes`、没有 `operations`。
+
+```yaml
+api:
+  health_probe: responds           # 可选：健康路径回 2xx–4xx 即就绪，适合没有健康接口的服务
+  routes:
+  - name: inference                # 档位内唯一，lower_snake
+    path: /api/v4/bianque-inference  # 客户端调用的路径
+  - name: inference_v1             # 也可以在 /v1 下给一个别名，按模型名调用
+    path: /v1/bianque-inference
+    upstream: /api/v4/bianque-inference  # 引擎上的路径；缺省同 path
+  - name: threshold
+    path: /api/v4/bianque-threshold
+    methods: [GET, POST]           # 缺省 [POST]
+  - name: files                    # 前缀路由：/files/a/b → /data/a/b
+    path: /files/*
+    upstream: /data/*
+    methods: [GET]
+```
+
+- 每个部署都可以经自己的地址调用：`/serve/<服务名><path>`，例如 `POST /serve/bianque/api/v4/bianque-inference`；服务名里的 `/` 写成 `%2F`。`path` 在 `/v1/` 下的路由，在共享地址 `/v1` 上同样可用（按模型名选部署）。地址与错误码见 [OpenAI 兼容网关的部署地址](openai-gateway.md#部署地址)。
+- 只放行声明过的路径；部署地址下，没声明的路径中只有 `/v1/...` 可达。
+- 路径只能用 URL 中不需转义的字符（不含 `$`、`!`），不能有空段、`.`、`..`、`?`、`#`；`*` 只能作为结尾的 `/*`，且 `path` 与 `upstream` 要么都是前缀、要么都不是。同一档位内名字、路径不重复。精确匹配优先，否则取最长前缀；前缀之后含 `.` 或 `..` 段的路径不匹配。
+- 不能声明平台路径（如 `/v1/chat/completions`、`/v1/models`、`/v1/tokenize`、`/v1/responses`）；这些要用 `operations`。前缀路由在运行时也不会匹配平台路径。
+- 只有 `engine: callable` 可以写 `routes`，其他引擎写了，导入时报错。
+- 路由上的请求按原样转发：网关不读也不改请求体（`model`、`priority` 等字段原样送达）和回复，照常选副本、重试、记账和留请求记录，token 用量记为未知。
+- 路由以部署创建时的模板快照为准：改模板后要更新部署才生效。
+- 只有路由、没有操作的部署没有服务端健康检查，也不出现在试验场和评测里。部署详情的「调用示例」给出第一条路由在部署地址上的 curl 与 Python 写法。
+
+`health_probe: responds` 让就绪探测对健康路径（`health_endpoint`，缺省 `/health`）的任何 2xx–4xx 应答都算就绪，5xx 与连不上不算：服务的 HTTP 端开始应答（哪怕回 404）即就绪。这比只检查端口可靠，但仍可能早于服务内部加载完成，有就绪接口时应写 `health_endpoint`。用到它的部署只会调度到支持该探测的 agent，较旧的 agent 所在节点会给出 `agent_capability_missing`（能力 `launch.health_probe_responds`），升级 agent 即可。
 
 ### api.tokenizer_ref：独立 Tokenizer 来源
 
@@ -817,7 +856,7 @@ performance_tradeoffs:
 | 警告码 | 触发条件 | 后果 |
 |---|---|---|
 | `CATALOG_CALLABLE_METRICS_UNDECLARED` | `engine: callable` 且没有 `api.metrics` | 监控中心没有该档位的引擎指标，除非引擎的 `/metrics` 恰好用 vLLM / SGLang 的指标名（见[为推理模板声明引擎指标](../how-to/declare-engine-metrics.md)） |
-| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` 且没有 `api.health_endpoint` | 就绪探测用默认的 `/health`；`vllm` / `sglang` 的 `/health` 是引擎自带的，不提示 |
+| `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` 且既没有 `api.health_endpoint` 也没有 `api.health_probe` | 就绪探测用默认的 `/health`；`vllm` / `sglang` 的 `/health` 是引擎自带的，不提示 |
 | `CATALOG_ARG_PASSED_THROUGH` | `args` 里某个字典参数的值字典读不出来（`params.flag` / `value` / `key`） | 原样传给引擎；部署表单和显存估算看不到这个值 |
 | `CATALOG_DISPLAY_PROFILE_RETIRED` | spec 还写着 `display_profile` 或 `gpus.display_target` | 这两个字段已被忽略，界面显示的是 `display_name_zh_cn` / `display_name_en`（都没有时显示 `name`） |
 | `CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT` | spec 写了 `performance_tradeoffs` | 已校验但不保留：平台只读取内置目录里的理由（见 [performance_tradeoffs](#performance_tradeoffs降速参数的理由)） |

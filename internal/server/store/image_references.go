@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/pullref"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // imageReferenceBatch bounds one IN list. SQLite allows 32766 parameters; a
@@ -23,18 +24,35 @@ func (s *Store) ImageReferenceCounts(refs []string) (map[string]int, error) {
 }
 
 func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
-	out := map[string]int{}
+	kinds, err := imageReferenceKinds(db, refs)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]int, len(kinds))
+	for ref, k := range kinds {
+		out[ref] = k.Deployments + k.Instances + k.Models
+	}
+	return out, nil
+}
+
+// imageReferences are an image ref's references by kind.
+type imageReferences struct{ Deployments, Instances, Models int }
+
+// imageReferenceKinds is imageReferenceCounts by kind: the same three
+// grouped queries per batch of refs.
+func imageReferenceKinds(db *gorm.DB, refs []string) (map[string]imageReferences, error) {
+	out := map[string]imageReferences{}
 	type refCount struct {
 		Ref   string `gorm:"column:ref"`
 		Count int    `gorm:"column:n"`
 	}
 	for start := 0; start < len(refs); start += imageReferenceBatch {
 		batch := refs[start:min(start+imageReferenceBatch, len(refs))]
-		for _, query := range []*gorm.DB{
-			db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
-			db.Table("instances").Select("image AS ref, COUNT(*) AS n").
+		for kind, query := range []*gorm.DB{
+			acrossTenants(db).db.Table("deployments").Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
+			acrossTenants(db).db.Table("instances").Select("image AS ref, COUNT(*) AS n").
 				Where("image IN ? AND state NOT IN ?", batch, proto.InstanceFinishedStates()).Group("image"),
-			db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
+			acrossTenants(db).db.Table("models").Select("image_versions.image_ref AS ref, COUNT(*) AS n").
 				Joins("JOIN image_versions ON image_versions.id = models.image_id").
 				Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
 		} {
@@ -43,7 +61,16 @@ func imageReferenceCounts(db *gorm.DB, refs []string) (map[string]int, error) {
 				return nil, err
 			}
 			for _, row := range rows {
-				out[row.Ref] += row.Count
+				k := out[row.Ref]
+				switch kind {
+				case 0:
+					k.Deployments += row.Count
+				case 1:
+					k.Instances += row.Count
+				default:
+					k.Models += row.Count
+				}
+				out[row.Ref] = k
 			}
 		}
 	}
@@ -62,7 +89,7 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 	// System rows are bounded by the manifest size, so reading them all and
 	// taking the difference in memory beats a NOT IN over every seen ref.
 	var official []Image
-	if err := s.db.Select("id", "image_ref", "series_id", "deprecated", "deprecated_since", "auto_select", "registry_sources").Where("source = ?", "official").Find(&official).Error; err != nil {
+	if err := s.db.Select("id", "image_ref", "series_id", "deprecated", "deprecated_since", "auto_select", "registry_sources", "vllm_omni", "registry_digest").Where("source = ?", "official").Find(&official).Error; err != nil {
 		return 0, 0, err
 	}
 	missing := make([]Image, 0, len(official))
@@ -107,10 +134,13 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 	}
 	var retained []uint
 	var retainedRefs []string
-	var deprecateIDs, deleteIDs []uint
+	var deprecateIDs, deleteIDs, withdrawnEvidence []uint
 	var deprecatedRefs, deletedRefs []string
 	seriesIDs := map[uint]struct{}{}
 	for _, row := range missing {
+		if row.VLLMOmni != nil || row.RegistryDigest != "" {
+			withdrawnEvidence = append(withdrawnEvidence, row.ID)
+		}
 		var mirrors []string
 		if row.RegistrySources != "" {
 			if err := json.Unmarshal([]byte(row.RegistrySources), &mirrors); err != nil {
@@ -176,6 +206,14 @@ func (s *Store) ReconcileMissingOfficialImages(seen map[string]struct{}, since s
 				return err
 			}
 		}
+		// Withdrawn releases may still be resolvable by tag for existing users.
+		// Their Omni evidence belongs to the previous catalog.
+		for start := 0; start < len(withdrawnEvidence); start += imageReferenceBatch {
+			batch := withdrawnEvidence[start:min(start+imageReferenceBatch, len(withdrawnEvidence))]
+			if err := tx.Model(&Image{}).Where("id IN ?", batch).Updates(map[string]any{"vllm_omni": nil, "registry_digest": ""}).Error; err != nil {
+				return err
+			}
+		}
 		if len(affectedSeries) == 0 {
 			return nil
 		}
@@ -226,4 +264,21 @@ func imageVersionsPresentOnNodes(db *gorm.DB, rows []Image) (map[uint]bool, erro
 		}
 	}
 	return out, nil
+}
+
+// imageInUse is IMAGE_IN_USE for the references of one or more image refs,
+// summed by kind; nil when there are none.
+func imageInUse(kinds map[string]imageReferences) *InUseError {
+	var sum imageReferences
+	for _, k := range kinds {
+		sum.Deployments += k.Deployments
+		sum.Instances += k.Instances
+		sum.Models += k.Models
+	}
+	if sum == (imageReferences{}) {
+		return nil
+	}
+	return &InUseError{Code: messages.ErrorImageInUse, Referrers: []ReferrerGroup{
+		{Kind: "deployment", Count: sum.Deployments}, {Kind: "instance", Count: sum.Instances}, {Kind: "model", Count: sum.Models},
+	}, Fallback: "The image is still referenced by a deployment, an unfinished instance, or a model. Delete those references first.", Err: ErrReferenced}
 }

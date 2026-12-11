@@ -22,8 +22,10 @@ type ConsoleManifest struct {
 
 // ConsolePlatform is a limit on the whole server.
 type ConsolePlatform struct {
-	// Access is read_only (pages show, changes are refused) or locked
-	// (pages show, changes and inference are refused).
+	// Access is growth_refused (pages and features work; new nodes,
+	// deployments and scale-ups, and starts and restarts that place
+	// instances anew, are refused), read_only (pages show, changes are
+	// refused) or locked (pages show, changes and inference are refused).
 	Access string `json:"access"`
 	// Link is the console page where an administrator lifts the limit
 	// (absent for anyone else), and

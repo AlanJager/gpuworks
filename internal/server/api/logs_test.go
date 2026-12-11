@@ -62,7 +62,7 @@ func newLogtailHandlers(t *testing.T, open func(nodeUUID, ref string) (net.Conn,
 	if err != nil {
 		t.Fatal(err)
 	}
-	deployment, err := st.CreateDeployment(&store.Deployment{Name: "logs", ServedName: "logs-served", State: "active"})
+	deployment, err := createDeployment(st, &store.Deployment{Name: "logs", ServedName: "logs-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,65 @@ func TestInstanceLogsStreamsTheAgentLines(t *testing.T) {
 	if rec.Code != http.StatusOK || rec.Header().Get("Content-Type") != "text/event-stream" || rec.Header().Get("Retry-After") != "" {
 		t.Fatalf("status = %d, headers %v", rec.Code, rec.Header())
 	}
-	if got, want := rec.Body.String(), "data: first\n\ndata: second\n\n"; got != want {
+	// An agent that writes no end frame (an older one, or a stream cut off)
+	// ends with a reason the console may follow again after.
+	want := "data: first\n\ndata: second\n\n" +
+		"event: end\ndata: " + `{"code":"LOG_STREAM_ENDED","error":"the live log ended without a reason; following again","retry":true}` + "\n\n"
+	if got := rec.Body.String(); got != want {
 		t.Fatalf("body = %q, want %q", got, want)
+	}
+}
+
+// agentStream is the agent's side of a logtail stream: what it writes, then
+// the end of the stream.
+func agentStream(body string) func(string, string) (net.Conn, error) {
+	return func(string, string) (net.Conn, error) {
+		server, client := net.Pipe()
+		go func() {
+			_, _ = server.Write([]byte(body))
+			_ = server.Close()
+		}()
+		return client, nil
+	}
+}
+
+// The agent's end frame becomes the stream's last event: its code and
+// parameters, and whether the console follows again, which the server
+// decides per code (GWKS-895). Escaped container lines arrive as written.
+func TestInstanceLogsEndsWithTheAgentsReason(t *testing.T) {
+	frame := func(end proto.LogtailEnd) string {
+		var b bytes.Buffer
+		if err := proto.WriteLogtailEnd(&b, end); err != nil {
+			t.Fatal(err)
+		}
+		return b.String()
+	}
+	var lines bytes.Buffer
+	esc := proto.NewLogtailEscaper(&lines)
+	_, _ = esc.Write([]byte("ready\n\x1e{\"code\":\"LOG_FOLLOW_BROKEN\"}\n"))
+	for _, tc := range []struct {
+		end  proto.LogtailEnd
+		want string
+	}{
+		{proto.LogtailEnd{Code: proto.ErrorLogFollowBroken, Runtime: "docker", Restarts: 3},
+			`{"code":"LOG_FOLLOW_BROKEN","error":"the docker log reader for the container ended 3 times in a row while the container runs; its log may be damaged, recreate the instance","params":{"restarts":3,"runtime":"docker"},"retry":false}`},
+		{proto.LogtailEnd{Code: proto.ErrorLogFollowContainerStopped},
+			`{"code":"LOG_FOLLOW_CONTAINER_STOPPED","error":"the instance's container is not running","retry":false}`},
+		{proto.LogtailEnd{Code: proto.ErrorLogFollowUnavailable, Runtime: "nerdctl"},
+			`{"code":"LOG_FOLLOW_UNAVAILABLE","error":"the container's log could not be opened through nerdctl","params":{"runtime":"nerdctl"},"retry":true}`},
+		// A code of a newer agent: shown as it is, followed again.
+		{proto.LogtailEnd{Code: proto.ErrorLogFollowNoRuntime},
+			`{"code":"LOG_FOLLOW_NO_RUNTIME","error":"the node has no container runtime configured","retry":true}`},
+		{proto.LogtailEnd{Code: "LOG_FOLLOW_SOMETHING_NEW"},
+			`{"code":"LOG_FOLLOW_SOMETHING_NEW","error":"the log stream ended: LOG_FOLLOW_SOMETHING_NEW","retry":true}`},
+	} {
+		t.Run(tc.end.Code, func(t *testing.T) {
+			h, _ := newLogtailHandlers(t, agentStream(lines.String()+frame(tc.end)))
+			rec := serveInstanceLogs(h, "inst-logs")
+			want := "data: ready\n\ndata: \x1e{\"code\":\"LOG_FOLLOW_BROKEN\"}\n\n" + "event: end\ndata: " + tc.want + "\n\n"
+			if got := rec.Body.String(); got != want {
+				t.Fatalf("body\n%q\nwant\n%q", got, want)
+			}
+		})
 	}
 }

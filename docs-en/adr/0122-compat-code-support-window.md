@@ -1,6 +1,6 @@
 # ADR 0122: Compatibility Code Is Kept for an N-2 Support Window, Each Site Carries a `compat: until` Marker, and a Check Enforces It
 
-Date: 2026-12-04 · Status: Proposed (GWKS-458; on 2026-12-04 the product owner decided an N-2 support window with markers enforced by a check; revises the "lasting boundary" item on older-agent compatibility in the Trade-offs of [ADR 0067](0067-runtime-outcomes-as-codes.md))
+Date: 2026-12-04 · Status: Accepted (2026-12-04, GWKS-458; on 2026-12-04 the product owner decided an N-2 support window with markers enforced by a check; revises the "lasting boundary" item on older-agent compatibility in the Trade-offs of [ADR 0067](0067-runtime-outcomes-as-codes.md))
 
 ## Background
 
@@ -100,10 +100,16 @@ The check is merged only after it passes on master with every known site marked 
   That rule and the registry check in `package_release.sh` are both new rules.
 - The older-agent item in the Trade-offs of ADR 0067 is revised as in decision 7; this PR adds the revision note to ADR 0067 as well.
 
-<!-- translation-source-sha256: 64c07c1281ca454b8c385559de6b5681ef84c8ccbe2bcd27a1d638b42f8628f0 # ADR 0122: Compatibility Code Is Kept for an N-2 Support Window, Each Site Carries a `compat: until` Marker, and a Check Enforces It -->
+<!-- translation-source-sha256: 8535a9e89fdc189906532b8fd0ee4a09d9cd22d9d352a381266a25939799ee5c # ADR 0122: Compatibility Code Is Kept for an N-2 Support Window, Each Site Carries a `compat: until` Marker, and a Check Enforces It -->
+
 <!-- translation-source-sha256: fcf8a9e2260dcb59e819dfea052bf2606d5e9dc5db2e994d092d983b8257c4cf ## Background -->
+
 <!-- translation-source-sha256: 8f9673bdebcb6012dd5a60dfb3736f873193d1f56f9a0eafe2d04974ecf7c360 ## Decision -->
+
 <!-- translation-source-sha256: 210484511d36f2ea03a07a1b425851e05fffde272dc6a8e9dfd1d5d4d6387187 ## What This ADR Does Not Do -->
+
 <!-- translation-source-sha256: 7fe980544f0633f587c80a9c9c7760366f8da6cb5c32094fb78fe6d93566dc86 ## Trade-offs -->
+
 <!-- translation-source-sha256: 84da071082621cc413946d4432ef697be62fccc16eb9d3d26f21923937bca2eb ## Verification -->
+
 <!-- translation-source-sha256: e9142b48a2ac6cfbb05111a606eb1dd22a50a82fbb6fb2662e38ea9a5a9a3bbf ## Consequences -->

@@ -20,6 +20,7 @@ const (
 	ReasonLaunchFeaturesUnknown              = "launch_features_unknown"
 	ReasonRuntimeUnreported                  = "runtime_unreported"
 	ReasonAcceleratorFeatureUnsupported      = "accelerator_feature_unsupported"
+	ReasonDGPUQuotaImageUnsupported          = "dgpu_quota_image_unsupported"
 	ReasonAcceleratorDeviceSelectionRequired = "accelerator_device_selection_required"
 	ReasonServingUnavailable                 = "serving_unavailable"
 	ReasonDtypeUnsupported                   = "dtype_unsupported"
@@ -97,12 +98,19 @@ const (
 	// the replica is placed again later. Only a provider.ReservationRefusedError
 	// is recorded so; a failure on this side fails the reconcile.
 	ReasonExternalResourceUnavailable = "external_resource_unavailable"
-	ReasonTopologyNVLink              = "topology_nvlink"
-	ReasonTopologyNUMA                = "topology_numa"
-	ReasonTopologyCross               = "topology_cross"
-	ReasonTopologySingle              = "topology_single"
-	ReasonPacking                     = "packing"
-	ReasonTightFit                    = "tight_fit"
+	// ReasonCountLimitReached: the generation would take its tenant past a
+	// count limit an extension pushed ({dimension}, {gpu_model} for a
+	// limit of one GPU model, {level}, {limit}, {used}, {asked}; ADR 0102
+	// decision 3.2); nothing was started or reserved, and the replica waits
+	// until the tenant holds less or the limit rises. What runs is never
+	// stopped to make room.
+	ReasonCountLimitReached = "count_limit_reached"
+	ReasonTopologyNVLink    = "topology_nvlink"
+	ReasonTopologyNUMA      = "topology_numa"
+	ReasonTopologyCross     = "topology_cross"
+	ReasonTopologySingle    = "topology_single"
+	ReasonPacking           = "packing"
+	ReasonTightFit          = "tight_fit"
 	// ReasonPlacementPreference: the catalog's placement contract ranked this
 	// candidate above the others it accepted ({preference}, {count}). Emitted
 	// only when the contract stated a non-zero preference.
@@ -191,3 +199,16 @@ const (
 	// read-only, so nothing can be put there.
 	ReasonStorageDisabled = "storage_disabled"
 )
+
+// CardsTaken reports whether a node's refusal is for want of cards that
+// instances on it hold: none free, too few empty or shared, none with the
+// memory left, or the card a whole-card grant took. Cards given back by an
+// instance that leaves the node can lift it; nothing else about the node
+// changes.
+func CardsTaken(code string) bool {
+	switch code {
+	case ReasonNoFreeGPU, ReasonNoFit, ReasonInsufficientEmptyGPUs, ReasonInsufficientSharedGPUs, ReasonGPUWholeAllocated:
+		return true
+	}
+	return false
+}

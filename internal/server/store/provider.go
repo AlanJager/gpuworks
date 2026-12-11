@@ -375,15 +375,7 @@ func (s *Store) SetBusinessSetting(ctx context.Context, key SettingKey, value st
 		return ErrInternalSchedulingSetting
 	}
 	started := time.Now().UTC()
-	err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
-		st := Setting{Key: string(key), Value: value, UpdatedAt: time.Now().UTC()}
-		if err := tx.Save(&st).Error; err != nil {
-			return err
-		}
-		return saveUnpublishedNotification(tx, CommittedNotification{
-			RequestKey: settingNotifyKey(string(key)), ResourceID: string(key), Topic: "setting", Reason: "updated",
-		})
-	})
+	err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error { return saveBusinessSetting(tx, key, value) })
 	s.logSettingWriteDiagnostic(ctx, "transaction_returned", started, err)
 	if err != nil || s.Bus == nil {
 		return err
@@ -392,6 +384,17 @@ func (s *Store) SetBusinessSetting(ctx context.Context, key SettingKey, value st
 	s.Bus.PublishChange("setting", string(key), "updated")
 	s.logSettingWriteDiagnostic(ctx, "post_commit_notify_call_returned", started, nil)
 	return nil
+}
+
+// saveBusinessSetting writes the row and the notification it owes in tx.
+func saveBusinessSetting(tx *gorm.DB, key SettingKey, value string) error {
+	st := Setting{Key: string(key), Value: value, UpdatedAt: time.Now().UTC()}
+	if err := tx.Save(&st).Error; err != nil {
+		return err
+	}
+	return saveUnpublishedNotification(tx, CommittedNotification{
+		RequestKey: settingNotifyKey(string(key)), ResourceID: string(key), Topic: "setting", Reason: "updated",
+	})
 }
 
 // DeleteSetting removes a setting. Deleting an absent key succeeds, so callers
@@ -477,17 +480,19 @@ func (s *Store) AccountInstances(providerID uint) ([]ProviderInstance, error) {
 // query, keyed by provider id; an account without any is absent.
 func (s *Store) AccountInstanceCounts() (map[uint]int, error) {
 	var rows []struct {
-		ProviderID uint
-		Instances  int
+		ProviderID    uint
+		InstanceCount int
 	}
+	// The count is not named instances: that is a tenant-owned table's
+	// name, which the tenant check reads as a read of it.
 	err := accountInstances(s.reader().Model(&ProviderInstance{})).
-		Select("provider_id, COUNT(*) AS instances").Group("provider_id").Scan(&rows).Error
+		Select("provider_id, COUNT(*) AS instance_count").Group("provider_id").Scan(&rows).Error
 	if err != nil {
 		return nil, err
 	}
 	out := make(map[uint]int, len(rows))
 	for _, r := range rows {
-		out[r.ProviderID] = r.Instances
+		out[r.ProviderID] = r.InstanceCount
 	}
 	return out, nil
 }

@@ -20,6 +20,11 @@ type SecurityPolicy struct {
 	// unless an administrator says otherwise: how many keys exist is no
 	// longer what decides it.
 	InferenceOpenAccess bool `json:"inference_open_access"`
+	// ContainerHostAccess lets a deployment's own container options take host
+	// access: the docker args and protected host mounts of ADR 0129. Off by
+	// default, so they are refused unless an administrator allows them; a
+	// value written before the field existed reads as off.
+	ContainerHostAccess bool `json:"container_host_access"`
 }
 
 // SecurityPolicy returns restrictive defaults when the setting is absent,

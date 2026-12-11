@@ -5,8 +5,8 @@ import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import { api, type InstanceEvent, type LogEntry } from "../api";
 import { ansiToSegments, decodeLogEvent, ReplayOverlap } from "./logStream";
-import { openLiveStream } from "../liveStream";
-import { apiResponseError } from "../apiError";
+import { openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
+import { apiResponseError, productMessageText } from "../apiError";
 import { formatTimeShort } from "../i18n/datetime";
 import { instanceEventText, phaseSummaryText } from "./instanceEvents";
 import { mergeLiveSystemLines, mergeSystemLines, type TimelineLogInput } from "./instanceTimeline";
@@ -56,8 +56,12 @@ export function LogStream({
   const [truncated, setTruncated] = useState(false);
   // A dropped stream and one the server refused for a while are retried
   // (the server's Retry-After decides which refusals pass); any other refusal
-  // ends it. Both are shown so a closed stream never looks like an idle one.
-  const [streamState, setStreamState] = useState<"open" | "retrying" | "failed">("open");
+  // ends it, and so does an end the server says not to follow again from
+  // (the container stopped, or its runtime log reader keeps ending). Each is
+  // shown, with the server's reason when it gave one, so a closed stream
+  // never looks like an idle one.
+  const [streamState, setStreamState] = useState<LiveStreamState>("open");
+  const [streamEnd, setStreamEnd] = useState<LiveStreamEnd | undefined>();
   const [streamAttempt, setStreamAttempt] = useState(0);
   const preRef = useRef<HTMLPreElement>(null);
   const uuidRef = useRef(uuid);
@@ -173,8 +177,10 @@ export function LogStream({
         window.clearTimeout(quiet);
         quiet = overlap.comparing ? window.setTimeout(endReplay, REPLAY_QUIET_MS) : undefined;
       },
-      onState: (state, refusal) => {
+      endEvent: "end",
+      onState: (state, refusal, end) => {
         setStreamState(state);
+        if (state !== "open") setStreamEnd(end);
         // A refusal for a lost login signs the console out like any other answer.
         if (refusal) void apiResponseError(refusal, "");
       },
@@ -261,8 +267,8 @@ export function LogStream({
         {!historical && streamState !== "open" && (
           <>
             <SystemLine>
-              {t(streamState === "failed" ? "instance.log.streamFailed" : "instance.log.streamRetrying")}
-              {streamState === "failed" && (
+              {streamStatusText(t, tCommon, streamState, streamEnd)}
+              {(streamState === "failed" || streamState === "ended") && (
                 <>
                   {" "}
                   <button
@@ -331,4 +337,13 @@ function SystemLine({ children }: { children: React.ReactNode }) {
       {children}
     </span>
   );
+}
+
+// streamStatusText says what the live stream is doing, with the reason the
+// server gave for ending it when there is one.
+function streamStatusText(t: TFunction<"deployments">, tCommon: TFunction<"common">, state: LiveStreamState, end: LiveStreamEnd | undefined): string {
+  if (state === "failed") return t("instance.log.streamFailed");
+  if (!end) return t("instance.log.streamRetrying");
+  const reason = productMessageText(tCommon, { code: end.code, params: end.params, message: end.error });
+  return t(state === "ended" ? "instance.log.streamEnded" : "instance.log.streamRetryingBecause", { reason });
 }

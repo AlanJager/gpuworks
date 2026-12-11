@@ -65,7 +65,7 @@ func newRunSlotsRig(t *testing.T) (rig *priorityRig, entered chan struct{}, rele
 		{"run", "sglang", launchSpec(t, "python3", "-m", "sglang.launch_server", "--model-path", "/models/m", "--max-running-requests=32")},
 		{"bare", "vllm", launchSpec(t, "vllm", "serve", "/models/m")},
 	} {
-		dep, err := st.CreateDeployment(&store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active"})
+		dep, err := createDeployment(st, &store.Deployment{Name: d.name, ModelID: model.ID, NodeID: node.ID, ServedName: d.name, Engine: d.engine, State: "active"})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,7 +85,7 @@ func TestCandidatesCarryTheirRunSlots(t *testing.T) {
 	want := map[string]int{"seq": 64, "run": 32, "bare": 0}
 	// From the route snapshot.
 	for name, slots := range want {
-		deps, ok := rig.p.routes.snapshot(name)
+		deps, ok := rig.p.routes.snapshot(store.DefaultTenantID, name)
 		if !ok || len(deps) != 1 || len(deps[0].candidates) != 1 {
 			t.Fatalf("%s is not routed with one candidate: %v", name, deps)
 		}

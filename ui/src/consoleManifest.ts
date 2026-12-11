@@ -35,12 +35,14 @@ export interface ConsoleBanner {
 }
 
 /**
- * ConsolePlatform is a limit on the whole server. Both show every page:
- * read_only refuses changes, locked refuses changes and inference. link is
- * the page that lifts it, present for an administrator only.
+ * ConsolePlatform is a limit on the whole server. All show every page:
+ * growth_refused refuses what grows the server (the server decides which
+ * requests those are; every page and feature works), read_only refuses
+ * changes, locked refuses changes and inference. link is the page that
+ * lifts it, present for an administrator only.
  */
 export interface ConsolePlatform {
-  access: "read_only" | "locked";
+  access: "growth_refused" | "read_only" | "locked";
   link?: string;
   // What the control that opens link says; absent leaves the console's own wording.
   action?: ProductMessage;
@@ -56,7 +58,8 @@ export interface ConsoleManifest {
   platform?: ConsolePlatform;
   // The core actions ("deployments.create", ...) the viewer may take now,
   // computed by the server (its role ceiling less the action restrictions),
-  // for hiding the entries it may not use; no page reads it yet.
+  // for hiding the entries it may not use (a nav item's action, through
+  // useConsoleActions: the tenants page reads tenants.manage).
   actions: string[];
 }
 

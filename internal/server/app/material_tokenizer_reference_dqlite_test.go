@@ -28,7 +28,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 	defer cancel()
 	f, _, _ := newAliasBootstrapMaterialFixture(t, ctx, []string{"127.0.0.1", "127.0.0.2", "127.0.0.3"})
 	pass := func(i int, installed string) error {
-		return replicateRequiredMaterials(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], installed, installed == "", func() {}, enrollmentNativeLog())
+		return replicateRequiredMaterials(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], installed, installed == "", enrollmentNativeLog())
 	}
 	pointer := func(i int) store.MaterialManifestRecord {
 		t.Helper()
@@ -54,11 +54,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 			t.Fatalf("member %d lost its readiness proof: ready=%v err=%v", i, ok, err)
 		}
 	}
-	for i := range f.bundles {
-		if err := pass(i, ""); err != nil {
-			t.Fatalf("initial publication of member %d: %v", i, err)
-		}
-	}
+	publishSetupManifests(t, len(f.bundles), func(i int) error { return pass(i, "") })
 	published := []string{pointer(0).Digest, pointer(1).Digest, pointer(2).Digest}
 
 	// The file exists, on the server, outside the artifact directory: the
@@ -68,18 +64,18 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 		t.Fatal(err)
 	}
 	runs := []store.BenchmarkRun{
-		{Name: "typed server path", LoadOrigin: "server", TokenizerRef: outside, State: "pending"},
-		{Name: "typed server path behind the engine", LoadOrigin: "server", TokenizerRef: "engine:" + outside, State: "pending"},
-		{Name: "engine alone", LoadOrigin: "server", TokenizerRef: "engine:", State: "pending"},
-		{Name: "engine before a repository", LoadOrigin: "server", TokenizerRef: "engine:hf://org/model", State: "pending"},
-		{Name: "node path", LoadOrigin: "node-uuid", TokenizerRef: "/models/m/tokenizer.json", State: "pending"},
-		{Name: "engine before a node path", LoadOrigin: "node-uuid", TokenizerRef: "engine:/models/m/tokenizer.json", State: "pending"},
-		{Name: "malformed artifact name", LoadOrigin: "server", TokenizerRef: "artifact://../tokenizer-x.json", State: "pending"},
-		{Name: "node path shaped like a server upload", LoadOrigin: "node-uuid", TokenizerRef: "/srv/benchmark-artifacts/tokenizer-x.json", State: "pending"},
-		{Name: "unclean server upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts") + "/./tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "typed server path", LoadOrigin: "server", TokenizerRef: outside, State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "typed server path behind the engine", LoadOrigin: "server", TokenizerRef: "engine:" + outside, State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine alone", LoadOrigin: "server", TokenizerRef: "engine:", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine before a repository", LoadOrigin: "server", TokenizerRef: "engine:hf://org/model", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "node path", LoadOrigin: "node-uuid", TokenizerRef: "/models/m/tokenizer.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "engine before a node path", LoadOrigin: "node-uuid", TokenizerRef: "engine:/models/m/tokenizer.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "malformed artifact name", LoadOrigin: "server", TokenizerRef: "artifact://../tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "node path shaped like a server upload", LoadOrigin: "node-uuid", TokenizerRef: "/srv/benchmark-artifacts/tokenizer-x.json", State: "pending"},
+		{TenantID: store.DefaultTenantID, Name: "unclean server upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts") + "/./tokenizer-x.json", State: "pending"},
 	}
 	for i := range runs {
-		if err := f.stores[0].DB().WithContext(ctx).Create(&runs[i]).Error; err != nil {
+		if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&runs[i], store.BenchmarkConflictStart); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -121,7 +117,7 @@ func TestNativeTokenizerReferencesThatAreNotServerFilesCloseNoMember(t *testing.
 	if err := os.WriteFile(uploaded, body, 0o640); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.stores[0].DB().WithContext(ctx).Create(&store.BenchmarkRun{Name: "uploaded", LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-782.json", State: "completed"}).Error; err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "uploaded", LoadOrigin: "server", TokenizerRef: "artifact://tokenizer-782.json", State: "completed"}, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 	if err := pass(0, published[0]); err != nil {

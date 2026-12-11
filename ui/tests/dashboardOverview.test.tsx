@@ -41,7 +41,7 @@ Object.defineProperty(globalThis, "MessageChannel", { value: ShimMessageChannel,
 
 const dashboard = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/dashboard.json", import.meta.url), "utf8"));
 const i18n = createInstance();
-await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { dashboard, common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")) } }, defaultNS: "dashboard", interpolation: { escapeValue: false } });
+await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { dashboard, common: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8")), vendor: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/vendor.json", import.meta.url), "utf8")) } }, defaultNS: "dashboard", interpolation: { escapeValue: false } });
 const { MemoryRouter, useLocation } = await import("react-router-dom");
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");

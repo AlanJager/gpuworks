@@ -18,7 +18,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 	}
 	snapshot, _ := json.Marshal(status.RuntimeFailure)
 	in := &store.Instance{Message: status.Message, RuntimeFailure: string(snapshot)}
-	got := instanceRuntimeFailure(in)
+	got := instanceRuntimeFailure(in, nil)
 	if got == nil || got.Code != "ACCELERATOR_RESOURCE_UNAVAILABLE" || got.Params["resource"] != "memlock" || got.Params["vendor"] != "Kunlunxin" || got.Message != "finite memlock" {
 		t.Fatalf("mapped=%+v", got)
 	}
@@ -32,7 +32,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 	}
 	for _, legacy := range []string{"", "malformed", "{}"} {
 		in.RuntimeFailure = legacy
-		if instanceRuntimeFailure(in) != nil {
+		if instanceRuntimeFailure(in, nil) != nil {
 			t.Fatalf("legacy=%q", legacy)
 		}
 	}
@@ -47,7 +47,7 @@ func TestInstanceRuntimeFailureWireCompatibility(t *testing.T) {
 
 func TestInstanceRuntimeFailureThroughAuthenticatedRouter(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-wire")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "runtime-refusal", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, h.store), UUID: "runtime-refusal", State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: "runtime-refusal", State: proto.InstFailed, Message: "XDR missing", RuntimeFailure: &proto.RuntimeFailure{Code: proto.ErrorAcceleratorResourceUnavailable, Vendor: "kunlunxin", Resource: "/dev/xdrdrv"}}); err != nil {
@@ -97,7 +97,7 @@ func TestInstanceRuntimeFailureLiteralWire(t *testing.T) {
 		Evidence: []string{"RuntimeError: CUDA error"},
 	}
 	raw, _ := json.Marshal(failure)
-	got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 137)", RuntimeFailure: string(raw)})
+	got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 137)", RuntimeFailure: string(raw)}, nil)
 	wire, err := json.Marshal(got)
 	if err != nil {
 		t.Fatal(err)
@@ -171,10 +171,10 @@ func TestPrewarmPinnedAllocationCauseWire(t *testing.T) {
 // has no runtime_failure (its message is all there is), and a stored code an
 // older agent spelled in lower case is read in the one spelling.
 func TestInstanceRuntimeFailureOldRows(t *testing.T) {
-	if got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 1)"}); got != nil {
+	if got := instanceRuntimeFailure(&store.Instance{Message: "container exited (code 1)"}, nil); got != nil {
 		t.Fatalf("old row = %+v", got)
 	}
-	got := instanceRuntimeFailure(&store.Instance{Message: "port taken", RuntimeFailure: `{"code":"engine_port_refused","port":30000}`})
+	got := instanceRuntimeFailure(&store.Instance{Message: "port taken", RuntimeFailure: `{"code":"engine_port_refused","port":30000}`}, nil)
 	if got == nil || got.Code != proto.ErrorEnginePortRefused || got.Params["port"] != 30000 {
 		t.Fatalf("lower-case row = %+v", got)
 	}
@@ -190,7 +190,7 @@ func TestInstanceRuntimeFailureOldRows(t *testing.T) {
 // unchanged.
 func TestInstanceEventCarriesTheFailure(t *testing.T) {
 	h := newLaunchFactsHarness(t, "runtime-failure-event")
-	if _, err := h.store.CreateInstance(&store.Instance{UUID: "event-failure", State: proto.InstStarting}); err != nil {
+	if _, err := h.store.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, h.store), UUID: "event-failure", State: proto.InstStarting}); err != nil {
 		t.Fatal(err)
 	}
 	exit := 2

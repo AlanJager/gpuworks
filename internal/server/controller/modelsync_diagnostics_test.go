@@ -10,6 +10,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -70,7 +71,7 @@ func TestModelSyncConfirmationTimeoutKeepsAttemptEndpoints(t *testing.T) {
 			}
 			// Later reported network changes must not overwrite this attempt's path.
 			reportManagementAddress(t, st, src.UUID, "198.51.100.1")
-			c.expireModelSyncConfirmation(key, run, mf, peerSource{node: src}, dst, netplan.StoragePath{SourceIP: "192.0.2.10", TargetIP: "192.0.2.20"})
+			c.expireModelSyncConfirmation(key, run, mf, peerSource{node: src}, dst, netplan.StoragePath{SourceIP: "192.0.2.10", TargetIP: "192.0.2.20"}, 0)
 			var record map[string]any
 			for _, line := range strings.Split(logs.String(), "\n") {
 				var item map[string]any
@@ -86,6 +87,9 @@ func TestModelSyncConfirmationTimeoutKeepsAttemptEndpoints(t *testing.T) {
 			}
 			if record["transfer"] != transfer || record["source_ip"] != "192.0.2.10" || record["target_ip"] != "192.0.2.20" || record["source_node"] != src.UUID || record["target_node"] != dst.UUID {
 				t.Fatalf("confirmation evidence lost attempt path: %v", record)
+			}
+			if row, err := st.ModelFileByID(mf.ID); err != nil || row.State != proto.MFDownloadRequired || row.TransferErrorCode != messages.ErrorPeerTargetUnconfirmed {
+				t.Fatalf("unconfirmed copy = %+v err=%v, want download_required %s", row, err, messages.ErrorPeerTargetUnconfirmed)
 			}
 		})
 	}

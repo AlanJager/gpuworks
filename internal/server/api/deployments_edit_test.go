@@ -253,7 +253,7 @@ func TestEditDeploymentRejectsLegacyEnvConflictWithoutChanges(t *testing.T) {
 	}
 	legacy := *row
 	legacy.ContainerOverrides = `{"env":{"DROP_ME":"legacy"},"env_unset":["DROP_ME"]}`
-	if err := st.EditDeployment(row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
+	if _, err := st.EditDeployment(row, reqs, store.DeploymentEdit{Next: &legacy}); err != nil {
 		t.Fatal(err)
 	}
 	instance, err := st.CreateInstance(&store.Instance{UUID: "legacy-env-0", DeploymentID: dep.ID, NodeID: nodeIDOf(t, st, "auto-big"), State: proto.InstRunning})
@@ -337,7 +337,7 @@ func TestEditDeploymentRefusals(t *testing.T) {
 		"served name":               {dto.DeploymentEditRequest{Deployment: served, BaseRevision: draft.Revision}, http.StatusBadRequest, `"field":"served_name"`},
 		"stale revision":            {dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: "0000"}, http.StatusConflict, ErrorDeploymentChanged},
 		"no revision":               {dto.DeploymentEditRequest{Deployment: draft.Deployment}, http.StatusBadRequest, `"field":"base_revision"`},
-		"unknown field":             {`{"deployment":{},"base_revision":"x","surprise":1}`, http.StatusBadRequest, `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field surprise is not part of this request","params":{"field":"surprise"}`},
+		"unknown field":             {`{"deployment":{},"base_revision":"x","surprise":1}`, http.StatusBadRequest, `"code":"REQUEST_FIELD_UNKNOWN","error":"request body field surprise is not part of this request","params":{"accepted":["apply","base_revision","deployment","start","wake"],"field":"surprise"}`},
 		"bad extra args":            {dto.DeploymentEditRequest{Deployment: withExtra(draft.Deployment, `--x "unterminated`), BaseRevision: draft.Revision}, http.StatusBadRequest, `"code":"EXTRA_ARGS_INVALID","error":"extra_args cannot be parsed","params":{"detail":"argument text has an unterminated quote","reason":"unterminated_quote"}`},
 		"JSON flag lost its quotes": {dto.DeploymentEditRequest{Deployment: withExtra(draft.Deployment, `--compilation-config {"a":1}`), BaseRevision: draft.Revision}, http.StatusBadRequest, ErrorExtraArgsJSONInvalid},
 		"bad routing":               {dto.DeploymentEditRequest{Deployment: withRouting(draft.Deployment, "sideways"), BaseRevision: draft.Revision}, http.StatusBadRequest, ErrorRoutingPolicyInvalid},
@@ -541,7 +541,7 @@ func TestMultiNodeDraftLocksItsRanks(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
 	big, labelled := nodeIDOf(t, st, "auto-big"), nodeIDOf(t, st, "auto-labelled")
-	dep, err := st.CreateDeployment(&store.Deployment{
+	dep, err := createDeployment(st, &store.Deployment{
 		Name: "multi", ServedName: "multi", ModelID: modelID, Engine: "vllm", Image: "example/vllm:test", State: store.DeployActive,
 		NodeID: big, NodeIDs: fmt.Sprintf("[%d,%d]", big, labelled), NNodes: 2, Replicas: 1,
 		Placement: `{"tp":1,"pp":2}`, QuickParams: `{"max_model_len":8192}`, MasterAddr: "10.0.0.1", MasterPort: 29500,
@@ -574,7 +574,7 @@ func TestEditDGPUReshapeCannotRoll(t *testing.T) {
 	st := h.d.Store
 	rec := httptest.NewRecorder()
 	body := fmt.Sprintf(`{"name":"reshaped","model_id":%d,"engine":"vllm","node_uuid":"reshape-node","replicas":2,"quick_params":{},"vram_limit_gib":8}`, modelID)
-	h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body)))
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}

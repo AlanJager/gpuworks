@@ -16,7 +16,7 @@ import (
 func TestBatchModelsAHeldReplicaLeavesTheOthersServing(t *testing.T) {
 	st, _ := modelStack(t, &scriptedSender{reply: func(string, []byte) batch.Reply { return batch.Reply{Status: 200} }})
 	node := onlineNode(t, st, "n1")
-	d, err := st.CreateDeployment(&store.Deployment{Name: "chat", ServedName: "chat", State: store.DeployActive, Sleepable: true, Replicas: 2, ModelID: modelOf(t, st, "chat", chatModelOps)})
+	d, err := createDeployment(st, &store.Deployment{Name: "chat", ServedName: "chat", State: store.DeployActive, Sleepable: true, Replicas: 2, ModelID: modelOf(t, st, "chat", chatModelOps)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,11 +32,11 @@ func TestBatchModelsAHeldReplicaLeavesTheOthersServing(t *testing.T) {
 	m := batchModels{st: st}
 	check := func(want batch.ModelState) {
 		t.Helper()
-		got, err := m.Lookup("chat")
+		got, err := m.Lookup(1, "chat")
 		if err != nil || got.State != want {
 			t.Fatalf("Lookup = %v err=%v, want %v", got, err, want)
 		}
-		list, err := m.List()
+		list, err := m.List(1)
 		if err != nil || len(list) != 1 || list[0].State != want {
 			t.Fatalf("List = %v err=%v, want %v", list, err, want)
 		}

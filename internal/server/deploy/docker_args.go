@@ -84,9 +84,10 @@ var (
 // are judged: arguments the launch adds itself (the compute network's RDMA
 // options) are the platform's, not a restatement of them.
 //
-// Options that hand the container the host (--privileged, --pid) are not
-// refused: deployments are written by administrators, and some images need
-// them. DockerArgHostAccessWarnings names them on the preview instead.
+// Options that hand the container the host (--privileged, --pid, ...) are
+// not judged here: whether they are refused depends on who wrote the layer
+// and on the platform security setting (ADR 0129), so DockerArgHostAccess
+// lists them and the deployment layer decides.
 func ValidateDockerArgs(args []string, shmBytes int64) error {
 	if errs := DockerArgErrors(args, shmBytes); len(errs) > 0 {
 		return errs[0]
@@ -126,34 +127,6 @@ func DockerArgsStateResourceLimits(args []string) bool {
 		}
 	}
 	return false
-}
-
-// DockerArgHostAccessWarnings names each docker arg that hands the container
-// the host: --privileged (every device, the host's kernel interfaces) and
-// --pid (the host's or another container's processes, which the container can
-// then read and signal). They are allowed, so the preview says what they do.
-func DockerArgHostAccessWarnings(args []string) []messages.Warning {
-	var warnings []messages.Warning
-	for index, arg := range args {
-		token := strings.TrimSpace(arg)
-		var code string
-		switch dockerOptionName(token) {
-		case "--privileged":
-			if value, stated := inlineDockerOptionValue(token); stated && value == "false" {
-				continue
-			}
-			code = messages.WarningDockerArgPrivileged
-		case "--pid":
-			if dockerOptionValue(args, index) == "" {
-				continue
-			}
-			code = messages.WarningDockerArgSharedPID
-		default:
-			continue
-		}
-		warnings = append(warnings, messages.NewWarning(code, map[string]any{"arg": token, "option": dockerOptionName(token)}))
-	}
-	return warnings
 }
 
 // DockerArgsShareHostIPC answers whether docker args put the container in the
@@ -243,16 +216,4 @@ func dockerOptionValue(args []string, index int) string {
 		return strings.TrimSpace(args[index+1])
 	}
 	return ""
-}
-
-// inlineDockerOptionValue answers the value a token carries itself, after "="
-// or a space, for a flag option such as --privileged=false.
-func inlineDockerOptionValue(token string) (string, bool) {
-	if _, value, ok := strings.Cut(token, "="); ok {
-		return strings.TrimSpace(value), true
-	}
-	if _, value, ok := strings.Cut(token, " "); ok {
-		return strings.TrimSpace(value), true
-	}
-	return "", false
 }

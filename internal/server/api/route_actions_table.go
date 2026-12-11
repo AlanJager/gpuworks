@@ -14,13 +14,24 @@ import "gpuworks.ai/gpuworks/internal/server/auth"
 // and level, so a member still gets the refusal rather than the removal.
 var coreRouteActions = map[string]auth.Action{
 
+	// Tenants (ADR 0136 decision 11).
+	"GET /api/v1/tenants":        auth.ActionTenantsManage,
+	"POST /api/v1/tenants":       auth.ActionTenantsManage,
+	"GET /api/v1/tenants/{id}":   auth.ActionTenantsManage,
+	"PATCH /api/v1/tenants/{id}": auth.ActionTenantsManage,
+
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,
+	"POST /api/v1/users":                                auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/password":                  auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/disable":                   auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/enable":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/grant-admin":               auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/revoke-admin":              auth.ActionUsersManage,
+	"PUT /api/v1/users/{id}/display-name":               auth.ActionUsersManage,
 	"GET /api/v1/users/{id}/identities":                 auth.ActionUsersRead,
 	"POST /api/v1/users/{id}/identities":                auth.ActionUsersManage,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": auth.ActionUsersManage,
@@ -241,6 +252,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/deployments/{id}":                   auth.ActionDeploymentsRead,
 	"GET /api/v1/deployments/{id}/candidates":        auth.ActionDeploymentsRead,
 	"GET /api/v1/deployments/{id}/draft":             auth.ActionDeploymentsRead,
+	"GET /api/v1/deployments/{id}/example":           auth.ActionDeploymentsRead,
 	"PUT /api/v1/deployments/{id}":                   auth.ActionDeploymentsUpdate,
 	"PUT /api/v1/deployments/{id}/requirements":      auth.ActionDeploymentsUpdate,
 	"PUT /api/v1/deployments/{id}/routing":           auth.ActionDeploymentsUpdate,
@@ -271,6 +283,9 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/deployments/{id}/events":            auth.ActionDeploymentsRead,
 	"POST /api/v1/evaluate":                          auth.ActionDeploymentsCreate,
 	"GET /api/v1/scheduling/yield-policies":          auth.ActionDeploymentsRead,
+
+	// The template spec's image sources, taken into the deployment's record (ADR 0038).
+	"POST /api/v1/deployments/{id}/image-sources/refresh": auth.ActionDeploymentsUpdate,
 
 	// Benchmarks.
 	"GET /api/v1/benchmarks":                            auth.ActionBenchmarksRead,
@@ -394,6 +409,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/analytics/quality":   auth.ActionUsageRead,
 	"GET /api/v1/analytics/gpu-time":  auth.ActionUsageRead,
 	"GET /api/v1/analytics/key-usage": auth.ActionUsageReadKeys,
+	"GET /api/v1/limits":              auth.ActionLimitsRead,
 
 	// Server.
 	"GET /api/v1/updates":                       auth.ActionServerUpgrade,

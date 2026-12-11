@@ -61,7 +61,7 @@ func (a *benchmarkAdmission) managedTarget(t *testing.T, name string) (*store.De
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.store.CreateDeployment(&store.Deployment{Name: name, ModelID: benchmarkChatModel(t, a.store, name).ID, ServedName: name + "-served", State: "active"})
+	dep, err := createDeployment(a.store, &store.Deployment{Name: name, ModelID: benchmarkChatModel(t, a.store, name).ID, ServedName: name + "-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +78,7 @@ func (a *benchmarkAdmission) activeRun(t *testing.T, run store.BenchmarkRun) *st
 	if run.State == "" {
 		run.State = "running"
 	}
-	created, err := a.store.CreateBenchmarkRun(&run, store.BenchmarkConflictStart)
+	created, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestBenchmarkAdmissionFlagsEachKindOfOverlap(t *testing.T) {
 	firstDeployment, sharedNode := a.managedTarget(t, "node-a")
 	// A second deployment on the same node is the gap the older checks had:
 	// nothing about the load origin or the target deployment matches.
-	secondDeployment, err := a.store.CreateDeployment(&store.Deployment{Name: "second", ModelID: firstDeployment.ModelID, ServedName: "second-served", State: "active"})
+	secondDeployment, err := createDeployment(a.store, &store.Deployment{Name: "second", ModelID: firstDeployment.ModelID, ServedName: "second-served", State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -182,13 +182,13 @@ func TestBenchmarkAdmissionFlagsEachKindOfOverlap(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			stale, err := a.store.ListBenchmarkRuns()
+			stale, err := a.store.InTenant(store.DefaultTenantID).ListBenchmarkRuns()
 			if err != nil {
 				t.Fatal(err)
 			}
 			for i := range stale {
 				if stale[i].State == "queued" || stale[i].State == "pending" || stale[i].State == "running" {
-					if err := a.store.CancelBenchmarkRun(stale[i].ID, "test cleanup"); err != nil {
+					if err := a.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(stale[i].ID, "test cleanup"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -230,7 +230,7 @@ func TestBenchmarkAdmissionRefusesThenAdmitsOnRequest(t *testing.T) {
 	if !reflect.DeepEqual(body.Params, want) {
 		t.Fatalf("params=%v", body.Params)
 	}
-	if runs, err := a.store.ListBenchmarkRuns(); err != nil || len(runs) != 1 {
+	if runs, err := a.store.InTenant(store.DefaultTenantID).ListBenchmarkRuns(); err != nil || len(runs) != 1 {
 		t.Fatalf("a refused create must persist nothing: runs=%d err=%v", len(runs), err)
 	}
 
@@ -255,7 +255,7 @@ func TestBenchmarkAdmissionRefusesThenAdmitsOnRequest(t *testing.T) {
 	}
 	// An unrelated create still carries no warning: the record marks the
 	// override, not the run.
-	clean, err := a.store.CreateBenchmarkRun(&store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"}, store.BenchmarkConflictStart)
+	clean, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -344,7 +344,7 @@ func TestBenchmarkConflictPolicies(t *testing.T) {
 			t.Fatalf("%s allow=%v: %d %s, want 400 %s", tc.policy, tc.allow, rec.Code, rec.Body, tc.code)
 		}
 	}
-	runs, err := a.store.ListBenchmarkRuns()
+	runs, err := a.store.InTenant(store.DefaultTenantID).ListBenchmarkRuns()
 	if err != nil {
 		t.Fatal(err)
 	}

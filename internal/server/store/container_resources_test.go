@@ -10,7 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-// Migration 259 adds the container limit columns of deployments and template
+// Migration 262 adds the container limit columns of deployments and template
 // specs (ADR 0121). Existing rows state nothing, which is 0 (inherit); the
 // marker is written with the columns, a rerun changes nothing, and a failure
 // midway leaves neither.
@@ -37,7 +37,7 @@ func TestContainerResourceColumnsMigration(t *testing.T) {
 	}
 	m := migrationByVersion(t, 259)
 	if m.Name != "container_resource_limits" {
-		t.Fatalf("migration 259 = %q", m.Name)
+		t.Fatalf("migration 262 = %q", m.Name)
 	}
 	columns := []struct {
 		table  string

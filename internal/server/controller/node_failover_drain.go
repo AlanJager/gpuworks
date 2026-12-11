@@ -89,6 +89,10 @@ func (c *Controller) drainNamedUnits(ctx context.Context, deployment *unitDeploy
 			deployment.nodeUUIDs[node.ID] = node.UUID
 		}
 		unit := planning.Unit{Role: surge.Role, Index: len(current[surge.Role]) + len(deployment.surgeUnits[surge.Role])}
+		if deployment.surgeFrom == nil {
+			deployment.surgeFrom = map[unitRef]unitRef{}
+		}
+		deployment.surgeFrom[unitRefOf(unit)] = unitRef{role: surge.Role, index: surge.Index}
 		for _, rank := range surge.To.Ranks() {
 			unit.Ranks = append(unit.Ranks, planning.UnitRank{Nodes: []string{rank.NodeUUID}, GPUs: rank.GPUIndexes})
 		}
@@ -176,7 +180,7 @@ func (c *Controller) chooseDrainSurge(ctx context.Context, deployment *unitDeplo
 // completeDrainSurge rewrites a unit onto its running replacement: the old
 // generation no longer fills any unit and drains, the replacement already
 // runs the rewritten one. It reports whether it rewrote the placement.
-func (c *Controller) completeDrainSurge(deployment *unitDeployment, match planning.UnitMatch) (bool, error) {
+func (c *Controller) completeDrainSurge(ctx context.Context, deployment *unitDeployment, match planning.UnitMatch) (bool, error) {
 	dep := deployment.dep
 	surges := c.failover.surges(dep.ID)
 	if len(surges) == 0 {
@@ -184,26 +188,32 @@ func (c *Controller) completeDrainSurge(deployment *unitDeployment, match planni
 	}
 	current := c.currentUnits(deployment)
 	var keep []drainSurge
-	changed := false
+	var moved []map[string]any
 	for _, surge := range surges {
 		if !surgeRunning(match, surge) {
 			keep = append(keep, surge)
 			continue
 		}
 		current[surge.Role][surge.Index] = surge.To
-		changed = true
 		params := map[string]any{"unit": surge.Index + 1, store.EventParamNodeUUIDs: nodeUUIDList(append(rankUUIDs(surge.From), rankUUIDs(surge.To)...)...)}
 		if surge.Role != "" {
 			params["role"] = surge.Role
 		}
-		c.store.AddDeploymentEventCode(dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
+		moved = append(moved, params)
 	}
-	if !changed {
+	if len(moved) == 0 {
 		return false, nil
 	}
-	if err := c.writeUnits(dep, deployment, current); err != nil {
+	if err := c.writeUnits(ctx, dep, deployment, current); err != nil {
+		if staleTerm(err) {
+			return false, err
+		}
 		c.log.Warn("drain move could not be written", "dep", dep.ID, "err", err)
 		return false, nil
+	}
+	// Recorded once the move is written, so a refused one leaves no event.
+	for _, params := range moved {
+		c.store.AddDeploymentEventCode(dep.TenantID, dep.ID, nodeReplaceEventKind, EventNodeDrainMoved, params)
 	}
 	c.failover.setSurges(dep.ID, keep)
 	c.q.add(depKey(dep.ID))

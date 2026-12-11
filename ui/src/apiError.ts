@@ -1,10 +1,12 @@
 import { acceleratorMessageParams, hostRequirement } from "./acceleratorMessages";
+import { countLimitDimensionText } from "./countLimitText";
 import { formatBytes } from "./format";
 import { notifySessionExpired } from "./session";
 import { CLUSTER_UPGRADE_CODE, notifyClusterUpgrade } from "./clusterUpgrade";
 import { diagnosticReport, type DiagnosticReport } from "./diagnosticChecks";
 import type { TFunction } from "i18next";
 import { memoryContractHintNote, placementRefusalText } from "./pages/deploy/deploySchedule";
+import { durationText } from "./pages/durationText";
 
 export interface APIErrorPayload {
   error?: string;
@@ -131,19 +133,36 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // The tiers to roll through, in order (ADR 0125).
     params.steps = params.steps.map(String).join(" → ");
   }
+  if (error.code === "AI_CONFIRM_ACTIONS_INVALID") {
+    // The reason is a stable word; too_many carries the limit.
+    const reason = String(params.reason ?? "");
+    params.reason = t(`ai:confirmReason.${reason}`, { ...params, defaultValue: reason });
+  }
+  if (error.code === "PLATFORM_TOKEN_RECOVERABLE_ONLY") {
+    const scope = String(params.scope ?? "");
+    params.scope = t(`apikeys:platform.scopes.${scope}`, { defaultValue: scope });
+  }
   if (error.code === "SLURM_APPLY_NOT_APPLICABLE") {
     const reason = String(params.reason ?? "");
     params.reason = t(`slurmApplyNotApplicable.${reason}`, { defaultValue: reason });
   }
   if (error.code === "ACCELERATOR_FEATURE_UNSUPPORTED") {
-    return t("acceleratorFeature.unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
+    return t("acceleratorFeature:unsupported", { ...acceleratorMessageParams(t, params), defaultValue: error.fallback || error.code });
   }
   if (error.code === "ACCELERATOR_RUNTIME_UNSUPPORTED") params.required = hostRequirement(params);
   if (error.code === "UNIT_PLACEMENT_NONE") params.reasons = placementShortfall(t, params);
   if (error.code === "PINNED_GPUS_TOO_FEW" && Array.isArray(params.gpus)) params.gpus = params.gpus.join(", ");
+  // A refused deletion lists what still uses the thing by kind, each user
+  // {id, name} (ADR 0138): a text that names them reads their names.
+  if (error.code === "INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE" || error.code === "INFERENCE_SPEC_DEPLOYMENT_REFERENCE") {
+    params.deployments = referrerNames(params.deployments);
+  }
   // The server names the resource by its code (cpu, memory); the reader gets
   // its word.
   if (error.code === "CONTAINER_LIMIT_INVALID") params.resource = t(`deploy:containerLimitName.${String(params.resource)}`, { defaultValue: String(params.resource) });
+  // The server names what a count limit counts by its code; the reader
+  // gets its word.
+  if (error.code === "LIMIT_EXCEEDED") params.dimension = countLimitDimensionText(t, params);
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
   if (error.code === "BENCHMARK_DATASET_TOO_LARGE") {
     // Sizes for a reader: the same formatter every byte count on the page uses.
@@ -153,16 +172,36 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if (error.code === "SERVER_STORAGE_FULL" && typeof params.path === "string" && typeof params.available_bytes === "number" && typeof params.total_bytes === "number") {
     return t("serverStorageFull.at", { path: params.path, available: formatBytes(params.available_bytes), total: formatBytes(params.total_bytes), defaultValue: error.fallback || error.code });
   }
-  const text = t(`apiError.${error.code}`, {
-    ...params,
-    defaultValue: error.fallback || error.code,
-  });
+  if (error.code === "SLEEP_WAKE_IN_FLIGHT" && (typeof params.waited_sec === "number" || typeof params.limit_sec === "number")) {
+    // How long the wake has been in flight, when the server could tell, and
+    // how long the server lets a wake take before it no longer holds the
+    // sleep up.
+    const waited = typeof params.waited_sec === "number" ? durationText(t as never, params.waited_sec, "elapsed") : "";
+    const limit = typeof params.limit_sec === "number" ? durationText(t as never, params.limit_sec) : "";
+    const key = waited && limit ? "waitedLimit" : waited ? "waited" : "limit";
+    return t(`deployments:sleepWakeInFlight.${key}`, { waited, limit, defaultValue: error.fallback || error.code });
+  }
+  const key = `apiError.${error.code}`;
+  // Deploy-scoped codes must reach this renderer. Direct common lookups in
+  // instance events and schedule history still require common translations.
+  const text = t(key, { ...params, defaultValue: "" })
+    || t(`deploy:${key}`, { ...params, defaultValue: error.fallback || error.code });
   if (error.code === "DEPLOYMENT_NEVER_FITS") {
     // The server decides whether the estimate alone is what refused the node.
     const tDeploy = (key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options });
     return text + memoryContractHintNote(tDeploy as unknown as TFunction<"deploy">, params);
   }
   return text;
+}
+
+/** The names of the users a refused deletion lists ({id, name} each), joined
+ * for a sentence. */
+export function referrerNames(list: unknown): string {
+  if (!Array.isArray(list)) return "";
+  return list
+    .map((item) => (item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string" ? (item as { name: string }).name : ""))
+    .filter((name) => name !== "")
+    .join(", ");
 }
 
 const placementChecks = ["unmet", "cordoned", "offline", "busy", "no_network", "ucx_netlink_hang", "image_driver_too_old"] as const;

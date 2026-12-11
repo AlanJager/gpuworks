@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agentconf"
+	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -90,4 +91,80 @@ func (h *Hub) reconnectServerDialNode(ctx context.Context, node *store.Node, for
 		h.log.Info("server_dial reconnected", "node", node.UUID, "addr", node.ServerDialAddress)
 	}
 	return err
+}
+
+// RunServerDialReconnect redials registered reverse-connect nodes after server
+// restarts and transient disconnects. Registered nodes authenticate with their
+// stored per-node token. It runs for one leadership term and starts each with
+// no backoff: what an earlier term, or this member's dials while another
+// led, built up is not this term's, so a new leader dials every node at once.
+//
+// nodes lists the nodes to redial: the leadership term's view of the store
+// (store.WithTermContext), so the term's reads end with it. A session a
+// redial opens is this member's, as one an agent opens is, and records
+// itself through the hub's store.
+func (h *Hub) RunServerDialReconnect(ctx context.Context, interval time.Duration, nodes ServerDialNodes) {
+	if interval <= 0 {
+		interval = 10 * time.Second
+	}
+	h.reconnectMu.Lock()
+	h.reconnect = map[string]reconnectState{}
+	h.reconnectMu.Unlock()
+	h.reconnectServerDialFrom(ctx, nodes)
+	ticker := time.NewTicker(interval)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			h.reconnectServerDialFrom(ctx, nodes)
+		}
+	}
+}
+
+// ServerDialNodes lists the registered nodes that listen for server_dial
+// (store.Store.ServerDialNodesContext).
+type ServerDialNodes func(ctx context.Context) ([]store.Node, error)
+
+// reconnectServerDial is one pass over the nodes the hub's store lists.
+func (h *Hub) reconnectServerDial(ctx context.Context) {
+	h.reconnectServerDialFrom(ctx, h.store.ServerDialNodesContext)
+}
+
+func (h *Hub) reconnectServerDialFrom(ctx context.Context, list ServerDialNodes) {
+	// The owner's context bounds discovery: a member that lost database
+	// quorum must still stop this loop when its business generation ends.
+	nodes, err := list(ctx)
+	if err != nil {
+		h.log.Warn("list server_dial nodes failed", "err", err)
+		return
+	}
+	for i := range nodes {
+		_ = h.reconnectServerDialNode(ctx, &nodes[i], false)
+	}
+}
+
+func serverDialReconnectDelay(failures int) time.Duration {
+	return recovery.Backoff(failures, 10*time.Second, 3, 5*time.Minute)
+}
+
+// ResetServerDialBackoff forgets a node's failed redials, so the next round
+// dials it at once: recovery found the provider moved its agent.
+func (h *Hub) ResetServerDialBackoff(uuid string) {
+	h.reconnectMu.Lock()
+	delete(h.reconnect, uuid)
+	if attempt := h.reconnectAttempts[uuid]; attempt != nil {
+		attempt.reset = true
+	}
+	h.reconnectMu.Unlock()
+}
+
+// ServerDialRecoveryReady lets the SSH recovery layer wait until the cheaper
+// reverse-dial path has reached its maximum backoff tier.
+func (h *Hub) ServerDialRecoveryReady(uuid string) bool {
+	h.reconnectMu.Lock()
+	defer h.reconnectMu.Unlock()
+	state, ok := h.reconnect[uuid]
+	return ok && serverDialReconnectDelay(state.failures) >= 5*time.Minute
 }

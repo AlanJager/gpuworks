@@ -20,7 +20,9 @@ func openLimitsMigrationDB(t *testing.T) *gorm.DB {
 	sqlDB, _ := db.DB()
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	if err := db.AutoMigrate(&SchemaMigration{}, &Deployment{}, &InferenceSpecRow{}); err != nil {
+	// Migration 262 runs before deployments take a tenant (migration 265),
+	// on the table the earlier migrations built (migration_resource_shapes.go).
+	if err := db.AutoMigrate(&SchemaMigration{}, &deploymentBeforeTenants{}, &InferenceSpecRow{}); err != nil {
 		t.Fatal(err)
 	}
 	return db
@@ -32,7 +34,7 @@ func openLimitsMigrationDB(t *testing.T) *gorm.DB {
 // spec, beside rows that state none.
 func limitsMigrationFixture(t *testing.T, db *gorm.DB) {
 	t.Helper()
-	deployments := []Deployment{
+	deployments := []deploymentBeforeTenants{
 		{Name: "cpus-and-memory", ContainerOverrides: `{"docker_args":["--cpus=2.5","--ulimit","memlock=-1","--memory","64g"],"env":{"A":"1"}}`},
 		{Name: "quota-and-short", ContainerOverrides: `{"docker_args":["--cpu-quota=150000","--cpu-period","50000","-m1.5g","--memory-swap=-1","--memory-reservation 8g"]}`},
 		{Name: "cpus-wins", ContainerOverrides: `{"docker_args":["--cpus","4","--cpu-quota=200000","--memory=lots","--privileged"]}`},

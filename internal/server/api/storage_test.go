@@ -188,7 +188,7 @@ func TestStoragesAPI(t *testing.T) {
 	}
 	// A deployment limited to the previous storage keeps it. That storage is
 	// no longer the default, so the refusal names the deployment.
-	if _, err := st.CreateDeploymentWithRequirements(&store.Deployment{Name: "d", ServedName: "d", SaveToStorageID: first.ID},
+	if _, err := createDeploymentWithRequirements(st, &store.Deployment{Name: "d", ServedName: "d", SaveToStorageID: first.ID},
 		nodelabel.Requirements{nodelabel.KeyStorage: {strconv.FormatUint(uint64(first.ID), 10)}}); err != nil {
 		t.Fatal(err)
 	}

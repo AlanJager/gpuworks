@@ -19,7 +19,7 @@ KV 卸载后端决定实例的 KV 缓存在 GPU 之外由谁保存：引擎自�
 | `PDRoles` | PD 部署中保留该后端的角色，必须包含 prefill；其他角色以无卸载启动 |
 | `Topology` | 节点数上限与是否允许 PP、DP |
 
-行只放用于判断的数据，没有 `init()` 注册，也没有包级可变状态。目前内置 `vllm/native`（默认）与 `vllm/lmcache`（首个外部后端）两行。
+行只放用于判断的数据，没有 `init()` 注册，也没有包级可变状态。目前内置 `vllm/native`（默认）与 `vllm/lmcache`（首个外部后端）两行。`vllm/lmcache` 的厂商白名单只有 NVIDIA：它的 connector 由引擎进程从镜像里的 lmcache 包导入，昇腾 runner 镜像都不带这个包（[ADR 0069](../adr/0069-kv-offload-backends.md)「修订（2026-12-07）」）。外部后端的厂商写进白名单之前，要确认该厂商的镜像带着后端需要的包，并有真机记录。
 
 ## 各部分落在哪里
 
@@ -56,7 +56,7 @@ KV 卸载后端决定实例的 KV 缓存在 GPU 之外由谁保存：引擎自�
 ## 镜像对原生层的声明
 
 原生后端（vLLM 自己的内存层与磁盘层）能不能跑，取决于镜像里的引擎构建，不取决于厂商（[ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)）。
-镜像目录里每个版本可以声明四个事实，来源是 `build/runner-images/matrix.yaml` 各档的 `kv_offload` 块，经镜像清单写进
+镜像目录里每个版本可以声明四个事实，来源是 `build/runner-images/matrix.yaml` 各档的 `capabilities.kv_offload`，经镜像清单写进
 `images` 表（`kv_memory_tier`、`kv_disk_tier`、`kv_needs_hma_off`、`kv_disk_min_kernel`）。只有系统镜像行带声明，每次目录同步按清单整体覆盖；
 社区与自定义镜像、目录里查不到的镜像都不声明，行为不变。
 

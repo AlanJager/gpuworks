@@ -36,7 +36,7 @@ func newQueueFixture(t *testing.T, instances ...string) *queueFixture {
 		t.Fatal(err)
 	}
 	for _, uuid := range instances {
-		if _, err := st.CreateInstance(&store.Instance{UUID: uuid, NodeID: node.ID, State: proto.InstPulling, Phase: proto.PhaseImagePull}); err != nil {
+		if _, err := st.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, st), UUID: uuid, NodeID: node.ID, State: proto.InstPulling, Phase: proto.PhaseImagePull}); err != nil {
 			t.Fatal(err)
 		}
 	}

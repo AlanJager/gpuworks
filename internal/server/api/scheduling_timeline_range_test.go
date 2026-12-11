@@ -70,7 +70,7 @@ func (r *timelineRig) seedRange() {
 	yield(2*time.Hour + 45*time.Minute)
 	ev("inst-late", r.plain.ID, "state", "INSTANCE_CREATED", 2*time.Hour+45*time.Minute, `{"state":"pending"}`)
 	ev("inst-gone", r.plain.ID, store.EventKindResidency, store.EventInstanceRemoved, 2*time.Hour+45*time.Minute, fmt.Sprintf(`{"node_id":%d,"gpus":[1]}`, r.node.ID))
-	late := store.Instance{UUID: "inst-late", DeploymentID: r.plain.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0.Add(2*time.Hour + 45*time.Minute)}
+	late := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-late", DeploymentID: r.plain.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0.Add(2*time.Hour + 45*time.Minute)}
 	if err := r.st.DB().Create(&late).Error; err != nil {
 		r.t.Fatal(err)
 	}
@@ -269,22 +269,22 @@ func TestTimelinePastRangesAreKept(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Second)
 	past := timelineRange{custom: true, from: r.t0.Add(30 * time.Minute), to: r.t0.Add(2*time.Hour + 30*time.Minute)}
 	uuids := []string{r.node.UUID}
-	first, err := a.cachedResidencyTimeline(uuids, past, now)
+	first, err := a.cachedResidencyTimeline(t.Context(), uuids, past, now)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// A change since (an instance that held card 0 from +1h) changes what a
 	// fresh read says; the kept answer does not.
-	since := store.Instance{UUID: "inst-since", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0.Add(time.Hour)}
+	since := store.Instance{TenantID: store.DefaultTenantID, UUID: "inst-since", DeploymentID: r.res.ID, NodeID: r.node.ID, State: "running", GPUIndexes: "[0]", CreatedAt: r.t0.Add(time.Hour)}
 	if err := r.st.DB().Create(&since).Error; err != nil {
 		t.Fatal(err)
 	}
-	fresh, err := a.residencyTimeline(uuids, past, now)
+	fresh, err := a.residencyTimeline(t.Context(), uuids, past, now)
 	if err != nil || timelineSegments(fresh) == timelineSegments(first) {
 		t.Fatalf("the later event changes nothing in a fresh read, so the test proves nothing: %v", err)
 	}
 	for i := 0; i < 4; i++ {
-		again, err := a.cachedResidencyTimeline(uuids, past, now)
+		again, err := a.cachedResidencyTimeline(t.Context(), uuids, past, now)
 		if err != nil || timelineSegments(again) != timelineSegments(first) {
 			t.Fatalf("read %d: %v, %d segments, want the kept %d", i, err, timelineSegments(again), timelineSegments(first))
 		}
@@ -293,12 +293,12 @@ func TestTimelinePastRangesAreKept(t *testing.T) {
 		t.Fatalf("five requests for one past range read the store %d times, want 1", got)
 	}
 	// The same range for another page of nodes, or another range, is another read.
-	if _, err := a.cachedResidencyTimeline([]string{r.node.UUID, "gone"}, past, now); err != nil {
+	if _, err := a.cachedResidencyTimeline(t.Context(), []string{r.node.UUID, "gone"}, past, now); err != nil {
 		t.Fatal(err)
 	}
 	other := past
 	other.to = other.to.Add(-time.Minute)
-	if _, err := a.cachedResidencyTimeline(uuids, other, now); err != nil {
+	if _, err := a.cachedResidencyTimeline(t.Context(), uuids, other, now); err != nil {
 		t.Fatal(err)
 	}
 	if got := a.overview.timeline.reads.Load(); got != 3 {
@@ -309,7 +309,7 @@ func TestTimelinePastRangesAreKept(t *testing.T) {
 	entry := a.overview.timeline.byKey[key]
 	entry.at = entry.at.Add(-timelinePastTTL)
 	a.overview.timeline.byKey[key] = entry
-	if _, err := a.cachedResidencyTimeline(uuids, past, now); err != nil || a.overview.timeline.reads.Load() != 4 {
+	if _, err := a.cachedResidencyTimeline(t.Context(), uuids, past, now); err != nil || a.overview.timeline.reads.Load() != 4 {
 		t.Fatalf("an old entry was not read again: %v", err)
 	}
 	// A range that ended a moment ago is not kept.
@@ -318,7 +318,7 @@ func TestTimelinePastRangesAreKept(t *testing.T) {
 		{custom: true, from: now.Add(-time.Hour), to: now.Add(-10 * time.Second)},
 	} {
 		for i := 0; i < 2; i++ {
-			if _, err := a.cachedResidencyTimeline(uuids, rng, now); err != nil {
+			if _, err := a.cachedResidencyTimeline(t.Context(), uuids, rng, now); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -329,7 +329,7 @@ func TestTimelinePastRangesAreKept(t *testing.T) {
 	// The cache holds a bounded number of answers.
 	for i := 0; i < 3*timelineCacheSize; i++ {
 		rng := timelineRange{custom: true, from: past.from.Add(-time.Duration(i) * time.Second), to: past.to}
-		if _, err := a.cachedResidencyTimeline(uuids, rng, now); err != nil {
+		if _, err := a.cachedResidencyTimeline(t.Context(), uuids, rng, now); err != nil {
 			t.Fatal(err)
 		}
 	}

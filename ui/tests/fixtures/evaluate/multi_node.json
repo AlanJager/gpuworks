@@ -541,6 +541,14 @@
           "engine_version": "0.30.0"
         },
         {
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "callable",
+          "engine_version": "0.4.0",
+          "selects_engine": "callable"
+        },
+        {
           "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda12.8-sglang0.5.9-r1",
           "reason": "catalog_match",
           "compatible": true,

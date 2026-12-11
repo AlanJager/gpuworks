@@ -168,7 +168,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		}
 		launches = append(launches, *launch)
 	}
-	return c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches, deployment.replaces[unitRefOf(slot.Unit)])
 }
 
 // refuseSharedNode refuses a generation that would put two of its ranks on one
@@ -213,14 +213,24 @@ func rankAt(rank planning.GroupRank, node *store.Node) *rankPlace {
 	return nil
 }
 
+// placementCompensationTimeout bounds releasing a placement's external
+// reservations (provider.InferenceNodeLifecycleHandler.OnCreateFailed) after
+// the placement was not written. A term that lost its role waits for this
+// release before it returns, so it is of the order of the supervisor's drain
+// limit; a release that runs out leaves the lease to the platform's orphan
+// settlement, which releases leases whose instance does not exist.
+const placementCompensationTimeout = 10 * time.Second
+
 // persistGeneration writes a planned generation's instances in one
 // transaction, then starts each on its node and re-queues the deployment. It
-// reports whether the generation was written: a rank whose node's external
+// reports whether the generation was written: a generation its tenant's
+// count limits refuse (admitCounts), or a rank whose node's external
 // resources (a cloud platform's GPU leases, provider.
-// InferenceNodeLifecycleHandler) cannot be reserved leaves nothing written,
-// the ranks reserved before it released, and the refusal recorded
-// (recordReservationRefused).
-func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (launched bool, err error) {
+// InferenceNodeLifecycleHandler) cannot be reserved, leaves nothing
+// written, the ranks reserved before it released, and the refusal recorded
+// (recordReservationRefused). replaced are the instances a drain's
+// replacement takes over from, which the count limits credit it with.
+func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch, replaced []store.Instance) (launched bool, err error) {
 	insts := make([]*store.Instance, 0, len(launches))
 	reads := make([][]store.InstanceModelFile, 0, len(launches))
 	observation := c.observationFor(dep)
@@ -239,15 +249,38 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		insts = append(insts, inst)
 	}
+	// The count limits go first: a refused generation reserves nothing. A
+	// drain's replacement names the replica it takes over from in its rows,
+	// so no other launch is credited for that replica (node_drain.go).
+	counted, admitted := c.admitCounts(dep, launches, insts, replaced)
+	if len(replaced) > 0 {
+		for _, inst := range insts {
+			inst.ReplacesInstance = replaced[0].UUID
+		}
+	}
+	if !admitted {
+		return false, nil
+	}
 	reserved := 0
-	persisted := false
+	// owned says the reservations belong to written instance rows, which
+	// release them when they end (AfterInstanceTerminal); the count limits
+	// count the launch from then on.
+	owned, settled := false, false
 	defer func() {
-		if persisted {
+		if !settled {
+			c.settleCounts(counted, owned)
+		}
+		if owned || reserved == 0 {
 			return
 		}
+		// The reservations are released whatever ended the pass: a term
+		// that lost its role is cancelled, and a handler refuses a cancelled
+		// context, so the release runs on its own bounded context.
+		release, cancel := context.WithTimeout(context.WithoutCancel(ctx), placementCompensationTimeout)
+		defer cancel()
 		for index := range reserved {
 			launch := launches[index]
-			if releaseErr := c.inferenceNodeHandlerCreateFailed(ctx, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID); releaseErr != nil {
+			if releaseErr := c.inferenceNodeHandlerCreateFailed(release, launch.node, launch.plan.Output.Result.Plan.GPUIndexes, insts[index].UUID); releaseErr != nil {
 				err = errors.Join(err, fmt.Errorf("external resource compensation: %w", releaseErr))
 			}
 		}
@@ -270,10 +303,18 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		reserved++
 	}
-	if err := c.store.CreateInstances(insts, reads); err != nil {
-		return false, err
+	// The rows commit only while this term's scheduling generation is
+	// current; a term another member's has superseded gets
+	// store.ErrStaleSchedulingGeneration, and its reservations are released.
+	if err := c.store.CreateInstances(ctx, insts, reads); err != nil {
+		owned = placementMayBeWritten(err)
+		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
-	persisted = true
+	owned = true
+	// The rows are written: the next read counts them, so the launch stops
+	// counting as pending from then on rather than after the pushes.
+	c.settleCounts(counted, true)
+	settled = true
 	c.waits.Done(dep.ID)
 	// Every rank is pushed even when one push fails: the rows are written,
 	// and a rank whose push is skipped would wait for a push nothing else
@@ -292,6 +333,18 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 	// replicas>1 deployment cannot stall forever after its first replica.
 	c.q.add(depKey(dep.ID))
 	return true, errors.Join(pushErrs...)
+}
+
+// placementMayBeWritten reports whether a generation whose write failed with
+// err may still have been written, so its reservations are not released: a
+// commit that lost its connection or its leader on the round trip may have
+// committed, and releasing its cards would let the platform lease them again
+// under a live instance. The store tells that failure apart
+// (store.ErrPlacementOutcomeUnknown); any other failure, a refusal of the
+// scheduling generation included, wrote nothing. Nothing is read back: a
+// commit still on its way may not be visible yet.
+func placementMayBeWritten(err error) bool {
+	return errors.Is(err, store.ErrPlacementOutcomeUnknown) || errors.Is(err, store.ErrStopWriteOutcomeUnknown)
 }
 
 // planRank assembles and checks one rank of an ordinary or multi-node

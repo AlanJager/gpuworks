@@ -35,7 +35,7 @@ func residueFixture(t *testing.T, weightBytes int64, dtype string) (*store.Store
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{Name: "residue", ModelID: model.ID, NodeID: node.ID, ServedName: "residue", Engine: "vllm", Sleepable: true, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{Name: "residue", ModelID: model.ID, NodeID: node.ID, ServedName: "residue", Engine: "vllm", Sleepable: true, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -232,7 +232,7 @@ func TestAFailedSleepReleasesItsCardOnceTheEngineIsGone(t *testing.T) {
 func TestConcurrentWakesUnderTheLifecycleLockAdmitOnlyOne(t *testing.T) {
 	st, node, dep := residueFixture(t, 16<<30, "bfloat16")
 	// A second sleepable deployment on the same card.
-	other, err := st.CreateDeployment(&store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: node.ID, ServedName: "other", Engine: "vllm", Sleepable: true, State: store.DeployActive})
+	other, err := createDeployment(st, &store.Deployment{Name: "other", ModelID: dep.ModelID, NodeID: node.ID, ServedName: "other", Engine: "vllm", Sleepable: true, State: store.DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -260,7 +260,7 @@ func TestConcurrentWakesUnderTheLifecycleLockAdmitOnlyOne(t *testing.T) {
 		if err != nil {
 			return 0, err
 		}
-		woken, _, err := OrderWake(st, d, match, Sleepers(insts), false, true)
+		woken, _, err := OrderWake(st, d, match, Sleepers(insts), false, true, store.WakeRecord{Code: store.EventWakeOrdered})
 		return len(woken), err
 	}
 	results := make(chan int, 2)

@@ -52,7 +52,7 @@ func TestInstanceNotesOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := a.st.CreateDeployment(&store.Deployment{Name: "notes", ServedName: "notes", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active", Replicas: 2})
+	dep, err := createDeployment(a.st, &store.Deployment{Name: "notes", ServedName: "notes", ModelID: model.ID, NodeID: node.ID, Engine: "vllm", State: "active", Replicas: 2})
 	if err != nil {
 		t.Fatal(err)
 	}

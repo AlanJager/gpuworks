@@ -47,7 +47,7 @@ controller 都经 `planning.PlanLaunch` 调它，产物是 `proto.ResolvedLaunch
 
 | 引擎 | 命令 | 基线 env |
 |---|---|---|
-| vLLM | `vllm serve <模型路径>`，`--host 127.0.0.1`、`--port`、`--served-model-name`（部署别名；未设别名时为模型路径 `/model`；headless 时不带）、`--tensor-parallel-size` 总是注入、`--pipeline-parallel-size` 大于 1 时注入 | `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`VLLM_HOST_IP=127.0.0.1`、`GLOO_SOCKET_IFNAME=lo`、`NCCL_SOCKET_IFNAME=lo` |
+| vLLM | `vllm serve <模型路径>`，`--host 127.0.0.1`、`--port`、`--served-model-name`（部署别名；未设别名时为模型路径 `/model`；headless 时不带）、`--tensor-parallel-size` 总是注入、`--pipeline-parallel-size` 大于 1 时注入 | `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1`、`VLLM_HOST_IP=127.0.0.1`、`GLOO_SOCKET_IFNAME=lo`、`NCCL_SOCKET_IFNAME=lo`（单机非 PD 昇腾改为 `HCCL_SOCKET_IFNAME=lo`、`TP_SOCKET_IFNAME=lo` 且不设 `NCCL_SOCKET_IFNAME`；Apple 改为 `GLOO_SOCKET_IFNAME=lo0` 且不设 `NCCL_SOCKET_IFNAME`） |
 | SGLang | `python -m sglang.launch_server --model-path … --tp-size --pp-size --host --port --served-model-name`（全部在 entrypoint 里；`--served-model-name` 同 vLLM） | `HF_HUB_OFFLINE=1`、`TRANSFORMERS_OFFLINE=1` |
 | callable | `gpuworks-callable`（通常被模板 entrypoint 替换），argv 只有模板参数与用户参数，平台事实由模板以 `${MODEL_PATH}`、`${API_HOST}`、`${API_PORT}` 等变量摆放（ADR 0036） | 同上，另并入模板 env |
 
@@ -220,6 +220,9 @@ sleep、LoRA、投机解码、KV 卸载等特性只在对应字典字段被声�
 | `docker_args` | 按顺序追加到 `docker run`，排在模板档位自己的 `docker_args` 之后；最终的参数里还有平台追加的 RDMA 选项，以及模板档位 `memlock_unlimited` 带来的 `--ulimit memlock=-1:-1`，见「docker run 参数的三层顺序」 | 见下表 |
 | `entrypoint_display`、`cmd_display`、`command_mode`、`command_includes_preparation` | 见命令模式 | — |
 
+额外挂载写在 `container_overrides.extra_mounts`。若 NFS 已挂载到计算节点，用 `host_path` 填节点上的绝对路径，用 `container_path` 填容器内的路径。
+预检、创建和编辑会以 `REQUEST_FIELD_MISPLACED` 拒绝 `container_overrides.mounts` 或挂载行的 `storage`，`params.field` 和 `params.use` 分别指明原字段和正确位置。编辑旧部署时，草稿会去掉这些无效字段，保留实际生效的挂载配置。
+
 ### `/dev/shm` 大小
 
 vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/shm` 里，所需空间等于整个内存层
@@ -305,7 +308,48 @@ vLLM 把 CPU 内存层（字典参数 `kv_offloading_size`，GiB）放在 `/dev/
 评估接口一次给出全部不合规的项，挂在部署表单的 docker 参数或共享内存控件旁；创建接口返回 400。udocker 运行时只解析其中的 `--device`。
 模板档位的 `docker_args` 不合规会在导入时被拒绝，不会留到部署阶段才发现。
 
-`--privileged` 与 `--pid`（如 `--pid=host`）把主机交给容器：前者拿到全部设备，后者能看到并结束主机或其他容器的进程。它们不被拒绝，评估结果对模板层与部署自己写的每一处分别给出警告 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`。
+### 取得宿主访问的项
+
+部署自己写的 `docker_args` 与额外挂载里，下面这些项让容器取得节点本身的访问权限或绕过隔离（[ADR 0129](../adr/0129-container-host-access-refused-by-default.md)）。
+安全设置 `container_host_access`（默认关闭，只有平台管理员能改，见 [安全](security.md)）关闭时它们被拒绝；打开后照常接受，评估对每一项给出警告。
+
+| 项 | 什么时候算 |
+|---|---|
+| `--privileged` | 除了 `--privileged=false` |
+| `--pid` | 任何值 |
+| `--ipc` | `host`、`container:<名字>` |
+| `--uts`、`--userns`、`--cgroupns` | `host` |
+| `--cap-add` | docker 默认能力之外的任何能力，以及 `ALL`（大小写、`CAP_` 前缀不影响） |
+| `--security-opt` | 除了 `no-new-privileges` |
+| `--device`、`--device-cgroup-rule`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file` | 任何值 |
+| nerdctl 的 `--pidfile`、`--init-binary` | 任何值 |
+| nerdctl 的 `--rootfs` | 除了 `--rootfs=false` |
+| nerdctl 的 `--log-driver`、`--log-opt` | `binary://` 开头的日志驱动；`log-path=` |
+| `--sysctl` | Pod Security Baseline 安全集合之外的键 |
+| `--annotation`，以及 `--label`/`-l`（nerdctl 把 label 作为注解交给运行时） | 键名请求 CDI 设备：第一个 `/` 之前的前缀以 `cdi.k8s.io` 结尾，如 `cdi.k8s.io/<名字>`、`nvidia.cdi.k8s.io/<名字>`，不分大小写 |
+| 挂载行的 `host_path` | 按字面清理后等于、在里面或者是这些目录的上级：`/etc`、`/root`、`/boot`、`/proc`、`/sys`、`/dev`、`/run`、`/var/run`、`/var/lib`、`/usr`、`/bin`、`/sbin`、`/lib`、`/lib32`、`/lib64`、`/libx32`、`/opt/gpuworks`（`/opt/gpuworks/models` 及其下面不算） |
+
+- 拒绝时评估把 `DOCKER_ARG_HOST_ACCESS_REFUSED`（`arg`、`option`）报在 docker 参数控件旁、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`（`host_path`、`protected`）报在挂载行旁，一次列出全部；创建、编辑、克隆返回 400，码与参数相同。
+- 接受时的警告是 `DOCKER_ARG_HOST_ACCESS` 与 `MOUNT_HOST_PATH_HOST_ACCESS`。
+- 模板档位自己的 `docker_args` 写了这些项不拒绝，只警告：模板只有平台管理员能写。平台自己加的参数（RDMA、memlock）不算。
+- 已经带着这些项的部署照常运行，重启、唤醒等不再判断；编辑可以保留部署已有的项（换一种写法也算同一项），新加的按开关判断；克隆按新部署判断。
+- 挂载只按路径字面判断，节点上的符号链接不解析。
+- 其他注解不拒绝，部署层和模板层都给警告 `DOCKER_ARG_ANNOTATION`（`arg`）。请求 CDI 设备的注解按上表处理：节点的运行时读这类注解时（nvidia 运行时、containerd 的 CRI），一行 `cdi.k8s.io/<名字>=nvidia.com/gpu=all` 就能让容器拿到整机的 GPU，见 ADR 0129 决策 2。
+
+### 厂商运行时读取的环境变量
+
+部署的 `env` 和镜像自带的 `ENV` 里，有些键由厂商的容器运行时或运行库读取，决定容器拿到哪些设备，或改变运行时挂进来的东西（[ADR 0129](../adr/0129-container-host-access-refused-by-default.md) 决策 8）。哪些键属于哪家、属于哪一档，写在各厂商自己的定义里（`internal/accelerator`）；server 按所有厂商的并集判断。
+
+| 档 | 键 | 部署自己写时 |
+|---|---|---|
+| 选卡 | `NVIDIA_VISIBLE_DEVICES`、`HCU_VISIBLE_DEVICES`、`VHCU_VISIBLE_DEVICES`、`AMD_VISIBLE_DEVICES`、`DOCKER_RESOURCE_` 开头的键、`ASCEND_VISIBLE_DEVICES` | 接受，评估警告 `ENV_IGNORED`（`key`）：选卡由平台决定，agent 每次启动时让它不起作用 |
+| 设备开关 | `NVIDIA_MOFED`、`NVIDIA_GDS`、`NVIDIA_NVSWITCH`、`NVIDIA_GDRCOPY`、`NVIDIA_IMEX_CHANNELS`，值不是空、也不是关闭值（`disabled`，IMEX 为 `void`）时 | 与上节的项相同：`container_host_access` 关闭时拒绝（`ENV_HOST_ACCESS_REFUSED`，`key`），打开时接受并警告（`ENV_HOST_ACCESS`） |
+| 平台自管 | `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS`，有值时 | 拒绝，没有开关（`ENV_PLATFORM_OWNED_REFUSED`，`key`） |
+| 运行时选项 | `ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` | 接受，评估警告 `ENV_VENDOR_RUNTIME_OPTION`（`key`） |
+
+- 拒绝报在环境变量行旁（`container_env_rows`），一次列出全部；创建、编辑、克隆返回 400，码与参数相同。
+- 模板档位自己的 `env` 写了这些键不拒绝，每一个都给警告（平台自管的那档是 `ENV_PLATFORM_OWNED`）。
+- 已有部署与上节相同：编辑可以保留已有的设备开关与平台自管项（名字和值都相同才算同一项，预览给警告），克隆按新部署判断。
 
 ## 启动等待上限
 
@@ -360,13 +404,16 @@ agent 不重建目录、镜像或命令语义，只做以下节点事实相关�
 5. 多机 rank 带 peers 文件时，把它写成只读文件并挂载到 `/gpuworks/peers.json`，见「多机 peers 文件」。
 6. KV 磁盘层挂载源与配额。
 7. **设备注入**（覆盖同名 env，替换已有的 `--gpus`/`--runtime`）：
-   - NVIDIA：`--gpus "device=…"` + 从 0 开始编号的 `CUDA_VISIBLE_DEVICES`
-   - 海光：`--device` kfd/DRM、`/opt/hyhal`、`--group-add video`、`HIP/ROCR/HYGON_VISIBLE_DEVICES`
-   - 昇腾 docker：`--runtime ascend` + `ASCEND_VISIBLE_DEVICES` 等；昇腾 nerdctl：`/dev/davinci*` 设备与驱动挂载
+   - NVIDIA：`--gpus "device=…"` + 从 0 开始编号的 `CUDA_VISIBLE_DEVICES`；docker 与 nerdctl 上 `NVIDIA_VISIBLE_DEVICES=void`，不论部署或镜像写了什么（卡由 `--gpus` 交给 toolkit，这个值只有默认运行时是 NVIDIA 的节点会读；Kubernetes 的 pod 里它是所选的卡）。实例没有分到卡时，同样写 `void` 和设备开关的关闭值（GWKS-903）
+   - 海光：`--runtime runc`、`--device` kfd/DRM、`/opt/hyhal`、`--group-add video`、`HIP/ROCR/HYGON_VISIBLE_DEVICES`
+   - AMD：`--runtime runc`、`--device` kfd 与所选卡的 render 节点
+   - 昇腾 docker：`--runtime ascend` + `ASCEND_VISIBLE_DEVICES` 等；昇腾 nerdctl：`/dev/davinci*` 设备与驱动挂载（nerdctl 不读 containerd CRI 的默认运行时，本来就用 runc）
    - PPU：`/dev/alixpu*` 设备、`NVIDIA_VISIBLE_DEVICES=void`、`CUDA_VISIBLE_DEVICES`
    - 昆仑芯：Linux amd64 / Docker 整卡 TP；逐卡重新核对 UUID/BDF/minor 与 sysfs 后，注入所选 `/dev/xpuN` 和一个 `/dev/xpuctrl`。设备占用由公共计算进程清单上报，不以显存用量替代占用检查。模板参数遵循公共管理员契约，不另设厂商专属 Docker 参数过滤器。多机原生通信依赖见[厂商支持矩阵](support-matrix.md)。
+   - `--runtime runc` 让默认运行时是某家厂商的节点不能再按环境变量加卡；Kubernetes 的 pod 不带它（kubelet 的默认运行时本来就是 runc）。
+   - 该厂商的设备开关与平台自管的键，启动配置里没写时，由运行时驱动在启动容器时写关闭值（docker、nerdctl、Kubernetes；不进工作负载的 env），盖过镜像自带的：NVIDIA 的 `NVIDIA_GDS`、`NVIDIA_MOFED`、`NVIDIA_NVSWITCH`、`NVIDIA_GDRCOPY` 写 `disabled`，`NVIDIA_IMEX_CHANNELS` 写 `void`；昇腾的 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 写空值。见[厂商运行时读取的环境变量](#厂商运行时读取的环境变量)。
 8. **dGPU 分区**：服务端只下发显存上限、算力百分比与后端名，注入全部在 agent：
-   - HAMi-core：挂载 `libvgpu.so`，`LD_PRELOAD`、`CUDA_DEVICE_MEMORY_LIMIT_<i>`，以及部署带算力百分比时的 `CUDA_DEVICE_SM_LIMIT`（部署请求目前不接受算力百分比，见 [dGPU 说明](../explanation/dgpu.md)）
+   - HAMi-core：挂载 `libvgpu.so`，`LD_PRELOAD`、`CUDA_DEVICE_MEMORY_LIMIT_<i>`，以及部署带算力百分比时的 `CUDA_DEVICE_SM_LIMIT`（部署请求目前不接受算力百分比，见 [dGPU 说明](../explanation/dgpu.md)）。启动配置里 HAMi-core 读来定限额的键先去掉，再写平台的值：显存上限（`CUDA_DEVICE_MEMORY_LIMIT` 与 `_<i>`）、共享缓存路径 `CUDA_DEVICE_MEMORY_SHARED_CACHE`、`CUDA_REDIRECT` 总是去掉，算力的键（`CUDA_DEVICE_SM_LIMIT` 与 `_<i>`、`GPU_CORE_UTILIZATION_POLICY`）只在平台限制算力时去掉。部署或模板写了前一组键，而部署是 NVIDIA 切片（带显存上限，后端为 `nvidia-dgpu` 或未指定）时，评估与编辑预览警告 `ENV_PARTITION_LIMIT_IGNORED`（`key`）
    - vcann-rt：挂载 `libvruntime.so` 等，`ENPU_DSMI_HOOK=1`、`LD_LIBRARY_PATH`
    - HGGC：挂载 `hggc_quota.so` 等，`LD_PRELOAD`、`HGGC_DEVICE_MEMORY_LIMIT_<i>`
 

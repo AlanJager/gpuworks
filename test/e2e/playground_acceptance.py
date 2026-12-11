@@ -52,7 +52,7 @@ def check_existing_deployment(page: Page, base: str, deployment_name: str, model
 
     select_playground_mode(page, "Audio")
     page.locator(".playground-audio-toolbar .ant-segmented-item").filter(has_text="Speech").click()
-    page.get_by_role("button", name="Request").click()
+    page.get_by_role("button", name="Request JSON", exact=True).click()
     expect(page.get_by_text("/v1/audio/speech")).to_be_visible()
     page.get_by_role("button", name="OpenAPI skeleton").click()
     editor = page.get_by_role("textbox", name="Raw request body")

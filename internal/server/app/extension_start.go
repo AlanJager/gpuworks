@@ -109,18 +109,21 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 			a.proxy.Close()
 		}
 	}()
-	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.store), a.log.With("component", "scheduling_holds"), holdPassFloor),
+	set := &extensionSet{holds: holdpass.NewScoped(applySchedulingHolds(a.termStore), a.log.With("component", "scheduling_holds"), holdPassFloor),
 		accounts: accounts.NewRegistry(accountStore{a.store}, cfg.AuthExternalProvision, a.log.With("component", "accounts"))}
 	set.recovery = store.NewRecoveryCounts(store.RecoveryRule{Count: planning.RecoverableByNode, Attempts: a.ctrl.Retries().MaxAttempts, Returned: a.ctrl.Retries().ReturnedRanks}, store.NodeWorkMaxAge)
 	set.work = store.NewNodeWorkWatch(a.store, a.log.With("component", "node_work"), store.NodeWorkFloor, store.NodeWorkMaxAge, set.recovery)
 	set.services = append(set.services, leaderterm.Every("extension_node_work",
 		"announces node work to the modules of this process, which may run on any member; it only reads the store", set.work.Run))
 	section := serverconfig.File{Extensions: cfg.Sections}
-	plugins := &pluginsModule{cfg: cfg, st: a.store}
+	plugins := &pluginsModule{cfg: cfg, st: a.store, term: a.termStore, clusterMember: a.ha != nil && a.ha.clusterMember()}
 	for _, m := range append(slices.Clip(cfg.Extensions.Modules), Module(plugins)) {
 		name := m.Name()
 		if svc, ok := m.(Service); ok {
 			worker := moduleService(a, name, svc)
+			if _, declared := svc.(LeaderHandover); worker.Placement == OnLeader && !declared {
+				return fmt.Errorf("extension %s: service: it runs OnLeader but has no Handover; declare what the next term makes of the work a term had in flight (app.Resumes, or app.Forgets with why)", name)
+			}
 			if _, err := leaderterm.NewPlan(worker); err != nil {
 				return fmt.Errorf("extension %s: service: %w", name, err)
 			}
@@ -161,13 +164,18 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		// Each term begins with a pass over the whole fleet: the holds were
 		// last applied by whichever member led before.
 		holds := set.holds
-		set.services = append(set.services, leaderterm.Leader("extension_scheduling_holds", func(ctx context.Context) {
-			holds.Request()
-			holds.Run(ctx)
-		}))
+		set.services = append(set.services, leaderterm.Leader("extension_scheduling_holds",
+			leaderterm.Resumes("the holds in the store: each term begins with a pass over the whole fleet"),
+			func(ctx context.Context) {
+				holds.Request()
+				holds.Run(ctx)
+			}))
 	}
 	if deps.Extensions, err = set.apiDeps(); err != nil {
 		return err
+	}
+	if set.state.Load() != nil {
+		deps.Extensions.CountLimits = countLimitsView{a.countLimits()}
 	}
 	deps.Extensions.Dynamic = set.routes
 	// An entry is offered only for a declared source.
@@ -184,6 +192,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.Finish = &set.finish
 	}
 	a.ext = set
+	// The counter reads the limits through a.ext: it counts only once the
+	// set is the app's.
+	set.startCountLimits(a)
 	return nil
 }
 
@@ -202,6 +213,7 @@ func (set *extensionSet) apiDeps() (api.ExtensionDeps, error) {
 	// learns which actions the compiled extensions' routes take.
 	if state := set.state.Load(); state != nil {
 		deps.Restrictions, deps.RouteActions = state.ActionRestrictions, state.SetExtensionActions
+		deps.TenantCapacity = func() *store.TenantLimit { return tenantLimit(state.TenantCapacity()) }
 	}
 	return deps, nil
 }
@@ -211,7 +223,11 @@ func (set *extensionSet) apiDeps() (api.ExtensionDeps, error) {
 // context is still live.
 func moduleService(a *App, name string, svc Service) leaderterm.Worker {
 	where, reason := svc.Placement()
-	return leaderterm.Worker{Name: "extension_" + name, Placement: where, Reason: reason, Run: func(ctx context.Context) {
+	var handover leaderterm.Handover
+	if h, ok := svc.(LeaderHandover); ok {
+		handover = h.Handover()
+	}
+	return leaderterm.Worker{Name: "extension_" + name, Placement: where, Reason: reason, Handover: handover, Run: func(ctx context.Context) {
 		if err := svc.Run(ctx); err != nil && ctx.Err() == nil {
 			a.log.Error("extension service stopped", "module", name, "err", err)
 		}
@@ -254,3 +270,12 @@ func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
 func (r signInRedeemer) BindingKey() []byte { return r.key }
 
 func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
+
+// tenantLimit is pushed state's tenant capacity as the store judges a
+// creation against it; nil limits nothing.
+func tenantLimit(c *pushstate.TenantCapacity) *store.TenantLimit {
+	if c == nil {
+		return nil
+	}
+	return &store.TenantLimit{Max: c.Max, Refuse: c.Refuse}
+}

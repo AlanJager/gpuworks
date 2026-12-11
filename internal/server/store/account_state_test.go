@@ -104,11 +104,11 @@ func TestALockRefusesEveryCheckButTheAPIKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	key, err := st.CreateAPIKey("lena-key", u.ID)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("lena-key", u.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.CreatePlatformToken(u.ID, "lena-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "lena-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,7 +117,7 @@ func TestALockRefusesEveryCheckButTheAPIKey(t *testing.T) {
 		t.Fatalf("links = %v %v", link, err)
 	}
 	handle := fmt.Sprintf("%064x", 7)
-	ticket, err := st.IssueSignInTicket(u.ID, link[0].ID, "acme", handle, time.Minute)
+	ticket, err := st.InTenant(DefaultTenantID).IssueSignInTicket(u.ID, link[0].ID, "acme", handle, time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

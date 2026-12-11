@@ -181,9 +181,12 @@ func TestStopSessionsJoinsDirectImageCopyAndPreservesOperatorCancel(t *testing.T
 	}
 	cancel()
 	h.StopSessions()
+	// The ended epoch joined the copy and wrote nothing: the row is left for
+	// the server that holds the target's session next, with no driver here
+	// (ADR 0127 decision 6).
 	final, err := h.store.ImageNode(image.ID, target.ID)
-	if err != nil || final.State != store.ImageStateFailed || final.LastTransferID != first.TransferID {
-		t.Fatalf("direct copy still owns the attempt after stop: %+v %v", final, err)
+	if err != nil || final.State != store.ImageStateSyncing || final.TransferID != first.TransferID || h.ownsImageSync(first.TransferID) {
+		t.Fatalf("direct copy still owns the attempt after stop, or wrote an outcome: %+v %v", final, err)
 	}
 	h.StartSessions()
 	second, err := h.SyncImageFrom(context.Background(), image.ID, target.UUID, source.UUID)

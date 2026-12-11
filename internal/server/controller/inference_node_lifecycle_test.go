@@ -40,7 +40,7 @@ func (m *recordingInferenceNodeHandler) AfterInstanceTerminal(_ context.Context,
 
 func TestInferenceNodeHandlerReceivesAssignedGPUs(t *testing.T) {
 	manager := &recordingInferenceNodeHandler{cloud: true}
-	c := &Controller{inferenceNodeHandler: manager}
+	c := &Controller{gates: LaunchGates{InferenceNode: manager}}
 	node := &store.Node{UUID: "cloud-node"}
 	if err := c.inferenceNodeHandlerBeforeCreate(context.Background(), node, []int{0}, "instance-1"); err != nil {
 		t.Fatal(err)
@@ -64,12 +64,12 @@ func TestFinalizeInstanceRemovalReleasesTerminalFailureBeforeDelete(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	instance, err := s.CreateInstance(&store.Instance{UUID: "failed-instance", NodeID: node.ID, State: proto.InstFailed, Message: "image pull failed"})
+	instance, err := s.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: "failed-instance", NodeID: node.ID, State: proto.InstFailed, Message: "image pull failed"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	handler := &recordingInferenceNodeHandler{cloud: true}
-	c := &Controller{store: s, inferenceNodeHandler: handler}
+	c := &Controller{store: s, gates: LaunchGates{InferenceNode: handler}}
 	done, err := c.finalizeInstanceRemoval(context.Background(), *instance, true)
 	if err != nil || !done {
 		t.Fatalf("finalize = done:%v err:%v", done, err)
@@ -92,11 +92,11 @@ func TestFinalizeInstanceRemovalWaitsForCloudConfirmation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	instance, err := s.CreateInstance(&store.Instance{UUID: "running-instance", NodeID: node.ID, State: proto.InstRunning})
+	instance, err := s.CreateInstance(&store.Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: "running-instance", NodeID: node.ID, State: proto.InstRunning})
 	if err != nil {
 		t.Fatal(err)
 	}
-	c := &Controller{store: s, inferenceNodeHandler: &recordingInferenceNodeHandler{cloud: true}}
+	c := &Controller{store: s, gates: LaunchGates{InferenceNode: &recordingInferenceNodeHandler{cloud: true}}}
 	done, err := c.finalizeInstanceRemoval(context.Background(), *instance, true)
 	if err != nil || done {
 		t.Fatalf("finalize = done:%v err:%v, want wait", done, err)

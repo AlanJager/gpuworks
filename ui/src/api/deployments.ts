@@ -52,6 +52,7 @@ export type DeploymentListItem = Pick<
   | "node_uuid"
   | "node_name"
   | "node_names"
+  | "image_sources_outdated"
   | "runtime_nodes"
   | "runtime_node_names"
   | "desired_state"
@@ -191,6 +192,16 @@ export interface Deployment {
   // restart_requested_at is set while a rolling restart replaces the
   // replicas one at a time.
   restart_requested_at?: string;
+  // launch_config_changed_at is when an edit last changed what a launch
+  // reads; outdated_instances is how many instances still run the earlier
+  // configuration, which a restart replaces. Both absent when nothing lags.
+  launch_config_changed_at?: string;
+  outdated_instances?: number;
+  // image_sources_outdated: the deployment pulls its image by the sources
+  // its template listed when it was created, and the template lists other
+  // ones now; refreshDeploymentImageSources takes the template's. Absent
+  // when they are current (ADR 0038, 2026-12-09 amendment).
+  image_sources_outdated?: boolean;
   // units lists a multi-node deployment's replicas (leader and follower
   // nodes, spent retry budget); scaleReplicas({units}) replaces the list.
   units?: DeploymentPdUnit[];
@@ -255,10 +266,15 @@ export type UnitsPlacementMode = "auto" | "manual";
 // the create request that would make it (the deploy form fills itself from
 // it), the revision an edit sends back, and the request fields an edit cannot
 // change for this deployment's shape (the server's list, never a literal here).
+// template_param_keys are the dictionary keys of the flags the template
+// snapshot keeps whole (one several keys share, such as vLLM's
+// --speculative-config): quick_params states none of them, yet the deployment
+// runs with the flag, so the form does not read them as cleared.
 export interface DeploymentDraft {
   deployment: Record<string, unknown>;
   revision: string;
   locked: string[];
+  template_param_keys?: string[];
 }
 
 // live applies to the deployment at once; restart is read by a launch, so a
@@ -288,6 +304,10 @@ export interface DeploymentEditPlan {
   default_apply: DeploymentEditApply;
   can_start: boolean;
   can_wake: boolean;
+  // outdated_instances is how many instances ran an earlier configuration
+  // before the edit; while it is above zero the plan offers rolling or all
+  // even when nothing changed, with none still the default.
+  outdated_instances?: number;
   // apply_note names why the apply options are narrower than the state
   // alone allows: "partition_change" (dGPU on/off or another backend).
   apply_note?: "partition_change";

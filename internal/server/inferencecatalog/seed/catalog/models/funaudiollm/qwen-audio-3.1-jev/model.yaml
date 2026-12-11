@@ -75,3 +75,47 @@ specs:
     - type: systemone.decide
       endpoint: /v1/systemone
       mode: sync
+      inputs:
+      - name: audios
+        kind: audio
+        encoding: data_url
+        required: true
+        multiple: true
+        max_items: 2
+        max_bytes: 20971520
+        formats:
+        - mime: audio/wav
+          extensions: [.wav, .wave]
+        label:
+          en: Audio clips
+          zh: 音频
+      - name: audio_roles
+        kind: select
+        multiple: true
+        max_items: 2
+        options: [input, reference, comparison]
+        defaults_by_count:
+        - [input]
+        - [reference, comparison]
+        label:
+          en: Audio roles
+          zh: 音频角色
+      example_input:
+        questions: |
+          {
+            "audio_content": {
+              "type": "choice",
+              "instructions": "What type of sound is primarily heard in audio_0?",
+              "criteria": {
+                "speech": "Clear human speech",
+                "music": "Musical instrument or singing",
+                "noise": "Background or environmental noise"
+              }
+            },
+            "speech_quality": {
+              "type": "score",
+              "instructions": "Rate the overall perceived speech quality of audio_0.",
+              "criteria": ["Very poor (1)", "Poor (2)", "Fair (3)", "Good (4)", "Excellent (5)"],
+              "score_values": [1, 2, 3, 4, 5]
+            }
+          }

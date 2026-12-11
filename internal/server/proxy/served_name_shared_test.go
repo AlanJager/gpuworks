@@ -85,6 +85,9 @@ func TestSharedServedNameRoutesToTheNewestDeploymentThatCanAnswer(t *testing.T) 
 // refuses a served name in use.
 func legacySharedNameDeployment(t *testing.T, st *store.Store, d *store.Deployment) *store.Deployment {
 	t.Helper()
+	// A row from before served names were unique: in the default tenant,
+	// owned by no account, as migration 265 left it.
+	d.TenantID = store.DefaultTenantID
 	if err := st.DB().Create(d).Error; err != nil {
 		t.Fatal(err)
 	}

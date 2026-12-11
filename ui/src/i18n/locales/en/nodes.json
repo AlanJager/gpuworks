@@ -552,9 +552,30 @@
     "view": "Topology view",
     "legend": {
       "fast": "High-speed link",
+      "switch": "Through a PCIe switch",
       "other": "Other link",
       "selected": "Selected",
       "cardDescription": "GPU cards show the name, architecture, and health"
+    },
+    "spread": {
+      "numaGroup": "NUMA {{numa}}: GPU {{gpus}}",
+      "listSeparator": ", ",
+      "groupSeparator": " · ",
+      "crossTitle": "GPUs {{pairs}} talk across CPUs; for multi-GPU parallelism, pick cards on one NUMA node",
+      "crossHelp": "Traffic between these pairs goes over the link between the CPUs (SYS in nvidia-smi topo -m). Tensor parallelism over them can reach only a fraction of the concurrent throughput of cards under one CPU.",
+      "crossBadge": "Cross-CPU pairs {{count}}",
+      "sameBadge": "No cross-CPU links"
+    },
+    "matrix": {
+      "title": "Links between cards",
+      "tier": {
+        "fast": "High-speed link",
+        "switch": "Through a PCIe switch",
+        "host": "Through the CPU's PCIe host bridge",
+        "cross_cpu": "Across CPUs",
+        "self": "Same card",
+        "unknown": "Unknown"
+      }
     }
   },
   "terminalView": {

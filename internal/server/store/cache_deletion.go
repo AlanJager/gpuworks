@@ -7,9 +7,13 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-var ErrCacheDeletionPending = errors.New("cache deletion is awaiting confirmation; retry cache cleanup before reusing this model file")
+// ErrCacheDeletionPending: a node has not confirmed the deletion of a cached
+// model copy in scope (CACHE_DELETION_PENDING).
+var ErrCacheDeletionPending error = messages.NewProductError(messages.ErrorCacheDeletionPending,
+	"cache deletion is awaiting confirmation; retry cache cleanup before reusing this model file", nil)
 
 // BeginCacheDeletion durably withdraws a ready file before the first remote
 // mutation. The caller holds the node eviction reservation. TransferID becomes
@@ -25,7 +29,7 @@ func (s *Store) BeginCacheDeletion(row *ModelFile) (*ModelFile, error) {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		// Parent-resource/config changes use the same write transaction. A
 		// pre-transaction check would leave a gap where a new path could win.
-		snapshot := &Store{db: tx}
+		snapshot := &Store{db: tx, storeState: &storeState{}}
 		checked, err := snapshot.CacheEvictionFile(row.StorageID, row.NodeID, row.ID, row.Path)
 		if err != nil {
 			return err

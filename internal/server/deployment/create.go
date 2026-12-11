@@ -88,14 +88,18 @@ type CreatedDeployment struct {
 // earlier), the server picks again instead of refusing with
 // AUTOMATIC_PLACEMENT_STALE: there is no client choice to report as stale. A
 // create that names its node keeps the conflict.
-func (s *Service) Create(ctx context.Context, req dto.DeployRequest) (*CreatedDeployment, error) {
+func (s *Service) Create(ctx context.Context, caller Caller, req dto.DeployRequest) (*CreatedDeployment, error) {
+	if err := caller.check(); err != nil {
+		return nil, err
+	}
+	defaultPlacementMode(&req)
 	if !leavesNodeToServer(&req) {
-		return s.createOnce(ctx, req)
+		return s.createOnce(ctx, caller, req)
 	}
 	for attempt := 1; ; attempt++ {
 		// Each attempt starts from the request as it was sent: an attempt
 		// normalizes and fills in the request it works on.
-		created, err := s.createOnce(ctx, cloneRequest(req))
+		created, err := s.createOnce(ctx, caller, cloneRequest(req))
 		if attempt >= AutomaticPickAttempts || !pickWentStale(err) {
 			return created, err
 		}
@@ -130,8 +134,8 @@ func CreateRowError(err error) error {
 
 // createOnce is one attempt at Create: its steps in order, the first error
 // ending it. No deployment row is written before persist.
-func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest) (*CreatedDeployment, error) {
-	c := &createState{s: s, ctx: ctx, req: &req}
+func (s *Service) createOnce(ctx context.Context, caller Caller, req dto.DeployRequest) (*CreatedDeployment, error) {
+	c := &createState{s: s, ctx: ctx, caller: caller, req: &req}
 	for _, step := range []func() error{
 		c.checkRequest,
 		c.resolveTemplate,
@@ -155,9 +159,10 @@ func (s *Service) createOnce(ctx context.Context, req dto.DeployRequest) (*Creat
 // so far have settled about the request. The request itself is rewritten as
 // it is normalized (its units, node, ranks, image and partition backend).
 type createState struct {
-	s   *Service
-	ctx context.Context
-	req *dto.DeployRequest
+	s      *Service
+	ctx    context.Context
+	caller Caller
+	req    *dto.DeployRequest
 
 	unitsAuto    bool
 	pdReq        *pdRequest
@@ -249,7 +254,7 @@ func (c *createState) persist() error {
 		HealthCheckThresholdSec: c.healthThreshold,
 		TokenizeDisabled:        c.req.TokenizeEnabled != nil && !*c.req.TokenizeEnabled,
 		PriorityScheduling:      c.priorityScheduling,
-		VRAMLimitBytes:          int64(c.req.VRAMLimitGiB * (1 << 30)),
+		VRAMLimitBytes:          requestVRAMLimitBytes(c.req),
 		StartTimeoutSec:         c.req.StartTimeoutSec,
 		CPULimitMillis:          RequestResourceLayer(c.req).CPUMillis,
 		MemoryLimitBytes:        RequestResourceLayer(c.req).MemoryBytes,
@@ -259,13 +264,29 @@ func (c *createState) persist() error {
 		State:                   store.DeployActive,
 	}
 	dep.SetPolicy(c.yieldPolicy)
+	// The deployment is the caller's tenant's, owned by the caller's
+	// account (ADR 0099 decision 3).
+	dep.OwnerAccountID = c.caller.Account
+	// The last check before the row: the tenant's count limits, on the
+	// least the deployment and its replicas would hold (ADR 0102 decision
+	// 3.1).
+	if c.s.limited(c.caller.Tenant) {
+		ask, err := c.s.intentAsk(dep, c.node, c.reqs, max(dep.Replicas, 1), true)
+		if err != nil {
+			return err
+		}
+		if err := c.s.refuseCounts(c.caller.Tenant, ask); err != nil {
+			return err
+		}
+	}
+	tenant, rowError := c.s.deploymentInserts(c.caller.Tenant)
 	if c.selection.Model == nil {
-		c.created, err = c.s.d.Store.CreateDeploymentWithRequirements(dep, c.reqs)
+		c.created, err = tenant.CreateDeploymentWithRequirements(dep, c.reqs)
 	} else {
-		c.created, err = c.s.d.Store.CreateDeploymentFromTemplate(dep, c.reqs, c.templateConfig.modelID, c.templateConfig.operations, c.templateConfig.inputModalities)
+		c.created, err = tenant.CreateDeploymentFromTemplate(dep, c.reqs, c.templateConfig.modelID, c.templateConfig.operations, c.templateConfig.inputModalities)
 	}
 	if err != nil {
-		return CreateRowError(err)
+		return rowError(err)
 	}
 	return nil
 }
@@ -281,7 +302,7 @@ func (c *createState) startDownloads() error {
 			return err
 		}
 	}
-	if err := c.s.startComponentDownloads(c.componentPlans, c.targets, c.created.ID); err != nil {
+	if err := c.s.startComponentDownloads(c.componentPlans, c.targets, c.created); err != nil {
 		_ = c.s.d.Store.DeleteDeployment(c.created.ID)
 		return err
 	}

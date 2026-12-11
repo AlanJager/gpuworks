@@ -52,7 +52,7 @@ func rewriteDesiredState(tx *gorm.DB, in *Instance, change func(*proto.InstanceD
 	if err != nil {
 		return err
 	}
-	if err := tx.Model(&Instance{}).Where("id = ?", in.ID).Update("spec", string(raw)).Error; err != nil {
+	if err := acrossTenants(tx).db.Model(&Instance{}).Where("id = ?", in.ID).Update("spec", string(raw)).Error; err != nil {
 		return err
 	}
 	in.DesiredStateJSON = string(raw)
@@ -79,27 +79,4 @@ func launchMemoryLimit(spec string) int64 {
 		return 0
 	}
 	return desired.Launch.Resources.MemoryBytes
-}
-
-// InstanceMemoryLimits reads the container memory limit each of uuids was
-// launched with, from the spec of just those rows. An instance launched
-// without one, or no longer on record, is absent.
-func (s *Store) InstanceMemoryLimits(uuids []string) (map[string]int64, error) {
-	out := map[string]int64{}
-	if len(uuids) == 0 {
-		return out, nil
-	}
-	var rows []struct {
-		UUID string
-		Spec string
-	}
-	if err := s.reader().Model(&Instance{}).Select("uuid, spec").Where("uuid IN ?", uuids).Scan(&rows).Error; err != nil {
-		return nil, err
-	}
-	for _, row := range rows {
-		if limit := launchMemoryLimit(row.Spec); limit > 0 {
-			out[row.UUID] = limit
-		}
-	}
-	return out, nil
 }

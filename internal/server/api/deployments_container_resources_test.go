@@ -72,7 +72,7 @@ func TestDeploymentContainerResourcesRequestContract(t *testing.T) {
 	create := func(t *testing.T, name, extra string) (int, map[string]any) {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		h.createDeployment(rec, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(name, extra))))
+		h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(request(name, extra)))))
 		var out map[string]any
 		if err := json.Unmarshal(rec.Body.Bytes(), &out); err != nil {
 			t.Fatalf("body is not JSON: %s", rec.Body)
@@ -93,8 +93,8 @@ func TestDeploymentContainerResourcesRequestContract(t *testing.T) {
 		if status != http.StatusBadRequest || out["code"] != messages.ErrorContainerLimitInvalid {
 			t.Fatalf("invalid create = %d %v", status, out)
 		}
-		if _, err := st.DeploymentByServedName("refused"); err == nil {
-			t.Fatal("a refused create stored the deployment")
+		if stored, err := st.DeploymentsByServedName(store.DefaultTenantID, "refused"); err != nil || len(stored) != 0 {
+			t.Fatalf("a refused create stored the deployment: %v, %v", stored, err)
 		}
 		for _, tc := range []struct {
 			name, extra   string

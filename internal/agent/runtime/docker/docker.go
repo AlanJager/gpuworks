@@ -375,7 +375,7 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
 	}
-	for k, v := range spec.Env {
+	for k, v := range spec.DockerRunEnv() {
 		args = append(args, "-e", k+"="+v)
 	}
 	for _, m := range spec.Mounts {
@@ -456,30 +456,6 @@ func (d *Driver) RootPID(ctx context.Context, id string) (int, error) {
 		return 0, fmt.Errorf("unexpected docker inspect output %q", out)
 	}
 	return pid, nil
-}
-
-// Logs returns the container's log stream.
-func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io.ReadCloser, error) {
-	args := []string{"logs"}
-	if follow {
-		args = append(args, "-f")
-	}
-	if tail > 0 {
-		args = append(args, "--tail", strconv.Itoa(tail))
-	}
-	args = append(args, id)
-	cmd := exec.CommandContext(ctx, "docker", args...)
-	pr, pw := io.Pipe()
-	cmd.Stdout = pw
-	cmd.Stderr = pw
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	go func() {
-		err := cmd.Wait()
-		_ = pw.CloseWithError(err)
-	}()
-	return &procReadCloser{pr: pr, cmd: cmd}, nil
 }
 
 // Exec runs a command in the container.

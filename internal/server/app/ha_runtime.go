@@ -27,6 +27,12 @@ type haRuntime interface {
 	// and listeners, so assembly leaves the stored state as the cluster has
 	// it and Close leaves the store open.
 	generation() bool
+	// clusterMember reports a member of a cluster: a generation, or a
+	// server with enrollment material. A server of the cluster build that
+	// was never initialized as a cluster is a single server and reports
+	// false. Initialization runs on a stopped server, so the answer holds
+	// for the App's life.
+	clusterMember() bool
 	// assemble adds the member's part to a business App being assembled, once
 	// its token signer and catalog package store exist: it checks the store
 	// against the member's enrollment and prepares the enrollment endpoint.
@@ -91,7 +97,7 @@ func (a *App) startMember(ctx context.Context, failed chan<- error) (func(), err
 // ends is cancelled and waited for before the next one starts; each term
 // starts its workers again, on fresh state.
 func (a *App) runLeaderTerm(ctx context.Context, workers []leaderterm.Worker) {
-	run := func(ctx context.Context) { leaderterm.RunTerm(ctx, workers, a.termTrace) }
+	run := func(ctx context.Context) { a.terms.RunTerm(ctx, workers, a.termTrace) }
 	if a.ha == nil {
 		run(ctx)
 		return

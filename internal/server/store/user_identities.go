@@ -56,6 +56,30 @@ func (t *TenantStore) ListUsers() ([]User, error) {
 	return out, nil
 }
 
+// UserPage is one page of the tenant's accounts in id order, disabled ones
+// included, skipping offset accounts and holding at most limit, with the
+// number of accounts the tenant has, both read in one read transaction so
+// the count is the page's. Both reads go over the tenant's index of users
+// (idx_users_tenant), so a page costs its own rows, not the tenant's. An
+// offset past the end is an empty page.
+func (t *TenantStore) UserPage(offset, limit int) ([]User, int64, error) {
+	var total int64
+	out := []User{}
+	err := t.reader().Transaction(func(tx *gorm.DB) error {
+		if err := t.users(tx).Count(&total).Error; err != nil {
+			return err
+		}
+		if int64(offset) >= total || limit <= 0 {
+			return nil
+		}
+		return t.users(tx).Order("id").Offset(offset).Limit(limit).Find(&out).Error
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return out, total, nil
+}
+
 // FindUserByIdentity answers the account linked to (source, subject) when it
 // may sign in: ErrNotFound when no account is linked, and, with no account,
 // ErrUserDisabled when the linked one is disabled or an AccountLockedError

@@ -319,7 +319,7 @@ func TestUsageReportBuildNamesOnlyWhatIsPublic(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i, m := range []store.Model{public, private, local} {
-		d := store.Deployment{Name: "secret-deployment-" + string(rune('a'+i)), ModelID: m.ID, Engine: "vllm", State: store.DeployActive, CreatedAt: day.Add(time.Hour)}
+		d := store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "secret-deployment-" + string(rune('a'+i)), ModelID: m.ID, Engine: "vllm", State: store.DeployActive, CreatedAt: day.Add(time.Hour)}
 		if err := st.DB().Create(&d).Error; err != nil {
 			t.Fatal(err)
 		}

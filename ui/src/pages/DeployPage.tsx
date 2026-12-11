@@ -236,6 +236,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   const draftReady = useDeployDraftSetup({
     form,
     request: opened?.draft.deployment ?? {},
+    templateKeys: opened?.draft.template_param_keys,
     revision: opened?.draft.revision ?? "",
     profile: engineProfile,
     modalities: selectedModel?.input_modalities ?? [],

@@ -35,12 +35,12 @@ The table below is generated from each vendor's definition (`internal/accelerato
 |---|---|---|---|---|---|---|
 | NVIDIA | `cuda` | `nvidia-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `nvidia-dgpu` (`docker`, `nerdctl`, `udocker`, `kube`) |
 | AMD | `rocm` | `rocminfo` | `linux/amd64` | `docker`, `nerdctl`, `udocker`, `kube` | none | `amd-dgpu` (`docker`, `nerdctl`, `udocker`, `kube`) |
-| Ascend | `cann` | `npu-smi info` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `ascend-dgpu` (`docker`, `nerdctl`, `udocker`, `kube`) |
+| Ascend | `cann` | `npu-smi info` | any | `docker`, `nerdctl`, `udocker`, `kube` | `cpu_weight_offload` | `ascend-dgpu` (`docker`, `nerdctl`, `udocker`, `kube`) |
 | T-Head | `hggc` | `ppu-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `ppu-dgpu` (`docker`, `kube`) |
 | Hygon | `dtk` | `hy-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `hygon-dgpu` (`docker`, `udocker`) |
-| MetaX | `maca`, `cu-bridge` | `mx-smi` | any | none | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache` | none |
-| Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache` | none |
-| Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation` | none |
+| MetaX | `maca`, `cu-bridge` | `mx-smi` | any | none | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
+| Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
+| Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation`, `cpu_weight_offload` | none |
 <!-- declared-support:end -->
 
 After changing a definition, regenerate it with `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/`, then record this page's new source hash with `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md`; otherwise the translation check reports the section as changed.
@@ -107,6 +107,22 @@ Non-root users can use a vdev created beforehand by root. The image must provide
 
 Under a host lock, the helper creates a vdev and saves a configuration snapshot and owner token, preventing stale requests from releasing a later gpuworks allocation that reuses the same ID. The vdev is released only after its container has been removed. Failed cleanup retains the record and the instance stays `removing`; no replacement container starts for that instance. After an agent restart, orphaned records require manual inspection and are not scanned automatically. Other vdev managers that bypass the helper lock and tokens are outside this ownership protection.
 
+## Inter-card Topology
+
+The agent reports the vendor tool's topology output with each node status (every 60 seconds). The server parses it into a link matrix between cards, high-speed interconnect groups, and NUMA groups, shown on the Accelerators tab of the node detail; when placing a multi-card instance, the scheduler prefers cards of one high-speed group, then cards of one NUMA node.
+
+| Vendor | Source | Topology obtained |
+|---|---|---|
+| NVIDIA | `nvidia-smi topo -m` | Link matrix (NV# is high-speed; also PIX/PXB/NODE/PHB/SYS) and CPU affinity |
+| Ascend | `npu-smi info -t topo` | Link matrix (HCCS, SIO between the two chips of a 910C card, and UB on the 950 series are high-speed) and CPU affinity |
+| PPU | `ppu-smi topo -m` | Link matrix (ICN# is high-speed) |
+| Kunlun | `xpu-smi topo -m` | Link matrix (XL, XPULink, is high-speed) and CPU affinity |
+| Hygon | The Link Type table and per-card NUMA lines of `hy-smi --showtopo` | Link matrix: XGMI and HSW (through the HSL switches, as on 8-card BW hosts) are high-speed; `PCIE` does not say the path, so it is classed by the two cards' NUMA nodes as within one NUMA node (NODE) or across CPUs (SYS). An hy-smi without `--showtopo` gives NUMA groups only |
+| AMD | No link matrix | The cards' NUMA groups only |
+| Apple | Not collected | One unified-memory card, no inter-card topology |
+
+Output that does not parse never replaces a stored link matrix; a node that has never produced a matrix keeps the NUMA groups its cards report. When a card has no NUMA node from PCIe sysfs (`NUMANode < 0`, such as UB-attached 950DT cards or some VM/container setups), the agent first uses any `NUMA Affinity` column in the topology output; when that column is absent, it matches `CPU Affinity` against the host's `/sys/devices/system/node/node*/cpulist` and fills `NUMANode` only when the CPU set falls unambiguously within a single NUMA node (leaving multi-NUMA or missing-sysfs cases unknown).
+
 ## GPU Models and Architectures
 
 When the server receives a node report, it normalizes model names before storing them (`accelerator.NormalizeGPUName`): it removes a leading vendor word
@@ -131,7 +147,7 @@ and are not stored in the database. The server does not read the `arch_family` f
 
 When the agent detects no accelerator cards (none of the vendor CLIs respond or are installed, and no vendor device files exist), the node's vendor is empty; it no longer reports NVIDIA by default.
 
-Kunlunxin uses vendor `kunlunxin` and framework `xre`; CUDA compatibility versions are neither CUDA identity nor XRE versions. `internal/accelerator` owns capabilities, evaluated against candidate and selected cards. P800 supports whole-card TP, PP and engine DP, but not PD, partitions or sleep. It requires Linux amd64 and Docker/nerdctl, or a Kubernetes node (whole cards, device nodes through the agent's device plugin); runveil is not enabled. Incompatible cards produce structured placement refusals without preventing other candidates from being tried. Production single-GPU launch, gateway chat, stale-device cleanup and agent restart passed validation on 2026-11-10. Single-node multi-GPU moved past the loopback-interface failure but remains blocked by the test environment's XRE OAM/XLink initialization error; cross-node operation was not tested, so multi-GPU and cross-node acceptance is not claimed. On 2026-11-14 a Kubernetes node was validated on a real P800 under a temporary k3s: detection, the agent's device plugin handing the instance Pod only the selected card (`/dev/xpuN` and `/dev/xpuctrl`), single-card vLLM chat through the gateway, and cleanup after delete all passed; vLLM needs the template's `--enforce-eager` and related arguments, without which `speculative_attention` fails during CUDA graph capture (unrelated to the runtime).
+Kunlunxin uses vendor `kunlunxin` and framework `xre`; CUDA compatibility versions are neither CUDA identity nor XRE versions. `internal/accelerator` owns capabilities, evaluated against candidate and selected cards. P800 supports whole-card TP, PP and engine DP, but not PD, partitions, sleep or CPU weight offload (`cpu_offload_gb`, refused with `ACCELERATOR_FEATURE_UNSUPPORTED`). It requires Linux amd64 and Docker/nerdctl, or a Kubernetes node (whole cards, device nodes through the agent's device plugin); runveil is not enabled. Incompatible cards produce structured placement refusals without preventing other candidates from being tried. Production single-GPU launch, gateway chat, stale-device cleanup and agent restart passed validation on 2026-11-10. Single-node multi-GPU moved past the loopback-interface failure but remains blocked by the test environment's XRE OAM/XLink initialization error; cross-node operation was not tested, so multi-GPU and cross-node acceptance is not claimed. On 2026-11-14 a Kubernetes node was validated on a real P800 under a temporary k3s: detection, the agent's device plugin handing the instance Pod only the selected card (`/dev/xpuN` and `/dev/xpuctrl`), single-card vLLM chat through the gateway, and cleanup after delete all passed; vLLM needs the template's `--enforce-eager` and related arguments, without which `speculative_attention` fails during CUDA graph capture (unrelated to the runtime).
 
 Kunlun requires an explicit nonempty GPU selection. Unknown handwritten commands fail closed with `LAUNCH_FEATURES_UNKNOWN` / `launch_features_unknown`. At launch, backend-managed XPU/XDR device mappings and conflicting runtime options from templates or user parameters are removed before the current selection is injected; unrelated device mappings are preserved. Single-node multi-GPU collectives also require a non-loopback interface: launch assembly uses the real interface reported on the node's management network, and the agent derives `BKCL_SOCKET_IFNAME`. Missing interfaces refuse the launch before container creation; single-GPU launches are unaffected.
 
@@ -142,11 +158,21 @@ Single-node device injection does not require XDR or RDMA. Multi-node TP require
 Container options follow the common administrator template contract. Scheduled device injection is not a security sandbox for arbitrary privileged options, images or host mounts. The agent injects container-logical `XPU_VISIBLE_DEVICES`, and `CUDA_VISIBLE_DEVICES` in the image entrypoint also uses container-logical indexes. Import suitable image and model specs explicitly; see [Kunlun P800 deployment](../how-to/kunlun-p800.md).
 
 <!-- translation-source-sha256: b90b59092a29cdd91f9d873c517f5c2a5d09efe8283d2b04a7e1f178c62ffef9 # Vendor Support Matrix -->
-<!-- translation-source-sha256: b74559201b4b33d3a48c17805feb6a2add220a7036fd951008bd246ffbb05978 ## Support Declared in the Definitions -->
+
+<!-- translation-source-sha256: b4b9740c1a02305993e4afdae1c4141e933d244a6af6f56399c5735e31ef0077 ## Support Declared in the Definitions -->
+
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
+
 <!-- translation-source-sha256: 023a3c02b785d1f4534b826467e0c48cf8f2bfc5a943023918bbc6bb9ed420f7 ## AMD full-GPU implementation boundary and validation status -->
+
 <!-- translation-source-sha256: 1387c582596b2644621140db2548f8aab41b1f81f7eaf5329052ee731ef1b261 ## AMD dGPU memory quota -->
+
 <!-- translation-source-sha256: 00f542d3dd9f21e9a71f441424d1ec65b81a9f9f2731fefdf84931b4eb2be30a ## PPU device identity and dGPU probes -->
+
 <!-- translation-source-sha256: 626e9e27ef591b0f394d7d951c07416848a10794d48a1f0b7f2f4ea3fd92c239 ## Hygon full-GPU driver libraries -->
+
 <!-- translation-source-sha256: 45e159980f43519e0abbff2fb0d9651a4e73ef52267f717ca5a35c657ce152aa ## Hygon Z100 / K100_AI / BW dGPU -->
-<!-- translation-source-sha256: 6037cb1d3ca2a2e1984c6b202b94560579176161806512ea60a6bf1259ac4762 ## GPU Models and Architectures -->
+
+<!-- translation-source-sha256: e6d86338ff444e7e41e32daf492289e3f879e175041594383eb3fcc0d2c117a5 ## Inter-card Topology -->
+
+<!-- translation-source-sha256: d00c2a58e70ba70b69cf9e58cacffd44dda830a3706a993446f26e49935a1520 ## GPU Models and Architectures -->

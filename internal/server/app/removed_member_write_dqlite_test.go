@@ -34,7 +34,7 @@ func TestNativeRevokedMemberCannotCommitOnAnyWritePath(t *testing.T) {
 	}
 
 	node := store.Node{UUID: "revoked-member-node", Name: "n"}
-	deployment := store.Deployment{Name: "revoked-member-deployment"}
+	deployment := store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "revoked-member-deployment"}
 	if err := leader.DB().Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}

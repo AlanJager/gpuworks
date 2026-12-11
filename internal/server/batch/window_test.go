@@ -30,7 +30,7 @@ func TestExpiryFollowsTheCompletionWindow(t *testing.T) {
 		return Reply{Status: 503, Body: []byte(`{"error":{"message":"asleep"}}`)}
 	})
 	r.start()
-	f, err := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(2)))
+	f, err := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(2)))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestExpiryFollowsTheCompletionWindow(t *testing.T) {
 	eventually(t, "retries waiting", func() bool { return retryDelays(r.clock) >= 2 })
 	r.clock.Advance(time.Hour + 59*time.Minute)
 	time.Sleep(50 * time.Millisecond)
-	if st, _ := r.repo.GetBatch(b.ID); st.Status != StatusInProgress {
+	if st, _ := r.repo.GetBatch(0, b.ID); st.Status != StatusInProgress {
 		t.Fatalf("before the window ended the batch is %q", st.Status)
 	}
 	r.clock.Advance(2 * time.Minute)
@@ -58,7 +58,7 @@ func TestExpiryFollowsTheCompletionWindow(t *testing.T) {
 func TestCreateBatchAcceptsTheWholeRangeOfWindows(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	r.start()
-	f, _ := r.svc.Upload(testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
+	f, _ := r.svc.Upload(t.Context(), testOwner, "in.jsonl", strings.NewReader(inputLines(1)))
 	for _, hours := range []int{1, 2, 24, 48, 71, 72} {
 		window := fmt.Sprintf("%dh", hours)
 		b, err := r.svc.CreateBatch(testOwner, CreateRequest{InputFileID: f.ID, Endpoint: EndpointChat, CompletionWindow: window})
@@ -99,7 +99,7 @@ func TestConsoleFormWindow(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	// Form validation is synchronous; leave unrelated batch executors stopped.
 	form := func(window string) (Batch, error) {
-		return r.svc.CreateFromUpload(testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat, "completion_window": window}, inputLines(1)))
+		return r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat, "completion_window": window}, inputLines(1)))
 	}
 	b, err := form("")
 	if err != nil || b.CompletionWindow != "24h" {
@@ -127,18 +127,18 @@ func TestConsoleFormInfersTheEndpoint(t *testing.T) {
 	r := newRig(t, Config{}, echo)
 	// Form validation is synchronous; leave unrelated batch executors stopped.
 	embed := `{"custom_id":"e1","method":"POST","url":"/v1/embeddings","body":{"model":"m","input":"x"}}` + "\n"
-	b, err := r.svc.CreateFromUpload(testOwner, multipartForm(t, nil, embed))
+	b, err := r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, nil, embed))
 	if err != nil || b.Endpoint != EndpointEmbedding {
 		t.Fatalf("inferred: %+v err=%v", b, err)
 	}
-	b, err = r.svc.CreateFromUpload(testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat}, inputLines(2)))
+	b, err = r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat}, inputLines(2)))
 	if err != nil || b.Endpoint != EndpointChat {
 		t.Fatalf("given: %+v err=%v", b, err)
 	}
 	files := len(r.repo.files)
 	mixed := inputLines(2) + `{"custom_id":"e1","method":"POST","url":"/v1/embeddings","body":{"model":"m","input":"x"}}` + "\n" +
 		`{"custom_id":"p1","method":"POST","url":"/v1/completions","body":{"model":"m","prompt":"x"}}` + "\n"
-	_, err = r.svc.CreateFromUpload(testOwner, multipartForm(t, nil, mixed))
+	_, err = r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, nil, mixed))
 	be, ok := err.(*Error)
 	if !ok || be.Code != "mixed_endpoints" || be.Line != 3 || be.Param != "url" || be.Status != 400 {
 		t.Fatalf("mixed: %+v", err)
@@ -147,7 +147,7 @@ func TestConsoleFormInfersTheEndpoint(t *testing.T) {
 		t.Fatalf("the refused file was kept: %d, was %d", len(r.repo.files), files)
 	}
 	// A given endpoint is still checked against the file.
-	_, err = r.svc.CreateFromUpload(testOwner, multipartForm(t, map[string]string{"endpoint": EndpointEmbedding}, inputLines(1)))
+	_, err = r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, map[string]string{"endpoint": EndpointEmbedding}, inputLines(1)))
 	if be, ok := err.(*Error); !ok || be.Code != "endpoint_mismatch" {
 		t.Fatalf("mismatch: %+v", err)
 	}
@@ -168,7 +168,7 @@ func TestConsoleFormPriorityClass(t *testing.T) {
 	})
 	r.start()
 	form := func(class string) (Batch, error) {
-		return r.svc.CreateFromUpload(testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat, "priority_class": class}, inputLines(2)))
+		return r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, map[string]string{"endpoint": EndpointChat, "priority_class": class}, inputLines(2)))
 	}
 	b, err := form(" High ")
 	if err != nil || b.PriorityClass != "high" {
@@ -180,7 +180,7 @@ func TestConsoleFormPriorityClass(t *testing.T) {
 		t.Fatalf("sent at %q", sent)
 	}
 	mu.Unlock()
-	if got, _ := r.repo.GetBatch(b.ID); got.PriorityClass != "high" {
+	if got, _ := r.repo.GetBatch(0, b.ID); got.PriorityClass != "high" {
 		t.Fatalf("stored %q", got.PriorityClass)
 	}
 	// None named: the batch class, which the gateway applies.

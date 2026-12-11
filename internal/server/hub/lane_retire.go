@@ -77,13 +77,14 @@ type laneStreamResetter interface{ Reset() error }
 type laneRecord struct {
 	open map[laneStreamResetter]struct{}
 	// viaMemberRoute: another member forwarded the lane, so it is pinged
-	// while current (watchRelayedLane) and while it retires
+	// while current (watchCurrentLane) and while it retires
 	// (drainRetiredLane). A lane that reached this member over the agent's
 	// own network retires without a time limit (ADR 0096).
 	viaMemberRoute bool
-	// current is open while a forwarded lane is the session's data lane and
+	// current is open while a checked lane (a forwarded one, or a direct one
+	// on a cluster member, directLaneChecked) is the session's data lane and
 	// closed when it stops being so (takeOffLocked), which ends the check of
-	// the current lane. Nil for a lane that reached this member directly.
+	// the current lane. Nil for a lane that is not checked.
 	current chan struct{}
 }
 
@@ -212,10 +213,10 @@ func (s *Session) retireLane(lane *yamux.Session, reason string) {
 		_ = lane.Close()
 		return
 	}
-	s.hub.retiring.add(s.NodeUUID, lane)
+	s.hub.retiring.add(s.NodeUUID, s.nodeID, lane)
 	go func() {
 		defer done()
-		defer s.hub.retiring.remove(s.NodeUUID, lane)
+		defer s.hub.retiring.remove(s.NodeUUID, s.nodeID, lane)
 		s.drainRetiredLane(ctx, lane, open, tunnels, reason, checked)
 	}()
 }

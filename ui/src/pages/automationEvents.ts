@@ -18,7 +18,10 @@ export const automationEventCodes = [
   "WAKE_WAITING",
   "WAKE_WAIT_TIMEOUT",
   "SCHEDULE_ACTION_FAILED",
+  "SCHEDULE_ACTION_SKIPPED",
   "YIELDED_FOR_WAKE",
+  "RESIDENCY_OVERLAP",
+  "WAKE_NOT_LANDED",
 ] as const;
 
 const known = new Set<string>(automationEventCodes);
@@ -66,8 +69,21 @@ export function automationEventText(t: TFunction<"deployments">, event: Instance
   const action = text(event, "action");
   const role = text(event, "role");
   // A failed sleep ordered to give GPUs to another deployment is not a
-  // scheduled one: it has its own wording.
-  const key = code === "SCHEDULE_ACTION_FAILED" && preempt ? `${code}_preempt` : code;
+  // scheduled one: it has its own wording. A yield for another tenant's
+  // deployment comes without its name (for_other_tenant), and says so.
+  const key =
+    code === "SCHEDULE_ACTION_FAILED" && preempt
+      ? `${code}_preempt`
+      : code === "YIELDED_FOR_WAKE" && event.params?.for_other_tenant === true
+        ? `${code}_other_tenant`
+        : code === "SCHEDULE_ACTION_SKIPPED" && event.params?.reason_code === "SLEEP_WAKE_IN_FLIGHT"
+          ? `${code}_wake_in_flight`
+          : code;
+  // An overlap names the other deployment awake on the card, as a yield
+  // names whom it was for.
+  const other = num(event, "for_deployment");
+  // A wake not landed names how long a wake has to land.
+  const limitSec = num(event, "limit_sec");
   const rendered = t(`instance.event.${key}`, {
     cause,
     level,
@@ -79,6 +95,9 @@ export function automationEventText(t: TFunction<"deployments">, event: Instance
     action: action ? t(`automation.action.${action}`, { defaultValue: action }) : "",
     reason: text(event, "reason"),
     deployment: text(event, "deployment"),
+    other: other == null ? t("automation.preempt.someone") : name ? name(other) : t("automation.preempt.who", { id: other }),
+    gpu: num(event, "gpu") ?? "",
+    limit: limitSec != null ? durationText(t, limitSec) : "",
     defaultValue: "",
   });
   return rendered.trim() || event.message?.trim() || code;

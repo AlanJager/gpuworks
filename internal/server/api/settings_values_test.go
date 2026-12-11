@@ -270,7 +270,7 @@ func TestGetSettingsMarksAnUnreadableValueAndListsTheRest(t *testing.T) {
 		"orphan_cleanup":          `true`,
 		"terminal":                `{"enabled":false,"idle_timeout_min":15,"grace_sec":6,"max_per_node":4,"max_global":32}`,
 		"image_community_catalog": `{"schema_version":3,"repos":[]}`,
-		"security":                `{"playground_preview_network":false,"inference_open_access":false}`,
+		"security":                `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false}`,
 		"operator.note":           `{"text":"kept"}`,
 	} {
 		if got := string(body[key]); got != want {

@@ -18,7 +18,7 @@ func TestEditKVDiskUsesStoredLaunchSettings(t *testing.T) {
 	model := automaticPlacementModel(t, st)
 	created := httptest.NewRecorder()
 	create := fmt.Sprintf(`{"name":"kv-disk-edit","model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params":{"kv_offloading_size":4}}`, model)
-	h.createDeployment(created, httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(create)))
+	h.createDeployment(created, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(create))))
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create CPU tier = %d %s", created.Code, created.Body)
 	}

@@ -156,12 +156,15 @@ func (s *Session) DataLaneState() string {
 func (s *Session) attachData(data *yamux.Session) { s.attachDataVia(data, laneVia{}) }
 
 // laneVia is how a lane serveDataLane accepted reached this member: over the
-// member route or not, the id its ack gave the agent, and for a forwarded
-// lane what its connection delivers.
+// member route or not, the id its ack gave the agent, and for a lane the
+// leader checks while current what its connection delivers.
 type laneVia struct {
 	memberRoute bool
 	id          string
 	activity    *laneActivity
+	// checkedDirect: a direct lane the leader checks while it is current
+	// (directLaneChecked).
+	checkedDirect bool
 }
 
 // attachDataVia is attachData for a lane serveDataLane accepted; the record
@@ -194,7 +197,7 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 	rec := s.lanes[data]
 	rec.viaMemberRoute = viaMemberRoute
 	var current chan struct{}
-	if viaMemberRoute && rec.current == nil {
+	if (viaMemberRoute || via.checkedDirect) && rec.current == nil {
 		current = make(chan struct{})
 		rec.current = current
 	}
@@ -207,9 +210,14 @@ func (s *Session) attachDataVia(data *yamux.Session, via laneVia) {
 	s.hub.trackSessionWork(func() { s.watchData(data) })
 	s.hub.trackSessionWork(func() { s.acceptDataStreams(data) })
 	if current != nil {
-		// Another member forwards it: the leader checks it itself while it
-		// is current (relay_liveness.go).
-		s.hub.trackSessionWork(func() { s.watchRelayedLane(data, via.id, via.activity, current) })
+		// Another member forwards it, or it is a direct lane on a cluster
+		// member: the leader checks it itself while it is current
+		// (relay_liveness.go).
+		check := checkCurrentLane
+		if !viaMemberRoute {
+			check = checkDirectLane
+		}
+		s.hub.trackSessionWork(func() { s.watchCurrentLane(data, via.id, check, via.activity, current) })
 	}
 }
 
@@ -303,7 +311,8 @@ func (h *Hub) CtrlDataPlaneStreamCount(uuid string) int64 {
 // (relay_liveness.go, lane_retire.go). leg, when the member route recorded
 // the connection (WithRelayedConn) and TCP_INFO can be read, reads the state
 // of its TCP connection to the forwarding member, for the check of the
-// current lane.
+// current lane. On a cluster member a direct lane is checked while current
+// too (directLaneChecked), on the pong and the bytes it delivers alone.
 func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.Conn, remote string, viaMemberRoute bool, leg func() (legReading, bool)) {
 	line, err := readLine(netConn)
 	if err != nil {
@@ -369,9 +378,16 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 	ycfg := laneYamuxConfig(proto.LaneData, &slogWriter{log: h.log})
 	var conn net.Conn = netConn
 	var activity *laneActivity
-	if viaMemberRoute {
+	checkedDirect := !viaMemberRoute && h.directLaneChecked()
+	switch {
+	case viaMemberRoute:
 		// Its liveness check needs to see whether it still delivers.
 		activity = &laneActivity{leg: leg}
+		conn = activityConn{Conn: netConn, activity: activity}
+	case checkedDirect:
+		// Only the bytes it delivers and the pong count: no leg reading,
+		// since the peer may be a proxy entry (directLaneChecked).
+		activity = &laneActivity{}
 		conn = activityConn{Conn: netConn, activity: activity}
 	}
 	data, err := yamux.Server(conn, ycfg, nil)
@@ -380,7 +396,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 		_ = c.Close(websocket.StatusInternalError, "yamux")
 		return
 	}
-	sess.attachDataVia(data, laneVia{memberRoute: viaMemberRoute, id: laneID, activity: activity})
+	sess.attachDataVia(data, laneVia{memberRoute: viaMemberRoute, id: laneID, activity: activity, checkedDirect: checkedDirect})
 
 	// The ctrl session owns node liveness, and attachData serves the streams
 	// the agent opens on the lane, so waiting on close is enough to keep the
@@ -388,6 +404,21 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 	<-data.CloseChan()
 	_ = netConn.Close()
 	_ = c.Close(websocket.StatusNormalClosure, "data closed")
+}
+
+// directLaneChecked reports whether a data lane that reached this hub
+// directly is checked while it is current: on a cluster member, whichever
+// way the session's control connection came, directly, through this
+// member's own in-process relay or through another member's relay (ADR 0110
+// decision 10.8; since 2026-12-08 it also has the scope of decision 10.7,
+// GWKS-783). A single server leaves it to the yamux keepalive.
+//
+// The check counts the pong and the bytes the lane delivers (activityConn,
+// above the WebSocket's own frames, so a proxy's WebSocket pings do not
+// count) and never the peer's kernel: behind a proxy entry the peer is the
+// proxy, which keeps acknowledging after the agent's side of it is cut.
+func (h *Hub) directLaneChecked() bool {
+	return h.clusterMember
 }
 
 // writeDataReject sends one TReject envelope line, flushes it, and closes.

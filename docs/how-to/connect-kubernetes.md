@@ -118,6 +118,15 @@ agent 已知工具包属于 GPU Operator 还是装在节点上时，节点详情
 原因变了（例如占着节点的条目换了）立刻写一条新的。写事件需要 manifest 的 Role 里有 `events` 的 `create`（只在 agent 自己的命名空间）；
 用旧 manifest 接入的集群重新 `kubectl apply` 才有这条权限，没有时只是看不到事件，注册的重试不受影响。
 
+启动阶段如果发现状态目录已被宿主机手动安装的 agent 占用（存在 `gpuworks-agent.conf`，或检查该路径失败），DaemonSet agent 会拒绝启动，
+不会静默继承独立节点的令牌；原因会写入容器终止日志（`/dev/termination-log`），并在 Pod 上记一条 Warning 事件（原因 `GpuworksHostAgentConflict`）。
+如果状态目录里的 `agent.lock` 正被另一个进程持有（宿主机 agent 正在运行，或滚动更新 / 强制删 Pod 时旧 agent Pod 尚未退出），agent 也会拒绝启动并记一条 Warning 事件（原因 `GpuworksStateDirLocked`），
+后者在旧 Pod 退出后随 kubelet 重启自动恢复。这两条事件使用同一条 `events` 的 `create` 权限。使用接入令牌（`GPUWORKS_KUBE_ENROLL_TOKEN`）启动时，agent 还会把冲突原因（`host_agent_conf` / `state_dir_locked`）上报到管理节点；
+另外，即使改用了独立状态目录，当某台节点上报的物理加速卡序列号已被另一来源的节点（例如独立宿主机节点或其他集群条目）持有时，管理节点也会拒绝该次跨来源抢占（仅剔除冲突的卡，不影响同节点上的非冲突卡；若升级前已存在双持且高编号节点卡上正运行实例，会保留该忙卡不中断业务，同时照常上报冲突）并记为 `cross_source_gpu` 冲突。
+上述活跃冲突（10 分钟内）会直接显示在「外部平台」页对应集群条目的详情里（列出冲突节点、原因和处理命令），并解释为何条目处于「长时间未接入」；云账号折叠行也会汇总下属集群的节点冲突、凭证权限或连接告警，无需逐个展开才能发现。
+冲突记录保存在单个 server 进程的内存中（不落库，10 分钟过期）：在多成员高可用控制面下，上报到某一成员的冲突在控制台请求落到其他成员时可能看不到，成员重启后也会清空直至下一次上报。
+反之，在已有 `kube-node-token.json` 的节点上执行手动宿主机安装脚本（`install.sh`）或已有 agent 纳管时，也会拒绝覆盖并提示先卸载 Kubernetes agent 或改用独立状态目录。
+
 同一个 Kubernetes 集群接入两个条目时，**两个条目要用不同的命名空间**：manifest 里的对象按命名空间命名，同名命名空间下后应用的
 会覆盖先应用的，前一个条目的节点就悄悄转到了后一个条目。可能属于同一集群、又用了同一命名空间的条目会标「命名空间重复」：独立接入的集群标在列表那一行的名称旁，
 从云账号接入的集群标在它分组的组头
@@ -130,7 +139,7 @@ agent 已知工具包属于 GPU Operator 还是装在节点上时，节点详情
 | 节点上 | gpuworks 的做法 |
 |---|---|
 | 普通 device plugin（`nvidia.com/gpu` 一份一张卡） | 如上：占位 Pod 申请 1 张卡 |
-| HAMi（节点有 `hami.io/node-*-register` 注解） | 占位 Pod 经 HAMi 的调度器指定并申请一整张卡，要哪张借哪张 |
+| HAMi（节点有 `hami.io/node-<词>-register` 或 `hami.io/node-register-<词>` 注解；NVIDIA、海光、昇腾、昆仑芯 vXPU、AMD） | 占位 Pod 经 HAMi 的调度器指定并申请一整张卡，要哪张借哪张 |
 | ACK 共享 GPU（节点有 `aliyun.com/gpu-mem` 资源，或 `ack.node.gpu.schedule` 标签为 `share` / `cgpu` / `core_mem`） | 占位 Pod 申请一整张卡的显存，借到哪张读调度器写在 Pod 上的分配注解 |
 | MIG、time-slicing / MPS、没有 HAMi 登记的昇腾 vNPU 模板等其他切分 | 不借卡：节点的卡全部显示为外部占用，原因（MIG、time-slicing、vNPU 模板……）写在卡的占用信息里，不会在上面放实例；集群改回整卡分配后自动恢复 |
 
@@ -141,17 +150,34 @@ agent 改经宿主 root（`/proc/1/root`）预先在宿主机 `/dev/shm` 建好�
 挂进实例 Pod，账本路径本身不变。海光的 dGPU 切分目前只在 Docker 与 udocker 上验证，在 Kubernetes 节点上不可用，这张卡只做整卡部署。
 
 **HAMi**：占位 Pod 不绑定节点，而是写 `schedulerName: hami-scheduler`、`nodeSelector: kubernetes.io/hostname=<节点>`，
-申请 `nvidia.com/gpu: 1`、`nvidia.com/gpucores: 100`、`nvidia.com/gpumem-percentage: 100`（集群准入以 403 拒绝只写百分比的 Pod 时，改写 `nvidia.com/gpumem: <HAMi 登记的整卡显存 MiB>` 再建一次），并用注解
-`nvidia.com/use-gpuuuid` 指定卡的 UUID。HAMi 的 device plugin 只给经过 HAMi 调度器、带分配注解的 Pod 分配，所以借卡不能绕过调度器。
-卡归谁以 HAMi 写在占位 Pod 上的 `hami.io/vgpu-devices-allocated` 为准，并核对确实是指定的那张、算力 100%、显存等于 HAMi 登记的整卡显存，
-否则退回并报原因。其他 Pod 占着卡的一部分时，它们在 gpuworks 里显示为外部占用（Pod 名、显存、算力）；占位 Pod 因此一直 Pending 时，
-借卡失败，错误里写调度器给的原因（例如 `CardInsufficientMemory`）和占着这张卡的 Pod。
+申请一整张卡，并用注解指定 HAMi 登记的卡名。HAMi 的 device plugin 只给经过 HAMi 调度器、带分配注解的 Pod 分配，所以借卡不能绕过调度器。各厂商的写法：
+
+| 厂商（登记注解） | 占位 Pod 申请 | 指定卡的注解 |
+|---|---|---|
+| NVIDIA（`hami.io/node-nvidia-register`） | `nvidia.com/gpu: 1`、`nvidia.com/gpucores: 100`、`nvidia.com/gpumem-percentage: 100`（集群准入以 403 拒绝只写百分比的 Pod 时，改写 `nvidia.com/gpumem: <HAMi 登记的整卡显存 MiB>` 再建一次） | `nvidia.com/use-gpuuuid` |
+| 海光（`hami.io/node-dcu-register`；HAMi 2.11 起前缀可配，默认 `hcu`） | `hygon.com/<前缀>num: 1`、`hygon.com/<前缀>cores: 100` | `hygon.com/use-gpuuuid` |
+| 昇腾（`hami.io/node-register-<型号>`，如 `Ascend910B3`） | `huawei.com/<型号>: 1`，不写显存 | `hami.io/use-<型号>-uuid` |
+| 昆仑芯 vXPU（`hami.io/node-register-xpu`） | `kunlunxin.com/vxpu: 1`，不写显存 | `hami.io/use-xpu-uuid`、`baidu.com/use-gpuuuid` |
+| AMD（`hami.io/node-amd-register`，HAMi 2.10 起） | `amd.com/gpu: 1` | `amd.com/use-gpu-uuid` |
+
+卡归谁以 HAMi 写在占位 Pod 上的分配注解（`hami.io/<词>-devices-allocated`）为准，并核对确实是指定的那张、显存等于 HAMi 登记的整卡显存、
+算力是整卡（NVIDIA 与海光 100%，AMD 等于登记的 CU 个数），否则退回并报原因。其他 Pod 占着卡的一部分时，它们在 gpuworks 里显示为外部占用（Pod 名、显存、算力）；
+占位 Pod 因此一直 Pending 时，借卡失败，错误里写调度器给的原因（例如 `CardInsufficientMemory`）和占着这张卡的 Pod。
+
+HAMi 的卡名与 gpuworks 的卡 UUID 相同时（NVIDIA）直接对上；其他厂商按 HAMi 登记的序号（或卡名末尾的 `-<n>`）对到节点探测的卡号。
+按序号对上的卡，占位 Pod 运行后 agent 在占位容器里核对它拿到的设备节点确实属于这张卡；不是就删掉占位 Pod、借卡失败，原因写明容器里实际是哪张卡，
+避免 HAMi 账上记一张卡、实例却跑在另一张卡上。
+
+以下情形不借卡，节点的卡显示为外部占用并写明原因：昇腾 910C 超节点（HAMi 把 1 张的请求改成一对 die）、只开 ENPU 的昇腾节点、AMD 的硬分区
+（`spx`/`dpx`/`qpx`/`cpx`）、HAMi 登记的份数之和与节点资源数不一致（例如海光节点上已有 vHCU）、寒武纪等其他厂商的 HAMi 登记。
+HAMi 不写登记注解的组合（昆仑芯整卡 `kunlunxin.com/xpu`、HAMi 2.10 以前的 AMD）无法按卡指定：这类节点上的卡看起来空闲，但部署时借卡失败，
+错误里带着 HAMi 准入的回答 "pod has node assigned"。PPU 不在 HAMi 的支持范围内。
 
 节点注册注解支持 HAMi 官方 JSON 和冒号分隔的旧 7/9 字段格式。无法完整解析、身份重复或健康卡缺少容量的注解仍保留未知占用原因，不会按空闲处理。兼容格式不会使 MIG、MPS 或 remote 模式变成可借整卡，真实外部 Pod 占用仍由原调度与借卡校验保护。
 
 - HAMi 调度器的名字默认是 `hami-scheduler`。集群里改过名时，给 agent 的 DaemonSet 设环境变量：
   `kubectl -n gpuworks-system set env ds/gpuworks-agent GPUWORKS_KUBE_HAMI_SCHEDULER=<调度器名>`。名字不对时占位 Pod 不会被任何调度器处理，借卡超时，错误里会提示这个变量。
-- 昇腾的 HAMi 按 HAMi 文档的形态实现（申请 `huawei.com/<型号>: 1` 且不带显存，注解 `hami.io/use-<型号>-uuid`），目前只用测试夹具验证过，没有在真机上验证。
+- NVIDIA 的 HAMi 在 HAMi 2.11 真机上验证过；海光、昇腾、昆仑芯 vXPU 与 AMD 按 HAMi 与各厂商插件源码里的格式实现，目前只用测试夹具验证过，没有在真机上验证。
 - 在阿里云 ACK 上安装 HAMi 要多处理两件事：（1）chart 生成的 kube-scheduler 用默认的 leader 租约 `kube-system/kube-scheduler`，它被 ACK 托管的调度器占着，
   HAMi 的调度器永远当不上 leader，扩展一直报 `Scheduler extender has not become leader yet`，单副本时设 `scheduler.leaderElect=false`；
   （2）Kubernetes 1.36 的 kube-scheduler 要 list / watch `resource.k8s.io` 的 `resourceclaims`、`resourceslices`、`deviceclasses`，
@@ -192,8 +218,10 @@ agent 用节点自己的 DNS（`dnsPolicy: Default`），与直接装在主机�
    的地址），按需填节点选择器（例如 `nvidia.com/gpu.present=true`，留空表示所有节点）。没有厂商这一项：每个节点上的 agent 自己识别加速卡，集群里
    有多个厂商的节点时一个条目就够了；没有加速卡或厂商暂不支持的节点保持待命，不会成为平台的节点。
 2. 「高级」里的选项：
-   - 状态目录：agent 在节点上的目录，默认 `/opt/gpuworks`。节点上已经装着一个 gpuworks agent 时换一个目录（例如
-     `/opt/gpuworks-kube`），两者互不干扰。
+   - 状态目录：agent 在节点上的目录，默认 `/opt/gpuworks`。节点上已经装着一个宿主机 gpuworks agent 时必须换一个目录（例如
+     `/opt/gpuworks-kube`）或先卸载宿主机 agent（`gpuworks-agent uninstall`；若已停用且二进制已删，直接删除残留的 `gpuworks-agent.conf`）并在控制台移除独立节点：
+     使用接入令牌启动的 DaemonSet agent 检测到状态目录里存在 `gpuworks-agent.conf` 时会拒绝启动并记录 `GpuworksHostAgentConflict` 事件，不再复用宿主机令牌。
+     与宿主机 agent 共用状态目录、继承了其令牌的节点，agent 一启动（包括原地升级后）即拒绝并离线，不会自动回滚；按上述方式处理后恢复。
    - containerd socket：留空时 agent 自己找（containerd、k3s、RKE2、microk8s 的默认位置）；装在别处时填写。
    - API server 地址：只给节点上没有组件提供 Service 地址的集群用（没有 kube-proxy 或其替代品，例如 KubeEdge、
      OpenYurt 的边缘节点），写成 `https://host:port`，地址须在 API server 的证书里；留空时 agent 经集群的
@@ -220,8 +248,8 @@ agent 用节点自己的 DNS（`dnsPolicy: Default`），与直接装在主机�
    bash gpuworks-precheck.sh
    ```
 
-   脚本在每个要接入的节点上起一个临时 Pod（DaemonSet `gpuworks-precheck`，节点选择、容忍、拉取凭据、主机网络与 DNS 都与正式的 agent 一致，不需要特权），
-   检查节点能否拉到 agent 镜像、能否连上管理节点接入地址（TCP），最多等 3 分钟，然后每个节点输出一行“节点 状态码 详情”，例如：
+   脚本在每个要接入的节点上起一个临时 Pod（DaemonSet `gpuworks-precheck`，节点选择、容忍、拉取凭据、主机网络与 DNS 都与正式的 agent 一致，不需要特权；当状态目录位于 `/opt`、`/var/lib` 等标准目录之下时，以 `type: Directory` 只读挂载其父目录检查是否存在宿主机 `gpuworks-agent.conf`，不在节点上新建目录），
+   检查节点是否有宿主机 agent 冲突（`HOST_AGENT_CONFLICT`）、能否拉到 agent 镜像、能否连上管理节点接入地址（TCP），最多等 3 分钟，然后每个节点输出一行“节点 状态码 详情”，例如：
 
    ```text
    gpu-node-1                       OK

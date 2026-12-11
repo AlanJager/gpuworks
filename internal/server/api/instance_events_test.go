@@ -34,7 +34,7 @@ func newEventsHarness(t *testing.T, dsn string) *eventsHarness {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
+	dep, err := createDeployment(st, &store.Deployment{ModelID: 1, NodeID: node.ID, State: "active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -216,7 +216,7 @@ func TestInstanceEventWireJSON(t *testing.T) {
 	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
 	// No event here reports a kill for memory, so nothing is read.
 	a := &apiHandlers{}
-	coded, err := a.instanceEventDTOs([]store.InstanceEvent{{
+	coded, err := a.instanceEventDTOs(a.d.Store.InTenant(store.DefaultTenantID), []store.InstanceEvent{{
 		ID: 42, Kind: "state", Code: "INSTANCE_STATUS_UPDATED",
 		Data:      `{"state":"starting","phase":"container_start","detail":"starting container","prev_phase":"image_pull","prev_bytes_done":1024}`,
 		CreatedAt: created,
@@ -233,7 +233,7 @@ func TestInstanceEventWireJSON(t *testing.T) {
 		t.Fatalf("coded event JSON =\n%s\nwant\n%s", encoded, want)
 	}
 
-	legacy, err := a.instanceEventDTOs([]store.InstanceEvent{{
+	legacy, err := a.instanceEventDTOs(a.d.Store.InTenant(store.DefaultTenantID), []store.InstanceEvent{{
 		ID: 7, Kind: "template_feedback", Message: "template review", Data: `{"queue":"pending"}`, CreatedAt: created,
 	}})
 	if err != nil {
@@ -254,5 +254,168 @@ func TestInstanceEventWireJSON(t *testing.T) {
 	}
 	if len(roundTripped) != 1 || roundTripped[0].ID != 42 || roundTripped[0].Params["prev_phase"] != "image_pull" {
 		t.Fatalf("round trip = %+v", roundTripped)
+	}
+}
+
+// A deployment's timeline interleaves every instance's events (GWKS-733):
+// each entry names the instance it belongs to, so a client can tell which
+// replica moved without fetching every instance's own timeline. An entry
+// recorded before any instance existed names none.
+func TestDeploymentEventsNameTheirInstance(t *testing.T) {
+	h := newEventsHarness(t, "api_events_instance_uuid")
+	depID := h.instance.DeploymentID
+	second, err := h.store.CreateInstance(&store.Instance{UUID: "events-instance-2", DeploymentID: depID, NodeID: h.instance.NodeID, State: proto.InstPending})
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.store.AddDeploymentEventCode(store.DefaultTenantID, depID, store.EventKindLifecycle, store.EventReplicaRebuilt, map[string]any{"replica": 1})
+	for _, uuid := range []string{h.instance.UUID, second.UUID} {
+		if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: uuid, State: proto.InstRunning}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path := "/api/v1/deployments/" + strconv.FormatUint(uint64(depID), 10) + "/events"
+	rec := h.get(t, path)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d body = %s", path, rec.Code, rec.Body.String())
+	}
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("body = %s: %v", rec.Body.String(), err)
+	}
+	running := map[string]bool{}
+	sawDeploymentLevel := false
+	for _, item := range page.Items {
+		uuid, has := item["instance_uuid"]
+		if item["code"] == store.EventReplicaRebuilt {
+			if has {
+				t.Fatalf("deployment-level entry %v names an instance", item)
+			}
+			sawDeploymentLevel = true
+			continue
+		}
+		if !has || uuid == "" {
+			t.Fatalf("instance entry %v has no instance_uuid", item)
+		}
+		if params, _ := item["params"].(map[string]any); params["state"] == proto.InstRunning {
+			running[uuid.(string)] = true
+		}
+	}
+	if !sawDeploymentLevel {
+		t.Fatalf("timeline %s has no deployment-level entry", rec.Body.String())
+	}
+	if !running[h.instance.UUID] || !running[second.UUID] || len(running) != 2 {
+		t.Fatalf("running entries name %v, want both instances", running)
+	}
+}
+
+func TestInstanceEventWireJSONNamesTheInstance(t *testing.T) {
+	created := time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC)
+	a := &apiHandlers{}
+	// No event here is a memory kill, so no limit is read and no tenant
+	// handle is needed.
+	out, err := a.instanceEventDTOs(nil, []store.InstanceEvent{
+		{ID: 43, InstanceUUID: "inst-a", Kind: "state", Code: "INSTANCE_CREATED", Data: `{"state":"pending"}`, CreatedAt: created},
+		{ID: 41, Kind: "lifecycle", Code: "REPLICA_REBUILT", Data: `{"replica":1}`, CreatedAt: created},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, err := json.Marshal(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `[{"id":43,"instance_uuid":"inst-a","kind":"state","code":"INSTANCE_CREATED","params":{"state":"pending"},"created_at":"2026-09-17T10:30:00Z"},` +
+		`{"id":41,"kind":"lifecycle","code":"REPLICA_REBUILT","params":{"replica":1},"created_at":"2026-09-17T10:30:00Z"}]`
+	if string(encoded) != want {
+		t.Fatalf("event JSON =\n%s\nwant\n%s", encoded, want)
+	}
+	var back []dto.InstanceEvent
+	if err := json.Unmarshal(encoded, &back); err != nil {
+		t.Fatal(err)
+	}
+	again, err := json.Marshal(back)
+	if err != nil || string(again) != want {
+		t.Fatalf("round trip =\n%s\nwant\n%s (%v)", again, want, err)
+	}
+}
+
+// Each instance entry names the node it ran on, read from the row or, for an
+// entry written before rows recorded it, from the live instance; the
+// deployment's own entry and an older entry of a deleted instance name none
+// (GWKS-733). The keys are checked literally on the wire.
+func TestDeploymentEventsNameTheirNode(t *testing.T) {
+	h := newEventsHarness(t, "api_events_node")
+	depID := h.instance.DeploymentID
+	h.store.AddDeploymentEventCode(store.DefaultTenantID, depID, store.EventKindLifecycle, store.EventReplicaRebuilt, map[string]any{"replica": 1})
+	if err := h.store.UpdateInstanceStatus(proto.InstanceStatus{UUID: h.instance.UUID, State: proto.InstRunning}); err != nil {
+		t.Fatal(err)
+	}
+	// An entry written before rows recorded their node, of the live instance
+	// and of one since deleted.
+	for _, uuid := range []string{h.instance.UUID, "deleted-instance"} {
+		if err := h.store.DB().Exec(`INSERT INTO instance_events (instance_uuid, deployment_id, kind, code, data, created_at) VALUES (?, ?, 'state', 'INSTANCE_STATUS_UPDATED', '{"state":"starting"}', ?)`,
+			uuid, depID, time.Now().UTC()).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	path := "/api/v1/deployments/" + strconv.FormatUint(uint64(depID), 10) + "/events"
+	rec := h.get(t, path)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET %s status = %d body = %s", path, rec.Code, rec.Body.String())
+	}
+	var page struct {
+		Items []map[string]any `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil {
+		t.Fatalf("body = %s: %v", rec.Body.String(), err)
+	}
+	var named, deleted, deployment int
+	for _, item := range page.Items {
+		nodeUUID, hasUUID := item["node_uuid"]
+		nodeName, hasName := item["node_name"]
+		switch item["instance_uuid"] {
+		case h.instance.UUID:
+			if nodeUUID != "events-node" || nodeName != "events-node" {
+				t.Fatalf("entry %v node = %v / %v, want events-node", item, nodeUUID, nodeName)
+			}
+			named++
+		case "deleted-instance":
+			if hasUUID || hasName {
+				t.Fatalf("entry of a deleted instance %v names a node", item)
+			}
+			deleted++
+		case nil:
+			if hasUUID || hasName {
+				t.Fatalf("deployment entry %v names a node", item)
+			}
+			deployment++
+		}
+	}
+	// Creation, running, and the older starting entry; one deleted; one of the deployment's.
+	if named != 3 || deleted != 1 || deployment != 1 {
+		t.Fatalf("named %d, deleted-instance %d, deployment %d entries: %s", named, deleted, deployment, rec.Body.String())
+	}
+}
+
+func TestInstanceEventWireJSONNamesTheNode(t *testing.T) {
+	encoded, err := json.Marshal(dto.InstanceEvent{
+		ID: 9, InstanceUUID: "inst-a", NodeUUID: "node-a", NodeName: "gpu-a", Kind: "state", Code: "INSTANCE_CREATED",
+		Params: map[string]any{"state": "pending"}, CreatedAt: time.Date(2026, 9, 17, 10, 30, 0, 0, time.UTC),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `{"id":9,"instance_uuid":"inst-a","node_uuid":"node-a","node_name":"gpu-a","kind":"state","code":"INSTANCE_CREATED","params":{"state":"pending"},"created_at":"2026-09-17T10:30:00Z"}`
+	if string(encoded) != want {
+		t.Fatalf("event JSON =\n%s\nwant\n%s", encoded, want)
+	}
+	var back dto.InstanceEvent
+	if err := json.Unmarshal(encoded, &back); err != nil || back.NodeUUID != "node-a" || back.NodeName != "gpu-a" {
+		t.Fatalf("round trip = %+v %v", back, err)
 	}
 }

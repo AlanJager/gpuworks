@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // requestAs is a request whose identity managementAuth resolved as claims.
@@ -33,7 +34,8 @@ func refusalOf(t *testing.T, rec *httptest.ResponseRecorder) (string, map[string
 
 // A route's check answers each caller of ADR 0101 decision 3 by the role
 // ceiling. A missing level keeps today's ADMINISTRATOR_REQUIRED; an action
-// outside another tenant's scope is ACTION_NOT_ALLOWED naming the action.
+// outside another tenant's scope, or not yet on the tenant allowlist (ADR
+// 0136, auth.OpenToTenants), is ACTION_NOT_ALLOWED naming the action.
 // No request reaches a non-default tenant yet (a session of another
 // tenant's account is not found until ADR 0094 step 3), so the identity is
 // given here as managementAuth would give it.
@@ -50,7 +52,7 @@ func TestRouteCheckAnswersEveryCallerByTheCeiling(t *testing.T) {
 		{"default member, platform member's action", auth.Claims{Role: "user", TenantID: auth.DefaultTenantID}, auth.ActionNodesUpdate, http.StatusNoContent, ""},
 		{"default member, administrator's action", auth.Claims{Role: "user", TenantID: auth.DefaultTenantID}, auth.ActionNodesTerminal, http.StatusForbidden, ErrorAdministratorRequired},
 		{"tenant administrator, tenant action", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionUsersManage, http.StatusNoContent, ""},
-		{"tenant administrator, catalog read", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionModelsRead, http.StatusNoContent, ""},
+		{"tenant administrator, catalog read not on the allowlist", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionModelsRead, http.StatusForbidden, ErrorActionNotAllowed},
 		{"tenant administrator, platform action", auth.Claims{Role: "admin", TenantID: 2}, auth.ActionNodesRead, http.StatusForbidden, ErrorActionNotAllowed},
 		{"tenant member, tenant member's action", auth.Claims{Role: "user", TenantID: 2}, auth.ActionDeploymentsCreate, http.StatusNoContent, ""},
 		{"tenant member, tenant administrator's action", auth.Claims{Role: "user", TenantID: 2}, auth.ActionUsersRead, http.StatusForbidden, ErrorAdministratorRequired},
@@ -149,7 +151,7 @@ func TestAPIKeysManageAllIsTheAdministratorsSecondAction(t *testing.T) {
 			t.Fatalf("create %s = %d %s", name, rec.Code, rec.Body)
 		}
 	}
-	keys, err := rig.st.ListAPIKeys()
+	keys, err := rig.st.InTenant(store.DefaultTenantID).ListAPIKeys()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -203,7 +205,7 @@ func TestPriorityClassesAssignIsTheAdministratorsSecondAction(t *testing.T) {
 	if code, _ := refusalOf(t, rec); rec.Code != http.StatusForbidden || code != ErrorAdministratorRequired {
 		t.Fatalf("member names a class = %d %s", rec.Code, rec.Body)
 	}
-	if keys, err := rig.st.ListAPIKeys(); err != nil || len(keys) != 0 {
+	if keys, err := rig.st.InTenant(store.DefaultTenantID).ListAPIKeys(); err != nil || len(keys) != 0 {
 		t.Fatalf("keys after the refusal: %v %v", keys, err)
 	}
 	// The administrator passes the check and meets the class's own rule.
@@ -217,7 +219,9 @@ func TestPriorityClassesAssignIsTheAdministratorsSecondAction(t *testing.T) {
 // ceiling says so: another tenant's administrator is not one (ADR 0101
 // decision 3).
 func TestPluginCallerIsAPlatformAdministratorByTheCeiling(t *testing.T) {
-	dyn := newFakeDynamic(t, dynRoute(http.MethodGet, "/who", DynamicMember))
+	// A route of tenant scope, so another tenant's administrator reaches
+	// the plugin and the flag it is sent can be read.
+	dyn := newFakeDynamic(t, dynRoute(http.MethodGet, "/who", DynamicMember, func(r *DynamicRoute) { r.Scope = RouteScopeTenant }))
 	a := &apiHandlers{d: Deps{Extensions: ExtensionDeps{Dynamic: dyn.ext()}}}
 	a.mountDynamic(chi.NewRouter())
 	route := &dyn.list()[0]

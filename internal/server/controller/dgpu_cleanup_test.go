@@ -33,7 +33,7 @@ func TestStoppedDeploymentReplaysTeardownAfterPushFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&store.Deployment{NodeID: node.ID, State: store.DeployStopped})
+	dep, err := createDeployment(st, &store.Deployment{NodeID: node.ID, State: store.DeployStopped})
 	if err != nil {
 		t.Fatal(err)
 	}

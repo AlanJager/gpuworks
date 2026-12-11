@@ -51,6 +51,7 @@
 #                                        （见 cuda/Dockerfile.vllm「遥测栈对齐」）
 #                 DTK_VLLM_PATCHES       "1"=dtk vllm 档应用 patches/vllm_dtk/（严格应用，且要经得起
 #                                        重跑 vllm-hcu-apply-patches）；不传则不打
+#   vllm_omni   已核实的扩展安装状态；requires 含 omni 时已声明支持，未声明表示未知。
 #   requires    本档必须成立的断言，构建末尾与 verify.sh 都会检查，不过即失败：
 #                 engine            引擎本体装对（元数据 + 模块可定位）
 #                 engine_import     真的 import 成功；vllm 档另断言
@@ -148,6 +149,19 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
+  # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
+  # release binaries on the CUDA 12.8 runtime they are built against, with the
+  # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
+  # engines for Qwen4-35B-A3B: qwen4_fast (sm_120a) and qwen4_fast_iq
+  # (sm_86/sm_89/sm_120).
+  - id: cuda12.8-qwen4fast0.4.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda12.8-qwen4fast0.4.0-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:0cdb8b0983b348bb9d91b5e7aff9e7d7de5e302f8971c9e294744be0e545529f
+    platforms: [linux/amd64]
+    manual_only: true
   - id: cann8.5-vllm0.18.0
     revision: r1
     backend: cann
@@ -200,6 +214,7 @@ items:
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc
+    # 成品 image.json 只声明引擎，未提供 Omni 包清单；保持未知。
     builder: prebuilt
     registry_sources: []
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f
@@ -275,6 +290,8 @@ items:
 
   - id: cuda13.0-vllm0.30.0
     revision: r4
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.30.0
@@ -298,6 +315,8 @@ items:
   # amd64 only for r1: 0.33.0 has no arm64 image, and the 0.34.0 arm64 image is not on every registry.
   - id: cuda13.0-vllm0.33.0
     revision: r1
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -310,6 +329,8 @@ items:
 
   - id: cuda13.0-vllm0.34.0
     revision: r1
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -346,6 +367,8 @@ items:
   # build.sh, verify.sh --all and push.sh --tags-from matrix skip prebuilt entries.
   - id: cuda13.0-vllm-omni0.32.0
     revision: r2
+    capabilities:
+      vllm_omni: true  # 成品 components.json 的 packages 在两种架构上均列出 vllm-omni 0.32.0。
     backend: cuda
     builder: prebuilt
     engine: vllm
@@ -437,6 +460,8 @@ items:
 
   - id: cuda12.9-vllm0.31.0
     revision: r2
+    capabilities:
+      vllm_omni: false  # 成品 /opt/gpuworks/components.json 的 packages 无 vllm-omni。
     backend: cuda
     engine: vllm
     base: vllm/vllm-openai:v0.31.0-cu129
@@ -738,6 +763,8 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
+    capabilities:
+      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -745,6 +772,10 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
+      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
+      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
+      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
+      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
 
   - id: cann9.2-a3-vllm0.32.0rc1
     revision: r1
@@ -944,6 +975,12 @@ items:
 
   - id: dtk26.04-vllm0.18.1
     revision: r2
+    capabilities:
+      vllm_omni: false
+      kv_offload:
+        memory_tier: supported
+        needs_hma_off: true
+        disk_tier: unsupported
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -957,10 +994,6 @@ items:
       MOONCAKE: ""
       DIFFUSERS_VERSION: "0.38.0"
     requires: [engine, hcu_patches, overlays, diffusion]
-    kv_offload:
-      memory_tier: supported
-      needs_hma_off: true
-      disk_tier: unsupported
     note: >-
       KV 卸载（海光 K100_AI，2026-12-02 实测本档）：内存层不加
       --disable-hybrid-kv-cache-manager 时引擎报 `Connector OffloadingConnector does not support HMA`
@@ -974,6 +1007,11 @@ items:
 
   - id: dtk26.04-vllm0.21.0
     revision: r4
+    capabilities:
+      vllm_omni: false
+      kv_offload:
+        memory_tier: unsupported
+        disk_tier: unsupported
     backend: dtk
     engine: vllm
     platforms: [linux/amd64]
@@ -987,9 +1025,6 @@ items:
       MOONCAKE: ""
       DTK_VLLM_PATCHES: "1"
     requires: [engine, hcu_patches, overlays, mooncake, mooncake_load_errors, mooncake_hybrid]
-    kv_offload:
-      memory_tier: unsupported
-      disk_tier: unsupported
     note: >-
       KV 卸载（海光 K100_AI，2026-11-30 至 2026-12-02 实测本档）：内存层
       在注册 KV cache 时断言失败（vllm-hcu 的 model runner 交给 OffloadingConnector 的 KV cache 不是
@@ -1029,6 +1064,30 @@ items:
       KV 页大小为 64，推理目录的 spec 必须带 --page-size 64，否则第一次 forward 就
       崩且容器进程挂住不退出。
 
+  # Out of the built-in image catalog: tailored for Qwen4-35B-A3B on Hygon BW
+  # (gfx936) with DFlash2 patches and BW1000 W8A8 MoE tuning configs, so it is
+  # referenced directly by the Qwen4-35B-A3B inference template instead of
+  # appearing as a general-purpose DTK SGLang entry.
+  - id: dtk26.04-sglang0.5.23
+    revision: r1
+    backend: dtk
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    base: harbor.sourcefind.cn:5443/company/dcu/sglang:0.5.23-dtk26041-hcu
+    base_note: 海光 DCU SGLang 0.5.23 原件（DTK 26.04.1、torch 2.11.0+dtk2604、Python 3.10）
+    base_requires_clean_history: true
+    args:
+      SGLANG_VERSION: "0.5.23"
+      DTK_SGLANG_PATCHES: "1"
+    requires: [engine, overlays]
+    note: >-
+      海光 BW（gfx936）等 DCU 的 SGLang 0.5.23 档，内置 Qwen4 兼容与 MTP/DFlash2 补丁、
+      BW1000 W8A8 MoE 调优配置、13-in-1 single-CTA MoE align、融合 hc_mix、1D/2D M-RoPE、
+      宽向量 BF16 lm_head、LightOp 融合 silu_mul_quant、GDN float32 a/b 与跨层索引缓存，
+      以及 --reasoning-parser qwen3 / --tool-call-parser qwen3_coder 同开修复。
+      DCU 的 fa3 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
+
   # =======================================================================
   # T-Head PPU（HGGC）
   # =======================================================================
@@ -1051,8 +1110,9 @@ items:
     base_note: 厂商 asllm tar，经本地 mirror 提供；history 须先压掉
     base_requires_clean_history: true
     requires: [engine, omni, mooncake, diffusion, overlays]
-    kv_offload:
-      disk_min_kernel: "5.14"
+    capabilities:
+      kv_offload:
+        disk_min_kernel: "5.14"
     note: >-
       KV 磁盘层（PPU ZW810E，宿主内核 4.19.90，2026-12-02 实测本档）：
       TieringOffloadingSpec 的 SharedOffloadRegion 调 madvise(MADV_POPULATE_WRITE)，本档 vLLM 没有

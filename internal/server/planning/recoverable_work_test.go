@@ -187,7 +187,7 @@ func TestTheFleetReadLosesNoRecoverableAttempt(t *testing.T) {
 		if rng.IntN(6) == 0 {
 			state = store.DeployStopped
 		}
-		dep, err := st.CreateDeployment(&store.Deployment{Name: fmt.Sprint("recoverable-", d), NodeID: listed[0], NodeIDs: string(raw), Replicas: replicas, State: state})
+		dep, err := createDeployment(st, &store.Deployment{Name: fmt.Sprint("recoverable-", d), NodeID: listed[0], NodeIDs: string(raw), Replicas: replicas, State: state})
 		if err != nil {
 			t.Fatal(err)
 		}
