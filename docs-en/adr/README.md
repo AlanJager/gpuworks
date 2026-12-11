@@ -788,7 +788,7 @@ Accounts are enabled, disabled or locked: a lock refuses sign-in, management ses
 
 ## ADR 0101
 
-Every core route declares an action (`<resource>.<verb>`, 82, each with a scope and a level); the core computes a role ceiling from the role, whether the tenant is the default one and the action, and default-tenant members keep exactly today's rights; the pushed table `actions.restrictions` only tightens per tenant and account, and platform administrators are exempt; one middleware decides, answering 403 `ACTION_NOT_ALLOWED` (revising the code of 0081 decision 6); extension routes use the same check; within a tenant, visibility is not restricted per account
+Every core route declares an action (`<resource>.<verb>`, 82, each with a scope and a level); the core computes a role ceiling from the role, whether the tenant is the default one and the action, and default-tenant members keep exactly today's rights; the pushed table `actions.restrictions` only tightens per tenant, default-member fallback and account, and platform administrators are exempt; one middleware decides, answering 403 `ACTION_NOT_ALLOWED` (revising the code of 0081 decision 6); extension routes use the same check; within a tenant, visibility is not restricted per account
 
 [Decision record](0101-action-authorization.md) · 2026-12-02
 
@@ -796,7 +796,7 @@ Every core route declares an action (`<resource>.<verb>`, 82, each with a scope 
 
 ## ADR 0102
 
-The pushed table `count_limits` gives per-tenant and per-account limits on a closed set of dimensions (cards, GPU memory, deployments, replicas, keys, batches, gateway concurrency and per-minute requests), merged by minimum; the core counts use itself and refuses only new work at create, scale-up, launch and the gateway, never evicting; the pushed table `resource_scope` limits a tenant to nodes, models, images and priority classes, merged by intersection; token budgets are not in the core
+The pushed table `count_limits` gives per-tenant and per-account limits on a closed set of dimensions (cards, GPU memory, deployments, replicas, keys, batches, gateway concurrency and per-minute requests), merged by minimum; the core counts use itself and refuses only new work at create, scale-up, launch and the gateway, never evicting; the pushed table `resource_scope` limits a tenant to nodes, models, images and priority classes (with `nodes` further narrowable per account), merged by intersection; token budgets are not in the core
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
@@ -1292,9 +1292,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 1653dc43384f6e49ca8757a0280eae45a358f00a88c524a4dc9400a40eea920f ## ADR 0100 -->
 
-<!-- translation-source-sha256: e883859c6bb128dba9c6d4ddd16795b6bab52aa9e72d34c104c70c32e81ed0e9 ## ADR 0101 -->
+<!-- translation-source-sha256: 3cc719069b1fa430f8b7f9721a87f969181b2a37cb941a3ec8461e947a66d99b ## ADR 0101 -->
 
-<!-- translation-source-sha256: 19ad09b08ac0c5f2eb62940cdf178cc2c0b8271e38dcbcfa9a915e6cc9c3d16b ## ADR 0102 -->
+<!-- translation-source-sha256: fdc6d5e4fe2dee49581ea693de40f91c9e73744f0af89140f850da40fa2dc4c9 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
