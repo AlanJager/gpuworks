@@ -75,10 +75,13 @@ Republishing the same version preserves the original documentation bytes. Histor
 
 ## Version Numbers
 
-Releases use calendar versions `YY.M.PATCH`, tagged as `vYY.M.PATCH`, for example `v26.11.0`.
+Release versions are written `YY.M.PATCH`, tagged as `vYY.M.PATCH`, for example `v26.11.0`.
 
-- `YY.M` is the year and month the release branch is cut from master, with no zero padding on the month (`26.1.0`, not `26.01.0`). The first version of a release line has `PATCH` 0;
-  each later bug-fix-only patch version increments it by one.
+- `YY.M` is the release line: `YY` is the two-digit year the release branch is cut from master, and `M` is the line's sequence number in that year. The year's first line takes
+  the month of the cut; each later line in the same year takes the previous line's `M` plus one, so `M` may exceed 12 and need not equal the month (2026's first line,
+  `26.11`, was cut in November, and `26.12` and `26.13` follow it one by one); a new year starts again at the month of its cut. Release lines compare by `(YY, M)`: `26.13` comes after
+  `26.12` and before `27.1`. `M` is at least 1 with no zero padding (`26.1.0`, not `26.01.0`); see the 2026-12-11 revision of [ADR 0122](../adr/0122-compat-code-support-window.md).
+  The first version of a release line has `PATCH` 0; each later bug-fix-only patch version increments it by one.
 - Each release line has one branch, `release/YY.M`, cut from a chosen commit on master. Only bug fixes go onto the branch: a fix is merged into master first, then
   applied to the release branch with `git cherry-pick -x`.
 - Register the release line when cutting the branch ([ADR 0122](../adr/0122-compat-code-support-window.md)). First run
@@ -274,7 +277,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 42932b93632fa7546204b34d9107d978394aecabb5dea1d91d77f4aecd28097e ## Release Documentation PDFs -->
 
-<!-- translation-source-sha256: 92e171b2b7db164d9097cb626f7f3648a3ba23ea977b4e37d5ba644f4dd8ae81 ## Version Numbers -->
+<!-- translation-source-sha256: fc2dff203b35d4781733d06702a4eea5c1e4ac20d039d4796bb3f544a0ee9715 ## Version Numbers -->
 
 <!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
 

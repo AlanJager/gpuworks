@@ -952,7 +952,7 @@ Compatibility code is kept for an N-2 support window: release lines (the `YY.M` 
 
 [Decision record](0122-compat-code-support-window.md) · 2026-12-04
 
-**Status** Accepted (2026-12-04); revises 0067
+**Status** Accepted (2026-12-04); revises 0067; revised 2026-12-11: the `M` of a release line is its sequence number in the year and may exceed 12
 
 ## ADR 0123
 
@@ -1348,7 +1348,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
-<!-- translation-source-sha256: 17f5b9e24099da97b772fd5d9639a11b7de2f122b22a16f4da69e6a1d832302b ## ADR 0122 -->
+<!-- translation-source-sha256: 9312bd7330d0a2c43cdde998204220fb7411e1a1168f280514674b0b6f1aaff1 ## ADR 0122 -->
 
 <!-- translation-source-sha256: 52b30448aa7a7a1a5ead8f70327605709e98158432c7db5294dd043c080f51a9 ## ADR 0123 -->
 
