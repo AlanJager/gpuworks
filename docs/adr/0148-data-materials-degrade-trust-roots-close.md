@@ -25,6 +25,8 @@
    - **秘密不出本成员。** 主密钥与成员身份的字节从不复制进 `material-replicas/`、从不经成员接口提供；清单里这两类只有路径、长度与摘要。主密钥由接收方拿自己的副本比较摘要（`ReceiveCheckOnly`），成员身份只由本成员对照自己的发布检查（`ReceiveOwnIdentity`）。今天这两类的字节被复制进每个成员的规范副本，任何已准入的成员都能从对端读到对端的私钥（GWKS-1107）。
    - **持有者接口的授权。** 读本成员字节的接口有四个：`GET /_cluster/material-replicas/{摘要}`、`HEAD /_cluster/material-replicas/{摘要}`（透露在不在与长度）、`POST /_cluster/material-replicas/batch`（按摘要列表流式返回，`serveMaterialBatch`）与决策 4 的包归档接口。四个都在路由的鉴权层调用同一个判定函数，不在取回的回调里判断：
      - **调用方**：出示集群 CA 签发、经 `trust.VerifyMember` 核对的客户端证书，公钥指纹有一条已领取、未吊销的准入，证书主机名与准入的地址相符；不要求调用方已是数据库成员。这与今天 `authorizeEnrollmentMember` 判断的对象相同，加入者按 ADR 0137 决策 19 经同一条路取字节。准入用 `store.ClusterAdmissionForVerifiedKey` 读（单语句快照读，带 `revoked_at IS NULL`，不进写队列）；这四个接口不再调用 `GrantClusterMaterials`：它每次是一次多数确认的写，补齐时每个文件一写违反规模规则，写不进去时（正是加入者最需要读的时候）也会失败。吊销在持有者的复制库应用之后生效；这四个接口上没有秘密（见下一条），不需要每次读都做一次线性一致的写。基准线导出路由用同一个判定函数。
+       - **加入前的读有期限。** 不是数据库成员的准入只在加入期限内合格：期限是它领取的那份邀请的有效时长（`ExpiresAt − CreatedAt`，至多 `MaxClusterInvitationTTL`），从准入的 `AdmittedAt` 起算；过了期限回 403 `MATERIAL_READ_FORBIDDEN`。放弃的加入、被别人领取的泄露邀请因此不能无限期读数据档（包括租户的批处理文件）。期限由准入行与邀请行推出，不新增持久化事实；基准线导出路由用同一个判定，所以同样受限。基准线在期限内没有导完时，加入按 ADR 0137 决策 19 以码结束，重来需要新的邀请。
+       - 数据库成员不受这个期限影响。成员关系取本成员最近一次观察到的成员列表（资格确认每轮都读），不在请求里查询；刚成为数据库成员、已过期限的调用方在一轮之内可能得到 403，下一轮重试。
      - **按摘要分类，默认拒绝。** 副本索引不带类别，持有者先按下面的规则给请求的摘要分类，再查本机有没有，所以回答不透露本机持有什么：
        - 数据档：在本成员最近一次推导出的应有集合里，或是本进程经 `Materials.Keep` 写入、还在宽限内的摘要；
        - 非秘密的信任根档：当前已发布清单自身的摘要，或这些清单里 `ssh-host-keys`、`agent-override` 条目的摘要；当前已发布清单只取来源未被吊销的（`AdmittedMaterialManifests`）；
@@ -164,7 +166,7 @@
 - 结果集合：数据档的每种发现（缺失、摘要不符、清单没列出、引用越界、行形状不对）在单测里都不关闭成员；信任根档（含 `agent-override`）的同样发现都关闭。
 - 持有者接口（GWKS-1107 的回归），表驱动：路径取 `memberdata.ClassPaths(master-secret)` 与 `ClassPaths(member-identity)` 的每一条（含 `gpuworks.db.join/materials/` 下的文件），布局取种子成员（`cluster-enrollment/*`、`master.key`、`gpuworks.db.dqlite/.transport/*` 的密钥）与加入成员（`gpuworks.db.join/{materials/*,member.key,config.json,materials.commit}`），接口取 GET、HEAD、批量与包归档四个：这些摘要不在任何成员的 `material-replicas/` 里，任何调用方都得到 403 `MATERIAL_READ_FORBIDDEN`，与不合格调用方的回答相同。
 - 升级：从 GWKS-1107 探针留下的磁盘状态开始（对端的 `server.key`、`ca.key`、`master.key` 等已在 `material-replicas/` 里并有索引行）：第一次清理之前四个接口回 503、不提供字节；第一次清理之后它们与本成员的索引行都不在了，`ssh-host-keys`、`agent-override` 与当前清单的副本仍在。测试关掉清理时，被吊销成员留下的秘密副本在四个接口上都回 403。
-- 调用方：被吊销的准入、未领取的邀请、别的集群的证书得到 403；已领取准入、还不是数据库成员的加入者能读数据档与当前清单里 `ssh-host-keys`、`agent-override` 的摘要，读不在当前清单里的旧 `agent-override` 摘要得到 403；同一准入第 5 个在途请求回 429；取回方遇到 429 与 403 换下一个持有者，不记为没有持有。
+- 调用方：被吊销的准入、未领取的邀请、别的集群的证书得到 403；已领取准入、还不是数据库成员的加入者能读数据档与当前清单里 `ssh-host-keys`、`agent-override` 的摘要，读不在当前清单里的旧 `agent-override` 摘要得到 403；已领取准入、不是数据库成员、`AdmittedAt` 起已过邀请有效时长的调用方在四个接口与基准线导出路由上都得到 403，同样时长的数据库成员照常读取；同一准入第 5 个在途请求回 429；取回方遇到 429 与 403 换下一个持有者，不记为没有持有。
 - 三成员、真实数据库辅助程序、严格模式（`make test-dqlite-engine`），场景沿用 GWKS-1105 的复现：
   - 全员在线导入目录包、新增离线镜像：没有一个成员关闭，三个成员在3 个完整同步内都持有文件；
   - 来源在引用提交之后、字节送到 B 之后、B 安装与写副本索引之前停机：B 从本机副本安装，C 在 3 个完整同步内从 B 取回，没有成员关闭；
