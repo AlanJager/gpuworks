@@ -74,7 +74,7 @@ export default function PlaygroundPage() {
               ]}
               onChange={(value) => navigate(`/playground/${value}`)}
             />
-            <HelpTip content={t("page.capabilityHint")} label={t("page.capabilityHintLabel")} />
+            <HelpTip content={t("page.capabilityHelp")} label={t("page.capabilityHelpLabel")} />
           </>
         }
       />

@@ -189,7 +189,7 @@ test("Playground catalog renders loading, error, retry, and operation-specific e
   assert.equal(calls, 2);
   const hint = screen.getByRole("button", { name: "About declared capabilities" });
   await userEvent.setup().hover(hint);
-  assert.ok(await screen.findByText(/set its Capabilities and Input modalities on the model detail page/));
+  assert.ok(await screen.findByText(/declare its Capabilities and Input modalities on the model detail page/));
 });
 
 test("Chat sends an SSE request selected from the declared operation", async () => {
