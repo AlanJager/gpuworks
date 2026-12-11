@@ -1460,7 +1460,7 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
 1. Routing, firewall, or port connectivity between nodes fails (the master port must be in 1024–65535).
 2. Nodes have inconsistent compute networks: `COMPUTE_NETWORK_MIXED` (some nodes have a compute network and others do not, and the management network cannot carry the traffic),
    `COMPUTE_NETWORK_MISMATCH` (nodes are not on the same compute network, and the management network cannot carry the traffic), `COMPUTE_NETWORK_NONE` (no network can carry compute traffic),
-   or `COMPUTE_NETWORK_RUNTIME`, because runveil nodes cannot use RDMA. When the management network allows compute traffic and only some ranks have a compute network, the whole group falls back to the management network with a
+   or `COMPUTE_NETWORK_RUNTIME`, because runveil nodes cannot use RDMA. A rank whose node has no address on the network its group shares fails to start with `COMPUTE_NETWORK_NO_ADDRESS` (`params` hold `node`, and `network` when the network is known). When the management network allows compute traffic and only some ranks have a compute network, the whole group falls back to the management network with a
    `COMPUTE_NETWORK_FALLBACK` warning.
 3. RDMA requires IB (the platform injects `NCCL_IB_DISABLE=0`, `NCCL_NET=IB`, and `NCCL_IB_HCA`). If the container cannot see verbs devices, startup fails immediately;
    it does **not** silently fall back to TCP.
@@ -1769,7 +1769,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 
-<!-- translation-source-sha256: 96ed37d6947f20add6ccdbc4b3bc793162ca81cf119771342c205b9cb01db5e4 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: ae673af7f342e0f6b108468791ff3f969cd1be88b80e873d0ee414501a74e428 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 
 <!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 
