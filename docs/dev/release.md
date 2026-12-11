@@ -197,7 +197,9 @@ Cloudflare 区域 `gpuworks.ai` 上为 `dl.gpuworks.ai` 配了两条缓存规则
 3. 四个构建 job 按 OS 与架构各打一个包，直接嵌入门禁构建的 UI；
 4. 版本 tag 另外调用 `docs.yml` 构建文档站，再打印两种语言的 PDF 手册；
 5. `publish` job 合并四份产物（tag 时加上 PDF）运行 `scripts/publish_dist.sh`；
-6. 版本 tag 再建一个 GitHub release，附四个压缩包、覆盖全部压缩包的 `SHA256SUMS` 与 PDF，说明取 `docs-en/releases/<tag>.md` 去掉翻译复核标记后的正文。
+6. 版本 tag 再建一个 GitHub release，标题为 `GPUWorks <tag>`，附四个压缩包、覆盖全部压缩包的 `SHA256SUMS` 与 PDF。说明是 `scripts/github_release_body.sh` 生成的下载页：
+   GitHub、阿里云 OSS 与华为云 OBS 三处的压缩包表、校验与安装步骤、PDF 手册和发布提交，摘要取 `docs-en/releases/<tag>.md` 的引言段落（引言里不能有相对链接，脚本遇到即失败）。
+   GitLab 仍是发布者时，这里附的是 GitHub 自己构建的压缩包，字节（含构建时间）与发布源上的不同；发布后要用发布源上的四个压缩包与 `SHA256SUMS` 手工替换这些附件。
 
 GitLab 仍是发布源的唯一发布者。`publish` job 只在仓库变量 `GPUWORKS_DIST_PUBLISH` 为 `true` 时运行，切换时先关掉 GitLab
 的 `release-publish`，再打开这个变量，两边不会同时往同一渠道发布。发布凭据与签名私钥是 `distribution` environment 的
