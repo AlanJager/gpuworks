@@ -1206,8 +1206,6 @@ specs:
         atlas_time_to_first_token_seconds: ttft_seconds
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
-        'vllm:spec_decode_num_draft_tokens_total': spec_draft_tokens_total
-        'vllm:spec_decode_num_accepted_tokens_total': spec_accepted_tokens_total
 # T-Head PPU ZW810E (96 GB), the SGLang cookbook's PPU setting with its
 # SAIL image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3
 # attention backend, 128K context, tensor parallel over the cards given (one
@@ -4618,10 +4616,10 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # AMD Ryzen AI Max (Strix Halo, gfx1151, 64 GB or 128 GB unified memory):
-# Native HIP build (build/atlas-runner/Dockerfile.strix-hip, ~497 MB compressed,
-# zero Python dependencies). Demand-pages the 20B n-gram PLE table with a 2 GiB
-# cache and uses the memory-neutral unified MoE layout (ATLAS_MOE_TRANSPOSE_SAFETY_MB=20480)
-# so the full NVFP4 backbone + DFlash2 drafter + 40K BF16 KV cache fit inside
+# Atlas's published native HIP image (~497 MB compressed, zero Python
+# dependencies); GPUWorks does not build or publish it. Demand-pages the 20B
+# n-gram PLE table with a 2 GiB cache and uses the memory-neutral unified MoE
+# layout (ATLAS_MOE_TRANSPOSE_SAFETY_MB=20480) so the full NVFP4 backbone + DFlash2 drafter + 40K BF16 KV cache fit inside
 # 64 GB and 128 GB hosts alike. Prefix caching stays off under DFlash2 so the
 # drafter keeps full acceptance across repeated prefixes.
 - name: nvfp4-atlas-amd-ryzen-ai-max-dflash2
@@ -4767,8 +4765,6 @@ specs:
         atlas_prompt_tokens_total: prompt_tokens_total
         atlas_decoded_tokens_total: generation_tokens_total
         atlas_time_to_first_token_seconds: ttft_seconds
-        atlas_prefix_cache_hit_rate: kv_hit_rate_instant
-        atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
         'vllm:spec_decode_num_draft_tokens_total': spec_draft_tokens_total
         'vllm:spec_decode_num_accepted_tokens_total': spec_accepted_tokens_total
 # AMD Ryzen AI Max (Strix Halo, gfx1151, 64 GB or 128 GB unified memory) with
@@ -4880,5 +4876,3 @@ specs:
         atlas_time_to_first_token_seconds: ttft_seconds
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
-        'vllm:spec_decode_num_draft_tokens_total': spec_draft_tokens_total
-        'vllm:spec_decode_num_accepted_tokens_total': spec_accepted_tokens_total
