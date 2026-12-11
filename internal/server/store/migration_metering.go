@@ -43,7 +43,8 @@ func addMeteringFacts(db *gorm.DB) error {
 //     holds part of an hour's card time and is no period. A database that
 //     already has a period keeps it (a second run adds none);
 //   - metering_writers, empty: each process adds its own row when it starts;
-//   - usage_rolled_days.card_samples, nil on every day rolled up before;
+//   - usage_rolled_days.card_samples and partial_samples, nil on every day
+//     rolled up before;
 //   - the per-tenant usage indexes widened to the page order, so a tenant's
 //     page is read in index order without a sort.
 //
@@ -57,9 +58,11 @@ func addMeteringFactsAt(db *gorm.DB, now time.Time) error {
 		return err
 	}
 	m := db.Migrator()
-	if m.HasTable("usage_rolled_days") && !m.HasColumn("usage_rolled_days", "card_samples") {
-		if err := db.Exec("ALTER TABLE `usage_rolled_days` ADD COLUMN `card_samples` integer").Error; err != nil {
-			return err
+	for _, column := range []string{"card_samples", "partial_samples"} {
+		if m.HasTable("usage_rolled_days") && !m.HasColumn("usage_rolled_days", column) {
+			if err := db.Exec("ALTER TABLE `usage_rolled_days` ADD COLUMN `" + column + "` integer").Error; err != nil {
+				return err
+			}
 		}
 	}
 	for _, step := range []struct {

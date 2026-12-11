@@ -277,3 +277,53 @@ func TestFlushTokenUsageAndAddUsageLeaveClosedHoursAlone(t *testing.T) {
 		t.Fatalf("a write before the anchor = %+v, %v, want it not late", out, err)
 	}
 }
+
+// A pending write dropped because its writer's row was forgotten is counted
+// on the period row of the open hour the dropping write adds to, so the
+// undercount stays readable after the process is gone. Here the write
+// committed though its caller saw an error, and a closer whose clock ran a
+// day ahead forgot the row a minute later.
+//
+//	CGO_ENABLED=0 go test -tags tenantguard -run '^TestADroppedPendingWriteIsCountedOnTheOpenPeriod$' ./internal/server/store/
+func TestADroppedPendingWriteIsCountedOnTheOpenPeriod(t *testing.T) {
+	st := newTestStore(t)
+	ctx := context.Background()
+	anchorMetering(t, st, 10)
+	at := meteringHour(10) + 5*60_000
+	if _, err := st.FlushTokenUsage(ctx, TokenFlush{Writer: "w1", AtMS: at, Stamp: at}); err != nil {
+		t.Fatal(err)
+	}
+	pending := usageOf(17, meteringHour(10), 3)
+	for k, u := range usageOf(18, meteringHour(10), 4) {
+		pending[k] = u
+	}
+	if _, err := st.FlushTokenUsage(ctx, TokenFlush{Writer: "w1", AtMS: at + 60_000, Stamp: at + 60_000, Delta: pending}); err != nil {
+		t.Fatal(err)
+	}
+	ahead := at + 25*time.Hour.Milliseconds()
+	if _, err := st.FlushTokenUsage(ctx, TokenFlush{Writer: "leader", AtMS: ahead, Stamp: ahead}); err != nil {
+		t.Fatal(err)
+	}
+	minute, err := st.CommitMeteringMinute(ctx, MeteringMinute{Writer: "leader", NowMS: ahead})
+	if err != nil || minute.Forgotten != 1 || len(minute.Closed) == 0 {
+		t.Fatalf("the closer a day ahead = %+v, %v, want w1 forgotten and hours closed", minute, err)
+	}
+	closed, err := st.MeteringClosedThrough(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := st.FlushTokenUsage(ctx, TokenFlush{Writer: "w1", AtMS: at + 120_000, Stamp: at + 120_000, RowSeen: true, Pending: []PendingUsage{{Stamp: at + 60_000, Delta: pending}}})
+	if err != nil || out.Dropped != 1 || out.DroppedRows != 2 || out.DroppedRequests != 7 || out.DroppedRecordedHourMS != closed+time.Hour.Milliseconds() {
+		t.Fatalf("result = %+v, %v; want 2 rows of 7 requests dropped, counted on %d", out, err, closed+time.Hour.Milliseconds())
+	}
+	if got := usageRequests(t, st, 17); got[meteringHour(10)] != 3 || len(got) != 1 {
+		t.Fatalf("deployment 17 = %v, want its 3 requests once", got)
+	}
+	state, err := st.MeteringState(ctx, ahead, 0)
+	if err != nil || state.DroppedRows != 2 || state.DroppedLatestRecordedHourMS != out.DroppedRecordedHourMS {
+		t.Fatalf("state = %+v, %v; want 2 dropped rows, latest at %d", state, err, out.DroppedRecordedHourMS)
+	}
+	if p := periodsByHour(t, st)[out.DroppedRecordedHourMS]; p.ClosedAtMS != nil || p.DroppedRows != 2 {
+		t.Fatalf("period %d = %+v, want it open with 2 dropped rows", out.DroppedRecordedHourMS, p)
+	}
+}
