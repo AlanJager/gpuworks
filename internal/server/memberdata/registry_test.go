@@ -9,7 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/benchrun"
 )
 
-// Every registered path is one of the four kinds, says why, and carries
+// Every registered path is one of the five kinds, says why, and carries
 // exactly the fields its kind has: a material path its class (only the
 // canonical copies of every class have none) and how a backup carries it,
 // any other kind neither. Names are clean relative slash paths, each once.
@@ -52,7 +52,7 @@ func TestEveryRegisteredPathIsOneKindAndSaysWhy(t *testing.T) {
 			if p.Backup == 0 {
 				t.Errorf("material path %q does not say how a cluster backup carries it", p.Name)
 			}
-		case KindMemberLocalFanOut, KindMemberLocalByDesign, KindDerivable:
+		case KindMemberLocalFanOut, KindMemberLocalByDesign, KindDerivable, KindDerivedTrustRoot:
 			if p.Class != "" || p.Backup != 0 || p.Received != "" {
 				t.Errorf("%s path %q has a material class or backup rule", p.Kind, p.Name)
 			}
@@ -98,7 +98,10 @@ func TestLookupAnswersTheMostSpecificPath(t *testing.T) {
 		{"benchmark-artifacts/run-1-point-1.jsonl.gz", "benchmark-artifacts/", KindMaterial, true},
 		{"gpuworks.db.join/materials/bundle.json", "gpuworks.db.join/materials/", KindMaterial, true},
 		{"gpuworks.db.join/state", "gpuworks.db.join/", KindMemberLocalByDesign, true},
-		{"gpuworks.db.dqlite/.transport/policy.json", "gpuworks.db.dqlite/.transport/", KindMaterial, true},
+		{"gpuworks.db.dqlite/.transport/policy.json", "gpuworks.db.dqlite/.transport/policy.json", KindDerivedTrustRoot, true},
+		{"gpuworks.db.dqlite/.transport/.transport-policy-123", "gpuworks.db.dqlite/.transport/.transport-policy-*", KindDerivedTrustRoot, true},
+		{"gpuworks.db.dqlite/.transport/node.key", "gpuworks.db.dqlite/.transport/", KindMaterial, true},
+		{"gpuworks.db.join/transport-policy.json", "gpuworks.db.join/transport-policy.json", KindDerivedTrustRoot, true},
 		{"gpuworks.db.dqlite/cluster.yaml", "gpuworks.db.dqlite/", KindMemberLocalByDesign, true},
 		{"diagnostics/bundles/b-1.tar.gz", "diagnostics/bundles/", KindMemberLocalFanOut, true},
 		{"diagnostics/stalls/1.txt", "diagnostics/", KindMemberLocalByDesign, true},
@@ -248,6 +251,51 @@ func TestEveryClassSaysHowAReceiverTreatsIt(t *testing.T) {
 	for _, class := range []Class{ClassMasterSecret, ClassMemberIdentity, ClassSSHHostKeys, ClassBenchmarkInput, ClassRuntimeAsset} {
 		if got, ok := ClassDir(class); ok {
 			t.Errorf("ClassDir(%s) = %q, want none", class, got)
+		}
+	}
+}
+
+// Every class declares its tier, there are only two, and the tiers are the
+// ones ADR 0148 decision 1 lists: a class added without one fails here, and
+// so does a class moved between them without changing this table.
+func TestEveryClassDeclaresItsTier(t *testing.T) {
+	want := map[Class]Tier{
+		ClassMasterSecret: TierTrustRoot, ClassMemberIdentity: TierTrustRoot,
+		ClassSSHHostKeys: TierTrustRoot, ClassAgentOverride: TierTrustRoot,
+		ClassCatalogPackage: TierData, ClassRuntimeAsset: TierData, ClassOfflineImage: TierData,
+		ClassBenchmarkInput: TierData, ClassBenchmarkDetail: TierData, ClassModelLogo: TierData,
+		ClassBatchFile: TierData,
+	}
+	for _, class := range MaterialClasses() {
+		tier, ok := TierOf(class)
+		if !ok || (tier != TierTrustRoot && tier != TierData) {
+			t.Errorf("class %q declares no tier (%v, %v)", class, tier, ok)
+			continue
+		}
+		if tier != want[class] {
+			t.Errorf("class %q is %s, want %s", class, tier, want[class])
+		}
+	}
+	if len(want) != len(MaterialClasses()) {
+		t.Errorf("the tier table lists %d classes, the registry %d", len(want), len(MaterialClasses()))
+	}
+	if _, ok := TierOf("plugin-package"); ok {
+		t.Error("a name that is no class has a tier")
+	}
+}
+
+// A derived trust root is never material: no class path covers it as a
+// consumer path that the scan would read, and Lookup classifies the policy
+// files by their own rows, not by the transport directory around them.
+func TestDerivedTrustRootsAreNotMaterial(t *testing.T) {
+	for _, name := range []string{
+		"gpuworks.db.dqlite/.transport/policy.json",
+		"gpuworks.db.dqlite/.transport/.transport-policy-0",
+		"gpuworks.db.join/transport-policy.json",
+	} {
+		p, ok := Lookup(name)
+		if !ok || p.Kind != KindDerivedTrustRoot {
+			t.Errorf("Lookup(%q) = %q %s, want a derived trust root", name, p.Name, p.Kind)
 		}
 	}
 }

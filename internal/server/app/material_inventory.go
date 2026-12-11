@@ -195,8 +195,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			if class == MaterialMemberIdentity && (strings.HasSuffix(entry.Name(), ".lock") || entry.Name() == ".pending") {
 				return nil
 			}
-			// The policy writer's temporary bytes are not published identity.
-			if class == MaterialMemberIdentity && filepath.Dir(file) == filepath.Join(root, "gpuworks.db.dqlite", ".transport") && strings.HasPrefix(entry.Name(), ".transport-policy-") {
+			// A file is material of this class only when the most specific
+			// registered path says so: the transport policy and its writer's
+			// temporary files are derived trust roots, never replicated or
+			// compared (ADR 0148 decision 3, GWKS-1092).
+			if !registeredMaterialOf(root, file, class) {
 				return nil
 			}
 			return add(class, file)
@@ -567,4 +570,19 @@ func hashMaterialReader(ctx context.Context, reader io.Reader) (string, error) {
 			return "", err
 		}
 	}
+}
+
+// registeredMaterialOf reports whether file, under root, is material of
+// class by the most specific registered path that covers it. Runtime assets
+// sit inside catalog packages, so a catalog scan also takes them.
+func registeredMaterialOf(root, file string, class MaterialClass) bool {
+	rel, err := filepath.Rel(root, file)
+	if err != nil {
+		return false
+	}
+	p, ok := memberdata.Lookup(filepath.ToSlash(rel))
+	if !ok || p.Kind != memberdata.KindMaterial {
+		return false
+	}
+	return p.Class == class || (class == MaterialCatalogPackage && p.Class == MaterialRuntimeAsset)
 }

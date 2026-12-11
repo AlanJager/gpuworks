@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -13,6 +14,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -30,6 +32,13 @@ var errMaterialSourceUnpublished = errors.New("material source has published no 
 // added or removed in a class that binds through publication, which is
 // pending work for the next publication (decision 2).
 func judgeOwnMaterialAgainstPublication(dataDir string, inventory MaterialInventory, manifest materialManifest, raw []byte, replicaRoot string, expected store.ClusterIdentity, memberID uint64, sourceKey string) (unpublished bool, err error) {
+	// Both sides take only what the current registry counts as material: a
+	// publication may still list a file that is now a derived trust root
+	// (ADR 0148 decision 3), which the scan no longer reads.
+	manifest, raw, err = materialManifestAsRegistered(manifest, raw)
+	if err != nil {
+		return false, err
+	}
 	if err := checkMaterialPendingUnpublished(inventory.Pending, manifest); err != nil {
 		return false, err
 	}
@@ -59,6 +68,27 @@ func judgeOwnMaterialAgainstPublication(dataDir string, inventory MaterialInvent
 		return false, errors.New("material restart inventory differs from published bytes")
 	}
 	return false, nil
+}
+
+// materialManifestAsRegistered answers manifest without the entries whose
+// path the current registry no longer counts as material, and its canonical
+// bytes. A manifest with no such entry is answered as it is, raw included.
+func materialManifestAsRegistered(manifest materialManifest, raw []byte) (materialManifest, []byte, error) {
+	kept := make([]materialManifestFile, 0, len(manifest.Files))
+	for _, file := range manifest.Files {
+		if p, ok := memberdata.Lookup(file.Path); ok && p.Kind == memberdata.KindMaterial {
+			kept = append(kept, file)
+		}
+	}
+	if len(kept) == len(manifest.Files) {
+		return manifest, raw, nil
+	}
+	manifest.Files = kept
+	current, err := json.Marshal(manifest)
+	if err != nil {
+		return materialManifest{}, nil, err
+	}
+	return manifest, current, nil
 }
 
 // errMaterialInventoryUnpublished is the self-check's answer when the only
