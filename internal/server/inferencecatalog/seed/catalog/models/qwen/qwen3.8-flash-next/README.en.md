@@ -179,3 +179,7 @@ path) are left out.
 proot, and the engine had not finished starting after 14 minutes; use Docker or nerdctl.
 **Host memory**: each rank maps its own copy of the embedding table, measured at 11.9 GiB per rank, about
 95 GiB of free memory for eight ranks, plus the page cache for the checkpoint.
+
+## Hygon DCU · vLLM · BF16
+
+All three profiles use Hygon vLLM 0.28.1 / DTK 26.10 with the original BF16 weights and TP8 on one node. K100_AI (64 GiB) uses Triton MoE and a 131072-token context. BW1000 (64 GiB) uses AITER MoE and FP8 E5M2 KV. Both profiles offload the PLE embedding table to the CPU and need sufficient host RAM for pinned allocations. BW1100 (96 GiB) uses AITER MoE and Triton QSA and keeps the embeddings on the DCUs. The host driver must support DTK 26.10. The generated launch commands have been checked. Eight-card inference through GPUWorks still needs verification. [Hygon recipes](https://github.com/HYGON-AI/inference-cookbook-das/blob/a6999b7c946c5ea224f82dea5aaed690196b30c6/docs/model-deployment/vllm/qwen3.8.md)

@@ -154,3 +154,7 @@ jemalloc 预加载路径）没有带入。
 
 **运行时**：udocker（proot）下 8 个 rank 的系统调用都经过单线程的 proot，引擎启动 14 分钟以上没有完成；用 Docker 或 nerdctl。
 **主机内存**：每个 rank 各映射一份嵌入表，实测每个 rank 11.9 GiB，8 个 rank 约需 95 GiB 空闲内存，另加权重文件的页缓存。
+
+## 海光 DCU · vLLM · BF16
+
+三个规格均使用海光 vLLM 0.28.1 / DTK 26.10、原版 BF16 权重和单机 TP8。K100_AI（64 GiB）使用 Triton MoE，上下文为 131072。BW1000（64 GiB）使用 AITER MoE 和 FP8 E5M2 KV。以上两档都将 PLE 嵌入表卸载到 CPU，需为锁页内存预留充足的主机内存。BW1100（96 GiB）使用 AITER MoE 和 Triton QSA，嵌入表保留在卡上。宿主驱动须兼容 DTK 26.10。当前已核对启动命令，GPUWorks 八卡推理待验证。[海光官方配方](https://github.com/HYGON-AI/inference-cookbook-das/blob/a6999b7c946c5ea224f82dea5aaed690196b30c6/docs/model-deployment/vllm/qwen3.8.md)
