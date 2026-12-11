@@ -368,8 +368,7 @@ func newMaterialReceiverStatus(response *http.Response, text string) *materialRe
 func knownMaterialManifestRefusal(code string) bool {
 	switch code {
 	case messages.ErrorMaterialManifestNotReceived, messages.ErrorMaterialManifestNotCurrent,
-		messages.ErrorMaterialManifestInterrupted, messages.ErrorMaterialManifestReferencesNotPortable,
-		messages.ErrorMaterialManifestInstallFailed, messages.ErrorMaterialManifestNotInstalled,
+		messages.ErrorMaterialManifestInterrupted, messages.ErrorMaterialManifestInstallFailed, messages.ErrorMaterialManifestNotInstalled,
 		messages.ErrorMaterialManifestChangedDuringCheck:
 		return true
 	}

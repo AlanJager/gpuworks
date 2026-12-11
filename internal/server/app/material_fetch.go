@@ -123,6 +123,12 @@ func readMaterialBody(body io.Reader, digest string, size, limit int64) ([]byte,
 // answer gave none), refused when the answer says it is longer than limit.
 // The reader checks the bytes against the digest.
 func openRemoteMaterialReplica(ctx context.Context, client *http.Client, endpoint, digest string, expectedMemberID uint64, limit int64) (io.ReadCloser, int64, error) {
+	return openRemoteMemberMaterial(ctx, client, endpoint, materialReplicaPath, digest, expectedMemberID, limit)
+}
+
+// openRemoteMemberMaterial is openRemoteMaterialReplica for the material
+// route base: the canonical copies, or the catalog package archives.
+func openRemoteMemberMaterial(ctx context.Context, client *http.Client, endpoint, base, digest string, expectedMemberID uint64, limit int64) (io.ReadCloser, int64, error) {
 	if client == nil || !validMaterialDigest(digest) || expectedMemberID == 0 || limit <= 0 {
 		return nil, 0, errors.New("remote material read requires a member, digest and limit")
 	}
@@ -134,7 +140,7 @@ func openRemoteMaterialReplica(ctx context.Context, client *http.Client, endpoin
 	if !ok || transport.TLSClientConfig == nil || transport.TLSClientConfig.VerifyConnection == nil {
 		return nil, 0, errors.New("remote material read requires a pinned member TLS verifier")
 	}
-	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(endpoint, "/")+materialReplicaPath+"/"+digest, nil)
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(endpoint, "/")+base+"/"+digest, nil)
 	if err != nil {
 		return nil, 0, err
 	}

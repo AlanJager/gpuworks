@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -97,13 +98,8 @@ func TestCandidateReceivedFailurePreservesVerifierResult(t *testing.T) {
 				t.Fatalf("failure diagnostic=%+v want=%s/%s", metrics, stage, class)
 			}
 			if gotErr != nil {
-				// A later real consumer failure must retain the first verifier failure.
-				if err := st.DB().Create(&store.InferenceModel{ModelID: "private-model", Source: "upstream", PackageDigest: digest}).Error; err != nil {
-					t.Fatal(err)
-				}
-				if err := checkCandidateMaterialConsumerReferences(context.WithValue(t.Context(), candidateProofMetricsKey{}, recorder), st, receiver, materialManifest{}); err == nil {
-					t.Fatal("expected real consumer reference failure")
-				}
+				// A later failure must retain the first verifier failure.
+				recordCandidateProofFailure(context.WithValue(t.Context(), candidateProofMetricsKey{}, recorder), proofStageInstalledPaths, errors.New("a later installed-path failure"))
 				if after := recorder.snapshot(); after.FailureStage != stage || after.FailureClass != class {
 					t.Fatalf("later failure replaced first: %+v", after)
 				}

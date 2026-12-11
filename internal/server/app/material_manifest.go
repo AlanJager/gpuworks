@@ -11,10 +11,13 @@ import (
 	"path/filepath"
 	"slices"
 
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-const materialManifestVersion = 1
+// materialManifestVersion 2 lists the trust-root files only (ADR 0148
+// decision 2); version 1 listed every class.
+const materialManifestVersion = 2
 const maxMaterialManifestBytes = 16 << 20
 const maxMaterialManifestFiles = 100000
 
@@ -69,8 +72,17 @@ func buildMaterialManifest(dataDir string, inventory MaterialInventory, local ma
 	return raw, nil
 }
 
+// errMaterialManifestVersion is a manifest of another version. A member
+// that reads one has no answer about it, not a negative one: members of the
+// two versions do not run together, and a publication of the earlier version
+// stays until its source publishes again (ADR 0148 decision 2).
+var errMaterialManifestVersion = errors.New("material manifest is of another version")
+
 func validateMaterialManifest(m materialManifest, identity store.ClusterIdentity, memberID uint64, key string) error {
-	if m.Version != materialManifestVersion || m.ClusterID == "" || m.ClusterID != identity.ClusterID || m.SourceMemberID == 0 || m.SourceMemberID != memberID || !validMaterialDigest(m.SourceKey) || m.SourceKey != key {
+	if m.Version != materialManifestVersion {
+		return errMaterialManifestVersion
+	}
+	if m.ClusterID == "" || m.ClusterID != identity.ClusterID || m.SourceMemberID == 0 || m.SourceMemberID != memberID || !validMaterialDigest(m.SourceKey) || m.SourceKey != key {
 		return errors.New("material manifest source identity differs")
 	}
 	if len(m.Classes) != len(requiredMaterialClasses) || !slices.Equal(m.Classes, requiredMaterialClasses) || len(m.Files) == 0 || len(m.Files) > maxMaterialManifestFiles {
@@ -83,10 +95,13 @@ func validateMaterialManifest(m materialManifest, identity store.ClusterIdentity
 		if !validMaterialDigest(file.SHA256) || file.Bytes <= 0 || file.Bytes > maxMaterialReplicaBytes || !validMaterialConsumerPath(file.Class, file.Path) {
 			return fmt.Errorf("material manifest has invalid %s path or bytes", file.Class)
 		}
+		if tier, _ := memberdata.TierOf(file.Class); tier != memberdata.TierTrustRoot {
+			return fmt.Errorf("material manifest lists %s, which is not a trust root", file.Class)
+		}
 		if file.Class < lastClass || (file.Class == lastClass && file.Path <= lastPath) {
 			return errors.New("material manifest files are not sorted and unique")
 		}
-		if prior, exists := seenPaths[file.Path]; exists && (prior.SHA256 != file.SHA256 || prior.Bytes != file.Bytes || !(prior.Class == MaterialCatalogPackage && file.Class == MaterialRuntimeAsset)) {
+		if _, exists := seenPaths[file.Path]; exists {
 			return errors.New("material manifest assigns contradictory bytes or classes to a path")
 		}
 		if size, exists := seenDigests[file.SHA256]; exists && size != file.Bytes {

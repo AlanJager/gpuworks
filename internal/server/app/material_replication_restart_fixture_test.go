@@ -178,8 +178,8 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 		}
 	}
 	if fault == "published-logo" {
-		// A model logo the source already published, as after a completed
-		// pass that followed the model's registration.
+		// A model logo this member holds, referenced before its publication;
+		// no manifest lists it (ADR 0148 decision 2).
 		body := []byte("restart published model logo")
 		name := materialTestDigest(body) + ".png"
 		bodies["model-logos/"+name] = body
@@ -190,7 +190,7 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 	for name, body := range bodies {
 		write(filepath.Join(f.root, name), body)
 	}
-	inventory, err := InspectRequiredMaterials(t.Context(), f.root, f.st)
+	inventory, err := inspectTrustRootMaterials(t.Context(), f.root, f.st)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -287,9 +287,6 @@ func newRestartMaterialFixture(t *testing.T, fault string) *restartMaterialFixtu
 				return
 			}
 			checked, err := verifyReceivedMaterialManifestBytes(r.Context(), f.st, receiver, f.expected, current)
-			if err == nil {
-				err = checkMaterialConsumerReferences(r.Context(), f.st, receiver, checked)
-			}
 			if err == nil {
 				err = checkInstalledMaterialManifest(r.Context(), receiver, checked)
 			}

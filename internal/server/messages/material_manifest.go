@@ -19,9 +19,6 @@ const (
 	// verdict (not started, no grant, lost database or stream). The sender
 	// treats the member as unreachable.
 	ErrorMaterialManifestInterrupted = "MATERIAL_MANIFEST_INTERRUPTED"
-	// ErrorMaterialManifestReferencesNotPortable: a database reference to
-	// {source}'s material on {member} does not resolve to a managed path.
-	ErrorMaterialManifestReferencesNotPortable = "MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE"
 	// ErrorMaterialManifestInstallFailed: {member} could not install the
 	// consumer paths of {source}'s manifest {digest}.
 	ErrorMaterialManifestInstallFailed = "MATERIAL_MANIFEST_INSTALL_FAILED"

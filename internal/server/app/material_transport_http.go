@@ -64,16 +64,6 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 				refuseMaterialManifest(w, manifestInterrupted, err)
 				return
 			}
-			if action == "materialize" || action == "installed" {
-				if err := checkMaterialConsumerReferences(r.Context(), st, receiver, manifest); err != nil {
-					refuseMaterialManifest(w, manifestReferencesNotPortable, err)
-					return
-				}
-				if err := progress(); err != nil {
-					refuseMaterialManifest(w, manifestInterrupted, err)
-					return
-				}
-			}
 			verifyConsumerReceipt := func() error {
 				if _, err := verifyReceivedMaterialManifest(r.Context(), st, receiver, expected, key, digest); err != nil {
 					return err
@@ -90,9 +80,6 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 					return err
 				}
 				if err := progress(); err != nil {
-					return err
-				}
-				if err := checkMaterialConsumerReferences(r.Context(), st, receiver, manifest); err != nil {
 					return err
 				}
 				if err := checkMaterialDataRoot(filepath.Dir(receiver.root), consumerRoot); err != nil {
@@ -193,6 +180,9 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		w.Header().Set("X-Gpuworks-Material-Member", strconv.FormatUint(receiver.memberID, 10))
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 		_, _ = io.Copy(w, file)
+	}))
+	router.Get(materialPackagePath+"/{digest}", authorized(true, func(w http.ResponseWriter, r *http.Request) {
+		serveMaterialPackage(w, r, filepath.Dir(receiver.root), receiver.memberID)
 	}))
 	router.Post(materialReplicaPath+"/{digest}", authorized(false, func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength == 0 || r.ContentLength > maxMaterialReplicaBytes || strings.TrimSpace(r.Header.Get("Authorization")) != "" {

@@ -119,7 +119,7 @@ func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 				if metrics.RemoteBatch.Calls != 0 || f.requests.Load() != beforeRequests {
 					t.Fatal("local failure unexpectedly reached remote quorum")
 				}
-			} else if metrics.ConsumerReferences.Calls != 2 || metrics.InstalledPaths.Calls != 1 || metrics.RemoteBatch.Calls < 1 || f.requests.Load() <= beforeRequests {
+			} else if metrics.InstalledPaths.Calls != 1 || metrics.RemoteBatch.Calls < 1 || f.requests.Load() <= beforeRequests {
 				t.Fatalf("failure did not reach actual final quorum/second verification: %+v", metrics)
 			}
 			if strings.HasPrefix(name, "remote_quorum") && metrics.RemoteBatch.VerifiedBytes != 0 {

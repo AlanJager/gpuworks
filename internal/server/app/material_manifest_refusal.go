@@ -18,14 +18,13 @@ import (
 type materialManifestRefusal string
 
 const (
-	manifestNotCurrent            materialManifestRefusal = "material manifest is not current or complete"
-	manifestNotReceived           materialManifestRefusal = "material manifest has not been received"
-	manifestInterrupted           materialManifestRefusal = "material verification was interrupted"
-	manifestReferencesNotPortable materialManifestRefusal = "material consumer references are not portable"
-	manifestInstallFailed         materialManifestRefusal = "material consumer paths could not be installed"
-	manifestNotInstalled          materialManifestRefusal = "material consumer paths are not installed"
-	manifestChangedInstalling     materialManifestRefusal = "material manifest changed during installation"
-	manifestChangedInstalled      materialManifestRefusal = "material manifest changed during installed check"
+	manifestNotCurrent        materialManifestRefusal = "material manifest is not current or complete"
+	manifestNotReceived       materialManifestRefusal = "material manifest has not been received"
+	manifestInterrupted       materialManifestRefusal = "material verification was interrupted"
+	manifestInstallFailed     materialManifestRefusal = "material consumer paths could not be installed"
+	manifestNotInstalled      materialManifestRefusal = "material consumer paths are not installed"
+	manifestChangedInstalling materialManifestRefusal = "material manifest changed during installation"
+	manifestChangedInstalled  materialManifestRefusal = "material manifest changed during installed check"
 )
 
 // materialManifestRefusalHeader carries the code of every refusal of the
@@ -34,13 +33,12 @@ const (
 const materialManifestRefusalHeader = "X-Gpuworks-Material-Manifest-Refusal"
 
 var materialManifestRefusalCodes = map[materialManifestRefusal]string{
-	manifestNotCurrent:            messages.ErrorMaterialManifestNotCurrent,
-	manifestInterrupted:           messages.ErrorMaterialManifestInterrupted,
-	manifestReferencesNotPortable: messages.ErrorMaterialManifestReferencesNotPortable,
-	manifestInstallFailed:         messages.ErrorMaterialManifestInstallFailed,
-	manifestNotInstalled:          messages.ErrorMaterialManifestNotInstalled,
-	manifestChangedInstalling:     messages.ErrorMaterialManifestChangedDuringCheck,
-	manifestChangedInstalled:      messages.ErrorMaterialManifestChangedDuringCheck,
+	manifestNotCurrent:        messages.ErrorMaterialManifestNotCurrent,
+	manifestInterrupted:       messages.ErrorMaterialManifestInterrupted,
+	manifestInstallFailed:     messages.ErrorMaterialManifestInstallFailed,
+	manifestNotInstalled:      messages.ErrorMaterialManifestNotInstalled,
+	manifestChangedInstalling: messages.ErrorMaterialManifestChangedDuringCheck,
+	manifestChangedInstalled:  messages.ErrorMaterialManifestChangedDuringCheck,
 }
 
 // errMaterialNeverReceived marks a check that found no trace of material in

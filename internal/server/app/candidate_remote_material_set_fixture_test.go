@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"crypto/tls"
 	"encoding/json"
+	"fmt"
 	"io"
 	"maps"
 	"net/http"
@@ -175,12 +176,10 @@ func (f *candidateRemoteSetFixture) put(body []byte) materialBatchItem {
 func (f *candidateRemoteSetFixture) source(sourceID uint64, files []materialBatchItem) (store.MaterialManifestRecord, materialManifest) {
 	f.t.Helper()
 	manifest := materialManifest{Version: materialManifestVersion, ClusterID: f.clusterID, SourceMemberID: sourceID, SourceKey: f.senderKey, Classes: slices.Clone(requiredMaterialClasses)}
+	// Agent overrides, a trust-root class a manifest lists, named so that
+	// the manifest keeps the order given.
 	for i, file := range files {
-		manifest.Files = append(manifest.Files, materialManifestFile{Class: MaterialOfflineImage, Path: "images/" + file.Digest + ".tar", SHA256: file.Digest, Bytes: file.Bytes})
-		if i == 0 {
-			manifest.Files[0].Class = MaterialMasterSecret
-			manifest.Files[0].Path = "master.key"
-		}
+		manifest.Files = append(manifest.Files, materialManifestFile{Class: MaterialAgentOverride, Path: fmt.Sprintf("dl/%03d-%s", i, file.Digest), SHA256: file.Digest, Bytes: file.Bytes})
 	}
 	slices.SortFunc(manifest.Files, func(a, b materialManifestFile) int {
 		if a.Class != b.Class {

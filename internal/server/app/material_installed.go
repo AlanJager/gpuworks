@@ -11,7 +11,6 @@ import (
 	"path/filepath"
 	"strings"
 
-	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -52,12 +51,6 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 	if err := checkMaterialDataRoot(dataDir, target); err != nil {
 		return err
 	}
-	var catalog *os.Root
-	var catalogIdentity os.FileInfo
-	checkCatalog := func() error {
-		return errors.Join(checkMaterialDataRoot(dataDir, target), checkMaterialOwnedDirectory(target, "catalog-packages", catalogIdentity))
-	}
-	checkedPackages := make(map[string]bool)
 	for _, file := range manifest.Files {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -65,58 +58,14 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 		if !validMaterialConsumerPath(file.Class, file.Path) || !validMaterialDigest(file.SHA256) || file.Bytes <= 0 || file.Bytes > maxMaterialReplicaBytes {
 			return errors.New("installed material check received an invalid manifest entry")
 		}
+		if tier, _ := memberdata.TierOf(file.Class); tier != memberdata.TierTrustRoot {
+			return fmt.Errorf("installed material check received %s, which is not a trust root", file.Class)
+		}
 		receive, _ := memberdata.ReceiveOf(file.Class)
 		switch receive {
 		case memberdata.ReceiveOwnIdentity:
 			// Member identity belongs to this receiver, not to the source.
 			continue
-		case memberdata.ReceivePackage, memberdata.ReceiveInPackage:
-			parts := strings.SplitN(file.Path, "/", 3)
-			if len(parts) != 3 || !validMaterialDigest(parts[1]) {
-				return errors.New("installed catalog path has no package digest")
-			}
-			if catalog == nil {
-				catalog, err = openPlainMaterialDirectory(target, "catalog-packages")
-				if err != nil {
-					if errors.Is(err, os.ErrNotExist) {
-						return fmt.Errorf("%w: %v", errMaterialNotInstalled, err)
-					}
-					return err
-				}
-				defer func() { result = errors.Join(result, catalog.Close()) }()
-				catalogIdentity, err = catalog.Stat(".")
-				if err != nil {
-					return err
-				}
-			}
-			if err := checkCatalog(); err != nil {
-				return err
-			}
-			if err := checkMaterialExistingParent(target, file.Path); err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("%w: %v", errMaterialNotInstalled, err)
-				}
-				return err
-			}
-			if err := verifyRootMaterial(ctx, target, file.Path, file.SHA256, file.Bytes); err != nil {
-				if errors.Is(err, os.ErrNotExist) {
-					return fmt.Errorf("installed %s material %s: %w (%v)", file.Class, file.Path, errMaterialNotInstalled, err)
-				}
-				return fmt.Errorf("installed %s material %s differs: %w", file.Class, file.Path, err)
-			}
-			if checkedPackages[parts[1]] {
-				if err := completedMaterialInstallationStage(ctx, progress); err != nil {
-					return err
-				}
-				continue
-			}
-			if _, err := packages.LoadRootContext(ctx, catalog, parts[1]); err != nil {
-				return fmt.Errorf("installed catalog package %s differs: %w", parts[1], err)
-			}
-			if err := checkCatalog(); err != nil {
-				return err
-			}
-			checkedPackages[parts[1]] = true
 		case memberdata.ReceiveCheckOnly:
 			if err := checkMaterialExistingParent(target, file.Path); err != nil {
 				return err
@@ -147,11 +96,6 @@ func checkInstalledMaterialManifestWithProgress(ctx context.Context, receiver *m
 			if err := completedMaterialInstallationStage(ctx, progress); err != nil {
 				return err
 			}
-		}
-	}
-	if catalog != nil {
-		if err := checkCatalog(); err != nil {
-			return err
 		}
 	}
 	return errors.Join(ctx.Err(), checkMaterialDataRoot(dataDir, target))

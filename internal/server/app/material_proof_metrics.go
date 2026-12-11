@@ -24,26 +24,16 @@ type CandidateProofStage struct {
 // CandidateProofMetrics contains aggregate measurements for one on-demand
 // candidate proof. It deliberately contains no member IDs, paths or digests.
 type CandidateProofMetrics struct {
-	FailureStage       string
-	FailureClass       string
-	Total              CandidateProofStage
-	Enrollment         CandidateProofStage
-	MembershipGrant    CandidateProofStage
-	PointerCheck       CandidateProofStage
-	LocalHash          CandidateProofStage
-	RemoteGet          CandidateProofStage
-	RemoteBatch        CandidateProofStage
-	ConsumerReferences CandidateProofStage
-	InstalledPaths     CandidateProofStage
-}
-
-// checkCandidateMaterialConsumerReferences retains only a static diagnostic
-// when the readiness caller deliberately hides the consumer's original error.
-// The ordinary checker and its returned error remain the readiness authority.
-func checkCandidateMaterialConsumerReferences(ctx context.Context, st *store.Store, receiver *materialReceiver, manifest materialManifest) error {
-	err := checkMaterialConsumerReferences(ctx, st, receiver, manifest)
-	recordCandidateProofFailure(ctx, proofStageConsumerReferences, err)
-	return err
+	FailureStage    string
+	FailureClass    string
+	Total           CandidateProofStage
+	Enrollment      CandidateProofStage
+	MembershipGrant CandidateProofStage
+	PointerCheck    CandidateProofStage
+	LocalHash       CandidateProofStage
+	RemoteGet       CandidateProofStage
+	RemoteBatch     CandidateProofStage
+	InstalledPaths  CandidateProofStage
 }
 
 // verifyCandidateReceivedMaterialManifestBytes retains a fixed diagnostic while
@@ -99,7 +89,6 @@ const (
 	proofLocalHash
 	proofRemoteGet
 	proofRemoteBatch
-	proofConsumerReferences
 	proofInstalledPaths
 )
 
@@ -135,8 +124,6 @@ func candidateProofObserve(ctx context.Context, stage candidateProofStage, start
 		target = &metrics.RemoteGet
 	case proofRemoteBatch:
 		target = &metrics.RemoteBatch
-	case proofConsumerReferences:
-		target = &metrics.ConsumerReferences
 	case proofInstalledPaths:
 		target = &metrics.InstalledPaths
 	default:
