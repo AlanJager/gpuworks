@@ -5,4 +5,5 @@
 # make check-compat-markers checks this file.
 v26.11
 v26.12
-building: next
+v26.13
+building: v26.13
