@@ -20,7 +20,7 @@ For upgrade steps, see [Upgrades and Version Compatibility](../how-to/upgrade-an
 
 ## Version Numbers
 
-Releases use calendar versions `vYY.M.PATCH`: `YY.M` is the year and month the release line was cut from master, and `PATCH` starts at 0.
+Release versions are written `vYY.M.PATCH`: `YY.M` is the release line, where `YY` is the year it was cut from master and `M` is its sequence number in that year (the first takes the month of the cut, each later one adds one and may exceed 12), and `PATCH` starts at 0.
 Patch releases on a line are mostly bug fixes; a fix is merged into master first and then backported to the release branch.
 The "Upgrade notes" section of each version page lists behavior changes to check. For the full rules on version numbers and publishing, see [Release and Embedded Assets](../dev/release.md#版本号).
 
@@ -36,6 +36,6 @@ and `SHA256SUMS` in the same directory lists the checksum of each platform's arc
 
 <!-- translation-source-sha256: ef87bae392660aab21cc179396405b6d1a17c2c073495963e1e982478524760d ## Versions -->
 
-<!-- translation-source-sha256: 2356c69d50f2318a392ac496d2d7448ced9eb77e41975461dccd775a5a0a6b5b ## Version Numbers -->
+<!-- translation-source-sha256: aa7e3b044e7b8e647dbd381f34c26a845cfda4df594ed9941c686a6a5cd85436 ## Version Numbers -->
 
 <!-- translation-source-sha256: eb06c57bf2a46137de22dad65edbdb35256e954664e8a5bedd6944afa74b35b1 ## Downloading and Verifying -->
