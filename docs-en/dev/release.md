@@ -199,8 +199,10 @@ rules: every push to master builds `nightly` (the release id is the 8-character 
 3. Four build jobs package one archive each by OS and architecture, embedding the UI the gates built;
 4. A version tag also calls `docs.yml` to build the docs site, then prints the handbooks in both languages;
 5. The `publish` job merges the four outputs (plus the PDFs for a tag) and runs `scripts/publish_dist.sh`;
-6. A version tag also gets a GitHub release carrying the four archives, a `SHA256SUMS` covering all of them
-   and the PDFs, with notes from `docs-en/releases/<tag>.md` minus its translation review markers.
+6. A version tag also gets a GitHub release titled `GPUWorks <tag>`, carrying the four archives, a `SHA256SUMS` covering all of them
+   and the PDFs. Its notes are the download page `scripts/github_release_body.sh` prints:
+   the archive table for GitHub, Alibaba Cloud OSS and Huawei Cloud OBS, verify and install steps, the PDF handbooks and the release commit, summarized by the intro paragraph of `docs-en/releases/<tag>.md` (the intro must not hold relative links; the script fails on one).
+   While GitLab is the publisher, the archives attached here are GitHub's own builds, whose bytes (build time included) differ from those on the distribution sources; after publishing, replace these assets by hand with the four archives and `SHA256SUMS` from the sources.
 
 GitLab remains the only publisher to the distribution sources. The `publish` job runs only when the
 repository variable `GPUWORKS_DIST_PUBLISH` is `true`; at the switch, turn off GitLab's `release-publish`
@@ -276,7 +278,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
 
-<!-- translation-source-sha256: 43e6e82a406f6474f33b1436024c8e7d2e9a8f5167bc8d4a1ed73cfd15fea161 ### GitHub Actions Releases -->
+<!-- translation-source-sha256: a2bb79fc83b34947f15daf5e4ab69f3fcbbee29e61de817826cedb8f961a7ef9 ### GitHub Actions Releases -->
 
 <!-- translation-source-sha256: 32a0c93ed7537847e5c6869de4228919ff01e969e898cef1f5f3a268150adfcd ### Kubernetes Agent Image -->
 
