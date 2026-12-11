@@ -15,6 +15,7 @@ const META: Record<string, { color: string; mark: string }> = {
   ppu: { color: "#1677ff", mark: "P" },
   hygon: { color: "#6b4fbb", mark: "H" },
   kunlunxin: { color: "var(--brand)", mark: "K" },
+  metax: { color: "var(--brand)", mark: "M" },
   apple: { color: "#555555", mark: "M" },
   unknown: { color: "#8c8c8c", mark: "?" },
 };
