@@ -266,50 +266,23 @@ func (o *opsStats) sampleGPUTime(at time.Time, interval time.Duration) error {
 	if err != nil {
 		return err
 	}
-	models := make(map[rollup.GPUKey]string, len(snap.Cards))
-	for _, c := range snap.Cards {
-		if node, ok := snap.NodeUUIDs[c.NodeID]; ok {
-			models[rollup.GPUKey{NodeUUID: node, GPUIndex: c.Index, GPUUUID: c.UUID}] = c.Name
-		}
-	}
-	o.cardModels.Store(&models)
-	if !r.GPUTime {
-		return nil
-	}
-	type cardKey struct {
-		node  uint
-		ident string
-	}
-	byIdent := make(map[cardKey]store.GPU, len(snap.Cards))
-	cards := make([]rollup.Card, 0, len(snap.Cards))
-	for _, c := range snap.Cards {
-		byIdent[cardKey{c.NodeID, c.Ident}] = c
-		if c.Ownership != "" {
-			continue // owned elsewhere: never the platform's to schedule
-		}
-		// A held card counts as capacity once an operator enables scheduling
-		// on it (CanTakeWork); one a deployment was pinned to by hand does
-		// not, since the scheduler never uses it on its own (ADR 0068).
-		cards = append(cards, rollup.Card{Model: c.Name, Schedulable: c.CanTakeWork()})
-	}
-	holdings := make([]rollup.Holding, 0, len(snap.Holdings))
-	for _, h := range snap.Holdings {
-		held := rollup.Holding{DeploymentID: h.DeploymentID}
-		for _, ident := range h.Idents {
-			card, ok := byIdent[cardKey{h.NodeID, ident}]
-			if !ok {
-				continue // its node is offline or the card is gone
-			}
-			share := 1.0
-			if h.VRAMLimitBytes > 0 && card.MemoryTotal > 0 {
-				share = min(1, float64(h.VRAMLimitBytes)/float64(card.MemoryTotal))
-			}
-			held.Cards = append(held.Cards, rollup.HeldCard{Model: card.Name, Share: share})
-		}
-		holdings = append(holdings, held)
-	}
-	o.gpuTimes.Sample(at, interval, holdings, cards)
+	o.sampleAnalytics(at, interval, readHeldCards(snap), r)
 	return nil
+}
+
+// sampleAnalytics hands one reading of the held cards to the analytics:
+// the card models of the GPU rows, and the card time of stats.db when it is
+// kept.
+func (o *opsStats) sampleAnalytics(at time.Time, interval time.Duration, h heldCards, r store.DataRetention) {
+	o.cardModels.Store(&h.models)
+	if !r.GPUTime {
+		return
+	}
+	holdings := make([]rollup.Holding, len(h.instances))
+	for i, in := range h.instances {
+		holdings[i] = rollup.Holding{DeploymentID: in.DeploymentID, Cards: in.Cards}
+	}
+	o.gpuTimes.Sample(at, interval, holdings, h.cards)
 }
 
 // flushUsage writes the token usage delta; a failed write is given back.

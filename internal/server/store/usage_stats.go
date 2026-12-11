@@ -414,12 +414,16 @@ type GPUTimeSnapshot struct {
 
 // GPUHolding is an instance holding cards: its deployment, node and the
 // cards' identities (Instance.GPUIdents), with the deployment's dGPU memory
-// limit (0 for whole cards).
+// limit (0 for whole cards) and owner: its tenant and owner account, which
+// the metered card time is recorded under (ADR 0103 decision 1). TenantID
+// is 0 when the deployment was gone by the time it was read.
 type GPUHolding struct {
 	DeploymentID   uint
 	NodeID         uint
 	Idents         []string
 	VRAMLimitBytes int64
+	TenantID       TenantID
+	OwnerAccountID uint
 }
 
 // GPUTimeSnapshot reads the card-time sampler's view.
@@ -466,17 +470,17 @@ func (s *Store) GPUTimeSnapshot() (GPUTimeSnapshot, error) {
 	var deps []Deployment
 	// Columns are named by field: GORM spells VRAMLimitBytes' column its own
 	// way, and a hand-written name is how a query drifts from the entity.
-	if err := acrossTenants(db).db.Select("ID", "VRAMLimitBytes").Where("id IN ?", ids).Find(&deps).Error; err != nil {
+	if err := acrossTenants(db).db.Select("ID", "VRAMLimitBytes", "TenantID", "OwnerAccountID").Where("id IN ?", ids).Find(&deps).Error; err != nil {
 		return out, err
 	}
-	limits := make(map[uint]int64, len(deps))
+	byID := make(map[uint]Deployment, len(deps))
 	for _, d := range deps {
-		if d.VRAMLimitBytes > 0 {
-			limits[d.ID] = d.VRAMLimitBytes
-		}
+		byID[d.ID] = d
 	}
 	for i := range out.Holdings {
-		out.Holdings[i].VRAMLimitBytes = limits[out.Holdings[i].DeploymentID]
+		d := byID[out.Holdings[i].DeploymentID]
+		out.Holdings[i].VRAMLimitBytes = max(d.VRAMLimitBytes, 0)
+		out.Holdings[i].TenantID, out.Holdings[i].OwnerAccountID = d.TenantID, d.OwnerAccountID
 	}
 	return out, nil
 }
