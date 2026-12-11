@@ -54,6 +54,7 @@ func TestRegainedLeadershipStartsTheControllerWithFreshMemory(t *testing.T) {
 	c.recordNoCandidate(dep, map[string]bool{"lost-node": true}, &unitDeployment{}, planning.UnitSuggestFacts{})
 	c.autoRepickFailed(id)
 	c.orders.HintPlacement(id, []string{"node-a"})
+	c.orders.Sightings().Sighted(id, "inst", now)
 	ref := store.FileRef{ModelID: 1, NodeID: node.ID}
 	c.evictions.Set(ref, "evicting", now)
 	c.routes.mu.Lock()
@@ -113,7 +114,7 @@ func TestEveryControllerFieldIsTermClassified(t *testing.T) {
 		"pool": true, "placements": true, "sleepPushes": true, "drainClocks": true, "dgpuPushes": true,
 		"imageWaits": true, "failover": true, "downloadUsers": true, "syncs": true, "routes": true,
 		"observation": true, "peerCool": true, "evictions": true, "waits": true,
-		"orders":          true, // its placement hints
+		"orders":          true, // its placement hints and wake sightings
 		"nodeStatusDirty": true,
 		"imageRefsNotify": true,
 	}

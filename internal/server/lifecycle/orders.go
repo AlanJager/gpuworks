@@ -22,18 +22,21 @@ type Orders struct {
 	// starts, by deployment.
 	hints map[uint][]string
 
-	sightingsOnce sync.Once
-	// sightings is when this server first saw each wake in flight, for a
-	// sleep's guard (Sightings). One not renewed within WakeSightingsKeep
-	// starts again.
-	sightings *WakeSightings
+	// sightings is where a sleep's guard counts each wake in flight from
+	// (Sightings).
+	sightings WakeSightings
 }
 
 // Sightings is the server's WakeSightings, shared by every sleep order.
-func (o *Orders) Sightings() *WakeSightings {
-	o.sightingsOnce.Do(func() { o.sightings = NewWakeSightings(WakeSightingsKeep) })
-	return o.sightings
-}
+func (o *Orders) Sightings() *WakeSightings { return &o.sightings }
+
+// ForgetEveryWakeSighting drops what the server holds about every wake in
+// flight. The order lock is not touched.
+func (o *Orders) ForgetEveryWakeSighting() { o.sightings.Reset() }
+
+// ForgetWakeSightings drops what the server holds about the deployment's
+// wakes in flight: it stopped or is gone.
+func (o *Orders) ForgetWakeSightings(deploymentID uint) { o.sightings.Forget(deploymentID) }
 
 // Lock takes the order lock and returns its release.
 func (o *Orders) Lock() (unlock func()) {

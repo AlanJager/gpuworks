@@ -2,6 +2,7 @@ package planning
 
 import (
 	"errors"
+	"slices"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -24,11 +25,13 @@ import (
 // failed: the agent gave the order up, or never got it. It holds nothing
 // back from then on, and the first sleep that goes ahead over it records
 // WAKE_NOT_LANDED; should the wake land after all, the arbiter's look at
-// cards charged more than they hold corrects what that leaves. A wake whose
-// order the timeline does not show is not taken as past the limit: it is
-// counted from the first time this server saw it in flight (WakeSightings),
-// a sighting kept until the wake is seen landed or for as long as the guard
-// looks back for an order, however seldom a sleep asks.
+// cards charged more than they hold corrects what that leaves. The server
+// remembers the order once it has read it (WakeSightings), so an order that
+// has since grown older than the timeline is looked back on still counts. A
+// wake whose order it has never read is not taken as past the limit: it is
+// counted from the first time this server saw it in flight. Either is kept
+// until the wake is seen landed or the instance is gone, however seldom a
+// sleep asks: a wake that never lands holds a sleep back for one limit.
 //
 // The guard stands in for what the agent's report does not say: which order
 // it answers. Once a report carries the generation of the order it answers
@@ -45,13 +48,16 @@ const WakeLandingLimit = proto.SleepOrderTimeout
 // when the wake was ordered), limit_sec.
 const EventWakeNotLanded = "WAKE_NOT_LANDED"
 
-// WakeSightings is when this server first saw each instance's wake in
-// flight (lifecycle.WakeSightings): Sighted notes it seen so at now and
-// returns the first time; Landed forgets an instance seen with no wake in
-// flight.
+// WakeSightings is where the guard counts each instance's wake in flight
+// from (lifecycle.WakeSightings): Sighted notes it seen in flight at now and
+// returns the order last read for it, else the first time it was seen so;
+// Ordered notes the order the timeline places; Landed forgets an instance
+// seen with no wake in flight, and Retain those gone from the deployment.
 type WakeSightings interface {
-	Sighted(uuid string, now time.Time) time.Time
-	Landed(uuid string)
+	Sighted(depID uint, uuid string, now time.Time) time.Time
+	Ordered(depID uint, uuid string, at time.Time)
+	Landed(depID uint, uuid string)
+	Retain(depID uint, alive func(uuid string) bool)
 }
 
 // WakingInstance is an instance whose wake is in flight, and how long ago the
@@ -78,22 +84,25 @@ const wakeOrderLookback = time.Hour
 // WakesHeldBack splits the instances of named whose wake is in flight
 // (WakeInFlight, read against all the deployment's instances insts) into
 // those the guard holds back and those whose wake has failed: not landed
-// within WakeLandingLimit of its order when the timeline, looking back
-// wakeOrderLookback, says when that was, and of its first sighting in seen
-// when it does not. It notes every in-flight instance in seen either way, so
-// one whose order drops out of the timeline's reach still has a sighting to
-// count from. It reads the timeline only for an instance whose wake is in
-// flight, and forgets in seen the named instances it finds with none.
+// within WakeLandingLimit of its order. The order is read from the timeline,
+// looking back wakeOrderLookback, and noted in seen, which then answers for
+// it once it is older than that; an order neither places counts from the
+// instance's first sighting in seen. It reads the timeline only for an
+// instance whose wake is in flight, forgets in seen the named instances it
+// finds with none, and those no longer among insts.
 func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, named []store.Instance, now time.Time) (held, failed []WakingInstance, err error) {
 	if seen == nil {
 		return nil, nil, errNoWakeSightings
 	}
+	seen.Retain(depID, func(uuid string) bool {
+		return slices.ContainsFunc(insts, func(in store.Instance) bool { return in.UUID == uuid })
+	})
 	for i := range named {
 		if !WakeInFlight(insts, &named[i]) {
-			seen.Landed(named[i].UUID)
+			seen.Landed(depID, named[i].UUID)
 			continue
 		}
-		start := seen.Sighted(named[i].UUID, now)
+		start := seen.Sighted(depID, named[i].UUID, now)
 		at, ok, err := st.LatestWakeOrderAt(depID, []string{named[i].UUID}, now.Add(-wakeOrderLookback))
 		if err != nil {
 			return nil, nil, err
@@ -102,6 +111,7 @@ func WakesHeldBack(st wakeOrderReads, seen WakeSightings, depID uint, insts, nam
 		if ok {
 			w.Waited = max(now.Sub(at), 0)
 			start = at
+			seen.Ordered(depID, named[i].UUID, at)
 		}
 		if now.Sub(start) <= WakeLandingLimit {
 			held = append(held, w)
