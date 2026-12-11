@@ -1152,12 +1152,29 @@ items:
       KV 页大小为 64，推理目录的 spec 必须带 --page-size 64，否则第一次 forward 就
       崩且容器进程挂住不退出。
 
-  # Out of the built-in image catalog: tailored for Qwen4-35B-A3B on Hygon BW
-  # (gfx936) with DFlash2 patches and BW1000 W8A8 MoE tuning configs, so it is
-  # referenced directly by the Qwen4-35B-A3B inference template instead of
-  # appearing as a general-purpose DTK SGLang entry.
+  # Historical r1 pinned by Qwen4-35B-A3B Hygon BW W8A8 DFlash2 template; kept as
+  # a digest-pinned prebuilt entry outside the catalog while r2 carries the
+  # GLM-5.3-Flash and DeepSeek-V4.1-Flash-1017 additions on top.
   - id: dtk26.04-sglang0.5.23
     revision: r1
+    backend: dtk
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:dbef0649725ff9728a76cbb2efc4d74ed3055e7ee5e96f8280ac107ca78d0e05
+    args:
+      SGLANG_VERSION: "0.5.23"
+    note: >-
+      海光 BW（gfx936）SGLang 0.5.23 r1，由 Qwen4-35B-A3B 模板固定引用，不进通用镜像目录。
+
+  # Out of the built-in image catalog: tailored for Qwen4-35B-A3B, GLM-5.3-Flash,
+  # and DeepSeek-V4.1-Flash-1017 on Hygon BW (gfx936) with DFlash2/EAGLE/DSPARK
+  # patches, fused HCU mHC/Hadamard-128/INT8 hipBLASLt operators, and BW1000 MoE
+  # tuning configs, so it is referenced directly by those inference templates
+  # instead of appearing as a general-purpose DTK SGLang entry.
+  - id: dtk26.04-sglang0.5.23
+    revision: r2
     backend: dtk
     engine: sglang
     catalog: false
@@ -1170,11 +1187,12 @@ items:
       DTK_SGLANG_PATCHES: "1"
     requires: [engine, overlays]
     note: >-
-      海光 BW（gfx936）等 DCU 的 SGLang 0.5.23 档，内置 Qwen4 兼容与 MTP/DFlash2 补丁、
-      BW1000 W8A8 MoE 调优配置、13-in-1 single-CTA MoE align、融合 hc_mix、1D/2D M-RoPE、
-      宽向量 BF16 lm_head、LightOp 融合 silu_mul_quant、GDN float32 a/b 与跨层索引缓存，
-      以及 --reasoning-parser qwen3 / --tool-call-parser qwen3_coder 同开修复。
-      DCU 的 fa3 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
+      海光 BW（gfx936）等 DCU 的 SGLang 0.5.23 档，内置 Qwen4/GLM-5.3-Flash/DeepSeek-V4.1-Flash-1017
+      兼容与投机解码补丁、BW1000 W8A8 MoE 调优配置（E=256/N=256 与 E=36/N=2048）、13-in-1 single-CTA
+      MoE align、融合 hc_mix/mHC、1D/2D M-RoPE、宽向量 BF16 lm_head、LightOp 融合 silu_mul_quant、
+      GDN float32 a/b 与跨层索引缓存、BF16-MFMA Hadamard-128 与标准 TP+EP W4A8 DeepGEMM、
+      gfx936 DSV4.1 INT8 hipBLASLt 算子，以及 --reasoning-parser / --tool-call-parser 同开修复。
+      DCU 的 fa3/kpool 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
 
   # =======================================================================
   # T-Head PPU（HGGC）
