@@ -1024,7 +1024,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0131-growth-refused-platform-limit.md) · 2026-12-07
 
-**状态** 已接受，已实施
+**状态** 已接受，已实施；2026-12-11 修订：从未接入过的节点，首次连接是增长，在握手里被拒
 
 ## ADR 0132
 
