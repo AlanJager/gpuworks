@@ -7,7 +7,7 @@ For upgrade steps, see [Upgrades and Version Compatibility](../how-to/upgrade-an
 
 | Version | Release date | Type | Highlights |
 |---|---|---|---|
-| [v26.13.0](v26.13.0.md) | TBD | First release of the line | Tenants, the AI assistant and platform tokens change the platform by effect, host access written by a deployment refused by default, container CPU and memory limits, benchmark queueing, Ascend 950DT recognition |
+| [v26.13.0](v26.13.0.md) | TBD | First release of the line | The AI assistant and platform tokens change the platform by effect, host access written by a deployment refused by default, container CPU and memory limits, benchmark queueing, Ascend 950DT recognition |
 | [v26.12.0](v26.12.0.md) | 2026-11-26 | First release of the line | Kubernetes and Slurm clusters connect as a whole, AMD and Kunlunxin accelerators, request priority, `/v1` requires an API key by default, save a deployment as an inference template |
 | [v26.11.4](v26.11.4.md) | 2026-11-18 | Patch release | SGLang instances no longer retired as unresponsive during long prefills (decode no longer loses its prefill under PD disaggregation), official inference template catalog read tolerantly, template platform variables accept the `GPUWORKS_` prefix |
 | [v26.11.3](v26.11.3.md) | 2026-11-12 | Patch release | Hygon cards reporting only `BW` match built-in templates, Hygon cards other than card 0 work under Docker/nerdctl, deployments no longer refused when the selected model and weight source disagree |
@@ -29,7 +29,7 @@ and `SHA256SUMS` in the same directory lists the checksum of each platform's arc
 
 <!-- translation-source-sha256: b15b632d1fffd668837bd63ef40a5fd5ac1ab4fb1443bb7fa67ef515cdbb4a1a # Release Notes -->
 
-<!-- translation-source-sha256: 41bc72c97e246305c35d3fd5746cb74ff1d9c6c7ba078121306d6746dff0abeb ## Versions -->
+<!-- translation-source-sha256: 5e3ffceec6b135066bbc5b1700f0a18719f5d381d44ef2df2054995fde5e072c ## Versions -->
 
 <!-- translation-source-sha256: 2356c69d50f2318a392ac496d2d7448ced9eb77e41975461dccd775a5a0a6b5b ## Version Numbers -->
 
