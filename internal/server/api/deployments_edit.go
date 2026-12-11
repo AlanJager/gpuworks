@@ -140,6 +140,11 @@ func (a *apiHandlers) editDeployment(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	edit.Next = next
+	if edit.Wake {
+		// The wake is an operator's order like POST /wake: a sleep's guard
+		// counts how long it has to land from this entry.
+		edit.WakeRecord = a.wakeOrdered(r)
+	}
 	if !sameRequirementSets(reqs, nextReqs) {
 		edit.Requirements = nextReqs
 	}
