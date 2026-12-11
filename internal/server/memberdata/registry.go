@@ -24,6 +24,10 @@ const (
 	KindMemberLocalByDesign
 	// KindDerivable is a cache rebuilt from other data when it is missing.
 	KindDerivable
+	// KindDerivedTrustRoot is a trust root this member rebuilds from the
+	// replicated database and never replicates: its writer is its guard, and
+	// the Reason names that guard (ADR 0148 decision 3).
+	KindDerivedTrustRoot
 )
 
 // String names the kind as the registry and its errors write it.
@@ -37,6 +41,8 @@ func (k Kind) String() string {
 		return "member-local by design"
 	case KindDerivable:
 		return "derivable"
+	case KindDerivedTrustRoot:
+		return "member-local trust root derived from the replicated database"
 	}
 	return "unknown"
 }
@@ -84,10 +90,36 @@ const (
 	ReceiveFile
 )
 
-// classDef is a material class with how a receiver treats it.
+// Tier is how a difference in a class's files is judged (ADR 0148
+// decision 1).
+type Tier uint8
+
+const (
+	// TierTrustRoot decides whether a member is the member it claims to be,
+	// what it decrypts with, which hosts it trusts and what runs as root on
+	// the nodes. A negative finding about it closes the member.
+	TierTrustRoot Tier = iota + 1
+	// TierData is named by a replicated row that gives its digest. A
+	// missing or differing file only degrades the requests that read it.
+	TierData
+)
+
+// String names the tier as the registry and its errors write it.
+func (t Tier) String() string {
+	switch t {
+	case TierTrustRoot:
+		return "trust root"
+	case TierData:
+		return "data"
+	}
+	return "unknown"
+}
+
+// classDef is a material class with how a receiver treats it and its tier.
 type classDef struct {
 	class   Class
 	receive Receive
+	tier    Tier
 }
 
 // classes is every material class in the order the material manifest lists
@@ -96,17 +128,17 @@ type classDef struct {
 // new class is appended, never inserted. A new class registers its paths
 // below; most are ReceiveFile and need nothing else.
 var classes = []classDef{
-	{ClassMasterSecret, ReceiveCheckOnly},
-	{ClassMemberIdentity, ReceiveOwnIdentity},
-	{ClassCatalogPackage, ReceivePackage},
-	{ClassRuntimeAsset, ReceiveInPackage},
-	{ClassOfflineImage, ReceiveFile},
-	{ClassBenchmarkInput, ReceiveFile},
-	{ClassBenchmarkDetail, ReceiveFile},
-	{ClassModelLogo, ReceiveFile},
-	{ClassSSHHostKeys, ReceiveFile},
-	{ClassAgentOverride, ReceiveFile},
-	{ClassBatchFile, ReceiveFile},
+	{ClassMasterSecret, ReceiveCheckOnly, TierTrustRoot},
+	{ClassMemberIdentity, ReceiveOwnIdentity, TierTrustRoot},
+	{ClassCatalogPackage, ReceivePackage, TierData},
+	{ClassRuntimeAsset, ReceiveInPackage, TierData},
+	{ClassOfflineImage, ReceiveFile, TierData},
+	{ClassBenchmarkInput, ReceiveFile, TierData},
+	{ClassBenchmarkDetail, ReceiveFile, TierData},
+	{ClassModelLogo, ReceiveFile, TierData},
+	{ClassSSHHostKeys, ReceiveFile, TierTrustRoot},
+	{ClassAgentOverride, ReceiveFile, TierTrustRoot},
+	{ClassBatchFile, ReceiveFile, TierData},
 }
 
 // MaterialClasses answers every material class, in manifest order.
@@ -124,6 +156,17 @@ func ReceiveOf(class Class) (Receive, bool) {
 	for _, c := range classes {
 		if c.class == class {
 			return c.receive, true
+		}
+	}
+	return 0, false
+}
+
+// TierOf answers the tier of class, and false for a name that is no
+// material class.
+func TierOf(class Class) (Tier, bool) {
+	for _, c := range classes {
+		if c.class == class {
+			return c.tier, c.tier != 0
 		}
 	}
 	return 0, false
@@ -201,7 +244,7 @@ var registry = []Path{
 	{Name: "gpuworks.db.join/materials.commit", Kind: KindMaterial, Class: ClassMemberIdentity, Backup: BackupRebuilt,
 		Reason: "the commit marker of a joined member's identity materials (ADR 0095)"},
 	{Name: "gpuworks.db.dqlite/.transport/", Kind: KindMaterial, Class: ClassMemberIdentity, Backup: BackupRebuilt,
-		Reason: "the database transport's keys and policy (ADR 0095)"},
+		Reason: "the database transport's keys (ADR 0095)"},
 	{Name: "catalog-packages/", Kind: KindMaterial, Class: ClassCatalogPackage, Backup: BackupUnderData,
 		Reason: "installed catalog packages, by digest (ADR 0095)"},
 	{Name: "catalog-packages/**/assets/", Kind: KindMaterial, Class: ClassRuntimeAsset, Backup: BackupUnderData,
@@ -269,6 +312,15 @@ var registry = []Path{
 		Reason: "the public entry point is configured per host, by that host's connector service (ADR 0120 decision 7.5)"},
 	{Name: "initial-credentials", Kind: KindMemberLocalByDesign,
 		Reason: "the first administrator's password as the installation on this host printed it; it means nothing on another host (ADR 0120 decision 7.5)"},
+
+	// Trust roots this member rebuilds from the replicated database
+	// (ADR 0148 decision 3).
+	{Name: "gpuworks.db.dqlite/.transport/policy.json", Kind: KindDerivedTrustRoot,
+		Reason: "the first member's transport policy: rebuilt every second from the replicated admissions (RefreshTransportAuthorization); publishing requires the revision to advance by one, the authority to stay, the source revision not to decrease, tombstones to be kept and removed keys to be revoked (identity.PublishTransportPolicy); a file that disagrees with the database in an unsafe direction fails the refresh and closes the member with transport_refresh_refused (GWKS-1092)"},
+	{Name: "gpuworks.db.dqlite/.transport/.transport-policy-*", Kind: KindDerivedTrustRoot,
+		Reason: "the transport policy writer's temporary file, renamed over policy.json under the same guard"},
+	{Name: "gpuworks.db.join/transport-policy.json", Kind: KindDerivedTrustRoot,
+		Reason: "a joined member's transport policy, applied from the replicated admissions under the same guard as the first member's (identity.ApplyTransportPolicySnapshot)"},
 
 	// Rebuilt from other data.
 	{Name: "offline/", Kind: KindDerivable,

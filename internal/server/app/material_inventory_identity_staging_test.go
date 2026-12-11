@@ -51,7 +51,10 @@ func inventoryIdentityStagingFixture(t *testing.T) (string, *store.Store, string
 	return root, st, path, policy
 }
 
-func TestMaterialInventoryIdentityExcludesOnlyTransportWriterStaging(t *testing.T) {
+// The transport policy and its writer's staging files are derived trust
+// roots, not material (ADR 0148 decision 3, GWKS-1092): the scan leaves both
+// out, and keeps a similarly named file anywhere else.
+func TestMaterialInventoryIdentityLeavesOutTheTransportPolicyAndItsStaging(t *testing.T) {
 	root, st, policyPath, _ := inventoryIdentityStagingFixture(t)
 	// Reproduce the writer's real CreateTemp prefix and partially written bytes.
 	staging, err := os.CreateTemp(filepath.Dir(policyPath), ".transport-policy-")
@@ -67,7 +70,7 @@ func TestMaterialInventoryIdentityExcludesOnlyTransportWriterStaging(t *testing.
 		t.Fatal(err)
 	}
 	kept := []string{
-		policyPath,
+		filepath.Join(filepath.Dir(policyPath), "member.key"),
 		filepath.Join(root, "cluster-enrollment", ".transport-policy-final"),
 		filepath.Join(root, "cluster-enrollment", ".transport", ".transport-policy-final"),
 		filepath.Join(root, "dl", ".transport-policy-final"),
@@ -91,20 +94,30 @@ func TestMaterialInventoryIdentityExcludesOnlyTransportWriterStaging(t *testing.
 	if paths[staging.Name()] {
 		t.Error("unpublished transport writer staging bytes entered the inventory")
 	}
+	if paths[policyPath] {
+		t.Error("the transport policy, a derived trust root, entered the inventory")
+	}
 	for _, path := range kept {
 		if !paths[path] {
-			t.Errorf("published policy or similarly named material was omitted: %s", path)
+			t.Errorf("transport key or similarly named material was omitted: %s", path)
 		}
 	}
 }
 
-// republishedIdentityPolicy scans the fixture's materials, then publishes
-// the next revision of the transport policy over the scanned one, as the
-// writer does (a new inode). It returns the scan, the policy's digest and
-// file facts in it, and the path.
-func republishedIdentityPolicy(t *testing.T) (string, *store.Store, string, MaterialInventory, string, os.FileInfo) {
+// republishedIdentityFile scans the fixture's materials, then writes the next
+// revision of a member identity file over the scanned one, the same size, by
+// rename (a new inode), as a certificate renewal does. It returns the scan,
+// the file's digest and facts in it, and the path.
+func republishedIdentityFile(t *testing.T) (string, *store.Store, string, MaterialInventory, string, os.FileInfo) {
 	t.Helper()
-	root, st, path, policy := inventoryIdentityStagingFixture(t)
+	root, st, _, _ := inventoryIdentityStagingFixture(t)
+	path := filepath.Join(root, "cluster-enrollment", "server.pem")
+	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("certificate revision 1"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	inventory, err := InspectRequiredMaterials(t.Context(), root, st)
 	if err != nil {
 		t.Fatal(err)
@@ -116,22 +129,24 @@ func republishedIdentityPolicy(t *testing.T) (string, *store.Store, string, Mate
 		}
 	}
 	if oldDigest == "" {
-		t.Fatal("published transport policy absent from original inventory")
+		t.Fatal("the identity file is absent from the original inventory")
 	}
 	scanned, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	policy.Revision++
-	policy.SourceRevision++
-	if err := identity.PublishTransportPolicy(path, 1, policy); err != nil {
+	next := path + ".next"
+	if err := os.WriteFile(next, []byte("certificate revision 2"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(next, path); err != nil {
 		t.Fatal(err)
 	}
 	return root, st, path, inventory, oldDigest, scanned
 }
 
 func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testing.T) {
-	root, st, path, inventory, oldDigest, scanned := republishedIdentityPolicy(t)
+	root, st, path, inventory, oldDigest, scanned := republishedIdentityFile(t)
 	// The two revisions are the same size, and on a file system with coarse
 	// timestamps the republished file can carry the scan's time too. This
 	// case makes the time differ on purpose (GWKS-976); the same size and
@@ -199,10 +214,10 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 	}
 	local, err = persistLocalMaterialInventory(t.Context(), root, st, 7, fresh)
 	if err != nil {
-		t.Fatalf("fresh snapshot failed after legitimate policy replacement: %v", err)
+		t.Fatalf("fresh snapshot failed after a legitimate identity replacement: %v", err)
 	}
 	if _, exists := local[oldDigest]; exists {
-		t.Fatal("fresh snapshot reused the stale policy digest")
+		t.Fatal("fresh snapshot reused the stale identity digest")
 	}
 	for _, file := range fresh.Files {
 		if digest, err := hashFile(local[file.SHA256]); err != nil || digest != file.SHA256 {
@@ -211,7 +226,7 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 	}
 	var oldReferences int64
 	if err := st.DB().Model(&store.MaterialReplica{}).Where("digest = ?", oldDigest).Count(&oldReferences).Error; err != nil || oldReferences != 0 {
-		t.Fatalf("stale policy gained a reference: count=%d err=%v", oldReferences, err)
+		t.Fatalf("stale identity bytes gained a reference: count=%d err=%v", oldReferences, err)
 	}
 }
 
@@ -259,7 +274,7 @@ func TestLocalDigestMismatchAccountOfAnUnchangedLookingOrMissingFile(t *testing.
 // the time) is still refused, and the mismatch hashes it again, so the
 // account carries its current digest (GWKS-976).
 func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects(t *testing.T) {
-	root, st, path, inventory, oldDigest, _ := republishedIdentityPolicy(t)
+	root, st, path, inventory, oldDigest, _ := republishedIdentityFile(t)
 	// The facts the product compares against: the scan's, from the inventory.
 	var scanned MaterialFile
 	for _, file := range inventory.Files {
@@ -275,7 +290,7 @@ func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects
 		t.Fatal(err)
 	}
 	if current.Size() != scanned.ScanSize || !current.ModTime().Equal(scanned.ScanModTime) {
-		t.Fatalf("the republished policy is %d bytes at %v, the scan saw %d at %v: not the case this test covers",
+		t.Fatalf("the republished file is %d bytes at %v, the scan saw %d at %v: not the case this test covers",
 			current.Size(), current.ModTime(), scanned.ScanSize, scanned.ScanModTime)
 	}
 	newDigest, err := hashFile(path)
@@ -283,7 +298,7 @@ func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects
 		t.Fatal(err)
 	}
 	if newDigest == oldDigest {
-		t.Fatal("the republished policy has the scanned bytes")
+		t.Fatal("the republished file has the scanned bytes")
 	}
 	local, err := persistLocalMaterialInventory(t.Context(), root, st, 7, inventory)
 	if !errors.Is(err, errMaterialTransferDigestMismatch) || local != nil {
