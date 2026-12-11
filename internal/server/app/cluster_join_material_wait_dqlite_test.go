@@ -175,7 +175,7 @@ func TestAJoinWaitingForAManifestNamesItsSource(t *testing.T) {
 	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 	pointer := store.MaterialManifestRecord{SourceMemberID: 11, ClusterID: expected.ClusterID, SourceKey: strings.Repeat("b", 64), Digest: materialTestDigest([]byte("a manifest this member never received")), Bytes: 64}
 	check := func(ctx context.Context) (bool, error) {
-		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer, nil); err != nil {
 			// As the proof: a step that waits for replication is "not ready".
 			return false, nil
 		}
@@ -371,7 +371,7 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 		if calls == 3 {
 			record(override)
 		}
-		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer, nil); err != nil {
 			return false, nil // as the proof: "not ready"
 		}
 		return true, nil

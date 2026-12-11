@@ -17,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/materialsync"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -180,10 +181,13 @@ func TestFetchedMaterialPackageOfAnotherDigestLeavesNothing(t *testing.T) {
 	}
 }
 
-// Every other current member is asked in turn, this member never; a member
-// that refuses, is not live or answers another package counts as not
-// holding it, and the fetch is errMaterialNotHeld when none does. A canceled
-// fetch stops asking (ADR 0148 decision 4).
+// Every other current member is asked in turn, this member never. A member
+// that refuses without the read code, is not live or answers another
+// package is unreachable and one that answers 404 does not hold it: with
+// no other answer the fetch is errMaterialNotHeld. A member that gives no
+// verdict (429) makes it a *memberdata.NoVerdictError, and coded refusals a
+// *memberdata.ReadForbiddenError (ADR 0148 decision 8). A canceled fetch
+// stops asking.
 func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 	members := []store.ClusterTransportMember{
 		{ID: 1, EnrollmentOrigin: "https://one"},
@@ -193,34 +197,59 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 		{ID: 5, EnrollmentOrigin: "https://five"},
 	}
 	var asked []uint64
-	answers := map[uint64]error{3: errors.New("HTTP 403"), 4: nil}
-	err := askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) error {
+	type reply struct {
+		answer materialHolderAnswer
+		err    error
+	}
+	answers := map[uint64]reply{3: {answerUnreachable, errors.New("HTTP 403")}, 4: {}}
+	err := askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
-		if answer, ok := answers[member.ID]; ok {
-			return answer
+		if r, ok := answers[member.ID]; ok {
+			return r.answer, r.err
 		}
-		return errors.New("HTTP 404")
+		return answerNotHeld, errors.New("HTTP 404")
 	})
 	if err != nil || !slices.Equal(asked, []uint64{3, 4}) {
 		t.Fatalf("asked %v, %v; want 3 then 4, which holds it", asked, err)
 	}
 
 	asked = nil
-	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) error {
+	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
-		return errors.New("HTTP 429")
+		return answerNotHeld, errors.New("HTTP 404")
 	})
 	var notHeld *materialNotHeldError
-	if !errors.Is(err, errMaterialNotHeld) || !errors.As(err, &notHeld) || notHeld.holders != 4 || len(notHeld.tried) != 4 || !slices.Equal(asked, []uint64{3, 4, 5}) {
+	if !errors.Is(err, errMaterialNotHeld) || !memberdata.FetchFailed(materialFetchError(err)) || !errors.As(err, &notHeld) || notHeld.holders != 4 || len(notHeld.tried) != 4 || !slices.Equal(asked, []uint64{3, 4, 5}) {
 		t.Fatalf("no member holds it: %v (asked %v), want not held after asking 3, 4 and 5", err, asked)
+	}
+	var noVerdict *memberdata.NoVerdictError
+	if errors.As(err, &noVerdict) {
+		t.Fatalf("members that do not hold it gave no verdict: %v", err)
+	}
+
+	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+		if member.ID == 4 {
+			return answerNoVerdict, errors.New("HTTP 429")
+		}
+		return answerNotHeld, errors.New("HTTP 404")
+	})
+	if !errors.As(err, &noVerdict) {
+		t.Fatalf("a member over its limit of reads: %T %v, want no verdict", err, err)
+	}
+	var forbidden *memberdata.ReadForbiddenError
+	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+		return answerForbidden, errors.New("HTTP 403 MATERIAL_READ_FORBIDDEN")
+	})
+	if !errors.As(err, &forbidden) || forbidden.Refused != 3 {
+		t.Fatalf("every member refused with the read code: %T %v, want read forbidden by 3", err, err)
 	}
 
 	ctx, cancel := context.WithCancel(t.Context())
 	asked = nil
-	err = askMembersForPackage(ctx, 1, members, func(_ context.Context, member store.ClusterTransportMember) error {
+	err = askMembersForPackage(ctx, 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
 		cancel()
-		return context.Canceled
+		return answerUnreachable, context.Canceled
 	})
 	if !errors.Is(err, context.Canceled) || errors.Is(err, errMaterialNotHeld) || len(asked) != 1 {
 		t.Fatalf("canceled fetch: %v after asking %v, want canceled after one", err, asked)

@@ -56,8 +56,9 @@ type Holder interface {
 	Hold(ctx context.Context, digest, path string, size int64) error
 	// Fetch writes to path the size bytes whose SHA-256 is digest, from this
 	// member's own copy or from a member that holds them, checked against
-	// both. An error that is ErrNotHeld: no reachable member answered with
-	// them.
+	// both. When nothing served them the error is one of the three outcomes
+	// FetchFailed reports: *NoVerdictError, *ReadForbiddenError, or
+	// ErrNotHeld when no reachable member answered with them.
 	Fetch(ctx context.Context, digest string, size int64, path string) error
 }
 

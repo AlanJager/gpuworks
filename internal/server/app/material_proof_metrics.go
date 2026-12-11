@@ -4,6 +4,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -37,12 +39,21 @@ type CandidateProofMetrics struct {
 }
 
 // verifyCandidateReceivedMaterialManifestBytes retains a fixed diagnostic while
-// preserving the receiver verifier's exact manifest and error. The recorded
-// cause names the pointer's source: the proof's first record of the step is
-// the one kept, and a join that waits says whose material it waits for.
-func verifyCandidateReceivedMaterialManifestBytes(ctx context.Context, st *store.Store, receiver *materialReceiver, expected store.ClusterIdentity, pointer store.MaterialManifestRecord) (materialManifest, error) {
+// preserving the receiver verifier's exact manifest and error. fetchErr is
+// why this proof could not fetch the manifest it lacked, if it could not; a
+// failure keeps the verifier's error and wraps the fetch's outcome too, so
+// a fetch with no verdict leaves the proof unanswered (ADR 0148 decision 8).
+// The recorded cause names the pointer's source: the proof's first record of
+// the step is the one kept, and a join that waits says whose material it
+// waits for.
+func verifyCandidateReceivedMaterialManifestBytes(ctx context.Context, st *store.Store, receiver *materialReceiver, expected store.ClusterIdentity, pointer store.MaterialManifestRecord, fetchErr error) (materialManifest, error) {
 	manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
-	if err != nil {
+	if err != nil && fetchErr != nil {
+		err = fmt.Errorf("%w (fetching it from the members that hold it: %w)", err, fetchErr)
+	}
+	// An earlier-version manifest is the caller's to judge: a proof leaves
+	// its source out, which is no failure (ADR 0148 decision 2).
+	if err != nil && !errors.Is(err, errMaterialManifestEarlierVersion) {
 		recordCandidateProofFailure(ctx, proofStageReceivedManifest, &materialOfSource{source: uint64(pointer.SourceMemberID), err: err})
 	}
 	return manifest, err

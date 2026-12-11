@@ -35,7 +35,11 @@ func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 			}
 			switch name {
 			case "received_manifest":
+				// A member lacking the manifest fetches it from the others
+				// (ADR 0148 decision 8): no member holds it here.
 				removeManifest(0)
+				removeManifest(1)
+				removeManifest(2)
 			case "received_manifest_after_quorum":
 				// Remove only the local canonical copy after its first verification,
 				// while an actual production TLS batch handler serves a valid remote.
