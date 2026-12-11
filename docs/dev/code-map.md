@@ -164,7 +164,7 @@
 
 `internal/` 顶层共享：
 
-- `proto`（控制面协议；节点间复制的目标节点上报失败所带的原因码只有一份列表 `PeerTargetCauseCodes()`（`peer_transfer_target.go`），`IsPeerTargetErrorCode` 由它加上兜底码 `PEER_TRANSFER_FAILED` 得出，server 的 `messages` 与 `store` 认目标侧的码都从这里取，新增目标侧的码只改这一处）、
+- `proto`（控制面协议；节点间复制的目标节点上报失败所带的原因码只有一份列表 `PeerTargetCauseCodes()`（`peer_transfer_target.go`），`IsPeerTargetErrorCode` 由它加上兜底码 `PEER_TRANSFER_FAILED` 得出，server 的 `messages` 与 `store` 认目标侧的码都从这里取；要让 server 认一个新的目标侧码，只加进这份列表）、
 - `engines`（引擎名唯一产地，纯叶子无依赖：`VLLM`/`SGLang`/`Callable`，`Callable` 承载目录自带的 Serve Adapter、无日志方言与参数字典，需要方言/字典时用 `DialectNames()` 而非 `Names()`；`deploy` 再导出为 `EngineVLLM`/`EngineSGLang`/`DefaultEngine`，因为 `modelmeta` 经 `inferenceapi` 被 `deploy` 依赖、agent 又不能依赖 server，两侧只能共用这个叶子包）、
 - `logging`（server+agent 共用的按大小轮转文件日志，`--log-file`/`--log-max-size`/`--log-keep`）、
 - `stallwatch`（server+agent 共用的卡顿记录：日志写入或存储操作等待过久时取下全部 goroutine 堆栈写成报告，无本仓库依赖）、
