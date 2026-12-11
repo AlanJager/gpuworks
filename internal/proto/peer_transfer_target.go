@@ -1,5 +1,7 @@
 package proto
 
+import "slices"
+
 // Codes the target of a peer copy (a model or an image copied from another
 // node) gives the copy's failure: in the transfer_error_code of its failure
 // report, and as the code of a refusal its listen answers with. The server
@@ -32,16 +34,24 @@ const (
 	ErrorPeerTransferFailed = "PEER_TRANSFER_FAILED"
 )
 
+// peerTargetCauseCodes are the codes a peer copy's target gives a failure
+// whose cause it knows: the codes above but the fallback, and
+// IMAGE_ARCHIVE_LOAD_FAILED for an image archive that arrived but did not
+// load. It is the one list of them; a new target code is added here.
+var peerTargetCauseCodes = []string{
+	ErrorPeerReceiveInterrupted, ErrorPeerTargetDiskFull, ErrorPeerCopyInvalid,
+	ErrorPeerTargetStorageUnavailable, ErrorPeerTargetUnsupported, ErrorPeerArchiveTooLarge,
+	ErrorArchiveLoad,
+}
+
+// PeerTargetCauseCodes returns the codes a peer copy's target gives a failure
+// whose cause it knows: every code IsPeerTargetErrorCode accepts but the
+// fallback PEER_TRANSFER_FAILED.
+func PeerTargetCauseCodes() []string { return slices.Clone(peerTargetCauseCodes) }
+
 // IsPeerTargetErrorCode reports whether code is one a peer copy's target
-// gives its failure: the codes above, and IMAGE_ARCHIVE_LOAD_FAILED for an
-// image archive that arrived but did not load.
+// gives its failure: a cause code (PeerTargetCauseCodes) or the fallback
+// PEER_TRANSFER_FAILED.
 func IsPeerTargetErrorCode(code string) bool {
-	switch code {
-	case ErrorPeerReceiveInterrupted, ErrorPeerTargetDiskFull, ErrorPeerCopyInvalid,
-		ErrorPeerTargetStorageUnavailable, ErrorPeerTargetUnsupported, ErrorPeerArchiveTooLarge,
-		ErrorPeerTransferFailed, ErrorArchiveLoad:
-		return true
-	default:
-		return false
-	}
+	return code == ErrorPeerTransferFailed || slices.Contains(peerTargetCauseCodes, code)
 }

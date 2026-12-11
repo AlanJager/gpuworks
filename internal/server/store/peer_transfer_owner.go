@@ -79,7 +79,7 @@ func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code 
 		// The fallback says the server does not know why the copy ended; a
 		// target that already reported its failure with a code does, and
 		// its code and reason stay.
-		known := []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid, proto.ErrorPeerTargetStorageUnavailable, proto.ErrorPeerTargetUnsupported, proto.ErrorPeerArchiveTooLarge, proto.ErrorArchiveLoad}
+		known := proto.PeerTargetCauseCodes()
 		updates["message"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN message ELSE ? END", proto.MFFailed, known, message)
 		updates["transfer_error_code"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN transfer_error_code ELSE ? END", proto.MFFailed, known, code)
 	}
