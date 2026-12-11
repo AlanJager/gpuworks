@@ -212,7 +212,7 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 			http.Error(w, "material source identity rejected", http.StatusForbidden)
 			return
 		}
-		body := admitMaterialPush(w, r, receiver.holders, bundle.info.ClusterID, sender, digest, now)
+		body, transit := admitMaterialPush(w, r, receiver.holders, bundle.info.ClusterID, sender, digest, now)
 		if body == nil {
 			return
 		}
@@ -220,12 +220,23 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 			refuseMaterialReceiverFull(w)
 			return
 		}
+		// A push of a manifest or its entries that this member does not
+		// receive, or that is interrupted or withdrawn, ends the transit it
+		// was admitted under, and no newer one of the sender (ADR 0148
+		// decision 4, GWKS-1094). Bytes received whole whose index row
+		// could not be written keep the transit: they are durable, and the
+		// sender's retry within it indexes them before it is acknowledged.
+		endTransit := func() {
+			if transit != "" {
+				receiver.holders.endTransit(sender, transit)
+			}
+		}
 		receipt, err := receiver.receive(r.Context(), digest, body)
 		if err != nil {
-			// An interrupted or withdrawn push of a manifest or its entries
-			// ends that transit (ADR 0148 decision 4, GWKS-1094).
-			if r.Header.Get(materialHoldHeader) != materialHoldMajority {
-				receiver.holders.endTransit(sender)
+			endTransit()
+			if requests.withdrawn(r) {
+				refuseMaterialTransferInterrupted(w, digest)
+				return
 			}
 			if receiver.log != nil {
 				stage, class := "unknown", "other"
@@ -246,10 +257,17 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		}
 		path := filepath.Join(receiver.root, receipt.Digest[:2], receipt.Digest)
 		if err := st.RecordLocalMaterialReplicaReference(r.Context(), receipt.Digest, receipt.MemberID, path); err != nil {
+			if requests.withdrawn(r) {
+				endTransit()
+				refuseMaterialTransferInterrupted(w, digest)
+				return
+			}
 			refuseMaterialIndex(w, err)
 			return
 		}
-		if r.Context().Err() != nil {
+		if requests.withdrawn(r) {
+			endTransit()
+			refuseMaterialTransferInterrupted(w, digest)
 			return
 		}
 		w.Header().Set("Content-Type", "application/json")

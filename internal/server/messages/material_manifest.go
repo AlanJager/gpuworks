@@ -53,3 +53,11 @@ const ErrorMaterialReadForbidden = "MATERIAL_READ_FORBIDDEN"
 // member sends it in the X-Gpuworks-Material-Manifest-Refusal header of its
 // 403; the sender takes it as the member's verdict.
 const ErrorMaterialTransferForbidden = "MATERIAL_TRANSFER_FORBIDDEN"
+
+// ErrorMaterialTransferInterrupted: a member stopped taking bytes pushed to
+// it, {digest}, before it answered: it is stopping, or it withdrew its
+// material requests (ADR 0148 decision 9). It reached no verdict on them.
+// The member sends it in the X-Gpuworks-Material-Manifest-Refusal header of
+// its 503, labelled as reaching no verdict; the sender treats the member as
+// unreachable for the pass.
+const ErrorMaterialTransferInterrupted = "MATERIAL_TRANSFER_INTERRUPTED"

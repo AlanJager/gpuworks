@@ -147,27 +147,31 @@ func (h *materialHolders) transitFromLocked(sender, digest string, now time.Time
 
 // takeTransitPush answers whether digest is the manifest or a non-secret
 // trust-root entry of sender's transit, and when it is, counts this push as
-// the transit's last.
-func (h *materialHolders) takeTransitPush(sender, digest string, now time.Time) bool {
+// the transit's last and answers the transit's manifest digest.
+func (h *materialHolders) takeTransitPush(sender, digest string, now time.Time) (string, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.transitFromLocked(sender, digest, now) {
-		return false
+		return "", false
 	}
 	transit := h.transit[sender]
 	if now.After(transit.last) {
 		transit.last = now
 		h.transit[sender] = transit
 	}
-	return true
+	return transit.manifest, true
 }
 
-// endTransit ends sender's transit: a push of it was interrupted or
-// withdrawn (GWKS-1094). The sender pushes its manifest again.
-func (h *materialHolders) endTransit(sender string) {
+// endTransit ends sender's transit of the manifest whose digest is
+// manifest: a push of it was interrupted or withdrawn (GWKS-1094). The
+// sender pushes its manifest again. A transit of another manifest, which a
+// newer push of the sender began meanwhile, stands.
+func (h *materialHolders) endTransit(sender, manifest string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	delete(h.transit, sender)
+	if transit, ok := h.transit[sender]; ok && transit.manifest == manifest {
+		delete(h.transit, sender)
+	}
 }
 
 // observePointers ends each transit whose source published another pointer
@@ -195,7 +199,7 @@ func (h *materialHolders) observePointers(pointers []store.MaterialManifestRecor
 // transit. A push of the manifest the transit already stands for counts as
 // its last push and keeps its arrival; another manifest replaces it.
 func (h *materialHolders) recordTransit(sender, digest string, manifest materialManifest, now time.Time) {
-	if h.takeTransitPush(sender, digest, now) {
+	if _, ok := h.takeTransitPush(sender, digest, now); ok {
 		return
 	}
 	listed := manifestDigestsOf(manifest)
@@ -260,27 +264,31 @@ func refuseMaterialTransfer(w http.ResponseWriter, digest string) {
 
 // admitMaterialPush decides a push of digest from the sender whose key is
 // sender, before anything is written, and answers the body to receive, or
-// nil after it answered the request itself. A manifest is read whole (it is
-// bounded) and parsed as the sender's own before it is taken.
-func admitMaterialPush(w http.ResponseWriter, r *http.Request, holders *materialHolders, clusterID, sender, digest string, now time.Time) io.Reader {
-	if r.Header.Get(materialHoldHeader) != materialHoldMajority && holders.takeTransitPush(sender, digest, now) {
-		return r.Body
+// nil after it answered the request itself, with the digest of the manifest
+// whose transit admitted the push ("" for a majority hold). A manifest is
+// read whole (it is bounded) and parsed as the sender's own before it is
+// taken.
+func admitMaterialPush(w http.ResponseWriter, r *http.Request, holders *materialHolders, clusterID, sender, digest string, now time.Time) (io.Reader, string) {
+	if r.Header.Get(materialHoldHeader) != materialHoldMajority {
+		if manifest, ok := holders.takeTransitPush(sender, digest, now); ok {
+			return r.Body, manifest
+		}
 	}
 	if r.Header.Get(materialHoldHeader) == materialHoldMajority {
 		if !holders.recordPushedHold(sender, digest, now) {
 			refuseMaterialTransfer(w, digest)
-			return nil
+			return nil, ""
 		}
-		return r.Body
+		return r.Body, ""
 	}
 	if r.ContentLength <= 0 || r.ContentLength > maxMaterialManifestBytes {
 		refuseMaterialTransfer(w, digest)
-		return nil
+		return nil, ""
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, maxMaterialManifestBytes+1))
 	if err != nil || int64(len(raw)) != r.ContentLength {
 		http.Error(w, "invalid material transfer", http.StatusBadRequest)
-		return nil
+		return nil, ""
 	}
 	sum := sha256.Sum256(raw)
 	var source materialManifest
@@ -290,10 +298,10 @@ func admitMaterialPush(w http.ResponseWriter, r *http.Request, holders *material
 		if err := json.Unmarshal(raw, &source); err == nil {
 			if manifest, err := parseMaterialManifest(raw, store.ClusterIdentity{ClusterID: clusterID}, source.SourceMemberID, sender); err == nil {
 				holders.recordTransit(sender, digest, manifest, now)
-				return bytes.NewReader(raw)
+				return bytes.NewReader(raw), digest
 			}
 		}
 	}
 	refuseMaterialTransfer(w, digest)
-	return nil
+	return nil, ""
 }
