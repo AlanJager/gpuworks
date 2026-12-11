@@ -1447,6 +1447,7 @@ var migrations = []migration{
 	}},
 	{Version: 322, Name: "inference_spec_catalog_origin", Apply: addInferenceSpecCatalogOrigin},
 	{Version: 323, Name: "image_mooncake", Apply: migrateImageMooncake},
+	{Version: 324, Name: "metering_facts", Apply: addMeteringFacts},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
