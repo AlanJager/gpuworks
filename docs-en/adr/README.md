@@ -1040,7 +1040,7 @@ Every write route records its effect (`read`/`recoverable`/`irreversible`); plat
 
 [Decision record](0133-assistant-and-token-changes-by-effect.md) · 2026-12-07
 
-**Status** Accepted; supplement (2026-12-09, GWKS-1020: the terminal takes a login session only, GETs that hand out an enrollment token count as irreversible, credential fields are projected by Offers) accepted
+**Status** Accepted; supplement (2026-12-09, GWKS-1020: the terminal takes a login session only, GETs that hand out an enrollment token count as irreversible, credential fields are projected by Offers) accepted; supplement (2026-12-10, GWKS-1021: each action declares its effect, never below its routes, and read and recoverable tokens are no longer offered eight irreversible actions) accepted
 
 ## ADR 0134
 
@@ -1354,7 +1354,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 5b96b29f8474045ea46d6f66d9dd5ecd1f88a6f41cbb7a9e307856ae4353e211 ## ADR 0132 -->
 
-<!-- translation-source-sha256: 55c1fb36b45a3429c473273e761e01b7a85ab7179a53a55bfaef4f72c429aa8a ## ADR 0133 -->
+<!-- translation-source-sha256: f10701554babe71587d958ba714942f7df9e8d555dade440a376e2b6e2fd9e64 ## ADR 0133 -->
 
 <!-- translation-source-sha256: de52b1747f83d17bc8ed9775fcc8681f1ecded1b59edd21bf22c9257d898fcab ## ADR 0134 -->
 

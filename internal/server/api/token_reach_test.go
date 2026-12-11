@@ -13,16 +13,12 @@ import (
 )
 
 // The console manifest's actions are what the caller is offered, so a
-// platform token's are cut to its scope: for every core action that has a
-// core write route, the token is offered it exactly when the token rule
-// (tokenAllows on routeEffect) lets each of its routes through; a login
-// session is offered all of them.
-//
-// Scope: only actions with a core write route are checked. An action with
-// none (its writes are /v1 batch routes, an extension's routes, a second
-// action inside a handler, or a GET that acts, as the web terminal) is
-// judged a read by actionEffect today; whether that is right is GWKS-1021,
-// so this test neither asserts nor blesses their answer.
+// platform token's are cut to its scope: for every action of the
+// vocabulary the token is offered it exactly when its scope reaches what
+// the action does (tokenAllows on its declared effect, actionEffectTable);
+// a login session and a write token are offered all of them. The actions
+// whose routes do not show that they write are not offered to a read or a
+// recoverable token (named here by hand, GWKS-1021).
 func TestConsoleManifestActionsStayWithinTheTokensScope(t *testing.T) {
 	rig := newTokenRig(t)
 	manifestActions := func(bearer string) []string {
@@ -36,38 +32,34 @@ func TestConsoleManifestActionsStayWithinTheTokensScope(t *testing.T) {
 		}
 		return body.Actions
 	}
-	writeRoutes := map[string][]string{}
-	for key, act := range coreRouteActions {
-		method, pattern, _ := strings.Cut(key, " ")
-		if method != "*" && method != http.MethodGet && method != http.MethodHead {
-			writeRoutes[act.Name()] = append(writeRoutes[act.Name()], method+" "+pattern)
-		}
-	}
-	session := manifestActions(rig.session)
-	for name := range writeRoutes {
-		if !slices.Contains(session, name) {
-			t.Fatalf("an administrator's session is not offered %s: %v", name, session)
-		}
+	all := auth.AllActions()
+	if session := manifestActions(rig.session); len(session) != len(all) {
+		t.Fatalf("an administrator's session is offered %d of %d actions: %v", len(session), len(all), session)
 	}
 	for _, scope := range []string{store.PlatformTokenRead, store.PlatformTokenRecoverable, store.PlatformTokenWrite} {
 		token := &store.PlatformToken{Scope: scope}
 		got := manifestActions(rig.mint(scope))
 		offered := 0
-		for name, routes := range writeRoutes {
-			passes := true
-			for _, route := range routes {
-				method, pattern, _ := strings.Cut(route, " ")
-				passes = passes && tokenAllows(token, routeEffect(method, pattern, nil))
+		for _, a := range all {
+			reaches := tokenAllows(token, actionEffect(a))
+			if slices.Contains(got, a.Name()) != reaches {
+				t.Errorf("%s token: %s offered=%t, but its scope reaches the action's %s=%t", scope, a, !reaches, actionEffect(a), reaches)
 			}
-			if slices.Contains(got, name) != passes {
-				t.Errorf("%s token: %s offered=%t, but the token rule passes every route of it=%t", scope, name, !passes, passes)
-			}
-			if passes {
+			if reaches {
 				offered++
 			}
 		}
-		if (scope == store.PlatformTokenWrite) != (offered == len(writeRoutes)) {
-			t.Errorf("%s token is offered %d of %d actions with a write route", scope, offered, len(writeRoutes))
+		if (scope == store.PlatformTokenWrite) != (offered == len(all)) {
+			t.Errorf("%s token is offered %d of %d actions", scope, offered, len(all))
+		}
+		if scope == store.PlatformTokenWrite {
+			continue
+		}
+		for _, name := range []string{"playground.use", "nodes.terminal", "batches.submit", "apikeys.manage_all",
+			"tenants.manage", "held_actions.decide", "held_actions.collect", "held_actions.cancel"} {
+			if slices.Contains(got, name) {
+				t.Errorf("%s token is offered %s, which writes beyond what its routes show", scope, name)
+			}
 		}
 	}
 }

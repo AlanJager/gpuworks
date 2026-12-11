@@ -3,11 +3,8 @@ package api
 import (
 	"net/http"
 	"net/url"
-	"strings"
-	"sync"
 
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
-	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Route effects (docs/adr/0133-assistant-and-token-changes-by-effect.md):
@@ -451,38 +448,4 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/playground/v1/*":                      "the playground's proxy to model endpoints",
 	"PUT /api/v1/playground/v1/*":                       "the playground's proxy to model endpoints",
 	"QUERY /api/v1/playground/v1/*":                     "the playground's proxy to model endpoints",
-}
-
-// actionEffects is, for each action of a core route that is not a read, the
-// most any of its routes does - a credential read's included: what a token's
-// scope must reach to take the action, and to be offered what the action
-// hands out.
-var actionEffects = sync.OnceValue(func() map[string]aihelper.Effect {
-	rank := map[aihelper.Effect]int{effectRead: 0, effectRecoverable: 1, effectIrreversible: 2}
-	out := map[string]aihelper.Effect{}
-	for key, act := range coreRouteActions {
-		method, pattern, _ := strings.Cut(key, " ")
-		if method == "*" || method == http.MethodHead {
-			continue
-		}
-		if method == http.MethodGet {
-			if _, ok := credentialReads[key]; !ok {
-				continue
-			}
-		}
-		e := routeEffect(method, pattern, nil)
-		if cur, ok := out[act.Name()]; !ok || rank[e] > rank[cur] {
-			out[act.Name()] = e
-		}
-	}
-	return out
-})
-
-// actionEffect is what act does at most; an action no core write route
-// takes - a read - is a read.
-func actionEffect(act auth.Action) aihelper.Effect {
-	if e, ok := actionEffects()[act.Name()]; ok {
-		return e
-	}
-	return effectRead
 }
