@@ -371,6 +371,7 @@
     "inferenceTemplateGpuUnverified": "The current node GPU has not been verified in this Inference Template; a profile from the same scenario will be used",
     "modelRegistered": "Model registered",
     "modelLookupFailed": "Failed to look up the registered models: {{detail}}",
+    "templateModelNotRegistered": "No registered model serves this template spec. Pick a registered model, or ask a platform administrator to register one.",
     "modelRegisterFailed": "Failed to register the model: {{detail}}",
     "selectWeightSource": "Choose a model source",
     "selectWeightSourceDescription": "Choose where the model weights should be registered from.",

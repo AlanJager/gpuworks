@@ -62,6 +62,14 @@ func (a *apiHandlers) listInferenceTemplates(w http.ResponseWriter, r *http.Requ
 }
 
 func (a *apiHandlers) listInferenceTemplateIndex(w http.ResponseWriter, r *http.Request) {
+	// Scoping the compatibility to one node reads that node, so node_uuid
+	// takes nodes.read as well (ADR 0101 decision 4). A caller outside the
+	// default tenant never has it (the nodes are the platform's), so the
+	// answer cannot tell it whether a node uuid exists or is online,
+	// and it is asked before anything else in the request is judged.
+	if strings.TrimSpace(r.URL.Query().Get("node_uuid")) != "" && !a.requireAction(w, r, auth.ActionNodesRead) {
+		return
+	}
 	models, err := a.d.Store.ListInferenceModels()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)

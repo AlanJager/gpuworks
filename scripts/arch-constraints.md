@@ -768,7 +768,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `fleet_ledger.go` `ledgerDeploymentsQuery`（c）：卡的占用读所有部署的让出策略与模型。
 - `fleet_ledger.go` `liveInstancesQuery`（c）：卡的占用（`planning/fleet_cards.go`）读所有节点上活的实例，卡不分租户。
 - `fleet_ledger.go` `yieldEventsQuery`（c）：让出统计读所有租户的自动化事件。
-- `image_references.go` `imageReferenceKinds`（c）：删除镜像前按种类读引用它的部署与实例。
+- `image_references.go` `platformImageReferenceScope`（c）：平台范围的镜像引用（删除镜像前按种类读、平台的镜像列表计数）读所有租户的部署与实例。
 - `images.go` `ApplyImageNodeStatus`（c）：节点上报镜像状态后唤醒等它的实例。
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。

@@ -1462,7 +1462,7 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
 1. 节点之间的路由、防火墙或端口不通（master 端口须在 1024–65535）。
 2. 各节点的参数网络不一致：`COMPUTE_NETWORK_MIXED`（有的节点有参数网络、有的没有，且管理网不能承载）、
    `COMPUTE_NETWORK_MISMATCH`（不在同一参数网络，且管理网不能承载）、`COMPUTE_NETWORK_NONE`（没有能承载参数流量的网络），
-   以及 runveil 节点不能用 RDMA 的 `COMPUTE_NETWORK_RUNTIME`。管理网允许承载参数流量时，部分 rank 有参数网络会整组回落到管理网并给出
+   以及 runveil 节点不能用 RDMA 的 `COMPUTE_NETWORK_RUNTIME`；某个 rank 的节点在组共用的网络上没有地址时，它启动失败并记 `COMPUTE_NETWORK_NO_ADDRESS`（`params` 有 `node`，知道网络时另有 `network`）。管理网允许承载参数流量时，部分 rank 有参数网络会整组回落到管理网并给出
    `COMPUTE_NETWORK_FALLBACK` 警告。
 3. RDMA 是强制 IB（平台注入 `NCCL_IB_DISABLE=0`、`NCCL_NET=IB`、`NCCL_IB_HCA`）：容器看不到 verbs 设备时启动即失败，
    **不会**悄悄退回 TCP。
