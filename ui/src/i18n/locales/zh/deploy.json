@@ -371,6 +371,7 @@
     "inferenceTemplateGpuUnverified": "当前节点 GPU 未在推理模板中验证，将使用同场景档位",
     "modelRegistered": "模型已登记",
     "modelLookupFailed": "查询已登记模型失败：{{detail}}",
+    "templateModelNotRegistered": "没有已登记的模型对应此模板规格，请选择已登记的模型，或请平台管理员登记。",
     "modelRegisterFailed": "模型登记失败：{{detail}}",
     "selectWeightSource": "选择模型来源",
     "selectWeightSourceDescription": "选择用于登记模型权重的来源。",
