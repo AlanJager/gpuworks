@@ -89,8 +89,10 @@ func TestMaterialManifestPinsConsumerPathCoverageAndSource(t *testing.T) {
 	}
 	identity := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 	key := strings.Repeat("b", 64)
-	inventory := MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: path, SHA256: digest}}}
-	raw, err := buildMaterialManifest(root, inventory, map[string]string{digest: path}, identity, 7, key)
+	inventory := MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: path, SHA256: digest, Bytes: int64(len(body))}}}
+	// The master key has no canonical copy; its length is the scan's (ADR
+	// 0148 decision 1).
+	raw, err := buildMaterialManifest(root, inventory, nil, identity, 7, key)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -24,6 +24,14 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 	authorized := func(emptyBody bool, next http.HandlerFunc) http.HandlerFunc {
 		return requests.wrap(authorizeEnrollmentMember(bundle, st, emptyBody, next))
 	}
+	// The four routes that read this member's copies decide through the
+	// holder gate, with no material grant (ADR 0148 decision 1).
+	readable := func(emptyBody bool, next http.HandlerFunc) http.HandlerFunc {
+		return requests.wrap(authorizeMaterialRead(bundle, st, receiver, emptyBody, next))
+	}
+	servable := func(w http.ResponseWriter, r *http.Request, digests []string) bool {
+		return materialReadServable(w, r, receiver, digests)
+	}
 	manifestHandler := func(action string) http.HandlerFunc {
 		return authorized(true, func(w http.ResponseWriter, r *http.Request) {
 			digest := chi.URLParam(r, "digest")
@@ -132,18 +140,21 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 	router.Post(materialManifestPath+"/{digest}/verify", manifestHandler("verify"))
 	router.Post(materialManifestPath+"/{digest}/materialize", manifestHandler("materialize"))
 	router.Post(materialManifestPath+"/{digest}/installed", manifestHandler("installed"))
-	batchHandler := authorized(false, func(w http.ResponseWriter, r *http.Request) {
-		serveMaterialBatch(w, r, receiver)
+	batchHandler := readable(false, func(w http.ResponseWriter, r *http.Request) {
+		serveMaterialBatch(w, r, receiver, func(digests []string) bool { return servable(w, r, digests) })
 	})
 	router.Post(materialBatchPath, func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), materialBatchTimeout)
 		defer cancel()
 		batchHandler(w, r.WithContext(ctx))
 	})
-	router.Head(materialReplicaPath+"/{digest}", authorized(true, func(w http.ResponseWriter, r *http.Request) {
+	router.Head(materialReplicaPath+"/{digest}", readable(true, func(w http.ResponseWriter, r *http.Request) {
 		digest := chi.URLParam(r, "digest")
 		if !validMaterialDigest(digest) || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			http.Error(w, "invalid material probe", http.StatusBadRequest)
+			return
+		}
+		if !servable(w, r, []string{digest}) {
 			return
 		}
 		name := filepath.Join(receiver.root, digest[:2], digest)
@@ -158,10 +169,13 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		w.Header().Set("Content-Length", strconv.FormatInt(size, 10))
 		w.WriteHeader(http.StatusOK)
 	}))
-	router.Get(materialReplicaPath+"/{digest}", authorized(true, func(w http.ResponseWriter, r *http.Request) {
+	router.Get(materialReplicaPath+"/{digest}", readable(true, func(w http.ResponseWriter, r *http.Request) {
 		digest := chi.URLParam(r, "digest")
 		if !validMaterialDigest(digest) || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 			http.Error(w, "invalid material read", http.StatusBadRequest)
+			return
+		}
+		if !servable(w, r, []string{digest}) {
 			return
 		}
 		path := filepath.Join(receiver.root, digest[:2], digest)
@@ -181,20 +195,38 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 		w.Header().Set("Content-Length", strconv.FormatInt(info.Size(), 10))
 		_, _ = io.Copy(w, file)
 	}))
-	router.Get(materialPackagePath+"/{digest}", authorized(true, func(w http.ResponseWriter, r *http.Request) {
-		serveMaterialPackage(w, r, filepath.Dir(receiver.root), receiver.memberID)
+	router.Get(materialPackagePath+"/{digest}", readable(true, func(w http.ResponseWriter, r *http.Request) {
+		serveMaterialPackage(w, r, filepath.Dir(receiver.root), receiver.memberID, func(digest string) bool { return servable(w, r, []string{digest}) })
 	}))
 	router.Post(materialReplicaPath+"/{digest}", authorized(false, func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength == 0 || r.ContentLength > maxMaterialReplicaBytes || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
+		digest := chi.URLParam(r, "digest")
+		if r.Header.Get("Content-Type") != "application/octet-stream" || r.ContentLength == 0 || r.ContentLength > maxMaterialReplicaBytes || strings.TrimSpace(r.Header.Get("Authorization")) != "" || !validMaterialDigest(digest) {
 			http.Error(w, "invalid material transfer", http.StatusBadRequest)
+			return
+		}
+		// The caller's key was verified by the route; this member takes
+		// only what it may hold for that sender (ADR 0148 decision 1).
+		now := time.Now().UTC()
+		sender, err := bundle.trust.VerifyMember(r.TLS.PeerCertificates[0], now)
+		if err != nil {
+			http.Error(w, "material source identity rejected", http.StatusForbidden)
+			return
+		}
+		body := admitMaterialPush(w, r, receiver.holders, bundle.info.ClusterID, sender, digest, now)
+		if body == nil {
 			return
 		}
 		if r.Header.Get(materialHeadroomHeader) == materialHeadroomReserve && !materialReceiverHasRoom(st, receiver.root, r.ContentLength) {
 			refuseMaterialReceiverFull(w)
 			return
 		}
-		receipt, err := receiver.receive(r.Context(), chi.URLParam(r, "digest"), r.Body)
+		receipt, err := receiver.receive(r.Context(), digest, body)
 		if err != nil {
+			// An interrupted or withdrawn push of a manifest or its entries
+			// ends that transit (ADR 0148 decision 4, GWKS-1094).
+			if r.Header.Get(materialHoldHeader) != materialHoldMajority {
+				receiver.holders.endTransit(sender)
+			}
 			if receiver.log != nil {
 				stage, class := "unknown", "other"
 				var failure *materialReceiveError

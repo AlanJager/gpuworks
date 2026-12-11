@@ -32,10 +32,16 @@ const materialPackagePath = "/_cluster/material-packages"
 
 // serveMaterialPackage answers the installed package digest under dataDir as
 // a distribution archive, or 404 when this member has no valid copy of it.
-func serveMaterialPackage(w http.ResponseWriter, r *http.Request, dataDir string, memberID uint64) {
+//
+// servable is the holder gate's check of the digest; it answers the request
+// itself when it refuses.
+func serveMaterialPackage(w http.ResponseWriter, r *http.Request, dataDir string, memberID uint64, servable func(string) bool) {
 	digest := chi.URLParam(r, "digest")
 	if !validMaterialDigest(digest) || strings.TrimSpace(r.Header.Get("Authorization")) != "" {
 		http.Error(w, "invalid material package read", http.StatusBadRequest)
+		return
+	}
+	if !servable(digest) {
 		return
 	}
 	archive, err := packInstalledMaterialPackage(r.Context(), dataDir, digest)

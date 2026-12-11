@@ -79,7 +79,7 @@
 
   | 码 | 接收方发现了什么 |
   |---|---|
-  | `MATERIAL_MANIFEST_NOT_RECEIVED` | 从来没收到过这份清单：清单本身没有索引行，或所列某个文件没有索引行、路径上也什么都没有。有回执的成员这样回答（丢了确认过的字节）时关闭来源 |
+  | `MATERIAL_MANIFEST_NOT_RECEIVED` | 从来没收到过这份清单：清单本身没有索引行，或所列某个文件没有索引行、路径上也什么都没有。自检时有回执也按待复制处理，同一轮的完整复制重新推送并安装；完整复制里，这一轮没有把清单推给它的成员这样回答时关闭来源 |
   | `MATERIAL_MANIFEST_NOT_CURRENT` | 收到过但对不上：字节缺失或不同、主密钥不同、清单指针或成员关系不符、数据目录不可用 |
   | `MATERIAL_MANIFEST_INTERRUPTED` | 检查没得出结论就停了（还没开始接收、拿不到授权、数据库或连接中断），按不可达处理 |
   | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`、`MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 数据库引用没有指向受管路径；装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |

@@ -38,6 +38,10 @@ type materialReceipt struct {
 type materialReceiver struct {
 	root     string
 	memberID uint64
+	// holders decides the reads of these copies on the holder routes (ADR
+	// 0148 decision 1); it serves nothing until the member's first
+	// derivation and cleanup open it.
+	holders  *materialHolders
 	mu       sync.Mutex
 	syncFile func(*os.File) error
 	syncDir  func(string) error
@@ -68,7 +72,7 @@ func newMaterialReceiver(root string, memberID uint64) (*materialReceiver, error
 	if err != nil || !info.IsDir() {
 		return nil, errors.New("material receiver root must already be a directory")
 	}
-	return &materialReceiver{root: root, memberID: memberID, syncFile: (*os.File).Sync, syncDir: syncMaterialDir}, nil
+	return &materialReceiver{root: root, memberID: memberID, holders: new(materialHolders), syncFile: (*os.File).Sync, syncDir: syncMaterialDir}, nil
 }
 
 // recoverOrphanedMaterialTransfers runs before a receiver starts accepting
@@ -351,6 +355,15 @@ func newMaterialReceiverStatus(response *http.Response, text string) *materialRe
 	if response.StatusCode == http.StatusInsufficientStorage && response.Header.Get(materialManifestRefusalHeader) == messages.ErrorMaterialReceiverFull {
 		status.code = messages.ErrorMaterialReceiverFull
 	}
+	if response.StatusCode == http.StatusForbidden {
+		switch code := response.Header.Get(materialManifestRefusalHeader); code {
+		case messages.ErrorMaterialReadForbidden, messages.ErrorMaterialTransferForbidden:
+			status.code = code
+		}
+	}
+	// A holder over its limit of reads under way inspected nothing: no
+	// verdict (ADR 0148 decision 1).
+	status.unauthorized = status.unauthorized || response.StatusCode == http.StatusTooManyRequests
 	if response.StatusCode == http.StatusServiceUnavailable {
 		switch code := response.Header.Get(materialManifestRefusalHeader); {
 		case status.unauthorized:
@@ -449,7 +462,10 @@ func sendMaterialReplicaChecked(ctx context.Context, client *http.Client, endpoi
 	request.ContentLength = info.Size()
 	request.Header.Set("Content-Type", "application/octet-stream")
 	if headroom {
+		// Only a majority write asks for headroom; its copy is held for
+		// a row not committed yet (ADR 0148 decision 1).
 		request.Header.Set(materialHeadroomHeader, materialHeadroomReserve)
+		request.Header.Set(materialHoldHeader, materialHoldMajority)
 	}
 	noRedirect := *client
 	noRedirect.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }

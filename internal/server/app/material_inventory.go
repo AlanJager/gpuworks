@@ -26,6 +26,10 @@ type MaterialFile struct {
 	Class  MaterialClass
 	Path   string
 	SHA256 string
+	// Bytes is the length of the bytes SHA256 was computed over. A secret
+	// class has no canonical copy to take the manifest's length from (ADR
+	// 0148 decision 1), so the manifest takes it from here.
+	Bytes int64
 	// ScanSize and ScanModTime are what the scan saw when it hashed the
 	// file. They are diagnostics only: when the bytes copied later no
 	// longer match SHA256, they show whether the file changed in between.
@@ -178,11 +182,11 @@ func inspectMaterials(ctx context.Context, dataDir, served string, st *store.Sto
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s material is not a regular file", class)
 		}
-		digest, err := hashMaterialFile(ctx, path)
+		digest, hashed, err := hashMaterialFileCounting(ctx, path)
 		if err != nil {
 			return fmt.Errorf("read %s material: %w", class, err)
 		}
-		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, ScanSize: info.Size(), ScanModTime: info.ModTime()})
+		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, Bytes: hashed, ScanSize: info.Size(), ScanModTime: info.ModTime()})
 		return nil
 	}
 	addTree := func(class MaterialClass, path string) error {

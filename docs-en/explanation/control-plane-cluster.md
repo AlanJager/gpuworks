@@ -79,7 +79,7 @@ The community distribution carries neither the cluster runtime nor any cluster c
 
   | Code | What the receiver found |
   |---|---|
-  | `MATERIAL_MANIFEST_NOT_RECEIVED` | It never received this manifest: the manifest itself has no index row, or a file it lists has no index row and nothing at its path. When a member with a receipt answers this (it lost bytes it acknowledged), the source closes |
+  | `MATERIAL_MANIFEST_NOT_RECEIVED` | It never received this manifest: the manifest itself has no index row, or a file it lists has no index row and nothing at its path. At a self-check it is pending even with a receipt, and the full replication of the same pass pushes and installs again; in a full replication, the source closes when a member this pass did not push the manifest to answers this |
   | `MATERIAL_MANIFEST_NOT_CURRENT` | It received it but it does not match: bytes missing or different, a different master secret, a manifest pointer or membership that does not match, an unusable data directory |
   | `MATERIAL_MANIFEST_INTERRUPTED` | The check stopped before a verdict (no receiver started yet, no grant, a lost database or connection); treated as unreachable |
   | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`, `MATERIAL_MANIFEST_INSTALL_FAILED`, `MATERIAL_MANIFEST_NOT_INSTALLED`, `MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | A database reference does not point at a managed path; the manifest's files could not be installed; the installed files do not match the manifest; what was checked changed before the answer |
@@ -267,7 +267,7 @@ Current limits:
 
 <!-- translation-source-sha256: 759f9f888c6cdaa0e610709be4e93ac8423ae04edf6c39dc34a64a1eae8fa022 ## Composition -->
 
-<!-- translation-source-sha256: 6882810a3163603f8d4ea94ca966faa4a752ac682b5482f73b5a766866fc7d05 ## Behaviour on Failure -->
+<!-- translation-source-sha256: 4bc25a3ef6904a7333b93d6faf5dfcdbc6193ce2d346906853ca6886440e916f ## Behaviour on Failure -->
 
 <!-- translation-source-sha256: b4a57489ff0eb9e3883eb6b51e5b19d2b7494a315505b6fb272e3c1051eaef59 ## Limits -->
 

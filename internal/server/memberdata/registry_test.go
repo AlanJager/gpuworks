@@ -284,6 +284,21 @@ func TestEveryClassDeclaresItsTier(t *testing.T) {
 	}
 }
 
+// GWKS-1107. Exactly the master key and the member identity are secret: no
+// other class is kept out of the canonical copies, and a name that is no
+// class is not secret (ADR 0148 decision 1).
+func TestOnlyTheMasterKeyAndMemberIdentityAreSecret(t *testing.T) {
+	for _, class := range MaterialClasses() {
+		want := class == ClassMasterSecret || class == ClassMemberIdentity
+		if got := Secret(class); got != want {
+			t.Errorf("Secret(%q) = %v, want %v", class, got, want)
+		}
+	}
+	if Secret("plugin-package") {
+		t.Error("a name that is no class is secret")
+	}
+}
+
 // A derived trust root is never material: no class path covers it as a
 // consumer path that the scan would read, and Lookup classifies the policy
 // files by their own rows, not by the transport directory around them.

@@ -13,6 +13,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -104,18 +105,20 @@ func TestMaterialInventoryIdentityLeavesOutTheTransportPolicyAndItsStaging(t *te
 	}
 }
 
-// republishedIdentityFile scans the fixture's materials, then writes the next
-// revision of a member identity file over the scanned one, the same size, by
-// rename (a new inode), as a certificate renewal does. It returns the scan,
-// the file's digest and facts in it, and the path.
-func republishedIdentityFile(t *testing.T) (string, *store.Store, string, MaterialInventory, string, os.FileInfo) {
+// republishedCopiedFile scans the fixture's materials, then writes the next
+// revision of an agent override over the scanned one, the same size, by
+// rename (a new inode), as an operator's replacement does. It returns the
+// scan, the file's digest and facts in it, and the path. The file is one of a
+// class this member copies into its canonical copies; the master key and the
+// member identity are never copied (ADR 0148 decision 1).
+func republishedCopiedFile(t *testing.T) (string, *store.Store, string, MaterialInventory, string, os.FileInfo) {
 	t.Helper()
 	root, st, _, _ := inventoryIdentityStagingFixture(t)
-	path := filepath.Join(root, "cluster-enrollment", "server.pem")
+	path := filepath.Join(root, "dl", "override-agent")
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte("certificate revision 1"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("agent override revision 1"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	inventory, err := InspectRequiredMaterials(t.Context(), root, st)
@@ -129,14 +132,14 @@ func republishedIdentityFile(t *testing.T) (string, *store.Store, string, Materi
 		}
 	}
 	if oldDigest == "" {
-		t.Fatal("the identity file is absent from the original inventory")
+		t.Fatal("the agent override is absent from the original inventory")
 	}
 	scanned, err := os.Stat(path)
 	if err != nil {
 		t.Fatal(err)
 	}
 	next := path + ".next"
-	if err := os.WriteFile(next, []byte("certificate revision 2"), 0600); err != nil {
+	if err := os.WriteFile(next, []byte("agent override revision 2"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Rename(next, path); err != nil {
@@ -145,8 +148,8 @@ func republishedIdentityFile(t *testing.T) (string, *store.Store, string, Materi
 	return root, st, path, inventory, oldDigest, scanned
 }
 
-func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testing.T) {
-	root, st, path, inventory, oldDigest, scanned := republishedIdentityFile(t)
+func TestMaterialInventoryReplacementStillRejectsStaleSnapshot(t *testing.T) {
+	root, st, path, inventory, oldDigest, scanned := republishedCopiedFile(t)
 	// The two revisions are the same size, and on a file system with coarse
 	// timestamps the republished file can carry the scan's time too. This
 	// case makes the time differ on purpose (GWKS-976); the same size and
@@ -171,11 +174,11 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 	}
 	// The republished file differs in size or time, so it is not hashed
 	// again: its current digest stays unknown.
-	if mismatch.Class != MaterialMemberIdentity || mismatch.Path != path || mismatch.ScanSHA256 != oldDigest ||
+	if mismatch.Class != MaterialAgentOverride || mismatch.Path != path || mismatch.ScanSHA256 != oldDigest ||
 		mismatch.ScanSize != scanned.Size() || !mismatch.ScanModTime.Equal(scanned.ModTime()) ||
 		mismatch.CurrentSize != current.Size() || !mismatch.CurrentModTime.Equal(current.ModTime()) ||
 		(mismatch.CurrentSize == mismatch.ScanSize && mismatch.CurrentModTime.Equal(mismatch.ScanModTime)) || mismatch.CurrentSHA256 != "" {
-		t.Fatalf("mismatch account %+v; want class %s, path %s, scan %s/%d/%v, current %d/%v", mismatch, MaterialMemberIdentity, path,
+		t.Fatalf("mismatch account %+v; want class %s, path %s, scan %s/%d/%v, current %d/%v", mismatch, MaterialAgentOverride, path,
 			oldDigest, scanned.Size(), scanned.ModTime(), current.Size(), current.ModTime())
 	}
 	// A file that changed between the scan and its copy is being written:
@@ -189,7 +192,7 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 	for i := 0; i+1 < len(raw); i += 2 {
 		fields[raw[i].(string)] = raw[i+1]
 	}
-	want := map[string]any{"failure_stage": "persist_local_digest_mismatch", "material_class": string(MaterialMemberIdentity),
+	want := map[string]any{"failure_stage": "persist_local_digest_mismatch", "material_class": string(MaterialAgentOverride),
 		"material_path": path, "scan_sha256": oldDigest, "scan_size": scanned.Size(), "scan_mtime": scanned.ModTime(),
 		"current_sha256": "", "current_size": current.Size(), "current_mtime": current.ModTime()}
 	if len(fields) != len(want) {
@@ -216,19 +219,25 @@ func TestMaterialInventoryIdentityReplacementStillRejectsStaleSnapshot(t *testin
 	}
 	local, err = persistLocalMaterialInventory(t.Context(), root, st, 7, fresh)
 	if err != nil {
-		t.Fatalf("fresh snapshot failed after a legitimate identity replacement: %v", err)
+		t.Fatalf("fresh snapshot failed after a legitimate replacement: %v", err)
 	}
 	if _, exists := local[oldDigest]; exists {
-		t.Fatal("fresh snapshot reused the stale identity digest")
+		t.Fatal("fresh snapshot reused the stale digest")
 	}
 	for _, file := range fresh.Files {
+		if memberdata.Secret(file.Class) {
+			if _, copied := local[file.SHA256]; copied {
+				t.Fatalf("%s was copied into the canonical copies", file.Class)
+			}
+			continue
+		}
 		if digest, err := hashFile(local[file.SHA256]); err != nil || digest != file.SHA256 {
 			t.Fatalf("fresh immutable copy differs: digest=%s err=%v", digest, err)
 		}
 	}
 	var oldReferences int64
 	if err := st.DB().Model(&store.MaterialReplica{}).Where("digest = ?", oldDigest).Count(&oldReferences).Error; err != nil || oldReferences != 0 {
-		t.Fatalf("stale identity bytes gained a reference: count=%d err=%v", oldReferences, err)
+		t.Fatalf("stale bytes gained a reference: count=%d err=%v", oldReferences, err)
 	}
 }
 
@@ -275,8 +284,8 @@ func TestLocalDigestMismatchAccountOfAnUnchangedLookingOrMissingFile(t *testing.
 // revisions are the same size; a coarse timestamp or a restored time keeps
 // the time) is still refused, and the mismatch hashes it again, so the
 // account carries its current digest (GWKS-976).
-func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects(t *testing.T) {
-	root, st, path, inventory, oldDigest, _ := republishedIdentityFile(t)
+func TestMaterialInventoryReplacementWithTheScansSizeAndTimeStillRejects(t *testing.T) {
+	root, st, path, inventory, oldDigest, _ := republishedCopiedFile(t)
 	// The facts the product compares against: the scan's, from the inventory.
 	var scanned MaterialFile
 	for _, file := range inventory.Files {
@@ -310,11 +319,11 @@ func TestMaterialInventoryIdentityReplacementWithTheScansSizeAndTimeStillRejects
 	if !errors.As(err, &mismatch) {
 		t.Fatalf("the mismatch carries no account of the file: %v", err)
 	}
-	if mismatch.Class != MaterialMemberIdentity || mismatch.Path != path || mismatch.ScanSHA256 != oldDigest ||
+	if mismatch.Class != MaterialAgentOverride || mismatch.Path != path || mismatch.ScanSHA256 != oldDigest ||
 		mismatch.ScanSize != scanned.ScanSize || !mismatch.ScanModTime.Equal(scanned.ScanModTime) ||
 		mismatch.CurrentSize != scanned.ScanSize || !mismatch.CurrentModTime.Equal(scanned.ScanModTime) || mismatch.CurrentSHA256 != newDigest {
 		t.Fatalf("mismatch account %+v; want class %s, path %s, scan %s/%d/%v, current %s with the scan's size and time", mismatch,
-			MaterialMemberIdentity, path, oldDigest, scanned.ScanSize, scanned.ScanModTime, newDigest)
+			MaterialAgentOverride, path, oldDigest, scanned.ScanSize, scanned.ScanModTime, newDigest)
 	}
 	if materialReplicationFailureInvalidates(fmt.Errorf("replicate: %w", err)) {
 		t.Fatalf("a file rewritten during the pass is a verdict: %v", err)

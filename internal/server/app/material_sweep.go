@@ -11,7 +11,6 @@ import (
 	"strings"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/materialsync"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -25,20 +24,30 @@ import (
 // packages are never removed here.
 
 // materialSweepClasses are the classes whose consumer files the sweep looks
-// at, each with the rule that says a name is a final, content-named file.
+// at, each with the rule that says a name is a final, content-named file
+// and answers the key its name carries.
 var materialSweepClasses = []struct {
 	class MaterialClass
-	final func(name string) bool
+	key   func(name string) (string, bool)
 }{
-	{MaterialOfflineImage, func(name string) bool {
+	{MaterialOfflineImage, func(name string) (string, bool) {
 		digest, ok := strings.CutSuffix(name, ".tar")
-		return ok && validMaterialDigest(digest)
+		return digest, ok && validMaterialDigest(digest)
 	}},
-	{MaterialModelLogo, func(name string) bool {
-		_, ok := store.ModelLogoDigest(name)
-		return ok
-	}},
-	{MaterialBenchmarkDetail, benchexec.IsPublishedDetailName},
+	{MaterialModelLogo, store.ModelLogoDigest},
+	{MaterialBenchmarkDetail, publishedDetailDigest},
+}
+
+// materialSweptConsumerKey answers the key a swept consumer file's name
+// carries, by its path relative to the data directory.
+func materialSweptConsumerKey(name string) (string, bool) {
+	dir, base := path.Split(name)
+	for _, swept := range materialSweepClasses {
+		if classDir, ok := memberdata.ClassDir(swept.class); ok && classDir == path.Clean(dir) {
+			return swept.key(base)
+		}
+	}
+	return "", false
 }
 
 // materialSweepCandidates lists the final files under the swept classes'
@@ -67,7 +76,7 @@ func materialSweepCandidates(data *os.Root, wanted materialWanted) ([]materialsy
 		}
 		for _, entry := range entries {
 			name := path.Join(dir, entry.Name())
-			if !entry.Type().IsRegular() || !swept.final(entry.Name()) || keep[name] {
+			if _, final := swept.key(entry.Name()); !entry.Type().IsRegular() || !final || keep[name] {
 				continue
 			}
 			// The class's own registered path must cover it: a tokenizer
@@ -99,9 +108,11 @@ func fsReadDir(root *os.Root, dir string) ([]os.DirEntry, error) {
 }
 
 // sweepMaterials removes the candidates the sweep decides on, after checking
-// each against a fresh derivation: a path a row names by then stays, and a
-// fresh derivation that fails removes nothing. It answers the paths removed.
-func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store, dataDir string, wanted materialWanted, now time.Time) ([]string, error) {
+// each against a fresh derivation: a path or key a row names by then stays,
+// and a fresh derivation that fails removes nothing. With copies it sweeps
+// this member's canonical copies too, forgetting its index rows of the
+// copies before it removes them. It answers the paths removed.
+func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store, dataDir string, wanted materialWanted, now time.Time, copies *materialCopySweep) ([]string, error) {
 	data, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return nil, err
@@ -110,6 +121,30 @@ func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store
 	candidates, err := materialSweepCandidates(data, wanted)
 	if err != nil {
 		return nil, err
+	}
+	var keep func(string, time.Time) bool
+	if copies != nil {
+		if keep, err = copies.keep(ctx, st, dataDir, wanted); err != nil {
+			return nil, fmt.Errorf("read the published material manifests: %w", err)
+		}
+		found, err := materialCopyCandidates(data, func(digest string) bool { return keep(digest, now) }, func(digest string) bool {
+			return c.derivedKey(digest) || copies.holders.keptCopy(digest)
+		})
+		if err != nil {
+			return nil, err
+		}
+		still := make(map[string]bool, len(wanted.Items)+len(found))
+		for _, item := range wanted.Items {
+			still[item.Key] = true
+		}
+		for _, candidate := range found {
+			if digest, ok := materialCopyDigest(candidate.Path); ok {
+				still[digest] = true
+			}
+		}
+		c.keepDerivedKeys(still)
+		copies.holders.keepKeptCopies(still)
+		candidates = append(candidates, found...)
 	}
 	decided := c.sweep.Decide(now, c.fullInterval(), candidates)
 	if len(decided) == 0 {
@@ -123,17 +158,63 @@ func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store
 	}); err != nil {
 		return nil, fmt.Errorf("check removals against the rows: %w", err)
 	}
-	named := make(map[string]bool, len(fresh.Items)+len(fresh.Named))
+	named := make(map[string]bool, 2*len(fresh.Items)+len(fresh.Named))
 	for _, item := range fresh.Items {
 		named[item.Path] = true
+		named[item.Key] = true
 	}
 	for _, name := range fresh.Named {
 		named[name] = true
 	}
-	var removed []string
-	var errs []error
+	// A copy stays when a row names its key by now, when it is kept, or when
+	// a push held it for a majority write since this cleanup began: that
+	// writer counts this member as holding it.
+	stays := func(digest string) bool {
+		return named[digest] || keep(digest, time.Now()) || copies.holders.heldSince(digest, now)
+	}
+	var files, copyPaths, copyDigests []string
+	// The canonical copy of a consumer file this cleanup removes stays until
+	// the next cleanup: a writer that reused that file and commits its row
+	// after the fresh read above gets it back from this copy at the next
+	// completion, and the next cleanup checks the copy against the rows
+	// again.
+	consumerGoes := map[string]bool{}
 	for _, name := range decided {
-		if named[name] {
+		if _, isCopy := materialCopyDigest(name); !isCopy && !named[name] {
+			files = append(files, name)
+			if key, ok := materialSweptConsumerKey(name); ok {
+				consumerGoes[key] = true
+			}
+		}
+	}
+	for _, name := range decided {
+		if digest, isCopy := materialCopyDigest(name); isCopy && !stays(digest) && !consumerGoes[digest] {
+			copyPaths = append(copyPaths, name)
+			copyDigests = append(copyDigests, digest)
+		}
+	}
+	var errs []error
+	if len(copyDigests) > 0 {
+		err := st.ForgetLocalMaterialCopies(ctx, copies.self, copyDigests)
+		// Rows forgotten or not, the completion writes a row again for a
+		// copy that stays.
+		c.unmarkIndexed(copyDigests)
+		if err != nil {
+			// A copy stays while its index row may: removed only after it.
+			errs = append(errs, fmt.Errorf("forget this member's index rows of material copies: %w", err))
+			copyPaths = nil
+		}
+	}
+	var removed []string
+	for _, name := range files {
+		if err := data.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, err)
+			continue
+		}
+		removed = append(removed, name)
+	}
+	for _, name := range copyPaths {
+		if digest, _ := materialCopyDigest(name); stays(digest) {
 			continue
 		}
 		if err := data.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
