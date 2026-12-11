@@ -36,14 +36,10 @@ func TestDraftKeepsUserSpeculativeConfigThroughEditAndClone(t *testing.T) {
 	edit := dto.DeploymentEditRequest{Deployment: draft.Deployment, BaseRevision: draft.Revision, Start: true}
 	edit.Deployment.QuickParams = maps.Clone(draft.Deployment.QuickParams)
 	edit.Deployment.QuickParams["max_model_len"] = 4096
-	rec := postJSON(t, h.evaluate, "/api/v1/evaluate", jsonStr(dto.EvaluateRequest{DeployRequest: edit.Deployment, DeploymentID: dep.ID}), nil)
-	var preview dto.EvaluateResponse
-	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &preview) != nil || !preview.OK {
-		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
-	}
+	preview := previewDraftArgs(t, h, dep.ID, edit.Deployment)
 	for flag, want := range map[string]string{"--speculative-config": config, "--block-size": "1024"} {
-		if got, _ := flagValue(preview.Argv, flag); got != want || countFlag(preview.Argv, flag) != 1 {
-			t.Fatalf("preview %s = %q, want exactly one %q: %v", flag, got, want, preview.Argv)
+		if got, _ := flagValue(preview, flag); got != want || countFlag(preview, flag) != 1 {
+			t.Fatalf("preview %s = %q, want exactly one %q: %v", flag, got, want, preview)
 		}
 	}
 	status, body := putEdit(t, h, dep.ID, edit, true)
@@ -73,6 +69,17 @@ func TestDraftKeepsUserSpeculativeConfigThroughEditAndClone(t *testing.T) {
 	}
 
 	edit = dto.DeploymentEditRequest{Deployment: saved.Deployment, BaseRevision: saved.Revision}
+	const updated = `{"method":"mtp","num_speculative_tokens":5,"enforce_eager":true}`
+	edit.Deployment.ExtraArgs = strings.Replace(edit.Deployment.ExtraArgs, config, updated, 1)
+	if status, body = putEdit(t, h, dep.ID, edit, false); status != http.StatusOK {
+		t.Fatalf("edit the custom JSON = %d %s", status, body)
+	}
+	updatedDraft, _ := getDraft(t, h, dep.ID)
+	preview = previewDraftArgs(t, h, dep.ID, updatedDraft.Deployment)
+	if got, _ := flagValue(preview, "--speculative-config"); got != updated || countFlag(preview, "--speculative-config") != 1 {
+		t.Fatalf("updated custom JSON was lost or duplicated: %v", preview)
+	}
+	edit = dto.DeploymentEditRequest{Deployment: updatedDraft.Deployment, BaseRevision: updatedDraft.Revision}
 	edit.Deployment.QuickParamsUnset = []string{"speculative_draft_model"}
 	if status, body = putEdit(t, h, dep.ID, edit, false); status != http.StatusBadRequest || !strings.Contains(body, ErrorLaunchConfigUnsetConflict) || !strings.Contains(body, `"source":"extra_args"`) {
 		t.Fatalf("explicit clear with the flag still present = %d %s", status, body)
@@ -85,6 +92,20 @@ func TestDraftKeepsUserSpeculativeConfigThroughEditAndClone(t *testing.T) {
 	if removed.Deployment.ExtraArgs != "--block-size 1024" || strings.Contains(raw, `"extra_arg_param_keys"`) {
 		t.Fatalf("removed flag still appears in the draft: %s", raw)
 	}
+	preview = previewDraftArgs(t, h, dep.ID, removed.Deployment)
+	if block, _ := flagValue(preview, "--block-size"); block != "1024" || countFlag(preview, "--speculative-config") != 0 {
+		t.Fatalf("preview after removing speculative decoding: %v", preview)
+	}
+}
+
+func previewDraftArgs(t *testing.T, h *apiHandlers, id uint, request dto.DeployRequest) []string {
+	t.Helper()
+	rec := postJSON(t, h.evaluate, "/api/v1/evaluate", jsonStr(dto.EvaluateRequest{DeployRequest: request, DeploymentID: id}), nil)
+	var preview dto.EvaluateResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &preview) != nil || !preview.OK {
+		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+	return preview.Argv
 }
 
 // Stored text can predate the current parser. It must still open for correction.
@@ -101,6 +122,7 @@ func TestDraftReadsExtraArgKeysWithoutRewritingStoredText(t *testing.T) {
 		{"single key and unknown flag", "vllm", "--max-model-len 8K --block-size 1024", "", "", ""},
 		{"another engine", "sglang", "--speculative-algorithm EAGLE3", "", "", ""},
 		{"malformed user text", "vllm", "--speculative-config '", template, "", keysJSON},
+		{"unrecognized stored engine", "unregistered", "--upstream-option x", "", "", ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			draft, err := h.deploymentDraft(&store.Deployment{Engine: tc.engine, ExtraArgs: tc.args, CatalogSelectionSnapshot: tc.snapshot}, nil)
