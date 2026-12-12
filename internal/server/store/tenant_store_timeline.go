@@ -132,7 +132,8 @@ func (t *TenantStore) eventsUnder(db *gorm.DB, parent string) *gorm.DB {
 // created_at index, and the instance's rows in it come from
 // (instance_uuid, id) (TestRecentLogFollowEntryReadsTheInstancesRecentRows);
 // the kind is kept off (kind, id), which would read every instance's log
-// entries of the span.
+// entries of the span. It reads on the read handle: a report that is
+// dropped takes no turn on the single writer.
 func (t *TenantStore) hasRecentLogFollowEntry(inst *Instance, code string) (bool, error) {
 	since := time.Now().UTC().Add(-instanceLogFollowEntryEvery)
 	ids, empty, err := t.s.historyIDRange(since, time.Time{})
@@ -140,7 +141,7 @@ func (t *TenantStore) hasRecentLogFollowEntry(inst *Instance, code string) (bool
 		return false, err
 	}
 	var recent []InstanceEvent
-	err = t.eventsUnder(t.db(), "deployments").Select("instance_events.id").
+	err = t.eventsUnder(t.reader(), "deployments").Select("instance_events.id").
 		Where("instance_events.instance_uuid = ? AND instance_events.id >= ? AND +instance_events.kind = ? AND instance_events.code = ? AND instance_events.created_at >= ?",
 			inst.UUID, ids.from, EventKindLog, code, since).
 		Limit(1).Find(&recent).Error

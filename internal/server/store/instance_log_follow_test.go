@@ -1,9 +1,12 @@
 package store
 
 import (
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -111,18 +114,66 @@ func TestRecordInstanceLogFollowReturnsAFailedWriteAndBoundsItsRows(t *testing.T
 	}
 }
 
-// The check for a recent entry reads the instance's rows of the last hour by
-// (instance_uuid, id), not the instance's history and not the table.
-func TestRecentLogFollowEntryReadsTheInstancesRecentRows(t *testing.T) {
-	st, err := Open(memdb.DSN(t, "instance_log_follow_plan"), bus.New())
+// The check for a recent entry, as the store runs it: on the read handle, so
+// a report that is dropped queues nothing on the single writer, and by
+// (instance_uuid, id) over the instance's rows of the last hour, not its
+// history and not the table. The statement is the one the store generated,
+// captured as it ran.
+func TestRecentLogFollowEntryReadsTheInstancesRecentRowsOnTheReadHandle(t *testing.T) {
+	st, err := Open(filepath.Join(t.TempDir(), "follow.db"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	rows, err := st.db.Raw(`EXPLAIN QUERY PLAN SELECT instance_events.id FROM instance_events
-		JOIN deployments ON deployments.id = instance_events.deployment_id
-		WHERE deployments.tenant_id = ? AND instance_events.instance_uuid = ? AND instance_events.id >= ? AND +instance_events.kind = ?
-		AND instance_events.code = ? AND instance_events.created_at >= ? LIMIT 1`, 1, "u", 1, EventKindLog, proto.ErrorLogFollowBroken, time.Now()).Rows()
+	if st.reader() == st.db {
+		t.Fatal("fixture: this store has no read handle of its own")
+	}
+	node, err := st.RegisterNode("follow-node", HashToken("a"), "follow-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{Name: "follow", ServedName: "follow", ModelID: 1, NodeID: node.ID, State: "active"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&Instance{UUID: "inst-follow", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning}); err != nil {
+		t.Fatal(err)
+	}
+	report := proto.InstanceLogFollow{UUID: "inst-follow", End: proto.LogtailEnd{Code: proto.ErrorLogFollowBroken, Runtime: "docker", Restarts: 3}}
+	if err := st.RecordInstanceLogFollow(node.ID, report); err != nil {
+		t.Fatal(err)
+	}
+
+	type ran struct {
+		handle string
+		sql    string
+		vars   []any
+	}
+	var checks []ran
+	for handle, db := range map[string]*gorm.DB{"writer": st.db, "reader": st.reader()} {
+		name := "test:log-follow-check-" + handle
+		if err := db.Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+			if sql := tx.Statement.SQL.String(); strings.Contains(sql, "instance_events") && strings.Contains(sql, "instance_uuid") && strings.Contains(sql, "code") {
+				checks = append(checks, ran{handle, sql, append([]any(nil), tx.Statement.Vars...)})
+			}
+		}); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = db.Callback().Query().Remove(name) })
+	}
+	// A second report within the hour: checked and dropped.
+	if err := st.RecordInstanceLogFollow(node.ID, report); err != nil {
+		t.Fatal(err)
+	}
+	if len(checks) != 1 || checks[0].handle != "reader" {
+		t.Fatalf("recent-entry checks ran: %+v, want one, on the read handle", checks)
+	}
+	var writes int64
+	if err := st.db.Raw("SELECT count(*) FROM instance_events WHERE code = ?", proto.ErrorLogFollowBroken).Scan(&writes).Error; err != nil || writes != 1 {
+		t.Fatalf("%d rows after a dropped report (err %v), want 1", writes, err)
+	}
+
+	rows, err := st.reader().Raw("EXPLAIN QUERY PLAN "+checks[0].sql, checks[0].vars...).Rows()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -138,6 +189,6 @@ func TestRecentLogFollowEntryReadsTheInstancesRecentRows(t *testing.T) {
 	}
 	joined := strings.Join(plan, "\n")
 	if !strings.Contains(joined, "SEARCH instance_events USING INDEX idx_instance_events_uuid_id (instance_uuid=? AND id>?)") || strings.Contains(joined, "SCAN") || strings.Contains(joined, "TEMP B-TREE") {
-		t.Fatalf("plan of the recent-entry check:\n%s", joined)
+		t.Fatalf("plan of the recent-entry check\n%s\nis\n%s", checks[0].sql, joined)
 	}
 }
