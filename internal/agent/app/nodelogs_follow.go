@@ -59,22 +59,27 @@ type nodeLogStreamEnd struct {
 }
 
 // next is where the stream after one that started at p and ended at `at`
-// with end starts: after the cursor the source gave; else, when the stream
-// carried entries, at its end; else (it showed nothing) where p was, with a
-// cursor that showed nothing replaced by the time it was learned at, so a
-// cursor the journal no longer takes is not tried forever. No start repeats
-// an entry an earlier stream carried.
+// with end starts: after the cursor the source gave, when it can be one
+// (plausibleCursor); else, when the stream carried entries, at its end; else
+// (it showed nothing) where p was. No start repeats an entry an earlier
+// stream carried.
 func (p NodeLogPosition) next(end nodeLogStreamEnd, at time.Time) NodeLogPosition {
 	switch {
-	case end.cursor != "":
+	case end.cursor != "" && plausibleCursor(end.cursor):
 		return NodeLogPosition{Cursor: end.cursor, at: at}
 	case end.lines > 0:
 		return NodeLogPosition{Since: at}
-	case p.Cursor != "":
-		return NodeLogPosition{Since: p.at}
 	default:
 		return p
 	}
+}
+
+// streamOutcome is how a stream ended beyond what it carried: quick (within
+// the quick-end time of opening), and what the source wrote to its standard
+// error.
+type streamOutcome struct {
+	quick  bool
+	detail string
 }
 
 // nodeLogFollower keeps a node-log stream open for the agent's lifetime. A
@@ -105,10 +110,19 @@ type nodeLogFollower struct {
 	loaded     bool
 	saveFailed bool
 
-	pos      NodeLogPosition
-	quick    int  // quick ends in a row
-	silent   int  // quick ends in a row of streams that wrote nothing at all
-	recorded bool // the quick ends are on record and no stream has lasted since
+	pos   NodeLogPosition
+	quick int // quick ends in a row
+	// What the follower knows about its position being one the source
+	// takes (afterStream). cursorOurs: pos.Cursor came from a stream of this
+	// process. timeTaken: a stream started by a time was answered. silent:
+	// quick ends in a row, of streams that wrote nothing, from a position
+	// neither says so of. testing: the current stream was started without a
+	// position to find out whether held is the reason for them.
+	cursorOurs, timeTaken bool
+	silent                int
+	testing               bool
+	held                  NodeLogPosition
+	recorded              bool // the quick ends are on record and no stream has lasted since
 }
 
 func (f *nodeLogFollower) run(ctx context.Context) {
@@ -128,35 +142,29 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 		}
 		detail := ""
 		if err != nil {
+			// The stream could not be started: the process could not be
+			// forked, or the agent is stopping. That says nothing about the
+			// position, which is kept as it is, in memory and in its file.
 			detail = err.Error()
-			if f.pos != (NodeLogPosition{}) {
-				// The stream could not start. Whatever the reason, a
-				// position it cannot start with must not be tried for good:
-				// the next stream starts as a first one. It may ship the
-				// last 10 entries again; it does not stay silent.
-				f.log.Warn("node log stream could not start; its position is dropped", "err", err)
-				f.pos = NodeLogPosition{}
-				f.savePosition()
-			}
+			f.testing, f.pos = false, f.currentPosition()
 		} else {
 			started := f.pos
 			end := f.ship(ctx, rc, quickEnd, f.lasted, f.shipped)
 			_ = rc.Close()
+			outcome := streamOutcome{quick: time.Since(opened) < quickEnd}
 			if d, ok := rc.(interface{ EndDetail() string }); ok {
-				detail = d.EndDetail()
+				outcome.detail = d.EndDetail()
 			}
-			f.pos = started.next(end, time.Now())
-			if end.spoke || time.Since(opened) >= quickEnd {
-				f.silent = 0
-			} else if f.silent++; f.silent >= nodeLogQuickEnds && f.pos != (NodeLogPosition{}) {
-				// journalctl answers every position it takes, with entries,
-				// a cursor or "-- No entries --". One it says nothing for,
-				// start after start, it does not take: the next stream
-				// starts as a first one.
-				f.log.Warn("node log streams keep ending without a word; the position is dropped", "detail", detail, "starts", f.silent)
-				f.pos, f.silent = NodeLogPosition{}, 0
+			detail = outcome.detail
+			if ctx.Err() != nil {
+				// Cut with the agent: where it got to is all there is to keep.
+				if !f.testing {
+					f.pos = started.next(end, time.Now())
+					f.savePosition()
+				}
+				return
 			}
-			f.savePosition()
+			f.afterStream(started, end, outcome, time.Now())
 		}
 		if ctx.Err() != nil {
 			return
@@ -174,6 +182,65 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 			return
 		}
 	}
+}
+
+// currentPosition is the position the follower holds: held while a stream
+// started without one is testing it.
+func (f *nodeLogFollower) currentPosition() NodeLogPosition {
+	if f.testing {
+		return f.held
+	}
+	return f.pos
+}
+
+// afterStream sets where the next stream starts after one that started at
+// started and ended with end, and saves it.
+//
+// A position is given up only when the source is shown to be what refuses
+// it. The follower does not read the source's words for a refusal (they are
+// another program's text, and differ by version); it reads what the source
+// does. nodeLogQuickEnds streams in a row that end quickly without a line,
+// from a position the follower has no proof the source takes (a cursor read
+// from the file, a time before any start by time was answered), may be a
+// refusal of the position or a journal that cannot be read for a while,
+// which is no reason to lose it. One stream is then started without a
+// position to tell: if that one is answered, the position was the reason
+// and is dropped; if it fails the same way, the position is kept.
+//
+// Giving a position up costs what it stood for: the stream that replaces it
+// is a first one, which shows the last 10 entries, so entries between the
+// position and those 10 are not shipped.
+func (f *nodeLogFollower) afterStream(started NodeLogPosition, end nodeLogStreamEnd, outcome streamOutcome, now time.Time) {
+	answered := end.spoke || !outcome.quick
+	if f.testing {
+		f.testing = false
+		if !answered {
+			// It failed without a position too: the position was not why.
+			f.pos, f.silent = f.held, 0
+			return
+		}
+		f.log.Warn("node log position dropped: the source answers without it and not with it; entries before the latest 10 may be missing", "detail", outcome.detail)
+	}
+	f.pos = started.next(end, now)
+	if f.pos.Cursor != "" && f.pos != started {
+		f.cursorOurs = true
+	}
+	switch {
+	case answered:
+		f.silent = 0
+		if !started.Since.IsZero() {
+			f.timeTaken = true
+		}
+	case started == (NodeLogPosition{}) || started.Cursor != "" && f.cursorOurs || !started.Since.IsZero() && f.timeTaken:
+		// No position, or one the source is known to take.
+	default:
+		if f.silent++; f.silent >= nodeLogQuickEnds {
+			// Start one stream without the position; the file keeps it.
+			f.held, f.pos, f.testing, f.silent = f.pos, NodeLogPosition{}, true, 0
+			return
+		}
+	}
+	f.savePosition()
 }
 
 // lasted is called once a stream has stayed open for the quick-end time.
