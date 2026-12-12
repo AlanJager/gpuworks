@@ -1109,6 +1109,7 @@
     "DEPLOYMENT_START_FAILED": "{{model}} 的部署启动失败，请查看部署列表。",
     "PD_PLACEMENT_UNREADABLE": "无法读取该部署的 PD 放置信息。",
     "PD_PREFILL_UNAVAILABLE": "没有 prefill 实例能接收该请求（{{reason}}），请稍后重试。",
+    "PD_DECODE_UNAVAILABLE": "PD 部署 {{model}} 没有在运行或启动中的 decode 实例，请查看它的 decode 实例。",
     "DISTRIBUTED_NOT_READY": "多机模型 {{model}} 尚未就绪：没有副本的全部 rank 都在在线节点上运行。",
     "DISTRIBUTED_LEADER_OFFLINE": "多机模型 {{model}} 的主节点已离线。",
     "WAKE_REQUEST_ENDED": "模型唤醒期间请求已结束。",

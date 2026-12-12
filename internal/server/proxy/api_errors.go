@@ -116,7 +116,7 @@ var gatewayErrors = map[string]gatewayError{
 	ErrorDeploymentStartFailed:    {http.StatusServiceUnavailable, typeServer, "", "deployment for {model} failed to start; see the deployment list"},
 	ErrorPDPlacementUnreadable:    {http.StatusServiceUnavailable, typeServer, "", "the deployment's PD placement cannot be read"},
 	ErrorPDPrefillUnavailable:     {http.StatusServiceUnavailable, typeServer, "", "no prefill instance could take the request ({reason})"},
-	ErrorPDDecodeUnavailable:      {http.StatusServiceUnavailable, typeServer, "", "PD deployment {model} has prefill instances running but no decode instance that can take requests; see the decode instances of the deployment"},
+	ErrorPDDecodeUnavailable:      {http.StatusServiceUnavailable, typeServer, "", "PD deployment {model} has prefill instances running but no decode instance that is running or starting; see the decode instances of the deployment"},
 	ErrorDistributedNotReady:      {http.StatusServiceUnavailable, typeServer, "", "distributed model {model} is not ready: no replica has every rank running on an online node"},
 	ErrorDistributedLeaderOffline: {http.StatusServiceUnavailable, typeServer, "", "distributed model leader is offline for {model}"},
 	ErrorWakeRequestEnded:         {http.StatusServiceUnavailable, typeServer, "", "the request ended while the model woke"},

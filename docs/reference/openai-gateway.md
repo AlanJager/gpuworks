@@ -316,7 +316,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | 多机部署的 rank 0 所在节点离线 |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | PD 部署的放置信息无法读取 |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | 没有 prefill 实例能接收请求（`params.reason`），带 `Retry-After: 2` |
-| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | PD 部署的 prefill 实例在运行，但没有能接收请求的 decode 实例；查看该部署的 decode 实例（启动中、失败或正在退出），节点连接无需排查 |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | PD 部署有 prefill 实例在已连接的节点上运行（未休眠、未在排空），但没有 decode 实例在运行、启动或唤醒中（失败、已停止或正在退出）；查看该部署的 decode 实例。decode 实例还在启动时回 `MODEL_NOT_READY`，在休眠或唤醒中回 `MODEL_ASLEEP`，prefill 所在节点离线时回 `MODEL_NODE_OFFLINE` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | 等待唤醒期间客户端断开 |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | server 正在停止，带 `Retry-After: 10`，重发即可 |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | 请求带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；key 可能有效，带 `Retry-After: 2`，重发即可，见[认证](#认证) |

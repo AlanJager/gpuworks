@@ -1109,6 +1109,7 @@
     "DEPLOYMENT_START_FAILED": "The deployment for {{model}} failed to start. See the deployment list.",
     "PD_PLACEMENT_UNREADABLE": "The deployment's PD placement cannot be read.",
     "PD_PREFILL_UNAVAILABLE": "No prefill instance could take the request ({{reason}}). Retry shortly.",
+    "PD_DECODE_UNAVAILABLE": "PD deployment {{model}} has no decode instance running or starting. Check its decode instances.",
     "DISTRIBUTED_NOT_READY": "Distributed model {{model}} is not ready: no replica has every rank running on an online node.",
     "DISTRIBUTED_LEADER_OFFLINE": "The leader of distributed model {{model}} is offline.",
     "WAKE_REQUEST_ENDED": "The request ended while the model was waking.",

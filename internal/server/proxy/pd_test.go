@@ -30,6 +30,14 @@ import (
 type portHub struct {
 	mu     sync.Mutex
 	routes map[string]string // "127.0.0.1:port" -> upstream address
+	// offline says the agents have no session: no node is online.
+	offline bool
+}
+
+func (h *portHub) setOffline(offline bool) {
+	h.mu.Lock()
+	h.offline = offline
+	h.mu.Unlock()
 }
 
 func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn, error) {
@@ -41,7 +49,11 @@ func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn,
 	}
 	return net.Dial("tcp", addr)
 }
-func (h *portHub) Online(string) bool     { return true }
+func (h *portHub) Online(string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.offline
+}
 func (*portHub) Reconnecting(string) bool { return false }
 
 // fakePrefill answers like vLLM's NixlConnector producer (evidence

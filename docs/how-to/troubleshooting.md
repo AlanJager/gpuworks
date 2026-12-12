@@ -1338,7 +1338,7 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `agent session did not accept the stream within 5s`） | 节点的会话在 5 秒预算内没有接受这条流（在它的控制通道或数据通道上开流超时）；**可重试**。多见于 agent 刚重连；没有重连、但会话卡住时也会出现 |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE`（`message` 含 `data lane closed under an open stream`） | 请求已经发到节点、还没收到响应时数据通道断开；**可重试**。响应开始返回之后才断开的，客户端看到的是被截断的响应 |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | PD 部署没有可用的 prefill 实例 |
-| 503 | `PD_DECODE_UNAVAILABLE` | PD 部署的 prefill 实例在运行，但没有能接收请求的 decode 实例；看该部署的 decode 实例 |
+| 503 | `PD_DECODE_UNAVAILABLE` | PD 部署的 prefill 实例在已连接的节点上运行，但没有 decode 实例在运行或启动中（失败、已停止或正在退出）；看该部署的 decode 实例 |
 | 502 | `UPSTREAM_UNAVAILABLE` | 到引擎的隧道或连接失败，查节点在线性和引擎日志 |
 | 413 | `REQUEST_TOO_LARGE` | 超过 `--proxy-max-body-bytes`（默认 256 MiB） |
 
