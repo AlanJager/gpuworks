@@ -433,6 +433,8 @@ var remoteCleanupWait = 15 * time.Second
 // clean-up runs even when the install was cancelled) and bounded by
 // remoteCleanupWait; a clean-up that fails or times out is given up, and
 // what it would have removed stays on the host.
+// The command log records it: one
+// warning with the command (so the path left behind) and the reason.
 func cleanUpRemote(ctx context.Context, client *ssh.Client, cmd string) {
 	cleanupCtx, cancel := boundedDetached(ctx, remoteCleanupWait)
 	defer cancel()
