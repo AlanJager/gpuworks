@@ -192,9 +192,9 @@ func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 		t.Skip("load case; set GPUWORKS_TEST_PERF=1 to run")
 	}
 	const (
-		nodes        = 1000
-		ticks        = 120
-		reporting    = 30
+		nodes     = 1000
+		ticks     = 120
+		reporting = 30
 		// Measured on the build machine: 7.3 s of CPU with the machine
 		// quiet, 9 to 11.2 s with it at load 20 to 80; 5.9 MiB a quiet
 		// tick, which does not vary; 126 MiB peak. The CPU budget leaves a
