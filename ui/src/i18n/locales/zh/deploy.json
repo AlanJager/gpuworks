@@ -7,6 +7,7 @@
     "empty": "命令不能为空"
   },
   "apiError": {
+    "PD_DECODE_UNAVAILABLE": "PD 部署 {{model}} 没有能接收请求的 decode 实例，请查看它的 decode 实例。",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "镜像 {{image}} 不支持 dGPU 显存限额，请更换镜像或关闭限额。"
   },
   "noOperations": {

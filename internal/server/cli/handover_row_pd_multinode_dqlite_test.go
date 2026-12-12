@@ -247,7 +247,9 @@ func (c *handoverCluster) freshChat(logf func(format string, args ...any), key, 
 
 // routeLag reports whether err is the gateway's answer for a model its route
 // table does not have yet: 404 MODEL_NOT_FOUND, or 503 MODEL_NOT_READY (no
-// running instance it can reach yet), named by the body's code.
+// running instance it can reach yet) or PD_DECODE_UNAVAILABLE (it reads the
+// prefill instances as running before the decode ones), named by the body's
+// code.
 func routeLag(err error) bool {
 	var status *handoverStatusError
 	if !errors.As(err, &status) {
@@ -264,7 +266,7 @@ func routeLag(err error) bool {
 	switch {
 	case status.code == http.StatusNotFound && body.Error.Code == proxy.ErrorModelNotFound:
 		return true
-	case status.code == http.StatusServiceUnavailable && body.Error.Code == proxy.ErrorModelNotReady:
+	case status.code == http.StatusServiceUnavailable && (body.Error.Code == proxy.ErrorModelNotReady || body.Error.Code == proxy.ErrorPDDecodeUnavailable):
 		return true
 	}
 	return false
