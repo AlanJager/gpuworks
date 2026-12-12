@@ -174,9 +174,8 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
-	// decodeGaveUp: a PD deployment's decode units have all spent their retry
-	// budget and have no instance (pdRoute.decodeGaveUp).
-	decodeGaveUp := false
+	// pdNodes are a PD deployment's instances' nodes, by node ID.
+	var pdNodes map[uint]string
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -240,14 +239,13 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		adm = adm.waiting()
 	}
 	if pd != nil {
-		nodes := map[uint]string{}
+		pdNodes = map[uint]string{}
 		for _, in := range insts {
 			if node, err := p.store.NodeByID(in.NodeID); err == nil {
-				nodes[in.NodeID] = node.UUID
+				pdNodes[in.NodeID] = node.UUID
 			}
 		}
-		candidates = pd.withoutUnroutable(candidates, insts, nodes)
-		decodeGaveUp = pd.decodeGaveUp(insts, nodes)
+		candidates = pd.withoutUnroutable(candidates, insts, pdNodes)
 	}
 	if routable := withoutDraining(candidates, draining); len(routable) < len(candidates) {
 		if len(routable) == 0 {
@@ -286,8 +284,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	// (GWKS-1115). A decode unit with no instance yet, between two attempts
 	// or starting is an ordinary start and stays not ready; a sleeping or
 	// waking one was answered as asleep above. A serving prefill decides
-	// before an offline sibling does.
-	if pd != nil && decodeGaveUp && pd.serving(draining) {
+	// before an offline sibling does. Judged only here, for a request that
+	// is being refused.
+	if pd != nil && pd.serving(draining) && pd.decodeGaveUp(insts, pdNodes) {
 		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
 	}
 	// The engine is up: telling the caller it may still be starting would

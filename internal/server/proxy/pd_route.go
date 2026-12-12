@@ -121,22 +121,30 @@ func (r *pdRoute) serving(draining map[string]bool) bool {
 // budget (planning.AttemptsExhausted), so the controller launches it no more
 // until an operator retries it. A unit with no row yet, one between two
 // attempts and one starting are all still coming. A placement with no
-// decode unit has none coming either. instances are the deployment's rows
-// the request already read; the match is planning.MatchUnits, the
-// controller's own. The budget is planning.UnitAttempts, the controller's
-// in production: a harness that lowers the controller's reads here as not
-// given up yet, which errs on the side of "not ready".
+// decode unit has nothing that gave up. instances are the deployment's rows
+// the request already read; the match is the controller's own
+// (planning.MatchUnits, less the attempts KeptAttempts leaves behind, as its
+// reconcile pass counts them).
+//
+// The budget is planning.UnitAttempts, the default the controller starts
+// from. The controller's live budget is not read here; only tests change it
+// (App.SetControllerRetryPolicy). Under a harness that lowers it the gateway
+// answers "not ready" for a unit the controller has already given up; under
+// one that raises it the gateway answers that the unit gave up at
+// UnitAttempts failures while the controller still retries.
 func (r *pdRoute) decodeGaveUp(instances []store.Instance, nodes map[uint]string) bool {
-	match := planning.MatchUnits(r.placement.UnitsOf(r.mode), instances, nodes, "")
+	match, _ := planning.MatchUnits(r.placement.UnitsOf(r.mode), instances, nodes, "").KeptAttempts(instances)
+	units := 0
 	for _, slot := range match.Slots {
 		if slot.Unit.Role != pdmode.RoleDecode {
 			continue
 		}
+		units++
 		if slot.Inst != nil || !planning.AttemptsExhausted(match.Failed[slot.Key], planning.UnitAttempts) {
 			return false
 		}
 	}
-	return true
+	return units > 0
 }
 
 // admit files a ready instance under its role: decode instances are returned
