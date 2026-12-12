@@ -263,17 +263,103 @@ func TestTwoCausesKeepTheOneHandledFirst(t *testing.T) {
 			t.Fatalf("row = state %q code %q message %q, want failed with the source's account", got.State, got.TransferErrorCode, got.Message)
 		}
 	})
-	// Target first for a model is the controller's: it cancels the copy at
-	// once and the source is not heard
-	// (TestAReleasedModelCopyRecordsOnlyTheSourcesAccount, "the target
-	// knows the cause"). The report alone leaves this row.
-	t.Run("model, target first", func(t *testing.T) {
+	// Target first for a model: the controller cancels the copy when the
+	// report reaches it. A source refusal that returns before that takes
+	// the copy's ordinary ending, and one that returns after it is the
+	// hub's late account; neither replaces the target's cause.
+	t.Run("model, target first, the copy's own ending", func(t *testing.T) {
 		s, mf := peerModelRow(t)
 		if err := s.UpdateModelFileStatus(992, modelFull(mf)); err != nil {
+			t.Fatal(err)
+		}
+		ref := FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID}
+		if err := s.SetModelSyncDownloadRequiredCode(ref, "copy", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		// As when the copy ends with the server's fallback after the
+		// target's report: parked for a retry, with the target's cause.
+		if got := modelRowAfter(t, s, mf); got.State != proto.MFDownloadRequired || got.TransferErrorCode != proto.ErrorPeerTargetDiskFull || got.Message != "no space left on device" {
+			t.Fatalf("row = state %q code %q message %q, want download_required with the target's account", got.State, got.TransferErrorCode, got.Message)
+		}
+	})
+	t.Run("model, target first, the late account", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		if err := s.UpdateModelFileStatus(992, modelFull(mf)); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.KeepModelSourceAccount(ModelFileKey(mf.ID), "copy", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
 			t.Fatal(err)
 		}
 		if got := modelRowAfter(t, s, mf); got.State != proto.MFFailed || got.TransferErrorCode != proto.ErrorPeerTargetDiskFull || got.Message != "no space left on device" {
 			t.Fatalf("row = state %q code %q message %q, want failed with the target's account", got.State, got.TransferErrorCode, got.Message)
 		}
+	})
+}
+
+// KeepModelSourceAccount is one conditional update: it changes the row only
+// when the attempt it names is the one its target left failed without a
+// cause of its own, and only with a code a source gives.
+//
+// go test ./internal/server/store -run '^TestKeepModelSourceAccountChangesOnlyTheRowItExplains$' -count=1
+func TestKeepModelSourceAccountChangesOnlyTheRowItExplains(t *testing.T) {
+	const sourceReason = "send peer model archive: open model-2.safetensors: input/output error"
+	stopped := func(mf *ModelFile, code string) proto.ModelFileStatus {
+		return proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFFailed, TransferID: "copy", Acquisition: proto.ModelAcquirePeer, Message: "the archive stopped arriving", TransferErrorCode: code}
+	}
+	for _, reported := range []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed, ""} {
+		t.Run("recorded over a report of "+reported, func(t *testing.T) {
+			s, mf := peerModelRow(t)
+			if err := s.UpdateModelFileStatus(992, stopped(mf, reported)); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.KeepModelSourceAccount(ModelFileKey(mf.ID), "copy", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+				t.Fatal(err)
+			}
+			if got := modelRowAfter(t, s, mf); got.State != proto.MFDownloadRequired || got.TransferErrorCode != proto.ErrorPeerSourceReadFailed || got.Message != sourceReason || got.TransferID != "copy" {
+				t.Fatalf("row = state %q code %q message %q transfer %q, want download_required with the source's account, retryable", got.State, got.TransferErrorCode, got.Message, got.TransferID)
+			}
+		})
+	}
+	unchanged := func(t *testing.T, s *Store, mf *ModelFile, key, id, code string, wantErr error) {
+		t.Helper()
+		before := *modelRowAfter(t, s, mf)
+		if err := s.KeepModelSourceAccount(key, id, sourceReason, code); !errors.Is(err, wantErr) {
+			t.Fatalf("KeepModelSourceAccount = %v, want %v", err, wantErr)
+		}
+		after := modelRowAfter(t, s, mf)
+		if after.State != before.State || after.TransferErrorCode != before.TransferErrorCode || after.Message != before.Message || after.TransferID != before.TransferID {
+			t.Fatalf("row changed: %q %q %q -> %q %q %q", before.State, before.TransferErrorCode, before.Message, after.State, after.TransferErrorCode, after.Message)
+		}
+	}
+	t.Run("a copy still syncing", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		unchanged(t, s, mf, ModelFileKey(mf.ID), "copy", proto.ErrorPeerSourceReadFailed, nil)
+	})
+	t.Run("another attempt", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		if err := s.UpdateModelFileStatus(992, stopped(mf, proto.ErrorPeerReceiveInterrupted)); err != nil {
+			t.Fatal(err)
+		}
+		unchanged(t, s, mf, ModelFileKey(mf.ID), "an-earlier-copy", proto.ErrorPeerSourceReadFailed, nil)
+		unchanged(t, s, mf, ModelFileKey(mf.ID), "", proto.ErrorPeerSourceReadFailed, nil)
+	})
+	t.Run("a copy that arrived", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		if err := s.UpdateModelFileStatus(992, proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFPresent, TransferID: "copy", Acquisition: proto.ModelAcquirePeer}); err != nil {
+			t.Fatal(err)
+		}
+		unchanged(t, s, mf, ModelFileKey(mf.ID), "copy", proto.ErrorPeerSourceReadFailed, nil)
+	})
+	t.Run("codes a source does not give, and keys that name no row", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		if err := s.UpdateModelFileStatus(992, stopped(mf, proto.ErrorPeerReceiveInterrupted)); err != nil {
+			t.Fatal(err)
+		}
+		for _, code := range []string{"", "PEER_TRANSFER_FAILED", "PEER_SOURCE_DISCONNECTED", "STORAGE_REMOUNTING", "PEER_RELAY_BUSY"} {
+			unchanged(t, s, mf, ModelFileKey(mf.ID), "copy", code, ErrNotASourceCode)
+		}
+		unchanged(t, s, mf, "not-a-key", "copy", proto.ErrorPeerSourceReadFailed, nil)
+		unchanged(t, s, mf, "991-992", "copy", proto.ErrorPeerSourceReadFailed, nil)
+		unchanged(t, s, mf, ModelFileKey(mf.ID+1), "copy", proto.ErrorPeerSourceReadFailed, nil)
 	})
 }

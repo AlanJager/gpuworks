@@ -468,13 +468,19 @@ func (h *Hub) CopyModelPath(ctx context.Context, req proto.ModelSyncCopyRequest)
 	if req.TransferID == "" {
 		req.TransferID = auth.NewUUID()
 	}
+	return h.copyModelPath(ctx, req, h.archiveRelayFor(req.SourceNodeUUID, req.TargetNodeUUID, "model"))
+}
+
+// copyModelPath is CopyModelPath over archiveRelay, the relay the copy may
+// fall back to (nil when there is none).
+func (h *Hub) copyModelPath(ctx context.Context, req proto.ModelSyncCopyRequest, archiveRelay archiveRelay) (proto.ModelSyncCopyResult, error) {
 	ctx, finish := h.beginObservedPeerTransfer(ctx, prepobs.PeerTransferSpec{TransferID: req.TransferID, Kind: "model", Operation: "copy", SourceNodeUUID: req.SourceNodeUUID, TargetNodeUUID: req.TargetNodeUUID, ResourceKey: req.Key})
-	relay := h.observeArchiveRelay(req.TransferID, h.archiveRelayFor(req.SourceNodeUUID, req.TargetNodeUUID, "model"), func() {
+	relay := h.observeArchiveRelay(req.TransferID, archiveRelay, func() {
 		if file, err := h.store.ResolveModelFileKey(req.Key); err == nil {
 			_, _ = h.store.MarkModelSyncWaiting(store.FileRef{ModelID: file.ModelID, StorageID: file.StorageID, NodeID: file.NodeID}, req.TransferID, "Peer relay is busy; waiting to retry the same source.", messages.ErrorPeerRelayBusy)
 		}
 	})
-	result, err := coordinateModelCopy(ctx, req, auth.NewToken(32), h.callNodeForModelSync, relay)
+	result, err := coordinateModelCopy(ctx, req, auth.NewToken(32), h.modelSyncCallKeepingSourceAccount(req), relay)
 	finish(err, result.InProgress)
 	return result, err
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"slices"
 	"strings"
-	"time"
 	"unicode/utf8"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -417,25 +416,6 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 			c.log.Info("peer sync canceled", "model_file", key, "transfer", run.transferID)
 			return
 		}
-		// The target reported the copy failed before the source answered, and
-		// did not know why (releaseTerminalModelSync): the row is the
-		// target's, unless the source's answer is a failure of its own copy.
-		// Then the one write is that account, below; the public download an
-		// automatic copy falls back to is not started from here, as it was
-		// not when the target's report ended the copy. A term that ended
-		// meanwhile writes nothing.
-		if run.awaitsSource.Load() {
-			code := messages.PeerSourceRefusalCode(err)
-			if code == "" || c.releasedRunTermEnded(run) {
-				c.log.Info("peer sync ended by its target's report", "model_file", key, "transfer", run.transferID)
-				return
-			}
-			if run.automatic {
-				c.peerCool.cool(src.node.ID, dstNode.ID, c.now())
-			}
-			_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, boundedModelSyncError(err), code)
-			return
-		}
 		// The target can finish validating and report its terminal state before
 		// the source-side RPC response reaches the controller. That terminal
 		// report releases this run and cancels ctx; treating the resulting
@@ -462,11 +442,6 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
 		return
 	}
-	if run.awaitsSource.Load() {
-		// Released by its target's failure report: there is nothing to
-		// adopt or to wait a confirmation for.
-		return
-	}
 	if result.InProgress {
 		if !c.adoptActiveModelSync(key, run, src, dstMF, result.TransferID) {
 			return
@@ -482,32 +457,6 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 	}
 	retainUntilTargetStatus = true
 	c.armModelSyncConfirmation(key, run, dstMF, src, dstNode, path, -1)
-}
-
-// modelSyncSourceAccountWait is how long a copy whose target reported it
-// failed, without a cause of its own, stays uncancelled for the source's
-// answer: the source refuses its send as soon as its own copy fails, which is
-// what made the target's receiver stop, so the two arrive together. It is a
-// variable so a test can shrink it.
-var modelSyncSourceAccountWait = 5 * time.Second
-
-// awaitModelSourceAccount leaves run, which its target's report released
-// while endings terms had ended, uncancelled for modelSyncSourceAccountWait,
-// then cancels it. A key is released once, so this runs once for a run.
-func (c *Controller) awaitModelSourceAccount(run *modelSyncRun, endings uint64) {
-	run.releasedInTerm = endings
-	if run.awaitsSource.CompareAndSwap(false, true) {
-		time.AfterFunc(modelSyncSourceAccountWait, run.cancel)
-	}
-}
-
-// releasedRunTermEnded reports whether a term ended (cancelAll) since run
-// was released to wait for its source: such a run is not among the runs
-// cancelAll cancels, and a term that began since does not make it current.
-func (c *Controller) releasedRunTermEnded(run *modelSyncRun) bool {
-	c.syncs.mu.Lock()
-	defer c.syncs.mu.Unlock()
-	return c.syncs.endings != run.releasedInTerm
 }
 
 // termEnded reports whether ctx, the term's, is done. The copy loop checks it

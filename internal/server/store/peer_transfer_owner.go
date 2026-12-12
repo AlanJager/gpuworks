@@ -2,6 +2,7 @@ package store
 
 import (
 	"errors"
+	"slices"
 
 	"gorm.io/gorm"
 
@@ -75,11 +76,16 @@ func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code 
 		q = q.Where("transfer_id = ?", id)
 	}
 	updates := map[string]any{"state": proto.MFDownloadRequired, "acquisition": proto.ModelAcquirePeer, "rate_bps": 0, "last_rate_limit": gorm.Expr("CASE WHEN state = ? OR rate_limit > 0 THEN rate_limit ELSE last_rate_limit END", proto.MFSyncing), "rate_limit": 0, "message": message, "transfer_error_code": code}
-	if code == proto.ErrorPeerTransferFailed {
+	if code == proto.ErrorPeerTransferFailed || proto.IsPeerSourceErrorCode(code) {
 		// The fallback says the server does not know why the copy ended; a
 		// target that already reported its failure with a code does, and
-		// its code and reason stay.
+		// its code and reason stay. The source's account of its own copy
+		// explains a target that only saw the archive stop arriving, and
+		// replaces that; a cause the target knows itself stays here too.
 		known := proto.PeerTargetCauseCodes()
+		if code != proto.ErrorPeerTransferFailed {
+			known = slices.DeleteFunc(known, proto.PeerTargetReportYieldsToSource)
+		}
 		updates["message"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN message ELSE ? END", proto.MFFailed, known, message)
 		updates["transfer_error_code"] = gorm.Expr("CASE WHEN state = ? AND transfer_error_code IN ? THEN transfer_error_code ELSE ? END", proto.MFFailed, known, code)
 	}
@@ -113,6 +119,38 @@ func (s *Store) FailImageSyncIfActiveCode(imageID, nodeID uint, id, message, cod
 	res := s.db.Model(&ImageNode{}).Where("image_version_id = ? AND node_id = ? AND state = ? AND transfer_id = ?", imageID, nodeID, ImageStateSyncing, id).Updates(map[string]any{"state": ImageStateFailed, "last_transfer_id": gorm.Expr("CASE WHEN COALESCE(transfer_id, '') <> '' THEN transfer_id ELSE last_transfer_id END"), "transfer_id": "", "rate_bps": 0, "last_rate_limit_kib": gorm.Expr("rate_limit_kib"), "rate_limit_kib": 0, "message": message, "transfer_error_code": code})
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.Bus.PublishChange("image", uintKey(imageID), "node")
+	}
+	return res.Error
+}
+
+// KeepModelSourceAccount records, on the peer model copy id of the model file
+// key that its target already reported failed, the code and reason the
+// copy's source gave for a failure of its own copy
+// (proto.IsPeerSourceErrorCode), when all the target knew was that the copy
+// did not arrive (proto.PeerTargetReportYieldsToSource). The row ends as it
+// does when the source's refusal is handled first: download_required, with
+// the source's code and reason.
+//
+// It is one conditional update and reads nothing: the attempt, the state its
+// target left and the target's code are all in its condition, so a row
+// another attempt owns, a row that was retried, canceled or completed, and a
+// row whose target named a cause of its own are left as they are, whenever
+// the call arrives. It is called only with a code the source's refusal
+// carried, never with one the server decided.
+func (s *Store) KeepModelSourceAccount(key, id, message, code string) error {
+	if !proto.IsPeerSourceErrorCode(code) {
+		return ErrNotASourceCode
+	}
+	parsed, ok := ParseModelFileKey(key)
+	if !ok || parsed.LegacyFormatted || id == "" {
+		return nil
+	}
+	res := s.db.Model(&ModelFile{}).
+		Where("id = ? AND transfer_id = ? AND state = ? AND acquisition = ? AND transfer_error_code IN ?",
+			parsed.ID, id, proto.MFFailed, proto.ModelAcquirePeer, []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}).
+		Updates(map[string]any{"state": proto.MFDownloadRequired, "message": message, "transfer_error_code": code})
+	if res.Error == nil && res.RowsAffected > 0 {
+		s.publishModelFile(parsed.ID, proto.MFDownloadRequired)
 	}
 	return res.Error
 }

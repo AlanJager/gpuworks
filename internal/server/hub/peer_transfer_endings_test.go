@@ -26,6 +26,7 @@ var peerTransferEndingWriters = map[string]int{
 	"FailImageSyncIfActiveCode":        4,
 	"failOwnedImageSync":               4,
 	"KeepImageSourceAccount":           4,
+	"KeepModelSourceAccount":           3,
 }
 
 // peerTransferFailureCode is the classifier whose answer, for an error that
@@ -45,14 +46,14 @@ func TestEveryPeerTransferEndingRecordsItsCode(t *testing.T) {
 		{"controller/modelsync.go", "fallbackModelDownload", "messages.ErrorPeerPublicDownloadUnavailable"},
 		{"controller/modelsync.go", "syncModelWithin", "messages.ErrorPeerSourceUnavailable"},
 		{"controller/modelsync.go", "runModelSync", peerTransferFailureCode + "(err)"},
-		// A run its target's report released: the code the source's refusal
-		// carried (messages.PeerSourceRefusalCode), never empty there.
-		{"controller/modelsync.go", "runModelSync", "code"},
 		{"controller/modelsync_diagnostics.go", "expireModelSyncConfirmation", "messages.ErrorPeerTargetUnconfirmed"},
 		{"controller/modelsync_diagnostics.go", "expireModelSyncConfirmation", "messages.ErrorPeerTransferInterrupted"},
 		{"controller/modelsync_operator.go", "cancelModelSync", "messages.ErrorPeerTransferCanceled"},
 		{"controller/modelsync_operator.go", "cancelModelSync", "messages.ErrorPeerTransferCanceled"},
 		{"controller/modelsync_takeover.go", "takeOverPeerCopy", "messages.ErrorPeerTransferInterrupted"},
+		// The source's late account of a model copy (hub): the code its
+		// refusal carried (messages.PeerSourceRefusalCode), never empty there.
+		{"hub/model_source_account.go", "modelSyncCallKeepingSourceAccount", "code"},
 		// Image copies (hub).
 		{"hub/image_sync.go", "awaitImageConfirmation", "messages.ErrorPeerTargetUnconfirmed"},
 		{"hub/image_sync.go", "failOwnedImageSync", "code"},

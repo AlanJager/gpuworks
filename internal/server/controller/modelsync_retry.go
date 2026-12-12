@@ -38,13 +38,13 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 		switch {
 		case errors.Is(err, messages.ErrPeerRelayBusy):
 			remounts = 0
-			changed, markErr = c.markModelSyncWaiting(key, run, file, messages.PeerRelayBusy().Error(), messages.ErrorPeerRelayBusy)
+			changed, markErr = c.store.MarkModelSyncWaiting(refOf(file), run.transferID, messages.PeerRelayBusy().Error(), messages.ErrorPeerRelayBusy)
 		case errors.As(err, &remount):
 			remounts++
 			if remounts > 1 {
 				return result, remount.Outcome()
 			}
-			changed, markErr = c.markModelSyncWaiting(key, run, file, remount.Error(), proto.ErrorStorageRemounting)
+			changed, markErr = c.store.MarkModelSyncWaiting(refOf(file), run.transferID, remount.Error(), proto.ErrorStorageRemounting)
 		default:
 			return result, err
 		}
@@ -99,19 +99,4 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 			return result, errModelSyncOwnerChanged
 		}
 	}
-}
-
-// markModelSyncWaiting parks run's row as waiting (syncing, with code) for
-// its next attempt, while run is still the registered run of key. The store
-// write turns a row its target already reported failed back to syncing, so
-// it is made under syncs.mu, the lock a release takes: a run its target's
-// report released (releaseTerminalModelSync) no longer drives the row, and
-// parks nothing. changed is false for such a run.
-func (c *Controller) markModelSyncWaiting(key string, run *modelSyncRun, file *store.ModelFile, message, code string) (changed bool, err error) {
-	c.syncs.mu.Lock()
-	defer c.syncs.mu.Unlock()
-	if c.syncs.byKey[key] != run {
-		return false, nil
-	}
-	return c.store.MarkModelSyncWaiting(refOf(file), run.transferID, message, code)
 }
