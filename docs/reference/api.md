@@ -1817,6 +1817,7 @@ PD 请求（`placement.pd`）：单元可以不写 `node_uuid`，写了的单元
   `placement_strategy`、`partition_backend`、`start_timeout_sec`、`health_check_threshold_sec`、`container_resources`；
 - `node_uuids`（多机节点列表）在表单里对应 `distributed_nodes` 控件；自动放置的多机请求在挑不出节点或缺 `placement.tp` 时，错误归到 `placement_mode`；
 - 额外挂载行统一归到 `container_mount_rows`（请求只携带用户新增的挂载，不含行号）；
+- `container_overrides` 里接口没声明的键、类型不对的值和写了两次的键（`REQUEST_FIELD_UNKNOWN`/`REQUEST_FIELD_TYPE`/`REQUEST_FIELD_DUPLICATE`），以及认得出的放错位置的挂载键（`REQUEST_FIELD_MISPLACED`），`field` 与 `params.field` 都是它在请求里的完整路径，例如 `container_overrides.extra_mounts[0].readonly`；创建与编辑对同一请求回 400 和同样的码与路径；
 - `env` 和 `env_unset` 的同名冲突归到 `container_env_rows`，每个冲突变量返回一条错误；
 - docker 参数错误归到 `container_docker_args`，共享内存大小错误归到 `container_shm_gib`；
 - **`field` 为空串的错误不归属任何控件**：启动装配/放置试算等与单个参数无关的失败

@@ -142,8 +142,12 @@ The JSON bodies of management API writes (`POST`, `PUT`, `PATCH`) are read by on
   `TP` are the same field); the keys of a map (such as the variable names of `container_overrides.env`) and of an open field are compared as written. Bodies agents send (below) are not checked.
 - A sub-object with a named type is read by the same rules at every level, such as a deployment's `placement`:
   `placement.nnodes` is answered `REQUEST_FIELD_UNKNOWN`, and `placement.pd.roles.decode.replicas` carries its full path too.
-- Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params` and
-  `container_overrides`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
+  A deployment's `container_overrides` is read the same way: `container_overrides.extra_mounts[0].readonly` is answered
+  `REQUEST_FIELD_UNKNOWN` (it is written `read_only`), and a `container_overrides.env.FLAG` value that is not a string is
+  answered `REQUEST_FIELD_TYPE`; in an edit request the paths start with `deployment.`. Evaluate returns these problems as
+  field errors (`ok: false`); create and edit answer 400 with the same code and path. Stored deployments are read as they
+  are, and the draft echoes only what these fields mean, so writing it back unchanged is still accepted.
+- Fields typed `any`, `map[string]any` or `json.RawMessage` are open (such as a deployment's `quick_params`): the endpoint judges the keys inside them by its own rules. A key in the wrong place is answered
   400 `REQUEST_FIELD_MISPLACED`. The `params.field` value names its path in the request, and `params.use` names the supported field:
   `quick_params.tensor_parallel_size`, for example, is written `placement.tp`, and `quick_params.served_model_name` is written `served_name`.
   If the operation has a dedicated endpoint, `params.use` can give its HTTP method and path, such as `PUT /api/v1/deployments/{id}/yield-policy`.
@@ -266,7 +270,7 @@ This check is included in `make test-unit`.
 
 <!-- translation-source-sha256: f48d1e262baadf4e58cd76b542e243659f052e731b0b0c9089ff9ec9f5f92d51 ## Opaque Fields -->
 
-<!-- translation-source-sha256: af3c2288685cd8e5ddc95333e28a514415e7534555912a673fb2f0eb0b263179 ## Request Bodies -->
+<!-- translation-source-sha256: 8256c1a082c151f2cd040d0f5ed05a726f1ae1f73d84274537d228692e505fc9 ## Request Bodies -->
 
 <!-- translation-source-sha256: 45246930eb15fb28bdee8f1e45cdc066df26656c641684fb62651b59316c2f53 ## Errors -->
 

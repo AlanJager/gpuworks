@@ -888,7 +888,7 @@ Management API request bodies are decoded strictly through one entry point: an u
 
 [Decision record](0114-management-request-body-contract.md) · 2026-12-03
 
-**Status** Accepted, implemented; 2026-12-04 amendment (GWKS-720) not yet implemented
+**Status** Accepted, implemented
 
 ## ADR 0115
 
@@ -1332,7 +1332,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: e31e476283d4a313ba9b611bc87f2aaa093f903c69bba966286af57baff4850a ## ADR 0113 -->
 
-<!-- translation-source-sha256: 2ab6761042e26ae0349da50df8206c7353a7c959b0721ec2d60d7cc3789103a5 ## ADR 0114 -->
+<!-- translation-source-sha256: 512e8a7e64f9117cc24f9f6f66baa490b3e808566d58a774946f8c698499e172 ## ADR 0114 -->
 
 <!-- translation-source-sha256: 56d9667d04f643906be7a793831e30be0f755860d168a3e976142ead0253728a ## ADR 0115 -->
 

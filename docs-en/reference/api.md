@@ -1804,6 +1804,7 @@ Independent request-level checks report their errors together. Request-level fie
   `placement_strategy`, `partition_backend`, `start_timeout_sec`, `health_check_threshold_sec`, and `container_resources`.
 - `node_uuids` (the multi-node list) maps to the `distributed_nodes` control in the form; when an automatic multi-node request cannot pick nodes or lacks `placement.tp`, the error is attributed to `placement_mode`.
 - All additional mount rows map to `container_mount_rows` (the request carries only user-added mounts, without row numbers).
+- A key `container_overrides` does not declare, a value of the wrong type and a key stated twice (`REQUEST_FIELD_UNKNOWN`/`REQUEST_FIELD_TYPE`/`REQUEST_FIELD_DUPLICATE`), and a mount key recognised as misplaced (`REQUEST_FIELD_MISPLACED`), carry their full path in the request as both `field` and `params.field`, for example `container_overrides.extra_mounts[0].readonly`; create and edit answer the same request with 400 and the same code and path.
 - Conflicts between `env` and `env_unset` map to `container_env_rows`, with one error per conflicting variable.
 - Docker argument errors map to `container_docker_args`, and shared memory size errors map to `container_shm_gib`.
 - **Errors with an empty `field` string do not belong to any control**: failures unrelated to an individual parameter, such as launch assembly or placement simulation failures
@@ -3376,7 +3377,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4746449fc90f7cb2d9e16e5561c9f3741478453fa0b9ef38fbeb11182ab55bf9 ### Evaluation Requests and Acquisition Estimates -->
 
-<!-- translation-source-sha256: 9b29326660544fe69f9b222fed369bd8450de62e25117493da73a03e54d767c3 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
+<!-- translation-source-sha256: a8f1e5149bf1f980b881e0aa052d5f2a76704e6f08e8691372a9853aa2c72206 ### Evaluation Field Errors (`errors[]`) and `ok=false` Semantics -->
 
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 

@@ -888,7 +888,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0114-management-request-body-contract.md) · 2026-12-03
 
-**状态** 已接受，已实施；2026-12-04 修订（GWKS-720）尚未实施
+**状态** 已接受，已实施
 
 ## ADR 0115
 
