@@ -387,6 +387,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	launch, err := deploy.Materialize(deploy.MaterializeInput{
 		Engine: engine.Name(), Command: &command, Raw: req.QuickParams, Unset: req.QuickParamsUnset,
 		TemplateArgs: snapshot.ExtraArgs, ExtraArgs: extra, Cards: deployment.DeployTargetCards(node, req.Placement), Base: &base,
+		FieldRoot: "deployment.",
 	})
 	if err != nil {
 		return bad(err)
