@@ -254,3 +254,41 @@ func TestMaterialCleanupKeepsEveryCopyWithoutThePublications(t *testing.T) {
 		t.Fatal("the copies to keep were answered without the publications")
 	}
 }
+
+// GWKS-1107. A digest a published manifest lists as a member identity is
+// never a data candidate: a copy of it that a batch row names and a push
+// held for a majority write goes at the next cleanup, with this member's
+// index row, without a grace (ADR 0148 decision 4).
+//
+//	go test -tags dqlite,linux -count=1 -run TestMaterialCleanupRemovesASecretABatchRowNames ./internal/server/app
+func TestMaterialCleanupRemovesASecretABatchRowNames(t *testing.T) {
+	f := newCopySweepFixture(t)
+	ctx := t.Context()
+	h := f.receiver.holders
+	h.setInterval(10 * time.Minute)
+	body := "holder gate " + enrollmentDirectory + "/server.pem"
+	identity := f.put(t, body)
+	if identity != f.id {
+		t.Fatalf("the copy %s is not the published identity %s", identity, f.id)
+	}
+	if err := os.Chtimes(f.copyPath(identity), time.Now(), time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	h.recordPushedHold(f.invitedKey, identity, time.Now())
+	if err := f.st.InTenant(store.DefaultTenantID).CreateBatchFile(&store.BatchFile{ID: "file-000000000000000000001107", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", Bytes: int64(len(body)), Lines: 1, SHA256: identity}); err != nil {
+		t.Fatal(err)
+	}
+	wanted := materialWanted{Items: []materialsync.Item{{Class: MaterialBatchFile, Key: identity, Path: "batch/file-000000000000000000001107"}}}
+	var c materialCompletion
+	c.remember(wanted)
+	copies := &materialCopySweep{holders: h, clusterID: f.bundle.info.ClusterID, self: 1}
+	if _, err := c.sweepMaterials(ctx, f.st, f.data, wanted, time.Now(), copies); err != nil {
+		t.Fatal(err)
+	}
+	if copied, indexed := f.has(identity); copied || indexed {
+		t.Fatalf("a published identity a batch row names and a push held: copy %v row %v, want both gone", copied, indexed)
+	}
+	if copied, indexed := f.has(f.override); !copied || !indexed {
+		t.Fatalf("the published override: copy %v row %v, want kept", copied, indexed)
+	}
+}

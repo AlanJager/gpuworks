@@ -172,6 +172,7 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 	// loop runs its first cleanup (ADR 0148 decision 1).
 	if enrollment != nil && enrollment.materialReceiver != nil {
 		a.materialHolders.Store(enrollment.materialReceiver.holders)
+		enrollment.materialReceiver.holders.setClosure(r.materialHolderClosure)
 	}
 	if r.holdScheduling {
 		state := BeginDisasterRecovery()

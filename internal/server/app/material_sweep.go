@@ -142,12 +142,19 @@ func (c *materialCompletion) sweepWith(ctx context.Context, st *store.Store, dat
 		}
 	}
 	var keep func(string, time.Time) bool
+	// secret are the master key and member identity digests the
+	// publications and transits list: never a data candidate, so a copy of
+	// one goes at once whatever names it (ADR 0148 decision 4).
+	var secret map[string]bool
 	if copies != nil {
-		if keep, err = copies.keep(ctx, st, dataDir, wanted); err != nil {
+		kept, err := copies.keep(ctx, st, dataDir, wanted)
+		if err != nil {
 			return nil, fmt.Errorf("read the published material manifests: %w", err)
 		}
+		secret = copies.holders.secretDigests(now)
+		keep = func(digest string, at time.Time) bool { return !secret[digest] && kept(digest, at) }
 		found, err := materialCopyCandidates(data, func(digest string) bool { return keep(digest, now) }, func(digest string) bool {
-			return c.derivedKey(digest) || copies.holders.keptCopy(digest)
+			return !secret[digest] && (c.derivedKey(digest) || copies.holders.keptCopy(digest))
 		})
 		if err != nil {
 			return nil, err
@@ -198,7 +205,7 @@ func (c *materialCompletion) sweepWith(ctx context.Context, st *store.Store, dat
 	// a push held it for a majority write since this cleanup began: that
 	// writer counts this member as holding it.
 	stays := func(digest string) bool {
-		return named[digest] || keep(digest, time.Now()) || copies.holders.heldSince(digest, now)
+		return !secret[digest] && (named[digest] || keep(digest, time.Now()) || copies.holders.heldSince(digest, now))
 	}
 	var files, copyPaths, copyDigests []string
 	// The canonical copy of a consumer file this cleanup removes stays until
@@ -216,7 +223,7 @@ func (c *materialCompletion) sweepWith(ctx context.Context, st *store.Store, dat
 		}
 	}
 	for _, name := range decided {
-		if digest, isCopy := materialCopyDigest(name); isCopy && !stays(digest) && !consumerGoes[digest] {
+		if digest, isCopy := materialCopyDigest(name); isCopy && !stays(digest) && (secret[digest] || !consumerGoes[digest]) {
 			copyPaths = append(copyPaths, name)
 			copyDigests = append(copyDigests, digest)
 		}

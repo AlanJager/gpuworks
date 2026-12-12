@@ -41,30 +41,21 @@ type materialCopySweep struct {
 }
 
 // copiesKept answers which canonical copies the cleanup keeps whatever the
-// wanted set says: (b), (c) and (d). The publications are read once, here,
-// end the transits they supersede and are what the holder routes serve
-// until the next cleanup (ADR 0148 decision 1); the transits are read at
-// each call, so a push taken since is kept too.
+// wanted set says: (b), (c) and (d). The publications are read once, here:
+// they end the transits they supersede and replace the recent manifests,
+// so a superseded manifest is served until here and kept no longer (ADR
+// 0148 decision 1); the transits are read at each call, so a push taken
+// since is kept too.
 func (h *materialHolders) copiesKept(ctx context.Context, st materialReaderSource, clusterID, replicas string) (func(digest string, now time.Time) bool, error) {
 	pointers, err := st.AdmittedMaterialManifests(ctx, clusterID)
 	if err != nil {
 		return nil, err
 	}
 	h.observePointers(pointers)
-	published, secrets := map[string]bool{}, map[string]bool{}
-	for _, pointer := range pointers {
-		published[pointer.Digest] = true
-		listed := h.manifestEntries(clusterID, replicas, pointer)
-		for _, entry := range listed.entries {
-			published[entry] = true
-		}
-		for _, secret := range listed.secrets {
-			secrets[secret] = true
-		}
-	}
-	h.rememberPublished(published, secrets)
+	h.cleanedUp(pointers, time.Now())
+	published := h.listedBy(clusterID, replicas, pointers)
 	return func(digest string, now time.Time) bool {
-		if published[digest] {
+		if published.served[digest] {
 			return true
 		}
 		h.mu.Lock()

@@ -535,7 +535,7 @@ func verifyRemoteMaterialReplica(ctx context.Context, client *http.Client, endpo
 	if response.StatusCode != http.StatusOK {
 		// As in the HEAD probe: a refusal the receiver labels as made before
 		// reading any byte is an unavailable peer, not a replica that differs.
-		return newMaterialReceiverStatus(response, fmt.Sprintf("remote material read did not return current bytes: HTTP %d", response.StatusCode))
+		return newMaterialHolderStatus(response, fmt.Sprintf("remote material read did not return current bytes: HTTP %d", response.StatusCode))
 	}
 	if response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.ContentLength != size {
 		return errors.New("remote material member or length does not match")
@@ -583,7 +583,7 @@ func probeRemoteMaterialReplica(ctx context.Context, client *http.Client, endpoi
 	if response.StatusCode != http.StatusOK {
 		// Keep the receiver's own account of a refusal: one it labels as made
 		// before reading any byte is an unavailable peer, not missing bytes.
-		return newMaterialReceiverStatus(response, fmt.Sprintf("remote material probe did not confirm current bytes: HTTP %d", response.StatusCode))
+		return newMaterialHolderStatus(response, fmt.Sprintf("remote material probe did not confirm current bytes: HTTP %d", response.StatusCode))
 	}
 	if response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) || response.Header.Get("X-Gpuworks-Material-Digest") != digest || response.Header.Get("Cache-Control") != "no-store" || response.ContentLength != size {
 		return errors.New("remote material probe did not confirm current bytes")

@@ -183,7 +183,7 @@ func openRemoteMemberMaterial(ctx context.Context, client *http.Client, endpoint
 		return refuse(errors.New("remote material peer identity was not verified"))
 	}
 	if response.StatusCode != http.StatusOK {
-		return refuse(newMaterialReceiverStatus(response, fmt.Sprintf("remote material read did not return the bytes: HTTP %d", response.StatusCode)))
+		return refuse(newMaterialHolderStatus(response, fmt.Sprintf("remote material read did not return the bytes: HTTP %d", response.StatusCode)))
 	}
 	if response.Header.Get("X-Gpuworks-Material-Member") != fmt.Sprint(expectedMemberID) {
 		return refuse(errors.New("remote material read answered for another member"))

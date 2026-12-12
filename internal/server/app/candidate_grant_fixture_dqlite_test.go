@@ -44,6 +44,10 @@ type candidateGrantFixture struct {
 	down   [3]atomic.Bool
 	mu     sync.Mutex
 	before func()
+	// served, when set, runs after a member's holder answered a batch read
+	// and before that answer reaches the caller: whatever it changes, the
+	// answer does not see, and the caller's next step does.
+	served func()
 	// intercept, when set, sees every request to a fixture's member
 	// endpoints first: index is the member, and an answer of true means it
 	// has handled the request.
@@ -255,10 +259,21 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 			if r.Method == http.MethodPost && r.URL.Path == materialBatchPath {
 				f.requests.Add(1)
 				f.mu.Lock()
-				before := f.before
+				before, served := f.before, f.served
 				f.mu.Unlock()
 				if before != nil {
 					before()
+				}
+				if served != nil {
+					answer := httptest.NewRecorder()
+					handler.ServeHTTP(answer, r)
+					served()
+					for key, values := range answer.Header() {
+						w.Header()[key] = values
+					}
+					w.WriteHeader(answer.Code)
+					_, _ = w.Write(answer.Body.Bytes())
+					return
 				}
 			}
 			handler.ServeHTTP(w, r)
@@ -347,13 +362,13 @@ func (f *candidateGrantFixture) publish(t *testing.T, ctx context.Context, sourc
 	if err := f.stores[0].DB().WithContext(ctx).Create(&pointer).Error; err != nil {
 		t.Fatal(err)
 	}
-	f.readPublications(t)
 	return pointer
 }
 
-// readPublications has every member's holder routes take the publications
-// as its next cleanup would read them, the set they serve from (ADR 0148
-// decision 1).
+// readPublications runs every member's cleanup read of the publications:
+// it ends the transits they supersede and takes the secrets they list. The
+// holder routes serve publications from each request's own read, so a new
+// pointer needs no cleanup to be served (ADR 0148 decision 1).
 func (f *candidateGrantFixture) readPublications(t *testing.T) {
 	t.Helper()
 	clusterID := f.expected().ClusterID

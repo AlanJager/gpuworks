@@ -171,6 +171,11 @@ func TestNativeAMemberFetchesABatchFileFromTheNextHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	b.set(&b.full, 2, false)
+	// The file's row is committed and each holder's next derivation wants
+	// it: a hold is served to its pusher alone until then (ADR 0148
+	// decision 1).
+	b.want(0, digest)
+	b.want(1, digest)
 	target := filepath.Join(t.TempDir(), "input")
 	// Member 0 lost its copy: member 2 skips it for member 1.
 	if err := os.Remove(b.canonical(0, digest)); err != nil {

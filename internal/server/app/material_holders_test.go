@@ -3,6 +3,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
@@ -12,6 +13,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -37,6 +39,54 @@ type holderGateFixture struct {
 	invitedAt                      time.Time
 	manifest, override, master, id string
 	data                           string
+	expected                       store.ClusterIdentity
+	files                          []MaterialFile
+}
+
+// republish builds the seed's next manifest, which lists a new file of
+// class besides the files of the last, and answers its bytes, digest and
+// the new file's digest. Neither its bytes nor its pointer are stored.
+func (f *holderGateFixture) republish(t *testing.T, class MaterialClass, name string) (raw []byte, digest, file string) {
+	t.Helper()
+	body := []byte("holder gate " + name)
+	full := filepath.Join(f.data, name)
+	if err := os.MkdirAll(filepath.Dir(full), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(full, body, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	f.files = append(f.files, MaterialFile{Class: class, Path: full, SHA256: materialTestDigest(body), Bytes: int64(len(body))})
+	// A manifest lists its files as the inventory orders them: by class,
+	// then by path.
+	slices.SortFunc(f.files, func(a, b MaterialFile) int {
+		return cmp.Or(strings.Compare(string(a.Class), string(b.Class)), strings.Compare(a.Path, b.Path))
+	})
+	local, err := persistLocalMaterialInventory(t.Context(), f.data, f.st, 1, MaterialInventory{Files: f.files})
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err = buildMaterialManifest(f.data, MaterialInventory{Classes: requiredMaterialClasses, Files: f.files}, local, f.expected, 1, f.seedKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return raw, materialTestDigest(raw), materialTestDigest(body)
+}
+
+// point commits digest as the seed's published manifest.
+func (f *holderGateFixture) point(t *testing.T, digest string, raw []byte) {
+	t.Helper()
+	if err := f.st.DB().Model(&store.MaterialManifestRecord{}).Where("source_member_id = ?", 1).Updates(map[string]any{"digest": digest, "bytes": int64(len(raw))}).Error; err != nil {
+		t.Fatal(err)
+	}
+}
+
+// keep stores raw as this member's copy of the manifest digest.
+func (f *holderGateFixture) keep(t *testing.T, digest string, raw []byte) {
+	t.Helper()
+	if _, err := persistLocalMaterialBytes(t.Context(), f.data, f.st, 1, digest, raw); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func newHolderGateFixture(t *testing.T) *holderGateFixture {
@@ -151,7 +201,7 @@ func newHolderGateFixture(t *testing.T) *holderGateFixture {
 		files = append(files, MaterialFile{Class: file.class, Path: full, SHA256: materialTestDigest(body), Bytes: int64(len(body))})
 	}
 	f.override, f.master, f.id = files[0].SHA256, files[1].SHA256, files[2].SHA256
-	f.data = data
+	f.data, f.expected, f.files = data, expected, files
 	local, err := persistLocalMaterialInventory(t.Context(), data, st, 1, MaterialInventory{Files: files})
 	if err != nil {
 		t.Fatal(err)
@@ -265,8 +315,8 @@ func TestMaterialHoldersAdmitByAdmissionAndMembership(t *testing.T) {
 // agent override, and nothing else: the master key and the identity the
 // manifest lists, even when a wanted set names them, a digest of no class
 // and a revoked member's manifest are forbidden alike. The publications are
-// the ones the last cleanup read; a request reads no database (ADR 0148
-// decision 1).
+// the ones the request's own admission statement read, so a revocation
+// takes effect at the next request, with no cleanup (ADR 0148 decision 1).
 //
 //	go test -tags dqlite,linux -count=1 -run TestMaterialHoldersServeOnlyWantedAndPublishedTrustRoots ./internal/server/app
 func TestMaterialHoldersServeOnlyWantedAndPublishedTrustRoots(t *testing.T) {
@@ -275,23 +325,17 @@ func TestMaterialHoldersServeOnlyWantedAndPublishedTrustRoots(t *testing.T) {
 	logo := strings.Repeat("c", 64)
 	h.rememberWanted(materialWanted{Items: []materialsync.Item{{Class: MaterialModelLogo, Key: logo, Path: "model-logos/" + logo + ".png"}}})
 	clusterID := f.bundle.info.ClusterID
-	cleanup := func(st materialReaderSource) error {
-		_, err := h.copiesKept(t.Context(), st, clusterID, f.receiver.root)
-		return err
-	}
+	// serves classifies digests as a request of the joiner does: against
+	// the publications its admission statement reads.
 	serves := func(digests ...string) *materialReadRefusal {
-		return h.servable(f.invitedKey, digests)
+		t.Helper()
+		reader, err := f.st.ClusterMaterialReaderForVerifiedKey(t.Context(), clusterID, f.invitedKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return h.servable(f.invitedKey, h.publishedOf(clusterID, f.receiver.root, reader.Publications), digests)
 	}
-	// Before any cleanup has read the publications, only the wanted set.
-	if refusal := serves(logo); refusal != nil {
-		t.Fatalf("a wanted key before the first cleanup: %v", refusal)
-	}
-	if refusal := serves(f.override); refusal != errMaterialReadForbidden {
-		t.Fatalf("an agent override before the first cleanup: %v, want forbidden", refusal)
-	}
-	if err := cleanup(f.st); err != nil {
-		t.Fatal(err)
-	}
+	// No cleanup has run: the publications are served all the same.
 	for _, digests := range [][]string{{logo}, {f.manifest}, {f.override}, {logo, f.manifest, f.override}} {
 		if refusal := serves(digests...); refusal != nil {
 			t.Fatalf("%v: %v, want served", digests, refusal)
@@ -315,19 +359,8 @@ func TestMaterialHoldersServeOnlyWantedAndPublishedTrustRoots(t *testing.T) {
 			t.Fatalf("a %s: %v, want forbidden", name, refusal)
 		}
 	}
-	// A cleanup whose read failed leaves the publications the last one
-	// read; no request turns into a read of its own.
-	if err := cleanup(failingMaterialReaders{errors.New("database stalled")}); err == nil {
-		t.Fatal("a cleanup over a stalled database read its publications")
-	}
-	if refusal := serves(f.override); refusal != nil {
-		t.Fatalf("an agent override after a failed cleanup read: %v", refusal)
-	}
-	// A revocation takes effect at the next cleanup's read.
+	// A revocation takes effect at the next request.
 	if err := f.st.DB().Model(&store.ClusterAdmission{}).Where("key_fingerprint = ?", f.seedKey).Update("revoked_at", time.Now().UTC()).Error; err != nil {
-		t.Fatal(err)
-	}
-	if err := cleanup(f.st); err != nil {
 		t.Fatal(err)
 	}
 	for _, digest := range []string{f.manifest, f.override} {
@@ -348,8 +381,8 @@ func TestMaterialReadRefusalsAnswerWithTheirCodes(t *testing.T) {
 	}{
 		{errMaterialReadForbidden, http.StatusForbidden, messages.ErrorMaterialReadForbidden, "", ""},
 		{errMaterialReadBusy, http.StatusTooManyRequests, "", "", strconv.Itoa(int(materialHolderRetryAfter / time.Second))},
-		{errMaterialReadNotReady, http.StatusServiceUnavailable, "", materialRefusalInterrupted, ""},
-		{errMaterialReadNoAnswer, http.StatusServiceUnavailable, "", materialRefusalInterrupted, ""},
+		{errMaterialReadNotReady, http.StatusServiceUnavailable, "", materialRefusalAuthorization, ""},
+		{errMaterialReadNoAnswer, http.StatusServiceUnavailable, "", materialRefusalAuthorization, ""},
 	} {
 		w := httptest.NewRecorder()
 		tc.refusal.write(w)
