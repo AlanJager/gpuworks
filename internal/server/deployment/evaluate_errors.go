@@ -178,12 +178,10 @@ func validateMountRowRequest(req *dto.DeployRequest, reservedTargets []string) e
 // does not have. A row only names it by id, so a model deleted after the form
 // listed it would otherwise surface as a launch that waits for it forever.
 func (s *Service) ValidateMountModels(req *dto.DeployRequest) error {
-	rows, err := requestExtraMounts(req)
-	if err != nil {
-		// Not this check's to report: the request's own read refuses it
-		// (ValidateRequestContainerOverrides).
-		return nil
-	}
+	// Overrides the request's own read refuses state no rows here: reporting
+	// them is that read's (ValidateRequestContainerOverrides), not this
+	// check's.
+	rows, _ := readableExtraMounts(req)
 	for _, id := range (deploy.ContainerOverrides{ExtraMounts: rows}).ModelMountIDs() {
 		if _, err := s.d.Store.GetModel(id); errors.Is(err, store.ErrNotFound) {
 			return productError(messages.ErrorMountModelNotFound, fmt.Sprintf("mounted model %d does not exist", id), map[string]any{"model_id": id})
@@ -199,6 +197,17 @@ func (s *Service) ValidateMountModels(req *dto.DeployRequest) error {
 func requestExtraMounts(req *dto.DeployRequest) ([]deploy.ContainerMount, error) {
 	overrides, err := readRequestContainerOverrides(req.ContainerOverrides, "")
 	return overrides.ExtraMounts, err
+}
+
+// readableExtraMounts is requestExtraMounts for a check that judges the rows
+// and leaves a refused read to be reported by the read itself: ok is false,
+// with no rows, when the request's container_overrides cannot be read.
+func readableExtraMounts(req *dto.DeployRequest) (rows []deploy.ContainerMount, ok bool) {
+	rows, err := requestExtraMounts(req)
+	if err != nil {
+		return nil, false
+	}
+	return rows, true
 }
 
 // mountRowTargets lists the container targets the deployment itself owns: the
