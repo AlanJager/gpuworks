@@ -7,8 +7,8 @@ package deploy
 
 import (
 	"slices"
+	"strings"
 
-	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/kvbackend"
 	"gpuworks.ai/gpuworks/pkg/localization"
 )
@@ -89,13 +89,23 @@ type KVBackendProfile struct {
 	PDRoles  []string `json:"pd_roles"`
 }
 
-// kvBackendProfiles lists the engine's selectable rows that run on vendor;
-// an empty vendor (no target yet) lists them all. Backend.Supports is the
-// same predicate the launch gate (validateKVBackendTarget) applies.
+// kvBackendRunsOn is the one answer to "may a launch on this vendor use this
+// backend", read by the launch gate (validateKVBackendTarget), the profile's
+// backend list (kvBackendProfiles) and its parameters (kvParamsForTarget).
+// A blank vendor is a target not known yet (evaluate with no node, automatic
+// placement): like accelerator.Supports it is allowed, and the assigned
+// target is checked after placement. Any other vendor is asked of the row,
+// so one the platform does not recognise runs nothing with a vendor list.
+func kvBackendRunsOn(row kvbackend.Backend, vendor string) bool {
+	return strings.TrimSpace(vendor) == "" || row.Supports(vendor)
+}
+
+// kvBackendProfiles lists the engine's selectable rows that run on vendor
+// (kvBackendRunsOn); no target yet lists them all.
 func kvBackendProfiles(engine, vendor string) []KVBackendProfile {
 	var out []KVBackendProfile
 	for _, row := range selectableKVBackends(engine) {
-		if vendor != "" && !row.Supports(vendor) {
+		if !kvBackendRunsOn(row, vendor) {
 			continue
 		}
 		out = append(out, KVBackendProfile{ID: row.ID, Label: row.Label, Replaces: nonNil(row.Replaces), PDRoles: nonNil(row.PDRoles)})
@@ -114,15 +124,15 @@ func kvBackendProfiles(engine, vendor string) []KVBackendProfile {
 //   - the selector lists the backends kv_backends lists, and is not
 //     published when there is none.
 //
-// An unknown target (no vendor yet) and an engine with no backend rows keep
-// the whole dictionary. The profile's slices and map are replaced, never
+// A target not known yet (a blank vendor) and an engine with no backend rows
+// keep the whole dictionary. The profile's slices and map are replaced, never
 // written through: they are the engine's.
 func kvParamsForTarget(p Profile, vendor string) Profile {
-	if accelerator.NormalizeVendor(vendor) == "" {
+	if strings.TrimSpace(vendor) == "" {
 		return p
 	}
 	drop := map[string]struct{}{}
-	if native, ok := kvBackends.registry.Resolve(p.Name, ""); ok && !native.Supports(vendor) {
+	if native, ok := kvBackends.registry.Resolve(p.Name, ""); ok && !kvBackendRunsOn(native, vendor) {
 		drop[paramKVOffloadingSize] = struct{}{}
 		for grew := true; grew; {
 			grew = false

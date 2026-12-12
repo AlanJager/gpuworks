@@ -348,3 +348,29 @@ test("a cloned draft keeps its yield policy, and an edit never states a yield po
   assert.ok(plain);
   assert.equal("yield_policy" in plain, false);
 });
+
+// GWKS-546: a target whose profile publishes no KV tier keys (the engine's
+// own tiers do not run there) gives the form no control for a tier an older
+// deployment still stores. The edit removes it the way it removes any stored
+// key the form no longer states: it is not sent and is named in
+// quick_params_unset, so the server can take the edit. The form applies no
+// rule about vendors or tiers; it reads the profile it was given.
+test("a stored KV tier the target's profile no longer publishes is unset by an edit", () => {
+  const tierKeys = ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir", "kv_offload_read_threads", "kv_offload_write_threads", "kv_disk_limit_gib", "kv_offload_backend"];
+  const withoutTiers = { ...vllm, param_specs: (vllm.param_specs ?? []).filter((spec) => !tierKeys.includes(spec.key)), kv_backends: [] } as EngineProfile;
+  assert.ok((vllm.param_specs ?? []).some((spec) => spec.key === "kv_offloading_size"), "the fixture profile publishes the tier");
+  const stored = { ...manualDraft, target_vendor: "ascend", quick_params: { ...manualDraft.quick_params, kv_offloading_size: 8, kv_disk_offload: true, shared_kv_dir: "/mnt/kv" } };
+  const values = draftToFormValues(stored, withoutTiers);
+  const edit = editPayload(values, [], withoutTiers, [], { request: stored, locked: identity }) as Record<string, unknown>;
+  const quick = edit.quick_params as Record<string, unknown>;
+  const unset = edit.quick_params_unset as string[];
+  for (const key of ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir"]) {
+    assert.ok(!(key in quick), `${key} is not sent`);
+    assert.ok(unset.includes(key), `${key} is unset`);
+  }
+  assert.equal(quick.max_model_len, 8192, "the rest of the stored configuration is restated");
+  // With the tiers published the same stored row is restated, not removed.
+  const kept = editPayload(draftToFormValues(stored, vllm), [], vllm, [], { request: stored, locked: identity }) as Record<string, unknown>;
+  assert.equal((kept.quick_params as Record<string, unknown>).kv_offloading_size, 8);
+  assert.ok(!((kept.quick_params_unset as string[] | undefined) ?? []).includes("kv_offloading_size"));
+});

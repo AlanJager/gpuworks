@@ -77,7 +77,7 @@ A new declaration needs evidence from real hardware: the item's `note` states th
 
 <!-- translation-source-sha256: 1e303586638afa7c6565697fdbc25a7851de81c064cf2a0100a003df4d076624 ## Backend model -->
 
-<!-- translation-source-sha256: e6b319f8c014a9c4793c436f6ec1503b828d1fb64fc99916349a2fd13b3946fe ## Where each part lives -->
+<!-- translation-source-sha256: 2ccc8000c8120bc4347df671351d7f818cbb7e9b90b6808f12121686d0bd9921 ## Where each part lives -->
 
 <!-- translation-source-sha256: d4637605e33465fb2541c017e28c788b0b3f5daf22b015d238ac0673dfb90800 ## What an image declares about the native tiers -->
 

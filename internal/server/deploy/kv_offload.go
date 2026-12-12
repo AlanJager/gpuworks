@@ -131,11 +131,8 @@ func validateKVBackendTarget(engine string, f requestedTopology, p Params) error
 	if !ok {
 		return nil // validateKVBackend refuses an unknown id
 	}
-	// An empty vendor is a target not known yet (evaluate with no node,
-	// automatic placement): like accelerator.Supports and the profile's card
-	// list, the gate allows it, and the assigned target is checked after
-	// placement.
-	if strings.TrimSpace(p.Vendor) != "" && !row.Supports(p.Vendor) {
+	// The profile's backend list and parameters read the same predicate.
+	if !kvBackendRunsOn(row, p.Vendor) {
 		return messages.NewProductError(messages.ErrorKVOffloadBackendUnsupportedOnTarget,
 			fmt.Sprintf("KV offload backend %s does not run on %s", row.ID, accelerator.VendorBrand(p.Vendor)),
 			map[string]any{"backend": row.ID, "vendor": accelerator.VendorBrand(p.Vendor)})
