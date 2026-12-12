@@ -367,14 +367,21 @@ func refuseFieldOwnedParams(raw map[string]any) error {
 // (the draft an edit starts from): without the keys a field of the request
 // states instead (fieldOwnedParams), which the request would be refused for
 // and which the edit keeps from the stored configuration (MaterializeInput.
-// Base). The map is a copy; nil stays nil.
+// Base), and without the keys nothing reads (launchConfigKeys), which a row
+// written before requests were refused for them may still hold: the draft
+// states what the row means, so sent back unchanged it is accepted (ADR 0114
+// decision 6). The map is a copy; nil stays nil.
 func RequestQuickParams(stored map[string]any) map[string]any {
 	if stored == nil {
 		return nil
 	}
+	known := launchConfigKeys()
 	out := make(map[string]any, len(stored))
 	for key, value := range stored {
-		if _, owned := fieldOwnedParams[strings.TrimSpace(key)]; !owned {
+		if _, owned := fieldOwnedParams[strings.TrimSpace(key)]; owned {
+			continue
+		}
+		if _, read := known[key]; read {
 			out[key] = value
 		}
 	}

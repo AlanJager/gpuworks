@@ -128,6 +128,9 @@ func materialize(in MaterializeInput, legacy bool) (Materialized, error) {
 		if err := refuseFieldOwnedParams(in.Raw); err != nil {
 			return Materialized{}, err
 		}
+		if err := refuseUnknownQuickParams(in.Raw); err != nil {
+			return Materialized{}, err
+		}
 	}
 	// vLLM's speculative method names typed or templated for SGLang take
 	// SGLang's names, the same renames a stored configuration gets.
