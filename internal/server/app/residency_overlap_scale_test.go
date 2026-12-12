@@ -183,9 +183,10 @@ func countRowsRead(t *testing.T, st *store.Store) *rowsRead {
 // process beside the control plane. Before the rows were kept between ticks
 // every tick read and decoded all 6000 rows, several times each budget.
 //
-// It is a load case, gated like the fleet perf cases:
+// It is a load case, gated like the fleet perf cases and run with them in
+// the nightly l2-fleet-redeploy-churn job:
 //
-//	GPUWORKS_TEST_PERF=1 go test -count=1 ./internal/server/app -run '^TestTheOverlapLookOfASharingFleetAtScale$' -v
+//	make test-residency-overlap-scale
 func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
 		t.Skip("load case; set GPUWORKS_TEST_PERF=1 to run")
@@ -194,9 +195,14 @@ func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 		nodes        = 1000
 		ticks        = 120
 		reporting    = 30
-		cpuBudget    = 30 * time.Second
-		allocBudget  = 12 << 20
-		memoryBudget = 400 << 20
+		// Measured on the build machine: 7.3 s of CPU with the machine
+		// quiet, 9 to 11.2 s with it at load 20 to 80; 5.9 MiB a quiet
+		// tick, which does not vary; 126 MiB peak. The CPU budget leaves a
+		// slower, shared CI runner under twice the loaded measurement; the
+		// other two a third and a half over theirs.
+		cpuBudget    = 20 * time.Second
+		allocBudget  = 8 << 20
+		memoryBudget = 200 << 20
 	)
 	f := newSharingFleet(t, nodes)
 	if f.instances != 3*nodes || f.deployments != 3*nodes {

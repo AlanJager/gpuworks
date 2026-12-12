@@ -208,7 +208,6 @@ func TestKeptInstancesAgeOutAndFollowTheDeploymentsAskedFor(t *testing.T) {
 	if held != 0 {
 		t.Fatalf("%d rows kept after asking for none", held)
 	}
-	kept.Forget()
 }
 
 // A read that fails keeps what the last read kept and says so: nothing is

@@ -64,7 +64,7 @@ A local build does not update public image tags; check the [publication record](
 
 These tests measure elapsed time (wall-clock time) and resource consumption. They are excluded from the default test suite and explicitly enabled with `GPUWORKS_TEST_PERF=1`.
 Here, fleet means a test cluster running agents in bulk; churn means repeated cycles of deployment, image pulling, entering running, and deletion.
-The two multi-process tests referenced by CI have Make targets. Run the others directly with `go test`. Full commands, including `-tags`, `-timeout`, and scaling variables, are in the comments of each test function:
+The tests referenced by CI have Make targets. Run the others directly with `go test`. Full commands, including `-tags`, `-timeout`, and scaling variables, are in the comments of each test function:
 
 | Entry Point | Test | What It Measures |
 |---|---|---|
@@ -75,6 +75,7 @@ The two multi-process tests referenced by CI have Make targets. Run the others d
 | `go test` (see the test comments) | `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` in `internal/server/store` | A 200-model batch deletion beside concurrent heartbeats: in every round the transaction holds the writer connection (BEGIN to COMMIT) for no more than the batch-operation rules' 100 ms, and heartbeats take no more than 100 ms plus a heartbeat's time with no batch; the database is on disk |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | The same log center load, with the server and fleet in separate processes |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` data plane: server process + multi-GPU fleet (streaming fake engines) + streaming clients. Reports req/s, TTFT/E2E, server CPU core usage and memory, server CPU per request, and replica distribution. The make target runs 1000 clients for 30 s by default. Use `GPUWORKS_GATEWAY_*` to adjust the workload configuration; see the baseline in `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
+| `make test-residency-overlap-scale` | `TestTheOverlapLookOfASharingFleetAtScale` in `internal/server/app` | The residency arbiter's look, every tick, at the cards charged more than they hold, in process: 1000 nodes, 3000 deployments that share cards, 3000 instances, 120 ticks. Asserts the rows each tick reads into Go (none when nothing was written) and the budgets for the looks' CPU (20 s), the allocation of a tick with nothing written (8 MiB) and the process's peak RSS (200 MiB) |
 
 Fleet tests use 1000 agents by default, half of which repeatedly cycle through deployment → image pulling → running → deletion. The database writes to disk
 to measure the real cost of writes; `:memory:` does not perform fsync (synchronizing data to disk), so it cannot measure this overhead. The tests assert that:
@@ -568,7 +569,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 
-<!-- translation-source-sha256: e51a7efca10d6542f3ba712e63f0ddee60bb9cf02af942428729ef828901ec18 ## Load Tests (Outside the Default Suite) -->
+<!-- translation-source-sha256: 5353c275508d90341d0036ca359bbbd598d12e391aeafd2988dd1006952eb891 ## Load Tests (Outside the Default Suite) -->
 
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
 

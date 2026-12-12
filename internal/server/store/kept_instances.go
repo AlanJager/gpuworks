@@ -31,9 +31,10 @@ type KeptInstances struct {
 	// a test sets its own).
 	now func() time.Time
 
-	// mu guards rows and out, and is held for the whole of a read: reads
-	// come from one loop, and a second one waits for the first's answer
-	// instead of reading the same rows beside it.
+	// mu guards rows and out, and is not held while the database is read: a
+	// read takes what is kept, reads, and stores what it found. Reads come
+	// from one loop; of two at once the later store wins, and a row it kept
+	// at an older version is found moved by the next read.
 	mu   sync.Mutex
 	rows map[uint]keptInstance
 	// out is rows as the last read answered them, newest first.
@@ -60,13 +61,6 @@ func NewKeptInstances(maxAge time.Duration) *KeptInstances {
 	return &KeptInstances{maxAge: maxAge, now: elapsedClock, rows: map[uint]keptInstance{}}
 }
 
-// Forget drops every kept row; the next read reads them all.
-func (k *KeptInstances) Forget() {
-	k.mu.Lock()
-	k.rows, k.out = map[uint]keptInstance{}, nil
-	k.mu.Unlock()
-}
-
 // instanceReadChunk bounds the ids of one statement that reads rows again.
 const instanceReadChunk = 500
 
@@ -83,13 +77,14 @@ const instanceReadChunk = 500
 // as last time; they are shared with kept and only to be read.
 func (s *Store) SharingInstancesKept(kept *KeptInstances, ids []uint) (rows []Instance, readAgain []uint, changed bool, err error) {
 	kept.mu.Lock()
-	defer kept.mu.Unlock()
+	had, last := kept.rows, kept.out
+	kept.mu.Unlock()
 	asked := make(map[uint]bool, len(ids))
 	for _, id := range ids {
 		asked[id] = true
 	}
 	now := kept.now()
-	next := make(map[uint]keptInstance, len(kept.rows))
+	next := make(map[uint]keptInstance, len(had))
 	err = s.reader().Transaction(func(tx *gorm.DB) error {
 		var found []instanceVersionRow
 		query, args := sharingInstanceVersionsQuery()
@@ -102,7 +97,7 @@ func (s *Store) SharingInstancesKept(kept *KeptInstances, ids []uint) (rows []In
 			if !asked[v.DeploymentID] {
 				continue
 			}
-			if prev, ok := kept.rows[v.ID]; ok && prev.version == v.Updated && now.Sub(prev.at) < kept.maxAge {
+			if prev, ok := had[v.ID]; ok && prev.version == v.Updated && now.Sub(prev.at) < kept.maxAge {
 				next[v.ID] = prev
 				continue
 			}
@@ -125,16 +120,18 @@ func (s *Store) SharingInstancesKept(kept *KeptInstances, ids []uint) (rows []In
 	if err != nil {
 		return nil, nil, false, err
 	}
-	if len(readAgain) == 0 && len(next) == len(kept.rows) {
+	if len(readAgain) == 0 && len(next) == len(had) {
 		// Nothing read again and nothing gone (next holds only rows kept
 		// had): the answer is the last one.
-		return kept.out, nil, false, nil
+		return last, nil, false, nil
 	}
 	out := make([]Instance, 0, len(next))
 	for _, k := range next {
 		out = append(out, k.row)
 	}
 	slices.SortFunc(out, func(a, b Instance) int { return cmp.Compare(b.ID, a.ID) })
+	kept.mu.Lock()
 	kept.rows, kept.out = next, out
+	kept.mu.Unlock()
 	return out, readAgain, true, nil
 }

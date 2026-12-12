@@ -60,7 +60,7 @@ harness 自己的传输（`testenv.Outside`，经 `app.Config.OutsideTransport` 
 
 这些用例测量实际经过的时间（墙钟时间）和资源消耗，默认测试集（suite）不跑，`GPUWORKS_TEST_PERF=1` 显式开启。
 下文的 fleet 是批量运行 agent 的测试集群；churn 指反复执行部署、拉镜像、进入 running、删除的循环。
-CI 引用的两个多进程用例有 Make target；其余直接用 `go test` 跑，完整命令（含 `-tags`、`-timeout`、缩放变量）写在各测试函数的注释里：
+CI 引用的用例有 Make target；其余直接用 `go test` 跑，完整命令（含 `-tags`、`-timeout`、缩放变量）写在各测试函数的注释里：
 
 | 入口 | 用例 | 测什么 |
 |---|---|---|
@@ -71,6 +71,7 @@ CI 引用的两个多进程用例有 Make target；其余直接用 `go test` 跑
 | `go test`（见测试注释） | `internal/server/store` 的 `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` | 200 条模型的批量删除在并发心跳下：每一轮事务占用写连接的时间（BEGIN 到 COMMIT）不超过批量操作规约的 100 ms，心跳耗时不超过 100 ms 加上无批量时的心跳耗时；数据库写入磁盘 |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | 同一日志中心负载，server 与 fleet 分进程 |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` 数据面：server 进程 + 多卡 fleet（流式 fake 引擎）+ 流式客户端群，报告 req/s、TTFT/E2E、server 核数与内存、每请求 server CPU、副本分布；make 目标默认 1000 路客户端跑 30 s，`GPUWORKS_GATEWAY_*` 调形态，基线见 `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
+| `make test-residency-overlap-scale` | `internal/server/app` 的 `TestTheOverlapLookOfASharingFleetAtScale` | 驻留仲裁每个 tick 对「占用超过容量的卡」的检查，进程内：1000 节点、3000 个共卡部署、3000 个实例，120 个 tick。断言每个 tick 读进 Go 的行数（没有写入时为 0），以及这些检查的 CPU（20 s）、无写入 tick 的分配（8 MiB）和进程峰值 RSS（200 MiB）预算 |
 
 fleet 用例默认 1000 个 agent，其中一半循环执行 部署→拉镜像→running→删除。数据库写入磁盘，
 以测量真实写入代价；`:memory:` 不执行 fsync（把数据同步到磁盘），测不出这部分开销。用例断言：

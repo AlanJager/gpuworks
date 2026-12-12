@@ -41,9 +41,9 @@ type residencyAdapter struct {
 	orders *lifecycle.Orders
 	now    func() time.Time
 	// look is what a tick's look at the cards charged more than they hold
-	// keeps for the next (sharingLook); it has its own lock, and lives and
-	// ends with this adapter, which is one term's.
-	look sharingLook
+	// keeps for the next; it lives and ends with this adapter, which is one
+	// term's, and is used from the evaluator's loop alone.
+	look planning.OverlapLook
 }
 
 // Waiters are the deployments with requests held for their wake whose sleep a

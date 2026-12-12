@@ -168,7 +168,7 @@ func TestAnOverlapTellsAWakeNotLanded(t *testing.T) {
 	}
 }
 
-// A tick's look keeps the instances it read (sharingLook) and still sees
+// A tick's look keeps the instances it read (planning.OverlapLook) and still sees
 // what was written since the last one: with batch asleep the card is not
 // shared; batch is woken behind the look's back and the next look finds the
 // card; batch is put to sleep and the look after that finds none; and a
