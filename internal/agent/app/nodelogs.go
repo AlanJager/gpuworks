@@ -88,7 +88,9 @@ func journalctlArgs(units []string, from NodeLogPosition) []string {
 	case from.Cursor != "":
 		args = append(args, "--after-cursor", from.Cursor)
 	case !from.Since.IsZero():
-		args = append(args, "--since", from.Since.Local().Format("2006-01-02 15:04:05.000000"))
+		// Seconds since the epoch, not a wall-clock time: a local time
+		// without a zone names two instants in the hour a clock is set back.
+		args = append(args, "--since", fmt.Sprintf("@%d.%06d", from.Since.Unix(), from.Since.Nanosecond()/1000))
 	}
 	for _, u := range units {
 		args = append(args, "-u", u)
@@ -227,6 +229,7 @@ func (n *NodeRuntime) followNodeLogs(ctx context.Context, rc io.ReadCloser, last
 				send()
 				return end
 			}
+			end.spoke = true
 			// journalctl's own last lines are not the node's.
 			if cursor, ok := strings.CutPrefix(line, nodeLogCursorPrefix); ok {
 				end.cursor = strings.TrimSpace(cursor)

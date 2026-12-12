@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -23,14 +24,29 @@ import (
 // descriptors available. Reverting to -n." to its standard error, shows up
 // to 10 entries and exits 0. Which 10, and what closes the output
 // (--show-cursor), as the real one:
+//
 //   - no position: the last 10; the cursor of the last entry shown;
+//
 //   - --after-cursor: the first 10 after the cursor, and the cursor of the
 //     last of them; with nothing after it, "-- No entries --" and the cursor
 //     it was given; exit 1 "Failed to seek to cursor" for a cursor that is
 //     not one;
-//   - --since: the last 10 at or after that time (local time, as the
-//     follower writes it);
+//
+//   - --since: the last 10 at or after that time;
+//
 //   - no entry at all: "-- No entries --" and no cursor.
+//
+//   - --since takes the follower's "@<unix seconds>.<microseconds>".
+//
+// With JOURNAL_FOLLOWS=1 in its environment it is a journalctl that can
+// watch the journal: it shows every entry from the position (not ten: -f
+// with --since or --after-cursor shows them all, plain -f the last 10),
+// writes nothing to its standard error, and stays until it is killed, so it
+// prints no cursor.
+//
+// With JOURNAL_REFUSES_SINCE=1 it refuses --since as a journalctl that does
+// not take the follower's time format would: a message on its standard
+// error, nothing on its output, exit 1.
 //
 // The journal is the returned file, one entry a line, "<unix microseconds>
 // <text>"; an entry's cursor is "s=<its line number>". calls records each
@@ -49,8 +65,28 @@ while [ $# -gt 0 ]; do
   esac
   shift
 done
-echo "Insufficient watch descriptors available. Reverting to -n." >&2
 total=$(wc -l < '` + journal + `')
+if [ "$JOURNAL_FOLLOWS" = 1 ]; then
+  first=$(( total - 9 ))
+  [ "$first" -lt 1 ] && first=1
+  case "$after" in
+    "") ;;
+    s=[0-9]*) first=$(( ${after#s=} + 1 )) ;;
+    *) echo "Failed to seek to cursor: Invalid argument" >&2; exit 1 ;;
+  esac
+  if [ -n "$since" ]; then
+    s=${since#@}
+    usec=$(( ${s%.*} * 1000000 + 1${s##*.} - 1000000 ))
+    first=$(awk -v u="$usec" '$1 >= u { print NR; found = 1; exit } END { if (!found) print NR + 1 }' '` + journal + `')
+  fi
+  [ "$first" -le "$total" ] && sed -n "${first},${total}p" '` + journal + `' | cut -d' ' -f2-
+  exec sleep 3600
+fi
+if [ "$JOURNAL_REFUSES_SINCE" = 1 ] && [ -n "$since" ]; then
+  echo "Failed to parse timestamp: $since" >&2
+  exit 1
+fi
+echo "Insufficient watch descriptors available. Reverting to -n." >&2
 if [ -n "$after" ]; then
   case "$after" in
     s=[0-9]*) first=$(( ${after#s=} + 1 )) ;;
@@ -66,7 +102,8 @@ if [ -n "$after" ]; then
 else
   first=1
   if [ -n "$since" ]; then
-    usec=$(( $(date -d "${since%.*}" +%s) * 1000000 + 1${since##*.} - 1000000 ))
+    s=${since#@}
+    usec=$(( ${s%.*} * 1000000 + 1${s##*.} - 1000000 ))
     first=$(awk -v u="$usec" '$1 >= u { print NR; found = 1; exit } END { if (!found) print NR + 1 }' '` + journal + `')
   fi
   last=$total
@@ -284,7 +321,7 @@ func TestNodeLogFollowSurvivesABadPositionFile(t *testing.T) {
 	appendJournal(t, journal, 1, 3)
 	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
 	learned := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
-	saved := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil)), pos: NodeLogPosition{Cursor: "not a cursor", at: learned}}
+	saved := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil)), pos: NodeLogPosition{Cursor: "garbage", at: learned}}
 	saved.savePosition()
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -297,8 +334,8 @@ func TestNodeLogFollowSurvivesABadPositionFile(t *testing.T) {
 	f.positionFile = positionFile
 	f.run(ctx)
 	argv := journalctlCalls(t, calls)
-	if len(argv) != 2 || !strings.Contains(argv[0], "--after-cursor not a cursor") ||
-		!strings.Contains(argv[1], "--since "+learned.Local().Format("2006-01-02 15:04:05.000000")) {
+	if len(argv) != 2 || !strings.Contains(argv[0], "--after-cursor garbage") ||
+		!strings.Contains(argv[1], fmt.Sprintf("--since @%d.%06d", learned.Unix(), learned.Nanosecond()/1000)) {
 		t.Fatalf("journalctl ran %q, want the refused cursor replaced by its time", argv)
 	}
 	if got := strings.Join(shipped(), "\n"); got != alerts(1, 3) {
@@ -421,17 +458,20 @@ func TestNodeLogFollowStopsOnANodeWithoutJournalctl(t *testing.T) {
 	}
 }
 
-// A stream that starts from a time names it to journalctl in local time with
-// microseconds; one from a cursor names the cursor; the first names neither.
+// A stream that starts from a time names it to journalctl as seconds since
+// the epoch with microseconds; one from a cursor names the cursor; the first
+// names neither.
 func TestJournalctlArgsNameThePosition(t *testing.T) {
-	since := time.Date(2026, 12, 9, 15, 4, 5, 123456000, time.Local)
+	// A time in the hour a clock is set back for (01:30 happens twice in
+	// Europe/Berlin on 2026-10-25): seconds since the epoch name it once.
+	since := time.Unix(1792978200, 123456000)
 	for _, c := range []struct {
 		from NodeLogPosition
 		want string
 	}{
 		{NodeLogPosition{}, "-f -p warning --merge --show-cursor -u docker"},
 		{NodeLogPosition{Cursor: "s=1;i=2"}, "-f -p warning --merge --show-cursor --after-cursor s=1;i=2 -u docker"},
-		{NodeLogPosition{Since: since}, "-f -p warning --merge --show-cursor --since 2026-12-09 15:04:05.123456 -u docker"},
+		{NodeLogPosition{Since: since}, "-f -p warning --merge --show-cursor --since @1792978200.123456 -u docker"},
 	} {
 		if got := strings.Join(journalctlArgs([]string{"docker"}, c.from), " "); got != c.want {
 			t.Errorf("journalctlArgs(%+v) = %q, want %q", c.from, got, c.want)
@@ -458,5 +498,243 @@ func TestNodeLogPositionAfterAStream(t *testing.T) {
 		if got := c.from.next(c.end, end); got != c.want {
 			t.Errorf("%s: next = %+v, want %+v", c.name, got, c.want)
 		}
+	}
+}
+
+// A journalctl that follows is killed with its agent and prints no cursor.
+// Killed hard, the agent runs none of its own end-of-stream steps either:
+// what the next agent finds is what the follower saved while the stream
+// went on, the time up to which it had shipped. It starts there and ships
+// what came after, not the alerts already shipped.
+func TestNodeLogFollowSavesItsPositionWhileAStreamGoesOn(t *testing.T) {
+	t.Setenv("JOURNAL_FOLLOWS", "1")
+	journal, calls := revertingJournalctl(t)
+	appendJournal(t, journal, 1, 3)
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+
+	// The first agent: its follower's stream goes on, and the agent is
+	// killed, which here is a follower whose position is frozen as the
+	// kill found it (nothing it does after is kept).
+	ctx, cancel := context.WithCancel(t.Context())
+	first, shipped, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {})
+	first.positionFile = positionFile
+	first.saveEvery = time.Millisecond
+	done := make(chan struct{})
+	go func() { first.run(ctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(shipped()) < 3 && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	var killed []byte
+	for time.Now().Before(deadline) {
+		if killed, _ = os.ReadFile(positionFile); len(killed) > 0 {
+			break
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	if len(killed) == 0 {
+		t.Fatal("no position was saved while the stream went on")
+	}
+	time.Sleep(5 * time.Millisecond) // the alerts after the kill are later than the saved time
+	appendJournal(t, journal, 4, 5)
+	cancel()
+	<-done
+	if err := os.WriteFile(positionFile, killed, 0o600); err != nil { // undo the graceful end's save
+		t.Fatal(err)
+	}
+
+	ctx2, cancel2 := context.WithCancel(t.Context())
+	defer cancel2()
+	next, shippedNext, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {})
+	next.positionFile = positionFile
+	done2 := make(chan struct{})
+	go func() { next.run(ctx2); close(done2) }()
+	var got []string
+	for len(got) < 2 && time.Now().Before(deadline) {
+		got = append(got, shippedNext()...)
+		time.Sleep(20 * time.Millisecond)
+	}
+	cancel2()
+	<-done2
+	if strings.Join(got, "\n") != alerts(4, 5) {
+		t.Fatalf("the next agent shipped:\n%s\nwant what came after the saved time:\n%s", strings.Join(got, "\n"), alerts(4, 5))
+	}
+	if argv := journalctlCalls(t, calls); len(argv) != 2 || !strings.Contains(argv[1], "--since @") {
+		t.Fatalf("journalctl ran %q, want the second from the saved time", argv)
+	}
+}
+
+// The position file is the follower's own: it is written by creating a new
+// file beside it and renaming that over it, and read only when it is a
+// regular file. A symbolic link planted at its name, or at a temporary
+// name, is neither written through nor read through.
+func TestNodeLogPositionFileDoesNotFollowSymlinks(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for _, planted := range []string{nodeLogPositionFile, nodeLogPositionFile + ".tmp"} {
+		dir := t.TempDir()
+		victim := filepath.Join(t.TempDir(), "victim")
+		if err := os.WriteFile(victim, []byte(`{"cursor":"s=planted"}`), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(victim, filepath.Join(dir, planted)); err != nil {
+			t.Fatal(err)
+		}
+		positionFile := filepath.Join(dir, nodeLogPositionFile)
+
+		reader := &nodeLogFollower{positionFile: positionFile, log: quiet}
+		reader.loadPosition()
+		if reader.pos != (NodeLogPosition{}) {
+			t.Fatalf("link at %s: a position was read through a symbolic link: %+v", planted, reader.pos)
+		}
+
+		writer := &nodeLogFollower{positionFile: positionFile, log: quiet, pos: NodeLogPosition{Cursor: "s=7", at: time.Now()}}
+		writer.savePosition()
+		if got, _ := os.ReadFile(victim); string(got) != `{"cursor":"s=planted"}` {
+			t.Fatalf("link at %s: saving wrote through the link: %q", planted, got)
+		}
+		info, err := os.Lstat(positionFile)
+		if err != nil || !info.Mode().IsRegular() {
+			t.Fatalf("link at %s: the position file after a save: %v %v", planted, info, err)
+		}
+		reader = &nodeLogFollower{positionFile: positionFile, log: quiet}
+		reader.loadPosition()
+		if reader.pos.Cursor != "s=7" {
+			t.Fatalf("link at %s: position read back = %+v", planted, reader.pos)
+		}
+	}
+}
+
+// A saved cursor that cannot be a journal cursor (a control character, a
+// length no cursor has) is not loaded. And a position the stream cannot
+// start with at all is dropped, in memory and in the file, so the next
+// stream starts as a first one instead of failing the same way for good.
+func TestNodeLogFollowDropsAPositionItCannotStartWith(t *testing.T) {
+	quiet := slog.New(slog.NewTextHandler(io.Discard, nil))
+	for name, cursor := range map[string]string{
+		"a NUL":            "s=1\x00i=2",
+		"a newline":        "s=1\ni=2",
+		"an escape":        "s=1\x1b[0m",
+		"longer than any":  "s=" + strings.Repeat("a", nodeLogCursorMax),
+		"a leading hyphen": "--user",
+		"not ASCII":        "s=\u00e9",
+	} {
+		positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+		data, err := json.Marshal(savedNodeLogPosition{Cursor: cursor, SinceUS: 1})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(positionFile, data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f := &nodeLogFollower{positionFile: positionFile, log: quiet}
+		f.loadPosition()
+		if f.pos != (NodeLogPosition{}) {
+			t.Errorf("a cursor with %s was loaded: %+v", name, f.pos)
+		}
+	}
+
+	// A position the process cannot be started with (exec refuses an
+	// argument with a NUL), however it got into memory.
+	revertingJournalctl(t)
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	round := 0
+	f, _, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {
+		if round++; round == 2 {
+			cancel()
+		}
+	})
+	f.positionFile = positionFile
+	f.pos = NodeLogPosition{Cursor: "s=1\x00", at: time.Now()}
+	f.savePosition()
+	source := &recordingSource{NodeLogSource: journald{}}
+	f.source = source
+	f.loaded = true // keep the position given above
+	f.run(ctx)
+	if len(source.from) != 2 || source.from[0].Cursor != "s=1\x00" || source.from[1] != (NodeLogPosition{}) {
+		t.Fatalf("streams started from %+v, want the unusable position dropped after one failure", source.from)
+	}
+	left := &nodeLogFollower{positionFile: positionFile, log: quiet}
+	left.loadPosition()
+	if left.pos.Cursor != "" {
+		t.Fatalf("the unusable position is still in the file: %+v", left.pos)
+	}
+}
+
+type recordingSource struct {
+	NodeLogSource
+	from []NodeLogPosition
+}
+
+func (s *recordingSource) Stream(ctx context.Context, units []string, from NodeLogPosition) (io.ReadCloser, error) {
+	s.from = append(s.from, from)
+	return s.NodeLogSource.Stream(ctx, units, from)
+}
+
+// A state directory that cannot be written is said once, not at every save,
+// and said again only after a save has worked in between.
+func TestNodeLogPositionSaveFailureIsLoggedOnce(t *testing.T) {
+	var records bytes.Buffer
+	missing := filepath.Join(t.TempDir(), "gone", nodeLogPositionFile)
+	f := &nodeLogFollower{positionFile: missing, log: slog.New(slog.NewTextHandler(&records, nil)), pos: NodeLogPosition{Cursor: "s=1"}}
+	for i := 0; i < 5; i++ {
+		f.savePosition()
+	}
+	if n := strings.Count(records.String(), "node log position not saved"); n != 1 {
+		t.Fatalf("%d records for five failed saves, want 1:\n%s", n, records.String())
+	}
+	if err := os.MkdirAll(filepath.Dir(missing), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.savePosition()
+	if err := os.RemoveAll(filepath.Dir(missing)); err != nil {
+		t.Fatal(err)
+	}
+	f.savePosition()
+	if n := strings.Count(records.String(), "node log position not saved"); n != 2 {
+		t.Fatalf("%d records, want a second one after a save had worked:\n%s", n, records.String())
+	}
+}
+
+// A journalctl that says nothing at all for a position, three starts in a
+// row (it does not take the time format: only systemd 255 was checked), does
+// not keep node logs off for good: the position is dropped and the next
+// start is a first one. A journalctl that answers, even with nothing new,
+// keeps its position.
+func TestNodeLogFollowDropsAPositionJournalctlStaysSilentOn(t *testing.T) {
+	t.Setenv("JOURNAL_REFUSES_SINCE", "1")
+	journal, calls := revertingJournalctl(t)
+	appendJournal(t, journal, 1, 2)
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+	writer := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil)), pos: NodeLogPosition{Since: time.Now().Add(-time.Hour)}}
+	writer.savePosition()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	round := 0
+	f, shipped, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {
+		if round++; round == nodeLogQuickEnds+3 {
+			cancel()
+		}
+	})
+	f.positionFile = positionFile
+	f.run(ctx)
+	argv := journalctlCalls(t, calls)
+	if len(argv) != nodeLogQuickEnds+3 {
+		t.Fatalf("journalctl ran %d times: %q", len(argv), argv)
+	}
+	for i, call := range argv {
+		switch {
+		case i < nodeLogQuickEnds && !strings.Contains(call, "--since @"):
+			t.Fatalf("start %d: %q, want the saved time", i, call)
+		case i == nodeLogQuickEnds && call != "-f -p warning --merge --show-cursor -u docker":
+			t.Fatalf("start %d: %q, want a first stream's after %d silent ones", i, call, nodeLogQuickEnds)
+		case i > nodeLogQuickEnds && !strings.Contains(call, "--after-cursor s=2"):
+			// Nothing new: journalctl answers with the cursor, which is kept.
+			t.Fatalf("start %d: %q, want the cursor kept", i, call)
+		}
+	}
+	if got := strings.Join(shipped(), "\n"); got != alerts(1, 2) {
+		t.Fatalf("shipped:\n%s", got)
 	}
 }

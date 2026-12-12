@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -39,6 +40,9 @@ const (
 	// nodeLogPositionEvery is how often, at most, a stream that goes on
 	// saves the time up to which it has shipped.
 	nodeLogPositionEvery = time.Minute
+	// nodeLogCursorMax bounds a saved cursor: journald's are about 150
+	// bytes of printable ASCII.
+	nodeLogCursorMax = 512
 	// endDetailMax bounds what is kept of a stream's standard error.
 	endDetailMax = 400
 )
@@ -49,6 +53,9 @@ const (
 type nodeLogStreamEnd struct {
 	lines  int
 	cursor string
+	// spoke: the source wrote a line of any kind, its own closing lines
+	// included.
+	spoke bool
 }
 
 // next is where the stream after one that started at p and ended at `at`
@@ -91,9 +98,16 @@ type nodeLogFollower struct {
 	// restarts goes on from it; "" keeps the position in memory only.
 	positionFile string
 	savedAt      time.Time
+	// saveEvery replaces nodeLogPositionEvery in tests; loaded says the
+	// position was read (or given) already; saveFailed that the last save
+	// failed and was logged.
+	saveEvery  time.Duration
+	loaded     bool
+	saveFailed bool
 
 	pos      NodeLogPosition
 	quick    int  // quick ends in a row
+	silent   int  // quick ends in a row of streams that wrote nothing at all
 	recorded bool // the quick ends are on record and no stream has lasted since
 }
 
@@ -102,7 +116,9 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 	if quickEnd <= 0 {
 		quickEnd = nodeLogQuickEnd
 	}
-	f.loadPosition()
+	if !f.loaded {
+		f.loadPosition()
+	}
 	for {
 		opened := time.Now()
 		rc, err := f.source.Stream(ctx, f.units, f.pos)
@@ -113,6 +129,15 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 		detail := ""
 		if err != nil {
 			detail = err.Error()
+			if f.pos != (NodeLogPosition{}) {
+				// The stream could not start. Whatever the reason, a
+				// position it cannot start with must not be tried for good:
+				// the next stream starts as a first one. It may ship the
+				// last 10 entries again; it does not stay silent.
+				f.log.Warn("node log stream could not start; its position is dropped", "err", err)
+				f.pos = NodeLogPosition{}
+				f.savePosition()
+			}
 		} else {
 			started := f.pos
 			end := f.ship(ctx, rc, quickEnd, f.lasted, f.shipped)
@@ -121,6 +146,16 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 				detail = d.EndDetail()
 			}
 			f.pos = started.next(end, time.Now())
+			if end.spoke || time.Since(opened) >= quickEnd {
+				f.silent = 0
+			} else if f.silent++; f.silent >= nodeLogQuickEnds && f.pos != (NodeLogPosition{}) {
+				// journalctl answers every position it takes, with entries,
+				// a cursor or "-- No entries --". One it says nothing for,
+				// start after start, it does not take: the next stream
+				// starts as a first one.
+				f.log.Warn("node log streams keep ending without a word; the position is dropped", "detail", detail, "starts", f.silent)
+				f.pos, f.silent = NodeLogPosition{}, 0
+			}
 			f.savePosition()
 		}
 		if ctx.Err() != nil {
@@ -199,7 +234,11 @@ func (d *endDetail) String() string {
 func (f *nodeLogFollower) shipped() {
 	now := time.Now()
 	f.pos = NodeLogPosition{Since: now}
-	if now.Sub(f.savedAt) >= nodeLogPositionEvery {
+	every := f.saveEvery
+	if every <= 0 {
+		every = nodeLogPositionEvery
+	}
+	if now.Sub(f.savedAt) >= every {
 		f.savePosition()
 	}
 }
@@ -212,9 +251,11 @@ type savedNodeLogPosition struct {
 	SinceUS int64 `json:"since_us,omitempty"`
 }
 
-// savePosition writes pos to the follower's file: a temporary file beside it,
-// renamed over it, so a reader never finds half a position. A failure is
-// logged and the follow goes on with the position in memory.
+// savePosition writes pos to the follower's file: a new file created beside
+// it (os.CreateTemp: exclusive, under a name nobody can plant) and renamed
+// over it, so a reader never finds half a position and nothing is written
+// through a link at the file's name. A failure is logged once until a save
+// works again, and the follow goes on with the position in memory.
 func (f *nodeLogFollower) savePosition() {
 	if f.positionFile == "" {
 		return
@@ -227,38 +268,62 @@ func (f *nodeLogFollower) savePosition() {
 	case !f.pos.Since.IsZero():
 		saved.SinceUS = f.pos.Since.UnixMicro()
 	}
-	data, err := json.Marshal(saved)
-	if err == nil && len(data) > nodeLogPositionMax {
-		err = errors.New("position larger than its file may be")
-	}
-	if err == nil {
-		tmp := f.positionFile + ".tmp"
-		if err = os.WriteFile(tmp, data, 0o600); err == nil {
-			err = os.Rename(tmp, f.positionFile)
-		}
-		if err != nil {
-			_ = os.Remove(tmp)
-		}
-	}
-	if err != nil {
-		f.log.Warn("node log position not saved", "path", filepath.Base(f.positionFile), "err", err)
+	err := writeNodeLogPosition(f.positionFile, saved)
+	switch {
+	case err == nil:
+		f.saveFailed = false
+	case !f.saveFailed:
+		f.saveFailed = true
+		f.log.Warn("node log position not saved; an agent restart may ship the latest node alerts again", "path", filepath.Base(f.positionFile), "err", err)
 	}
 }
 
+func writeNodeLogPosition(path string, saved savedNodeLogPosition) error {
+	data, err := json.Marshal(saved)
+	if err != nil {
+		return err
+	}
+	if len(data) > nodeLogPositionMax {
+		return errors.New("position larger than its file may be")
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*")
+	if err != nil {
+		return err
+	}
+	_, werr := tmp.Write(data)
+	if cerr := tmp.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr == nil {
+		werr = os.Rename(tmp.Name(), path)
+	}
+	if werr != nil {
+		_ = os.Remove(tmp.Name())
+	}
+	return werr
+}
+
 // loadPosition reads the position an earlier agent saved. A file that is
-// missing, too large or not a position leaves the follower at a first
+// missing, not a regular file (a link is not followed), too large or not a
+// position, and a cursor that cannot be one, leave the follower at a first
 // stream's start.
 func (f *nodeLogFollower) loadPosition() {
+	f.loaded = true
 	if f.positionFile == "" {
 		return
 	}
-	info, err := os.Stat(f.positionFile)
+	file, err := os.OpenFile(f.positionFile, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
+	if err != nil {
+		return
+	}
+	defer file.Close()
+	info, err := file.Stat()
 	if err != nil || !info.Mode().IsRegular() || info.Size() > nodeLogPositionMax {
 		return
 	}
-	data, err := os.ReadFile(f.positionFile)
+	data, err := io.ReadAll(io.LimitReader(file, nodeLogPositionMax+1))
 	var saved savedNodeLogPosition
-	if err != nil || json.Unmarshal(data, &saved) != nil {
+	if err != nil || len(data) > nodeLogPositionMax || json.Unmarshal(data, &saved) != nil || !plausibleCursor(saved.Cursor) {
 		return
 	}
 	var at time.Time
@@ -270,4 +335,20 @@ func (f *nodeLogFollower) loadPosition() {
 	} else {
 		f.pos = NodeLogPosition{Since: at}
 	}
+}
+
+// plausibleCursor reports whether a saved cursor may be handed to
+// journalctl: empty, or printable ASCII without spaces of at most
+// nodeLogCursorMax bytes that does not begin like an option. A journald
+// cursor is "s=...;i=...;b=...;m=...;t=...;x=...".
+func plausibleCursor(cursor string) bool {
+	if len(cursor) > nodeLogCursorMax || strings.HasPrefix(cursor, "-") {
+		return false
+	}
+	for i := 0; i < len(cursor); i++ {
+		if c := cursor[i]; c <= ' ' || c > '~' {
+			return false
+		}
+	}
+	return true
 }
