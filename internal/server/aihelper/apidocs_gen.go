@@ -107,7 +107,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/diagnostics/debug-session": "当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit`、`stopped`、`leader_change`（随它所在的 leader 任期结束，集群换主时）或 `server_stopped`（单机服务停止）；集群上换主后，新 leader 显示上一次采集的记录，采集的文件留在原成员",
 
-	"/api/v1/engines": "面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收",
+	"/api/v1/engines": "面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）。指定厂商时只发布该厂商上能用的 KV 卸载参数：引擎自带的内存层、磁盘层在不支持它们的厂商上（如昇腾上的 vLLM）不出现在 `param_specs`、`quick_form_keys` 与 `param_dict` 里，`kv_offload_backend` 的选项与 `kv_backends` 一致、没有可选后端时不发布；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收",
 
 	"/api/v1/events": "SSE 变更事件流",
 
