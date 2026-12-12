@@ -147,7 +147,7 @@ When output is a terminal and `--quiet` is not set, install first prints a banne
 The service unit reads the server configuration through `server.yaml`; it does not contain these configuration values or passwords:
 
 - `ExecStart=<dir>/gpuworks serve --config <dir>/server.yaml`; nohup mode runs the same command line, with identical logging, data, and health check behavior.
-- `User=` is the service account specified by `--service-user`; `Restart=always` and `RestartSec=3`; `TimeoutStopSec=30` allows ongoing model and image sync operations time to shut down gracefully.
+- `User=` is the service account specified by `--service-user`; `Restart=always` and `RestartSec=3`; `TimeoutStopSec=30` allows ongoing model and image sync operations time to shut down gracefully; a control-plane cluster member on a storage tier slower than `slow-storage` has a longer one, scaled with the tier ([ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md) decision 10).
 - `KillMode=mixed`: `systemctl stop` sends SIGTERM to the server alone, which stops the child processes it started in its own order: it drains requests and stops plugins, a cluster member then withdraws from the cluster, and the database helper (on a cluster member or a single-member replica) stops last. Once the server has exited, or `TimeoutStopSec` runs out, systemd sends SIGKILL to whatever is left in the unit's cgroup, including the whole subtree delegated to the server. No child process outlives the server; it is just no longer signalled before the server has stopped it ([ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)). The agent unit uses `KillMode=process`, so that it does not kill the inference containers it started.
 - `Delegate=yes` hands the unit's cgroup to the server, which moves itself into a `server` child cgroup of it and gives each plugin a cgroup with memory, CPU and process limits ([Extension points: trampoline](../dev/extensions.md#跳板gpuworks-plugin-exec)). Console upgrades leave the unit untouched; without delegation, the RSS watchdog bounds plugin memory.
 - When the unit is rewritten: the command-line `install` writes the unit; in systemd mode, every command-line `upgrade` rewrites it and runs `daemon-reload` before stopping the service, so that stop already follows the new unit. The rewrite uses the binary that runs `upgrade`, which is the installed, older release: the first command-line `upgrade` onto a release that changed the unit still writes the old unit, and the next command-line `upgrade` or `install` writes the new one. For example, while the unit has no `KillMode=mixed` yet, that stop still follows the default control-group. A console upgrade runs as the service account and does not rewrite the unit.
@@ -250,7 +250,7 @@ UDOCKER_BUNDLE=
 
 <!-- translation-source-sha256: 5bec77008dd27bc084c4d4d6c054df69acb034965d65899ae0cad17e979e11cc ## Interactive install Prompts -->
 
-<!-- translation-source-sha256: 201b726c4415c916f0c23b4d2852ba5a9043c0b11b973564e85eaf2917911a0b ## systemd Unit -->
+<!-- translation-source-sha256: 91441ee08bd4897100c4f48c78346e955dd0a11c0f9f7122c3e4bcc6245577ce ## systemd Unit -->
 
 <!-- translation-source-sha256: 9e299898626f679ce3525b0c8b233af42dc19771fbd9992fa6e108fa99ed92e2 ## launchd plist (macOS) -->
 
