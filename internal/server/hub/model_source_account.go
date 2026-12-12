@@ -89,10 +89,23 @@ func (h *Hub) modelSyncCallKeepingSourceAccount(req proto.ModelSyncCopyRequest) 
 // after that ending, or a target's own cause, it changes nothing either.
 // Any other err is not the source's account and is not recorded here.
 // message is the row's message for err, the one the copy's caller records.
+//
+// The write is session work of the hub: it is not made once StopSessions
+// has begun, and StopSessions waits for one that is under way, so it cannot
+// reach a store the App closes afterwards. That holds for both callers, the
+// tail and the copy's return (which comes after the stop round trip to the
+// target and is not otherwise bounded by the tail's time).
 func (h *Hub) keepModelSourceAccount(req proto.ModelSyncCopyRequest, err error, message string) {
-	if code := messages.PeerSourceRefusalCode(err); code != "" {
-		_ = h.store.KeepModelSourceAccount(req.Key, req.TransferID, message, code)
+	code := messages.PeerSourceRefusalCode(err)
+	if code == "" {
+		return
 	}
+	_, done, ok := h.sessionWork.begin()
+	if !ok {
+		return
+	}
+	defer done()
+	_ = h.store.KeepModelSourceAccount(req.Key, req.TransferID, message, code)
 }
 
 // lateAnswer is the answer to a call whose caller left before it came: the

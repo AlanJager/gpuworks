@@ -488,3 +488,26 @@ func TestTheWaitForTheSourcesAnswerEndsWithItsSession(t *testing.T) {
 		c.wantRow(proto.MFFailed, proto.ErrorPeerReceiveInterrupted, stoppedText)
 	})
 }
+
+// The hub's write on the copy's return shares the lifetime of its session
+// work, as the tail's does: once the hub has stopped that work (the store
+// may be closed next), a copy that returns the source's refusal writes
+// nothing.
+//
+// go test ./internal/server/hub -run '^TestTheHubWritesNoSourceAccountAfterItsSessionWorkStopped$' -count=1
+func TestTheHubWritesNoSourceAccountAfterItsSessionWorkStopped(t *testing.T) {
+	release := make(chan struct{})
+	c := startModelCopyHoldingStop(t, "account_after_stop", nil, release)
+	c.sourceAnswers(refused(proto.ErrorPeerSourceReadFailed, sourceReadText))
+	<-c.stopAsked
+	c.targetReports(proto.ErrorPeerReceiveInterrupted, stoppedText)
+	c.cancel()
+	c.h.sessionWork.stop()
+	close(release)
+	select {
+	case <-c.result:
+	case <-time.After(3 * time.Second):
+		t.Fatal("the copy did not return")
+	}
+	c.wantRow(proto.MFFailed, proto.ErrorPeerReceiveInterrupted, stoppedText)
+}
