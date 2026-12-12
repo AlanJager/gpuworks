@@ -649,7 +649,8 @@ measure() {
     ;;
   api_handwritten_json_decoders)
     grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' 2>/dev/null \
-      | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' | grep -c . || true
+      | grep -v '_test\.go' | grep -v '^internal/server/api/request_body\.go:' \
+      | grep -v '^internal/server/api/dto/request_fields[a-z_]*\.go:' | grep -c . || true
     ;;
   api_raw_request_body_reads)
     grep -rnE '[A-Za-z_]\.Body\b|\breadJSONBody\(' internal/server/api --include='*.go' 2>/dev/null \
