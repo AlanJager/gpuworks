@@ -132,11 +132,11 @@ func (w joinMaterialWait) notReady(cause error) error {
 // joinMaterialsPending reports a check that only waits for replication: no
 // answer (a lost leader, a member list or a publication that changed while
 // it ran), material of a source this member has never received or is still
-// receiving (a file's bytes in place before its index row), fewer than
-// two members seen yet, a membership grant the database did not answer,
-// no source that has published: no manifest in the
-// cluster at all, as when the second member joins a seed that publishes only
-// once it has another member, or none of the members' pointers; or
+// receiving (a file's bytes in place before its index row), fewer than two
+// members seen yet, a membership grant the database did not answer or that
+// refused another member's key, no source that has published: no manifest in
+// the cluster at all, as when the second member joins a seed that publishes
+// only once it has another member, or none of the members' pointers; or
 // replicated consumer paths that have not been materialized on disk yet.
 // Everything else, including a step nothing classifies, is an answer.
 func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bool {
@@ -152,14 +152,31 @@ func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bo
 		// The grant's own answer policy: a leader that changed or could not
 		// be reached under it, or a failure response, which a statement
 		// interrupted by a leadership change arrives as, says nothing about
-		// this member. A refusal of the member returns as err above.
-		return store.GrantUndecided.Unanswered(cause)
+		// this member. A refusal of the member returns as err above, so a
+		// refusal here is of another member's key: a source removed or
+		// replaced between the read of the keys and the grant, a member list
+		// that changed during the check.
+		return refusesOnlyAnotherMember(cause) || store.GrantUndecided.Unanswered(cause)
 	case proofStageManifestCount, proofStagePointers:
 		return cause == nil
 	case proofStageInstalledPaths:
 		return materialNotInstalled(cause)
 	}
 	return false
+}
+
+// refusesOnlyAnotherMember reports a grant failure that is the refusal of a
+// named member key and carries no other verdict: not the cluster out of
+// service, not a phase change, not a cancellation, not an identity conflict
+// (which is always this member's). thisMembersVerdict lets only a refusal of
+// another member's key out without an error, so the key named here is not
+// this member's.
+func refusesOnlyAnotherMember(cause error) bool {
+	var refusal *store.ClusterAdmissionRefusal
+	if !errors.As(cause, &refusal) || refusal.Key == "" {
+		return false
+	}
+	return store.Causes(cause, store.CauseCanceled|store.CauseClusterNotServing|store.CausePhaseChanged|store.CauseIdentityConflict) == 0
 }
 
 func materialSourceOf(err error) uint64 {
