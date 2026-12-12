@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -208,5 +209,115 @@ func TestMaterialUpgradeRemovesSecretCopiesBeforeServing(t *testing.T) {
 	}
 	if w := ask(handler, holderRoutes[0], f.seed, f.override, overrideSize); !bytes.Equal(w.Body.Bytes(), []byte("holder gate dl/override-agent")) {
 		t.Fatalf("the agent override's bytes: %q", w.Body)
+	}
+}
+
+// GWKS-1076, GWKS-1107. The holder routes open as soon as the replicated
+// database answers, before the first completion: the first derivation and
+// the cleanup of the canonical copies run without asking any member for
+// bytes, remove the secrets an earlier version left, and open the routes.
+// That first cleanup leaves the consumer files alone and is no derivation
+// of theirs: an old offline image no row names is first seen by the next
+// completion and still on disk after it (ADR 0148 decisions 1 and 4).
+//
+//	go test -tags dqlite,linux -count=1 -run TestMaterialHoldersOpenBeforeTheFirstCompletion ./internal/server/app
+func TestMaterialHoldersOpenBeforeTheFirstCompletion(t *testing.T) {
+	f := &copySweepFixture{holderGateFixture: newHolderGateFixture(t)}
+	f.data = filepath.Dir(f.receiver.root)
+	secret := f.put(t, "another member's server.key")
+	size := int64(len("another member's server.key"))
+	dir, ok := memberdata.ClassDir(MaterialOfflineImage)
+	if !ok {
+		t.Fatal("offline images have no directory")
+	}
+	image := filepath.Join(f.data, filepath.FromSlash(dir), materialTestDigest([]byte("old image"))+".tar")
+	if err := os.MkdirAll(filepath.Dir(image), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(image, []byte("old image"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	old := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(image, old, old); err != nil {
+		t.Fatal(err)
+	}
+
+	f.receiver.holders = new(materialHolders)
+	handler := f.routes()
+	a := &App{cfg: Config{DataDir: f.data}, store: f.st}
+	a.materialHolders.Store(f.receiver.holders)
+	f.receiver.holders.observeMembers([]store.ClusterTransportMember{{ID: 1, KeyFingerprint: f.seedKey}})
+	overrideSize := int64(len("holder gate dl/override-agent"))
+	if w := ask(handler, holderRoutes[0], f.seed, f.override, overrideSize); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("before the first cleanup: %d, want 503", w.Code)
+	}
+	if err := a.openMaterialHolders(t.Context(), f.bundle, 1); err != nil {
+		t.Fatal(err)
+	}
+	if copied, indexed := f.has(secret); copied || indexed {
+		t.Fatalf("a secret copy stayed after the first cleanup: copy %v row %v", copied, indexed)
+	}
+	for _, route := range holderRoutes {
+		if w := ask(handler, route, f.seed, secret, size); !forbidden(w) {
+			t.Fatalf("%s of a removed secret copy: %d %q, want 403", route.name, w.Code, w.Body)
+		}
+	}
+	if w := ask(handler, holderRoutes[0], f.seed, f.override, overrideSize); w.Code != http.StatusOK || w.Body.String() != "holder gate dl/override-agent" {
+		t.Fatalf("the current manifest's agent override once open: %d %q", w.Code, w.Body)
+	}
+	if _, err := os.Stat(image); err != nil {
+		t.Fatalf("the first cleanup removed a consumer file: %v", err)
+	}
+	// Opening again does nothing.
+	if err := a.openMaterialHolders(t.Context(), f.bundle, 1); err != nil {
+		t.Fatal(err)
+	}
+	a.completeMaterialsLogged(t.Context(), f.bundle, 1)
+	if _, err := os.Stat(image); err != nil {
+		t.Fatalf("the first completion after the routes opened removed an image it saw for the first time: %v", err)
+	}
+}
+
+// A cleanup that fails leaves the holder routes closed, through the opening
+// and through a completion's cleanup alike: a copy no member may read is
+// still there, so nothing is served until a cleanup removes it (ADR 0148
+// decision 1).
+//
+//	GPUWORKS_DQLITE_BIN=<helper> go test -tags dqlite,nosqlite3 -count=1 -run TestMaterialHoldersStayClosedWhileTheCleanupFails ./internal/server/app
+func TestMaterialHoldersStayClosedWhileTheCleanupFails(t *testing.T) {
+	f := &copySweepFixture{holderGateFixture: newHolderGateFixture(t)}
+	f.data = filepath.Dir(f.receiver.root)
+	secret := f.put(t, "another member's server.key")
+	f.receiver.holders = new(materialHolders)
+	handler := f.routes()
+	a := &App{cfg: Config{DataDir: f.data}, store: f.st}
+	a.materialHolders.Store(f.receiver.holders)
+	f.receiver.holders.observeMembers([]store.ClusterTransportMember{{ID: 1, KeyFingerprint: f.seedKey}})
+	overrideSize := int64(len("holder gate dl/override-agent"))
+
+	// The index rows of the copies to remove cannot be forgotten outside
+	// the serving phase, so the cleanup fails.
+	if err := f.st.DB().Exec("UPDATE maintenance_phase SET phase='freezing',revision=revision+1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.openMaterialHolders(t.Context(), f.bundle, 1); err == nil {
+		t.Fatal("opening with a cleanup that failed answered no error")
+	}
+	a.completeMaterialsLogged(t.Context(), f.bundle, 1)
+	if w := ask(handler, holderRoutes[0], f.seed, f.override, overrideSize); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("after cleanups that failed: %d, want 503", w.Code)
+	}
+	if copied, indexed := f.has(secret); !copied || !indexed {
+		t.Fatalf("a cleanup that failed removed the secret copy: copy %v row %v", copied, indexed)
+	}
+
+	if err := f.st.DB().Exec("UPDATE maintenance_phase SET phase='serving',revision=revision+1").Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := a.openMaterialHolders(t.Context(), f.bundle, 1); err != nil {
+		t.Fatal(err)
+	}
+	if w := ask(handler, holderRoutes[0], f.seed, f.override, overrideSize); w.Code != http.StatusOK {
+		t.Fatalf("once a cleanup succeeded: %d, want 200", w.Code)
 	}
 }

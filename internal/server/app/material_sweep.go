@@ -113,14 +113,33 @@ func fsReadDir(root *os.Root, dir string) ([]os.DirEntry, error) {
 // this member's canonical copies too, forgetting its index rows of the
 // copies before it removes them. It answers the paths removed.
 func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store, dataDir string, wanted materialWanted, now time.Time, copies *materialCopySweep) ([]string, error) {
+	return c.sweepWith(ctx, st, dataDir, wanted, now, copies, false)
+}
+
+// sweepCanonicalCopies is the first cleanup of a process, run before the
+// holder routes open (ADR 0148 decision 1): it removes only the canonical
+// copies no member may read, which the cleanup removes at once, with their
+// index rows. It leaves the consumer files and the data candidates, with
+// their two derivations and grace, to the completion's cleanup, and counts
+// as no derivation of theirs.
+func (c *materialCompletion) sweepCanonicalCopies(ctx context.Context, st *store.Store, dataDir string, wanted materialWanted, now time.Time, copies *materialCopySweep) ([]string, error) {
+	if copies == nil {
+		return nil, errors.New("the canonical copies are swept only on a member that serves them")
+	}
+	return c.sweepWith(ctx, st, dataDir, wanted, now, copies, true)
+}
+
+func (c *materialCompletion) sweepWith(ctx context.Context, st *store.Store, dataDir string, wanted materialWanted, now time.Time, copies *materialCopySweep, copiesOnly bool) ([]string, error) {
 	data, err := os.OpenRoot(dataDir)
 	if err != nil {
 		return nil, err
 	}
 	defer data.Close()
-	candidates, err := materialSweepCandidates(data, wanted)
-	if err != nil {
-		return nil, err
+	var candidates []materialsync.Candidate
+	if !copiesOnly {
+		if candidates, err = materialSweepCandidates(data, wanted); err != nil {
+			return nil, err
+		}
 	}
 	var keep func(string, time.Time) bool
 	if copies != nil {
@@ -146,7 +165,16 @@ func (c *materialCompletion) sweepMaterials(ctx context.Context, st *store.Store
 		copies.holders.keepKeptCopies(still)
 		candidates = append(candidates, found...)
 	}
-	decided := c.sweep.Decide(now, c.fullInterval(), candidates)
+	var decided []string
+	if copiesOnly {
+		for _, candidate := range candidates {
+			if !candidate.Data {
+				decided = append(decided, candidate.Path)
+			}
+		}
+	} else {
+		decided = c.sweep.Decide(now, c.fullInterval(), candidates)
+	}
 	if len(decided) == 0 {
 		return nil, nil
 	}

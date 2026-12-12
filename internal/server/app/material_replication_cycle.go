@@ -35,13 +35,15 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 	a.takeOverBatchFiles(ctx, bundle)
 	a.completeMaterialsLogged(ctx, bundle, sourceID)
 	selfChecked := sameMembers && installedDigest != "" && !forceInstall
-	// rewritten says the periodic check found this member's own files
-	// changing: the pass scans and judges them once more before it may
-	// copy or publish anything (ADR 0148 decision 3).
-	rewritten := false
+	// judgeOwn says the periodic check did not judge this member's own
+	// files: it found them changing, or the member is alone and has no peer
+	// to confirm with. The pass then judges its scan against its own
+	// publication before it may copy or publish anything (ADR 0148
+	// decision 3).
+	judgeOwn := false
 	if selfChecked {
 		pointer, err := checkMaterialReplicationRestart(ctx, a.cfg.DataDir, a.store, bundle, sourceID, sourceKey, expected, members, &a.materialStability)
-		rewritten = errors.Is(err, errMaterialOwnRewritten)
+		judgeOwn = errors.Is(err, errMaterialOwnRewritten) || errors.Is(err, errMaterialRestartAlone)
 		a.logMaterialMembersPending(err)
 		if canceled := ctx.Err(); canceled != nil {
 			if materialCycleHasLiveCause(err) {
@@ -84,7 +86,7 @@ func (a *App) replicateMaterialCycle(ctx context.Context, bundle *enrollmentBund
 			// such a difference is a verdict on every pass, enforced when
 			// the pass publishes (ADR 0095 decision 3). New material alone
 			// is not one.
-			if (!selfChecked || rewritten) && veto.err == nil {
+			if (!selfChecked || judgeOwn) && veto.err == nil {
 				err := checkOwnPublishedMaterial(ctx, a.cfg.DataDir, a.store, sourceID, sourceKey, expected, inventory, &a.materialStability)
 				a.materialUnstableObserved(now, a.materialStability.unstableCount())
 				if errors.Is(err, errMaterialOwnRewritten) {

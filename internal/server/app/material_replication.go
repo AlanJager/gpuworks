@@ -45,9 +45,6 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	if err != nil {
 		return err
 	}
-	if len(members) < 2 {
-		return nil
-	}
 	// The manifest lists the trust roots only; data-class files reach the
 	// members through the completion (ADR 0148 decisions 2 and 4).
 	inventory, err := inspectTrustRootMaterials(ctx, dataDir, st)
@@ -72,6 +69,12 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 	manifestPath, err := persistLocalMaterialBytes(ctx, dataDir, st, routeID, manifestDigest, manifestBytes)
 	if err != nil {
 		return err
+	}
+	// A member alone in its configuration publishes its own manifest and
+	// pushes nothing: its next passes judge its trust roots against that
+	// publication, and a change it publishes again (ADR 0148 decision 3).
+	if len(members) < 2 {
+		return publishLoneMaterialManifest(ctx, st, expected, routeID, localKey, manifestDigest, int64(len(manifestBytes)), onPublished)
 	}
 	// Only the bytes a member may serve are pushed: the master key and the
 	// member identity stay on this member (ADR 0148 decision 1).
@@ -216,6 +219,25 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			return namingSilentMaterialMembers(attemptErr, silent)
 		}
 		return namingSilentMaterialMembers(publishAndInstall(), silent)
+	}
+	return nil
+}
+
+// publishLoneMaterialManifest publishes the manifest of a member alone in
+// its configuration, with no peer to verify it, and calls onPublished when
+// the pointer is new.
+func publishLoneMaterialManifest(ctx context.Context, st *store.Store, expected store.ClusterIdentity, routeID uint64, localKey, digest string, size int64, onPublished func()) error {
+	published, err := st.MaterialManifestBySource(ctx, int64(routeID))
+	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+		return err
+	}
+	pointer := store.MaterialManifestRecord{SourceMemberID: int64(routeID), ClusterID: expected.ClusterID, SourceKey: localKey, Digest: digest, Bytes: size}
+	same := err == nil && published.SourceMemberID == pointer.SourceMemberID && published.ClusterID == pointer.ClusterID && published.SourceKey == pointer.SourceKey && published.Digest == pointer.Digest && published.Bytes == pointer.Bytes
+	if err := materialPublicationFailure(st.PublishMaterialManifest(ctx, expected, routeID, localKey, digest, size, nil)); err != nil {
+		return err
+	}
+	if !same && onPublished != nil {
+		onPublished()
 	}
 	return nil
 }
@@ -448,6 +470,13 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 				}) {
 					return errors.New("local material origin did not stabilize after registration")
 				}
+				// The holder routes open before anything of this pass asks
+				// another member, the restart check included (ADR 0148
+				// decision 1, GWKS-1076).
+				if holders := a.materialHolders.Load(); holders != nil {
+					holders.observeMembers(members)
+				}
+				a.openMaterialHoldersLogged(workCtx, bundle, sourceID)
 				sameMembers := slices.Equal(lastObservedMembers, members)
 				// Every self-check of this tick, the startup check and the
 				// cycle's included, is one sighting of this member's files
@@ -486,9 +515,6 @@ func (a *App) runMaterialReplication(ctx context.Context, interval time.Duration
 				// Observation is independent of repair success. These members
 				// schedule work only; grants and final checks still bind each run.
 				lastObservedMembers = slices.Clone(members)
-				if holders := a.materialHolders.Load(); holders != nil {
-					holders.observeMembers(members)
-				}
 				fullRun := func() error {
 					installDue := materialInstallationDue(time.Now(), lastInstall, interval, sameMembers)
 					// The cycle enforces the startup veto: at its publication, or
