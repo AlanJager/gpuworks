@@ -419,3 +419,82 @@ func TestAJoinWaitsThroughAGrantTheDatabaseDidNotAnswer(t *testing.T) {
 		}
 	})
 }
+
+// GWKS-453 review: the grant's keys are this member's key and the admitted
+// sources' keys, read in a statement of their own. A source removed or
+// replaced between that read and the grant makes the grant refuse that
+// source's key. thisMembersVerdict lets that refusal out as "not ready" with
+// no error, and the join took it for an answer at membership_grant. It is a
+// member list that changed during the check, so the join waits; a refusal of
+// this member still ends it at once (ADR 0095 decision 17). Each check fails
+// the grant the way the proof does: proveJoinedStoreMaterial records the step
+// and returns what materialProofFailure makes of the cause, and
+// checkJoinedStoreMaterialReadiness passes that through thisMembersVerdict.
+func TestAJoinWaitsThroughAGrantThatRefusedAnotherMembersKey(t *testing.T) {
+	saved := joinMaterialRetry
+	joinMaterialRetry = time.Millisecond
+	t.Cleanup(func() { joinMaterialRetry = saved })
+	const key, removedSource = "joining-member-key", "removed-source-key"
+	grantFails := func(cause error) func(context.Context) (bool, error) {
+		return func(ctx context.Context) (bool, error) {
+			recordCandidateProofStage(ctx, proofStageMembershipGrant, cause)
+			ready, err := materialProofFailure(ctx, key, cause)
+			return thisMembersVerdict(key, ready, err)
+		}
+	}
+	script := func(steps ...func(context.Context) (bool, error)) (func(context.Context) (bool, error), *int) {
+		calls := 0
+		return func(ctx context.Context) (bool, error) {
+			step := steps[min(calls, len(steps)-1)]
+			calls++
+			return step(ctx)
+		}, &calls
+	}
+	ready := func(context.Context) (bool, error) { return true, nil }
+	product := func(err error) (string, map[string]any) {
+		var product *messages.ProductError
+		if !errors.As(err, &product) {
+			return "", nil
+		}
+		return product.Code(), product.Params()
+	}
+	another := &store.ClusterAdmissionRefusal{Key: removedSource}
+
+	t.Run("the join waits until the member list settles", func(t *testing.T) {
+		check, calls := script(grantFails(another), grantFails(another), ready)
+		got, err := awaitJoinedMaterialsWith(t.Context(), check)
+		if !got || err != nil || *calls != 3 {
+			t.Fatalf("ready=%v err=%v after %d checks, want ready after 3", got, err, *calls)
+		}
+	})
+
+	t.Run("a list that never settles ends the join pending at the deadline", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+		defer cancel()
+		check, calls := script(grantFails(another))
+		got, err := awaitJoinedMaterialsWith(ctx, check)
+		code, params := product(err)
+		if _, named := params["source"]; got || *calls < 2 || code != messages.ErrorClusterJoinMaterialsCheckPending ||
+			params["stage"] != "membership_grant" || named || !errors.Is(err, context.DeadlineExceeded) {
+			t.Fatalf("ready=%v after %d checks, %s %v (%v)", got, *calls, code, params, err)
+		}
+	})
+
+	for _, tc := range []struct {
+		name  string
+		cause error
+	}{
+		{"a refusal of this member", &store.ClusterAdmissionRefusal{Key: key}},
+		{"a refusal that names no key", &store.ClusterAdmissionRefusal{}},
+		{"another member's refusal while the cluster does not serve", errors.Join(another, store.ErrMaintenanceNotServing)},
+	} {
+		t.Run(tc.name+" ends the join at once", func(t *testing.T) {
+			check, calls := script(grantFails(tc.cause), ready)
+			got, err := awaitJoinedMaterialsWith(t.Context(), check)
+			code, params := product(err)
+			if got || *calls != 1 || code != messages.ErrorClusterJoinMaterialsNotReady || params["stage"] != "membership_grant" {
+				t.Fatalf("ready=%v after %d checks, %s %v (%v)", got, *calls, code, params, err)
+			}
+		})
+	}
+}

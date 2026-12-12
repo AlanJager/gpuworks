@@ -89,7 +89,8 @@ func checkJoinedStoreMaterialReadiness(ctx context.Context, st *store.Store, bun
 // admission at once on a refusal, so the only refusal a proof may return is
 // the database's refusal of the proving member itself. Any other, such as the
 // refusal of another member's key that the same grant returns when that
-// member is removed, leaves here as "not ready".
+// member is removed, leaves here as "not ready", which a join waits through
+// as a member list that changed during its check.
 func thisMembersVerdict(localKey string, ready bool, err error) (bool, error) {
 	if store.Causes(err, store.CauseMemberRefused) != 0 && !store.RefusesMember(err, localKey) {
 		return false, nil
