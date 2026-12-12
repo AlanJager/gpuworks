@@ -233,8 +233,10 @@ func startVetoMember(t *testing.T, ctx context.Context, f *candidateGrantFixture
 		m.causes = append(m.causes, cause)
 		m.mu.Unlock()
 	})
+	// The loop serves the holder routes of member 0's receiver, as an
+	// enrolled member's does.
 	m.a = &App{cfg: Config{DataDir: dataDir}, store: f.stores[0], log: slog.New(vetoLog{m}), memberState: memberState{
-		enrollment:          &enrollmentServer{materialRequests: m.tracker},
+		enrollment:          &enrollmentServer{materialRequests: m.tracker, materialReceiver: f.receivers[0]},
 		materialEligibility: m.gate,
 	}}
 	// A failed subtest must not leave its loop or hook to the next one.

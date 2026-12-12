@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/materialsync"
 )
 
 // Material files the rows name and this member lacks are reported when they
@@ -84,6 +86,39 @@ func TestUnmanagedTokenizerRunsAreReportedThrottled(t *testing.T) {
 	a.unmanagedTokenizerRunsObserved(base.Add(materialPendingReportEvery+2*time.Minute), []uint{11})
 	if lines() != 1 || !strings.Contains(out.String(), "this member lacks material files the rows name") {
 		t.Fatalf("the two notices interfered: %s", out.String())
+	}
+}
+
+// Other bytes at material paths are reported with their count and the first
+// of them when first seen, then at most once per period while they last, and
+// their end is reported once (ADR 0148 decision 8).
+func TestMaterialConsumerDiffersAreReportedThrottled(t *testing.T) {
+	var out bytes.Buffer
+	a := &App{log: slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelInfo}))}
+	base := time.Now()
+	lines := func() int {
+		return strings.Count(out.String(), "differ from the rows that name them")
+	}
+	differs := []materialMissing{{Item: materialsync.Item{Class: MaterialOfflineImage, Path: "images/x.tar"}, Err: errMaterialConsumerDiffers}}
+	a.materialConsumerDiffersObserved(base, nil)
+	if out.Len() != 0 {
+		t.Fatalf("nothing differing was reported: %s", out.String())
+	}
+	a.materialConsumerDiffersObserved(base, differs)
+	if lines() != 1 || !strings.Contains(out.String(), "level=WARN") || !strings.Contains(out.String(), "files=1") || !strings.Contains(out.String(), "path=images/x.tar") {
+		t.Fatalf("the first pass with other bytes was not reported with its count and path: %s", out.String())
+	}
+	a.materialConsumerDiffersObserved(base.Add(materialPendingReportEvery-time.Second), differs)
+	if lines() != 1 {
+		t.Fatalf("other bytes were reported again within the period: %s", out.String())
+	}
+	a.materialConsumerDiffersObserved(base.Add(materialPendingReportEvery), differs)
+	if lines() != 2 || !strings.Contains(out.String(), "differs_for=5m0s") {
+		t.Fatalf("lasting other bytes were not reported after the period: %s", out.String())
+	}
+	a.materialConsumerDiffersObserved(base.Add(materialPendingReportEvery+time.Minute), nil)
+	if !strings.Contains(out.String(), "match the rows that name them again") {
+		t.Fatalf("the end of the other bytes was not reported: %s", out.String())
 	}
 }
 

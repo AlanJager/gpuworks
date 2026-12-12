@@ -74,6 +74,18 @@ func (f *completionFixture) writeConsumer(t *testing.T, name string, body []byte
 	}
 }
 
+// settle dates the consumer files of names back past one full sync
+// interval, as files no writer is still writing.
+func (f *completionFixture) settle(t *testing.T, names ...string) {
+	t.Helper()
+	old := time.Now().Add(-2 * materialFullSyncInterval(0))
+	for _, name := range names {
+		if err := os.Chtimes(f.consumer(name), old, old); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func (f *completionFixture) writeCopy(t *testing.T, key string) {
 	t.Helper()
 	receiver, err := localMaterialReceiver(f.root, completionSelf)
@@ -198,19 +210,30 @@ func TestMaterialCompletionFillsEveryWantedFile(t *testing.T) {
 	}
 }
 
-// A file at the consumer path whose bytes are not the ones its row names is
-// a gap of this member, never copied in and never a verdict.
+// A file at the consumer path whose bytes are not the ones its row names,
+// of the same length or another, is a gap of this member that says other
+// bytes are there, never copied in and never a verdict.
 func TestMaterialCompletionDoesNotKeepBytesThatDifferFromTheRow(t *testing.T) {
 	f := newCompletionFixture(t)
 	key := f.image(t, "x.tar", []byte("the row's bytes"))
 	f.writeConsumer(t, "x.tar", []byte("THE ROW'S BYTES"))
+	longer := f.image(t, "y.tar", []byte("another row's bytes"))
+	f.writeConsumer(t, "y.tar", []byte("another row's bytes, and more"))
+	// Written longer than one full sync interval ago: no longer being
+	// written.
+	f.settle(t, "x.tar", "y.tar")
 	var c materialCompletion
 	result, err := c.completeMaterials(t.Context(), f.io())
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(result.Missing) != 1 || result.Missing[0].Item.Key != key || !strings.Contains(result.Missing[0].Err.Error(), "differs from the row") {
-		t.Fatalf("missing %+v, want the differing file", result.Missing)
+	differs := func(key string) bool {
+		return slices.ContainsFunc(result.Missing, func(m materialMissing) bool {
+			return m.Item.Key == key && errors.Is(m.Err, errMaterialConsumerDiffers)
+		})
+	}
+	if len(result.Missing) != 2 || !differs(key) || !differs(longer) {
+		t.Fatalf("missing %+v, want both differing files, as other bytes at their paths", result.Missing)
 	}
 	if _, err := os.Lstat(f.copyPath(key)); !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("differing bytes entered the canonical copy: %v", err)
@@ -236,6 +259,54 @@ func TestMaterialCompletionKeepsTheLastWantedSetWhenTheReadFails(t *testing.T) {
 	}
 	if last, ok := c.last(); !ok || len(last.Items) != 1 {
 		t.Fatalf("the last wanted set was replaced: %+v (%v)", last, ok)
+	}
+}
+
+// The keys a completion knows indexed stay within its last wanted set: a
+// key no derivation wants any more is forgotten, so the memory grows with
+// the wanted set and not with every file this member ever held, and a key
+// wanted again has its index row checked and, when it is gone, written again
+// (ADR 0148 decision 4).
+//
+//	GPUWORKS_DQLITE_BIN=<helper> go test -tags dqlite,nosqlite3 -count=1 -run TestMaterialCompletionForgetsIndexedKeysNoLongerWanted ./internal/server/app
+func TestMaterialCompletionForgetsIndexedKeysNoLongerWanted(t *testing.T) {
+	f := newCompletionFixture(t)
+	kept := f.image(t, "kept.tar", []byte("kept bytes"))
+	gone := f.image(t, "gone.tar", []byte("gone bytes"))
+	f.writeConsumer(t, "kept.tar", f.content[kept])
+	f.writeConsumer(t, "gone.tar", f.content[gone])
+	f.settle(t, "kept.tar", "gone.tar")
+	var c materialCompletion
+	if _, err := c.completeMaterials(t.Context(), f.io()); err != nil {
+		t.Fatal(err)
+	}
+	if got := c.unindexed([]string{kept, gone}); len(got) != 0 {
+		t.Fatalf("keys not known indexed after the first pass: %v", got)
+	}
+	if err := f.st.DB().Unscoped().Where("image_ref = ?", "completion:gone.tar").Delete(&store.Image{}).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.completeMaterials(t.Context(), f.io()); err != nil {
+		t.Fatal(err)
+	}
+	c.mu.Lock()
+	known := len(c.indexed)
+	_, stale := c.indexed[gone]
+	c.mu.Unlock()
+	if stale || known != 1 {
+		t.Fatalf("known indexed keys after the row went: %d, the unwanted one among them: %v", known, stale)
+	}
+	// Its index row goes as well, then a row names the bytes again.
+	if err := f.st.ForgetLocalMaterialCopies(t.Context(), completionSelf, []string{gone}); err != nil {
+		t.Fatal(err)
+	}
+	f.image(t, "gone.tar", f.content[gone])
+	result, err := c.completeMaterials(t.Context(), f.io())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if path := f.indexedKeys(t)[gone]; path != f.copyPath(gone) || result.Indexed != 1 {
+		t.Fatalf("the key wanted again: index row %q, %d rows written, want %q in 1", path, result.Indexed, f.copyPath(gone))
 	}
 }
 
@@ -319,6 +390,38 @@ func TestMaterialCompletionLeavesARottedCopyOutOfItsBatch(t *testing.T) {
 	// The next pass keeps the consumer file's intact bytes again.
 	if _, ok := f.indexedKeys(t)[rotted]; !ok {
 		t.Fatal("the next pass did not keep and index the consumer file again")
+	}
+}
+
+// Other bytes at a material path changed within one full sync interval may
+// still be being written: they are missing for now and not reported as
+// other bytes, and once they settle they are (ADR 0148 decision 8).
+//
+//	GPUWORKS_DQLITE_BIN=<helper> go test -tags dqlite,nosqlite3 -count=1 -run TestMaterialCompletionWaitsForAFileStillBeingWritten ./internal/server/app
+func TestMaterialCompletionWaitsForAFileStillBeingWritten(t *testing.T) {
+	f := newCompletionFixture(t)
+	short := f.image(t, "short.tar", []byte("an image an import is still writing"))
+	f.writeConsumer(t, "short.tar", []byte("an image an import"))
+	same := f.image(t, "same.tar", []byte("an image of its final length"))
+	f.writeConsumer(t, "same.tar", make([]byte, len("an image of its final length")))
+	var c materialCompletion
+	writing := func(result materialCompletionResult, key string, want error) bool {
+		return slices.ContainsFunc(result.Missing, func(m materialMissing) bool { return m.Item.Key == key && errors.Is(m.Err, want) })
+	}
+	result, err := c.completeMaterials(t.Context(), f.io())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Missing) != 2 || !writing(result, short, errMaterialConsumerWriting) || !writing(result, same, errMaterialConsumerWriting) {
+		t.Fatalf("missing %+v, want both files as still being written, not as other bytes", result.Missing)
+	}
+	f.settle(t, "short.tar", "same.tar")
+	result, err = c.completeMaterials(t.Context(), f.io())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(result.Missing) != 2 || !writing(result, short, errMaterialConsumerDiffers) || !writing(result, same, errMaterialConsumerDiffers) {
+		t.Fatalf("missing %+v, want both settled files as other bytes", result.Missing)
 	}
 }
 

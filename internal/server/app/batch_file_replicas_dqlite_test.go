@@ -224,7 +224,8 @@ func TestNativeAMemberFetchesABatchFileFromTheNextHolder(t *testing.T) {
 // GWKS-797, ADR 0120 decision 1.2 and implementation step 3: a batch file
 // committed once members 0 and 1 hold it is pending on member 2, not a
 // missing file: member 2's self-check, pass and readiness proof all stand.
-// Member 0's pass then brings the file to member 2's batch-files.
+// Member 2's own completion then fetches it into its batch-files within 3
+// full syncs (ADR 0148 decision 4).
 func TestNativeABatchFileAMemberLacksIsPendingUntilAPassBringsIt(t *testing.T) {
 	b := newBatchFileFixture(t)
 	ctx := b.ctx
@@ -271,14 +272,17 @@ func TestNativeABatchFileAMemberLacksIsPendingUntilAPassBringsIt(t *testing.T) {
 	if err != nil || !slices.ContainsFunc(inventory.Files, func(f MaterialFile) bool { return f.Class == MaterialBatchFile && f.SHA256 == digest }) {
 		t.Fatalf("inventory of the member with the file: %v", err)
 	}
-	if err := b.pass(0); err != nil {
-		t.Fatalf("pass of the member with the file: %v", err)
-	}
-	for i := range b.bundles {
-		got, err := os.ReadFile(filepath.Join(b.bundles[i].dataDir, batchFileDirectory, id))
-		if err != nil || !bytes.Equal(got, content) {
-			t.Fatalf("member %d batch file after the pass: %v", i, err)
+	var syncs materialSyncMembers
+	holds := func() bool {
+		for i := range b.bundles {
+			if got, err := os.ReadFile(filepath.Join(b.bundles[i].dataDir, batchFileDirectory, id)); err != nil || !bytes.Equal(got, content) {
+				return false
+			}
 		}
+		return true
+	}
+	if rounds := b.syncUntil(t, ctx, &syncs, 3, holds); rounds == 0 {
+		t.Fatal("not every member holds the batch file after 3 full syncs")
 	}
 }
 

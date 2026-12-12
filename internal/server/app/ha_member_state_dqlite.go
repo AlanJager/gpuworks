@@ -48,6 +48,9 @@ type memberState struct {
 	// materialWantedGaps says since when derivations have found files
 	// the rows name that resolve to no one content.
 	materialWantedGaps materialReferencePendingNotice
+	// materialConsumerDiffers says since when full passes have found other
+	// bytes at material paths than the rows name.
+	materialConsumerDiffers materialReferencePendingNotice
 	// materialStability remembers what the last self-check saw of the
 	// files that differed from this member's publication, so that only
 	// stable bytes are a finding (ADR 0148 decision 3).

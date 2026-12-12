@@ -202,7 +202,7 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 		err    error
 	}
 	answers := map[uint64]reply{3: {answerUnreachable, errors.New("HTTP 403")}, 4: {}}
-	err := askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	err := askMembersInTurn(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
 		if r, ok := answers[member.ID]; ok {
 			return r.answer, r.err
@@ -214,7 +214,7 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 	}
 
 	asked = nil
-	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	err = askMembersInTurn(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
 		return answerNotHeld, errors.New("HTTP 404")
 	})
@@ -227,7 +227,7 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 		t.Fatalf("members that do not hold it gave no verdict: %v", err)
 	}
 
-	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	err = askMembersInTurn(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		if member.ID == 4 {
 			return answerNoVerdict, errors.New("HTTP 429")
 		}
@@ -237,7 +237,7 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 		t.Fatalf("a member over its limit of reads: %T %v, want no verdict", err, err)
 	}
 	var forbidden *memberdata.ReadForbiddenError
-	err = askMembersForPackage(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	err = askMembersInTurn(t.Context(), 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		return answerForbidden, errors.New("HTTP 403 MATERIAL_READ_FORBIDDEN")
 	})
 	if !errors.As(err, &forbidden) || forbidden.Refused != 3 {
@@ -246,7 +246,7 @@ func TestAskMembersForPackageAsksEachOtherMemberInTurn(t *testing.T) {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	asked = nil
-	err = askMembersForPackage(ctx, 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	err = askMembersInTurn(ctx, 1, members, func(_ context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		asked = append(asked, member.ID)
 		cancel()
 		return answerUnreachable, context.Canceled

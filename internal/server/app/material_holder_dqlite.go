@@ -5,6 +5,9 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
@@ -58,6 +61,57 @@ func (h clusterMaterialHolder) Fetch(ctx context.Context, digest string, size in
 	err := materialFetchError(fetchMaterialToPath(ctx, h.a.cfg.DataDir, h.a.store, bundle, digest, size, path))
 	if h.a.log != nil && memberdata.FetchFailed(err) {
 		h.a.log.WarnContext(ctx, "material could not be fetched from any member", "digest", digest, "err", err)
+	}
+	return err
+}
+
+// Keep puts the file at path into this member's canonical copies, checked
+// against digest while it is copied, and indexes it as this member's
+// replica; the copy is held from before it is written, so no cleanup sees
+// it unheld and the holder routes serve it for its grace (ADR 0148
+// decisions 1 and 4). No other member is asked. A member data directory
+// that was never enrolled has nothing to keep.
+func (h clusterMaterialHolder) Keep(ctx context.Context, digest, path string, size int64) error {
+	if _, ok := h.enrollment(); !ok {
+		return nil
+	}
+	if h.a.enrollment == nil || h.a.enrollment.materialReceiver == nil {
+		return errors.New("this member has no canonical material copies")
+	}
+	receiver := h.a.enrollment.materialReceiver
+	route, ok := h.a.store.ClusterSessionRoute()
+	if !ok {
+		return errors.New("this member has no live cluster route")
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return err
+	}
+	defer file.Close()
+	info, err := file.Stat()
+	if err != nil {
+		return err
+	}
+	if !info.Mode().IsRegular() || info.Size() != size {
+		return fmt.Errorf("the file to keep is not a regular file of %d bytes", size)
+	}
+	h.a.holdOwnMaterialCopy(digest)
+	if _, err := receiver.receive(ctx, digest, file); err != nil {
+		return err
+	}
+	return h.a.store.RecordLocalMaterialReplicaReference(ctx, digest, route.ID, filepath.Join(receiver.root, digest[:2], digest))
+}
+
+// FetchPackage installs the package tree of digest from a member that
+// answers with its archive (ADR 0148 decision 4).
+func (h clusterMaterialHolder) FetchPackage(ctx context.Context, digest string) error {
+	bundle, ok := h.enrollment()
+	if !ok {
+		return &memberdata.NotHeldError{}
+	}
+	err := materialFetchError(fetchMaterialPackage(ctx, h.a.cfg.DataDir, h.a.store, bundle, digest))
+	if h.a.log != nil && memberdata.FetchFailed(err) {
+		h.a.log.WarnContext(ctx, "material package could not be fetched from any member", "digest", digest, "err", err)
 	}
 	return err
 }

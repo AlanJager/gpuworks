@@ -70,6 +70,16 @@ func (f *fakeReplicas) Hold(ctx context.Context, digest, path string, size int64
 	return nil
 }
 
+// Keep and FetchPackage are not the batch service's: it puts its files and
+// fetches no package. Either call fails the test's expectations loudly.
+func (f *fakeReplicas) Keep(context.Context, string, string, int64) error {
+	return errors.New("the batch service keeps no file")
+}
+
+func (f *fakeReplicas) FetchPackage(context.Context, string) error {
+	return errors.New("the batch service fetches no package")
+}
+
 func (f *fakeReplicas) Fetch(_ context.Context, digest string, size int64, path string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()

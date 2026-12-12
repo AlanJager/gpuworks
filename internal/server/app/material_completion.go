@@ -195,6 +195,16 @@ func (c *materialCompletion) tried(item materialsync.Item) {
 	c.mu.Unlock()
 }
 
+// errMaterialConsumerDiffers is an item whose consumer path holds other
+// bytes than its row names: the completion never replaces them, so the item
+// stays missing until an operator removes them (ADR 0148 decision 8).
+var errMaterialConsumerDiffers = errors.New("other bytes are at the consumer path")
+
+// errMaterialConsumerWriting is an item whose consumer path holds other
+// bytes changed within one full sync interval: they may still be being
+// written, so they are not reported as other bytes until they settle.
+var errMaterialConsumerWriting = errors.New("the file at the material path may still be being written; it is checked again on the next pass")
+
 // materialCompletionResult is what one completion did.
 type materialCompletionResult struct {
 	Wanted materialWanted
@@ -262,6 +272,9 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 	// much longer (ADR 0148 decision 4). An item already started finishes
 	// on its own deadline of one budget, so a pass takes at most two.
 	started := time.Now()
+	// A consumer file changed within one full sync interval may still be
+	// being written: it is not taken as other bytes yet.
+	settled := started.Add(-c.fullInterval())
 	copies := map[string]string{}
 	first := c.resumeAt(wanted.Items)
 	for n := range len(wanted.Items) {
@@ -274,7 +287,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 			break
 		}
 		c.tried(item)
-		facts, err := materialItemFacts(root, receiver.root, item)
+		facts, err := materialItemFacts(root, receiver.root, item, settled)
 		if err != nil {
 			result.Missing = append(result.Missing, materialMissing{Item: item, Err: err})
 			continue
@@ -285,7 +298,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 		if env.budget > 0 {
 			itemCtx, cancelItem = context.WithTimeout(ctx, env.budget)
 		}
-		canonical, err := completeMaterialItem(itemCtx, root, receiver, env, item, step)
+		canonical, err := completeMaterialItem(itemCtx, root, receiver, env, item, step, settled)
 		cancelItem()
 		if err != nil {
 			result.Missing = append(result.Missing, materialMissing{Item: item, Err: err})
@@ -308,7 +321,7 @@ func (c *materialCompletion) completeMaterials(ctx context.Context, env material
 }
 
 // materialItemFacts answers what this member has of item on its disk.
-func materialItemFacts(root, replicas string, item materialsync.Item) (materialsync.Facts, error) {
+func materialItemFacts(root, replicas string, item materialsync.Item, settled time.Time) (materialsync.Facts, error) {
 	if !validMaterialDigest(item.Key) {
 		return materialsync.Facts{}, errors.New("the wanted item has no valid key")
 	}
@@ -332,7 +345,10 @@ func materialItemFacts(root, replicas string, item materialsync.Item) (materials
 	default:
 		facts.AtConsumer = item.Bytes <= 0 || info.Size() == item.Bytes
 		if !facts.AtConsumer {
-			return facts, errors.New("the file at the material path has another length than its row records")
+			if info.ModTime().After(settled) {
+				return facts, errMaterialConsumerWriting
+			}
+			return facts, fmt.Errorf("the file at the material path has another length than its row records: %w", errMaterialConsumerDiffers)
 		}
 	}
 	if item.Class == MaterialCatalogPackage {
@@ -351,7 +367,7 @@ func materialItemFacts(root, replicas string, item materialsync.Item) (materials
 
 // completeMaterialItem takes step for item and answers the path of this
 // member's canonical copy of it, "" for a package, which has none.
-func completeMaterialItem(ctx context.Context, root string, receiver *materialReceiver, env materialCompletionIO, item materialsync.Item, step materialsync.Step) (string, error) {
+func completeMaterialItem(ctx context.Context, root string, receiver *materialReceiver, env materialCompletionIO, item materialsync.Item, step materialsync.Step, settled time.Time) (string, error) {
 	canonical := filepath.Join(receiver.root, item.Key[:2], item.Key)
 	if item.Class == MaterialCatalogPackage {
 		if step == materialsync.StepNone {
@@ -382,7 +398,10 @@ func completeMaterialItem(ctx context.Context, root string, receiver *materialRe
 			err = closeErr
 		}
 		if errors.Is(err, errMaterialTransferDigestMismatch) {
-			return "", errors.New("this member's file differs from the row that names it")
+			if info, statErr := data.Lstat(path.Clean(item.Path)); statErr == nil && info.ModTime().After(settled) {
+				return "", errMaterialConsumerWriting
+			}
+			return "", fmt.Errorf("this member's file differs from the row that names it: %w", errMaterialConsumerDiffers)
 		}
 		return canonical, err
 	case materialsync.StepFetch:
@@ -548,9 +567,20 @@ func (a *App) completeMaterialsLogged(ctx context.Context, bundle *enrollmentBun
 	if result.Unfinished > 0 {
 		a.log.InfoContext(ctx, "material completion used its time for this pass; the next pass completes the rest", "unfinished", result.Unfinished, "budget", a.materialCompletion.fullInterval())
 	}
-	if len(result.Missing) > 0 {
-		first := result.Missing[0]
+	// Other bytes at a consumer path are never replaced, so they stay until
+	// an operator removes them; the rest is fetched again on the next pass.
+	var differs, other []materialMissing
+	for _, m := range result.Missing {
+		if errors.Is(m.Err, errMaterialConsumerDiffers) {
+			differs = append(differs, m)
+		} else {
+			other = append(other, m)
+		}
+	}
+	a.materialConsumerDiffersObserved(time.Now(), differs)
+	if len(other) > 0 {
+		first := other[0]
 		a.log.DebugContext(ctx, "this member lacks wanted material files; it fetches them again on the next pass",
-			"missing", len(result.Missing), "class", first.Item.Class, "path", first.Item.Path, "err", first.Err)
+			"missing", len(other), "class", first.Item.Class, "path", first.Item.Path, "err", first.Err)
 	}
 }
