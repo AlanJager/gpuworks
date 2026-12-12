@@ -296,6 +296,8 @@ func newNodeRuntime(log *slog.Logger, driver runtime.Driver, modelsDir, forceDri
 		mountRunner, nodeRoot = kube.HostExec, kube.HostRoot
 	}
 	n.occupancy.load(filepath.Join(stateDir, cardOccupancyFile))
+	// The log shipper reports a broken follow over the node's connection.
+	n.instanceLogs.report = logFollowReporter(log, func() func(string, any) error { n.sendMu.Lock(); defer n.sendMu.Unlock(); return n.send })
 	n.storage = newStorageRuntime(log, stateDir, n.mountBusy, storageUsers(n), mountRunner, nodeRoot)
 	n.servingForward = newServingForwarder(log, n.currentNodeToken, n.instanceAPIPort)
 	n.perftest = perftest.Host(stateDir)

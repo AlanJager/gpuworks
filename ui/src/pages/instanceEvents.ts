@@ -9,6 +9,7 @@ import { formatBytes as formatSize } from "../format";
 import { storageStateLabel } from "../storageDisplay";
 import { attemptFailureText, isProductMessage, runtimeFailureText } from "../runtimeFailure";
 import { reasonWithFirst, scheduleText } from "./deploy/deploySchedule";
+import { productMessageText } from "../apiError";
 
 export const instanceEventCodes = [
   "INSTANCE_CREATED",
@@ -231,6 +232,9 @@ function eventBodyText(
   if (isNodeReplacementEvent(code)) return nodeReplacementEventText(t, event, code);
   if (isAutomationEvent(code)) return automationEventText(t, event, code, deploymentLabel);
   if (code === "DEPLOYMENT_UNSCHEDULABLE") return unschedulableEventText(t, event) || scheduleActionText(t, code);
+  // A notice about the collection of the instance's log carries the code and
+  // parameters of the live log's end, and reads the same.
+  if (event.kind === "log") return productMessageText(tCommon, { code, params: event.params, message: event.message?.trim() || code });
   if (!knownInstanceEventCodes.has(code)) return scheduleActionText(t, code) || event.message?.trim() || code;
 
   const rawState = paramText(event, "state");

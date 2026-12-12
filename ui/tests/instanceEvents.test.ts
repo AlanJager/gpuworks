@@ -260,3 +260,19 @@ test("a refresh of the image sources names the sources before and after", async 
     }), want[lang][1]);
   }
 });
+
+test("a broken log collection on the timeline reads as the live log's reason does, in both languages", async () => {
+  const bundle = (lang: string, ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/${lang}/${ns}.json`, import.meta.url), "utf8"));
+  for (const lang of ["en", "zh"]) {
+    const i18n = createInstance();
+    await i18n.init({ lng: lang, resources: { [lang]: { deployments: bundle(lang, "deployments"), common: bundle(lang, "common") } }, interpolation: { escapeValue: false } });
+    const text = instanceEventText(i18n.getFixedT(lang, "deployments") as never, i18n.getFixedT(lang, "common") as never, {
+      kind: "log",
+      code: "LOG_FOLLOW_BROKEN",
+      params: { runtime: "docker", restarts: 3 },
+      created_at: "2026-12-09T08:00:00Z",
+    });
+    assert.equal(text, i18n.t("apiError.LOG_FOLLOW_BROKEN", { ns: "common", runtime: "docker", restarts: 3 }));
+    assert.ok(text.includes("docker") && text.includes("3") && !text.includes("LOG_FOLLOW_BROKEN"), text);
+  }
+});

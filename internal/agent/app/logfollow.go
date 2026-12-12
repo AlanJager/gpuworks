@@ -138,7 +138,14 @@ func (s *logScanner) split(data []byte, atEOF bool) (int, []byte, error) {
 type logFollowState struct {
 	pos       logPosition
 	quickEnds int
+	// brokenReported: the server was told of the run of quick ends that is
+	// under way (the log shipper's report); cleared with the run.
+	brokenReported bool
 }
+
+// endQuickEnds ends a run of quick ends: a reader lasted, or the container
+// stopped.
+func (s *logFollowState) endQuickEnds() { s.quickEnds, s.brokenReported = 0, false }
 
 // logFollow follows a container's log across runtime log readers: the one
 // follow implementation behind the live view (StreamLogs) and the log
@@ -207,7 +214,7 @@ func (f *logFollow) run(ctx context.Context) error {
 			f.ended()
 		}
 		if st, err := f.driver.Status(ctx, f.container); err == nil && (!st.Exists || !st.Running) {
-			f.state.quickEnds = 0
+			f.state.endQuickEnds()
 			if st.Exists {
 				if err := f.readRest(ctx, stamped); err != nil {
 					return err
@@ -219,7 +226,7 @@ func (f *logFollow) run(ctx context.Context) error {
 		// a follow lives as long as its instance, and ends spread over days
 		// say nothing about the log.
 		if time.Since(start) >= f.quickEndAfter() {
-			f.state.quickEnds = 0
+			f.state.endQuickEnds()
 		} else {
 			f.state.quickEnds++
 		}
