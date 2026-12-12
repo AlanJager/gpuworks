@@ -34,7 +34,6 @@ var materialPassStepFiles = []string{
 // a member list that changes during a step is the next pass's work, never
 // one of these (ADR 0095 decision 16).
 var untypedMaterialPassFailures = map[string]string{
-	"live material member %d has no HTTPS origin":                     "an admitted peer with no origin cannot be verified or sent to",
 	"material receipt does not match inventory size":                  "a peer acknowledged other bytes than were sent",
 	"published material manifest differs from current sender":         "this member's own publication names another key or cluster",
 	"local material origin did not stabilize after registration":      "this member's own origin is not in the list after it registered it",
@@ -117,7 +116,7 @@ func TestEveryUntypedFailureOfAPassStepIsDecided(t *testing.T) {
 			t.Errorf("decided failure %q is no longer built by a pass step: remove its row", format)
 		}
 	}
-	for _, failure := range []string{"material member %d changed during manifest transfer", "material manifest verified peer differs from live membership", "material manifest needs another live member"} {
+	for _, failure := range []string{"material member %d changed during manifest transfer", "material manifest verified peer differs from live membership", "material manifest needs another live member", "live material member %d has no HTTPS origin"} {
 		if _, decided := untypedMaterialPassFailures[failure]; decided {
 			t.Errorf("%q is a list change and must not close (decision 16)", failure)
 		}

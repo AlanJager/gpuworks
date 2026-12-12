@@ -24,7 +24,7 @@ const (
 	passPendingUnpublished       materialPassOutcome = "pending_unpublished"        // references newer than the publication (decision 1)
 	passPendingMember            materialPassOutcome = "pending_member"             // a skipped member has not received the manifest yet (decision 7)
 	passPendingCheckpoint        materialPassOutcome = "pending_checkpoint"         // the database was checkpointing
-	passPendingUnreachable       materialPassOutcome = "pending_unreachable"        // a member did not answer
+	passPendingUnreachable       materialPassOutcome = "pending_unreachable"        // a member did not answer, or has no HTTPS origin yet
 	passPendingUndecided         materialPassOutcome = "pending_undecided"          // no leader, too few answers, or a commit of unknown outcome
 	passPendingMembershipChanged materialPassOutcome = "pending_membership_changed" // the member list changed around this member (decision 16)
 
@@ -75,6 +75,7 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 	}
 	var pending *materialMemberPending
 	var changed *materialMembershipChanged
+	var noOrigin *materialMemberWithoutOrigin
 	switch {
 	case errors.Is(err, errMaterialInventoryUnpublished):
 		return passPendingUnpublished
@@ -82,7 +83,7 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 		return passPendingMember
 	case materialCheckpointContention(err):
 		return passPendingCheckpoint
-	case peerUnreachable(err):
+	case peerUnreachable(err), errors.As(err, &noOrigin):
 		return passPendingUnreachable
 	case store.ReplicationUndecided.Unanswered(err):
 		return passPendingUndecided
