@@ -1,10 +1,12 @@
 package deploy
 
 import (
+	"errors"
 	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // GWKS-546 (reopened): the engine's own KV offload tiers are a backend row
@@ -71,6 +73,14 @@ func TestTargetProfilePublishesKVKeysWhereTheLaunchGateAllowsThem(t *testing.T) 
 		published := slices.Contains(profile.QuickFormKeys, "kv_offloading_size")
 		if gate == nil || published || len(profile.KVBackends) != 0 {
 			t.Errorf("vendor %q: gate=%v, tier key published=%v, kv_backends=%v; want refused, unpublished, none", vendor, gate, published, profile.KVBackends)
+		}
+		// The refusal names the vendor as the request stated it: the
+		// platform has no brand for a vendor it does not recognise.
+		var product *messages.ProductError
+		if !errors.As(gate, &product) || product.Code() != messages.ErrorKVOffloadBackendUnsupportedOnTarget ||
+			product.Params()["vendor"] != "voodoo" || product.Params()["backend"] != "native" ||
+			gate.Error() != "KV offload backend native does not run on voodoo" {
+			t.Errorf("vendor %q: refusal = %v, params %v", vendor, gate, product.Params())
 		}
 	}
 	// Blank is no target yet, for the gate and the profile alike.
