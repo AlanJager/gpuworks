@@ -40,6 +40,10 @@ type residencyAdapter struct {
 	// orders is the server's sleep and wake order lock (the controller's).
 	orders *lifecycle.Orders
 	now    func() time.Time
+	// look is what a tick's look at the cards charged more than they hold
+	// keeps for the next (sharingLook); it has its own lock, and lives and
+	// ends with this adapter, which is one term's.
+	look sharingLook
 }
 
 // Waiters are the deployments with requests held for their wake whose sleep a

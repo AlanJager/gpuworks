@@ -788,6 +788,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `instance_transitions.go` `requestRollingRestartTx`（c）：按 id 开始滚动重启。
 - `instance_transitions.go` `restartDeploymentNowTx`（c）：按 id 立即重启部署。
 - `instance_transitions.go` `transitionInstances`（c）：按部署改实例状态。
+- `kept_instances.go` `SharingInstancesKept`（c）：驻留仲裁每轮读共卡部署的实例，只重读版本变了的行；卡由所有租户共用，部署来自 `SharingDeployments`。
 - `kube_cluster_instance_ops.go` `KubeClusterInstancePorts`（c）：Kubernetes 集群的端口转发读它的节点上的实例。
 - `kube_cluster_instance_ops.go` `stopInstancesOnNodesTx`（c）：Kubernetes 节点离开时停掉它上面所有租户的实例。
 - `kube_cluster_instances.go` `KubeNodesWithInstances`（c）：删除 Kubernetes 集群前看它的节点上的实例。
