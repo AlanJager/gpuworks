@@ -102,7 +102,8 @@ func spanPorts(spans [][2]int) int {
 func reserveDatabaseAddress() (address string, release func(), err error) {
 	above, below := databasePortBands()
 	if spanPorts(above)+spanPorts(below) == 0 {
-		return "", nil, fmt.Errorf("no port at or above %d lies outside the ephemeral port range (%s) and the NodePort range %d-%d for the database to listen on", databasePortFloor, ephemeralRangeFile, nodePortLow, nodePortHigh)
+		low, high := ephemeralPorts()
+		return "", nil, fmt.Errorf("no port at or above %d lies outside the ephemeral port range %d-%d (%s) and the NodePort range %d-%d for the database to listen on; lower the upper bound of the net.ipv4.ip_local_port_range sysctl below 65535, or raise its lower bound above %d, and start the server again", databasePortFloor, low, high, ephemeralRangeFile, nodePortLow, nodePortHigh, databasePortFloor)
 	}
 	var last error
 	for _, band := range [][][2]int{above, below} {
@@ -133,10 +134,15 @@ func portAt(spans [][2]int, i int) int {
 	return 0
 }
 
+// databasePortLock is the lock file that reserves port.
+func databasePortLock(port int) string {
+	return filepath.Join(databasePortLockDir(), fmt.Sprintf("gpuworks-database-port-%d.lock", port))
+}
+
 // tryDatabasePort reserves port if no other server holds it and nothing uses
 // it.
 func tryDatabasePort(port int) (address string, release func(), err error) {
-	unlock, err := filelock.Acquire(filepath.Join(databasePortLockDir(), fmt.Sprintf("gpuworks-database-port-%d.lock", port)))
+	unlock, err := filelock.Acquire(databasePortLock(port))
 	if err != nil {
 		return "", nil, err // another server holds it, or another account's file
 	}
