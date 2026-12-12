@@ -33,6 +33,13 @@ type MaterialManifestRecord struct {
 // for a source that is not the leader, is too few as well.
 var ErrMaterialManifestNoMajority = errors.New("material manifest lacks a freshly verified majority")
 
+// ErrMaterialManifestMembershipChanged reports a publication attempt whose
+// live membership no longer matches the peers it verified: a verified peer
+// left, moved or changed role (a spare promoted), or too few members remain.
+// The source itself is still a live admitted member; the attempt says
+// nothing about its bytes, and the next pass starts from the new list.
+var ErrMaterialManifestMembershipChanged = errors.New("material manifest membership changed since its peers were verified")
+
 // PublishMaterialManifest follows a live membership grant and authenticated
 // remote byte readback. verifiedPeers contains only members whose complete
 // inventory and manifest were freshly verified in this publication attempt.
@@ -48,7 +55,7 @@ func (s *Store) PublishMaterialManifest(ctx context.Context, expected ClusterIde
 		return err
 	}
 	if len(members) < 2 {
-		return errors.New("material manifest needs another live member")
+		return ErrMaterialManifestMembershipChanged
 	}
 	self := false
 	currentPeers := make(map[uint64]ClusterTransportMember, len(members))
@@ -64,8 +71,11 @@ func (s *Store) PublishMaterialManifest(ctx context.Context, expected ClusterIde
 	}
 	seen := make(map[uint64]bool, len(verifiedPeers))
 	for _, peer := range verifiedPeers {
-		if current, ok := currentPeers[peer.ID]; !ok || current != peer || seen[peer.ID] {
-			return errors.New("material manifest verified peer differs from live membership")
+		if seen[peer.ID] {
+			return errors.New("material manifest lists a verified peer twice")
+		}
+		if current, ok := currentPeers[peer.ID]; !ok || current != peer {
+			return ErrMaterialManifestMembershipChanged
 		}
 		seen[peer.ID] = true
 	}
