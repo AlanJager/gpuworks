@@ -36,7 +36,7 @@ A row holds only the data decisions are made on. There is no `init()` registrati
   The last two are checked in `ValidateTargetFeatures`, which both validating modes reach; collecting capabilities alone does not check them.
 - **PD**: `PDRoleLaunchConfig` clears the selection and the native fields when the role is not in `PDRoles`. `KVOffloadPDRoles` gives the roles that keep offload; when decode is not among them, evaluate returns the warning `PD_KV_OFFLOAD_PREFILL_ONLY`.
 - **Reverse parsing**: the engine hook `RecognizeKVBackend` reads a backend's non-PD rendering back into the selection. `ReverseArgs` and `CanUnsetTemplateFlag` share it, so saving as a template round-trips. A backend whose object carries its own values provides a reader (`vllmOffloadBackend.recognize`); the values it returns read back as dictionary values beside the selection. A backend without a reader is recognized only by its rendering with nothing else stated.
-- **Frontend**: the engine profile's `kv_backends` lists the selectable backends (`ProfileForTarget` filters them by vendor). The deploy form shows one card per entry, and when one is selected `projectDraft` unsets the keys in its `replaces`; a selected backend the profile no longer lists (the target changed) is not sent and is unset. In a deployment's read, each instance carries `kv_offload_backend` (`{id, label}`, scoped by the server to the instance's PD role), which the instance panel shows. `ui/src` names no backend id.
+- **Frontend**: the engine profile's `kv_backends` lists the selectable backends (`ProfileForTarget` filters them by vendor). The deploy form shows one card per entry, and when one is selected `projectDraft` unsets the keys in its `replaces`; a selected backend the profile no longer lists (the target changed) is not sent and is unset. The same predicate decides which KV offload parameters a target's profile publishes (`kvParamsForTarget`): the engine's own tiers belong to its default row, so on a vendor that row does not run on (vLLM on Ascend) the profile has no memory-tier key or any key that depends on it, and the form shows "Not provided by the current engine"; the selector `kv_offload_backend` lists the same backends as `kv_backends` and is not published when there is none. In a deployment's read, each instance carries `kv_offload_backend` (`{id, label}`, scoped by the server to the instance's PD role), which the instance panel shows. `ui/src` names no backend id.
 
 ## What an image declares about the native tiers
 
@@ -77,7 +77,7 @@ A new declaration needs evidence from real hardware: the item's `note` states th
 
 <!-- translation-source-sha256: 1e303586638afa7c6565697fdbc25a7851de81c064cf2a0100a003df4d076624 ## Backend model -->
 
-<!-- translation-source-sha256: e9442f7d6c36882599e79b7b00aad83cdf035647d00b347348bff75197c2de1f ## Where each part lives -->
+<!-- translation-source-sha256: e6b319f8c014a9c4793c436f6ec1503b828d1fb64fc99916349a2fd13b3946fe ## Where each part lives -->
 
 <!-- translation-source-sha256: d4637605e33465fb2541c017e28c788b0b3f5daf22b015d238ac0673dfb90800 ## What an image declares about the native tiers -->
 

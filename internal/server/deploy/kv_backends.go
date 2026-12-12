@@ -6,6 +6,9 @@
 package deploy
 
 import (
+	"slices"
+
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/kvbackend"
 	"gpuworks.ai/gpuworks/pkg/localization"
 )
@@ -98,4 +101,80 @@ func kvBackendProfiles(engine, vendor string) []KVBackendProfile {
 		out = append(out, KVBackendProfile{ID: row.ID, Label: row.Label, Replaces: nonNil(row.Replaces), PDRoles: nonNil(row.PDRoles)})
 	}
 	return out
+}
+
+// kvParamsForTarget narrows a target's profile to the KV offload parameters
+// a launch there may state, by the predicate the launch gate applies
+// (Backend.Supports, validateKVBackendTarget; ADR 0069 decision 7):
+//   - the engine's own tiers are its default row's. On a vendor that row does
+//     not run on, their keys - the memory tier's and every key that depends
+//     on it, as the dictionary states with DependsOn - leave param_specs,
+//     quick_form_keys and param_dict, so the form offers no tier whose every
+//     value would be refused (GWKS-546);
+//   - the selector lists the backends kv_backends lists, and is not
+//     published when there is none.
+//
+// An unknown target (no vendor yet) and an engine with no backend rows keep
+// the whole dictionary. The profile's slices and map are replaced, never
+// written through: they are the engine's.
+func kvParamsForTarget(p Profile, vendor string) Profile {
+	if accelerator.NormalizeVendor(vendor) == "" {
+		return p
+	}
+	drop := map[string]struct{}{}
+	if native, ok := kvBackends.registry.Resolve(p.Name, ""); ok && !native.Supports(vendor) {
+		drop[paramKVOffloadingSize] = struct{}{}
+		for grew := true; grew; {
+			grew = false
+			for _, spec := range p.ParamDefinitions {
+				if _, dropped := drop[spec.Key]; dropped || spec.DependsOn == "" {
+					continue
+				}
+				if _, on := drop[spec.DependsOn]; on {
+					drop[spec.Key] = struct{}{}
+					grew = true
+				}
+			}
+		}
+	}
+	offered := make([]string, 0, len(p.KVBackends))
+	for _, backend := range p.KVBackends {
+		offered = append(offered, backend.ID)
+	}
+	specs := make([]ParamDefinition, 0, len(p.ParamDefinitions))
+	for _, spec := range p.ParamDefinitions {
+		if _, dropped := drop[spec.Key]; dropped {
+			continue
+		}
+		if spec.Key == paramKVOffloadBackend {
+			if len(offered) == 0 {
+				drop[spec.Key] = struct{}{}
+				continue
+			}
+			options := make([]ParamOption, 0, len(offered))
+			for _, option := range spec.Options {
+				if slices.Contains(offered, option.Value) {
+					options = append(options, option)
+				}
+			}
+			spec.Options, spec.Enum = options, optionValues(options)
+		}
+		specs = append(specs, spec)
+	}
+	p.ParamDefinitions = specs
+	if len(drop) == 0 {
+		return p
+	}
+	p.QuickFormKeys = slices.DeleteFunc(slices.Clone(p.QuickFormKeys), func(key string) bool {
+		_, dropped := drop[key]
+		return dropped
+	})
+	dict := make(map[string]string, len(p.ParamDict))
+	for key, flag := range p.ParamDict {
+		if _, dropped := drop[key]; !dropped {
+			dict[key] = flag
+		}
+	}
+	p.ParamDict = dict
+	return p
 }
