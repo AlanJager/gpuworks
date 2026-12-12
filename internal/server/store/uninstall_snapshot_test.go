@@ -43,16 +43,17 @@ func useSnapshotCopied(t *testing.T, hook func()) {
 	t.Cleanup(func() { uninstallSnapshotCopied = prev })
 }
 
-// shortSnapshotPause keeps the waits between snapshot attempts out of a test.
-func shortSnapshotPause(t *testing.T) {
-	t.Helper()
-	prev := uninstallSnapshotPause
-	uninstallSnapshotPause = time.Millisecond
-	t.Cleanup(func() { uninstallSnapshotPause = prev })
+// quickLimits are the uninstall limits with the waits between attempts
+// taken out, for a test of what the attempts do.
+func quickLimits() uninstallSnapshotLimits {
+	limits := uninstallLimits()
+	limits.pause = time.Millisecond
+	return limits
 }
 
 // onlyDatabaseUnknown is the one item of a database the inventory refused,
-// which must carry code and say why in its details.
+// which must carry code, exactly the params the code declares, the reason in
+// its details and an action.
 func onlyDatabaseUnknown(t *testing.T, items []uninstallcheck.Item, code string) uninstallcheck.Item {
 	t.Helper()
 	if len(items) != 1 || items[0].ID != "server.database" || items[0].Status != uninstallcheck.Unknown {
@@ -61,20 +62,28 @@ func onlyDatabaseUnknown(t *testing.T, items []uninstallcheck.Item, code string)
 	if items[0].Code != code || len(items[0].Details) != 1 || items[0].Details[0] == "" || items[0].Action == "" {
 		t.Fatalf("server.database = %+v, want code %s with the reason in its details and an action", items[0], code)
 	}
+	declared, known := messages.UninstallDatabaseCodes()[code]
+	if !known || len(items[0].Params) != len(declared) {
+		t.Fatalf("params of %s = %v, want exactly %v", code, items[0].Params, declared)
+	}
+	for _, name := range declared {
+		if _, ok := items[0].Params[name]; !ok {
+			t.Fatalf("params of %s = %v, want %q among them", code, items[0].Params, name)
+		}
+	}
 	return items[0]
 }
 
 // A database that changes after every copy and before the second read
 // compares it is unknown, never a stale copy's inventory: the snapshot is
-// tried uninstallSnapshotAttempts times and no more, the item says the
-// database kept changing, and no private copy is left. The change is made at
-// that moment every attempt; a writer racing the snapshot from outside only
-// sometimes lands there (GWKS-701).
+// tried as many times as the limits say and no more, the item says the
+// database kept changing and how often it was tried, and no private copy is
+// left. The change is made at that moment every attempt; a writer racing the
+// snapshot from outside only sometimes lands there (GWKS-701).
 func TestUninstallInventoryOfADatabaseChangedWhileSnapshottingIsUnknown(t *testing.T) {
 	path, db := changingInventoryDatabase(t)
 	snapshots := t.TempDir()
 	t.Setenv("TMPDIR", snapshots)
-	shortSnapshotPause(t)
 	changed := 0
 	useSnapshotCopied(t, func() {
 		changed++
@@ -82,19 +91,23 @@ func TestUninstallInventoryOfADatabaseChangedWhileSnapshottingIsUnknown(t *testi
 			t.Errorf("change the database mid-snapshot: %v", err)
 		}
 	})
-	items := ReadUninstallInventory(context.Background(), path)
-	if changed != uninstallSnapshotAttempts {
-		t.Fatalf("the database was changed %d times mid-snapshot, want one per attempt (%d)", changed, uninstallSnapshotAttempts)
+	limits := quickLimits()
+	items := readUninstallInventory(context.Background(), path, limits)
+	if changed != limits.attempts || limits.attempts != 5 {
+		t.Fatalf("the database was changed %d times mid-snapshot, want one per attempt (%d, 5 for uninstall)", changed, limits.attempts)
 	}
-	onlyDatabaseUnknown(t, items, messages.ErrorUninstallDatabaseChanging)
+	item := onlyDatabaseUnknown(t, items, messages.ErrorUninstallDatabaseChanging)
+	if item.Params["attempts"] != 5 || !strings.Contains(item.Action, "gpuworks stop") {
+		t.Fatalf("item = %+v, want the attempts and the advice to stop the server", item)
+	}
 	entries, err := os.ReadDir(snapshots)
 	if err != nil || len(entries) != 0 {
 		t.Fatalf("the failed snapshots leaked: entries=%v err=%v", entries, err)
 	}
 }
 
-// Every other refusal names its own reason and is not tried again: nothing
-// about it changes by waiting.
+// Every other refusal names its own reason, with the advice that fits it,
+// and is not tried again: nothing about it changes by waiting.
 func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 	attempts := func(t *testing.T) *int {
 		n := 0
@@ -112,33 +125,63 @@ func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 			t.Fatalf("a database beside a rollback journal was copied %d times", *copied)
 		}
 	})
-	t.Run("a file over the size limit", func(t *testing.T) {
+	t.Run("a database file over the size limit", func(t *testing.T) {
 		path, _ := changingInventoryDatabase(t)
-		prev := maxUninstallSnapshotFileBytes
-		maxUninstallSnapshotFileBytes = 1024
-		t.Cleanup(func() { maxUninstallSnapshotFileBytes = prev })
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limits := quickLimits()
+		limits.fileBytes = 3 << 20
+		if err := os.Truncate(path, info.Size()+5<<20); err != nil {
+			t.Fatal(err)
+		}
 		copied := attempts(t)
-		item := onlyDatabaseUnknown(t, ReadUninstallInventory(context.Background(), path), messages.ErrorUninstallDatabaseSnapshotLimit)
-		if *copied != 0 || !strings.Contains(item.Details[0], "over 1024") {
-			t.Fatalf("copied %d times, details %q", *copied, item.Details)
+		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseTooLarge)
+		// Stopping the server does not shrink the database: the advice is
+		// to list the resources another way.
+		if *copied != 0 || item.Params["limit_mib"] != int64(3) || item.Params["size_mib"].(int64) < 5 || strings.Contains(item.Action, "gpuworks stop") {
+			t.Fatalf("copied %d times, item %+v", *copied, item)
+		}
+	})
+	t.Run("a write-ahead log over the size limit", func(t *testing.T) {
+		path, _ := changingInventoryDatabase(t)
+		info, err := os.Stat(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wal, err := os.Stat(path + "-wal")
+		if err != nil || wal.Size() == 0 {
+			t.Fatalf("the fixture has no write-ahead log: %v", err)
+		}
+		limits := quickLimits()
+		// Room for the database, not for the log beside it.
+		limits.fileBytes = info.Size() + 1<<20
+		if err := os.Truncate(path+"-wal", limits.fileBytes+2<<20); err != nil {
+			t.Fatal(err)
+		}
+		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseWALTooLarge)
+		if !strings.Contains(item.Action, "gpuworks stop") || !strings.Contains(item.Details[0], "-wal") {
+			t.Fatalf("item %+v, want the log named and the advice to stop the server", item)
 		}
 	})
 	t.Run("the time limit", func(t *testing.T) {
 		path, _ := changingInventoryDatabase(t)
+		limits := quickLimits()
+		limits.timeout = time.Nanosecond
+		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseSnapshotTimeout)
+		if item.Params["seconds"] != int64(0) {
+			t.Fatalf("params = %v", item.Params)
+		}
+		// Uninstall's own limit is what its item names.
 		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
 		defer cancel()
-		item := onlyDatabaseUnknown(t, ReadUninstallInventory(ctx, path), messages.ErrorUninstallDatabaseSnapshotLimit)
-		if !strings.Contains(item.Details[0], "time budget") {
-			t.Fatalf("details %q, want the time budget named", item.Details)
-		}
+		onlyDatabaseUnknown(t, ReadUninstallInventory(ctx, path), messages.ErrorUninstallDatabaseSnapshotTimeout)
 	})
 	t.Run("the time limit reached between attempts", func(t *testing.T) {
 		path, db := changingInventoryDatabase(t)
-		prev := uninstallSnapshotPause
-		uninstallSnapshotPause = time.Hour
-		t.Cleanup(func() { uninstallSnapshotPause = prev })
-		deadline, stop := context.WithTimeout(context.Background(), 300*time.Millisecond)
-		defer stop()
+		limits := uninstallLimits()
+		limits.pause, limits.timeout = time.Hour, 2*time.Second
 		changed := 0
 		useSnapshotCopied(t, func() {
 			changed++
@@ -147,12 +190,27 @@ func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 			}
 		})
 		start := time.Now()
-		// ReadUninstallInventory's own limit is 10 s; the caller's is nearer.
-		onlyDatabaseUnknown(t, ReadUninstallInventory(deadline, path), messages.ErrorUninstallDatabaseSnapshotLimit)
+		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseSnapshotTimeout)
 		// On a slow machine the deadline can pass during the first copy; it
 		// is never followed by a second attempt, and the hour is not waited.
-		if changed > 1 || time.Since(start) > time.Minute {
-			t.Fatalf("%d attempts in %s, want the wait for a second one cut off at the deadline", changed, time.Since(start))
+		if changed > 1 || time.Since(start) > time.Minute || item.Params["seconds"] != int64(2) {
+			t.Fatalf("%d attempts in %s, params %v; want the wait for a second one cut off at the 2 s limit", changed, time.Since(start), item.Params)
+		}
+	})
+	t.Run("a caller's deadline shorter than the limit", func(t *testing.T) {
+		path, db := changingInventoryDatabase(t)
+		limits := uninstallLimits()
+		limits.pause = time.Hour
+		useSnapshotCopied(t, func() {
+			if _, err := db.Exec(`UPDATE nodes SET name='changed' WHERE id=1`); err != nil {
+				t.Errorf("change the database mid-snapshot: %v", err)
+			}
+		})
+		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
+		defer cancel()
+		item := onlyDatabaseUnknown(t, readUninstallInventory(ctx, path, limits), messages.ErrorUninstallDatabaseSnapshotTimeout)
+		if item.Params["seconds"] != int64(1) {
+			t.Fatalf("params = %v, want the caller's shorter deadline, in whole seconds", item.Params)
 		}
 	})
 	t.Run("a caller that gave up", func(t *testing.T) {

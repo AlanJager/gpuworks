@@ -209,18 +209,22 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 卸载前先用 `--dry-run --json` 查看 `checklist`。每项包含稳定的 `id`、`status`、说明、证据细节和处理建议；状态为 `pass`、`warn`、`blocked` 或 `unknown`。预览完成不表示所有检查通过。
 
-`server.database` 为 `unknown` 时带 `code`，原因写在 `details` 里，脚本按 `code` 区分原因，不解析说明文字：
+`server.database` 为 `unknown` 时带 `code`，有的还带 `params`（上限、次数等数值），原因写在 `details` 里；脚本按 `code` 区分原因，不解析说明文字。文本输出把 `code` 写在检查项 id 后面的括号里：
 
 | `code` | 含义 |
 |---|---|
 | `UNINSTALL_DATABASE_IN_USE` | 主库是副本库，正被运行中的 server 占用。先 `gpuworks stop --dir <安装目录>` 再卸载，或明确带 `--keep-resources`；`uninstall` 不会为了读清单自己停服 |
 | `UNINSTALL_DATABASE_NEEDS_CLUSTER_RUNTIME` | 主库是副本库，执行的这个构建读不了，要用已安装的（带集群运行时的）`gpuworks` 执行 |
-| `UNINSTALL_DATABASE_CHANGING` | 主库是 SQLite，复制它的 5 次尝试里每次都碰上写入：运行中的 server 一直在写。先 `gpuworks stop --dir <安装目录>` 再卸载，或明确带 `--keep-resources` |
+| `UNINSTALL_DATABASE_CHANGING` | 主库是 SQLite，复制它的 `params.attempts` 次尝试里每次都碰上写入：运行中的 server 一直在写。先 `gpuworks stop --dir <安装目录>` 再卸载，或明确带 `--keep-resources` |
 | `UNINSTALL_DATABASE_ROLLBACK_JOURNAL` | SQLite 主库旁有回滚日志（一次写入没有结束），此时复制出来的数据不一致。等写入结束，或把 server 启动再停止一次后重试 |
-| `UNINSTALL_DATABASE_SNAPSHOT_LIMIT` | SQLite 主库超出只读快照的上限：主库或 WAL 单个文件 256 MiB，全程 10 秒。先停 server（WAL 会被合并）再卸载 |
+| `UNINSTALL_DATABASE_TOO_LARGE` | SQLite 主库文件本身（`params.size_mib`）超过只读快照的上限（`params.limit_mib`）。停 server 不会让它变小：先在控制台或用接口列出部署、节点和云账号，再明确带 `--keep-resources` |
+| `UNINSTALL_DATABASE_WAL_TOO_LARGE` | SQLite 主库的 WAL 文件（`params.size_mib`）超过只读快照的上限（`params.limit_mib`）。先停 server（停止时 WAL 会写回主库）再卸载 |
+| `UNINSTALL_DATABASE_SNAPSHOT_TIMEOUT` | 没能在允许的时间（`params.seconds` 秒）内复制并读出 SQLite 主库。主机或磁盘不忙时重试，或先停 server |
 | `UNINSTALL_DATABASE_NOT_READ` | 主库因其他原因读不出来（文件不存在、没有读权限、临时目录写不了等），原因见 `details` |
+| `UNINSTALL_DATABASE_NOT_INSPECTED` | 这次卸载没有读主库的途径，资源未检查 |
+| `UNINSTALL_DATABASE_NO_OBSERVATIONS` | 读主库没有返回任何检查项，这不等于没有资源 |
 
-SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库文件。server 还在运行时，复制期间偶尔会碰上一次写入（心跳、checkpoint）：这时隔一小段时间重新复制，最多 5 次，都在上面的 10 秒之内；只有每次都碰上才报 `UNINSTALL_DATABASE_CHANGING`。
+SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库文件；快照的上限是主库或 WAL 单个文件 256 MiB、全程 10 秒。server 还在运行时，复制期间偶尔会碰上一次写入（心跳、checkpoint）：这时隔一小段时间重新复制，最多 5 次，都在这 10 秒之内；只有每次都碰上才报 `UNINSTALL_DATABASE_CHANGING`。
 
 清单区分本机服务及自启、监听端口、安装/数据/备份/日志目录与保留项，以及数据库记录中的部署、实例、节点和云资源。数据库记录是持久化状态，不能证明远端进程已停止、GPU 已释放或租机已停止计费。默认遇到活动负载或关键资源信息无法确认时，在停服和删除前拒绝卸载；`--yes` 只跳过交互，不跳过资源检查。确认后、实际停服前还会重新检查资源。
 

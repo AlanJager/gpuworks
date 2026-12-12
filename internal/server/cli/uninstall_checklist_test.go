@@ -432,7 +432,7 @@ func TestUninstallCLISnapshotBudgetProducesUnknown(t *testing.T) {
 	snapshots := t.TempDir()
 	t.Setenv("TMPDIR", snapshots)
 	raw, err := runChecklistFixture(t, layout, []string{"--dry-run"})
-	if err != nil || !strings.Contains(string(raw), `"id":"server.database","status":"unknown","code":"UNINSTALL_DATABASE_SNAPSHOT_LIMIT"`) {
+	if err != nil || !strings.Contains(string(raw), `"id":"server.database","status":"unknown","code":"UNINSTALL_DATABASE_TOO_LARGE","params":{"limit_mib":256,"size_mib":257}`) {
 		t.Fatalf("snapshot size budget not enforced, or not named as the reason: %v %s", err, raw)
 	}
 	entries, err := os.ReadDir(snapshots)
