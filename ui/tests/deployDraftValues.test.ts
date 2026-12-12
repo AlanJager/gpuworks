@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { test } from "node:test";
 
 import type { EngineProfile } from "../src/api.ts";
@@ -349,28 +350,37 @@ test("a cloned draft keeps its yield policy, and an edit never states a yield po
   assert.equal("yield_policy" in plain, false);
 });
 
-// GWKS-546: a target whose profile publishes no KV tier keys (the engine's
-// own tiers do not run there) gives the form no control for a tier an older
+// GWKS-546: the Ascend profile publishes no KV tier keys (the engine's own
+// tiers do not run there), so the form has no control for a tier an older
 // deployment still stores. The edit removes it the way it removes any stored
 // key the form no longer states: it is not sent and is named in
 // quick_params_unset, so the server can take the edit. The form applies no
-// rule about vendors or tiers; it reads the profile it was given.
+// rule about vendors or tiers; it reads the profile the server serves, here
+// the server's own golden of GET /engines?target_vendor=ascend
+// (internal/server/deploy TestEngineProfileGoldens) beside the NVIDIA one.
 test("a stored KV tier the target's profile no longer publishes is unset by an edit", () => {
-  const tierKeys = ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir", "kv_offload_read_threads", "kv_offload_write_threads", "kv_disk_limit_gib", "kv_offload_backend"];
-  const withoutTiers = { ...vllm, param_specs: (vllm.param_specs ?? []).filter((spec) => !tierKeys.includes(spec.key)), kv_backends: [] } as EngineProfile;
-  assert.ok((vllm.param_specs ?? []).some((spec) => spec.key === "kv_offloading_size"), "the fixture profile publishes the tier");
+  const golden = (vendor: string) => JSON.parse(fs.readFileSync(new URL(`../../internal/server/deploy/testdata/profile/vllm_${vendor}.golden`, import.meta.url), "utf8")) as EngineProfile;
+  const ascend = golden("ascend");
+  const nvidia = golden("nvidia");
+  const tierKeys = ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir"];
+  const published = (profile: EngineProfile) => (profile.param_specs ?? []).map((spec) => spec.key);
+  for (const key of tierKeys) {
+    assert.ok(!published(ascend).includes(key), `the Ascend profile publishes ${key}`);
+    assert.ok(published(nvidia).includes(key), `the NVIDIA profile does not publish ${key}`);
+  }
   const stored = { ...manualDraft, target_vendor: "ascend", quick_params: { ...manualDraft.quick_params, kv_offloading_size: 8, kv_disk_offload: true, shared_kv_dir: "/mnt/kv" } };
-  const values = draftToFormValues(stored, withoutTiers);
-  const edit = editPayload(values, [], withoutTiers, [], { request: stored, locked: identity }) as Record<string, unknown>;
+  const values = draftToFormValues(stored, ascend);
+  const edit = editPayload(values, [], ascend, [], { request: stored, locked: identity }) as Record<string, unknown>;
   const quick = edit.quick_params as Record<string, unknown>;
   const unset = edit.quick_params_unset as string[];
-  for (const key of ["kv_offloading_size", "kv_disk_offload", "shared_kv_dir"]) {
+  for (const key of tierKeys) {
     assert.ok(!(key in quick), `${key} is not sent`);
     assert.ok(unset.includes(key), `${key} is unset`);
   }
   assert.equal(quick.max_model_len, 8192, "the rest of the stored configuration is restated");
-  // With the tiers published the same stored row is restated, not removed.
-  const kept = editPayload(draftToFormValues(stored, vllm), [], vllm, [], { request: stored, locked: identity }) as Record<string, unknown>;
+  // On a target that publishes the tiers the same stored row is restated.
+  const onNvidia = { ...stored, target_vendor: "nvidia" };
+  const kept = editPayload(draftToFormValues(onNvidia, nvidia), [], nvidia, [], { request: onNvidia, locked: identity }) as Record<string, unknown>;
   assert.equal((kept.quick_params as Record<string, unknown>).kv_offloading_size, 8);
   assert.ok(!((kept.quick_params_unset as string[] | undefined) ?? []).includes("kv_offloading_size"));
 });
