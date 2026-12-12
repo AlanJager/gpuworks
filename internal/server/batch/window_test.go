@@ -112,14 +112,14 @@ func TestConsoleFormWindow(t *testing.T) {
 	if err != nil || b.CompletionWindow != "12h" || b.ExpiresAt.Sub(b.CreatedAt) != 12*time.Hour {
 		t.Fatalf("12h: %+v err=%v", b, err)
 	}
-	files := len(r.repo.files)
+	files := r.repo.fileCount()
 	for _, bad := range []string{"0h", "73h", "1d"} {
 		if _, err := form(bad); err == nil || err.(*Error).Code != "invalid_completion_window" {
 			t.Fatalf("%s: err = %v", bad, err)
 		}
 	}
-	if len(r.repo.files) != files {
-		t.Fatalf("refused windows left files behind: %d, was %d", len(r.repo.files), files)
+	if r.repo.fileCount() != files {
+		t.Fatalf("refused windows left files behind: %d, was %d", r.repo.fileCount(), files)
 	}
 }
 
@@ -138,7 +138,7 @@ func TestConsoleFormInfersTheEndpoint(t *testing.T) {
 	if err != nil || b.Endpoint != EndpointChat {
 		t.Fatalf("given: %+v err=%v", b, err)
 	}
-	files := len(r.repo.files)
+	files := r.repo.fileCount()
 	mixed := inputLines(2) + `{"custom_id":"e1","method":"POST","url":"/v1/embeddings","body":{"model":"m","input":"x"}}` + "\n" +
 		`{"custom_id":"p1","method":"POST","url":"/v1/completions","body":{"model":"m","prompt":"x"}}` + "\n"
 	_, err = r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, nil, mixed))
@@ -146,8 +146,8 @@ func TestConsoleFormInfersTheEndpoint(t *testing.T) {
 	if !ok || be.Code != "mixed_endpoints" || be.Line != 3 || be.Param != "url" || be.Status != 400 {
 		t.Fatalf("mixed: %+v", err)
 	}
-	if len(r.repo.files) != files {
-		t.Fatalf("the refused file was kept: %d, was %d", len(r.repo.files), files)
+	if r.repo.fileCount() != files {
+		t.Fatalf("the refused file was kept: %d, was %d", r.repo.fileCount(), files)
 	}
 	// A given endpoint is still checked against the file.
 	_, err = r.svc.CreateFromUpload(t.Context(), testOwner, multipartForm(t, map[string]string{"endpoint": EndpointEmbedding}, inputLines(1)))
