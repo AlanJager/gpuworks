@@ -280,6 +280,7 @@
     },
     "retry": {
       "exhausted": "A replica stopped being rebuilt after {{attempts}} failed attempts: {{reason}}",
+      "exhausted_one": "A replica stopped being rebuilt after {{attempts}} failed attempt: {{reason}}",
       "action": "Retry",
       "editAndRetry": "Edit parameters and retry",
       "failed": "Retry failed: {{detail}}"
@@ -399,7 +400,8 @@
         "failed": "Failed to update PD roles: {{detail}}"
       },
       "retry": {
-        "exhausted": "{{role}} instance {{index}} ({{node}}) failed {{attempts}} times and is no longer retried: {{reason}}"
+        "exhausted": "{{role}} instance {{index}} ({{node}}) failed {{attempts}} times and is no longer retried: {{reason}}",
+        "exhausted_one": "{{role}} instance {{index}} ({{node}}) failed {{attempts}} time and is no longer retried: {{reason}}"
       },
       "readyUnits": "Role units ready {{ready}} / {{desired}}"
     },
@@ -532,6 +534,7 @@
       "DEPLOYMENT_RESTARTED": "Restart requested for {{instances}} instances",
       "DEPLOYMENT_ROLLING_RESTARTED": "Rolling restart requested for {{replicas}} replicas",
       "DEPLOYMENT_ROLLING_STALLED": "Rolling restart waits: replica {{replica}} gave up after {{attempts}} failed attempts; retry it to continue",
+      "DEPLOYMENT_ROLLING_STALLED_one": "Rolling restart waits: replica {{replica}} gave up after {{attempts}} failed attempt; retry it to continue",
       "DEPLOYMENT_DGPU_QUOTA_CHANGED": "dGPU memory limit {{from}} → {{to}}: {{live}} instances took it at once, {{pending}} take it at restart",
       "DEPLOYMENT_COMPONENT_DOWNLOAD": "Started downloading component {{component}} ({{model}}, {{bytes}}) into the shared storage \"{{storage}}\", written once by {{node}} and shared by the nodes",
       "DEPLOYMENT_EDITED": "Configuration edited ({{count}}: {{fields}}); applied: {{apply}}",
@@ -539,7 +542,9 @@
       "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "Priority scheduling stored off: this deployment's launch never ran with it. {{priorityReason}}",
       "REPLICA_RESTARTED": "Restart requested for the replica of instance {{instance}}",
       "UNIT_RETRY_EXHAUSTED": "Gave up after {{attempts}} failed attempts ({{reason}})",
+      "UNIT_RETRY_EXHAUSTED_one": "Gave up after {{attempts}} failed attempt ({{reason}})",
       "UNIT_RETRIED": "Retry requested: {{attempts}} failed attempts cleared",
+      "UNIT_RETRIED_one": "Retry requested: {{attempts}} failed attempt cleared",
       "REPLICA_REBUILT": "Replica {{replica}} failed and was rebuilt automatically (attempt {{attempt}}, on {{node}}){{reasonNote}}",
       "REPLICAS_CHANGED": "Replicas {{from}} → {{to}}{{roleNote}}",
       "SLEEP_ORDERED": "Sleep ordered (L{{level}}): {{scope}}{{modeNote}}{{wakeNote}}",
