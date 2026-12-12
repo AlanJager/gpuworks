@@ -61,7 +61,7 @@ func TestNoNodeLogsStartsNoJournalctl(t *testing.T) {
 
 	run(nil)
 	calls := journalctlCalls(t, record)
-	if len(calls) != 1 || calls[0] != "-f -p warning --merge -u docker -u containerd -u ascend-dmi-service" {
+	if len(calls) != 1 || calls[0] != "-f -p warning --merge --show-cursor -u docker -u containerd -u ascend-dmi-service" {
 		t.Fatalf("the host's journal follower ran %q, want one journalctl -f", calls)
 	}
 }
@@ -69,7 +69,7 @@ func TestNoNodeLogsStartsNoJournalctl(t *testing.T) {
 // NoNodeLogs' stream carries nothing and ends with its context.
 func TestNoNodeLogsStreamEndsWithItsContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
-	rc, err := NoNodeLogs.Stream(ctx, []string{"docker"})
+	rc, err := NoNodeLogs.Stream(ctx, []string{"docker"}, NodeLogPosition{})
 	if err != nil {
 		t.Fatal(err)
 	}

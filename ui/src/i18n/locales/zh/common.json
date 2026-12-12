@@ -334,6 +334,7 @@
     "INVALID_CREDENTIALS": "用户名或密码错误。",
     "LOG_FOLLOW_CONTAINER_STOPPED": "实例的容器没有在运行，没有可跟随的日志。",
     "LOG_FOLLOW_BROKEN": "容器运行中，但 {{runtime}} 的日志读取已连续 {{restarts}} 次刚启动就退出，日志文件多半已损坏（如磁盘写满）。请重建实例；已上送的日志在日志中心可查。",
+    "NODE_LOG_FOLLOW_BROKEN": "节点日志跟随已连续 {{restarts}} 次刚启动就结束，恢复前不采集节点日志。",
     "LOG_FOLLOW_UNAVAILABLE": "agent 无法通过 {{runtime}} 打开容器的日志。",
     "LOG_FOLLOW_NO_RUNTIME": "这个节点没有配置容器运行时，没有可打开的容器日志。",
     "LOG_STREAM_ENDED": "实时日志中断，没有给出原因。",
