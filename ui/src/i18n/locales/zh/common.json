@@ -1004,6 +1004,7 @@
     "PEER_DIRECT_CONNECT_FAILED": "源节点连不上该节点，未能复制。原因：{{reason}}",
     "PEER_SOURCE_DISCONNECTED": "源节点在发送过程中与管理服务的连接断开，复制没有完成。源节点重新上线后可重试，或选择下载。",
     "PEER_SOURCE_UNAVAILABLE": "所选源节点无法提供这次复制：它已离线、已没有完整副本，或与该节点之间没有可承担存储同步的网络。请换一个源节点或选择下载。",
+    "PEER_SOURCE_READ_FAILED": "源节点读取自己的副本时出错，复制没有完成。请检查源节点上的副本，或换一个源节点。详情：{{reason}}",
     "PEER_NO_SOURCE": "没有在线节点有这个模型，模型也没有可下载的公共来源。请让有该模型的节点上线，或为模型设置来源。",
     "PEER_PUBLIC_DOWNLOAD_UNAVAILABLE": "节点间复制失败，改用公共下载也没有成功。详情：{{reason}}",
     "PEER_TARGET_UNCONFIRMED": "源节点已发出副本，但该节点没有及时上报已装好。可重试原来源或选择下载。",

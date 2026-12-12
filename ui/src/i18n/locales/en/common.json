@@ -1004,6 +1004,7 @@
     "PEER_DIRECT_CONNECT_FAILED": "The source node could not connect to this node, so the copy was not made. Reason: {{reason}}",
     "PEER_SOURCE_DISCONNECTED": "The source node's connection to the management server ended while it was sending, so the copy did not finish. Retry once the source node is online, or choose a download.",
     "PEER_SOURCE_UNAVAILABLE": "The selected source node could not serve this copy: it is offline, no longer has a complete copy, or shares no storage-sync network with this node. Choose another source or a download.",
+    "PEER_SOURCE_READ_FAILED": "The source node could not read its own copy, so the copy did not finish. Check the copy on the source node or choose another source. Details: {{reason}}",
     "PEER_NO_SOURCE": "No online node has this model, and the model has no public source to download from. Bring a node that has it online, or set a source for the model.",
     "PEER_PUBLIC_DOWNLOAD_UNAVAILABLE": "The peer copy failed, and switching to the public download did not work. Details: {{reason}}",
     "PEER_TARGET_UNCONFIRMED": "The source sent the copy, but this node did not report in time that it installed it. Retry from the selected source or choose a download.",

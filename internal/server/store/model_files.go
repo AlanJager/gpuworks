@@ -304,6 +304,12 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquirePeer &&
 		st.TransferID != "" && st.TransferID == current.TransferID && peerTargetReportReplaces(current.TransferErrorCode) {
 		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	} else if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquirePeer && current.State == proto.MFDownloadRequired &&
+		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsPeerSourceErrorCode(current.TransferErrorCode) {
+		// The copy ended with the source's account of its own copy: the
+		// code stays, and so does the source's reason, which the code's
+		// text shows. The target only saw the archive stop.
+		delete(updates, "message")
 	}
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquireDownload &&
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsModelDownloadErrorCode(st.TransferErrorCode) {

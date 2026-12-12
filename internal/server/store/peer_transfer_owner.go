@@ -105,12 +105,22 @@ func (s *Store) MarkModelSyncWaiting(ref FileRef, id, message, code string) (boo
 }
 
 // FailImageSyncIfActiveCode fails the peer image copy id if it is still the
-// row's syncing attempt; code says why it ended.
+// row's syncing attempt; code says why it ended. A code the source gave for
+// a failure of its own copy (proto.IsPeerSourceErrorCode) also replaces what
+// the target reported of the same attempt when all the target knew was that
+// the archive stopped arriving: the source's failure is why it stopped, and
+// which of the two reaches the server first is not decided by either.
 func (s *Store) FailImageSyncIfActiveCode(imageID, nodeID uint, id, message, code string) error {
 	if code == "" {
 		return ErrTransferErrorCodeRequired
 	}
 	res := s.db.Model(&ImageNode{}).Where("image_version_id = ? AND node_id = ? AND state = ? AND transfer_id = ?", imageID, nodeID, ImageStateSyncing, id).Updates(map[string]any{"state": ImageStateFailed, "last_transfer_id": gorm.Expr("CASE WHEN COALESCE(transfer_id, '') <> '' THEN transfer_id ELSE last_transfer_id END"), "transfer_id": "", "rate_bps": 0, "last_rate_limit_kib": gorm.Expr("rate_limit_kib"), "rate_limit_kib": 0, "message": message, "transfer_error_code": code})
+	if res.Error == nil && res.RowsAffected == 0 && id != "" && proto.IsPeerSourceErrorCode(code) {
+		res = s.db.Model(&ImageNode{}).
+			Where("image_version_id = ? AND node_id = ? AND state = ? AND COALESCE(transfer_id, '') = '' AND last_transfer_id = ? AND source = ? AND transfer_error_code IN ?",
+				imageID, nodeID, ImageStateFailed, id, "peer", []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}).
+			Updates(map[string]any{"message": message, "transfer_error_code": code})
+	}
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.Bus.PublishChange("image", uintKey(imageID), "node")
 	}

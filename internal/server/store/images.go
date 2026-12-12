@@ -779,6 +779,12 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	// A peer copy's target says why it failed (GWKS-1048).
 	if st.State == ImageStateFailed && current.Source == "peer" && st.TransferID != "" && peerTargetReportReplaces(current.TransferErrorCode) {
 		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	} else if st.State == ImageStateFailed && current.Source == "peer" && st.TransferID != "" &&
+		current.State == ImageStateFailed && current.TransferID == "" && proto.IsPeerSourceErrorCode(current.TransferErrorCode) {
+		// The copy ended with the source's account of its own copy: the
+		// code stays, and so does the source's reason, which the code's
+		// text shows. The target only saw the archive stop.
+		delete(updates, "message")
 	}
 	if st.State == ImageStatePresent || st.State == ImageStateFailed {
 		updates["transfer_id"] = ""
