@@ -28,6 +28,9 @@ type modelSyncRun struct {
 	// the source's answer can say why (releaseTerminalModelSync). Such a run
 	// records nothing but the source's account of its own copy.
 	awaitsSource atomic.Bool
+	// releasedInTerm is modelSyncRuns.endings when the run was released to
+	// wait for its source; written before awaitsSource is set.
+	releasedInTerm uint64
 }
 
 // modelSyncRuns are the peer model syncs this controller runs, by model file
@@ -54,6 +57,11 @@ type modelSyncRuns struct {
 	// carry the term's context, so this is what keeps it from registering a
 	// run in a term that has ended.
 	ended bool
+	// endings counts the terms that ended (cancelAll). A run released to
+	// wait for its source is not among the runs cancelAll cancels; it reads
+	// the count it was released under to know its term is over, also after
+	// the next term began and cleared ended.
+	endings uint64
 }
 
 // setAwaited replaces the nodes the takeover passes wait for.
@@ -127,6 +135,7 @@ func (r *modelSyncRuns) cancelAll() {
 	}
 	r.byKey = map[string]*modelSyncRun{}
 	r.ended = true
+	r.endings++
 	r.mu.Unlock()
 	for _, cancel := range cancels {
 		cancel()

@@ -197,9 +197,83 @@ func TestALateTargetReportLeavesTheSourcesAccountAsItIs(t *testing.T) {
 			if got.TransferErrorCode != proto.ErrorPeerSourceReadFailed || got.Message != sourceReason {
 				t.Fatalf("row = code %q message %q, want the source's code and reason", got.TransferErrorCode, got.Message)
 			}
-			if proto.PeerTargetReportYieldsToSource(reported) && got.State != proto.MFDownloadRequired {
-				t.Fatalf("state = %q, want download_required left as it was", got.State)
+			// A report that names a cause of the target's own is applied:
+			// the row is failed, with the source's code and reason kept.
+			want := proto.MFDownloadRequired
+			if reported == proto.ErrorPeerTargetDiskFull {
+				want = proto.MFFailed
+			}
+			if got.State != want {
+				t.Fatalf("state = %q, want %q", got.State, want)
 			}
 		})
 	}
+}
+
+// When the source says its own copy failed and the target also names a cause
+// of its own for the same attempt, the row is failed and keeps the account
+// the server handled first: neither cause is more true than the other, and a
+// model copy whose target reported a cause is cancelled before its source is
+// heard (ADR 0127 decision 5). Both orders, at the store.
+//
+// go test ./internal/server/store -run '^TestTwoCausesKeepTheOneHandledFirst$' -count=1
+func TestTwoCausesKeepTheOneHandledFirst(t *testing.T) {
+	const sourceReason = "send peer image archive: docker save: exit status 1"
+	full := proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Source: "peer", Message: "no space left on device", TransferErrorCode: proto.ErrorPeerTargetDiskFull}
+	t.Run("image, source first", func(t *testing.T) {
+		s, imageID, nodeID := cancelReportStore(t)
+		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.ApplyImageNodeStatus(imageID, nodeID, full); err != nil {
+			t.Fatal(err)
+		}
+		if row := imageRowAfter(t, s, imageID, nodeID); row.State != ImageStateFailed || row.TransferErrorCode != proto.ErrorPeerSourceReadFailed || row.Message != sourceReason {
+			t.Fatalf("row = state %q code %q message %q, want failed with the source's account", row.State, row.TransferErrorCode, row.Message)
+		}
+	})
+	t.Run("image, target first", func(t *testing.T) {
+		s, imageID, nodeID := cancelReportStore(t)
+		if err := s.ApplyImageNodeStatus(imageID, nodeID, full); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		if row := imageRowAfter(t, s, imageID, nodeID); row.State != ImageStateFailed || row.TransferErrorCode != proto.ErrorPeerTargetDiskFull || row.Message != "no space left on device" {
+			t.Fatalf("row = state %q code %q message %q, want failed with the target's account", row.State, row.TransferErrorCode, row.Message)
+		}
+	})
+	modelFull := func(mf *ModelFile) proto.ModelFileStatus {
+		return proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFFailed, TransferID: "copy", Acquisition: proto.ModelAcquirePeer, Message: "no space left on device", TransferErrorCode: proto.ErrorPeerTargetDiskFull}
+	}
+	t.Run("model, source first", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		ref := FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID}
+		if err := s.SetModelSyncDownloadRequiredCode(ref, "copy", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.UpdateModelFileStatus(992, modelFull(mf)); err != nil {
+			t.Fatal(err)
+		}
+		if got := modelRowAfter(t, s, mf); got.State != proto.MFFailed || got.TransferErrorCode != proto.ErrorPeerSourceReadFailed || got.Message != sourceReason {
+			t.Fatalf("row = state %q code %q message %q, want failed with the source's account", got.State, got.TransferErrorCode, got.Message)
+		}
+	})
+	// Target first for a model is the controller's: it cancels the copy at
+	// once and the source is not heard
+	// (TestAReleasedModelCopyRecordsOnlyTheSourcesAccount, "the target
+	// knows the cause"). The report alone leaves this row.
+	t.Run("model, target first", func(t *testing.T) {
+		s, mf := peerModelRow(t)
+		if err := s.UpdateModelFileStatus(992, modelFull(mf)); err != nil {
+			t.Fatal(err)
+		}
+		if got := modelRowAfter(t, s, mf); got.State != proto.MFFailed || got.TransferErrorCode != proto.ErrorPeerTargetDiskFull || got.Message != "no space left on device" {
+			t.Fatalf("row = state %q code %q message %q, want failed with the target's account", got.State, got.TransferErrorCode, got.Message)
+		}
+	})
 }

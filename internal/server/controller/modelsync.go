@@ -420,9 +420,20 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		// The target reported the copy failed before the source answered, and
 		// did not know why (releaseTerminalModelSync): the row is the
 		// target's, unless the source's answer is a failure of its own copy.
-		// A term that ended meanwhile writes nothing.
-		if run.awaitsSource.Load() && (messages.PeerSourceRefusalCode(err) == "" || c.modelSyncTermEnded()) {
-			c.log.Info("peer sync ended by its target's report", "model_file", key, "transfer", run.transferID)
+		// Then the one write is that account, below; the public download an
+		// automatic copy falls back to is not started from here, as it was
+		// not when the target's report ended the copy. A term that ended
+		// meanwhile writes nothing.
+		if run.awaitsSource.Load() {
+			code := messages.PeerSourceRefusalCode(err)
+			if code == "" || c.releasedRunTermEnded(run) {
+				c.log.Info("peer sync ended by its target's report", "model_file", key, "transfer", run.transferID)
+				return
+			}
+			if run.automatic {
+				c.peerCool.cool(src.node.ID, dstNode.ID, c.now())
+			}
+			_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, boundedModelSyncError(err), code)
 			return
 		}
 		// The target can finish validating and report its terminal state before
@@ -451,6 +462,11 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
 		return
 	}
+	if run.awaitsSource.Load() {
+		// Released by its target's failure report: there is nothing to
+		// adopt or to wait a confirmation for.
+		return
+	}
 	if result.InProgress {
 		if !c.adoptActiveModelSync(key, run, src, dstMF, result.TransferID) {
 			return
@@ -475,21 +491,23 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 // variable so a test can shrink it.
 var modelSyncSourceAccountWait = 5 * time.Second
 
-// awaitModelSourceAccount leaves run, which its target's report released,
-// uncancelled for modelSyncSourceAccountWait, then cancels it.
-func (c *Controller) awaitModelSourceAccount(run *modelSyncRun) {
+// awaitModelSourceAccount leaves run, which its target's report released
+// while endings terms had ended, uncancelled for modelSyncSourceAccountWait,
+// then cancels it. A key is released once, so this runs once for a run.
+func (c *Controller) awaitModelSourceAccount(run *modelSyncRun, endings uint64) {
+	run.releasedInTerm = endings
 	if run.awaitsSource.CompareAndSwap(false, true) {
 		time.AfterFunc(modelSyncSourceAccountWait, run.cancel)
 	}
 }
 
-// modelSyncTermEnded reports whether the term that owns the model sync runs
-// has ended (cancelAll): a run that was released before that is not among
-// the runs cancelAll cancels.
-func (c *Controller) modelSyncTermEnded() bool {
+// releasedRunTermEnded reports whether a term ended (cancelAll) since run
+// was released to wait for its source: such a run is not among the runs
+// cancelAll cancels, and a term that began since does not make it current.
+func (c *Controller) releasedRunTermEnded(run *modelSyncRun) bool {
 	c.syncs.mu.Lock()
 	defer c.syncs.mu.Unlock()
-	return c.syncs.ended
+	return c.syncs.endings != run.releasedInTerm
 }
 
 // termEnded reports whether ctx, the term's, is done. The copy loop checks it

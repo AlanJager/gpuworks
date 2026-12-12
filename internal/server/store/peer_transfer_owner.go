@@ -229,5 +229,21 @@ func modelSourceAccountEnded(current *ModelFile, st proto.ModelFileStatus) bool 
 // handled first (ADR 0127 decision 5). A cause the target knows itself is
 // applied, without replacing the source's code or reason.
 func modelSourceAccountStands(current *ModelFile, st proto.ModelFileStatus) bool {
-	return modelSourceAccountEnded(current, st) && proto.PeerTargetReportYieldsToSource(st.TransferErrorCode)
+	return modelSourceAccountEnded(current, st) && proto.PeerTargetReportYieldsToSource(peerTargetFailureCode(st.TransferErrorCode))
+}
+
+// applyPeerImageTargetReport puts on updates what a peer image copy's target
+// says of its failure (GWKS-1048): its code, when the row's code gives way to
+// it (peerTargetReportReplaces). A copy that already ended with the source's
+// account of its own copy (proto.IsPeerSourceErrorCode) keeps that code and,
+// with it, the source's reason, which the code's text shows.
+func applyPeerImageTargetReport(updates map[string]any, current *ImageNode, st proto.ImageNodeStatus) {
+	if st.State != ImageStateFailed || current.Source != "peer" || st.TransferID == "" {
+		return
+	}
+	if peerTargetReportReplaces(current.TransferErrorCode) {
+		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	} else if current.State == ImageStateFailed && current.TransferID == "" && proto.IsPeerSourceErrorCode(current.TransferErrorCode) {
+		delete(updates, "message")
+	}
 }

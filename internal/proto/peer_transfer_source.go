@@ -28,10 +28,10 @@ func IsPeerSourceErrorCode(code string) bool {
 
 // PeerTargetReportYieldsToSource reports whether code, on a peer copy's
 // failure report from its target, says no more than that the copy did not
-// arrive: the archive stopped arriving, the fallback, or no code at all (an
-// agent older than coded reports). When the source says its own copy failed
-// the same attempt, the source's code and reason are the copy's ending
-// instead; a cause the target knows itself is not replaced.
+// arrive: the archive stopped arriving, or the fallback. When the source says
+// its own copy failed the same attempt, the source's code and reason are the
+// copy's ending instead; a cause the target knows itself is not replaced. The
+// server gives a report without a code the fallback before it asks.
 func PeerTargetReportYieldsToSource(code string) bool {
-	return code == "" || code == ErrorPeerReceiveInterrupted || code == ErrorPeerTransferFailed
+	return code == ErrorPeerReceiveInterrupted || code == ErrorPeerTransferFailed
 }

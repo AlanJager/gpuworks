@@ -45,6 +45,9 @@ func TestEveryPeerTransferEndingRecordsItsCode(t *testing.T) {
 		{"controller/modelsync.go", "fallbackModelDownload", "messages.ErrorPeerPublicDownloadUnavailable"},
 		{"controller/modelsync.go", "syncModelWithin", "messages.ErrorPeerSourceUnavailable"},
 		{"controller/modelsync.go", "runModelSync", peerTransferFailureCode + "(err)"},
+		// A run its target's report released: the code the source's refusal
+		// carried (messages.PeerSourceRefusalCode), never empty there.
+		{"controller/modelsync.go", "runModelSync", "code"},
 		{"controller/modelsync_diagnostics.go", "expireModelSyncConfirmation", "messages.ErrorPeerTargetUnconfirmed"},
 		{"controller/modelsync_diagnostics.go", "expireModelSyncConfirmation", "messages.ErrorPeerTransferInterrupted"},
 		{"controller/modelsync_operator.go", "cancelModelSync", "messages.ErrorPeerTransferCanceled"},

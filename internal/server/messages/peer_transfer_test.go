@@ -120,10 +120,12 @@ func TestPeerSourceRefusalCode(t *testing.T) {
 			t.Errorf("%s: PeerSourceRefusalCode(%v) = %q, want %q", c.name, c.err, got, c.want)
 		}
 	}
-	if !proto.PeerTargetReportYieldsToSource("") || !proto.PeerTargetReportYieldsToSource(proto.ErrorPeerReceiveInterrupted) || !proto.PeerTargetReportYieldsToSource(ErrorPeerTransferFailed) {
+	if !proto.PeerTargetReportYieldsToSource(proto.ErrorPeerReceiveInterrupted) || !proto.PeerTargetReportYieldsToSource(ErrorPeerTransferFailed) {
 		t.Error("a report without a cause must yield to the source's account")
 	}
-	for _, cause := range []string{proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid, proto.ErrorPeerTargetStorageUnavailable, proto.ErrorArchiveLoad, ErrorPeerTargetUnconfirmed} {
+	// A report without a code is an older agent's; the store gives it the
+	// fallback where that compatibility is declared, not here.
+	for _, cause := range []string{"", proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid, proto.ErrorPeerTargetStorageUnavailable, proto.ErrorArchiveLoad, ErrorPeerTargetUnconfirmed} {
 		if proto.PeerTargetReportYieldsToSource(cause) {
 			t.Errorf("%s is a cause of its own and must not yield", cause)
 		}
