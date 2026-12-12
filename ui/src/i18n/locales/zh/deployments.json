@@ -280,6 +280,7 @@
     },
     "retry": {
       "exhausted": "有一个副本连续失败 {{attempts}} 次，已停止重建：{{reason}}",
+      "exhausted_one": "有一个副本连续失败 {{attempts}} 次，已停止重建：{{reason}}",
       "action": "重试",
       "editAndRetry": "修改参数并重试",
       "failed": "重试失败：{{detail}}"
@@ -399,7 +400,8 @@
         "failed": "更新 PD 角色实例失败：{{detail}}"
       },
       "retry": {
-        "exhausted": "{{role}}第 {{index}} 个实例（{{node}}）连续失败 {{attempts}} 次，已停止重试：{{reason}}"
+        "exhausted": "{{role}}第 {{index}} 个实例（{{node}}）连续失败 {{attempts}} 次，已停止重试：{{reason}}",
+        "exhausted_one": "{{role}}第 {{index}} 个实例（{{node}}）连续失败 {{attempts}} 次，已停止重试：{{reason}}"
       },
       "readyUnits": "角色单元就绪 {{ready}} / {{desired}}"
     },
@@ -532,6 +534,7 @@
       "DEPLOYMENT_RESTARTED": "已请求重启，共 {{instances}} 个实例",
       "DEPLOYMENT_ROLLING_RESTARTED": "已请求滚动重启，共 {{replicas}} 个副本",
       "DEPLOYMENT_ROLLING_STALLED": "滚动重启暂停：副本 {{replica}} 连续失败 {{attempts}} 次已放弃，重试该副本后继续",
+      "DEPLOYMENT_ROLLING_STALLED_one": "滚动重启暂停：副本 {{replica}} 连续失败 {{attempts}} 次已放弃，重试该副本后继续",
       "DEPLOYMENT_DGPU_QUOTA_CHANGED": "dGPU 显存上限 {{from}} → {{to}}：{{live}} 个实例立即生效，{{pending}} 个重启后生效",
       "DEPLOYMENT_COMPONENT_DOWNLOAD": "组件 {{component}}（{{model}}，{{bytes}}）开始下载到共享存储「{{storage}}」，由 {{node}} 写入一次，各节点共用这一份",
       "DEPLOYMENT_EDITED": "配置已修改（{{count}} 项：{{fields}}）；生效方式：{{apply}}",
@@ -539,7 +542,9 @@
       "DEPLOYMENT_PRIORITY_SCHEDULING_OFF": "请求优先级调度已记为关闭：这个部署的启动从未开启它。{{priorityReason}}",
       "REPLICA_RESTARTED": "已请求重启实例 {{instance}} 所在的副本",
       "UNIT_RETRY_EXHAUSTED": "已放弃重试：连续失败 {{attempts}} 次（{{reason}}）",
+      "UNIT_RETRY_EXHAUSTED_one": "已放弃重试：连续失败 {{attempts}} 次（{{reason}}）",
       "UNIT_RETRIED": "已请求重试：清除了 {{attempts}} 次失败记录",
+      "UNIT_RETRIED_one": "已请求重试：清除了 {{attempts}} 次失败记录",
       "REPLICA_REBUILT": "副本 {{replica}} 失败后已自动重建（第 {{attempt}} 次尝试，放在 {{node}}）{{reasonNote}}",
       "REPLICAS_CHANGED": "副本数 {{from}} → {{to}}{{roleNote}}",
       "SLEEP_ORDERED": "已下达休眠（L{{level}}）：{{scope}}{{modeNote}}{{wakeNote}}",
