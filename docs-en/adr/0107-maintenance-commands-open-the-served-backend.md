@@ -65,6 +65,22 @@ A replicated database differs from a SQLite file in three ways that decide how t
 
 9. **An installation is matched by its data directory.** A maintenance command is recognised as belonging to an installation, and takes its permission policy, by the data directory of `--db`, whether or not the file `gpuworks.db` exists.
 
+## Amendment (2026-12-12): the SQLite checklist is retried within its limit, and an unreadable database carries a code too
+
+Decision 6's "SQLite: unchanged" kept the implementation of the time: the checklist reads a private copy, reads the source again after copying to compare, and gives up when they differ; every failure became one `unknown` with no `code`. While a single server is still running, one write (a heartbeat, a checkpoint) landing between the copy and the comparison had `uninstall --purge` refused, and a rerun passed (GWKS-1056); neither a user nor a script could tell a changing database from a rollback journal, an exceeded limit or an unreadable file, which goes against decision 6's own "a `--json` script should not tell them apart by parsing text" and ADR 0067 decision 1.
+
+1. **A copy that differs is taken again.** Up to 5 times, waiting 0.2 seconds before the second and doubling each time (3 seconds in all), all within the checklist's existing 10-second limit; at the limit it stops without waiting on. Only a difference every time is `unknown`. Other failures (a rollback journal, the size limit, a file that cannot be read) are not retried: waiting changes nothing. The replicated database is read as before.
+2. **Every `unknown` of `server.database` carries a code**, with the reason in `details` and the values its text needs (a count, a limit) in the item's new `params` rather than written into the en/zh text; the text output writes the code after the item's id:
+   - `UNINSTALL_DATABASE_CHANGING`: every copy met a write (`attempts`);
+   - `UNINSTALL_DATABASE_ROLLBACK_JOURNAL`: a rollback journal lies beside the database;
+   - `UNINSTALL_DATABASE_TOO_LARGE`: the database file itself is over the snapshot's size limit (`size_mib`, `limit_mib`); stopping the server does not shrink it, so the advice is to list the resources another way and pass `--keep-resources`;
+   - `UNINSTALL_DATABASE_WAL_TOO_LARGE`: the WAL is over the limit (the same params); the advice is to stop the server first;
+   - `UNINSTALL_DATABASE_SNAPSHOT_TIMEOUT`: it was not finished in the time allowed (`seconds`: the checklist's own limit, or the caller's shorter deadline);
+   - `UNINSTALL_DATABASE_NOT_READ`: it cannot be read for another reason. This code used to be for the replicated database only; both backends now share it, and its text no longer says "replicated";
+   - `UNINSTALL_DATABASE_NOT_INSPECTED`, `UNINSTALL_DATABASE_NO_OBSERVATIONS`: the uninstall had no way to read the database, or read it and got no checklist item back (these two carried no code before either).
+   The three codes decision 6 lists, and "the three checklist reason codes" of decision 7, are these ten; `messages.UninstallDatabaseCodes` lists the params of each code, and the coverage test checks that the text interpolates those and only those.
+3. A database that is changing is still never taken for the checklist: what is read after a retry is the last copy, which compared equal. `uninstall` still does not stop the server to read the checklist.
+
 ## Extension level
 
 No new extension point. `Env.OpenMaintenanceStore` is an existing L1 interface (ADR 0084 decision 1); its signature is unchanged, it only opens on the backend served and gains the typed refusals of decision 2. The exported names a build matches with `errors.As` (`app.ServingBackend`, `store.OpenMaintenance` and the error types of decision 7) are pinned by a surface test.
@@ -91,6 +107,8 @@ No new extension point. `Env.OpenMaintenanceStore` is an existing L1 interface (
 <!-- translation-source-sha256: a2fda4ef7f7007c865fed5679f096ea80045a9ab0c46e7aba2fdb4d53668c30f ## Background -->
 
 <!-- translation-source-sha256: 957ec3bb5762c1112b558f8923a46f99f9d9ed357035055dc36ab4cfb8f28808 ## Decision -->
+
+<!-- translation-source-sha256: c520b575b218b7bfc6cd47d05b9352d519c71f7bd5f8b984891273d713a3c362 ## Amendment (2026-12-12): the SQLite checklist is retried within its limit, and an unreadable database carries a code too -->
 
 <!-- translation-source-sha256: dc6e43c068387cde2fecc95aaff0a62f8b7293d59b6f8aab0cfe186aae87df69 ## Extension level -->
 
