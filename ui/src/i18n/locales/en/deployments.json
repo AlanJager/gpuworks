@@ -1260,6 +1260,8 @@
     "unknown": "GPU {{gpu_indexes}} on {{node}} cannot take the sleeping instance back: {{shortfall_gib}} GiB short."
   },
   "runtimeFailure": {
-    "oomKilledAtLimitError": "The container was killed at its memory limit of {{limit}} (code {{exit_code}}). Raise the deployment's memory limit."
+    "oomKilledAtLimitError": "The container was killed at its memory limit of {{limit}} (code {{exit_code}}). Raise the deployment's memory limit.",
+    "oomKilledAtLimitRunningError": "The container was killed at its memory limit of {{limit}}. Raise the deployment's memory limit.",
+    "oomKilledRunningError": "The container was killed for running out of memory."
   }
 }
