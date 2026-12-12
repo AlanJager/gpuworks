@@ -1296,6 +1296,7 @@
     "TERMINAL_ACCESS_ENDED": "Your sign-in or permission no longer allows this terminal, so the session ended. Sign in again, or ask an administrator for terminal access.",
     "TERMINAL_ACCESS_UNCHECKED": "The server could not confirm your access to this terminal, so the session ended. Reconnect once the service answers again.",
     "TERMINAL_AGENT_DISCONNECTED": "The connection to the node was interrupted, so the terminal session ended. Reconnecting opens a new shell.",
+    "TERMINAL_INPUT_FAILED": "The shell on the node stopped taking input, so the terminal session ended. Reconnecting opens a new shell.",
     "LIMIT_EXCEEDED": "This passes the tenant's limit of {{limit}} {{dimension}}: {{used}} held, {{asked}} more asked.",
     "COUNT_LIMITS_NOT_READ": "The usage the limits are judged on is still being counted. Try again in a moment.",
     "HOST_READ_CALLER_REQUIRED": "The read {{read}} is bounded by the caller of the request it serves, and this call carries none."

@@ -1296,6 +1296,7 @@
     "TERMINAL_ACCESS_ENDED": "你的登录或权限已不允许使用此终端，会话已结束。请重新登录，或联系管理员开通终端权限。",
     "TERMINAL_ACCESS_UNCHECKED": "服务端暂时无法确认你的终端权限，会话已结束。服务恢复后请重新连接。",
     "TERMINAL_AGENT_DISCONNECTED": "与节点的连接已中断，终端会话已结束。重新连接会打开新的 Shell。",
+    "TERMINAL_INPUT_FAILED": "节点上的 Shell 不再接收输入，终端会话已结束。重新连接会打开新的 Shell。",
     "LIMIT_EXCEEDED": "超出租户上限：{{dimension}}最多 {{limit}}，已占用 {{used}}，本次还需 {{asked}}。",
     "COUNT_LIMITS_NOT_READ": "正在统计判断上限所用的用量，请稍后重试。",
     "HOST_READ_CALLER_REQUIRED": "读取 {{read}} 以所服务请求的调用者为界，这次调用不带调用者。"

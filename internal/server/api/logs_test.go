@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -197,5 +198,55 @@ func TestInstanceLogsEndsWithTheAgentsReason(t *testing.T) {
 				t.Fatalf("body\n%q\nwant\n%q", got, want)
 			}
 		})
+	}
+}
+
+// A node the server has recorded offline for longer than
+// logStreamNodeAwayLimit is not a state that passes by itself: the answer
+// names it (NODE_OFFLINE) and carries no Retry-After, so the console stops
+// asking and shows the reason. One recorded offline a moment ago (an agent
+// restart, a network blip) still gets Retry-After (GWKS-798).
+func TestInstanceLogsNodeLongOfflineGivesNoRetryAfter(t *testing.T) {
+	h, node := newLogtailHandlers(t, func(nodeUUID, ref string) (net.Conn, error) {
+		return nil, errors.New("node not connected: " + nodeUUID)
+	})
+	if err := h.d.Store.SetNodeState(node.UUID, store.NodeStateOffline); err != nil {
+		t.Fatal(err)
+	}
+	rec := serveInstanceLogs(h, "inst-logs")
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("just offline: status = %d, Retry-After = %q; want 503 with Retry-After 2", rec.Code, rec.Header().Get("Retry-After"))
+	}
+
+	long := time.Now().UTC().Add(-logStreamNodeAwayLimit - time.Second)
+	if err := h.d.Store.DB().Model(&store.Node{}).Where("uuid = ?", node.UUID).Update("last_seen_at", long).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec = serveInstanceLogs(h, "inst-logs")
+	if rec.Code != http.StatusConflict || rec.Header().Get("Retry-After") != "" {
+		t.Fatalf("long offline: status = %d, Retry-After = %q; want 409 without Retry-After", rec.Code, rec.Header().Get("Retry-After"))
+	}
+	var body struct {
+		Code   string         `json:"code"`
+		Error  string         `json:"error"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body %q is not JSON: %v", rec.Body, err)
+	}
+	if body.Code != "NODE_OFFLINE" || body.Params["node"] != "gpu1" {
+		t.Fatalf("body = %+v, want NODE_OFFLINE naming the node", body)
+	}
+
+	// The node's row says online again (its agent registered with another
+	// member, or is about to here): that passes.
+	if err := h.d.Store.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.d.Store.DB().Model(&store.Node{}).Where("uuid = ?", node.UUID).Update("last_seen_at", long).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rec = serveInstanceLogs(h, "inst-logs"); rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("online without a session here: Retry-After = %q, want 2", rec.Header().Get("Retry-After"))
 	}
 }

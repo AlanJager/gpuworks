@@ -117,7 +117,7 @@ An account outside the default tenant gets a `key` on two kinds of events only: 
 Every agent reports its status once a minute, which arrives as a `node` event with `reason` `status`; one stream forwards at most one such event every 5 seconds:
 the first in a window goes out at once and the rest collapse into one event, with an empty `key`, at the window's end. Other node changes (going online or offline, scheduling, deletion) are never coalesced.
 A new connection first gets a `node` event (`reason` `connected`) and a `ping`, then a `ping` (`event: ping`, `data: {}`) every 2 seconds. A `ping` names no resource and needs no refetch; it only shows that the connection still delivers. It is a named event rather than an SSE comment because an `EventSource` never hands comments to the page. On a connection that has sent a `ping`, the console treats about 4 seconds without any event as a dead connection (for example after the control-plane address moves to another member, when the old connection neither closes nor delivers), closes it and reconnects at once; a connection that has never sent a `ping` is not judged this way.
-`/api/v1/instances/{uuid}/logs` starts with the container's last 200 lines and then follows new output. While the agent of the instance's node is not connected it answers 503 with `Retry-After: 2`; clients wait that many seconds and open it again.
+`/api/v1/instances/{uuid}/logs` starts with the container's last 200 lines and then follows new output. While the agent of the instance's node is not connected it answers 503 with `Retry-After: 2`; clients wait that many seconds and open it again. Once the node has been recorded offline for more than 2 minutes it answers 409 `NODE_OFFLINE` (`params.node`) without `Retry-After`: clients stop retrying and show the reason.
 When the follow ends (other than by the client leaving), the last event of the stream is `event: end` with `data` `{"code", "error", "params"?, "retry"}`: `code` says why, `error` is the English fallback, and `retry` is the server's decision on whether the client should open it again. `LOG_FOLLOW_CONTAINER_STOPPED` (the container is not running) and `LOG_FOLLOW_BROKEN` (the container runs but the runtime's log reader keeps ending right after it starts, `params` with `runtime` and `restarts`; the container's log file is most likely damaged, and only recreating the instance restores it) have `retry` `false`; `LOG_FOLLOW_UNAVAILABLE` (the agent could not open the container's log, `params.runtime`), `LOG_FOLLOW_NO_RUNTIME` (the node has no container runtime configured) and `LOG_STREAM_ENDED` (the agent gave no reason, as an older agent does) have `retry` `true`.
 
 For regular management resource endpoints that return `Content-Type: application/json`, send `Accept-Encoding: gzip` to enable gzip compression.
@@ -2174,7 +2174,7 @@ Installation failures return 424 `{error}`, with reasons requiring action, such 
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/nodes/{uuid}/terminal` | Open a web terminal session (WS upgrade; host or container target). When the session ends the server sends `{"type":"exit","code":…}`; when the shell did not exit by itself it also carries `cause` (`{code, message}`, `message` being the English fallback): `TERMINAL_AGENT_DISCONNECTED` (the connection to the node's agent was cut), `TERMINAL_ACCESS_ENDED` (the caller's sign-in or terminal permission ended during the session), or `TERMINAL_ACCESS_UNCHECKED` (the server could not re-check the caller's access for a moment; not a refusal); an idle timeout carries `reason`. A connection that closes without an exit is a lost connection to the control plane | Administrator login session (any platform token gets 403 `PLATFORM_TOKEN_NOT_ALLOWED`, a `write` token included) |
+| GET | `/api/v1/nodes/{uuid}/terminal` | Open a web terminal session (WS upgrade; host or container target). When the session ends the server sends `{"type":"exit","code":…}`; when the shell did not exit by itself it also carries `cause` (`{code, message}`, `message` being the English fallback): `TERMINAL_AGENT_DISCONNECTED` (the connection to the node's agent was cut), `TERMINAL_INPUT_FAILED` (the shell on the node stopped taking input; the connection itself stands), `TERMINAL_ACCESS_ENDED` (the caller's sign-in or terminal permission ended during the session), or `TERMINAL_ACCESS_UNCHECKED` (the server could not re-check the caller's access for a moment; not a refusal); an idle timeout carries `reason`. A connection that closes without an exit is a lost connection to the control plane | Administrator login session (any platform token gets 403 `PLATFORM_TOKEN_NOT_ALLOWED`, a `write` token included) |
 | GET | `/api/v1/nodes/{uuid}/terminal/settings` | Terminal capabilities and limits for this node (kill switch, concurrency limit, etc.) | JWT(admin) |
 | GET | `/api/v1/terminal/sessions` | Terminal session audit records (metadata only; terminal content is not retained) | JWT(admin) |
 
@@ -3256,7 +3256,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 06631f83b0adb24ba6491245dfef917f9c19764c2234cf226cb743c253e3a8c2 ### Nodes and Deployments: Pages, Filters, and Sorting -->
 
-<!-- translation-source-sha256: 616b0c8cffdda9479be609ee90e3a5118004e4c7738ff0472d00d34e4cce472d ### Real-Time Event Streams and Response Compression -->
+<!-- translation-source-sha256: dba90dffad833803046243a5fa678c7037cf31958a0a4ee6c74ec486a2a57fda ### Real-Time Event Streams and Response Compression -->
 
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 
@@ -3404,7 +3404,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 4a41e54a2a7691fc464f2c3bff6c62ff401cee25b2e8ede1d1511164ab86791e ### Cloud Instance Installation and Restart Confirmation -->
 
-<!-- translation-source-sha256: 4e35ad67895eda85ed5dd5af7da0f5f62be8dc78d4574681089380b9b70cdd80 ## Web Terminal -->
+<!-- translation-source-sha256: 5dd7691265077ec6294291c83b3c229d09e87bc422d41cc72f0b2d99913516b2 ## Web Terminal -->
 
 <!-- translation-source-sha256: 7858bdfd14670c6316f95db08d7f9198accf3451a7e655c9513ff13cf428941c ## Networks -->
 

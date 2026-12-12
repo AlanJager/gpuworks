@@ -6,6 +6,7 @@ import (
 	"io"
 	"log/slog"
 	"sync"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -112,11 +113,39 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 		// input goroutine stays blocked until the caller closes the stream,
 		// which it does as soon as Serve returns.
 		_ = sw.frame(proto.TermExit, proto.EncodeExit(sess.ExitCode(), ""))
-	case <-inDone:
+	case err := <-inDone:
+		var input *ptyInputError
+		if errors.As(err, &input) {
+			// The pty took no input while the stream to the peer stands. A
+			// shell that just exited does that too: its exit, when it comes
+			// at once, is the session's end.
+			select {
+			case <-outDone:
+			case <-time.After(ptyInputFailWait):
+				slog.Warn("terminal session ended: the pty took no input", "err", input.err)
+				err := cleanup()
+				<-outDone
+				// The peer is still there: tell it the shell's side ended the
+				// session, so it is not taken for a lost connection.
+				frameErr := sw.frame(proto.TermExit, proto.EncodeExit(-1, proto.TermExitInputFailed))
+				if spec.Cleanup != nil {
+					return errors.Join(err, frameErr)
+				}
+				return nil
+			}
+			if spec.Cleanup != nil {
+				if err := cleanup(); err != nil {
+					return errors.Join(err, sw.frame(proto.TermExit, proto.EncodeExit(-1, err.Error())))
+				}
+				return sw.frame(proto.TermExit, proto.EncodeExit(sess.ExitCode(), ""))
+			}
+			_ = sw.frame(proto.TermExit, proto.EncodeExit(sess.ExitCode(), ""))
+			break
+		}
 		// The peer hung up (closed browser tab) or the stream broke. Tear the
 		// pty down, which unblocks the output pump. No exit frame: there is no
 		// longer anyone to read it.
-		err := cleanup()
+		err = cleanup()
 		<-outDone
 		if spec.Cleanup != nil && err != nil {
 			return err
@@ -126,7 +155,23 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	return nil
 }
 
-// pumpInput copies peer frames into the pty until the stream ends.
+// ptyInputFailWait is how long a session whose pty took no input waits for
+// the shell's own exit before it ends the session itself.
+const ptyInputFailWait = time.Second
+
+// writeInput writes peer input to the session's pty; a variable so a test
+// can make the pty refuse it.
+var writeInput = func(sess *Session, p []byte) (int, error) { return sess.Write(p) }
+
+// ptyInputError is pumpInput's error for a pty that took no input, as
+// opposed to a stream from the peer that ended.
+type ptyInputError struct{ err error }
+
+func (e *ptyInputError) Error() string { return "write terminal input to the pty: " + e.err.Error() }
+func (e *ptyInputError) Unwrap() error { return e.err }
+
+// pumpInput copies peer frames into the pty until the stream ends, or the
+// pty takes no more input (ptyInputError).
 func pumpInput(r io.Reader, sess *Session) error {
 	fr := proto.NewTermFrameReader(r)
 	for {
@@ -136,8 +181,8 @@ func pumpInput(r io.Reader, sess *Session) error {
 		}
 		switch f.Type {
 		case proto.TermData:
-			if _, err := sess.Write(f.Payload); err != nil {
-				return err
+			if _, err := writeInput(sess, f.Payload); err != nil {
+				return &ptyInputError{err: err}
 			}
 		case proto.TermResize:
 			rows, cols, err := proto.DecodeResize(f.Payload)
