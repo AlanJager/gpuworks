@@ -32,7 +32,7 @@ func materializeDeployRequest(engine string, req *dto.DeployRequest, selection t
 // below newly stated extra_args, and only the changed fields are validated as
 // new choices, just as in editedDeployment.
 func materializeDeployRequestWithBase(engine string, req *dto.DeployRequest, selection templateSelection, cards []deploy.CardFacts, engineVersion string, base *editLaunchBase) (deploy.Materialized, error) {
-	if err := ValidateRequestedMountFields(req.ContainerOverrides, ""); err != nil {
+	if err := ValidateRequestContainerOverrides(req.ContainerOverrides, ""); err != nil {
 		return deploy.Materialized{}, err
 	}
 	var quickBase *deploy.LaunchConfig

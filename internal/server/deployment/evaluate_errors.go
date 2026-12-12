@@ -1,7 +1,6 @@
 package deployment
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"path"
@@ -104,7 +103,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return fieldPDMode
 	case messages.ErrorPDFallbackInvalid:
 		return fieldPDPlacement + ".fallback"
-	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced, messages.ErrorRequestFieldUnknown:
+	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced,
+		messages.ErrorRequestFieldUnknown, messages.ErrorRequestFieldType, messages.ErrorRequestFieldDuplicate:
 		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
 			return field
 		}
@@ -129,9 +129,9 @@ func launchErrorFieldFor(fallback string, err error) string {
 // own mount targets are reserved, and a row mounts exactly one source. Rows
 // the form left half-empty are not sent, so only complete rows are judged here.
 func validateMountRowRequest(req *dto.DeployRequest, reservedTargets []string) error {
-	rows, ok := requestExtraMounts(req)
-	if !ok {
-		return productError(messages.ErrorFieldInvalid, "invalid extra_mounts rows", map[string]any{"detail": "extra_mounts must be a list of mount rows"})
+	rows, err := requestExtraMounts(req)
+	if err != nil {
+		return err
 	}
 	if len(rows) == 0 {
 		return nil
@@ -178,8 +178,10 @@ func validateMountRowRequest(req *dto.DeployRequest, reservedTargets []string) e
 // does not have. A row only names it by id, so a model deleted after the form
 // listed it would otherwise surface as a launch that waits for it forever.
 func (s *Service) ValidateMountModels(req *dto.DeployRequest) error {
-	rows, ok := requestExtraMounts(req)
-	if !ok {
+	rows, err := requestExtraMounts(req)
+	if err != nil {
+		// Not this check's to report: the request's own read refuses it
+		// (ValidateRequestContainerOverrides).
 		return nil
 	}
 	for _, id := range (deploy.ContainerOverrides{ExtraMounts: rows}).ModelMountIDs() {
@@ -192,22 +194,11 @@ func (s *Service) ValidateMountModels(req *dto.DeployRequest) error {
 	return nil
 }
 
-// requestExtraMounts decodes the extra_mounts override rows. A row shape the
-// wire cannot decode is itself a field error, reported as such.
-func requestExtraMounts(req *dto.DeployRequest) ([]deploy.ContainerMount, bool) {
-	raw, stated := req.ContainerOverrides["extra_mounts"]
-	if !stated || raw == nil {
-		return nil, true
-	}
-	encoded, err := json.Marshal(raw)
-	if err != nil {
-		return nil, false
-	}
-	var rows []deploy.ContainerMount
-	if err := json.Unmarshal(encoded, &rows); err != nil {
-		return nil, false
-	}
-	return rows, true
+// requestExtraMounts reads the extra_mounts override rows through the
+// request's one strict read: a row it refuses is that field error.
+func requestExtraMounts(req *dto.DeployRequest) ([]deploy.ContainerMount, error) {
+	overrides, err := readRequestContainerOverrides(req.ContainerOverrides, "")
+	return overrides.ExtraMounts, err
 }
 
 // mountRowTargets lists the container targets the deployment itself owns: the
