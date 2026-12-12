@@ -22,7 +22,7 @@ func TestMaterializeRefusesAQuickParamsKeyNothingReads(t *testing.T) {
 		"an engine flag not in the dictionary": {MaterializeInput{Engine: EngineVLLM, Raw: map[string]any{"block_size": 16}}, "quick_params.block_size"},
 		"a null value":                         {MaterializeInput{Engine: EngineSGLang, Raw: map[string]any{"totally_bogus_key": nil}}, "quick_params.totally_bogus_key"},
 		"the first by name of several":         {MaterializeInput{Engine: EngineVLLM, Raw: map[string]any{"swap_space_gib": 4, "block_size": 16}}, "quick_params.block_size"},
-		"an edit":                              {MaterializeInput{Engine: EngineVLLM, Base: &LaunchConfig{MaxModelLen: 2048}, Raw: map[string]any{"max_model_len": 2048, "disable_log_requests": true}}, "quick_params.disable_log_requests"},
+		"an edit":                              {MaterializeInput{Engine: EngineVLLM, FieldRoot: "deployment.", Base: &LaunchConfig{MaxModelLen: 2048}, Raw: map[string]any{"max_model_len": 2048, "disable_log_requests": true}}, "deployment.quick_params.disable_log_requests"},
 		"an engine with no dictionary":         {MaterializeInput{Engine: "callable", Raw: map[string]any{"bogus": 1}}, "quick_params.bogus"},
 	} {
 		t.Run(name, func(t *testing.T) {
