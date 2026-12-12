@@ -4,9 +4,11 @@ import (
 	"context"
 	"errors"
 	"io"
+	"io/fs"
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/modelscan"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -72,6 +74,18 @@ func peerSendFailureCode(err error) string {
 		return source.code
 	}
 	return proto.ErrorPeerTransferFailed
+}
+
+// sourceCopyCheckCode is the code of a model copy that did not pass its check
+// when the source was asked to send it: the directory is not there, or was
+// read and is not a finished model (PEER_SOURCE_UNAVAILABLE: this node holds
+// no complete copy); anything else is the directory failing to read (an I/O
+// error, a stale mount, permissions), which is PEER_SOURCE_READ_FAILED.
+func sourceCopyCheckCode(err error) string {
+	if errors.Is(err, fs.ErrNotExist) || errors.Is(err, modelscan.ErrNotAFinishedModelDir) {
+		return proto.ErrorPeerSourceUnavailable
+	}
+	return proto.ErrorPeerSourceReadFailed
 }
 
 // imageSaveFailureCode is the code of an image save that failed on the

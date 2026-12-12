@@ -25,6 +25,7 @@ var peerTransferEndingWriters = map[string]int{
 	"SetModelSyncDownloadRequiredCode": 3,
 	"FailImageSyncIfActiveCode":        4,
 	"failOwnedImageSync":               4,
+	"KeepImageSourceAccount":           4,
 }
 
 // peerTransferFailureCode is the classifier whose answer, for an error that
@@ -52,6 +53,7 @@ func TestEveryPeerTransferEndingRecordsItsCode(t *testing.T) {
 		// Image copies (hub).
 		{"hub/image_sync.go", "awaitImageConfirmation", "messages.ErrorPeerTargetUnconfirmed"},
 		{"hub/image_sync.go", "failOwnedImageSync", "code"},
+		{"hub/image_sync.go", "keepImageSourceAccount", "code"},
 		{"hub/image_sync.go", "finishDirectImageSync", "messages.ErrorPeerArchiveTooLarge"},
 		{"hub/image_sync.go", "finishDirectImageSync", "messages.ErrorPeerTargetBusy"},
 		{"hub/image_sync.go", "runDirectImageSync", "messages.ErrorPeerSourceUnavailable"},

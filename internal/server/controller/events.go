@@ -135,7 +135,18 @@ func (c *Controller) releaseTerminalModelSync(key string) {
 	// A target can finish before the source-side RPC response reaches the
 	// coordinator. Let that successful response finish; failed or withdrawn
 	// terminal states must still interrupt their remaining transfer work.
-	if !proto.ModelFileStateReady(mf.State) {
-		run.cancel()
+	if proto.ModelFileStateReady(mf.State) {
+		return
 	}
+	// A target that only saw the copy stop arriving does not know why. The
+	// source may: its send is still out, and its refusal names a failure of
+	// its own copy (ADR 0127 decision 5). The run is released as above, so a
+	// retry is not held up, and is cancelled once the wait is over instead
+	// of now; until then it records nothing but the source's account
+	// (runModelSync). No read is added: mf is the row read above.
+	if mf.State == proto.MFFailed && mf.Acquisition == proto.ModelAcquirePeer && proto.PeerTargetReportYieldsToSource(mf.TransferErrorCode) {
+		c.awaitModelSourceAccount(run)
+		return
+	}
+	run.cancel()
 }

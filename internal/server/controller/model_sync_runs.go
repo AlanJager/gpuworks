@@ -22,6 +22,12 @@ type modelSyncRun struct {
 	// target instead of starting one. Its confirmation waits while the
 	// receiver's bytes move (expireModelSyncConfirmation).
 	adopted bool
+	// awaitsSource is set when the target reported the copy failed without
+	// a cause of its own while the send was still out: the run is no longer
+	// registered, and stays uncancelled for modelSyncSourceAccountWait so
+	// the source's answer can say why (releaseTerminalModelSync). Such a run
+	// records nothing but the source's account of its own copy.
+	awaitsSource atomic.Bool
 }
 
 // modelSyncRuns are the peer model syncs this controller runs, by model file

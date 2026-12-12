@@ -90,3 +90,42 @@ func TestPeerSourceCodesHaveTextInBothLocales(t *testing.T) {
 		}
 	}
 }
+
+// Only a refusal the source's agent answered with is the source's account of
+// its own copy; the same code decided by the server (the source was offline
+// or shares no network with the target) is not.
+//
+// go test ./internal/server/messages -run '^TestPeerSourceRefusalCode$' -count=1
+func TestPeerSourceRefusalCode(t *testing.T) {
+	refused := func(code string) error {
+		agent := &proto.RPCError{Code: code, Message: "docker save: exit status 1", Params: map[string]any{"reason": "docker save: exit status 1"}}
+		return fmt.Errorf("send peer image archive: %w", WrapProductError(code, agent.Message, agent.Params, agent))
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"no error", nil, ""},
+		{"the source could not read its copy", refused(proto.ErrorPeerSourceReadFailed), ErrorPeerSourceReadFailed},
+		{"the source holds no copy", refused(proto.ErrorPeerSourceUnavailable), ErrorPeerSourceUnavailable},
+		{"the source's fallback", refused(proto.ErrorPeerTransferFailed), ""},
+		{"a target's refusal", refused(proto.ErrorPeerTargetDiskFull), ""},
+		{"the server decided the source is unavailable", PeerSourceUnavailable("selected source is no longer available"), ""},
+		{"no shared storage-sync network", NoStoragePath("a", "b"), ""},
+		{"the source's session ended", PeerSourceDisconnected(errors.New("node session closed: a")), ""},
+		{"plain error", errors.New("target reset"), ""},
+	} {
+		if got := PeerSourceRefusalCode(c.err); got != c.want {
+			t.Errorf("%s: PeerSourceRefusalCode(%v) = %q, want %q", c.name, c.err, got, c.want)
+		}
+	}
+	if !proto.PeerTargetReportYieldsToSource("") || !proto.PeerTargetReportYieldsToSource(proto.ErrorPeerReceiveInterrupted) || !proto.PeerTargetReportYieldsToSource(ErrorPeerTransferFailed) {
+		t.Error("a report without a cause must yield to the source's account")
+	}
+	for _, cause := range []string{proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid, proto.ErrorPeerTargetStorageUnavailable, proto.ErrorArchiveLoad, ErrorPeerTargetUnconfirmed} {
+		if proto.PeerTargetReportYieldsToSource(cause) {
+			t.Errorf("%s is a cause of its own and must not yield", cause)
+		}
+	}
+}

@@ -105,22 +105,41 @@ func (s *Store) MarkModelSyncWaiting(ref FileRef, id, message, code string) (boo
 }
 
 // FailImageSyncIfActiveCode fails the peer image copy id if it is still the
-// row's syncing attempt; code says why it ended. A code the source gave for
-// a failure of its own copy (proto.IsPeerSourceErrorCode) also replaces what
-// the target reported of the same attempt when all the target knew was that
-// the archive stopped arriving: the source's failure is why it stopped, and
-// which of the two reaches the server first is not decided by either.
+// row's syncing attempt; code says why it ended.
 func (s *Store) FailImageSyncIfActiveCode(imageID, nodeID uint, id, message, code string) error {
 	if code == "" {
 		return ErrTransferErrorCodeRequired
 	}
 	res := s.db.Model(&ImageNode{}).Where("image_version_id = ? AND node_id = ? AND state = ? AND transfer_id = ?", imageID, nodeID, ImageStateSyncing, id).Updates(map[string]any{"state": ImageStateFailed, "last_transfer_id": gorm.Expr("CASE WHEN COALESCE(transfer_id, '') <> '' THEN transfer_id ELSE last_transfer_id END"), "transfer_id": "", "rate_bps": 0, "last_rate_limit_kib": gorm.Expr("rate_limit_kib"), "rate_limit_kib": 0, "message": message, "transfer_error_code": code})
-	if res.Error == nil && res.RowsAffected == 0 && id != "" && proto.IsPeerSourceErrorCode(code) {
-		res = s.db.Model(&ImageNode{}).
-			Where("image_version_id = ? AND node_id = ? AND state = ? AND COALESCE(transfer_id, '') = '' AND last_transfer_id = ? AND source = ? AND transfer_error_code IN ?",
-				imageID, nodeID, ImageStateFailed, id, "peer", []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}).
-			Updates(map[string]any{"message": message, "transfer_error_code": code})
+	if res.Error == nil && res.RowsAffected > 0 {
+		s.Bus.PublishChange("image", uintKey(imageID), "node")
 	}
+	return res.Error
+}
+
+// ErrNotASourceCode is returned when a source's account of a peer copy is
+// recorded with a code the source does not give for its own copy.
+var ErrNotASourceCode = errors.New("the code is not one a peer copy's source gives for its own copy")
+
+// KeepImageSourceAccount records, on the peer image copy id that its target
+// already reported failed, the code and reason the copy's source gave for a
+// failure of its own copy (proto.IsPeerSourceErrorCode), when all the target
+// knew was that the copy did not arrive (proto.PeerTargetReportYieldsToSource):
+// the source's failure is why, and which of the two reaches the server first
+// is decided by neither. It is called only with a code the source's refusal
+// carried, never with one the server decided; a row that is not that finished
+// attempt, or whose target gave a cause of its own, is left as it is.
+func (s *Store) KeepImageSourceAccount(imageID, nodeID uint, id, message, code string) error {
+	if !proto.IsPeerSourceErrorCode(code) {
+		return ErrNotASourceCode
+	}
+	if id == "" {
+		return nil
+	}
+	res := s.db.Model(&ImageNode{}).
+		Where("image_version_id = ? AND node_id = ? AND state = ? AND COALESCE(transfer_id, '') = '' AND last_transfer_id = ? AND source = ? AND transfer_error_code IN ?",
+			imageID, nodeID, ImageStateFailed, id, "peer", []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}).
+		Updates(map[string]any{"message": message, "transfer_error_code": code})
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.Bus.PublishChange("image", uintKey(imageID), "node")
 	}
@@ -192,4 +211,23 @@ func uncodedPeerFailureReportCode() string { return proto.ErrorPeerTransferFaile
 func peerTargetReportReplaces(current string) bool {
 	return current == "" || current == proto.ErrorPeerTransferFailed || current == messages.ErrorPeerTargetUnconfirmed ||
 		current == proto.ErrorStorageRemounting || proto.IsPeerTargetErrorCode(current)
+}
+
+// modelSourceAccountEnded reports whether st is the target's failure report
+// of a peer model copy that already ended with the source's account of its
+// own copy (proto.IsPeerSourceErrorCode): the row's code is the source's,
+// and its message is the source's reason, which the code's text shows.
+func modelSourceAccountEnded(current *ModelFile, st proto.ModelFileStatus) bool {
+	return st.State == proto.MFFailed && current.State == proto.MFDownloadRequired && current.Acquisition == proto.ModelAcquirePeer &&
+		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsPeerSourceErrorCode(current.TransferErrorCode)
+}
+
+// modelSourceAccountStands reports whether such a report leaves the row
+// exactly as it is, state included: it says no more than that the copy did
+// not arrive (proto.PeerTargetReportYieldsToSource), which the source's
+// account explains. The row is then the same whichever of the two the server
+// handled first (ADR 0127 decision 5). A cause the target knows itself is
+// applied, without replacing the source's code or reason.
+func modelSourceAccountStands(current *ModelFile, st proto.ModelFileStatus) bool {
+	return modelSourceAccountEnded(current, st) && proto.PeerTargetReportYieldsToSource(st.TransferErrorCode)
 }

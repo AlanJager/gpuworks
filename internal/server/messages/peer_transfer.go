@@ -172,3 +172,16 @@ func PeerTransferFailureCode(err error) string {
 	}
 	return ErrorPeerTransferFailed
 }
+
+// PeerSourceRefusalCode is the code the source of a peer copy gave, in the
+// refusal its send answered with, for a failure of its own copy
+// (proto.IsPeerSourceErrorCode); "" when err is not such a refusal. A
+// PEER_SOURCE_UNAVAILABLE the server decided (the source was offline or
+// unreachable) is not the source's account and answers "".
+func PeerSourceRefusalCode(err error) string {
+	var refusal *proto.RPCError
+	if errors.As(err, &refusal) && proto.IsPeerSourceErrorCode(refusal.Code) {
+		return refusal.Code
+	}
+	return ""
+}

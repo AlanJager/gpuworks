@@ -10,10 +10,13 @@ import (
 	"go/printer"
 	"go/token"
 	"io"
+	"io/fs"
 	"log/slog"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 
 	agentmodelsync "gpuworks.ai/gpuworks/internal/agent/modelsync"
@@ -28,6 +31,15 @@ import (
 var peerSendFunctions = map[string]map[string]bool{
 	"model_sync.go": {"modelSyncSend": true},
 	"image_sync.go": {"imageSyncSend": true, "relaySend": true},
+	"peer_relay.go": {"StreamPeerSend": true, "relayModelSend": true},
+}
+
+// peerSendDelegations are the returns that hand the answer to another
+// function: a send listed here, or a probe, which starts no copy and whose
+// refusal ends none.
+var peerSendDelegations = []string{
+	"i.imageSyncSend(", "relayModelSend(", "send(", "n.imageWork().relaySend(",
+	"n.imageWork().relayProbe(", "relayModelProbe(",
 }
 
 // Every error the source of a peer copy answers a send with carries a code
@@ -42,7 +54,7 @@ func TestEveryPeerSendFailureCarriesACode(t *testing.T) {
 		"model_sync.go modelSyncSend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"model sync send parameters are incomplete\"))",
 		"model_sync.go modelSyncSend peerRefusal(proto.ErrorPeerTransferFailed, err)",
 		"model_sync.go modelSyncSend remountRefusal(err)",
-		"model_sync.go modelSyncSend peerRefusal(proto.ErrorPeerSourceUnavailable, err)",
+		"model_sync.go modelSyncSend peerRefusal(sourceCopyCheckCode(err), err)",
 		"model_sync.go modelSyncSend peerRefusal(peerSendFailureCode(err), err)",
 		"image_sync.go imageSyncSend peerRefusal(proto.ErrorPeerTransferFailed, err)",
 		"image_sync.go imageSyncSend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"image sync send parameters are incomplete\"))",
@@ -56,6 +68,16 @@ func TestEveryPeerSendFailureCarriesACode(t *testing.T) {
 		"image_sync.go relaySend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"image relay is not authorized\"))",
 		// The relayed send is the send: its refusals are imageSyncSend's.
 		"image_sync.go relaySend i.imageSyncSend(ctx, params, raw)",
+		// The relay's entry: what it refuses itself, and what it hands on.
+		"peer_relay.go StreamPeerSend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"peer relay connection is required\"))",
+		"peer_relay.go StreamPeerSend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"unsupported peer relay method\"))",
+		"peer_relay.go StreamPeerSend relayModelSend(ctx, params, raw, n.modelSyncSend)",
+		"peer_relay.go StreamPeerSend n.imageWork().relaySend(ctx, params, raw)",
+		"peer_relay.go StreamPeerSend n.imageWork().relayProbe(ctx, params, raw)",
+		"peer_relay.go StreamPeerSend relayModelProbe(ctx, params, raw)",
+		"peer_relay.go relayModelSend peerRefusal(proto.ErrorPeerTransferFailed, err)",
+		"peer_relay.go relayModelSend peerRefusal(proto.ErrorPeerTransferFailed, errors.New(\"model relay is not authorized\"))",
+		"peer_relay.go relayModelSend send(ctx, params, raw)",
 	}
 	got := peerSendReturns(t)
 	sorted := func(lines []string) string {
@@ -67,8 +89,12 @@ func TestEveryPeerSendFailureCarriesACode(t *testing.T) {
 		t.Fatalf("peer send failures and their codes changed:\ngot:\n%s\nwant:\n%s", sorted(got), sorted(want))
 	}
 	for _, line := range got {
-		expr := line[strings.LastIndex(line[:strings.Index(line, "(")], " ")+1:]
-		if !strings.HasPrefix(expr, "peerRefusal(") && !strings.HasPrefix(expr, "remountRefusal(") && !strings.HasPrefix(expr, "i.imageSyncSend(") {
+		expr := strings.SplitN(line, " ", 3)[2]
+		coded := strings.HasPrefix(expr, "peerRefusal(") || strings.HasPrefix(expr, "remountRefusal(")
+		for _, delegation := range peerSendDelegations {
+			coded = coded || strings.HasPrefix(expr, delegation)
+		}
+		if !coded {
 			t.Errorf("%s answers a send with an error that carries no code", line)
 		}
 	}
@@ -247,6 +273,27 @@ func TestAModelSendSaysWhenItsOwnCopyFailedIt(t *testing.T) {
 			t.Fatalf("refusal = %s %q, want the fallback for a send the target ended", code, text)
 		}
 	})
+	t.Run("the copy cannot be read", func(t *testing.T) {
+		if os.Geteuid() == 0 {
+			t.Skip("root reads a directory whatever its mode")
+		}
+		node, models := newNode(t)
+		dir := filepath.Join(models, "unreadable")
+		writeModel(t, dir)
+		if err := os.Chmod(dir, 0); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+		connected := false
+		receiver := discardingReceiver(t, "", func(r io.Reader) error { connected = true; return discard(r) })
+		code, text := sendRefusal(t, send(t, node, dir, receiver))
+		if code != "PEER_SOURCE_READ_FAILED" || !strings.Contains(text, "permission denied") {
+			t.Fatalf("refusal = %s %q, want PEER_SOURCE_READ_FAILED: the copy is there and did not read", code, text)
+		}
+		if connected {
+			t.Fatal("a source whose copy did not read connected to the target")
+		}
+	})
 	t.Run("parameters are incomplete", func(t *testing.T) {
 		node, _ := newNode(t)
 		_, err := node.rpcModelSyncSend(context.Background(), mustRaw(t, proto.ModelSyncSendParams{TransferID: "transfer"}))
@@ -363,5 +410,81 @@ func TestOnlyAFailureOfItsOwnCopyIsTheSources(t *testing.T) {
 	}
 	if got := peerSendFailureCode(errors.New("target rejected model archive: no space left on device")); got != "PEER_TRANSFER_FAILED" {
 		t.Errorf("any other send failure = %q, want the fallback", got)
+	}
+}
+
+// The check a model copy fails when its source is asked to send it gives
+// PEER_SOURCE_UNAVAILABLE only for a copy that is not there or was read and
+// is not complete; a directory that fails to read is PEER_SOURCE_READ_FAILED.
+// The cause is read with errors.Is, never from the text.
+//
+// go test ./internal/agent/app -run '^TestSourceCopyCheckCode$' -count=1
+func TestSourceCopyCheckCode(t *testing.T) {
+	empty := t.TempDir()
+	_, emptyErr := validateModelDir(empty)
+	partial := t.TempDir()
+	if err := os.WriteFile(filepath.Join(partial, "model.safetensors.part"), []byte("half"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, partialErr := validateModelDir(partial)
+	_, missingErr := validateModelDir(filepath.Join(empty, "gone"))
+	if emptyErr == nil || partialErr == nil || missingErr == nil {
+		t.Fatalf("fixture: checks must fail: %v %v %v", emptyErr, partialErr, missingErr)
+	}
+	for _, c := range []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"the directory is gone", missingErr, "PEER_SOURCE_UNAVAILABLE"},
+		{"the directory holds no model", emptyErr, "PEER_SOURCE_UNAVAILABLE"},
+		{"a download into it is unfinished", partialErr, "PEER_SOURCE_UNAVAILABLE"},
+		{"an I/O error", &fs.PathError{Op: "open", Path: "/models/m", Err: syscall.EIO}, "PEER_SOURCE_READ_FAILED"},
+		{"a stale mount", &fs.PathError{Op: "lstat", Path: "/mnt/share/m", Err: syscall.ESTALE}, "PEER_SOURCE_READ_FAILED"},
+		{"permission denied", &fs.PathError{Op: "open", Path: "/models/m", Err: fs.ErrPermission}, "PEER_SOURCE_READ_FAILED"},
+		// The text alone decides nothing.
+		{"text that only reads like a missing directory", errors.New("lstat /models/m: no such file or directory"), "PEER_SOURCE_READ_FAILED"},
+	} {
+		if got := sourceCopyCheckCode(c.err); got != c.want {
+			t.Errorf("%s: sourceCopyCheckCode(%v) = %q, want %q", c.name, c.err, got, c.want)
+		}
+	}
+}
+
+// What the relay's entry refuses itself carries a code, as a relayed image
+// send's refusal does: the server records it on the copy's row.
+//
+// go test ./internal/agent/app -run '^TestARelayedSendRefusedAtTheEntryCarriesACode$' -count=1
+func TestARelayedSendRefusedAtTheEntryCarriesACode(t *testing.T) {
+	node := NewNodeRuntime(slog.New(slog.NewTextHandler(io.Discard, nil)), recording.New(filepath.Join(t.TempDir(), "spec.json")), t.TempDir())
+	pipe := func(t *testing.T) net.Conn {
+		t.Helper()
+		local, remote := net.Pipe()
+		t.Cleanup(func() { _ = local.Close(); _ = remote.Close() })
+		return local
+	}
+	for _, c := range []struct {
+		name, method string
+		params       any
+		raw          bool
+		text         string
+	}{
+		{"no relay connection", proto.RPCModelSyncSend, proto.ModelSyncSendParams{AllowRelay: true}, false, "peer relay connection is required"},
+		{"a model relay the server did not allow", proto.RPCModelSyncSend, proto.ModelSyncSendParams{TransferID: "transfer", SourcePath: "m", Token: "secret"}, true, "model relay is not authorized"},
+		{"model parameters that do not parse", proto.RPCModelSyncSend, "not an object", true, "cannot unmarshal"},
+		{"an image relay the server did not allow", proto.RPCImageSyncSend, proto.ImageSyncSendParams{TransferID: "transfer", ImageRef: "fixture/source:v1", Token: "secret"}, true, "image relay is not authorized"},
+		{"a method the relay does not carry", "model.delete", struct{}{}, true, "unsupported peer relay method"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var raw net.Conn
+			if c.raw {
+				raw = pipe(t)
+			}
+			_, err := node.StreamPeerSend(context.Background(), c.method, mustRaw(t, c.params), raw)
+			code, text := sendRefusal(t, err)
+			if code != "PEER_TRANSFER_FAILED" || !strings.Contains(text, c.text) {
+				t.Fatalf("refusal = %s %q, want PEER_TRANSFER_FAILED with %q", code, text, c.text)
+			}
+		})
 	}
 }

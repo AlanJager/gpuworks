@@ -220,11 +220,10 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 	release := n.storageWork().holdRead(p.SourcePath)
 	leave()
 	defer release()
-	// A source that holds no complete copy says so before it connects to the
-	// target; a copy that stops reading once the send is under way is
-	// PEER_SOURCE_READ_FAILED.
+	// A source whose copy is not there or not complete, or cannot be read,
+	// says so before it connects to the target.
 	if _, err := validateModelDir(n.resolveModelPath(p.SourcePath)); err != nil {
-		return nil, peerRefusal(proto.ErrorPeerSourceUnavailable, err)
+		return nil, peerRefusal(sourceCopyCheckCode(err), err)
 	}
 	writeArchive := func(w io.Writer) error {
 		out := &archiveWriter{w: agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs)}

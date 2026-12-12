@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -33,7 +34,16 @@ func TestTheSourcesOwnFailureIsTheCopysOutcomeInEitherOrder(t *testing.T) {
 			if err := s.ApplyImageNodeStatus(imageID, nodeID, interrupted); err != nil {
 				t.Fatal(err)
 			}
+			// The hub's two writes for a send the source refused: the
+			// first finds no syncing row, the second records the source's
+			// account on the attempt the target already failed.
 			if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", sourceReason, code); err != nil {
+				t.Fatal(err)
+			}
+			if row := imageRowAfter(t, s, imageID, nodeID); row.TransferErrorCode != proto.ErrorPeerReceiveInterrupted {
+				t.Fatalf("code = %q after the ending write alone, want the target's report untouched", row.TransferErrorCode)
+			}
+			if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, code); err != nil {
 				t.Fatal(err)
 			}
 			row := imageRowAfter(t, s, imageID, nodeID)
@@ -66,8 +76,9 @@ func TestTheSourcesOwnFailureIsTheCopysOutcomeInEitherOrder(t *testing.T) {
 			if err := s.UpdateModelFileStatus(992, proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFFailed, TransferID: "copy", Acquisition: proto.ModelAcquirePeer, Message: "the archive stopped arriving", TransferErrorCode: proto.ErrorPeerReceiveInterrupted}); err != nil {
 				t.Fatal(err)
 			}
-			if got := modelRowAfter(t, s, mf); got.TransferErrorCode != code || got.Message != sourceReason {
-				t.Fatalf("row = code %q message %q, want the source's code and reason", got.TransferErrorCode, got.Message)
+			// The same row as when the target's report came first.
+			if got := modelRowAfter(t, s, mf); got.State != proto.MFDownloadRequired || got.TransferErrorCode != code || got.Message != sourceReason {
+				t.Fatalf("row = state %q code %q message %q, want download_required with the source's code and reason", got.State, got.TransferErrorCode, got.Message)
 			}
 		})
 	}
@@ -86,7 +97,7 @@ func TestTheSourcesCodeReplacesOnlyTheReportItExplains(t *testing.T) {
 		if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Source: "peer", Message: "no space left on device", TransferErrorCode: proto.ErrorPeerTargetDiskFull}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+		if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
 			t.Fatal(err)
 		}
 		if row := imageRowAfter(t, s, imageID, nodeID); row.TransferErrorCode != proto.ErrorPeerTargetDiskFull || row.Message != "no space left on device" {
@@ -98,7 +109,7 @@ func TestTheSourcesCodeReplacesOnlyTheReportItExplains(t *testing.T) {
 		if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Source: "peer", Message: "the archive stopped arriving", TransferErrorCode: proto.ErrorPeerReceiveInterrupted}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-0", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+		if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-0", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
 			t.Fatal(err)
 		}
 		if row := imageRowAfter(t, s, imageID, nodeID); row.TransferErrorCode != proto.ErrorPeerReceiveInterrupted {
@@ -110,23 +121,85 @@ func TestTheSourcesCodeReplacesOnlyTheReportItExplains(t *testing.T) {
 		if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStatePresent, TransferID: "attempt-1", Source: "peer"}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+		if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
 			t.Fatal(err)
 		}
 		if row := imageRowAfter(t, s, imageID, nodeID); row.State != ImageStatePresent || row.TransferErrorCode != "" {
 			t.Fatalf("row = state %q code %q, want present without a code", row.State, row.TransferErrorCode)
 		}
 	})
-	t.Run("a server outcome that is not the source's does not rewrite a finished row", func(t *testing.T) {
+	t.Run("an ending the server decided never rewrites a finished row", func(t *testing.T) {
+		// PEER_SOURCE_UNAVAILABLE is also the server's own ending (a source
+		// that is offline or unreachable). The ending write takes any code
+		// and changes only a syncing row, so a server-decided one cannot
+		// reach the attempt the target already failed; only
+		// KeepImageSourceAccount can, and the hub calls it with the code a
+		// source's refusal carried.
+		for _, code := range []string{"PEER_SOURCE_UNAVAILABLE", "PEER_SOURCE_READ_FAILED", "PEER_TARGET_UNCONFIRMED", "PEER_SOURCE_DISCONNECTED"} {
+			t.Run(code, func(t *testing.T) {
+				s, imageID, nodeID := cancelReportStore(t)
+				if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Source: "peer", Message: "the archive stopped arriving", TransferErrorCode: proto.ErrorPeerReceiveInterrupted}); err != nil {
+					t.Fatal(err)
+				}
+				if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", "selected source is unavailable", code); err != nil {
+					t.Fatal(err)
+				}
+				if row := imageRowAfter(t, s, imageID, nodeID); row.TransferErrorCode != proto.ErrorPeerReceiveInterrupted || row.Message != "the archive stopped arriving" {
+					t.Fatalf("row = code %q message %q, want the target's report kept", row.TransferErrorCode, row.Message)
+				}
+			})
+		}
+	})
+	t.Run("only a code the source gives is taken as its account", func(t *testing.T) {
 		s, imageID, nodeID := cancelReportStore(t)
 		if err := s.ApplyImageNodeStatus(imageID, nodeID, proto.ImageNodeStatus{State: ImageStateFailed, TransferID: "attempt-1", Source: "peer", Message: "the archive stopped arriving", TransferErrorCode: proto.ErrorPeerReceiveInterrupted}); err != nil {
 			t.Fatal(err)
 		}
-		if err := s.FailImageSyncIfActiveCode(imageID, nodeID, "attempt-1", "target did not confirm", "PEER_TARGET_UNCONFIRMED"); err != nil {
-			t.Fatal(err)
+		for _, code := range []string{"", "PEER_TRANSFER_FAILED", "PEER_SOURCE_DISCONNECTED", "PEER_TARGET_UNCONFIRMED"} {
+			if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, code); !errors.Is(err, ErrNotASourceCode) {
+				t.Fatalf("KeepImageSourceAccount(%q) = %v, want ErrNotASourceCode", code, err)
+			}
 		}
 		if row := imageRowAfter(t, s, imageID, nodeID); row.TransferErrorCode != proto.ErrorPeerReceiveInterrupted {
 			t.Fatalf("code = %q, want the target's report kept", row.TransferErrorCode)
 		}
 	})
+	t.Run("a syncing row is not the source account's to end", func(t *testing.T) {
+		s, imageID, nodeID := cancelReportStore(t)
+		if err := s.KeepImageSourceAccount(imageID, nodeID, "attempt-1", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+			t.Fatal(err)
+		}
+		if row := imageRowAfter(t, s, imageID, nodeID); row.State != ImageStateSyncing || row.TransferErrorCode != "" {
+			t.Fatalf("row = state %q code %q, want it still syncing", row.State, row.TransferErrorCode)
+		}
+	})
+}
+
+// A target's report that says no more than that the copy did not arrive
+// (the archive stopped, the fallback, or an older agent's report without a
+// code) leaves a model row the source's account ended exactly as it is; a
+// cause the target knows is still not recorded over the source's.
+//
+// go test ./internal/server/store -run '^TestALateTargetReportLeavesTheSourcesAccountAsItIs$' -count=1
+func TestALateTargetReportLeavesTheSourcesAccountAsItIs(t *testing.T) {
+	const sourceReason = "send peer model archive: stream model archive: open model-2.safetensors: no such file or directory"
+	for _, reported := range []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed, "", proto.ErrorPeerTargetDiskFull} {
+		t.Run("target reports "+reported, func(t *testing.T) {
+			s, mf := peerModelRow(t)
+			ref := FileRef{ModelID: mf.ModelID, StorageID: mf.StorageID, NodeID: mf.NodeID}
+			if err := s.SetModelSyncDownloadRequiredCode(ref, "copy", sourceReason, proto.ErrorPeerSourceReadFailed); err != nil {
+				t.Fatal(err)
+			}
+			if err := s.UpdateModelFileStatus(992, proto.ModelFileStatus{Key: ModelFileKey(mf.ID), State: proto.MFFailed, TransferID: "copy", Acquisition: proto.ModelAcquirePeer, Message: "target text", TransferErrorCode: reported}); err != nil {
+				t.Fatal(err)
+			}
+			got := modelRowAfter(t, s, mf)
+			if got.TransferErrorCode != proto.ErrorPeerSourceReadFailed || got.Message != sourceReason {
+				t.Fatalf("row = code %q message %q, want the source's code and reason", got.TransferErrorCode, got.Message)
+			}
+			if proto.PeerTargetReportYieldsToSource(reported) && got.State != proto.MFDownloadRequired {
+				t.Fatalf("state = %q, want download_required left as it was", got.State)
+			}
+		})
+	}
 }
