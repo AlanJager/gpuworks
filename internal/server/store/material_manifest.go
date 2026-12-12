@@ -40,6 +40,44 @@ var ErrMaterialManifestNoMajority = errors.New("material manifest lacks a freshl
 // nothing about its bytes, and the next pass starts from the new list.
 var ErrMaterialManifestMembershipChanged = errors.New("material manifest membership changed since its peers were verified")
 
+// publicationVerifiedPeers checks a publication's verified peers against the
+// live members its grant observed. The source's own absence comes first: a
+// source gone from the list is refused as such, whatever is left of the
+// list, and never as a changed membership, which the pass takes for the
+// next pass's work. Only then too few members, or a verified peer that left,
+// moved or changed role, is a changed membership.
+func publicationVerifiedPeers(members []ClusterTransportMember, sourceMemberID uint64, sourceKey string, verifiedPeers []ClusterTransportMember) (map[uint64]bool, error) {
+	self := false
+	currentPeers := make(map[uint64]ClusterTransportMember, len(members))
+	for _, member := range members {
+		if member.ID == sourceMemberID {
+			self = member.KeyFingerprint == sourceKey
+			continue
+		}
+		currentPeers[member.ID] = member
+	}
+	if !self {
+		return nil, errors.New("material manifest source is not a live admitted member")
+	}
+	if len(members) < 2 {
+		return nil, ErrMaterialManifestMembershipChanged
+	}
+	seen := make(map[uint64]bool, len(verifiedPeers))
+	for _, peer := range verifiedPeers {
+		if seen[peer.ID] {
+			return nil, errors.New("material manifest lists a verified peer twice")
+		}
+		if current, ok := currentPeers[peer.ID]; !ok || current != peer {
+			return nil, ErrMaterialManifestMembershipChanged
+		}
+		seen[peer.ID] = true
+	}
+	if 1+len(verifiedPeers) <= len(members)/2 {
+		return nil, ErrMaterialManifestNoMajority
+	}
+	return seen, nil
+}
+
 // PublishMaterialManifest follows a live membership grant and authenticated
 // remote byte readback. verifiedPeers contains only members whose complete
 // inventory and manifest were freshly verified in this publication attempt.
@@ -54,33 +92,9 @@ func (s *Store) PublishMaterialManifest(ctx context.Context, expected ClusterIde
 	if err != nil {
 		return err
 	}
-	if len(members) < 2 {
-		return ErrMaterialManifestMembershipChanged
-	}
-	self := false
-	currentPeers := make(map[uint64]ClusterTransportMember, len(members))
-	for _, member := range members {
-		if member.ID == sourceMemberID {
-			self = member.KeyFingerprint == sourceKey
-			continue
-		}
-		currentPeers[member.ID] = member
-	}
-	if !self {
-		return errors.New("material manifest source is not a live admitted member")
-	}
-	seen := make(map[uint64]bool, len(verifiedPeers))
-	for _, peer := range verifiedPeers {
-		if seen[peer.ID] {
-			return errors.New("material manifest lists a verified peer twice")
-		}
-		if current, ok := currentPeers[peer.ID]; !ok || current != peer {
-			return ErrMaterialManifestMembershipChanged
-		}
-		seen[peer.ID] = true
-	}
-	if 1+len(verifiedPeers) <= len(members)/2 {
-		return ErrMaterialManifestNoMajority
+	seen, err := publicationVerifiedPeers(members, sourceMemberID, sourceKey, verifiedPeers)
+	if err != nil {
+		return err
 	}
 	if err := s.requireLeaderVerifiedPublication(ctx, sourceMemberID, seen); err != nil {
 		return err
