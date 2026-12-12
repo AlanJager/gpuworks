@@ -216,6 +216,8 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		return cmp.Compare(a.ID-memberID, b.ID-memberID)
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
+	// This member plus required peers is a majority of every live member,
+	// counting the ones that cast no vote (unreachable, or no origin yet).
 	required := len(members) / 2
 	// Each peer's answer when it was no verdict (ADR 0137 decision 7), and
 	// whether it voted. Every peer writes only its own index, and the quorum
@@ -224,6 +226,13 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	voted := make([]bool, len(peers))
 	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), required, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
 		peer := peers[index]
+		if peer.EnrollmentOrigin == "" {
+			// Nothing to ask yet: no vote and no verdict, as an unreachable
+			// peer. It still counts in len(members), so the other members
+			// must reach the same majority without it (ADR 0095 decision 16).
+			renewalPeerAnswered(ctx, peer.ID, &materialMemberWithoutOrigin{member: peer.ID})
+			return false, nil
+		}
 		err := withCandidateRemoteSlot(workCtx, func(requestCtx context.Context) error {
 			started()
 			client, err := memberMaterialClient(bundle, peer.EnrollmentOrigin, peer.KeyFingerprint)
@@ -354,7 +363,11 @@ func joinedMaterialPointers(ctx context.Context, st *store.Store, expected store
 		if member.ID == targetID {
 			continue
 		}
-		if member.EnrollmentOrigin == "" || member.KeyFingerprint == "" {
+		// A member that has not registered its HTTPS origin yet (an
+		// invitation need not carry one) is read like any other: its
+		// pointer, if it has published, is checked against this member's own
+		// copy. It is only never asked as a peer (ADR 0095 decision 16).
+		if member.KeyFingerprint == "" {
 			return nil, errors.New("live material member has no authenticated HTTPS endpoint")
 		}
 		pointerStarted := candidateProofStart(ctx)

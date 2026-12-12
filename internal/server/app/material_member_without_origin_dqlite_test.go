@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -21,7 +22,10 @@ import (
 // as silent, like an unreachable one, without closing the source; the pass
 // after its registration delivers to it (ADR 0095 decision 16). The probe
 // and the restart self-check, which ask every member, do not close either.
-// Three real voters; the leader is the source.
+// The serving proof of the other two members stays ready: it never asks the
+// member without an origin and counts no vote for it, so the third member's
+// vote and its own make the majority of three. Three real voters; the leader
+// is the source.
 //
 //	GPUWORKS_DQLITE_BIN=<gpuworks-dqlite> GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 \
 //	  go test -tags dqlite,nosqlite3 -count=1 -run '^TestNativeAMemberWithoutAnOriginYetIsSkippedUntilItRegistersOne$' ./internal/server/app
@@ -116,6 +120,21 @@ func TestNativeAMemberWithoutAnOriginYetIsSkippedUntilItRegistersOne(t *testing.
 	}
 	if _, restartErr := checkMaterialReplicationRestart(ctx, bundle.dataDir, source, bundle, sourceID, sourceKey, expected, members); restartErr == nil || materialReplicationFailureInvalidates(restartErr) {
 		t.Fatalf("the restart check beside a member without an origin: %v (outcome %q)", restartErr, materialPassOutcomeOf(restartErr))
+	}
+
+	other := 3 - lead - late
+	for _, i := range []int{lead, other} {
+		// A proof a loaded machine interrupts (no answer) is tried again;
+		// not ready without an error, the latched answer, fails at once.
+		ready, err := false, error(nil)
+		for range 3 {
+			if ready, err = checkJoinedStoreMaterialReadiness(ctx, f.stores[i], f.bundles[i], f.databases[i].ID, Config{DataDir: f.bundles[i].dataDir}); ready || !errors.Is(err, context.DeadlineExceeded) {
+				break
+			}
+		}
+		if !ready || err != nil {
+			t.Fatalf("member %d's serving proof beside a member without an origin: ready=%v err=%v", i, ready, err)
+		}
 	}
 
 	if err := source.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, f.keys[late], origin); err != nil {
