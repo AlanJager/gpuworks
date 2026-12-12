@@ -112,11 +112,51 @@ func (t *TenantStore) GetBenchmarkRun(id uint) (*BenchmarkRun, error) {
 	return &r, err
 }
 
-// ListBenchmarkRuns lists the tenant's runs newest first, by
-// idx_benchmark_runs_tenant.
+// ListBenchmarkRuns reads every run of the tenant, newest first. The history
+// only grows, so nothing a request, an event or a tick triggers may call it:
+// the list API reads one page (BenchmarkRunPage).
 func (t *TenantStore) ListBenchmarkRuns() ([]BenchmarkRun, error) {
 	var out []BenchmarkRun
 	return out, t.benchmarkRuns(t.db()).Order("id desc").Find(&out).Error
+}
+
+// BenchmarkRunFilter narrows a page of runs: a run matches when its state is
+// one of States, an empty list matching every state. Only what an index of
+// (tenant_id, …) answers is a filter here: counting the matches of any other
+// column would read the tenant's whole history on every poll of the list.
+type BenchmarkRunFilter struct {
+	States []string
+}
+
+// BenchmarkRunPage reads limit of the tenant's runs matching filter, newest
+// first, after skipping offset of them, and counts every match. Only the
+// page's rows are read: they come off idx_benchmark_runs_tenant or
+// idx_benchmark_runs_tenant_state in id order with no sort, and the count
+// reads the index alone.
+func (t *TenantStore) BenchmarkRunPage(filter BenchmarkRunFilter, offset, limit int) ([]BenchmarkRun, int64, error) {
+	var total int64
+	if err := t.benchmarkRunsMatching(t.reader(), filter).Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	out := []BenchmarkRun{}
+	if limit <= 0 || int64(offset) >= total {
+		return out, total, nil
+	}
+	return out, total, benchmarkRunWindow(t.benchmarkRunsMatching(t.reader(), filter), offset, limit).Find(&out).Error
+}
+
+// benchmarkRunsMatching is db on the tenant's runs filter matches.
+func (t *TenantStore) benchmarkRunsMatching(db *gorm.DB, filter BenchmarkRunFilter) *gorm.DB {
+	q := t.benchmarkRuns(db)
+	if len(filter.States) > 0 {
+		q = q.Where("state IN ?", filter.States)
+	}
+	return q
+}
+
+// benchmarkRunWindow is q cut to limit rows after offset, newest first.
+func benchmarkRunWindow(q *gorm.DB, offset, limit int) *gorm.DB {
+	return q.Order("id desc").Offset(offset).Limit(limit)
 }
 
 // CountActiveBenchmarkRuns counts the tenant's runs admitted and not yet
