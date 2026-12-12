@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 )
 
 var update = flag.Bool("update", false, "rewrite what a test generates from the router instead of comparing with it")
@@ -121,7 +122,7 @@ func routeAnswerAs(t *testing.T, rig *tokenRig, bearer, method, pattern string, 
 // in inventory order.
 func routeAnswers(t *testing.T) []string {
 	t.Helper()
-	rig := newTokenRig(t, withEveryCoreMount)
+	rig := newTokenRig(t, withEveryCoreMount, withPublishedChannel(t))
 	t.Cleanup(func() { _ = rig.st.Close() })
 	read, recoverable, write := rig.mint("read"), rig.mint("recoverable"), rig.mint("write")
 	memberRead := mintAs(t, rig, sessionFor(t, rig, "user"), "read")
@@ -218,4 +219,18 @@ func TestEveryRouteAnswersTheDefaultTenantAsBefore(t *testing.T) {
 func withEveryCoreMount(d *Deps) {
 	nop := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusNoContent) })
 	d.AgentConnect, d.InstallSh, d.ProxyV1, d.PlaygroundV1, d.UIHandler = nop, nop, nop, nop, nop
+}
+
+// withPublishedChannel gives d a distribution channel served on this
+// machine that publishes a server release, an image catalog and an
+// inference template catalog package, as the public one does: a test that
+// asks every route reads the channel routes' answers from it, the same on
+// any machine and whatever the public channel publishes that day.
+func withPublishedChannel(t *testing.T) func(*Deps) {
+	t.Helper()
+	channel := newTestChannel(t)
+	channel.publishImageCatalog([]byte(upstreamManifest))
+	archive, digest := templateUpdateFixture(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	return func(d *Deps) { d.Outside = channel.sources() }
 }
