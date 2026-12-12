@@ -1132,13 +1132,13 @@ grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' | gr
 ```sh
 grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_test\.go' \
   | grep -v '^internal/server/api/request_body\.go:' \
-  | grep -v '^internal/server/api/dto/request_fields[a-z_]*\.go:' | grep -c .
+  | grep -v '^internal/server/api/dto/request_fields\.go:' | grep -c .
 ```
 
-排除：`*_test.go`；`request_body.go` 与 `dto/request_fields*.go`（helper 自身：GWKS-720 起，按路径报字段问题的严格读取
-搬到请求类型旁边的 `dto/request_fields.go`、`dto/request_fields_duplicate.go`，`deployment` 用同一份读
-`container_overrides`；`request_body.go` 仍是 handler 的唯一入口。这是 helper 换了文件，不是多了一个手写解码器，
-限额不变）。剩下的 4 处都不是逐字段读管理请求体：
+排除：`*_test.go`；`request_body.go` 与 `dto/request_fields.go`（helper 自身：GWKS-720 起，按路径报字段问题的严格读取
+搬到请求类型旁边的 `dto/request_fields.go`，`deployment` 用同一份读 `container_overrides`；`request_body.go` 仍是 handler
+的唯一入口。这是 helper 换了文件，不是多了一个手写解码器，限额不变。只点名这一个文件：`dto` 下别的文件，包括
+`request_fields_*.go`，写 `json.NewDecoder` 照常计数）。剩下的 4 处都不是逐字段读管理请求体：
 `benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
 `cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；
