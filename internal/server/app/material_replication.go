@@ -134,7 +134,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 		}
 		err := func() error {
 			if member.EnrollmentOrigin == "" {
-				return fmt.Errorf("live material member %d has no HTTPS origin", member.ID)
+				return &materialMemberWithoutOrigin{member: member.ID}
 			}
 			client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 			if err != nil {
@@ -162,6 +162,14 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			return nil
 		}()
+		var noOrigin *materialMemberWithoutOrigin
+		if errors.As(err, &noOrigin) {
+			if log != nil {
+				log.Warn("cluster member has no HTTPS origin yet; a later pass delivers to it", "member", member.ID, "database", member.Address)
+			}
+			silent = append(silent, silentMaterialMember(member, err))
+			continue
+		}
 		if err != nil {
 			err = explainMemberReachability(ctx, err, member.Address)
 		}
