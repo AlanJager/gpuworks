@@ -132,9 +132,11 @@ func (w joinMaterialWait) notReady(cause error) error {
 // joinMaterialsPending reports a check that only waits for replication: no
 // answer (a lost leader, a member list or a publication that changed while
 // it ran), material of a source this member has never received, fewer than
-// two members seen yet, no source that has published yet, or replicated
-// consumer paths that have not been materialized on disk yet. Everything else,
-// including a step nothing classifies, is an answer.
+// two members seen yet, no source that has published: no manifest in the
+// cluster at all, as when the second member joins a seed that publishes only
+// once it has another member, or none of the members' pointers; or
+// replicated consumer paths that have not been materialized on disk yet.
+// Everything else, including a step nothing classifies, is an answer.
 func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bool {
 	if err != nil {
 		return store.ProofUnanswered.Unanswered(err)

@@ -58,7 +58,7 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 
 	t.Run("material that arrives finishes the join", func(t *testing.T) {
 		check, calls := script(
-			stopAt(proofStageManifestCount, nil, nil),
+			stopAt(proofStageManifestCount, nil, nil), // the second member: the seed has published nothing yet
 			stopAt(proofStagePointers, nil, nil),
 			stopAt(proofStageReceivedManifest, notReceived, nil),
 			stopAt(proofStageInstalledPaths, notInstalled, nil),
@@ -121,6 +121,7 @@ func TestAJoinWaitsForMaterialStillOnItsWay(t *testing.T) {
 			check func(context.Context) (bool, error)
 			stage string
 		}{
+			{stopAt(proofStageManifestCount, nil, nil), "manifest_count"},
 			{stopAt(proofStageMembershipTooSmall, nil, nil), "membership_too_small"},
 			{stopAt(proofStagePointers, nil, nil), "pointers"},
 			{stopAt("", nil, context.DeadlineExceeded), "no_answer"},
