@@ -297,7 +297,9 @@ func executionProperties(row pointRow) [][2]string {
 		{"Effective seed / derivation", fmt.Sprintf("%d / %s", e.Execution.Seed, unknown(e.Execution.SeedDerivation))},
 		{"Cache policy / observed state", unknown(e.Execution.CachePolicy) + " / " + unknown(e.Execution.CacheState)},
 		{"Retry policy / count", fmt.Sprintf("%s / %d", unknown(e.Execution.RetryPolicy), e.Outcomes.RetryCount)},
-		{"Tokenizer source / local method", unknown(e.Execution.TokenizerSource) + " / " + unknown(e.Execution.LocalTokenCountMethod)},
+		// The configured reference is the plan, the loaded tokenizer the
+		// observation; evidence without the latter says unknown, not either.
+		{"Tokenizer configured / loaded / local method", unknown(e.Execution.TokenizerSource) + " / " + unknown(e.Execution.TokenizerLoaded) + " / " + unknown(e.Execution.LocalTokenCountMethod)},
 		{"Configured / successful warmup", fmt.Sprintf("%d / %d", e.Execution.WarmupRequests, e.Execution.WarmupSucceeded)},
 		{"Detail policy", unknown(e.Execution.DetailPolicy)},
 		{"Successful-request input / output token totals", successfulTokenTotals(row)},
