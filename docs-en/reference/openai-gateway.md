@@ -316,7 +316,7 @@ Every `/v1` response, including a request refused before forwarding, carries `X-
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | The node of the multi-node deployment's rank 0 is offline |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | The PD deployment's placement cannot be read |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | No prefill instance can take the request (`params.reason`); carries `Retry-After: 2` |
-| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | The PD deployment has a prefill instance that can take requests (running, awake, on a connected node, not draining), and its decode units have all spent their retries and have no instance: no decode instance will start again; look at the deployment's decode instances and retry them. A decode instance not created yet (its node is still receiving the model), between two retries or starting answers `MODEL_NOT_READY`; one asleep or waking answers `MODEL_ASLEEP`. With several prefill instances, one that can take requests is enough for this answer whatever the others' nodes do; with no prefill instance on a connected node the answer is `MODEL_NODE_OFFLINE` |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | The PD deployment has a prefill instance that can take requests (running, awake, on a connected node, and in neither drain: the one of an instance no unit of the placement claims any more, waiting to be removed, and the gateway's drain before a sleep), and its decode units have all spent their retries and have no instance: no decode instance will start again; look at the deployment's decode instances and retry them. A decode instance not created yet (its node is still receiving the model), between two retries or starting answers `MODEL_NOT_READY`; one asleep or waking answers `MODEL_ASLEEP`. With several prefill instances, one that can take requests is enough for this answer whatever the others' nodes do; with no prefill instance on a connected node the answer is `MODEL_NODE_OFFLINE`, and with the only prefill instance draining it is `MODEL_NOT_READY` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | The client left while the model woke |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | The server is stopping; carries `Retry-After: 10`; send again |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | The request presented a key, but the server cannot read the key's record right now (for example, the control-plane database is changing leader), so it cannot check it; the key may be valid. Carries `Retry-After: 2`; send again. See [Authentication](#认证) |
@@ -383,7 +383,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 1e99cb203865e1dc47e85e652d668709bf98e039c55d60b02f03d99d54a77696 ### Source of Cache Hit Counts in PD Disaggregation Deployments -->
 
-<!-- translation-source-sha256: 13c1d20330c33270b5b7bdcd271d8705bb4fa1067c7cb9242a082ec7dd90628d ## Errors -->
+<!-- translation-source-sha256: ac035f3f95f8029ed8af575769ce15571bf763ee1273f79090dbba72faa3b558 ## Errors -->
 
 <!-- translation-source-sha256: 8ae89817b16c25868b3a33ebd10d60695c312cb82bf517b25aef2b73b85182c8 ## Playground -->
 
