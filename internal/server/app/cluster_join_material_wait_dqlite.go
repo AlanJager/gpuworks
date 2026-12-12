@@ -133,12 +133,13 @@ func (w joinMaterialWait) notReady(cause error) error {
 // answer (a lost leader, a member list or a publication that changed while
 // it ran), material of a source this member has never received or is still
 // receiving (a file's bytes in place before its index row), fewer than two
-// members seen yet, a membership grant the database did not answer or that
-// refused another member's key, no source that has published: no manifest in
-// the cluster at all, as when the second member joins a seed that publishes
-// only once it has another member, or none of the members' pointers; or
-// replicated consumer paths that have not been materialized on disk yet.
-// Everything else, including a step nothing classifies, is an answer.
+// members seen yet, a membership grant (the proof's opening or closing one)
+// the database did not answer or that refused another member's key, no
+// source that has published: no manifest in the cluster at all, as when the
+// second member joins a seed that publishes only once it has another
+// member, or none of the members' pointers; or replicated consumer paths
+// that have not been materialized on disk yet. Everything else, including a
+// step nothing classifies, is an answer.
 func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bool {
 	if err != nil {
 		return store.ProofUnanswered.Unanswered(err)
@@ -148,15 +149,19 @@ func joinMaterialsPending(stage candidateProofFailureStage, cause, err error) bo
 		return errors.Is(cause, errMaterialNeverReceived) || errors.Is(cause, errMaterialIndexPending)
 	case proofStageMembershipTooSmall:
 		return true
-	case proofStageMembershipGrant:
+	case proofStageMembershipGrant, proofStageClosingGrant:
 		// The grant's own answer policy: a leader that changed or could not
 		// be reached under it, or a failure response, which a statement
 		// interrupted by a leadership change arrives as, says nothing about
 		// this member. A refusal of the member returns as err above, so a
 		// refusal here is of another member's key: a source removed or
-		// replaced between the read of the keys and the grant, a member list
-		// that changed during the check.
-		return refusesOnlyAnotherMember(cause) || store.GrantUndecided.Unanswered(cause)
+		// replaced between the read of the keys and either grant, a member
+		// list that changed during the check. The closing grant repeats the
+		// opening one over the same keys after the byte checks, so the same
+		// holds for it; it also stops with no cause when it succeeded and
+		// found a known member changed, which is that same list change.
+		return refusesOnlyAnotherMember(cause) || store.GrantUndecided.Unanswered(cause) ||
+			(stage == proofStageClosingGrant && cause == nil)
 	case proofStageManifestCount, proofStagePointers:
 		return cause == nil
 	case proofStageInstalledPaths:
