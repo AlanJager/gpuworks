@@ -285,6 +285,11 @@ func registerEnrollmentMaterialReceiver(router chi.Router, bundle *enrollmentBun
 			refuseMaterialTransferInterrupted(w, digest)
 			return
 		}
+		// A majority hold is served back to its pusher only once its bytes
+		// are verified and indexed (ADR 0148 decision 1).
+		if r.Header.Get(materialHoldHeader) == materialHoldMajority {
+			receiver.holders.recordPushedHold(sender, receipt.Digest, now)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusCreated)
 		_ = json.NewEncoder(w).Encode(receipt)

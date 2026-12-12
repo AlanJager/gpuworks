@@ -162,7 +162,7 @@ func TestMaterialUpgradeRemovesSecretCopiesBeforeServing(t *testing.T) {
 	for _, route := range holderRoutes {
 		for _, digest := range append(secrets[:1:1], f.override) {
 			w := ask(handler, route, f.seed, digest, size)
-			if w.Code != http.StatusServiceUnavailable || w.Header().Get(materialRefusalHeader) != materialRefusalInterrupted || bytes.Contains(w.Body.Bytes(), []byte("another member's")) || bytes.Contains(w.Body.Bytes(), []byte("holder gate")) {
+			if w.Code != http.StatusServiceUnavailable || w.Header().Get(materialRefusalHeader) != materialRefusalAuthorization || bytes.Contains(w.Body.Bytes(), []byte("another member's")) || bytes.Contains(w.Body.Bytes(), []byte("holder gate")) {
 				t.Fatalf("%s before the first cleanup: %d %v %q, want 503 without a verdict", route.name, w.Code, w.Header(), w.Body)
 			}
 		}

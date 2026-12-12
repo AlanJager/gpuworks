@@ -142,6 +142,22 @@ func TestMaterialPushTheReceiverWithdrawsIsNoVerdict(t *testing.T) {
 	if status := newMaterialReceiverStatus(w.Result(), "push refused"); peerUnreachable(status) {
 		t.Fatal("a torn push was taken as an unreachable member")
 	}
+	// A majority hold is served back to its pusher only once its bytes are
+	// verified: none of the pushes above left one, a whole push does.
+	heldForSender := func() bool {
+		holders := f.receiver.holders
+		holders.mu.Lock()
+		defer holders.mu.Unlock()
+		return holders.heldForLocked(f.seedKey, digest, time.Now())
+	}
+	if heldForSender() {
+		t.Fatal("pushes that did not complete left a hold served to their pusher")
+	}
+	w = httptest.NewRecorder()
+	router.ServeHTTP(w, push(bytes.NewReader(body)))
+	if w.Code != http.StatusCreated || !heldForSender() {
+		t.Fatalf("a whole majority push: HTTP %d %q, held for its pusher %v; want 201 and held", w.Code, w.Body, heldForSender())
+	}
 
 	// A push that fails ends only the transit it was admitted under: a
 	// newer manifest the sender pushed while it was in flight stands.

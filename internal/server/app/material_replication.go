@@ -37,10 +37,10 @@ func replicateRequiredMaterialsWithYield(ctx context.Context, dataDir string, st
 // replicateRequiredMaterialsObserving is a full pass that also hands its
 // scan of the trust roots to onScan once the scan is done; an error from
 // onScan ends the pass before anything is copied or published. It calls
-// onPublished once a new manifest of this member is committed as its
-// publication, before anything is installed on the peers. A pass whose
+// onPublished with the pointer once a new manifest of this member is
+// committed as its publication, before anything is installed on the peers. A pass whose
 // manifest is the one already published does not call it.
-func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory) error, onPublished func()) error {
+func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st *store.Store, bundle *enrollmentBundle, installedDigest string, forceInstall bool, log *slog.Logger, beforeWarmBatch func(context.Context) error, onScan func(MaterialInventory) error, onPublished func(store.MaterialManifestRecord)) error {
 	routeID, localKey, expected, members, err := materialSenderMembers(ctx, st, bundle)
 	if err != nil {
 		return err
@@ -111,7 +111,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			publishedMajority = true
 			if newPublication && onPublished != nil {
-				onPublished()
+				onPublished(store.MaterialManifestRecord{SourceMemberID: int64(routeID), ClusterID: expected.ClusterID, SourceKey: localKey, Digest: manifestDigest, Bytes: int64(len(manifestBytes))})
 			}
 		}
 
@@ -226,7 +226,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 // publishLoneMaterialManifest publishes the manifest of a member alone in
 // its configuration, with no peer to verify it, and calls onPublished when
 // the pointer is new.
-func publishLoneMaterialManifest(ctx context.Context, st *store.Store, expected store.ClusterIdentity, routeID uint64, localKey, digest string, size int64, onPublished func()) error {
+func publishLoneMaterialManifest(ctx context.Context, st *store.Store, expected store.ClusterIdentity, routeID uint64, localKey, digest string, size int64, onPublished func(store.MaterialManifestRecord)) error {
 	published, err := st.MaterialManifestBySource(ctx, int64(routeID))
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return err
@@ -237,7 +237,7 @@ func publishLoneMaterialManifest(ctx context.Context, st *store.Store, expected 
 		return err
 	}
 	if !same && onPublished != nil {
-		onPublished()
+		onPublished(pointer)
 	}
 	return nil
 }

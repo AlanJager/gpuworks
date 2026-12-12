@@ -86,3 +86,91 @@ func TestClusterMaterialReaderRefusesWhileTheClusterIsNotServing(t *testing.T) {
 		t.Fatalf("freezing: %v, want not serving and no refusal", err)
 	}
 }
+
+// GWKS-1107. The same statement answers the current publications of the
+// sources whose admission is not revoked, one per source, so the holder
+// routes serve a publication from the first request after its pointer is
+// committed and stop serving a revoked source's from the first request
+// after its revocation. Its plan finds the caller's admission and each
+// source's admission by primary key and sorts nothing; the only scan is of
+// the publications, one row per source (ADR 0148 decision 1).
+//
+//	go test -count=1 -run TestClusterMaterialReaderCarriesTheCurrentPublications ./internal/server/store
+func TestClusterMaterialReaderCarriesTheCurrentPublications(t *testing.T) {
+	st, identity, _ := admissionFixture(t)
+	ctx := t.Context()
+	seed := strings.Repeat("c", 64)
+	if _, err := st.InitializeClusterSeedAdmission(ctx, identity.ClusterID, seed, "127.0.0.1:9001"); err != nil {
+		t.Fatal(err)
+	}
+	reader, err := st.ClusterMaterialReaderForVerifiedKey(ctx, identity.ClusterID, seed)
+	if err != nil || len(reader.Publications) != 0 {
+		t.Fatalf("no publication yet: %+v %v", reader.Publications, err)
+	}
+	other := strings.Repeat("d", 64)
+	if err := st.DB().Create(&ClusterAdmission{KeyFingerprint: other, InvitationHash: strings.Repeat("9", 64), Address: "127.0.0.2:9001", AdmittedAt: time.Now().UTC()}).Error; err != nil {
+		t.Fatal(err)
+	}
+	publish := func(source int64, key, digest string) {
+		t.Helper()
+		if err := st.DB().Save(&MaterialManifestRecord{SourceMemberID: source, ClusterID: identity.ClusterID, SourceKey: key, Digest: digest, Bytes: 10, RecordedAt: time.Now().UTC()}).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish(1, seed, strings.Repeat("1", 64))
+	publish(2, other, strings.Repeat("2", 64))
+	digests := func() map[int64]string {
+		t.Helper()
+		reader, err := st.ClusterMaterialReaderForVerifiedKey(ctx, identity.ClusterID, seed)
+		if err != nil || reader.Admission.KeyFingerprint != seed {
+			t.Fatalf("seed: %+v %v", reader, err)
+		}
+		got := map[int64]string{}
+		for _, p := range reader.Publications {
+			if p.ClusterID != identity.ClusterID || p.Bytes != 10 {
+				t.Fatalf("publication %+v", p)
+			}
+			got[p.SourceMemberID] = p.Digest
+		}
+		return got
+	}
+	if got := digests(); len(got) != 2 || got[1] != strings.Repeat("1", 64) || got[2] != strings.Repeat("2", 64) {
+		t.Fatalf("both sources published: %v", got)
+	}
+	// A new pointer is read at once.
+	publish(2, other, strings.Repeat("3", 64))
+	if got := digests(); len(got) != 2 || got[2] != strings.Repeat("3", 64) {
+		t.Fatalf("a new publication: %v, want source 2's new pointer", got)
+	}
+	// A revoked source's publication is not.
+	if _, err := st.RevokeClusterAdmission(ctx, identity.ClusterID, other); err != nil {
+		t.Fatal(err)
+	}
+	if got := digests(); len(got) != 1 || got[1] != strings.Repeat("1", 64) {
+		t.Fatalf("source 2 revoked: %v, want source 1's alone", got)
+	}
+	// Another cluster's pointer is not this cluster's publication.
+	if err := st.DB().Exec("UPDATE material_manifest_records SET cluster_id = ? WHERE source_member_id = 1", strings.Repeat("f", 32)).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := digests(); len(got) != 0 {
+		t.Fatalf("another cluster's pointer: %v", got)
+	}
+
+	plan := queryPlan(t, st.DB(), clusterMaterialReaderQuery, []any{seed})
+	t.Logf("plan: %s", plan)
+	if strings.Contains(plan, "TEMP B-TREE") {
+		t.Fatalf("the holder request's statement sorts: %s", plan)
+	}
+	for _, step := range strings.Split(plan, "; ") {
+		if strings.HasPrefix(step, "SCAN ") && step != "SCAN m LEFT-JOIN" && step != "SCAN singleton" && step != "SCAN CONSTANT ROW" {
+			t.Fatalf("the holder request's statement scans %q: %s", step, plan)
+		}
+	}
+	if !strings.Contains(plan, "SEARCH a USING INDEX") && !strings.Contains(plan, "SEARCH a USING PRIMARY KEY") {
+		t.Fatalf("the caller's admission is not found by its key: %s", plan)
+	}
+	if !strings.Contains(plan, "SEARCH s USING INDEX") && !strings.Contains(plan, "SEARCH s USING PRIMARY KEY") {
+		t.Fatalf("a source's admission is not found by its key: %s", plan)
+	}
+}

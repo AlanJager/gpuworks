@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"sync"
 	"time"
@@ -51,13 +52,20 @@ type materialHolders struct {
 	inFlight map[string]int
 	// manifests caches, by manifest digest, the digests a published
 	// manifest lists; a manifest's bytes never change under its digest.
+	// Only a successful parse is cached.
 	manifests map[string]materialManifestDigests
-	// published are the published manifests the last cleanup read, of
-	// members that are not revoked, and their non-secret trust-root
-	// entries; secrets are the master key and member identity digests those
-	// manifests list. A request classifies against these and reads no
-	// publication itself (ADR 0148 decision 1).
-	published, secrets map[string]bool
+	// misses are the manifests whose copy did not give a parse, with what
+	// the copy was then: one is read again once the copy changes or a
+	// cleanup clears them.
+	misses map[string]materialManifestMiss
+	// recent are the published manifests this member has seen since its
+	// last cleanup, by source member: what that cleanup read, what every
+	// request has read since and what this member published itself. A
+	// superseded one of a source still admitted is served until the next
+	// cleanup, and their master key and member identity digests refuse a
+	// push (ADR 0148 decision 1). No pointer is cached otherwise: each
+	// request reads its own.
+	recent map[int64][]store.MaterialManifestRecord
 	// transit are the manifests this member received by push, by the
 	// sender's key, with their non-secret trust-root entries
 	// (material_holders_push.go).
@@ -72,6 +80,42 @@ type materialHolders struct {
 	// interval is one full sync interval, how long a transit stays past
 	// its last push; zero is materialFullSyncInterval's default.
 	interval time.Duration
+	// closure answers why this member, closed, does not serve; nil serves
+	// as an open member does.
+	closure func() materialHolderClosure
+}
+
+// materialHolderClosure is a reason this member is closed for that the
+// holder routes refuse under (ADR 0148 decision 1, ADR 0109 decision 19):
+// the closing code, and whether it refuses only callers that are not
+// database members. The zero value is no such reason.
+type materialHolderClosure struct {
+	code           string
+	nonMembersOnly bool
+}
+
+// setClosure tells the holders how to read this member's closing reason.
+func (h *materialHolders) setClosure(closure func() materialHolderClosure) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.closure = closure
+}
+
+// closedFor answers the refusal this member's closing reason gives a caller
+// whose key is key ("" before it is known, which every reason refuses only
+// when it refuses all callers), nil when it serves.
+func (h *materialHolders) closedFor(key string) *materialReadRefusal {
+	h.mu.Lock()
+	closure, member := h.closure, h.members[key]
+	h.mu.Unlock()
+	if closure == nil {
+		return nil
+	}
+	reason := closure()
+	if reason.code == "" || (reason.nonMembersOnly && (key == "" || member)) {
+		return nil
+	}
+	return &materialReadRefusal{status: http.StatusServiceUnavailable, undecided: true, code: reason.code, reason: "this member is closed: " + reason.code}
 }
 
 // rememberWanted takes wanted as the set the routes serve data-class files
@@ -118,7 +162,9 @@ type materialReadRefusal struct {
 	// undecided says no verdict was reached (not ready, the database gave
 	// no answer): the caller takes this member as unavailable.
 	undecided bool
-	reason    string
+	// code is the closing code an undecided refusal carries, "" for none.
+	code   string
+	reason string
 }
 
 var (
@@ -138,7 +184,10 @@ func (r *materialReadRefusal) write(w http.ResponseWriter) {
 	case r.status == http.StatusTooManyRequests:
 		w.Header().Set("Retry-After", strconv.Itoa(int(materialHolderRetryAfter/time.Second)))
 	case r.undecided:
-		w.Header().Set(materialRefusalHeader, materialRefusalInterrupted)
+		w.Header().Set(materialRefusalHeader, materialRefusalAuthorization)
+		if r.code != "" {
+			w.Header().Set(materialManifestRefusalHeader, r.code)
+		}
 	}
 	http.Error(w, r.reason, r.status)
 }
@@ -150,46 +199,53 @@ type materialReaderSource interface {
 }
 
 // admit decides whether the caller of r may read at all and counts its
-// request; release ends it, and key is the caller's key fingerprint. The caller has a certificate of this cluster
+// request; release ends it, and call is the caller's key fingerprint with
+// the publications the admission's statement read. The caller has a certificate of this cluster
 // for a key with an admission that is not revoked, for the address the
 // admission names; one that is not a database member reads only within its
 // invitation's lifetime after its admission.
-func (h *materialHolders) admit(r *http.Request, bundle *enrollmentBundle, st materialReaderSource, now time.Time) (key string, release func(), refusal *materialReadRefusal) {
+func (h *materialHolders) admit(r *http.Request, bundle *enrollmentBundle, st materialReaderSource, now time.Time) (call materialReadCall, release func(), refusal *materialReadRefusal) {
 	h.mu.Lock()
 	ready := h.ready
 	h.mu.Unlock()
 	if !ready {
-		return "", nil, errMaterialReadNotReady
+		return materialReadCall{}, nil, errMaterialReadNotReady
+	}
+	if refusal := h.closedFor(""); refusal != nil {
+		return materialReadCall{}, nil, refusal
 	}
 	leaf := r.TLS.PeerCertificates[0]
 	key, err := bundle.trust.VerifyMember(leaf, now)
 	if err != nil {
-		return "", nil, errMaterialReadForbidden
+		return materialReadCall{}, nil, errMaterialReadForbidden
+	}
+	if refusal := h.closedFor(key); refusal != nil {
+		return materialReadCall{}, nil, refusal
 	}
 	reader, err := st.ClusterMaterialReaderForVerifiedKey(r.Context(), bundle.info.ClusterID, key)
 	if errors.Is(err, store.ErrClusterAdmissionRejected) {
-		return "", nil, errMaterialReadForbidden
+		return materialReadCall{}, nil, errMaterialReadForbidden
 	}
 	if err != nil {
-		return "", nil, errMaterialReadNoAnswer
+		return materialReadCall{}, nil, errMaterialReadNoAnswer
 	}
 	host, _, err := net.SplitHostPort(reader.Admission.Address)
 	if err != nil || leaf.VerifyHostname(host) != nil {
-		return "", nil, errMaterialReadForbidden
+		return materialReadCall{}, nil, errMaterialReadForbidden
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if !h.members[key] && now.After(reader.Admission.AdmittedAt.Add(reader.JoinWindow)) {
-		return "", nil, errMaterialReadForbidden
+		return materialReadCall{}, nil, errMaterialReadForbidden
 	}
 	if h.inFlight[key] >= materialHolderInFlight {
-		return "", nil, errMaterialReadBusy
+		return materialReadCall{}, nil, errMaterialReadBusy
 	}
 	if h.inFlight == nil {
 		h.inFlight = map[string]int{}
 	}
 	h.inFlight[key]++
-	return key, func() {
+	return materialReadCall{key: key, publications: reader.Publications}, func() {
 		h.mu.Lock()
 		defer h.mu.Unlock()
 		if h.inFlight[key]--; h.inFlight[key] <= 0 {
@@ -199,37 +255,146 @@ func (h *materialHolders) admit(r *http.Request, bundle *enrollmentBundle, st ma
 }
 
 // servable answers whether this member serves every one of digests to the
-// admitted caller whose key is caller, from what it holds in memory alone
-// (ADR 0148 decision 1). The master key and member identity digests the
-// published manifests and the transits list are forbidden first, whatever
-// else names them. Served to any admitted caller: a key of the last derived
-// wanted set, a copy this process wrote for a majority write still in its
-// grace, and a published manifest of a member that is not revoked with its
-// ssh-host-keys and agent-override entries, as the last cleanup read them.
-// Served only to the member that pushed them: a manifest in transit with
-// its non-secret trust-root entries, and a copy received for a majority
-// write still in its grace. Everything else is forbidden.
-func (h *materialHolders) servable(caller string, digests []string) *materialReadRefusal {
+// admitted caller whose key is caller (ADR 0148 decision 1). published are
+// the publications the caller's request read and the recent ones of the
+// sources it read, with what their manifests list. The master key and
+// member identity digests those manifests, the recent ones and the
+// transits list are forbidden first,
+// whatever else names them. Served to any admitted caller: a key of the
+// last derived wanted set, a copy this process wrote for a majority write
+// still in its grace, and a published manifest with its ssh-host-keys and
+// agent-override entries. Served only to the member that pushed them: a
+// manifest in transit with its non-secret trust-root entries, and a copy
+// received for a majority write still in its grace. Everything else is
+// forbidden.
+func (h *materialHolders) servable(caller string, published materialPublished, digests []string) *materialReadRefusal {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	now := time.Now()
 	for _, digest := range digests {
-		if !validMaterialDigest(digest) || h.secretLocked(digest, now) {
+		if !validMaterialDigest(digest) || published.secrets[digest] || h.secretLocked(digest, now) {
 			return errMaterialReadForbidden
 		}
-		if !h.wanted[digest] && !h.heldForLocked(caller, digest, now) && !h.published[digest] && !h.transitFromLocked(caller, digest, now) {
+		if !h.wanted[digest] && !h.heldForLocked(caller, digest, now) && !published.served[digest] && !h.transitFromLocked(caller, digest, now) {
 			return errMaterialReadForbidden
 		}
 	}
 	return nil
 }
 
+// materialPublished is what a set of publications makes servable: the
+// manifests and their non-secret trust-root entries, and the master key and
+// member identity digests they list.
+type materialPublished struct {
+	served, secrets map[string]bool
+}
+
+// publishedOf answers what a request that read pointers serves: those
+// manifests and the recent ones of the same sources (noteRecent), with
+// what they list.
+func (h *materialHolders) publishedOf(clusterID, replicas string, pointers []store.MaterialManifestRecord) materialPublished {
+	return h.listedBy(clusterID, replicas, h.noteRecent(pointers))
+}
+
+// listedBy answers what manifests make servable, each read from this
+// member's copy once and kept by its digest (manifestEntries). A manifest
+// this member holds no valid copy of contributes its own digest alone.
+func (h *materialHolders) listedBy(clusterID, replicas string, manifests []store.MaterialManifestRecord) materialPublished {
+	published := materialPublished{served: make(map[string]bool, len(manifests)), secrets: map[string]bool{}}
+	for _, pointer := range manifests {
+		published.served[pointer.Digest] = true
+		listed := h.manifestEntries(clusterID, replicas, pointer)
+		for _, entry := range listed.entries {
+			published.served[entry] = true
+		}
+		for _, secret := range listed.secrets {
+			published.secrets[secret] = true
+		}
+	}
+	return published
+}
+
+// noteRecent takes pointers, the current publications a request read, as
+// recent, and answers them with the recent manifests of the same sources
+// they supersede. A source a request does not read is revoked, so its
+// recent manifests are not answered.
+func (h *materialHolders) noteRecent(pointers []store.MaterialManifestRecord) []store.MaterialManifestRecord {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.addRecentLocked(pointers)
+	manifests := slices.Clone(pointers)
+	for _, pointer := range pointers {
+		for _, seen := range h.recent[pointer.SourceMemberID] {
+			if seen.SourceKey == pointer.SourceKey && seen.Digest != pointer.Digest {
+				manifests = append(manifests, seen)
+			}
+		}
+	}
+	return manifests
+}
+
+func (h *materialHolders) addRecentLocked(pointers []store.MaterialManifestRecord) {
+	for _, pointer := range pointers {
+		seen := h.recent[pointer.SourceMemberID]
+		if slices.ContainsFunc(seen, func(r store.MaterialManifestRecord) bool {
+			return r.SourceKey == pointer.SourceKey && r.Digest == pointer.Digest && r.Bytes == pointer.Bytes
+		}) {
+			continue
+		}
+		if h.recent == nil {
+			h.recent = map[int64][]store.MaterialManifestRecord{}
+		}
+		h.recent[pointer.SourceMemberID] = append(seen, pointer)
+	}
+}
+
+// notePublished takes this member's own new publication as recent, and
+// reads what it lists, so a push of its secrets is refused before any
+// request or cleanup reads its pointer.
+func (h *materialHolders) notePublished(clusterID, replicas string, pointer store.MaterialManifestRecord) {
+	h.mu.Lock()
+	h.addRecentLocked([]store.MaterialManifestRecord{pointer})
+	h.mu.Unlock()
+	h.manifestEntries(clusterID, replicas, pointer)
+}
+
+// cleanedUp starts a new period at a cleanup that read pointers: they
+// replace the recent manifests, the parses of every other manifest are
+// dropped and every miss is read again.
+func (h *materialHolders) cleanedUp(pointers []store.MaterialManifestRecord, now time.Time) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.recent = nil
+	h.addRecentLocked(pointers)
+	h.misses = nil
+	for digest := range h.manifests {
+		if !slices.ContainsFunc(pointers, func(r store.MaterialManifestRecord) bool { return r.Digest == digest }) {
+			delete(h.manifests, digest)
+		}
+	}
+	// Holds past their grace and transits that ended are forgotten here
+	// too, not only when a read asks for them, so neither grows with the
+	// files written over the process's life.
+	for digest, hold := range h.held {
+		if now.Sub(hold.at) > h.holdGraceLocked() {
+			delete(h.held, digest)
+		}
+	}
+	for sender, transit := range h.transit {
+		h.transitEndedLocked(sender, transit, now)
+	}
+}
+
 // secretLocked answers whether digest is the master key or a member
-// identity listed by a published manifest the last cleanup read or by a
-// manifest in transit.
+// identity listed by a recent publication this member holds a parse of or
+// by a manifest in transit.
 func (h *materialHolders) secretLocked(digest string, now time.Time) bool {
-	if h.secrets[digest] {
-		return true
+	for _, seen := range h.recent {
+		for _, pointer := range seen {
+			if slices.Contains(h.manifests[pointer.Digest].secrets, digest) {
+				return true
+			}
+		}
 	}
 	for sender, transit := range h.transit {
 		if h.transitEndedLocked(sender, transit, now) {
@@ -242,6 +407,31 @@ func (h *materialHolders) secretLocked(digest string, now time.Time) bool {
 	return false
 }
 
+// secretDigests answers the master key and member identity digests the
+// recent publications this member holds a parse of and the manifests in
+// transit list.
+func (h *materialHolders) secretDigests(now time.Time) map[string]bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	secret := map[string]bool{}
+	for _, seen := range h.recent {
+		for _, pointer := range seen {
+			for _, digest := range h.manifests[pointer.Digest].secrets {
+				secret[digest] = true
+			}
+		}
+	}
+	for sender, transit := range h.transit {
+		if h.transitEndedLocked(sender, transit, now) {
+			continue
+		}
+		for digest := range transit.secrets {
+			secret[digest] = true
+		}
+	}
+	return secret
+}
+
 // materialManifestDigests are the digests a manifest lists, by what a
 // holder does with them: entries are its non-secret trust-root entries,
 // secrets its master key and member identity.
@@ -249,44 +439,71 @@ type materialManifestDigests struct {
 	entries, secrets []string
 }
 
-// rememberPublished takes the publications the cleanup just read, and what
-// they list, as the ones the routes serve from.
-func (h *materialHolders) rememberPublished(published, secrets map[string]bool) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	h.published, h.secrets = published, secrets
+// materialManifestMiss is what a manifest's copy was when it gave no
+// parse: whether it was there, its size and its modification time.
+type materialManifestMiss struct {
+	present  bool
+	size     int64
+	modified time.Time
+}
+
+func (m materialManifestMiss) same(o materialManifestMiss) bool {
+	return m.present == o.present && m.size == o.size && m.modified.Equal(o.modified)
 }
 
 // manifestEntries answers the digests the published manifest pointer names
 // lists, read from this member's copy of it; none when this member holds no
-// valid copy.
+// valid copy. A miss is read again only once the copy's presence, size or
+// modification time changes, or after a cleanup.
 func (h *materialHolders) manifestEntries(clusterID, replicas string, pointer store.MaterialManifestRecord) materialManifestDigests {
 	if !validMaterialDigest(pointer.Digest) || pointer.Bytes <= 0 || pointer.Bytes > maxMaterialManifestBytes {
 		return materialManifestDigests{}
 	}
 	h.mu.Lock()
 	listed, cached := h.manifests[pointer.Digest]
+	missed, wasMissed := h.misses[pointer.Digest]
 	h.mu.Unlock()
 	if cached {
 		return listed
 	}
-	raw, err := os.ReadFile(filepath.Join(replicas, pointer.Digest[:2], pointer.Digest))
-	if err != nil || int64(len(raw)) != pointer.Bytes {
+	path := filepath.Join(replicas, pointer.Digest[:2], pointer.Digest)
+	var copyNow materialManifestMiss
+	if info, err := os.Lstat(path); err == nil {
+		copyNow = materialManifestMiss{present: true, size: info.Size(), modified: info.ModTime()}
+	}
+	if wasMissed && missed.same(copyNow) {
 		return materialManifestDigests{}
 	}
-	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != pointer.Digest {
+	miss := func() materialManifestDigests {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.misses == nil {
+			h.misses = map[string]materialManifestMiss{}
+		}
+		h.misses[pointer.Digest] = copyNow
 		return materialManifestDigests{}
+	}
+	if !copyNow.present || copyNow.size != pointer.Bytes {
+		return miss()
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || int64(len(raw)) != pointer.Bytes {
+		return miss()
+	}
+	if sum := sha256.Sum256(raw); hex.EncodeToString(sum[:]) != pointer.Digest {
+		return miss()
 	}
 	manifest, err := parseMaterialManifest(raw, store.ClusterIdentity{ClusterID: clusterID}, uint64(pointer.SourceMemberID), pointer.SourceKey)
 	if errors.Is(err, errMaterialManifestVersion) {
 		manifest, err = earlierMaterialManifest(raw, clusterID, uint64(pointer.SourceMemberID), pointer.SourceKey)
 	}
 	if err != nil {
-		return materialManifestDigests{}
+		return miss()
 	}
 	listed = manifestDigestsOf(manifest)
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	delete(h.misses, pointer.Digest)
 	if h.manifests == nil {
 		h.manifests = map[string]materialManifestDigests{}
 	}
@@ -318,7 +535,7 @@ func authorizeMaterialRead(bundle *enrollmentBundle, st materialReaderSource, re
 		if !materialMemberRequestShape(w, r, emptyBody) {
 			return
 		}
-		key, release, refusal := receiver.holders.admit(r, bundle, st, time.Now().UTC())
+		call, release, refusal := receiver.holders.admit(r, bundle, st, time.Now().UTC())
 		if refusal != nil {
 			refusal.write(w)
 			return
@@ -327,21 +544,30 @@ func authorizeMaterialRead(bundle *enrollmentBundle, st materialReaderSource, re
 		if r.Context().Err() != nil {
 			return
 		}
-		next(w, r.WithContext(context.WithValue(r.Context(), materialReadCaller{}, key)))
+		call.published = receiver.holders.publishedOf(bundle.info.ClusterID, receiver.root, call.publications)
+		next(w, r.WithContext(context.WithValue(r.Context(), materialReadCallKey{}, call)))
 	}
 }
 
-// materialReadCaller keys the admitted caller's key fingerprint in a
-// holder route's request context.
-type materialReadCaller struct{}
+// materialReadCall is an admitted request on a holder route, kept in its
+// context: the caller's key fingerprint and the publications its
+// admission's statement read, with what they make servable.
+type materialReadCall struct {
+	key          string
+	publications []store.MaterialManifestRecord
+	published    materialPublished
+}
+
+// materialReadCallKey keys the materialReadCall in the request's context.
+type materialReadCallKey struct{}
 
 // materialReadServable answers whether this member serves every one of
 // digests, and answers the request itself when not.
 func materialReadServable(w http.ResponseWriter, r *http.Request, receiver *materialReceiver, digests []string) bool {
-	caller, _ := r.Context().Value(materialReadCaller{}).(string)
+	call, _ := r.Context().Value(materialReadCallKey{}).(materialReadCall)
 	refusal := errMaterialReadForbidden
-	if caller != "" {
-		refusal = receiver.holders.servable(caller, digests)
+	if call.key != "" {
+		refusal = receiver.holders.servable(call.key, call.published, digests)
 	}
 	if refusal != nil {
 		refusal.write(w)

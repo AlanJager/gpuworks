@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,10 +118,16 @@ func TestMaterialPushTakesOnlyManifestsTheirTrustRootsAndHeldCopies(t *testing.T
 	}
 	// What it took it serves back to the member that pushed it, and to no
 	// other: the sender reads its manifest and entry back while it has not
-	// published them, the hold's pusher its copy while no row names it
-	// (ADR 0148 decision 1).
+	// published them, the hold's pusher its copy while no row names it,
+	// once the push's bytes are verified (ADR 0148 decision 1).
 	h.rememberWanted(materialWanted{})
+	// published are the publications a request reads: none yet.
+	var published materialPublished
 	third := strings.Repeat("f", 64)
+	if refusal := h.servable(other, published, []string{held}); refusal != errMaterialReadForbidden {
+		t.Fatalf("a hold asked by its pusher before its bytes were verified: %v, want forbidden", refusal)
+	}
+	h.recordPushedHold(other, held, now)
 	for _, tc := range []struct {
 		caller, digest string
 		served         bool
@@ -129,38 +136,53 @@ func TestMaterialPushTakesOnlyManifestsTheirTrustRootsAndHeldCopies(t *testing.T
 		{other, digest, false}, {other, override, false}, {sender, held, false},
 		{third, digest, false}, {third, override, false}, {third, held, false},
 	} {
-		refusal := h.servable(tc.caller, []string{tc.digest})
+		refusal := h.servable(tc.caller, published, []string{tc.digest})
 		if (refusal == nil) != tc.served || (refusal != nil && refusal != errMaterialReadForbidden) {
 			t.Fatalf("%s asked by %s: %v, want served %v", tc.digest, tc.caller, refusal, tc.served)
 		}
 	}
+	// Another member's push of the same bytes adds to the hold: both
+	// pushers read it back. A push of bytes this process holds itself
+	// leaves them served to every admitted member.
+	h.recordPushedHold(third, held, now)
+	for _, caller := range []string{other, third} {
+		if refusal := h.servable(caller, published, []string{held}); refusal != nil {
+			t.Fatalf("a hold two members pushed, asked by %s: %v", caller, refusal)
+		}
+	}
+	own := strings.Repeat("9", 64)
+	h.recordHeld(own, now)
+	h.recordPushedHold(other, own, now)
+	if refusal := h.servable(sender, published, []string{own}); refusal != nil {
+		t.Fatalf("this member's own hold after another member pushed the same bytes: %v", refusal)
+	}
 	for _, secret := range []string{master, identity} {
 		for _, caller := range []string{sender, other, third} {
-			if refusal := h.servable(caller, []string{secret}); refusal != errMaterialReadForbidden {
+			if refusal := h.servable(caller, published, []string{secret}); refusal != errMaterialReadForbidden {
 				t.Fatalf("%s asked by %s: %v, want forbidden", secret, caller, refusal)
 			}
 		}
 	}
 	// Once the source publishes the manifest and the hold's row names its
 	// copy, any admitted member reads them.
-	h.rememberPublished(map[string]bool{digest: true, override: true}, map[string]bool{master: true, identity: true})
+	published = materialPublished{served: map[string]bool{digest: true, override: true}, secrets: map[string]bool{master: true, identity: true}}
 	h.rememberWanted(materialWanted{Items: []materialsync.Item{{Class: MaterialBatchFile, Key: held, Path: "batch/" + held}}})
 	for _, served := range []string{digest, override, held} {
-		if refusal := h.servable(third, []string{served}); refusal != nil {
+		if refusal := h.servable(third, published, []string{served}); refusal != nil {
 			t.Fatalf("%s once published or wanted: %v", served, refusal)
 		}
 	}
 	// After one full sync interval the transit is gone, and so is the held
 	// copy after its grace, for their pushers too.
-	h.rememberPublished(nil, nil)
+	published = materialPublished{}
 	h.rememberWanted(materialWanted{})
 	h.setInterval(time.Nanosecond)
 	for caller, gone := range map[string]string{sender: digest, other: held} {
-		if refusal := h.servable(caller, []string{gone}); refusal != errMaterialReadForbidden {
+		if refusal := h.servable(caller, published, []string{gone}); refusal != errMaterialReadForbidden {
 			t.Fatalf("%s asked by its pusher after its interval: %v, want forbidden", gone, refusal)
 		}
 	}
-	if refusal := h.servable(sender, []string{override}); refusal != errMaterialReadForbidden {
+	if refusal := h.servable(sender, published, []string{override}); refusal != errMaterialReadForbidden {
 		t.Fatalf("the entry asked by its sender after the interval: %v, want forbidden", refusal)
 	}
 }
@@ -179,20 +201,20 @@ func TestMaterialOwnHoldsServeAnyMemberAndRepublicationsOnlyTheirSender(t *testi
 	h.setInterval(time.Minute)
 	now := time.Now()
 	h.recordHeld(own, now)
-	h.rememberPublished(map[string]bool{older: true}, nil)
+	published := materialPublished{served: map[string]bool{older: true}}
 	h.observePointers([]store.MaterialManifestRecord{{SourceKey: sender, Digest: older}})
 	h.recordTransit(sender, newer, materialManifest{Files: []materialManifestFile{{Class: MaterialAgentOverride, SHA256: entry}}}, now)
 	h.observePointers([]store.MaterialManifestRecord{{SourceKey: sender, Digest: older}})
 	for _, caller := range []string{sender, third} {
-		if refusal := h.servable(caller, []string{own, older}); refusal != nil {
+		if refusal := h.servable(caller, published, []string{own, older}); refusal != nil {
 			t.Fatalf("this member's own hold and the standing publication asked by %s: %v", caller, refusal)
 		}
 	}
-	if refusal := h.servable(sender, []string{newer, entry}); refusal != nil {
+	if refusal := h.servable(sender, published, []string{newer, entry}); refusal != nil {
 		t.Fatalf("the sender's readback during its republication: %v", refusal)
 	}
 	for _, digest := range []string{newer, entry} {
-		if refusal := h.servable(third, []string{digest}); refusal != errMaterialReadForbidden {
+		if refusal := h.servable(third, published, []string{digest}); refusal != errMaterialReadForbidden {
 			t.Fatalf("a third member asking for %s during the republication: %v, want forbidden", digest, refusal)
 		}
 	}
@@ -259,9 +281,10 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 
 	// A majority-hold push of the same sender does not lengthen it.
 	h, t0 = start()
-	if !h.recordPushedHold(sender, strings.Repeat("e", 64), t0.Add(50*time.Second)) {
+	if !h.admitPushedHold(strings.Repeat("e", 64), t0.Add(50*time.Second)) {
 		t.Fatal("a majority hold of a data digest was refused")
 	}
+	h.recordPushedHold(sender, strings.Repeat("e", 64), t0.Add(50*time.Second))
 	if h.transitFrom(sender, entry, t0.Add(61*time.Second)) {
 		t.Fatal("a majority-hold push of the sender lengthened its transit")
 	}
@@ -298,5 +321,32 @@ func TestMaterialTransitEndsAtTheFirstOfItsThreeEnds(t *testing.T) {
 	h.observePointers([]store.MaterialManifestRecord{{SourceKey: strings.Repeat("9", 64), Digest: strings.Repeat("f", 64)}})
 	if !h.transitFrom(sender, entry, t0.Add(time.Second)) {
 		t.Fatal("another source's pointer ended the transit")
+	}
+}
+
+// Every copy held for a majority write adds a hold. The cleanup forgets the
+// holds past their grace, and the transits that ended, whether or not
+// anyone asked for them again, so neither grows with the files written over
+// the process's life.
+//
+//	go test -tags dqlite,linux -count=1 -run TestMaterialCleanupForgetsHoldsPastTheirGrace ./internal/server/app
+func TestMaterialCleanupForgetsHoldsPastTheirGrace(t *testing.T) {
+	h := new(materialHolders)
+	h.setInterval(time.Minute)
+	t0 := time.Now()
+	for i := range 1000 {
+		h.recordHeld(fmt.Sprintf("%064x", i), t0)
+	}
+	h.recordTransit(strings.Repeat("a", 64), strings.Repeat("b", 64), materialManifest{}, t0)
+	later := t0.Add(3*time.Minute + time.Second)
+	fresh := strings.Repeat("f", 64)
+	h.recordHeld(fresh, later)
+	h.cleanedUp(nil, later)
+	h.mu.Lock()
+	held, transits := len(h.held), len(h.transit)
+	_, kept := h.held[fresh]
+	h.mu.Unlock()
+	if held != 1 || !kept || transits != 0 {
+		t.Fatalf("after the cleanup: %d holds (fresh kept %v) and %d transits, want only the hold within its grace", held, kept, transits)
 	}
 }

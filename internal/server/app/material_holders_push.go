@@ -105,11 +105,13 @@ func (h *materialHolders) inTransitLocked(digest string, now time.Time) bool {
 }
 
 // materialHold is a copy this member holds for a majority write: since
-// when, and the key of the member that pushed it, "" for one this process
-// wrote itself.
+// when, whether this process wrote it itself, and the keys of the members
+// that pushed it. Each pusher reads its own push back; a later push of the
+// same bytes by another member adds to the hold and takes nothing away.
 type materialHold struct {
-	at     time.Time
-	pusher string
+	at      time.Time
+	own     bool
+	pushers map[string]bool
 }
 
 // heldForLocked answers whether digest is a copy held for a majority write
@@ -122,11 +124,18 @@ func (h *materialHolders) heldForLocked(caller, digest string, now time.Time) bo
 	if !ok {
 		return false
 	}
-	if now.Sub(hold.at) > 3*h.intervalLocked() {
+	if now.Sub(hold.at) > h.holdGraceLocked() {
 		delete(h.held, digest)
 		return false
 	}
-	return hold.pusher == "" || hold.pusher == caller
+	return hold.own || hold.pushers[caller]
+}
+
+// holdGraceLocked is how long a hold stands: the two derivations and the
+// interval a data candidate gets before the cleanup removes it (ADR 0148
+// decision 4).
+func (h *materialHolders) holdGraceLocked() time.Duration {
+	return 3 * h.intervalLocked()
 }
 
 // transitFrom answers whether digest is a non-secret trust-root entry of
@@ -222,25 +231,36 @@ func (h *materialHolders) recordTransit(sender, digest string, manifest material
 // write from now: it is served for its grace to any admitted caller and is
 // a data candidate of the cleanup.
 func (h *materialHolders) recordHeld(digest string, now time.Time) {
-	h.recordHold(digest, materialHold{at: now})
+	h.recordHold(digest, "", now)
 }
 
-// recordPushedHold takes digest as a copy pusher pushed for a majority write
-// from now, unless it is a secret this member knows of: it is served for its
-// grace to pusher alone and is a data candidate of the cleanup. It answers
-// whether it took the push.
-func (h *materialHolders) recordPushedHold(pusher, digest string, now time.Time) bool {
+// admitPushedHold answers whether this member takes a push of digest for a
+// majority write: not when it is a secret this member knows of. A push it
+// takes is a data candidate of the cleanup from now, so the copy it writes
+// is not removed before the push is verified; the push is served back only
+// once recordPushedHold records it.
+func (h *materialHolders) admitPushedHold(digest string, now time.Time) bool {
 	h.mu.Lock()
-	secret := h.secretLocked(digest, now)
-	h.mu.Unlock()
-	if secret {
+	defer h.mu.Unlock()
+	if h.secretLocked(digest, now) {
 		return false
 	}
-	h.recordHold(digest, materialHold{at: now, pusher: pusher})
+	if h.kept == nil {
+		h.kept = map[string]bool{}
+	}
+	h.kept[digest] = true
 	return true
 }
 
-func (h *materialHolders) recordHold(digest string, hold materialHold) {
+// recordPushedHold takes digest, whose bytes this member received and
+// verified, as a copy pusher pushed for a majority write from now: it is
+// served for its grace to pusher, beside whoever already holds it.
+func (h *materialHolders) recordPushedHold(pusher, digest string, now time.Time) {
+	h.recordHold(digest, pusher, now)
+}
+
+// recordHold adds pusher ("" for this process) to digest's hold from now.
+func (h *materialHolders) recordHold(digest, pusher string, now time.Time) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.held == nil {
@@ -248,6 +268,16 @@ func (h *materialHolders) recordHold(digest string, hold materialHold) {
 	}
 	if h.kept == nil {
 		h.kept = map[string]bool{}
+	}
+	hold, ok := h.held[digest]
+	if !ok || now.Sub(hold.at) > h.holdGraceLocked() {
+		hold = materialHold{pushers: map[string]bool{}}
+	}
+	hold.at = now
+	if pusher == "" {
+		hold.own = true
+	} else {
+		hold.pushers[pusher] = true
 	}
 	h.held[digest] = hold
 	h.kept[digest] = true
@@ -275,7 +305,7 @@ func admitMaterialPush(w http.ResponseWriter, r *http.Request, holders *material
 		}
 	}
 	if r.Header.Get(materialHoldHeader) == materialHoldMajority {
-		if !holders.recordPushedHold(sender, digest, now) {
+		if !holders.admitPushedHold(digest, now) {
 			refuseMaterialTransfer(w, digest)
 			return nil, ""
 		}

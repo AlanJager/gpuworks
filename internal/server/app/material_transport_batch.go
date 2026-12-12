@@ -230,7 +230,7 @@ func remoteMaterialBatchRefused(response *http.Response) error {
 	default:
 		return nil
 	}
-	return &materialBatchRefusal{status: newMaterialReceiverStatus(response, errRemoteMaterialBatchUnavailable.Error()+": HTTP "+strconv.Itoa(response.StatusCode))}
+	return &materialBatchRefusal{status: newMaterialHolderStatus(response, errRemoteMaterialBatchUnavailable.Error()+": HTTP "+strconv.Itoa(response.StatusCode))}
 }
 
 func verifyMaterialBatchBody(ctx context.Context, body io.Reader, files []materialBatchItem) error {
