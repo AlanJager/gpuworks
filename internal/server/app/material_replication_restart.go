@@ -24,6 +24,14 @@ import (
 // about material and must not close a proof made since.
 var errMaterialSourceUnpublished = errors.New("material source has published no manifest")
 
+// errMaterialRestartAlone is the restart check's answer for a member that is
+// the only member of its configuration, as a seed restored from a backup
+// before anyone joins it (GWKS-1076). No peer can confirm what it installed,
+// so there is nothing to compare: the cycle replicates in full, and it is
+// not a finding about material. With two or more members the check still
+// needs the source and its peers.
+var errMaterialRestartAlone = errors.New("material restart has no peer to compare with")
+
 // judgeOwnMaterialAgainstPublication compares this member's current scan of
 // its trust roots with the manifest it publishes (raw is that manifest's
 // bytes, replicaRoot its canonical copies). A published path it lost, bytes
@@ -169,9 +177,13 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	if err := ctx.Err(); err != nil {
 		return result, err
 	}
-	if st == nil || sourceID == 0 || len(members) < 2 || grant == nil || !slices.ContainsFunc(members, func(m store.ClusterTransportMember) bool {
+	isSource := func(m store.ClusterTransportMember) bool {
 		return m.ID == sourceID && m.KeyFingerprint == sourceKey && bundle != nil && m.EnrollmentOrigin == bundle.info.PublicURL
-	}) {
+	}
+	if st != nil && sourceID != 0 && grant != nil && len(members) == 1 && isSource(members[0]) {
+		return result, errMaterialRestartAlone
+	}
+	if st == nil || sourceID == 0 || len(members) < 2 || grant == nil || !slices.ContainsFunc(members, isSource) {
 		return result, errors.New("material restart requires the current source and peers")
 	}
 	root, err := os.OpenRoot(dataDir)

@@ -94,6 +94,13 @@ func (h *materialHolders) open() {
 	h.ready = true
 }
 
+// opened answers whether the routes serve bytes.
+func (h *materialHolders) opened() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.ready
+}
+
 // observeMembers records the database members this member last read.
 func (h *materialHolders) observeMembers(members []store.ClusterTransportMember) {
 	keys := make(map[string]bool, len(members))

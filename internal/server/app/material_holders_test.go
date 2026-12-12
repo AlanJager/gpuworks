@@ -36,6 +36,7 @@ type holderGateFixture struct {
 	seedKey, invitedKey            string
 	invitedAt                      time.Time
 	manifest, override, master, id string
+	data                           string
 }
 
 func newHolderGateFixture(t *testing.T) *holderGateFixture {
@@ -150,6 +151,7 @@ func newHolderGateFixture(t *testing.T) *holderGateFixture {
 		files = append(files, MaterialFile{Class: file.class, Path: full, SHA256: materialTestDigest(body), Bytes: int64(len(body))})
 	}
 	f.override, f.master, f.id = files[0].SHA256, files[1].SHA256, files[2].SHA256
+	f.data = data
 	local, err := persistLocalMaterialInventory(t.Context(), data, st, 1, MaterialInventory{Files: files})
 	if err != nil {
 		t.Fatal(err)

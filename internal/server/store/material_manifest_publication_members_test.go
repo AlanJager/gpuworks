@@ -33,7 +33,7 @@ func TestAPublicationBySourceGoneFromTheListIsRefusedAsItsAbsence(t *testing.T) 
 		{"the source gone, one other member left, which it verified", []ClusterTransportMember{peer}, []ClusterTransportMember{peer}, nil, absent, nil},
 		{"the source gone, two others left", []ClusterTransportMember{peer, voter}, []ClusterTransportMember{peer}, nil, absent, nil},
 		{"the source's ID under another key", []ClusterTransportMember{member(source, "new-key", "voter"), peer}, []ClusterTransportMember{peer}, nil, absent, nil},
-		{"the source alone", []ClusterTransportMember{self}, nil, ErrMaterialManifestMembershipChanged, "", nil},
+		{"the source alone is its own majority", []ClusterTransportMember{self}, nil, nil, "", nil},
 		{"a verified peer whose role changed", []ClusterTransportMember{self, peer, voter}, []ClusterTransportMember{promoted}, ErrMaterialManifestMembershipChanged, "", nil},
 		{"a verified peer listed twice", []ClusterTransportMember{self, peer, voter}, []ClusterTransportMember{peer, peer}, nil, "material manifest lists a verified peer twice", nil},
 		{"too few verified peers", []ClusterTransportMember{self, peer, voter, member(4, "fourth-key", "voter")}, []ClusterTransportMember{peer}, ErrMaterialManifestNoMajority, "", nil},

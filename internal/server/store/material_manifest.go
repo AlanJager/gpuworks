@@ -44,8 +44,8 @@ var ErrMaterialManifestMembershipChanged = errors.New("material manifest members
 // live members its grant observed. The source's own absence comes first: a
 // source gone from the list is refused as such, whatever is left of the
 // list, and never as a changed membership, which the pass takes for the
-// next pass's work. Only then too few members, or a verified peer that left,
-// moved or changed role, is a changed membership.
+// next pass's work. Only then a verified peer that left, moved or changed
+// role is a changed membership. The source alone is its own majority.
 func publicationVerifiedPeers(members []ClusterTransportMember, sourceMemberID uint64, sourceKey string, verifiedPeers []ClusterTransportMember) (map[uint64]bool, error) {
 	self := false
 	currentPeers := make(map[uint64]ClusterTransportMember, len(members))
@@ -59,9 +59,9 @@ func publicationVerifiedPeers(members []ClusterTransportMember, sourceMemberID u
 	if !self {
 		return nil, errors.New("material manifest source is not a live admitted member")
 	}
-	if len(members) < 2 {
-		return nil, ErrMaterialManifestMembershipChanged
-	}
+	// A member alone in the list is its own majority: it publishes its
+	// manifest, so its next passes judge its trust roots against it (ADR
+	// 0148 decision 3).
 	seen := make(map[uint64]bool, len(verifiedPeers))
 	for _, peer := range verifiedPeers {
 		if seen[peer.ID] {

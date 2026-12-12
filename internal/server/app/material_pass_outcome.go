@@ -81,7 +81,8 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 	var noOrigin *materialMemberWithoutOrigin
 	var rewritten *materialLocalDigestMismatch
 	switch {
-	case errors.Is(err, errMaterialInventoryUnpublished):
+	case errors.Is(err, errMaterialInventoryUnpublished), errors.Is(err, errMaterialRestartAlone):
+		// Nothing to compare: an earlier version's publication, or no peer.
 		return passPendingUnpublished
 	case errors.As(err, &pending):
 		return passPendingMember
