@@ -2,14 +2,15 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
-
-	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 const (
@@ -23,8 +24,21 @@ const (
 	// journalctl -f that cannot watch the journal (no inotify instance left)
 	// shows the recent entries and exits 0.
 	nodeLogQuickEnd = time.Minute
-	// nodeLogQuickEnds in a row are recorded as proto.ErrorNodeLogFollowBroken.
+	// nodeLogQuickEnds in a row are recorded with nodeLogFollowBrokenCode.
 	nodeLogQuickEnds = 3
+	// nodeLogFollowBrokenCode is the code of the agent's own log record of
+	// a node-log follow that keeps ending right after it starts. Nothing
+	// sends it to the server, so it is not one of proto's codes and has no
+	// text in the console.
+	nodeLogFollowBrokenCode = "NODE_LOG_FOLLOW_BROKEN"
+	// nodeLogPositionFile, in the agent's state directory, holds where the
+	// follower got to (nodeLogFollower.savePosition).
+	nodeLogPositionFile = "node-log-position.json"
+	// nodeLogPositionMax bounds that file.
+	nodeLogPositionMax = 4096
+	// nodeLogPositionEvery is how often, at most, a stream that goes on
+	// saves the time up to which it has shipped.
+	nodeLogPositionEvery = time.Minute
 	// endDetailMax bounds what is kept of a stream's standard error.
 	endDetailMax = 400
 )
@@ -66,11 +80,17 @@ type nodeLogFollower struct {
 	source NodeLogSource
 	units  []string
 	log    *slog.Logger
-	// ship consumes one stream (NodeRuntime.followNodeLogs).
-	ship func(ctx context.Context, rc io.ReadCloser, lastingAfter time.Duration, lasting func()) nodeLogStreamEnd
+	// ship consumes one stream (NodeRuntime.followNodeLogs); it calls
+	// lasting once the stream has stayed open for lastingAfter, and shipped
+	// after each batch it hands on.
+	ship func(ctx context.Context, rc io.ReadCloser, lastingAfter time.Duration, lasting, shipped func()) nodeLogStreamEnd
 	// quickEnd and sleep replace nodeLogQuickEnd and the wait in tests.
 	quickEnd time.Duration
 	sleep    func(ctx context.Context, d time.Duration)
+	// positionFile is the follower's own file for pos, so an agent that
+	// restarts goes on from it; "" keeps the position in memory only.
+	positionFile string
+	savedAt      time.Time
 
 	pos      NodeLogPosition
 	quick    int  // quick ends in a row
@@ -82,6 +102,7 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 	if quickEnd <= 0 {
 		quickEnd = nodeLogQuickEnd
 	}
+	f.loadPosition()
 	for {
 		opened := time.Now()
 		rc, err := f.source.Stream(ctx, f.units, f.pos)
@@ -93,12 +114,14 @@ func (f *nodeLogFollower) run(ctx context.Context) {
 		if err != nil {
 			detail = err.Error()
 		} else {
-			end := f.ship(ctx, rc, quickEnd, f.lasted)
+			started := f.pos
+			end := f.ship(ctx, rc, quickEnd, f.lasted, f.shipped)
 			_ = rc.Close()
 			if d, ok := rc.(interface{ EndDetail() string }); ok {
 				detail = d.EndDetail()
 			}
-			f.pos = f.pos.next(end, time.Now())
+			f.pos = started.next(end, time.Now())
+			f.savePosition()
 		}
 		if ctx.Err() != nil {
 			return
@@ -123,7 +146,7 @@ func (f *nodeLogFollower) lasted() {
 	f.quick = 0
 	if f.recorded {
 		f.recorded = false
-		f.log.Info("node log follow is back: the stream stays open", "code", proto.ErrorNodeLogFollowBroken)
+		f.log.Info("node log follow is back: the stream stays open", "code", nodeLogFollowBrokenCode)
 	}
 }
 
@@ -141,7 +164,7 @@ func (f *nodeLogFollower) ended(quick bool, detail string) time.Duration {
 	if f.quick >= nodeLogQuickEnds && !f.recorded {
 		f.recorded = true
 		f.log.Warn("node log follow keeps ending right after it starts; node logs are not shipped meanwhile",
-			"code", proto.ErrorNodeLogFollowBroken, "restarts", f.quick, "next_follow_in", wait, "detail", detail)
+			"code", nodeLogFollowBrokenCode, "restarts", f.quick, "next_follow_in", wait, "detail", detail)
 	}
 	return wait
 }
@@ -166,4 +189,85 @@ func (d *endDetail) String() string {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	return strings.TrimSpace(string(d.buf))
+}
+
+// shipped is called after each batch a stream hands on. A stream that goes
+// on prints no cursor until it ends, and one cut with the agent prints none
+// at all, so the time up to which lines were shipped is saved, at most every
+// nodeLogPositionEvery: an agent that is killed starts its next stream
+// there.
+func (f *nodeLogFollower) shipped() {
+	now := time.Now()
+	f.pos = NodeLogPosition{Since: now}
+	if now.Sub(f.savedAt) >= nodeLogPositionEvery {
+		f.savePosition()
+	}
+}
+
+// savedNodeLogPosition is nodeLogPositionFile's content.
+type savedNodeLogPosition struct {
+	Cursor string `json:"cursor,omitempty"`
+	// SinceUS is the position's time in Unix microseconds: Since, or for a
+	// cursor the time it was learned at.
+	SinceUS int64 `json:"since_us,omitempty"`
+}
+
+// savePosition writes pos to the follower's file: a temporary file beside it,
+// renamed over it, so a reader never finds half a position. A failure is
+// logged and the follow goes on with the position in memory.
+func (f *nodeLogFollower) savePosition() {
+	if f.positionFile == "" {
+		return
+	}
+	f.savedAt = time.Now()
+	saved := savedNodeLogPosition{Cursor: f.pos.Cursor}
+	switch {
+	case f.pos.Cursor != "" && !f.pos.at.IsZero():
+		saved.SinceUS = f.pos.at.UnixMicro()
+	case !f.pos.Since.IsZero():
+		saved.SinceUS = f.pos.Since.UnixMicro()
+	}
+	data, err := json.Marshal(saved)
+	if err == nil && len(data) > nodeLogPositionMax {
+		err = errors.New("position larger than its file may be")
+	}
+	if err == nil {
+		tmp := f.positionFile + ".tmp"
+		if err = os.WriteFile(tmp, data, 0o600); err == nil {
+			err = os.Rename(tmp, f.positionFile)
+		}
+		if err != nil {
+			_ = os.Remove(tmp)
+		}
+	}
+	if err != nil {
+		f.log.Warn("node log position not saved", "path", filepath.Base(f.positionFile), "err", err)
+	}
+}
+
+// loadPosition reads the position an earlier agent saved. A file that is
+// missing, too large or not a position leaves the follower at a first
+// stream's start.
+func (f *nodeLogFollower) loadPosition() {
+	if f.positionFile == "" {
+		return
+	}
+	info, err := os.Stat(f.positionFile)
+	if err != nil || !info.Mode().IsRegular() || info.Size() > nodeLogPositionMax {
+		return
+	}
+	data, err := os.ReadFile(f.positionFile)
+	var saved savedNodeLogPosition
+	if err != nil || json.Unmarshal(data, &saved) != nil {
+		return
+	}
+	var at time.Time
+	if saved.SinceUS > 0 {
+		at = time.UnixMicro(saved.SinceUS)
+	}
+	if saved.Cursor != "" {
+		f.pos = NodeLogPosition{Cursor: saved.Cursor, at: at}
+	} else {
+		f.pos = NodeLogPosition{Since: at}
+	}
 }

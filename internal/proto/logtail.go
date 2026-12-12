@@ -34,11 +34,6 @@ const (
 	// ErrorLogFollowNoRuntime: the node has no container runtime configured,
 	// so there is no log to open.
 	ErrorLogFollowNoRuntime = "LOG_FOLLOW_NO_RUNTIME"
-	// ErrorNodeLogFollowBroken: the agent's follow of the node's own log
-	// (the journal of the container runtime and driver units) keeps ending
-	// right after it starts ({restarts}). It is the code of the agent's log
-	// record; nothing sends it to the server.
-	ErrorNodeLogFollowBroken = "NODE_LOG_FOLLOW_BROKEN"
 )
 
 // LogtailEnd is the end frame of a logtail stream: why it ended, with the

@@ -18,26 +18,34 @@ import (
 )
 
 // revertingJournalctl puts a journalctl first on PATH that behaves as the
-// real one does when it cannot watch the journal (no inotify instance left):
-// it writes "Insufficient watch descriptors available. Reverting to -n." to
-// its standard error, shows entries and exits 0. As the real one, -f without
-// a position shows the last 10 entries; --after-cursor shows the entries
-// after that cursor and fails (exit 1, "Failed to seek to cursor") on a
-// cursor it does not know; --show-cursor ends the output with the cursor of
-// the last entry shown, and with "-- No entries --" and no cursor when it
-// showed none. The journal is the returned file, one entry a line; an
-// entry's cursor is "s=<its line number>". calls records each argv.
+// real one (checked against systemd 255) does when it cannot watch the
+// journal (no inotify instance left): it writes "Insufficient watch
+// descriptors available. Reverting to -n." to its standard error, shows up
+// to 10 entries and exits 0. Which 10, and what closes the output
+// (--show-cursor), as the real one:
+//   - no position: the last 10; the cursor of the last entry shown;
+//   - --after-cursor: the first 10 after the cursor, and the cursor of the
+//     last of them; with nothing after it, "-- No entries --" and the cursor
+//     it was given; exit 1 "Failed to seek to cursor" for a cursor that is
+//     not one;
+//   - --since: the last 10 at or after that time (local time, as the
+//     follower writes it);
+//   - no entry at all: "-- No entries --" and no cursor.
+//
+// The journal is the returned file, one entry a line, "<unix microseconds>
+// <text>"; an entry's cursor is "s=<its line number>". calls records each
+// argv.
 func revertingJournalctl(t *testing.T) (journal, calls string) {
 	t.Helper()
 	dir := t.TempDir()
 	journal, calls = filepath.Join(dir, "journal"), filepath.Join(dir, "calls")
 	script := `#!/bin/sh
 echo "$@" >> '` + calls + `'
-after=""
+after=""; since=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --after-cursor) after="$2"; shift ;;
-    --since) echo "this journalctl stand-in keeps no times: --since is not served" >&2; exit 2 ;;
+    --since) since="$2"; shift ;;
   esac
   shift
 done
@@ -48,16 +56,28 @@ if [ -n "$after" ]; then
     s=[0-9]*) first=$(( ${after#s=} + 1 )) ;;
     *) echo "Failed to seek to cursor: Invalid argument" >&2; exit 1 ;;
   esac
+  last=$(( first + 9 ))
+  [ "$last" -gt "$total" ] && last=$total
+  if [ "$first" -gt "$total" ]; then
+    echo "-- No entries --"
+    echo "-- cursor: $after"
+    exit 0
+  fi
 else
-  first=$(( total - 9 ))
-  [ "$first" -lt 1 ] && first=1
+  first=1
+  if [ -n "$since" ]; then
+    usec=$(( $(date -d "${since%.*}" +%s) * 1000000 + 1${since##*.} - 1000000 ))
+    first=$(awk -v u="$usec" '$1 >= u { print NR; found = 1; exit } END { if (!found) print NR + 1 }' '` + journal + `')
+  fi
+  last=$total
+  [ $(( last - first )) -ge 10 ] && first=$(( last - 9 ))
+  if [ "$first" -gt "$total" ]; then
+    echo "-- No entries --"
+    exit 0
+  fi
 fi
-if [ "$first" -gt "$total" ]; then
-  echo "-- No entries --"
-  exit 0
-fi
-sed -n "${first},${total}p" '` + journal + `'
-echo "-- cursor: s=${total}"
+sed -n "${first},${last}p" '` + journal + `' | cut -d' ' -f2-
+echo "-- cursor: s=${last}"
 `
 	if err := os.WriteFile(filepath.Join(dir, "journalctl"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
@@ -69,6 +89,7 @@ echo "-- cursor: s=${total}"
 	return journal, calls
 }
 
+// appendJournal adds alerts from..to to the journal, written now.
 func appendJournal(t *testing.T, journal string, from, to int) {
 	t.Helper()
 	f, err := os.OpenFile(journal, os.O_APPEND|os.O_WRONLY, 0o644)
@@ -77,8 +98,16 @@ func appendJournal(t *testing.T, journal string, from, to int) {
 	}
 	defer f.Close()
 	for i := from; i <= to; i++ {
-		fmt.Fprintf(f, "dockerd[1]: level=warning msg=\"alert %d\"\n", i)
+		fmt.Fprintf(f, "%d dockerd[1]: level=warning msg=\"alert %d\"\n", time.Now().UnixMicro(), i)
 	}
+}
+
+func alerts(from, to int) string {
+	var want []string
+	for i := from; i <= to; i++ {
+		want = append(want, fmt.Sprintf("dockerd[1]: level=warning msg=\"alert %d\"", i))
+	}
+	return strings.Join(want, "\n")
 }
 
 // followerFor is a node runtime's node-log follower over source, with the
@@ -98,6 +127,7 @@ func followerFor(t *testing.T, source NodeLogSource, wait func(ctx context.Conte
 		return nil
 	})
 	f = &nodeLogFollower{source: source, units: []string{"docker"}, log: slog.New(slog.NewTextHandler(records, nil)), ship: n.followNodeLogs, sleep: wait}
+	f.positionFile = filepath.Join(t.TempDir(), nodeLogPositionFile)
 	return f, func() []string {
 		var out []string
 		for {
@@ -113,7 +143,9 @@ func followerFor(t *testing.T, source NodeLogSource, wait func(ctx context.Conte
 
 // A journalctl that keeps ending right after it starts is started again from
 // the cursor it ended with: the alerts it showed are shipped once, new ones
-// as they come, and none of journalctl's own closing lines.
+// as they come (ten a start, which is all it shows), and none of
+// journalctl's own closing lines. A start with nothing new ends with the
+// cursor it was given, and the next goes on from there.
 func TestNodeLogFollowShipsEachAlertOnceAcrossRestarts(t *testing.T) {
 	journal, calls := revertingJournalctl(t)
 	appendJournal(t, journal, 1, 12)
@@ -124,30 +156,153 @@ func TestNodeLogFollowShipsEachAlertOnceAcrossRestarts(t *testing.T) {
 		round++
 		switch round {
 		case 1:
-			appendJournal(t, journal, 13, 14)
-		case 2: // nothing new before the third stream
-		case 3:
+			appendJournal(t, journal, 13, 27) // fifteen: more than one start shows
+		case 3: // nothing new before the fourth start
+		case 4:
+			appendJournal(t, journal, 28, 28)
+		case 5:
 			cancel()
 		}
 	})
 	f.run(ctx)
 
-	got := shipped()
-	var want []string
-	for i := 3; i <= 14; i++ { // the first stream shows the last 10 of 12
-		want = append(want, fmt.Sprintf("dockerd[1]: level=warning msg=\"alert %d\"", i))
-	}
-	if strings.Join(got, "\n") != strings.Join(want, "\n") {
-		t.Fatalf("shipped:\n%s\nwant each alert once:\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if got := strings.Join(shipped(), "\n"); got != alerts(3, 28) { // the first start shows the last 10 of 12
+		t.Fatalf("shipped:\n%s\nwant each alert once:\n%s", got, alerts(3, 28))
 	}
 	argv := journalctlCalls(t, calls)
 	wantArgv := []string{
 		"-f -p warning --merge --show-cursor -u docker",
 		"-f -p warning --merge --show-cursor --after-cursor s=12 -u docker",
-		"-f -p warning --merge --show-cursor --after-cursor s=14 -u docker",
+		"-f -p warning --merge --show-cursor --after-cursor s=22 -u docker",
+		"-f -p warning --merge --show-cursor --after-cursor s=27 -u docker",
+		"-f -p warning --merge --show-cursor --after-cursor s=27 -u docker",
 	}
 	if strings.Join(argv, "\n") != strings.Join(wantArgv, "\n") {
-		t.Fatalf("journalctl ran %q, want %q", argv, wantArgv)
+		t.Fatalf("journalctl ran\n%s\nwant\n%s", strings.Join(argv, "\n"), strings.Join(wantArgv, "\n"))
+	}
+}
+
+// The follower keeps its position in a file of its own in the agent's state
+// directory, so an agent that restarts goes on from where it was instead of
+// shipping the last 10 alerts again: from the cursor a stream ended with,
+// or, for a stream that was cut with the agent (journalctl is killed and
+// prints no cursor), from the time of the cut.
+func TestNodeLogFollowGoesOnFromItsPositionAfterAnAgentRestart(t *testing.T) {
+	journal, calls := revertingJournalctl(t)
+	appendJournal(t, journal, 1, 4)
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+	start := func(rounds int, during func(round int)) []string {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		round := 0
+		f, shipped, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {
+			round++
+			if during != nil {
+				during(round)
+			}
+			if round == rounds {
+				cancel()
+			}
+		})
+		f.positionFile = positionFile
+		f.run(ctx)
+		return shipped()
+	}
+
+	if got := strings.Join(start(1, nil), "\n"); got != alerts(1, 4) {
+		t.Fatalf("the first agent shipped:\n%s", got)
+	}
+	// The agent restarts; two alerts arrived meanwhile.
+	appendJournal(t, journal, 5, 6)
+	if got := strings.Join(start(1, nil), "\n"); got != alerts(5, 6) {
+		t.Fatalf("after a restart the agent shipped:\n%s\nwant only what is new:\n%s", got, alerts(5, 6))
+	}
+	argv := journalctlCalls(t, calls)
+	if len(argv) != 2 || argv[1] != "-f -p warning --merge --show-cursor --after-cursor s=4 -u docker" {
+		t.Fatalf("journalctl ran %q, want the second from the first's cursor", argv)
+	}
+	info, err := os.Stat(positionFile)
+	if err != nil || info.Size() > nodeLogPositionMax || info.Mode().Perm() != 0o600 {
+		t.Fatalf("position file: %v, %+v", err, info)
+	}
+	if left, _ := filepath.Glob(positionFile + "*"); len(left) != 1 {
+		t.Fatalf("files left beside the position: %v", left)
+	}
+}
+
+// A stream that follows for long ends only when it is cut: with the agent,
+// or with journalctl itself. It prints no cursor then, so the position kept
+// for the next agent is the time up to which lines were shipped.
+func TestNodeLogFollowKeepsTheTimeOfAStreamThatWasCut(t *testing.T) {
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	source := &endingSource{open: func(int) (string, time.Duration, error) {
+		return "dockerd[1]: level=warning msg=\"alert 1\"\n", time.Hour, nil
+	}}
+	f, shipped, _ := followerFor(t, source, func(context.Context, time.Duration) {})
+	f.positionFile = positionFile
+	done := make(chan struct{})
+	before := time.Now()
+	go func() { f.run(ctx); close(done) }()
+	deadline := time.Now().Add(10 * time.Second)
+	for len(shipped()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	cancel()
+	<-done
+
+	next := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	next.loadPosition()
+	if next.pos.Cursor != "" || next.pos.Since.Before(before) || next.pos.Since.After(time.Now()) {
+		t.Fatalf("position after a cut stream = %+v, want the time of the cut", next.pos)
+	}
+}
+
+// A position file that is damaged, too large or not the follower's own
+// starts the follow as a first one; a cursor in it that journalctl refuses
+// (exit 1) is replaced by the time the position was learned at, so it is not
+// tried forever.
+func TestNodeLogFollowSurvivesABadPositionFile(t *testing.T) {
+	for name, content := range map[string]string{
+		"not JSON":  "\x00\x01 garbage",
+		"too large": `{"cursor":"` + strings.Repeat("s", nodeLogPositionMax) + `"}`,
+		"empty":     "",
+	} {
+		positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+		if err := os.WriteFile(positionFile, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		f := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil))}
+		f.loadPosition()
+		if f.pos != (NodeLogPosition{}) {
+			t.Errorf("%s: position %+v, want a first stream's", name, f.pos)
+		}
+	}
+
+	journal, calls := revertingJournalctl(t)
+	appendJournal(t, journal, 1, 3)
+	positionFile := filepath.Join(t.TempDir(), nodeLogPositionFile)
+	learned := time.Now().Add(-time.Hour).Truncate(time.Microsecond)
+	saved := &nodeLogFollower{positionFile: positionFile, log: slog.New(slog.NewTextHandler(io.Discard, nil)), pos: NodeLogPosition{Cursor: "not a cursor", at: learned}}
+	saved.savePosition()
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	round := 0
+	f, shipped, _ := followerFor(t, journald{}, func(context.Context, time.Duration) {
+		if round++; round == 2 {
+			cancel()
+		}
+	})
+	f.positionFile = positionFile
+	f.run(ctx)
+	argv := journalctlCalls(t, calls)
+	if len(argv) != 2 || !strings.Contains(argv[0], "--after-cursor not a cursor") ||
+		!strings.Contains(argv[1], "--since "+learned.Local().Format("2006-01-02 15:04:05.000000")) {
+		t.Fatalf("journalctl ran %q, want the refused cursor replaced by its time", argv)
+	}
+	if got := strings.Join(shipped(), "\n"); got != alerts(1, 3) {
+		t.Fatalf("shipped:\n%s\nwant the alerts since that time, once", got)
 	}
 }
 
@@ -216,7 +371,7 @@ func TestNodeLogFollowBacksOffAndRecordsQuickEnds(t *testing.T) {
 	if n := strings.Count(log, "level=WARN"); n != 1 {
 		t.Fatalf("%d warnings, want the quick ends recorded once:\n%s", n, log)
 	}
-	if !strings.Contains(log, "code="+proto.ErrorNodeLogFollowBroken) || !strings.Contains(log, "restarts=3") || !strings.Contains(log, "next_follow_in=2m0s") {
+	if !strings.Contains(log, "code="+nodeLogFollowBrokenCode) || !strings.Contains(log, "restarts=3") || !strings.Contains(log, "next_follow_in=2m0s") {
 		t.Fatalf("the record lacks its code, count or next wait:\n%s", log)
 	}
 	if n := strings.Count(log, "node log follow is back"); n != 1 {
@@ -239,7 +394,7 @@ func TestNodeLogFollowRecordsWhyJournalctlEnded(t *testing.T) {
 		appendJournal(t, journal, 2+round, 2+round)
 	})
 	f.run(ctx)
-	if log := records.String(); !strings.Contains(log, "Insufficient watch descriptors available. Reverting to -n.") || !strings.Contains(log, "code="+proto.ErrorNodeLogFollowBroken) {
+	if log := records.String(); !strings.Contains(log, "Insufficient watch descriptors available. Reverting to -n.") || !strings.Contains(log, "code="+nodeLogFollowBrokenCode) {
 		t.Fatalf("the record does not carry journalctl's standard error:\n%s", log)
 	}
 }
