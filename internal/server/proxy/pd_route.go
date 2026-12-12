@@ -104,6 +104,41 @@ func (r *pdRoute) withoutUnroutable(decode []candidate, instances []store.Instan
 	return keep(decode)
 }
 
+// serving reports whether a prefill instance may take new work: one of
+// prefill (running, awake, on a connected node, claimed by the placement)
+// that the gateway does not hold in its drain before a sleep.
+func (r *pdRoute) serving(draining map[string]bool) bool {
+	for _, c := range r.prefill {
+		if !draining[c.instanceUUID] {
+			return true
+		}
+	}
+	return false
+}
+
+// decodeGaveUp reports whether no decode instance is coming: every decode
+// unit of the placement has no instance filling it and has spent its retry
+// budget (planning.AttemptsExhausted), so the controller launches it no more
+// until an operator retries it. A unit with no row yet, one between two
+// attempts and one starting are all still coming. A placement with no
+// decode unit has none coming either. instances are the deployment's rows
+// the request already read; the match is planning.MatchUnits, the
+// controller's own. The budget is planning.UnitAttempts, the controller's
+// in production: a harness that lowers the controller's reads here as not
+// given up yet, which errs on the side of "not ready".
+func (r *pdRoute) decodeGaveUp(instances []store.Instance, nodes map[uint]string) bool {
+	match := planning.MatchUnits(r.placement.UnitsOf(r.mode), instances, nodes, "")
+	for _, slot := range match.Slots {
+		if slot.Unit.Role != pdmode.RoleDecode {
+			continue
+		}
+		if slot.Inst != nil || !planning.AttemptsExhausted(match.Failed[slot.Key], planning.UnitAttempts) {
+			return false
+		}
+	}
+	return true
+}
+
 // admit files a ready instance under its role: decode instances are returned
 // for the ordinary candidate list, prefill ones kept here. An instance without
 // a role of this mode serves neither.

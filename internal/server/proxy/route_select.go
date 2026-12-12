@@ -5,7 +5,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
-	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -175,9 +174,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
-	// decodeLive: a PD deployment has a decode instance that is running or on
-	// its way to it (pending, pulling, starting, optimizing).
-	decodeLive := false
+	// decodeGaveUp: a PD deployment's decode units have all spent their retry
+	// budget and have no instance (pdRoute.decodeGaveUp).
+	decodeGaveUp := false
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -197,9 +196,6 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 				pd.noteAsleep(&in)
 			}
 			continue
-		}
-		if pd != nil && in.Role == pdmode.RoleDecode && proto.InstanceFillsReplica(in.State) {
-			decodeLive = true
 		}
 		if in.State == proto.InstRunning && !in.Headless && in.APIPort > 0 {
 			node, err := p.store.NodeByID(in.NodeID)
@@ -251,6 +247,7 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 			}
 		}
 		candidates = pd.withoutUnroutable(candidates, insts, nodes)
+		decodeGaveUp = pd.decodeGaveUp(insts, nodes)
 	}
 	if routable := withoutDraining(candidates, draining); len(routable) < len(candidates) {
 		if len(routable) == 0 {
@@ -281,21 +278,22 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	if instancesGaveUp(insts) {
 		return target{}, refuse(ErrorDeploymentStartFailed, map[string]any{"model": modelName}), false
 	}
+	// A PD deployment has a prefill instance serving - running, awake, on a
+	// connected node and in neither drain (pd.serving) - and its decode units
+	// have all given up: no decode instance is coming, which the deployment's
+	// own page shows. "Not ready" would send the caller to wait for a start
+	// the controller no longer attempts, or to the node connections
+	// (GWKS-1115). A decode unit with no instance yet, between two attempts
+	// or starting is an ordinary start and stays not ready; a sleeping or
+	// waking one was answered as asleep above. A serving prefill decides
+	// before an offline sibling does.
+	if pd != nil && decodeGaveUp && pd.serving(draining) {
+		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
+	}
 	// The engine is up: telling the caller it may still be starting would
 	// send them to the deployment, which shows nothing wrong.
 	if nodeOffline && !p.anyOnline(candidates) {
 		return target{}, refuse(ErrorModelNodeOffline, map[string]any{"model": modelName}), false
-	}
-	// A PD deployment has a prefill instance serving - running, awake, on a
-	// connected node and not draining (pd.prefill, after withoutUnroutable) -
-	// and no decode instance running, starting or waking: what is missing is
-	// a decode instance, which the deployment's own page shows (failed,
-	// stopped or leaving). "Not ready" would send the caller to wait for a
-	// start that is not coming (GWKS-1115). A decode instance still starting
-	// is an ordinary start and stays not ready; a sleeping or waking one was
-	// answered as asleep above.
-	if pd != nil && len(pd.prefill) > 0 && !decodeLive {
-		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
 	}
 	return target{}, refuse(ErrorModelNotReady, map[string]any{"model": modelName}), false
 }

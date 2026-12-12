@@ -2,54 +2,111 @@ package proxy
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// GWKS-1115: a PD deployment with a prefill instance serving (running, awake,
-// on a connected node, not draining) and no decode instance running, starting
-// or waking answers 503 PD_DECODE_UNAVAILABLE, naming what is missing,
-// instead of MODEL_NOT_READY, whose text sends the caller to the node
-// connections. A decode instance that is still starting is an ordinary start:
-// it keeps MODEL_NOT_READY, as does a prefill that is draining; a prefill
-// whose node is offline is MODEL_NODE_OFFLINE; every instance failed is
+// GWKS-1115: 503 PD_DECODE_UNAVAILABLE is answered only on evidence that no
+// decode instance is coming: a prefill instance serves (running, awake, on a
+// connected node, in neither drain) and every decode unit of the placement
+// has no instance and has spent its retry budget. Anything short of that is
+// an ordinary start and keeps MODEL_NOT_READY: a decode unit with no row yet
+// (its node still receives the model), one between two attempts, one
+// stopped and about to be started again, one starting. A serving prefill
+// decides, not an offline sibling; with no prefill on a connected node the
+// answer is MODEL_NODE_OFFLINE; every instance failed is
 // DEPLOYMENT_START_FAILED. The served name stays in /v1/models throughout:
-// the list is the names the gateway routes, as for a deployment that is
-// starting or asleep.
+// the list is the names the gateway routes.
 func TestPDWithoutADecodeInstanceSaysSo(t *testing.T) {
-	const noPrefillUnits = `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[]},"decode":{"units":[{"node_uuid":"node-pd"}]}}}}`
+	const (
+		unavailable = `{"error":{"message":"PD deployment pd has prefill instances running but its decode instances failed and are no longer retried; see the decode instances of the deployment","type":"server_error","code":"PD_DECODE_UNAVAILABLE","param":null,"params":{"model":"pd"}}}`
+		notReady    = `{"error":{"message":"no reachable running instance for pd; check deployment status and node connectivity","type":"server_error","code":"MODEL_NOT_READY","param":null,"params":{"model":"pd"}}}`
+		gaveUp      = planning.UnitAttempts
+	)
+	placement := func(prefill string) string {
+		return `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"units":[` + prefill + `]},"decode":{"units":[{"node_uuid":"node-pd"}]}}}}`
+	}
 	for _, tc := range []struct {
-		name            string
-		decode, prefill string
-		offline         bool
-		placement       string
-		want            string
+		name string
+		// decode is the decode unit's instance: a state, "" for no row at
+		// all, or failed that many times ("failed x3").
+		decode string
+		// decodeFailures are how many attempts of the decode unit failed.
+		decodeFailures int
+		prefill        string
+		prefills       int
+		offline        []string
+		drain          []string
+		placement      string
+		want           string
 	}{
-		{name: "decode failed, prefill serving", decode: proto.InstFailed, prefill: proto.InstRunning, want: `{"error":{"message":"PD deployment pd has prefill instances running but no decode instance that is running or starting; see the decode instances of the deployment","type":"server_error","code":"PD_DECODE_UNAVAILABLE","param":null,"params":{"model":"pd"}}}`},
-		{name: "decode stopped, prefill serving", decode: proto.InstStopped, prefill: proto.InstRunning, want: `"code":"PD_DECODE_UNAVAILABLE"`},
-		{name: "decode starting, prefill serving", decode: proto.InstStarting, prefill: proto.InstRunning, want: `{"error":{"message":"no reachable running instance for pd; check deployment status and node connectivity","type":"server_error","code":"MODEL_NOT_READY","param":null,"params":{"model":"pd"}}}`},
-		{name: "decode pulling, prefill serving", decode: proto.InstPulling, prefill: proto.InstRunning, want: `"code":"MODEL_NOT_READY"`},
-		{name: "decode failed, prefill on an offline node", decode: proto.InstFailed, prefill: proto.InstRunning, offline: true, want: `"code":"MODEL_NODE_OFFLINE"`},
-		{name: "decode failed, prefill draining", decode: proto.InstFailed, prefill: proto.InstRunning, placement: noPrefillUnits, want: `"code":"MODEL_NOT_READY"`},
-		{name: "both starting", decode: proto.InstStarting, prefill: proto.InstStarting, want: `"code":"MODEL_NOT_READY"`},
-		{name: "decode failed, prefill starting", decode: proto.InstFailed, prefill: proto.InstStarting, want: `"code":"MODEL_NOT_READY"`},
-		{name: "both failed", decode: proto.InstFailed, prefill: proto.InstFailed, want: `"code":"DEPLOYMENT_START_FAILED"`},
+		{name: "decode gave up, prefill serving", decodeFailures: gaveUp, prefill: proto.InstRunning, want: unavailable},
+		{name: "decode gave up, one prefill serving and one offline", decodeFailures: gaveUp, prefill: proto.InstRunning, prefills: 2, offline: []string{"node-pd-2"},
+			placement: placement(`{"node_uuid":"node-pd"},{"node_uuid":"node-pd-2"}`), want: unavailable},
+		{name: "no decode row yet, prefill serving", prefill: proto.InstRunning, want: notReady},
+		{name: "decode between two attempts, prefill serving", decodeFailures: 1, prefill: proto.InstRunning, want: notReady},
+		{name: "decode one attempt short of giving up", decodeFailures: gaveUp - 1, prefill: proto.InstRunning, want: notReady},
+		{name: "decode starting after failures, prefill serving", decode: proto.InstStarting, decodeFailures: gaveUp - 1, prefill: proto.InstRunning, want: notReady},
+		{name: "decode starting, prefill serving", decode: proto.InstStarting, prefill: proto.InstRunning, want: notReady},
+		{name: "decode pulling, prefill serving", decode: proto.InstPulling, prefill: proto.InstRunning, want: notReady},
+		{name: "decode stopped, prefill serving", decode: proto.InstStopped, prefill: proto.InstRunning, want: notReady},
+		{name: "decode gave up, the only prefill on an offline node", decodeFailures: gaveUp, prefill: proto.InstRunning, offline: []string{"node-pd"}, want: `"code":"MODEL_NODE_OFFLINE"`},
+		{name: "decode gave up, prefill leaving the placement", decodeFailures: gaveUp, prefill: proto.InstRunning, placement: placement(""), want: notReady},
+		{name: "decode gave up, prefill in the gateway's drain", decodeFailures: gaveUp, prefill: proto.InstRunning, drain: []string{"prefill-0"}, want: notReady},
+		{name: "both starting", decode: proto.InstStarting, prefill: proto.InstStarting, want: notReady},
+		{name: "decode gave up, prefill starting", decodeFailures: gaveUp, prefill: proto.InstStarting, want: notReady},
+		{name: "both failed", decodeFailures: gaveUp, prefill: proto.InstFailed, want: `"code":"DEPLOYMENT_START_FAILED"`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newPDHarness(t, 1, "")
-			for uuid, state := range map[string]string{"decode-0": tc.decode, "prefill-0": tc.prefill} {
-				var err error
-				if state == proto.InstFailed {
-					err = h.st.SetInstanceFailed(uuid, proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "container exited (code 1)")
-				} else {
-					err = h.st.SetInstanceState(uuid, state, "")
+			h := newPDHarness(t, max(tc.prefills, 1), "")
+			fail := func(uuid string) {
+				t.Helper()
+				if err := h.st.SetInstanceFailed(uuid, proto.RuntimeFailure{Code: proto.ErrorContainerExited}, "container exited (code 127)"); err != nil {
+					t.Fatal(err)
 				}
+			}
+			// The harness starts with one running decode instance: make it
+			// what the case states, then add the unit's failed attempts.
+			failures := tc.decodeFailures
+			switch {
+			case tc.decode != "":
+				if err := h.st.SetInstanceState("decode-0", tc.decode, ""); err != nil {
+					t.Fatal(err)
+				}
+			case failures > 0:
+				fail("decode-0")
+				failures--
+			default:
+				if err := h.st.DeleteInstance("decode-0"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			for i := range failures {
+				uuid := fmt.Sprintf("decode-failed-%d", i)
+				if _, err := h.st.CreateInstance(&store.Instance{UUID: uuid, DeploymentID: h.dep.ID, NodeID: h.dep.NodeID, State: proto.InstStarting, APIPort: 31000, Ports: "[31000]", Role: "decode", ScheduleExpl: `{"pd":{"role":"decode"}}`}); err != nil {
+					t.Fatal(err)
+				}
+				fail(uuid)
+			}
+			if tc.prefill == proto.InstFailed {
+				fail("prefill-0")
+			} else if err := h.st.SetInstanceState("prefill-0", tc.prefill, ""); err != nil {
+				t.Fatal(err)
+			}
+			if tc.prefills > 1 {
+				// The second prefill instance runs on a node of its own.
+				other, err := h.st.RegisterNode("node-pd-2", store.HashToken("node-2"), "node-pd-2")
 				if err != nil {
+					t.Fatal(err)
+				}
+				if err := h.st.DB().Model(&store.Instance{}).Where("uuid = ?", "prefill-1").Update("node_id", other.ID).Error; err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -58,7 +115,10 @@ func TestPDWithoutADecodeInstanceSaysSo(t *testing.T) {
 					t.Fatal(err)
 				}
 			}
-			h.hub.setOffline(tc.offline)
+			h.hub.setOffline(tc.offline...)
+			if len(tc.drain) > 0 {
+				h.proxy.SetDraining(h.dep.ID, tc.drain, true)
+			}
 			h.proxy.routes.rebuild()
 			rec := h.do(t, "/v1/chat/completions", pdChat)
 			body := strings.TrimSpace(rec.Body.String())
