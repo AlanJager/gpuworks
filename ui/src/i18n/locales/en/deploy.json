@@ -7,6 +7,7 @@
     "empty": "the command is empty"
   },
   "apiError": {
+    "PD_DECODE_UNAVAILABLE": "PD deployment {{model}} has no decode instance that can take requests. Check its decode instances.",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
   },
   "noOperations": {

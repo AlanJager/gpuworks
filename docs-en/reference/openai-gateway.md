@@ -316,6 +316,7 @@ Every `/v1` response, including a request refused before forwarding, carries `X-
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | The node of the multi-node deployment's rank 0 is offline |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | The PD deployment's placement cannot be read |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | No prefill instance can take the request (`params.reason`); carries `Retry-After: 2` |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | The PD deployment's prefill instances are running, but no decode instance can take requests; look at the deployment's decode instances (starting, failed or leaving). The node connections need no check |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | The client left while the model woke |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | The server is stopping; carries `Retry-After: 10`; send again |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | The request presented a key, but the server cannot read the key's record right now (for example, the control-plane database is changing leader), so it cannot check it; the key may be valid. Carries `Retry-After: 2`; send again. See [Authentication](#认证) |
@@ -382,7 +383,7 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 1e99cb203865e1dc47e85e652d668709bf98e039c55d60b02f03d99d54a77696 ### Source of Cache Hit Counts in PD Disaggregation Deployments -->
 
-<!-- translation-source-sha256: 3dee38fa31bf642f43574e99e353010b70d6bbd872c50ce891bed03ab1bbc5c5 ## Errors -->
+<!-- translation-source-sha256: 873d1b8e77e8bd9f91bfbf3bf3b626c35729719111615366ee60aeeab7dcf21e ## Errors -->
 
 <!-- translation-source-sha256: 8ae89817b16c25868b3a33ebd10d60695c312cb82bf517b25aef2b73b85182c8 ## Playground -->
 

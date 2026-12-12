@@ -1336,6 +1336,7 @@ The gateway error body has the OpenAI shape: `{"error":{"message":"…","type":"
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `agent session did not accept the stream within 5s`) | The node's session did not accept the stream within the 5-second budget (opening it on that session's control or data lane timed out). **Retryable**. Usually right after an agent reconnect; it also happens when a session is stuck without any reconnect |
 | 503 + `Retry-After: 2` | `DATA_LANE_UNAVAILABLE` (`message` contains `data lane closed under an open stream`) | The data lane disconnected after the request reached the node but before a response arrived. **Retryable**. If it disconnects after the response starts, the client receives a truncated response |
 | 503 + `Retry-After: 2` | `PD_PREFILL_UNAVAILABLE` | The PD deployment has no available prefill instance |
+| 503 | `PD_DECODE_UNAVAILABLE` | The PD deployment's prefill instances are running, but no decode instance can take requests; look at the deployment's decode instances |
 | 502 | `UPSTREAM_UNAVAILABLE` | The tunnel or connection to the engine failed. Check node connectivity and engine logs |
 | 413 | `REQUEST_TOO_LARGE` | Exceeds `--proxy-max-body-bytes` (default: 256 MiB) |
 
@@ -1764,7 +1765,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
 
-<!-- translation-source-sha256: 47217fc2724181924cb3f2b10bc637f8222a5512c81e00d6f347ac22e221f005 ## Gateway Returns 401, 404, or 503 -->
+<!-- translation-source-sha256: e28fd40953ca7c1b519053a88e87909f6524d61f5a02eba50972aa4877c86ab7 ## Gateway Returns 401, 404, or 503 -->
 
 <!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
 

@@ -5,6 +5,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -174,6 +175,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
+	// prefillAwake: a PD deployment has a prefill instance running and awake.
+	// With no decode instance to answer, that is what the refusal says.
+	prefillAwake := false
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -193,6 +197,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 				pd.noteAsleep(&in)
 			}
 			continue
+		}
+		if pd != nil && in.State == proto.InstRunning && in.Role == pdmode.RolePrefill {
+			prefillAwake = true
 		}
 		if in.State == proto.InstRunning && !in.Headless && in.APIPort > 0 {
 			node, err := p.store.NodeByID(in.NodeID)
@@ -278,6 +285,13 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	// send them to the deployment, which shows nothing wrong.
 	if nodeOffline && !p.anyOnline(candidates) {
 		return target{}, refuse(ErrorModelNodeOffline, map[string]any{"model": modelName}), false
+	}
+	// A PD deployment's prefill instances run and nothing else explains the
+	// refusal: what is missing is a decode instance, which the deployment's
+	// own page shows (failed, starting or leaving). "Not ready" would send
+	// the caller to the nodes, which are fine (GWKS-1115).
+	if prefillAwake {
+		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
 	}
 	return target{}, refuse(ErrorModelNotReady, map[string]any{"model": modelName}), false
 }
