@@ -175,9 +175,9 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
-	// prefillAwake: a PD deployment has a prefill instance running and awake.
-	// With no decode instance to answer, that is what the refusal says.
-	prefillAwake := false
+	// decodeLive: a PD deployment has a decode instance that is running or on
+	// its way to it (pending, pulling, starting, optimizing).
+	decodeLive := false
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -198,8 +198,8 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 			}
 			continue
 		}
-		if pd != nil && in.State == proto.InstRunning && in.Role == pdmode.RolePrefill {
-			prefillAwake = true
+		if pd != nil && in.Role == pdmode.RoleDecode && proto.InstanceFillsReplica(in.State) {
+			decodeLive = true
 		}
 		if in.State == proto.InstRunning && !in.Headless && in.APIPort > 0 {
 			node, err := p.store.NodeByID(in.NodeID)
@@ -286,11 +286,15 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	if nodeOffline && !p.anyOnline(candidates) {
 		return target{}, refuse(ErrorModelNodeOffline, map[string]any{"model": modelName}), false
 	}
-	// A PD deployment's prefill instances run and nothing else explains the
-	// refusal: what is missing is a decode instance, which the deployment's
-	// own page shows (failed, starting or leaving). "Not ready" would send
-	// the caller to the nodes, which are fine (GWKS-1115).
-	if prefillAwake {
+	// A PD deployment has a prefill instance serving - running, awake, on a
+	// connected node and not draining (pd.prefill, after withoutUnroutable) -
+	// and no decode instance running, starting or waking: what is missing is
+	// a decode instance, which the deployment's own page shows (failed,
+	// stopped or leaving). "Not ready" would send the caller to wait for a
+	// start that is not coming (GWKS-1115). A decode instance still starting
+	// is an ordinary start and stays not ready; a sleeping or waking one was
+	// answered as asleep above.
+	if pd != nil && len(pd.prefill) > 0 && !decodeLive {
 		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
 	}
 	return target{}, refuse(ErrorModelNotReady, map[string]any{"model": modelName}), false
