@@ -127,7 +127,17 @@ func TestNativeAJoinWaitsThroughEitherGrantWhileTheMemberListChanges(t *testing.
 		if err := db.Model(&store.ClusterAdmission{}).Where("key_fingerprint = ?", f.keys[2]).UpdateColumn("material_grant_sequence", int64(math.MaxInt64)).Error; err != nil {
 			t.Fatal(err)
 		}
-		ready, checks, err := f.joinThroughProof(t, ctx, 0, nil, func(checks int) error {
+		// A row that is never repaired keeps the join waiting until its
+		// deadline, which names the key the grant refused.
+		bounded, stop := context.WithTimeout(ctx, 10*time.Second)
+		ready, checks, err := f.joinThroughProof(t, bounded, 0, nil, nil)
+		stop()
+		code, params := product(err)
+		if ready || len(checks) < 2 || code != messages.ErrorClusterJoinMaterialsCheckPending || params["stage"] != "membership_grant" ||
+			params["cause_class"] != "admission_rejected" || params["refused_key"] != f.keys[2] {
+			t.Fatalf("a row never repaired: ready=%v after %d checks, %s %v (%v)", ready, len(checks), code, params, err)
+		}
+		ready, checks, err = f.joinThroughProof(t, ctx, 0, nil, func(checks int) error {
 			if checks != 2 {
 				return nil
 			}

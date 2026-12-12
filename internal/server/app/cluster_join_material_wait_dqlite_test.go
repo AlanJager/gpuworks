@@ -5,6 +5,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"database/sql/driver"
 	"errors"
 	"fmt"
 	"os"
@@ -423,6 +424,71 @@ func TestAJoinWaitsThroughAGrantTheDatabaseDidNotAnswer(t *testing.T) {
 		if got || *calls != 1 || !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsNotReady ||
 			product.Params()["stage"] != "membership_grant" || !errors.Is(err, store.ErrClusterAdmissionRejected) {
 			t.Fatalf("ready=%v after %d checks, %v", got, *calls, err)
+		}
+	})
+}
+
+// GWKS-453 review: a join that waited until its deadline at a step that
+// names no source said only the step. A damaged admission row of another
+// member, which the grant refuses by that member's key, and a failure
+// response from the leader both keep a join waiting for its whole deadline,
+// and neither the error nor the log said which. The failure now carries the
+// class of what the last check that waited stopped on and, for another
+// member's refusal, the key; a check the deadline cut short adds nothing of
+// its own.
+func TestAJoinThatRunsOutNamesWhatItWaitedOn(t *testing.T) {
+	saved := joinMaterialRetry
+	joinMaterialRetry = time.Millisecond
+	t.Cleanup(func() { joinMaterialRetry = saved })
+	stopAt := func(stage candidateProofFailureStage, cause error, result error) func(context.Context) (bool, error) {
+		return func(ctx context.Context) (bool, error) {
+			recordCandidateProofStage(ctx, stage, cause)
+			return false, result
+		}
+	}
+	for _, tc := range []struct {
+		name       string
+		check      func(context.Context) (bool, error)
+		stage      string
+		class      string
+		refusedKey string
+	}{
+		{"a grant that refused another member's key", stopAt(proofStageMembershipGrant, &store.ClusterAdmissionRefusal{Key: "another-member-key"}, nil), "membership_grant", "admission_rejected", "another-member-key"},
+		{"a closing grant with a failure response", stopAt(proofStageClosingGrant, dqlitedriver.Error{Code: dqlitedriver.ErrBusy, Message: "database is locked"}, nil), "closing_grant", "interrupted_response", ""},
+		{"a closing grant that found a member changed", stopAt(proofStageClosingGrant, nil, nil), "closing_grant", "member_changed", ""},
+		{"a connection lost under a grant", stopAt(proofStageClosingGrant, driver.ErrBadConn, context.DeadlineExceeded), "closing_grant", "bad_connection", ""},
+		{"too few members", stopAt(proofStageMembershipTooSmall, nil, nil), "membership_too_small", "none", ""},
+		{"replicas not installed yet", stopAt(proofStageInstalledPaths, fmt.Errorf("%w: batch-files", errMaterialNotInstalled), nil), "installed_paths", "not_installed", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+			defer cancel()
+			_, err := awaitJoinedMaterialsWith(ctx, tc.check)
+			var product *messages.ProductError
+			if !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsCheckPending {
+				t.Fatalf("%v, want CLUSTER_JOIN_MATERIALS_CHECK_PENDING", err)
+			}
+			params := product.Params()
+			key, named := params["refused_key"]
+			if params["stage"] != tc.stage || params["cause_class"] != tc.class || named != (tc.refusedKey != "") || (named && key != tc.refusedKey) {
+				t.Fatalf("params %v, want stage %s, cause_class %s, refused_key %q", params, tc.stage, tc.class, tc.refusedKey)
+			}
+		})
+	}
+
+	t.Run("a check the deadline cut short names nothing", func(t *testing.T) {
+		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
+		defer cancel()
+		_, err := awaitJoinedMaterialsWith(ctx, func(ctx context.Context) (bool, error) {
+			<-ctx.Done()
+			return false, ctx.Err()
+		})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorClusterJoinMaterialsCheckPending {
+			t.Fatalf("%v, want CLUSTER_JOIN_MATERIALS_CHECK_PENDING", err)
+		}
+		if _, named := product.Params()["cause_class"]; named {
+			t.Fatalf("params %v name a cause for a check that never stopped on one", product.Params())
 		}
 	})
 }

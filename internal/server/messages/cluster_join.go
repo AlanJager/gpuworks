@@ -11,8 +11,11 @@ const (
 	ErrorClusterJoinMaterialsPending = "CLUSTER_JOIN_MATERIALS_PENDING"
 	// ErrorClusterJoinMaterialsCheckPending: the join ran out of time after
 	// {waited_s} s while its material check still waited at {stage}, a step
-	// that names no source (too few members seen, nothing published yet, or
-	// no answer).
+	// that names no source (too few members seen, nothing published yet,
+	// received replicas not installed yet, or no answer). When a check waited, {cause_class} is the lower_snake class
+	// of what the last one stopped on, and {refused_key} the key fingerprint
+	// of another member whose admission its grant refused; both are absent
+	// otherwise and are not part of the text.
 	ErrorClusterJoinMaterialsCheckPending = "CLUSTER_JOIN_MATERIALS_CHECK_PENDING"
 	// ErrorClusterJoinMaterialsNotReady: the joining member's material check
 	// stopped at {stage} with an answer that waiting does not change.
