@@ -836,11 +836,11 @@ In a control-plane cluster a member that does not lead, observes a leader, and h
 
 ## ADR 0107
 
-Commands that open the main database outside serve (`migrate`, `reset-password`, the `plugin` subcommands, extra commands, the uninstall checklist) open it with the backend the build serves (`app.ServingBackend`): a replicated database only as an existing single member, never a new one, refused while the server runs, and with root dropping only the database process to the database's owner; `store.OpenWith` never creates a SQLite file beside a replicated database; three reason codes for the uninstall checklist
+Commands that open the main database outside serve (`migrate`, `reset-password`, the `plugin` subcommands, extra commands, the uninstall checklist) open it with the backend the build serves (`app.ServingBackend`): a replicated database only as an existing single member, never a new one, refused while the server runs, and with root dropping only the database process to the database's owner; `store.OpenWith` never creates a SQLite file beside a replicated database; a `server.database` the uninstall checklist cannot read always carries a reason code
 
 [Decision record](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653)
+**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653); amended (2026-12-12): the SQLite checklist snapshot is retried within its 10-second limit when it meets a write (up to 5 times), every `unknown` of `server.database` carries a code, and the values go in the item's `params` (GWKS-1056)
 
 ## ADR 0108
 
@@ -1320,7 +1320,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 2b126ce8d86453cc8fa75012b392a4a8a622e5c288a4b66a303ac4090cc95c0e ## ADR 0106 -->
 
-<!-- translation-source-sha256: 8121de19d05b29d05c8682deafdcef3dbbba0bc8363a2490406b90572877b1f5 ## ADR 0107 -->
+<!-- translation-source-sha256: 78eb543a708e350d382a4eefa9e1223d4bd6ab91097557ae58e843c78cb4e87b ## ADR 0107 -->
 
 <!-- translation-source-sha256: adfbb851eaaaceecce6fff5b2bd9172d88d92fc9648214749755684482fd4417 ## ADR 0108 -->
 
