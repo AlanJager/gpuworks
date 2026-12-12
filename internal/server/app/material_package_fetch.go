@@ -106,20 +106,20 @@ func fetchMaterialPackage(ctx context.Context, dataDir string, st *store.Store, 
 // in their order, for a caller that reads no database: a joining member asks
 // the members its baseline names (ADR 0148 decision 7).
 func fetchMaterialPackageFrom(ctx context.Context, dataDir string, bundle *enrollmentBundle, self uint64, members []store.ClusterTransportMember, digest string) error {
-	return askMembersForPackage(ctx, self, members, func(ctx context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
+	return askMembersInTurn(ctx, self, members, func(ctx context.Context, member store.ClusterTransportMember) (materialHolderAnswer, error) {
 		return askMaterialHolder(ctx, bundle, member, materialPackagePath, digest, catalogasset.MaxPackageBytes, func(body io.Reader, _ int64) error {
 			return installFetchedMaterialPackage(ctx, dataDir, digest, body)
 		})
 	})
 }
 
-// askMembersForPackage asks each member other than self in turn until one
+// askMembersInTurn asks each member other than self in turn until one
 // of ask's calls succeeds, and otherwise answers the outcome of ADR 0148
 // decision 8 from what each member's answer amounted to: no verdict, a
 // coded refusal, or not held (a *materialNotHeldError, which is
 // errMaterialNotHeld, with each member asked and why it did not count). A
 // member with no material endpoint is unreachable.
-func askMembersForPackage(ctx context.Context, self uint64, members []store.ClusterTransportMember, ask func(context.Context, store.ClusterTransportMember) (materialHolderAnswer, error)) error {
+func askMembersInTurn(ctx context.Context, self uint64, members []store.ClusterTransportMember, ask func(context.Context, store.ClusterTransportMember) (materialHolderAnswer, error)) error {
 	var tried []string
 	var answers []materialHolderAnswer
 	for _, member := range members {

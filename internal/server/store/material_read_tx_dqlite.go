@@ -65,6 +65,13 @@ func (t *MaterialReadTx) BatchFileDigestsAcrossTenants(ctx context.Context) ([]B
 	return t.store.BatchFileDigestsAcrossTenants(ctx)
 }
 
+// AdmittedMaterialManifests is Store.AdmittedMaterialManifests in the
+// snapshot: the trust-root pointers a baseline reads with its wanted set
+// (ADR 0148 decision 8).
+func (t *MaterialReadTx) AdmittedMaterialManifests(ctx context.Context, clusterID string) ([]MaterialManifestRecord, error) {
+	return t.store.AdmittedMaterialManifests(ctx, clusterID)
+}
+
 // MaterialHoldersWithPrefix is Store.MaterialHoldersWithPrefix in the
 // snapshot.
 func (t *MaterialReadTx) MaterialHoldersWithPrefix(ctx context.Context, prefix string) ([]MaterialHolder, error) {

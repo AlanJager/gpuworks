@@ -143,3 +143,24 @@ func (a *App) materialWantedGapsObserved(now time.Time, gaps []materialWantedGap
 			"unresolved_for", now.Sub(since).Round(time.Second).String())
 	}
 }
+
+// materialConsumerDiffersObserved reports this member's files at material
+// paths that hold other bytes than the rows that name them: they are never
+// replaced, so they stay missing until an operator removes them. It reports
+// at the start of a run and then at most once per materialPendingReportEvery
+// (ADR 0148 decision 8).
+func (a *App) materialConsumerDiffersObserved(now time.Time, differs []materialMissing) {
+	report, ended, since := a.materialConsumerDiffers.observe(now, len(differs))
+	if a.log == nil {
+		return
+	}
+	if ended {
+		a.log.Info("this member's files at material paths match the rows that name them again", "differed_for", now.Sub(since).Round(time.Second).String())
+		return
+	}
+	if report {
+		first := differs[0]
+		a.log.Warn("this member's files at material paths differ from the rows that name them; they are not replaced and stay missing until removed",
+			"files", len(differs), "class", first.Item.Class, "path", first.Item.Path, "err", first.Err, "differs_for", now.Sub(since).Round(time.Second).String())
+	}
+}

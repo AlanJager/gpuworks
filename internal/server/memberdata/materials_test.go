@@ -11,8 +11,9 @@ import (
 // holdErr (a hold short of a majority), Fetch with fetchErr (no reachable
 // holder, or a holder with other bytes). It records each call.
 type recordingHolder struct {
-	holdErr, fetchErr error
-	holds, fetches    []call
+	holdErr, fetchErr     error
+	holds, fetches, keeps []call
+	packages              []string
 }
 
 type call struct {
@@ -26,6 +27,22 @@ func (h *recordingHolder) Hold(ctx context.Context, digest, path string, size in
 	}
 	h.holds = append(h.holds, call{digest, path, size})
 	return h.holdErr
+}
+
+func (h *recordingHolder) Keep(ctx context.Context, digest, path string, size int64) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	h.keeps = append(h.keeps, call{digest, path, size})
+	return h.holdErr
+}
+
+func (h *recordingHolder) FetchPackage(ctx context.Context, digest string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	h.packages = append(h.packages, digest)
+	return h.fetchErr
 }
 
 func (h *recordingHolder) Fetch(ctx context.Context, digest string, size int64, path string) error {
@@ -56,7 +73,7 @@ func TestPutAnswersTheReferenceOnceAMajorityHoldsTheBytes(t *testing.T) {
 	if got := ref.String(); got != "artifact://"+digestA || strings.Contains(got, "/data") {
 		t.Fatalf("ref.String() = %q, want artifact://<digest> with no path", got)
 	}
-	named, err := m.Put(t.Context(), ClassBenchmarkInput, Content{Path: "/x/tokenizer-0123456789abcdef.json", SHA256: digestA, Size: 1, Name: "tokenizer-0123456789abcdef.json"})
+	named, err := m.Keep(t.Context(), ClassBenchmarkInput, Content{Path: "/x/tokenizer-0123456789abcdef.json", SHA256: digestA, Size: 1, Name: "tokenizer-0123456789abcdef.json"})
 	if err != nil || named.String() != "artifact://tokenizer-0123456789abcdef.json" {
 		t.Fatalf("named ref = %q, %v", named.String(), err)
 	}
@@ -85,9 +102,15 @@ func TestASingleServerHoldsEverythingItself(t *testing.T) {
 		if m.Replicated() {
 			t.Fatal("a single server reports replicated material")
 		}
-		ref, err := m.Put(t.Context(), ClassModelLogo, Content{Path: "/p", SHA256: digestA, Size: 3})
+		ref, err := m.Keep(t.Context(), ClassModelLogo, Content{Path: "/p", SHA256: digestA, Size: 3})
 		if err != nil || ref.SHA256 != digestA {
+			t.Fatalf("Keep on a single server = %+v, %v", ref, err)
+		}
+		if ref, err := m.Put(t.Context(), ClassBatchFile, Content{Path: "/p", SHA256: digestA, Size: 3}); err != nil || ref.SHA256 != digestA {
 			t.Fatalf("Put on a single server = %+v, %v", ref, err)
+		}
+		if err := m.FetchPackage(t.Context(), Ref{Class: ClassCatalogPackage, SHA256: digestA}); !errors.Is(err, ErrNotHeld) {
+			t.Fatalf("FetchPackage on a single server = %v, want ErrNotHeld", err)
 		}
 		if err := m.Fetch(t.Context(), ref, "/q"); !errors.Is(err, ErrNotHeld) {
 			t.Fatalf("Fetch on a single server = %v, want ErrNotHeld", err)
@@ -106,6 +129,8 @@ func TestPutRefusesWhatIsNotContentOfAClass(t *testing.T) {
 		{"master secret", ClassMasterSecret, Content{Path: "/p", SHA256: digestA, Size: 1}},
 		{"member identity", ClassMemberIdentity, Content{Path: "/p", SHA256: digestA, Size: 1}},
 		{"unknown class", Class("plugin-package"), Content{Path: "/p", SHA256: digestA, Size: 1}},
+		{"a kept class", ClassModelLogo, Content{Path: "/p", SHA256: digestA, Size: 1}},
+		{"a trust root", ClassAgentOverride, Content{Path: "/p", SHA256: digestA, Size: 1}},
 		{"no class", "", Content{Path: "/p", SHA256: digestA, Size: 1}},
 		{"short digest", ClassBatchFile, Content{Path: "/p", SHA256: "abc", Size: 1}},
 		{"upper-case digest", ClassBatchFile, Content{Path: "/p", SHA256: strings.ToUpper(digestA), Size: 1}},
@@ -157,5 +182,57 @@ func TestFetchAsksForTheReferencedBytes(t *testing.T) {
 	}
 	if len(h.fetches) != 2 {
 		t.Fatalf("an invalid reference reached the holder: %+v", h.fetches)
+	}
+}
+
+// Every data-tier class can be fetched by a member that lacks it, and that
+// holds for a class added later (ADR 0148 decision 5): walking the
+// registry, a class of single files goes through Fetch, and Keep unless it
+// is a batch file, which is put; a package class goes through FetchPackage
+// by its package digest and not through Fetch. A trust root goes through
+// none of them: it is copied by its manifest.
+func TestEveryDataClassIsFetchedThroughMaterials(t *testing.T) {
+	covered := 0
+	for _, class := range MaterialClasses() {
+		tier, _ := TierOf(class)
+		receive, _ := ReceiveOf(class)
+		h := &recordingHolder{}
+		m := NewMaterials(h)
+		ref := Ref{Class: class, Name: digestA, SHA256: digestA, Size: 7}
+		content := Content{Path: "/data/x", SHA256: digestA, Size: 7}
+		fetchErr := m.Fetch(t.Context(), ref, "/data/y")
+		packageErr := m.FetchPackage(t.Context(), ref)
+		_, keepErr := m.Keep(t.Context(), class, content)
+		_, putErr := m.Put(t.Context(), class, content)
+		switch {
+		case tier == TierData && receive == ReceiveFile:
+			covered++
+			if fetchErr != nil || len(h.fetches) != 1 || h.fetches[0] != (call{digestA, "/data/y", 7}) {
+				t.Errorf("%s: Fetch = %v, fetches %+v", class, fetchErr, h.fetches)
+			}
+			if packageErr == nil || len(h.packages) != 0 {
+				t.Errorf("%s: a file class was fetched as a package", class)
+			}
+			kept, put := class != ClassBatchFile, class == ClassBatchFile
+			if (keepErr == nil) != kept || (len(h.keeps) == 1) != kept || (putErr == nil) != put || (len(h.holds) == 1) != put {
+				t.Errorf("%s: Keep = %v (%d), Put = %v (%d)", class, keepErr, len(h.keeps), putErr, len(h.holds))
+			}
+		case tier == TierData:
+			covered++
+			if packageErr != nil || len(h.packages) != 1 || h.packages[0] != digestA {
+				t.Errorf("%s: FetchPackage = %v, packages %v", class, packageErr, h.packages)
+			}
+			if fetchErr == nil || keepErr == nil || putErr == nil || len(h.fetches)+len(h.keeps)+len(h.holds) != 0 {
+				t.Errorf("%s: a package class went through Fetch, Keep or Put", class)
+			}
+		default:
+			if fetchErr == nil || packageErr == nil || keepErr == nil || putErr == nil || len(h.fetches)+len(h.packages)+len(h.keeps)+len(h.holds) != 0 {
+				t.Errorf("%s: a trust root went through Materials", class)
+			}
+		}
+	}
+	// Today's seven data classes; a new one raises the count with it.
+	if covered != 7 {
+		t.Fatalf("covered %d data classes, want the registry's 7", covered)
 	}
 }
