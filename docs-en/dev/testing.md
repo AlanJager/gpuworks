@@ -35,6 +35,15 @@ Before committing, also run `go test -race` for relevant packages, perform compi
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
 
+A server started by `internal/testenv` sends nothing off the machine: the distribution channel (update checks, notices, catalog updates), the
+usage report of the user experience improvement program and the community image browser all go through the harness's own transport
+(`testenv.Outside`, injected as `app.Config.OutsideTransport`). It serves, in process and the way an object store's public endpoint does, a
+distribution channel signed with a test key (`Env.Outside()` can publish catalogs to it); a request for any other host is refused and its address
+recorded, and the case fails for it at teardown.
+Tests in `internal/server/api` build `Deps` themselves: the default channel and the default community browser a `Deps` without `Outside` falls back to
+are replaced in that package's `TestMain` by a transport that refuses and records, so any case that reaches them fails the whole package with the
+addresses listed; a case that reads the channel serves a local one with `newTestChannel`.
+
 Server and agent logs from `internal/testenv` are discarded by default. `GPUWORKS_TESTENV_LOG=<path>` writes all of them to a file;
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` keeps only those of failed cases: each case keeps its last 1 MiB in memory, written as
 `<dir>/<case name>.log` when it fails and dropped when it passes. GitLab's `core-l3` enables the latter; when `core-l2`/`core-l3` fail they also
@@ -555,7 +564,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
 
-<!-- translation-source-sha256: fbb4319ad988423e013b6443c01a4c4e26a9f5412fcd62dbd4fca719329ba2dd ## L1–L4 -->
+<!-- translation-source-sha256: 6e2cedd6f264dd1b23ff2534d89acae9bf971b33eed4ab9e02308251bab4761e ## L1–L4 -->
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 

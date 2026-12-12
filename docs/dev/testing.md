@@ -35,6 +35,12 @@ make test-coverage-report
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。
 
+`internal/testenv` 起的 server 不向本机以外发请求：发布通道（更新检查、公告、目录更新）、用户体验改进计划的上报和社区镜像浏览都走
+harness 自己的传输（`testenv.Outside`，经 `app.Config.OutsideTransport` 注入）。它在进程内按对象存储公开端点的样子提供一个用测试密钥
+签名的发布通道（`Env.Outside()` 可以往里发布目录）；发往其他任何主机的请求一律拒绝并记下地址，用例收尾时据此判失败。
+`internal/server/api` 的测试直接构造 `Deps`：没有设置 `Outside` 时回落到的默认通道和默认社区浏览器，在该包的 `TestMain` 里换成
+拒绝并记录的传输，任何用例碰到它们，整个包失败并列出地址；要读通道的用例用 `newTestChannel` 提供本机通道。
+
 `internal/testenv` 起的 server/agent 日志默认丢弃。`GPUWORKS_TESTENV_LOG=<path>` 全量写入文件；
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` 只保留失败用例的日志：每个用例在内存里留最后 1 MiB，失败时写成
 `<dir>/<用例名>.log`，通过就丢弃。GitLab 的 `core-l3` 开启后者；`core-l2`/`core-l3` 失败时还把内层 dockerd
