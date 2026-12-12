@@ -59,6 +59,25 @@ func TestTargetProfilePublishesKVKeysWhereTheLaunchGateAllowsThem(t *testing.T) 
 			t.Errorf("%s: kv_offloading_size published = %v, want %v", vendor, got, want)
 		}
 	}
+	// A vendor string the platform does not recognise is not "no target
+	// yet": the gate refuses the tiers there, so the profile publishes none
+	// of them and lists no backend, by the same predicate (kvBackendRunsOn).
+	for _, vendor := range []string{"voodoo", " voodoo "} {
+		profile, err := ProfileForTarget(EngineVLLM, vendor)
+		if err != nil {
+			t.Fatal(err)
+		}
+		gate := validateKVBackendTarget(EngineVLLM, requestedTopology{nodes: 1}, Params{Vendor: vendor, Quick: LaunchConfig{KVOffloadingSize: 8}})
+		published := slices.Contains(profile.QuickFormKeys, "kv_offloading_size")
+		if gate == nil || published || len(profile.KVBackends) != 0 {
+			t.Errorf("vendor %q: gate=%v, tier key published=%v, kv_backends=%v; want refused, unpublished, none", vendor, gate, published, profile.KVBackends)
+		}
+	}
+	// Blank is no target yet, for the gate and the profile alike.
+	blank, _ := ProfileForTarget(EngineVLLM, "  ")
+	if gate := validateKVBackendTarget(EngineVLLM, requestedTopology{nodes: 1}, Params{Vendor: "  ", Quick: LaunchConfig{KVOffloadingSize: 8}}); gate != nil || !slices.Contains(blank.QuickFormKeys, "kv_offloading_size") || len(blank.KVBackends) == 0 {
+		t.Errorf("a blank vendor: gate=%v, profile keys published=%v", gate, slices.Contains(blank.QuickFormKeys, "kv_offloading_size"))
+	}
 	// The dictionary itself is not narrowed: the request without a target and
 	// the next target's profile still carry every key.
 	any, _ := ProfileForEngine(EngineVLLM)
