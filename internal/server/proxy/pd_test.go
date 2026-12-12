@@ -30,13 +30,16 @@ import (
 type portHub struct {
 	mu     sync.Mutex
 	routes map[string]string // "127.0.0.1:port" -> upstream address
-	// offline says the agents have no session: no node is online.
-	offline bool
+	// offline are the nodes whose agent has no session.
+	offline map[string]bool
 }
 
-func (h *portHub) setOffline(offline bool) {
+func (h *portHub) setOffline(nodes ...string) {
 	h.mu.Lock()
-	h.offline = offline
+	h.offline = map[string]bool{}
+	for _, node := range nodes {
+		h.offline[node] = true
+	}
 	h.mu.Unlock()
 }
 
@@ -49,10 +52,10 @@ func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn,
 	}
 	return net.Dial("tcp", addr)
 }
-func (h *portHub) Online(string) bool {
+func (h *portHub) Online(node string) bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return !h.offline
+	return !h.offline[node]
 }
 func (*portHub) Reconnecting(string) bool { return false }
 
