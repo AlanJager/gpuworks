@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Duplicate finds a key stated twice in one object of raw, read against t,
+// DuplicateRequestField finds a key stated twice in one object of raw, read against t,
 // the type the value decodes into, and answers the path of its second
 // statement. A struct's keys are matched case-insensitively, as
 // encoding/json matches them, so "tp" and "TP" are the same field; a map's

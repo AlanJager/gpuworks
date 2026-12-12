@@ -27,7 +27,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Error is a key or a value of a JSON value the target type refuses. Field
+// RequestFieldError is a key or a value of a JSON value the target type refuses. Field
 // is its path: object keys joined by ".", array elements as "[i]"
 // (deployment.wake_on_request, roles.prefill.units[0].gpus). Expected is the
 // JSON type the target type takes there, for a value of the wrong type.
@@ -91,7 +91,7 @@ func (e RequestFieldError) Params() map[string]any {
 	return params
 }
 
-// Decode decodes raw into dest. refused is a key or value refused by its path
+// DecodeRequest decodes raw into dest. refused is a key or value refused by its path
 // (field); err is raw that is not one JSON value. strict refuses undeclared
 // and duplicated keys; without it (an agent's body) they are read as
 // encoding/json reads them.
@@ -99,7 +99,7 @@ func DecodeRequest(raw []byte, dest any, strict bool) (field RequestFieldError, 
 	return DecodeRequestAt(raw, dest, strict, "")
 }
 
-// DecodeAt is Decode for a value that sits at path root inside a larger
+// DecodeRequestAt is DecodeRequest for a value that sits at path root inside a larger
 // request (container_overrides): the paths it reports start there.
 func DecodeRequestAt(raw []byte, dest any, strict bool, root string) (field RequestFieldError, refused bool, err error) {
 	if err := DecodeRequestValue(raw, dest, strict); err != nil {
@@ -109,7 +109,7 @@ func DecodeRequestAt(raw []byte, dest any, strict bool, root string) (field Requ
 		return RequestFieldError{}, false, err
 	}
 	// encoding/json keeps the last of a key stated twice; a strict value is
-	// refused instead (Duplicate).
+	// refused instead (DuplicateRequestField).
 	if strict {
 		if path, found := duplicateAt(raw, reflect.TypeOf(dest), root); found {
 			return RequestFieldError{Field: path, Duplicate: true}, true, nil
@@ -118,8 +118,8 @@ func DecodeRequestAt(raw []byte, dest any, strict bool, root string) (field Requ
 	return RequestFieldError{}, false, nil
 }
 
-// DecodeValue decodes raw, which must be exactly one JSON value, into dest;
-// strict refuses a key dest does not declare. It names no path (Decode does).
+// DecodeRequestValue decodes raw, which must be exactly one JSON value, into dest;
+// strict refuses a key dest does not declare. It names no path (DecodeRequest does).
 func DecodeRequestValue(raw []byte, dest any, strict bool) error {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	if strict {
@@ -138,7 +138,7 @@ func DecodeRequestValue(raw []byte, dest any, strict bool) error {
 }
 
 // tokenDecoder reads raw token by token with numbers kept as written: the one
-// decoder the checks beside DecodeValue build (Duplicate).
+// decoder the checks beside DecodeRequestValue build (DuplicateRequestField).
 func tokenDecoder(raw []byte) *json.Decoder {
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
@@ -307,14 +307,14 @@ func walkJSONFields(doc any, t reflect.Type, path string, unknown bool) (Request
 	return RequestFieldError{}, false
 }
 
-// Field is one JSON key a struct decodes: the Go type it decodes into, and
+// RequestField is one JSON key a struct decodes: the Go type it decodes into, and
 // whether it is tagged ",string".
 type RequestField struct {
 	Type   reflect.Type
 	Quoted bool
 }
 
-// Fields are the JSON keys a struct decodes, by name.
+// RequestFields are the JSON keys a struct decodes, by name.
 type RequestFields map[string]RequestField
 
 // names are the keys the struct takes, sorted.
@@ -395,7 +395,7 @@ func (f RequestFields) Lookup(key string) (RequestField, bool) {
 	return RequestField{}, false
 }
 
-// FieldsOf lists the JSON names a struct decodes, with the fields of untagged
+// RequestFieldsOf lists the JSON names a struct decodes, with the fields of untagged
 // embedded structs promoted as encoding/json promotes them.
 func RequestFieldsOf(t reflect.Type) RequestFields {
 	out := RequestFields{}
@@ -440,7 +440,7 @@ func sortedKeys(object map[string]any) []string {
 	return keys
 }
 
-// JoinPath is the path of key inside the object at path.
+// JoinRequestPath is the path of key inside the object at path.
 func JoinRequestPath(path, key string) string {
 	if path == "" {
 		return key
@@ -455,7 +455,7 @@ func pathOrBody(path string) string {
 	return path
 }
 
-// TypeName is the JSON type a Go type decodes from.
+// RequestTypeName is the JSON type a Go type decodes from.
 func RequestTypeName(t reflect.Type) string {
 	if t == nil {
 		return ""
