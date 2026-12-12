@@ -326,16 +326,22 @@ func TestQueryVendorCLIMarksTheCLISlowWhenACallersWaitRunsOut(t *testing.T) {
 		t.Fatal("the caller's wait ran out and the CLI is not slow when it returns")
 	}
 
-	// The next query to finish decides again: a quick one clears the mark.
-	// It gets ten times the caller's wait to finish in on a loaded machine.
-	forget()
-	QueryVendorCLI(t.Context(), name, "q")
-	waitIdle(t, name)
+	// The next query of the binary to finish decides again, by how long it
+	// ran. Callers now wait a minute, so the fake CLI, which answers at
+	// once, is quick however loaded the machine is: the mark is cleared.
 	vendorQueries.Lock()
-	took := vendorQueries.binaries[name].lastTook
+	vendorCLITimeout = time.Minute
+	stillSlow := vendorCLISlowLocked(name)
 	vendorQueries.Unlock()
-	if slow := VendorCLISlow(name); slow != (took > vendorCLITimeout) {
-		t.Fatalf("after a query that took %s the CLI is slow=%v", took, slow)
+	if !stillSlow {
+		t.Fatal("the mark of an outwaited caller went before any query finished")
+	}
+	forget()
+	if out, err := QueryVendorCLI(t.Context(), name, "q"); err != nil || out != "answer 1\n" {
+		t.Fatalf("the quick query: out=%q err=%v", out, err)
+	}
+	if VendorCLISlow(name) {
+		t.Fatal("a query that finished within the wait must clear the slow mark")
 	}
 }
 
