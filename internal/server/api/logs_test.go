@@ -250,3 +250,31 @@ func TestInstanceLogsNodeLongOfflineGivesNoRetryAfter(t *testing.T) {
 		t.Fatalf("online without a session here: Retry-After = %q, want 2", rec.Header().Get("Retry-After"))
 	}
 }
+
+// Opening the stream can wait several seconds for the agent. A node that was
+// long offline when the request came and registered during that wait is not
+// answered as gone: the row is read after the wait, and the answer says to
+// ask again.
+func TestInstanceLogsNodeBackDuringTheOpenGetsRetryAfter(t *testing.T) {
+	var h *apiHandlers
+	var node *store.Node
+	h, node = newLogtailHandlers(t, func(nodeUUID, ref string) (net.Conn, error) {
+		// The agent registers while the open waits, and the open still fails
+		// (its data lane is not attached yet).
+		if err := h.d.Store.SetNodeState(nodeUUID, store.NodeStateOnline); err != nil {
+			t.Error(err)
+		}
+		return nil, errors.New("data lane unavailable: " + nodeUUID)
+	})
+	if err := h.d.Store.SetNodeState(node.UUID, store.NodeStateOffline); err != nil {
+		t.Fatal(err)
+	}
+	long := time.Now().UTC().Add(-logStreamNodeAwayLimit - time.Minute)
+	if err := h.d.Store.DB().Model(&store.Node{}).Where("uuid = ?", node.UUID).Update("last_seen_at", long).Error; err != nil {
+		t.Fatal(err)
+	}
+	rec := serveInstanceLogs(h, "inst-logs")
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get("Retry-After") != "2" {
+		t.Fatalf("status = %d, Retry-After = %q, body %s; want 503 with Retry-After 2", rec.Code, rec.Header().Get("Retry-After"), rec.Body)
+	}
+}

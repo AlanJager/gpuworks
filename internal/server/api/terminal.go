@@ -362,6 +362,8 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 			msg := termServerMsg{Type: "exit", Code: &code, Reason: reason}
 			if reason == proto.TermExitInputFailed {
 				msg.Reason, msg.Cause = "", terminalInputFailed()
+				writeTermMsg(ctx, tw, msg)
+				return webterm.ReasonInputFailed
 			}
 			writeTermMsg(ctx, tw, msg)
 			return webterm.ReasonShellExited

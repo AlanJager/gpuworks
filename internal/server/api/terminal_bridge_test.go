@@ -270,14 +270,14 @@ func TestTerminalRevocationEndsTheSessionWhileTheBrowserStalls(t *testing.T) {
 // An agent whose pty took no more input ends the session with an exit frame
 // that says so (proto.TermExitInputFailed). The browser is told the shell's
 // side ended the session, as a coded cause, not that the connection to the
-// node was cut, and the audit records a shell exit (GWKS-798).
+// node was cut, and the audit records the input failure (GWKS-798).
 func TestTerminalInputFailureIsNotAnAgentDisconnect(t *testing.T) {
 	reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), always, func(stream net.Conn) {
 		_ = proto.WriteTermFrame(stream, proto.TermExit, proto.EncodeExit(-1, proto.TermExitInputFailed))
 		_ = stream.Close()
 	})
-	if reason != webterm.ReasonShellExited {
-		t.Fatalf("close reason = %q, want %q", reason, webterm.ReasonShellExited)
+	if reason != "input_failed" {
+		t.Fatalf("audited close reason = %q, want input_failed", reason)
 	}
 	if len(payloads) != 1 {
 		t.Fatalf("browser got %q", payloads)

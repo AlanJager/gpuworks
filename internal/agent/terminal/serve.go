@@ -97,7 +97,7 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	// because the shell exited, and pumpInput would still be blocked reading a
 	// stream the peer has not closed, so Serve would never report the exit.
 	inDone := make(chan error, 1)
-	go func() { inDone <- pumpInput(rw, sess) }()
+	go func() { inDone <- pumpInput(rw, sess, spec.writeInput) }()
 
 	select {
 	case <-outDone:
@@ -159,10 +159,6 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 // the shell's own exit before it ends the session itself.
 const ptyInputFailWait = time.Second
 
-// writeInput writes peer input to the session's pty; a variable so a test
-// can make the pty refuse it.
-var writeInput = func(sess *Session, p []byte) (int, error) { return sess.Write(p) }
-
 // ptyInputError is pumpInput's error for a pty that took no input, as
 // opposed to a stream from the peer that ended.
 type ptyInputError struct{ err error }
@@ -171,8 +167,12 @@ func (e *ptyInputError) Error() string { return "write terminal input to the pty
 func (e *ptyInputError) Unwrap() error { return e.err }
 
 // pumpInput copies peer frames into the pty until the stream ends, or the
-// pty takes no more input (ptyInputError).
-func pumpInput(r io.Reader, sess *Session) error {
+// pty takes no more input (ptyInputError). write, when not nil, takes the
+// input in place of the session's pty (Spec.writeInput).
+func pumpInput(r io.Reader, sess *Session, write func(*Session, []byte) (int, error)) error {
+	if write == nil {
+		write = func(sess *Session, p []byte) (int, error) { return sess.Write(p) }
+	}
 	fr := proto.NewTermFrameReader(r)
 	for {
 		f, err := fr.Next()
@@ -181,7 +181,7 @@ func pumpInput(r io.Reader, sess *Session) error {
 		}
 		switch f.Type {
 		case proto.TermData:
-			if _, err := writeInput(sess, f.Payload); err != nil {
+			if _, err := write(sess, f.Payload); err != nil {
 				return &ptyInputError{err: err}
 			}
 		case proto.TermResize:

@@ -3,7 +3,7 @@ import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { api, type InstanceEvent, type LogEntry } from "../api";
+import { api, useEventPayload, type InstanceEvent, type LogEntry } from "../api";
 import { ansiToSegments, decodeLogEvent, ReplayOverlap } from "./logStream";
 import { openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
 import { APIError, apiErrorText, apiResponseError, isGenericAPIErrorCode, productMessageText } from "../apiError";
@@ -64,6 +64,11 @@ export function LogStream({
   const [streamEnd, setStreamEnd] = useState<LiveStreamEnd | undefined>();
   // The server's own reason for refusing the stream, when it named one.
   const [streamRefusal, setStreamRefusal] = useState<APIError | undefined>();
+  // The server stopped the stream because the instance's node is offline;
+  // held until the stream opens again, across the attempts in between, so
+  // the listener for node changes is subscribed once.
+  const [nodeOffline, setNodeOffline] = useState(false);
+  useEffect(() => setNodeOffline(false), [uuid]);
   const [streamAttempt, setStreamAttempt] = useState(0);
   const preRef = useRef<HTMLPreElement>(null);
   const uuidRef = useRef(uuid);
@@ -182,13 +187,16 @@ export function LogStream({
       endEvent: "end",
       onState: (state, refusal, end) => {
         setStreamState(state);
+        if (state === "open") setNodeOffline(false);
         if (state !== "open") setStreamEnd(end);
         setStreamRefusal(undefined);
         // A refusal for a lost login signs the console out like any other answer.
         // Any other refusal the server gave a reason of its own for is shown with it.
         if (refusal) {
           void apiResponseError(refusal, "").then((err) => {
-            if (state === "failed" && refusal.status !== 401 && err instanceof APIError && !isGenericAPIErrorCode(err.code)) setStreamRefusal(err);
+            if (state !== "failed" || refusal.status === 401 || !(err instanceof APIError) || isGenericAPIErrorCode(err.code)) return;
+            setStreamRefusal(err);
+            if (err.code === "NODE_OFFLINE") setNodeOffline(true);
           });
         }
       },
@@ -272,6 +280,9 @@ export function LogStream({
             {"\n"}
           </>
         )}
+        {!historical && nodeOffline && (
+          <ResumeOnNodeChange onChange={() => setStreamAttempt((attempt) => attempt + 1)} />
+        )}
         {!historical && streamState !== "open" && (
           <>
             <SystemLine>
@@ -337,6 +348,18 @@ function systemLineText(event: InstanceEvent, t: TFunction<"deployments">, tComm
   const text = instanceEventText(t, tCommon, event);
   const summary = phaseSummaryText(event, t);
   return summary ? `${text} · ${summary}` : text;
+}
+
+// ResumeOnNodeChange is mounted while the live log is stopped because the
+// server said the instance's node is offline. The console's change stream
+// says when a node's state changed (not which node, for every account); the
+// log is then asked for once more, and the server answers as before if it
+// was another node. A routine status report is not a change of state.
+function ResumeOnNodeChange({ onChange }: { onChange: () => void }) {
+  useEventPayload("node", (event) => {
+    if (event.reason !== "status") onChange();
+  });
+  return null;
 }
 
 function SystemLine({ children }: { children: React.ReactNode }) {

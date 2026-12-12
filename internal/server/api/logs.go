@@ -40,6 +40,12 @@ func (a *apiHandlers) instanceLogs(w http.ResponseWriter, r *http.Request) {
 
 	conn, err := a.d.NodeStreams.OpenLogtail(r.Context(), node.UUID, uuid)
 	if err != nil {
+		// The open can wait several seconds for the agent's data lane: the
+		// node's row is read after it, so an agent that registered meanwhile
+		// is not answered as one long gone.
+		if fresh, readErr := a.d.Store.NodeByID(inst.NodeID); readErr == nil {
+			node = fresh
+		}
 		if nodeAwayForLong(node, time.Now().UTC()) {
 			// Not a state that passes by itself: no Retry-After, so the
 			// console stops asking and shows the reason.
