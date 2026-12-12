@@ -11,7 +11,7 @@ import (
 // Every uninstall checklist code has en and zh text, and the text
 // interpolates nothing: the item carries its reason in its details.
 func TestUninstallDatabaseCodesHaveClientText(t *testing.T) {
-	if len(UninstallDatabaseCodes()) != 3 {
+	if len(UninstallDatabaseCodes()) != 6 {
 		t.Fatalf("UninstallDatabaseCodes lists %v", UninstallDatabaseCodes())
 	}
 	for _, locale := range []string{"en", "zh"} {

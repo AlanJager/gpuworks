@@ -25,31 +25,56 @@ import (
 func ReadUninstallInventory(ctx context.Context, path string) []uninstallcheck.Item {
 	ctx, cancel := context.WithTimeout(ctx, uninstallReadTimeout)
 	defer cancel()
-	unknown := func() []uninstallcheck.Item {
-		return []uninstallcheck.Item{{ID: "server.database", Status: uninstallcheck.Unknown, Summary: "Persisted resource inventory could not be captured safely within the read-only snapshot limits", Action: "Check the local database, read permissions and temporary disk space; retry when database writes settle and no rollback journal remains. Snapshots allow 256 MiB per database/WAL file and 10 seconds. Inspect nodes and cloud accounts, or explicitly retain resources with --keep-resources."}}
-	}
 	info, err := os.Stat(path)
-	if err != nil || !info.Mode().IsRegular() {
-		return unknown()
+	if err != nil {
+		return uninstallSnapshotUnknown(err)
+	}
+	if !info.Mode().IsRegular() {
+		return uninstallSnapshotUnknown(fmt.Errorf("%s is not a regular file", path))
 	}
 	snapshot, cleanup, err := uninstallSnapshot(ctx, path)
 	if err != nil {
-		return unknown()
+		return uninstallSnapshotUnknown(err)
 	}
 	defer cleanup()
 	dsn := readOnlyDSN("file:" + (&url.URL{Path: snapshot}).EscapedPath())
 	db, err := sql.Open("sqlite", dsn)
 	if err != nil {
-		return unknown()
+		return uninstallSnapshotUnknown(err)
 	}
 	defer db.Close()
 	db.SetMaxOpenConns(1)
 	tx, err := db.BeginTx(ctx, &sql.TxOptions{ReadOnly: true})
 	if err != nil {
-		return unknown()
+		return uninstallSnapshotUnknown(err)
 	}
 	defer func() { _ = tx.Rollback() }()
 	return uninstallInventoryFrom(ctx, tx)
+}
+
+// uninstallSnapshotUnknown is the checklist item of a SQLite database whose
+// read-only snapshot was not taken, with the code of the reason and the
+// error in the details. The database is unknown in every case: a refusal
+// never reads as an empty inventory.
+func uninstallSnapshotUnknown(err error) []uninstallcheck.Item {
+	const keep = " Or inspect nodes and cloud accounts and explicitly retain resources with --keep-resources."
+	switch {
+	case errors.Is(err, errUninstallSnapshotChanging):
+		return UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseChanging,
+			fmt.Sprintf("The database changed during each of %d attempts to copy it, so its resources could not be listed", uninstallSnapshotAttempts),
+			"A running server keeps writing to it. Stop the server with `gpuworks stop --dir <installation>` and run uninstall again."+keep, err.Error())
+	case errors.Is(err, errUninstallSnapshotJournal):
+		return UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseRollbackJournal,
+			"A rollback journal lies beside the database: a write was not finished, and a copy without it is not consistent",
+			"Let the process that is writing finish, or start and stop the server once so the database recovers, then run uninstall again."+keep, err.Error())
+	case errors.Is(err, errUninstallSnapshotLimit):
+		return UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseSnapshotLimit,
+			"The database could not be copied within the read-only snapshot limits: 256 MiB per database or WAL file, and 10 seconds",
+			"Stop the server with `gpuworks stop --dir <installation>` so the WAL is checkpointed, and run uninstall again."+keep, err.Error())
+	}
+	return UninstallDatabaseUnknown(messages.ErrorUninstallDatabaseNotRead,
+		"Persisted resource inventory could not be read from the database",
+		"Check the details: the database file, read permissions and temporary disk space."+keep, err.Error())
 }
 
 // uninstallQuerier is the read transaction the inventory queries run in.
