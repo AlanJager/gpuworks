@@ -385,8 +385,8 @@ func wakeAgainUnplaced(t *testing.T, st *store.Store, dep *store.Deployment, uui
 //     begun - the count starts again;
 //   - another server wrote it and the earlier order is past the lookback: the
 //     timeline would not place that order either, so the restart rule cannot
-//     tell, and only the reset of this server's sightings when it leads again
-//     (the controller's beginTerm) drops the earlier start. Another server
+//     tell, and only the reset of this server's sightings when its term ends
+//     or its next begins drops the earlier start. Another server
 //     writes business only while this one does not lead.
 func TestANewWakeIsNotCountedFromAnEarlierFailedWake(t *testing.T) {
 	for name, c := range map[string]struct {
