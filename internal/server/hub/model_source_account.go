@@ -22,31 +22,37 @@ var modelSourceAccountTail = 5 * time.Second
 const modelSendFailedPrefix = "send peer model archive"
 
 // modelSyncCallKeepingSourceAccount is callNodeForModelSync for one model
-// copy, with one difference for the send it asks of the source: when the
-// copy's context ends before the source answers, the caller gets the
-// context's error at once, as before, and the answer is still listened for,
-// for modelSourceAccountTail.
+// copy, with two additions for the long send it asks of the source, both
+// through keepModelSourceAccount (ADR 0127 decision 5).
 //
-// That tail does one thing. If the answer is the source's refusal for a
-// failure of its own copy (messages.PeerSourceRefusalCode), it is recorded
-// with store.KeepModelSourceAccount, one conditional write that only changes
-// the row of this attempt when its target reported it failed without a cause
-// of its own (ADR 0127 decision 5). Any other answer is dropped: a dial
-// error does not go on to the relay, a busy relay or a remount parks
-// nothing, a late success confirms nothing. The tail runs no context of its
-// own and reads nothing from the store; it holds the call's entry in the
-// session and nothing else, and ends with the answer, the session, the bound
-// or the hub's session work, whichever is first.
+// A refusal the source answers while the copy runs is recorded by
+// copyModelPath once the copy has returned it (after the target's receiver
+// was told to stop): the copy's caller may be cancelled by the target's
+// report before it reads the error, and would then record nothing.
+//
+// When the copy's context ends before the source answers, the caller gets
+// the context's error at once, as before, and the answer is still listened
+// for, for modelSourceAccountTail. That tail does one thing: a refusal is
+// recorded the same way. Any other answer is dropped: a dial error does not
+// go on to the relay, a busy relay or a remount parks nothing, a late
+// success confirms nothing. The tail runs no context of its own and reads
+// nothing from the store; it holds the call's entry in the session and
+// nothing else, and ends with the answer, the session, the bound or the
+// hub's session work, whichever is first.
+//
+// A send that is not long (none is today) is an ordinary bounded call and
+// gets neither.
 func (h *Hub) modelSyncCallKeepingSourceAccount(req proto.ModelSyncCopyRequest) modelSyncCall {
 	return func(ctx context.Context, uuid, method string, params any, long bool) (json.RawMessage, error) {
-		if method != proto.RPCModelSyncSend || uuid != req.SourceNodeUUID {
+		if method != proto.RPCModelSyncSend || uuid != req.SourceNodeUUID || !long {
 			return h.callNodeForModelSync(ctx, uuid, method, params, long)
 		}
 		s := h.session(uuid)
 		if s == nil {
 			return nil, nodeNotConnected(uuid)
 		}
-		raw, late, err := s.callLeavingAnswer(ctx, method, params)
+		// As CallLong: the context alone bounds the wait.
+		raw, late, err := s.exchange(ctx, method, params, true)
 		if late == nil {
 			return raw, err
 		}
@@ -62,9 +68,8 @@ func (h *Hub) modelSyncCallKeepingSourceAccount(req proto.ModelSyncCopyRequest) 
 			defer timer.Stop()
 			select {
 			case env := <-late.answer:
-				_, refusal := rpcAnswer(method, env)
-				if code := messages.PeerSourceRefusalCode(refusal); code != "" {
-					_ = h.store.KeepModelSourceAccount(req.Key, req.TransferID, boundedSendFailure(refusal), code)
+				if _, refusal := rpcAnswer(method, env); refusal != nil {
+					h.keepModelSourceAccount(req, refusal, boundedSendFailure(modelSendFailedPrefix+": "+refusal.Error()))
 				}
 			case <-s.closed:
 			case <-timer.C:
@@ -75,6 +80,21 @@ func (h *Hub) modelSyncCallKeepingSourceAccount(req proto.ModelSyncCopyRequest) 
 	}
 }
 
+// keepModelSourceAccount records err on the copy's row when it is the
+// source's refusal for a failure of its own copy
+// (messages.PeerSourceRefusalCode), with store.KeepModelSourceAccount: one
+// conditional write that changes the row only when it is this attempt's and
+// its target reported it failed without a cause of its own. While the row is
+// still syncing it changes nothing, and the copy's caller records the ending;
+// after that ending, or a target's own cause, it changes nothing either.
+// Any other err is not the source's account and is not recorded here.
+// message is the row's message for err, the one the copy's caller records.
+func (h *Hub) keepModelSourceAccount(req proto.ModelSyncCopyRequest, err error, message string) {
+	if code := messages.PeerSourceRefusalCode(err); code != "" {
+		_ = h.store.KeepModelSourceAccount(req.Key, req.TransferID, message, code)
+	}
+}
+
 // lateAnswer is the answer to a call whose caller left before it came: the
 // call's entry is still in the session, and forget removes it.
 type lateAnswer struct {
@@ -82,12 +102,17 @@ type lateAnswer struct {
 	forget func()
 }
 
-// callLeavingAnswer is Session.call, except that a call whose context ends
-// first leaves its entry in the session and returns it as late, with the
-// context's error. The caller listens on late.answer for as long as it
-// wants the answer and then calls late.forget. late is nil in every other
-// case, and the entry is already removed.
-func (s *Session) callLeavingAnswer(ctx context.Context, method string, params any) (json.RawMessage, *lateAnswer, error) {
+// exchange sends one RPC on the session's control stream and waits for its
+// answer, the context or the session's end. It is the one place a control
+// RPC registers its answer entry (Session.call is exchange with leave
+// false; CallOnDataStream registers its own, for a request that travels on a
+// data stream).
+//
+// With leave, a call whose context ends first keeps its entry and returns it
+// as late, with the context's error: the caller listens on late.answer for
+// as long as it wants the answer and then calls late.forget. In every other
+// case late is nil and the entry is already removed.
+func (s *Session) exchange(ctx context.Context, method string, params any, leave bool) (json.RawMessage, *lateAnswer, error) {
 	id := s.rpcSeq.Add(1)
 	ch := make(chan proto.Envelope, 1)
 	s.pendMu.Lock()
@@ -104,7 +129,11 @@ func (s *Session) callLeavingAnswer(ctx context.Context, method string, params a
 	}
 	select {
 	case <-ctx.Done():
-		return nil, &lateAnswer{answer: ch, forget: forget}, ctx.Err()
+		if leave {
+			return nil, &lateAnswer{answer: ch, forget: forget}, ctx.Err()
+		}
+		forget()
+		return nil, nil, ctx.Err()
 	case <-s.closed:
 		forget()
 		return nil, nil, sessionClosed(s.NodeUUID)
@@ -115,8 +144,7 @@ func (s *Session) callLeavingAnswer(ctx context.Context, method string, params a
 	}
 }
 
-// rpcAnswer reads an rpc.resp as Session.call does: its result, or the
-// agent's refusal.
+// rpcAnswer reads an rpc.resp: its result, or the agent's refusal.
 func rpcAnswer(method string, env proto.Envelope) (json.RawMessage, error) {
 	var resp rpcResponse
 	if err := json.Unmarshal(env.D, &resp); err != nil {
@@ -128,10 +156,9 @@ func rpcAnswer(method string, env proto.Envelope) (json.RawMessage, error) {
 	return resp.Result, nil
 }
 
-// boundedSendFailure is the row message of a model copy whose send failed
-// with err, at most 480 bytes, as the controller bounds the copy's own.
-func boundedSendFailure(err error) string {
-	message := modelSendFailedPrefix + ": " + err.Error()
+// boundedSendFailure is message as the row of a failed model copy holds it:
+// at most 480 bytes, as the controller bounds the copy's own.
+func boundedSendFailure(message string) string {
 	if len(message) > 480 {
 		message = message[:480]
 		for !utf8.ValidString(message) {

@@ -280,36 +280,8 @@ func (s *Session) CallLong(ctx context.Context, method string, params any) (json
 }
 
 func (s *Session) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
-	id := s.rpcSeq.Add(1)
-	ch := make(chan proto.Envelope, 1)
-	s.pendMu.Lock()
-	s.pending[id] = ch
-	s.pendMu.Unlock()
-	defer func() {
-		s.pendMu.Lock()
-		delete(s.pending, id)
-		s.pendMu.Unlock()
-	}()
-
-	req := rpcRequest{Method: method, Params: params}
-	if err := s.send(proto.TRPCReq, id, req); err != nil {
-		return nil, err
-	}
-	select {
-	case <-ctx.Done():
-		return nil, ctx.Err()
-	case <-s.closed:
-		return nil, sessionClosed(s.NodeUUID)
-	case env := <-ch:
-		var resp rpcResponse
-		if err := json.Unmarshal(env.D, &resp); err != nil {
-			return nil, err
-		}
-		if resp.Error != "" {
-			return nil, remoteRPCError(method, resp.Code, resp.Error, resp.Params)
-		}
-		return resp.Result, nil
-	}
+	raw, _, err := s.exchange(ctx, method, params, false)
+	return raw, err
 }
 
 // dispatchRPCResp routes an rpc.resp to the waiting caller.
@@ -481,6 +453,11 @@ func (h *Hub) copyModelPath(ctx context.Context, req proto.ModelSyncCopyRequest,
 		}
 	})
 	result, err := coordinateModelCopy(ctx, req, auth.NewToken(32), h.modelSyncCallKeepingSourceAccount(req), relay)
+	if err != nil {
+		// The source's account of its own copy, when that is what err is:
+		// see modelSyncCallKeepingSourceAccount.
+		h.keepModelSourceAccount(req, err, boundedSendFailure(err.Error()))
+	}
 	finish(err, result.InProgress)
 	return result, err
 }

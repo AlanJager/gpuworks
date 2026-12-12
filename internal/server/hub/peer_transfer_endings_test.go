@@ -51,9 +51,10 @@ func TestEveryPeerTransferEndingRecordsItsCode(t *testing.T) {
 		{"controller/modelsync_operator.go", "cancelModelSync", "messages.ErrorPeerTransferCanceled"},
 		{"controller/modelsync_operator.go", "cancelModelSync", "messages.ErrorPeerTransferCanceled"},
 		{"controller/modelsync_takeover.go", "takeOverPeerCopy", "messages.ErrorPeerTransferInterrupted"},
-		// The source's late account of a model copy (hub): the code its
-		// refusal carried (messages.PeerSourceRefusalCode), never empty there.
-		{"hub/model_source_account.go", "modelSyncCallKeepingSourceAccount", "code"},
+		// The source's account of a model copy (hub), on the copy's return
+		// and in the wait after its cancel: the code the source's refusal
+		// carried (messages.PeerSourceRefusalCode), never empty there.
+		{"hub/model_source_account.go", "keepModelSourceAccount", "code"},
 		// Image copies (hub).
 		{"hub/image_sync.go", "awaitImageConfirmation", "messages.ErrorPeerTargetUnconfirmed"},
 		{"hub/image_sync.go", "failOwnedImageSync", "code"},
