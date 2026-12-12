@@ -26,13 +26,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 // Reserve every actual alias listener before opening any native or HTTPS node.
 func reserveBootstrapAliasPorts(t *testing.T, hosts []string) ([]net.Listener, int) {
 	t.Helper()
 	var listeners []net.Listener
-	port := 0
+	port := testport.Port(t, hosts[0])
 	for _, host := range hosts {
 		listener, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(port)))
 		if err != nil {
@@ -40,7 +41,6 @@ func reserveBootstrapAliasPorts(t *testing.T, hosts []string) ([]net.Listener, i
 		}
 		t.Cleanup(func() { _ = listener.Close() })
 		listeners = append(listeners, listener)
-		port = listener.Addr().(*net.TCPAddr).Port
 	}
 	return listeners, port
 }
