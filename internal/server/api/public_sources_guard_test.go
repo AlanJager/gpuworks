@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -27,14 +28,30 @@ var errPublicSourceInTest = errors.New("a test asked a public source; give its D
 type publicSourceRecorder struct {
 	mu   sync.Mutex
 	urls []string
+	// test and into are set on a recorder made for one test (forTest): it
+	// records into the package's, with the test's name.
+	test string
+	into *publicSourceRecorder
+}
+
+// forTest is a recorder that records into r under the name of t, for a rig
+// that knows which test it serves: the failure at the end of the package
+// then names the test that asked. It never fails t itself: a request can
+// come from a background check after the test has returned.
+func (r *publicSourceRecorder) forTest(t *testing.T) *publicSourceRecorder {
+	return &publicSourceRecorder{test: t.Name(), into: r}
 }
 
 func (r *publicSourceRecorder) RoundTrip(req *http.Request) (*http.Response, error) {
 	asked := req.Method + " " + req.URL.String()
-	r.mu.Lock()
-	r.urls = append(r.urls, asked)
-	r.mu.Unlock()
-	if r == publicSources {
+	root := r
+	if r.into != nil {
+		root, asked = r.into, asked+" (asked by "+r.test+")"
+	}
+	root.mu.Lock()
+	root.urls = append(root.urls, asked)
+	root.mu.Unlock()
+	if root == publicSources {
 		// Under -v this line follows the === RUN of the test that asked.
 		fmt.Fprintln(os.Stderr, "public source asked by a test:", asked)
 	}
@@ -113,6 +130,17 @@ func TestDefaultOutsideSourcesAreRefusedAndRecordedInTests(t *testing.T) {
 		if !strings.HasPrefix(asked[i], "GET "+source+"/stable/index.json") {
 			t.Fatalf("recorded %q, want the index of %s", asked[i], source)
 		}
+	}
+
+	// A rig that knows its test records under the test's name.
+	named := rec.forTest(t)
+	if _, err := named.channel().FetchIndex(context.Background(), "stable"); !errors.As(err, &sources) {
+		t.Fatalf("an index read through a test's recorder = %v", err)
+	}
+	if asked := rec.requested(); len(asked) != 2*len(distribution.DefaultSources) || !slices.ContainsFunc(asked, func(line string) bool {
+		return strings.HasSuffix(line, " (asked by "+t.Name()+")")
+	}) {
+		t.Fatalf("recorded %q, want the test's requests under its name", asked)
 	}
 
 	// The community registries are refused the same way.

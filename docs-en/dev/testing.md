@@ -35,14 +35,16 @@ Before committing, also run `go test -race` for relevant packages, perform compi
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
 
-A server started by `internal/testenv` sends nothing off the machine: the distribution channel (update checks, notices, catalog updates), the
+Three kinds of request of a server started by `internal/testenv` stay on the machine: the distribution channel (update checks, notices, catalog updates), the
 usage report of the user experience improvement program and the community image browser all go through the harness's own transport
-(`testenv.Outside`, injected as `app.Config.OutsideTransport`). It serves, in process and the way an object store's public endpoint does, a
+(`testenv.Outside`, injected as `app.Config.OutsideTransport`); what else the server may ask outside (model metadata, the benchmark executor and so on) does not go through it. It serves, in process and the way an object store's public endpoint does, a
 distribution channel signed with a test key (`Env.Outside()` can publish catalogs to it); a request for any other host is refused and its address
 recorded, and the case fails for it at teardown.
 Tests in `internal/server/api` build `Deps` themselves: the default channel and the default community browser a `Deps` without `Outside` falls back to
 are replaced in that package's `TestMain` by a transport that refuses and records, so any case that reaches them fails the whole package with the
-addresses listed; a case that reads the channel serves a local one with `newTestChannel`.
+addresses listed (with the case's name for cases built on `newTokenRig`); a case that reads the channel serves a local one with `newTestChannel`.
+Tests in `internal/server/app` start servers from a `Config` of their own, on the real transports: that package's `TestMain` points the test process's proxy environment at a recording proxy on the machine (which answers 502)
+and replaces the default resolver with one that refuses and records, so any case that sends a request off the machine or queries DNS fails the whole package with the requests listed; the build with the cluster runtime (the `dqlite` tag) does not get this guard.
 
 Server and agent logs from `internal/testenv` are discarded by default. `GPUWORKS_TESTENV_LOG=<path>` writes all of them to a file;
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` keeps only those of failed cases: each case keeps its last 1 MiB in memory, written as
@@ -565,7 +567,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
 
-<!-- translation-source-sha256: 6e2cedd6f264dd1b23ff2534d89acae9bf971b33eed4ab9e02308251bab4761e ## L1–L4 -->
+<!-- translation-source-sha256: 767e4ddd7d9afc3b5d366e3a6815b1ea1a27671b9a26ed946f38b67f56d78a54 ## L1–L4 -->
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 
