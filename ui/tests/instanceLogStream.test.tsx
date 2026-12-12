@@ -389,6 +389,31 @@ test("live: a node offline for long stops the stream with the server's reason, a
   await waitFor(() => assert.equal(changes.closed, true, "the page stops listening once the log is back"));
 });
 
+test("live: signing back in asks for the stopped log once, without waiting for a node to change state", async (t) => {
+  withCommonMessages(t);
+  useChangeStreamFixture(t);
+  const { notifySessionExpired, notifySessionAuthenticated } = await import("../src/session.ts");
+  t.after(() => notifySessionAuthenticated());
+  const server = serveLive(nodeOfflineRefusal);
+  const { container } = render(<I18nextProvider i18n={i18n}><LogStream uuid="inst-1" live={true} follow={true} /></I18nextProvider>);
+  assert.ok(await screen.findByText(i18n.t("instance.log.streamEnded", { reason: i18n.t("apiError.NODE_OFFLINE", { ns: "common" }) }), { exact: false }));
+  await waitFor(() => assert.equal(ChangeStreamFixture.sources.length, 1));
+
+  // The sign-in lapses: the change stream is closed, and whatever the node
+  // did meanwhile is not heard.
+  act(() => notifySessionExpired());
+  await waitFor(() => assert.equal(ChangeStreamFixture.sources[0].closed, true));
+  await settled();
+  assert.equal(server.requests.length, 1);
+
+  // Signed in again: the log is asked for, once.
+  act(() => notifySessionAuthenticated());
+  await waitFor(() => assert.equal(server.connections.length, 1));
+  assert.equal(server.requests.length, 2);
+  server.latest().send("back again");
+  await waitFor(() => assert.equal(linesOf(container).join("\n"), "back again"));
+});
+
 test("live: a burst of node state changes asks for the stopped log once, and never cuts the attempt in flight", async (t) => {
   withCommonMessages(t);
   useChangeStreamFixture(t);

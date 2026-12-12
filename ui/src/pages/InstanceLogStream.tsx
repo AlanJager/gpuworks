@@ -370,6 +370,10 @@ function systemLineText(event: InstanceEvent, t: TFunction<"deployments">, tComm
 // NODE_STATE_CHANGE starts the reason of a node event that says a node went
 // online or offline (the server's "state:<state>").
 const NODE_STATE_CHANGE = "state:";
+// SESSION_RESTORED is the reason of the event the console hands a listener
+// when it has signed in again (useEventPayload): the changes of the time in
+// between were not heard, so the log is asked for once.
+const SESSION_RESTORED = "session-restored";
 // How long node changes are gathered into one request for the log.
 const NODE_CHANGE_QUIET_MS = 1000;
 
@@ -387,7 +391,7 @@ function ResumeOnNodeChange({ ask }: { ask: () => Promise<void> }) {
   const coalesced = useMemo(() => createRefreshCoalescer(() => askRef.current(), NODE_CHANGE_QUIET_MS), []);
   useEffect(() => () => coalesced.dispose(), [coalesced]);
   useEventPayload("node", (event) => {
-    if (event.reason?.startsWith(NODE_STATE_CHANGE)) coalesced.trigger();
+    if (event.reason?.startsWith(NODE_STATE_CHANGE) || event.reason === SESSION_RESTORED) coalesced.trigger();
   });
   return null;
 }

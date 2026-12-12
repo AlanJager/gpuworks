@@ -130,7 +130,7 @@ func (t *TenantStore) eventsUnder(db *gorm.DB, parent string) *gorm.DB {
 // written within instanceLogFollowEntryEvery. It reads the instance's
 // entries of that span only: the span is turned into an id range by the
 // created_at index, and the instance's rows in it come from
-// (instance_uuid, id) (TestRecentLogFollowEntryReadsTheInstancesRecentRows);
+// (instance_uuid, id) (TestRecentLogFollowEntryReadsTheInstancesRecentRowsOnTheReadHandle);
 // the kind is kept off (kind, id), which would read every instance's log
 // entries of the span. It reads on the read handle: a report that is
 // dropped takes no turn on the single writer.
