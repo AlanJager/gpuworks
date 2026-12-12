@@ -79,6 +79,27 @@ for (const language of ["en", "zh"]) {
     assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
   });
 
+  // GWKS-834: a container killed for memory while it was still running (a
+  // sleep prewarm or a sleep order under a memory limit) has no exit code,
+  // and the server sends none. The text then names no code instead of
+  // showing the placeholder, with the memory limit and without it, in an
+  // instance's failure and in its timeline entry alike.
+  test(`a kill for memory without an exit code names no code in ${language}`, async () => {
+    const t = await translator(language);
+    const running = { code: "CONTAINER_OOM_KILLED", params: { oom_killed: true, phase: "health_check", memory_limit_bytes: 8 * 1024 * 1024 * 1024 }, message: "container OOM-killed during the sleep prewarm" };
+    const atLimit = runtimeFailureText(t, running);
+    assert.match(atLimit, /8\.0 GiB/, atLimit);
+    assert.doesNotMatch(atLimit, /\{\{|exit_code|\(code|退出码|OOM-killed/, atLimit);
+    const { memory_limit_bytes: _, ...unlimited } = running.params;
+    for (const plain of [runtimeFailureText(t, { ...running, params: unlimited }), productMessageText(t, { ...running, params: unlimited })]) {
+      assert.equal(plain, language === "en" ? "The container was killed for running out of memory." : "容器因内存耗尽被终止。");
+    }
+    // With a code the texts are the ones that name it.
+    const exited = runtimeFailureText(t, { ...running, params: { ...running.params, exit_code: 137 } });
+    assert.match(exited, /8\.0 GiB/, exited);
+    assert.match(exited, language === "en" ? /\(code 137\)/ : /退出码 137/, exited);
+  });
+
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
     const i18n = await translations(language);
     const t = i18n.getFixedT(language, "common");

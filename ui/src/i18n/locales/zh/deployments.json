@@ -1260,6 +1260,8 @@
     "unknown": "节点 {{node}} 的 GPU {{gpu_indexes}} 无法容纳休眠实例唤醒，缺少 {{shortfall_gib}} GiB。"
   },
   "runtimeFailure": {
-    "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。"
+    "oomKilledAtLimitError": "容器在内存上限 {{limit}} 处被终止（退出码 {{exit_code}}），请调高部署的内存上限。",
+    "oomKilledAtLimitRunningError": "容器在内存上限 {{limit}} 处被终止，请调高部署的内存上限。",
+    "oomKilledRunningError": "容器因内存耗尽被终止。"
   }
 }

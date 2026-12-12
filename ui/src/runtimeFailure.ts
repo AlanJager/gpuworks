@@ -21,9 +21,11 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
   const params = failure.params ?? {};
   let text = productMessageText(t, failure);
   // A kill for memory under a memory limit names the limit and the setting to
-  // raise (ADR 0121); the server sends the limit only then.
+  // raise (ADR 0121); the server sends the limit only then. It names the exit
+  // code only when the server sent one (apiErrorText, CONTAINER_OOM_KILLED).
   if (typeof params.memory_limit_bytes === "number") {
-    text = t("deployments:runtimeFailure.oomKilledAtLimitError", { ...params, limit: formatBytes(params.memory_limit_bytes, { compact: true }), defaultValue: failure.message || text });
+    const key = typeof params.exit_code === "number" ? "oomKilledAtLimitError" : "oomKilledAtLimitRunningError";
+    text = t(`deployments:runtimeFailure.${key}`, { ...params, limit: formatBytes(params.memory_limit_bytes, { compact: true }), defaultValue: failure.message || text });
   }
   const causes = (Array.isArray(params.causes) ? params.causes : []) as ProductMessage[];
   const titles = causes

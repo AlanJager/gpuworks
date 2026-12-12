@@ -181,6 +181,13 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     const key = waited && limit ? "waitedLimit" : waited ? "waited" : "limit";
     return t(`deployments:sleepWakeInFlight.${key}`, { waited, limit, defaultValue: error.fallback || error.code });
   }
+  if (error.code === "CONTAINER_OOM_KILLED" && typeof params.exit_code !== "number") {
+    // A kill for memory seen while the container was still running (a sleep
+    // prewarm or a sleep order under a memory limit) has no exit code: the
+    // server sends exit_code only for a process that exited, and the text
+    // that names a code is used only then.
+    return t("deployments:runtimeFailure.oomKilledRunningError", { defaultValue: error.fallback || error.code });
+  }
   const key = `apiError.${error.code}`;
   // Deploy-scoped codes must reach this renderer. Direct common lookups in
   // instance events and schedule history still require common translations.
