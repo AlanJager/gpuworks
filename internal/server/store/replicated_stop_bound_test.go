@@ -250,3 +250,43 @@ func TestStopBegunIsSetByBoundForStopOnly(t *testing.T) {
 		t.Fatal("a nil store reports a stop")
 	}
 }
+
+// What WritePushedState reports as given up by the stop
+// (pstate.ErrMemberStopping): the errors classify gives a stopping member's
+// write that was not sent or whose commit lost the leader, and the not-sent
+// error of the read a write transaction starts with. A write's own failure,
+// and the same lost commit outside a stop (classify leaves it as it is), are
+// not.
+func TestStopGaveUpIsTheStopsOwnOutcomes(t *testing.T) {
+	st, conn, _ := stoppingMember(t)
+	conn.loseCommit.Store(true)
+	lostBeforeStop := stoppingWrites["in a transaction"](st, "before")
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
+	lostInStop := stoppingWrites["in a transaction"](st, "during")
+	conn.loseCommit.Store(false)
+	refused := st.db.Exec("INSERT INTO no_such_table VALUES (1)").Error
+	conn.gaveUp.Store(true)
+	notSentWrite := stoppingWrites["in a transaction"](st, "not sent")
+	notSentRead := st.db.Raw("SELECT count(*) FROM usage").Scan(new(int64)).Error
+	for _, c := range []struct {
+		name string
+		err  error
+		want bool
+	}{
+		{"a write not sent", notSentWrite, true},
+		{"a read not sent", notSentRead, true},
+		{"a commit that lost the leader during the stop", lostInStop, true},
+		{"a commit that lost the leader before the stop", lostBeforeStop, false},
+		{"a write the database refused", refused, false},
+	} {
+		if c.err == nil {
+			t.Fatalf("%s: no error to classify", c.name)
+		}
+		if got := stopGaveUp(c.err); got != c.want {
+			t.Errorf("%s (%v): stopGaveUp = %v, want %v", c.name, c.err, got, c.want)
+		}
+	}
+	if stopGaveUp(nil) {
+		t.Error("no error was reported as given up")
+	}
+}
