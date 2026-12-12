@@ -4,8 +4,12 @@ package cluster
 
 import (
 	"context"
+	"errors"
+	"syscall"
 	"testing"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/filelock"
 )
 
 // A new single-member database listens on a port above the kernel's
@@ -33,18 +37,20 @@ func TestANewSingleDatabaseListensOutsideTheEphemeralRange(t *testing.T) {
 	if port <= high || port < databasePortFloor {
 		t.Fatalf("the database listens on %s, not above the ephemeral range %d-%d and the floor %d", db.Address, low, high, databasePortFloor)
 	}
-	// The reservation ends once the process listens: the address is the
-	// process's now, and the next reservation may try the port and skip it
-	// because it is in use, not because it is held.
-	above, _ := databasePortBands()
-	picks(port - above[0][0])
-	t.Cleanup(func() { databasePortPick = randomPick })
-	next, release, err := reserveDatabaseAddress()
+	// Two facts, checked apart: the reservation was released once the
+	// process listened (its lock file can be taken), and the process holds
+	// the port (the listen check refuses it, which a held lock would hide).
+	unlock, err := filelock.Acquire(databasePortLock(port))
 	if err != nil {
+		t.Fatalf("the reservation of %s is still held after the database opened: %v", db.Address, err)
+	}
+	if err := unlock(); err != nil {
 		t.Fatal(err)
 	}
-	release()
-	if next == db.Address {
-		t.Fatalf("reserved %s, on which the database listens", next)
+	if address, release, err := tryDatabasePort(port); err == nil {
+		release()
+		t.Fatalf("reserved %s again, on which the database should listen", address)
+	} else if !errors.Is(err, syscall.EADDRINUSE) {
+		t.Fatalf("%s was refused for another reason than being in use: %v", db.Address, err)
 	}
 }
