@@ -876,11 +876,11 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0113
 
-卸载认得产品自己写的 drop-in：写入方经 `selfinstall.DropInOwner` 声明写过的 drop-in 名，单机（`host-identity`、企业版 `license-host-identity`）与成员（`kill-mode`、`license-host-identity`）各一个集合，`WriteDropIn` 写入时就核对，不另做记录；内容只能用封闭的允许清单（`[Service]`、`ExecStartPre=`、`KillMode=`、不含三个旧版环境设置的 `Environment=`）；卸载只认单元旁 `gpuworks.service.d/` 里名字在集合中、内容在清单内的文件，`RemoveUnit` 成功之后删除，钩子之后删空目录（内容被改过也删，不与预期内容比对），其余 `.conf` 照旧拒绝并逐个列出；中断重试只在单元文件不存在且 systemd 答 `not-found` 时清理；存量安装无需迁移；`uninstall` 在 `adoptLayout` 之后拒绝集群成员，并给出手工步骤；修复开源版与企业版 systemd 安装都卸载不掉（GWKS-610）
+卸载认得产品自己写的 drop-in：写入方经 `selfinstall.DropInOwner` 声明写过的 drop-in 名，单机（`host-identity`、企业版 `license-host-identity`）与成员（`kill-mode`、`license-host-identity`）各一个集合，`WriteDropIn` 写入时就核对，不另做记录；内容只能用封闭的允许清单（`[Service]`、`ExecStartPre=`、`KillMode=`、只取 1 到 4 位 `<正整数>s` 的 `TimeoutStopSec=`、不含三个旧版环境设置的 `Environment=`）；卸载只认单元旁 `gpuworks.service.d/` 里名字在集合中、内容在清单内的文件，`RemoveUnit` 成功之后删除，钩子之后删空目录（内容被改过也删，不与预期内容比对），其余 `.conf` 照旧拒绝并逐个列出；中断重试只在单元文件不存在且 systemd 答 `not-found` 时清理；存量安装无需迁移；`uninstall` 在 `adoptLayout` 之后拒绝集群成员，并给出手工步骤；修复开源版与企业版 systemd 安装都卸载不掉（GWKS-610）
 
 [决策原文](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**状态** 已接受，已实施；补充 0070、0092
+**状态** 已接受，已实施；补充 0070、0092；2026-12-12 修订决策 2（允许清单加 `TimeoutStopSec=`，GWKS-455），提议中
 
 ## ADR 0114
 
