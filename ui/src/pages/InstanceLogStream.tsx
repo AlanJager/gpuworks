@@ -6,7 +6,7 @@ import type { TFunction } from "i18next";
 import { api, type InstanceEvent, type LogEntry } from "../api";
 import { ansiToSegments, decodeLogEvent, ReplayOverlap } from "./logStream";
 import { openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
-import { apiResponseError, productMessageText } from "../apiError";
+import { APIError, apiErrorText, apiResponseError, isGenericAPIErrorCode, productMessageText } from "../apiError";
 import { formatTimeShort } from "../i18n/datetime";
 import { instanceEventText, phaseSummaryText } from "./instanceEvents";
 import { mergeLiveSystemLines, mergeSystemLines, type TimelineLogInput } from "./instanceTimeline";
@@ -62,6 +62,8 @@ export function LogStream({
   // never looks like an idle one.
   const [streamState, setStreamState] = useState<LiveStreamState>("open");
   const [streamEnd, setStreamEnd] = useState<LiveStreamEnd | undefined>();
+  // The server's own reason for refusing the stream, when it named one.
+  const [streamRefusal, setStreamRefusal] = useState<APIError | undefined>();
   const [streamAttempt, setStreamAttempt] = useState(0);
   const preRef = useRef<HTMLPreElement>(null);
   const uuidRef = useRef(uuid);
@@ -181,8 +183,14 @@ export function LogStream({
       onState: (state, refusal, end) => {
         setStreamState(state);
         if (state !== "open") setStreamEnd(end);
+        setStreamRefusal(undefined);
         // A refusal for a lost login signs the console out like any other answer.
-        if (refusal) void apiResponseError(refusal, "");
+        // Any other refusal the server gave a reason of its own for is shown with it.
+        if (refusal) {
+          void apiResponseError(refusal, "").then((err) => {
+            if (state === "failed" && refusal.status !== 401 && err instanceof APIError && !isGenericAPIErrorCode(err.code)) setStreamRefusal(err);
+          });
+        }
       },
     });
     return () => {
@@ -267,7 +275,7 @@ export function LogStream({
         {!historical && streamState !== "open" && (
           <>
             <SystemLine>
-              {streamStatusText(t, tCommon, streamState, streamEnd)}
+              {streamStatusText(t, tCommon, streamState, streamEnd, streamRefusal)}
               {(streamState === "failed" || streamState === "ended") && (
                 <>
                   {" "}
@@ -341,8 +349,8 @@ function SystemLine({ children }: { children: React.ReactNode }) {
 
 // streamStatusText says what the live stream is doing, with the reason the
 // server gave for ending it when there is one.
-function streamStatusText(t: TFunction<"deployments">, tCommon: TFunction<"common">, state: LiveStreamState, end: LiveStreamEnd | undefined): string {
-  if (state === "failed") return t("instance.log.streamFailed");
+function streamStatusText(t: TFunction<"deployments">, tCommon: TFunction<"common">, state: LiveStreamState, end: LiveStreamEnd | undefined, refusal: APIError | undefined): string {
+  if (state === "failed") return refusal ? t("instance.log.streamEnded", { reason: apiErrorText(tCommon, refusal) }) : t("instance.log.streamFailed");
   if (!end) return t("instance.log.streamRetrying");
   const reason = productMessageText(tCommon, { code: end.code, params: end.params, message: end.error });
   return t(state === "ended" ? "instance.log.streamEnded" : "instance.log.streamRetryingBecause", { reason });

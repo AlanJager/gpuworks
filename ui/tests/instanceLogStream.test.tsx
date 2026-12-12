@@ -320,6 +320,18 @@ test("live: a refusal without Retry-After ends the stream, and Retry by keyboard
   await waitFor(() => assert.equal(screen.queryByText(i18n.t("instance.log.streamFailed"), { exact: false }), null));
 });
 
+test("live: a node offline for long stops the stream with the server's reason, and is not asked again by itself", async (t) => {
+  withCommonMessages(t);
+  const server = serveLive({ kind: "refuse", status: 409, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ error: "node gpu1 is offline", code: "NODE_OFFLINE", params: { node: "gpu1" } }) });
+  render(<I18nextProvider i18n={i18n}><LogStream uuid="inst-1" live={true} follow={true} /></I18nextProvider>);
+  const reason = i18n.t("apiError.NODE_OFFLINE", { ns: "common" });
+  assert.ok(await screen.findByText(i18n.t("instance.log.streamEnded", { reason }), { exact: false }));
+  assert.equal(screen.queryByText(i18n.t("instance.log.streamRetrying")), null, "a node that is not coming back is not shown as reconnecting");
+  assert.ok(screen.getByRole("button", { name: i18n.t("instance.log.retry") }));
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+  assert.equal(server.requests.length, 1, "the console does not keep asking for a node the server says is offline");
+});
+
 // The reasons of an ended stream are product codes in the common namespace;
 // the other tests read instance events without it (their English fallbacks).
 function withCommonMessages(t: { after: (fn: () => void) => void }) {
