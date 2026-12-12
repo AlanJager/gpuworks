@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os/exec"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -155,15 +156,16 @@ func (n *NodeRuntime) shipNodeLogs(ctx context.Context) {
 	if n.journal == nil {
 		return
 	}
-	f := &nodeLogFollower{source: n.journal, units: nodeLogUnits(n.prober.Vendor()), log: n.log, ship: n.followNodeLogs}
+	f := &nodeLogFollower{source: n.journal, units: nodeLogUnits(n.prober.Vendor()), log: n.log, ship: n.followNodeLogs,
+		positionFile: filepath.Join(n.stateDir, nodeLogPositionFile)}
 	f.run(ctx)
 }
 
 // followNodeLogs consumes one journald stream: severity stamps, a rolling
 // per-minute rate cap, and node-source batches. It reports how the stream
 // ended, and calls lasting (when set) once the stream has stayed open for
-// lastingAfter.
-func (n *NodeRuntime) followNodeLogs(ctx context.Context, rc io.ReadCloser, lastingAfter time.Duration, lasting func()) (end nodeLogStreamEnd) {
+// lastingAfter and shipped (when set) after each batch it hands on.
+func (n *NodeRuntime) followNodeLogs(ctx context.Context, rc io.ReadCloser, lastingAfter time.Duration, lasting, shipped func()) (end nodeLogStreamEnd) {
 	defer rc.Close()
 	sc := logtext.NewScanner(rc)
 
@@ -209,6 +211,9 @@ func (n *NodeRuntime) followNodeLogs(ctx context.Context, rc io.ReadCloser, last
 		// asynchronously, so the next lines must append into a fresh slice
 		// instead of reusing the handed-off backing array.
 		batch = make([]proto.LogLine, 0, 32)
+		if shipped != nil {
+			shipped()
+		}
 	}
 	for {
 		select {
