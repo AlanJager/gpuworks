@@ -53,6 +53,8 @@ export { Textarea } from "../components/ui/textarea";
 export { Tooltip } from "../components/ui/tooltip";
 export { TabItem, TabPanel, Tabs, TabsList } from "../components/ui/tabs";
 export { Select, SelectContent, SelectItem, SelectTrigger } from "../components/ui/select";
+// The console's pager for a list that is not a table (total, page n of m, first / previous / next / last).
+export { Pager } from "../ui-kit/Pager";
 export { Dialog, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "../components/ui/dialog";
 export { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../components/ui/table";
 export { Field, FieldDescription, FieldError, FieldLabel } from "../components/ui/field";
