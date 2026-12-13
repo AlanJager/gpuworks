@@ -22,7 +22,7 @@ func TestURLModelRejectsInvalidURLBeforeNetwork(t *testing.T) {
 		w.WriteHeader(http.StatusServiceUnavailable)
 	}))
 	defer proxy.Close()
-	if _, err := st.CreatePullProxy(store.PullProxySpec{HTTPProxy: proxy.URL, HTTPSProxy: proxy.URL, ControlPlane: true}, ""); err != nil {
+	if _, err := st.CreatePullProxy(testAudit, store.PullProxySpec{HTTPProxy: proxy.URL, HTTPSProxy: proxy.URL, ControlPlane: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 	post := func(path, field, raw string) *httptest.ResponseRecorder {

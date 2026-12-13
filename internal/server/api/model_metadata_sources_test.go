@@ -69,7 +69,7 @@ func TestRegistrationReadsThroughTheRulesChosenForTheManagementNode(t *testing.T
 		{Match: "https://huggingface.co", Endpoints: []string{"http://hf-proxy.idc:8090"}, AllowUpstream: false, Requirements: nodelabel.Requirements{"site": {"idc"}}},
 		{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true, Requirements: nodelabel.Requirements{"site": {"office"}}},
 	} {
-		if _, err := st.CreatePullSourceRule(spec); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -89,10 +89,10 @@ func TestRegistrationReadsThroughTheRulesChosenForTheManagementNode(t *testing.T
 // addresses, or its rules forbid them all.
 func TestRegistrationWithoutMetadataSaysWhy(t *testing.T) {
 	st := metadataSourcesStore(t, "api_metadata_notice")
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false, ControlPlane: true}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false, ControlPlane: true}); err != nil {
 		t.Fatal(err)
 	}
 	reads := &metadataReads{}

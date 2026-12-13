@@ -51,7 +51,10 @@ func credentialView(row SourceCredential) SourceCredentialView {
 // PutSourceCredential creates (id 0) or replaces a login. username is empty
 // for a model site's token. An empty secret on a replace keeps the stored one,
 // so an edit that only renames the user does not need the password again.
-func (s *Store) PutSourceCredential(id uint, host, username, secret string) (SourceCredentialView, error) {
+//
+// a is who changes it; the event names the login by id and host, never its
+// secret.
+func (s *Store) PutSourceCredential(a Audit, id uint, host, username, secret string) (SourceCredentialView, error) {
 	host, err := NormalizeCredentialHost(host)
 	if err != nil {
 		return SourceCredentialView{}, pullSettingError("host", err)
@@ -77,30 +80,33 @@ func (s *Store) PutSourceCredential(id uint, host, username, secret string) (Sou
 		}
 	}
 	var row SourceCredential
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
 		var clash SourceCredential
 		q := tx.Where("host = ?", host)
 		if id != 0 {
 			q = q.Where("id <> ?", id)
 		}
 		if err := q.First(&clash).Error; err == nil {
-			return pullSettingError("host", fmt.Errorf("a login for %s already exists", host))
+			return AuditObject{}, pullSettingError("host", fmt.Errorf("a login for %s already exists", host))
 		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
+			return AuditObject{}, err
 		}
 		if id != 0 {
 			if err := tx.First(&row, id).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrNotFound
+					return AuditObject{}, ErrNotFound
 				}
-				return err
+				return AuditObject{}, err
 			}
 		}
 		row.Host, row.Username = host, username
 		if cipher != "" {
 			row.SecretCipher = cipher
 		}
-		return tx.Save(&row).Error
+		if err := tx.Save(&row).Error; err != nil {
+			return AuditObject{}, err
+		}
+		return pullCredentialAuditObject(row), nil
 	})
 	if err != nil {
 		return SourceCredentialView{}, err
@@ -109,17 +115,32 @@ func (s *Store) PutSourceCredential(id uint, host, username, secret string) (Sou
 	return credentialView(row), nil
 }
 
-// DeleteSourceCredential removes a login.
-func (s *Store) DeleteSourceCredential(id uint) error {
-	result := s.db.Delete(&SourceCredential{}, id)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
+// DeleteSourceCredential removes a login; a is who removes it.
+func (s *Store) DeleteSourceCredential(a Audit, id uint) error {
+	err := s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		var row SourceCredential
+		if err := tx.Select("id", "host").First(&row, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return AuditObject{}, ErrNotFound
+			}
+			return AuditObject{}, err
+		}
+		if err := tx.Delete(&SourceCredential{}, id).Error; err != nil {
+			return AuditObject{}, err
+		}
+		return pullCredentialAuditObject(row), nil
+	})
+	if err != nil {
+		return err
 	}
 	s.pullSettingsChanged(PullSettingsCredentials)
 	return nil
+}
+
+// pullCredentialAuditObject is login row as an audit object: platform data,
+// named by its host; never its user name or secret.
+func pullCredentialAuditObject(row SourceCredential) AuditObject {
+	return AuditObject{Kind: AuditObjectPullCredential, ID: AuditObjectID(row.ID), Name: row.Host}
 }
 
 // SourceAuths returns every stored login with its secret decrypted, for the

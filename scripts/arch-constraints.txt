@@ -47,7 +47,7 @@ store_default_tenant_uses	22	max
 store_credential_owner_reads	0	max
 tenant_scopes_built_outside_store	0	max
 account_state_reads_outside_refusal	0	max
-audit_routes_pending	127	max
+audit_routes_pending	113	max
 controller_struct_fields	34	max
 controller_struct_mutexes	0	max
 controller_struct_maps	0	max

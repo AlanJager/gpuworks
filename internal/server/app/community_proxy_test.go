@@ -110,11 +110,11 @@ func TestCommunityBrowseUsesTheManagementProxy(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, entry := range existing {
-			if err := application.store.DeletePullProxy(entry.ID); err != nil {
+			if err := application.store.DeletePullProxy(testAudit, entry.ID); err != nil {
 				t.Fatal(err)
 			}
 		}
-		if _, err := application.store.CreatePullProxy(store.PullProxySpec{HTTPSProxy: p.URL, ControlPlane: true}, ""); err != nil {
+		if _, err := application.store.CreatePullProxy(testAudit, store.PullProxySpec{HTTPSProxy: p.URL, ControlPlane: true}, ""); err != nil {
 			t.Fatal(err)
 		}
 		repo := []string{"example/proxy-one", "example/proxy-two", "example/proxy-auth"}[i]

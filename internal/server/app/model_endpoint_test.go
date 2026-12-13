@@ -18,7 +18,7 @@ func TestModelEndpointBecomesSiteRulesOnce(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	operator, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://modelscope.cn", Endpoints: []string{"https://ms.corp"}, AllowUpstream: true})
+	operator, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://modelscope.cn", Endpoints: []string{"https://ms.corp"}, AllowUpstream: true})
 	if err != nil {
 		t.Fatal(err)
 	}

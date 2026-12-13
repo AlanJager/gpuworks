@@ -158,7 +158,7 @@ func TestEvaluateForecastsACopyFromASyncGroupPeer(t *testing.T) {
 	if err != nil || len(groups) != 1 {
 		t.Fatalf("groups = %+v err=%v", groups, err)
 	}
-	if err := env.Store().DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := env.Store().DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	preview = evaluateAcquisition(t, env, map[string]any{

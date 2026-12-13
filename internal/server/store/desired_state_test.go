@@ -98,7 +98,7 @@ func TestDesiredStateForNodeCarriesImageFactsAndRegistryLogins(t *testing.T) {
 	if _, err := s.CreateInstance(&Instance{DeploymentID: fixtureDeploymentID(t, s), UUID: "pull-candidates", NodeID: node.ID, State: proto.InstStarting, DesiredStateJSON: string(spec)}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutSourceCredential(0, "harbor.corp.example", "ci", "pw"); err != nil {
+	if _, err := s.PutSourceCredential(testAudit, 0, "harbor.corp.example", "ci", "pw"); err != nil {
 		t.Fatal(err)
 	}
 	ds, err := s.DesiredStateForNode(node.ID)

@@ -15,12 +15,12 @@ func setProxies(t *testing.T, st *store.Store, entries ...store.PullProxySpec) {
 		t.Fatal(err)
 	}
 	for _, entry := range existing {
-		if err := st.DeletePullProxy(entry.ID); err != nil {
+		if err := st.DeletePullProxy(testAudit, entry.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
 	for _, entry := range entries {
-		if _, err := st.CreatePullProxy(entry, ""); err != nil {
+		if _, err := st.CreatePullProxy(testAudit, entry, ""); err != nil {
 			t.Fatal(err)
 		}
 	}

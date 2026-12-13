@@ -126,7 +126,7 @@ func (a *apiHandlers) createPullSourceRule(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	created, err := a.d.Store.CreatePullSourceRule(spec)
+	created, err := a.d.Store.CreatePullSourceRule(a.audit(r), spec)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -139,7 +139,7 @@ func (a *apiHandlers) updatePullSourceRule(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	updated, err := a.d.Store.UpdatePullSourceRule(parseUint(chi.URLParam(r, "id")), spec)
+	updated, err := a.d.Store.UpdatePullSourceRule(a.audit(r), parseUint(chi.URLParam(r, "id")), spec)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -157,7 +157,7 @@ func (a *apiHandlers) writePullSourceRule(w http.ResponseWriter, status int, spe
 }
 
 func (a *apiHandlers) deletePullSourceRule(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeletePullSourceRule(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeletePullSourceRule(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writePullSettingError(w, err)
 		return
 	}
@@ -169,7 +169,7 @@ func (a *apiHandlers) orderPullSourceRules(w http.ResponseWriter, r *http.Reques
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := a.d.Store.ReorderPullSourceRules(req.IDs); err != nil {
+	if err := a.d.Store.ReorderPullSourceRules(a.audit(r), req.IDs); err != nil {
 		writePullSettingError(w, err)
 		return
 	}
@@ -218,7 +218,7 @@ func (a *apiHandlers) createSyncGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	created, err := a.d.Store.CreateSyncGroup(spec)
+	created, err := a.d.Store.CreateSyncGroup(a.audit(r), spec)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -231,7 +231,7 @@ func (a *apiHandlers) updateSyncGroup(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	updated, err := a.d.Store.UpdateSyncGroup(parseUint(chi.URLParam(r, "id")), spec)
+	updated, err := a.d.Store.UpdateSyncGroup(a.audit(r), parseUint(chi.URLParam(r, "id")), spec)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -249,7 +249,7 @@ func (a *apiHandlers) writeSyncGroup(w http.ResponseWriter, status int, spec sto
 }
 
 func (a *apiHandlers) deleteSyncGroup(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeleteSyncGroup(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeleteSyncGroup(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writePullSettingError(w, err)
 		return
 	}

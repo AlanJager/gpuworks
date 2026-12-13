@@ -88,7 +88,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("round %d: telemetry save through member %d: %v", round, w, err)
 		}
 		match := "registry-" + string(rune('a'+round)) + ".example"
-		if _, err := f.stores[w].CreatePullSourceRule(store.PullSourceRuleSpec{Match: match, Endpoints: []string{"mirror.example/" + match}}); err != nil {
+		if _, err := f.stores[w].CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: match, Endpoints: []string{"mirror.example/" + match}}); err != nil {
 			t.Fatalf("round %d: pull rule through member %d: %v", round, w, err)
 		}
 		saved := time.Now()

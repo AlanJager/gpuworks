@@ -21,11 +21,11 @@ func useManagementProxy(t *testing.T, st *store.Store, proxyURL string) {
 		t.Fatal(err)
 	}
 	for _, entry := range existing {
-		if err := st.DeletePullProxy(entry.ID); err != nil {
+		if err := st.DeletePullProxy(testAudit, entry.ID); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if _, err := st.CreatePullProxy(store.PullProxySpec{HTTPProxy: proxyURL, ControlPlane: true}, ""); err != nil {
+	if _, err := st.CreatePullProxy(testAudit, store.PullProxySpec{HTTPProxy: proxyURL, ControlPlane: true}, ""); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -40,7 +40,7 @@ func storeBrokenManagementProxy(t *testing.T, st *store.Store) {
 	}
 	// The entries are cached between writes; a write through the store
 	// clears the cache the raw update did not.
-	if err := st.ReorderPullProxies(proxyIDs(t, st)); err != nil {
+	if err := st.ReorderPullProxies(testAudit, proxyIDs(t, st)); err != nil {
 		t.Fatal(err)
 	}
 }

@@ -9,7 +9,7 @@ import (
 
 func TestSiteRulesAreStoredInTheirNormalSpelling(t *testing.T) {
 	s := newTestStore(t)
-	rule, err := s.CreatePullSourceRule(PullSourceRuleSpec{
+	rule, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{
 		Match:         " HTTPS://HuggingFace.co/ ",
 		Endpoints:     []string{"http://hf-proxy.corp:8090/", " ", "https://hf-mirror.com:443"},
 		AllowUpstream: true,
@@ -31,7 +31,7 @@ func TestSiteRulesAreStoredInTheirNormalSpelling(t *testing.T) {
 		t.Fatalf("URLRule = %#v", got)
 	}
 
-	image, err := s.CreatePullSourceRule(PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.corp/dockerhub"}, AllowUpstream: true})
+	image, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.corp/dockerhub"}, AllowUpstream: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func TestSiteRulesRefuseWhatTheyCannotUse(t *testing.T) {
 		"same endpoint twice":          {PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com", "HTTPS://hf-mirror.com/"}, AllowUpstream: true}, "endpoints", "twice"},
 		"nothing to try":               {PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: true}, "endpoints", "at least one endpoint"},
 	} {
-		_, err := s.CreatePullSourceRule(tc.spec)
+		_, err := s.CreatePullSourceRule(testAudit, tc.spec)
 		var refused *PullSettingError
 		if !errors.As(err, &refused) || refused.Field != tc.field || !strings.Contains(err.Error(), tc.says) {
 			t.Errorf("%s: err = %v, want a %s error saying %q", name, err, tc.field, tc.says)
@@ -64,7 +64,7 @@ func TestSiteRulesRefuseWhatTheyCannotUse(t *testing.T) {
 		}
 	}
 	// No endpoint with the site closed is how a rule forbids it.
-	forbid, err := s.CreatePullSourceRule(PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false})
+	forbid, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "https://modelscope.cn", AllowUpstream: false})
 	if err != nil || len(forbid.Endpoints) != 0 {
 		t.Fatalf("a forbidding rule = %#v, %v", forbid, err)
 	}
@@ -90,12 +90,12 @@ func TestLegacyModelEndpointRewrite(t *testing.T) {
 func TestOnlySiteRulesServeTheControlPlane(t *testing.T) {
 	st := newTestStore(t)
 	defer st.Close()
-	_, err := st.CreatePullSourceRule(PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.corp/hub"}, AllowUpstream: true, ControlPlane: true})
+	_, err := st.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.corp/hub"}, AllowUpstream: true, ControlPlane: true})
 	var invalid *PullSettingError
 	if !errors.As(err, &invalid) || invalid.Field != "control_plane" {
 		t.Fatalf("image rule for the control plane: err = %v", err)
 	}
-	rule, err := st.CreatePullSourceRule(PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true})
+	rule, err := st.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -104,7 +104,7 @@ func TestOnlySiteRulesServeTheControlPlane(t *testing.T) {
 		t.Fatalf("rules = %+v, %v", rules, err)
 	}
 	rule.ControlPlane = false
-	if _, err := st.UpdatePullSourceRule(rule.ID, rule); err != nil {
+	if _, err := st.UpdatePullSourceRule(testAudit, rule.ID, rule); err != nil {
 		t.Fatal(err)
 	}
 	if rules, _ := st.PullSourceRules(); rules[0].ControlPlane {

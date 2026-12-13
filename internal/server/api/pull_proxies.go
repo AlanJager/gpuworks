@@ -65,7 +65,7 @@ func (a *apiHandlers) createPullProxy(w http.ResponseWriter, r *http.Request) {
 	if password != nil {
 		plain = *password
 	}
-	created, err := a.d.Store.CreatePullProxy(spec, plain)
+	created, err := a.d.Store.CreatePullProxy(a.audit(r), spec, plain)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -79,7 +79,7 @@ func (a *apiHandlers) updatePullProxy(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	updated, err := a.d.Store.UpdatePullProxy(id, spec, password)
+	updated, err := a.d.Store.UpdatePullProxy(a.audit(r), id, spec, password)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -98,7 +98,7 @@ func (a *apiHandlers) writePullProxy(w http.ResponseWriter, status int, spec sto
 }
 
 func (a *apiHandlers) deletePullProxy(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeletePullProxy(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeletePullProxy(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writePullSettingError(w, err)
 		return
 	}
@@ -111,7 +111,7 @@ func (a *apiHandlers) orderPullProxies(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := a.d.Store.ReorderPullProxies(req.IDs); err != nil {
+	if err := a.d.Store.ReorderPullProxies(a.audit(r), req.IDs); err != nil {
 		writePullSettingError(w, err)
 		return
 	}

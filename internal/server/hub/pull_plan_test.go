@@ -33,7 +33,7 @@ func TestPullImageSendsThePlannedCandidatesInOneCall(t *testing.T) {
 		return `{"result":{"state":"pulling"}}`
 	})
 	h.hub.session(h.node.UUID).caps = []string{proto.CapImagePullCandidates}
-	if _, err := h.store.CreatePullSourceRule(store.PullSourceRuleSpec{
+	if _, err := h.store.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{
 		Match: "registry.example", Endpoints: []string{"harbor.corp.example/proxy"}, AllowUpstream: true,
 		Requirements: nodelabel.Requirements{nodelabel.KeyNode: {h.node.UUID}},
 	}); err != nil {
@@ -108,7 +108,7 @@ func TestReplayPlansInstanceCandidatesFromTheCurrentRules(t *testing.T) {
 		{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true},
 		{Match: "https://modelscope.cn", AllowUpstream: false},
 	} {
-		if _, err := h.store.CreatePullSourceRule(spec); err != nil {
+		if _, err := h.store.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -124,7 +124,7 @@ func TestReplayPlansInstanceCandidatesFromTheCurrentRules(t *testing.T) {
 		{Key: "ms", Source: "modelscope", SourceID: "org/b", Acquisition: proto.ModelAcquireDownload},
 		{Key: "peer", Source: "modelscope", SourceID: "org/c", Acquisition: proto.ModelAcquirePeer},
 	}}
-	if _, err := h.store.CreatePullProxy(store.PullProxySpec{HTTPSProxy: "http://idc-proxy:3128", NoProxy: "files.corp"}, ""); err != nil {
+	if _, err := h.store.CreatePullProxy(testAudit, store.PullProxySpec{HTTPSProxy: "http://idc-proxy:3128", NoProxy: "files.corp"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.hub.planReplay(h.node, &ds); err != nil {

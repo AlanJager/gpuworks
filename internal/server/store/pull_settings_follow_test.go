@@ -43,13 +43,13 @@ func TestPullSettingsWrittenThroughAnotherMemberAreSeenWithinTheirMaxAge(t *test
 		t.Fatal(err)
 	}
 	written := elapsedClock()
-	if _, err := writer.CreatePullSourceRule(PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.example/dockerhub"}}); err != nil {
+	if _, err := writer.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"harbor.example/dockerhub"}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writer.CreateSyncGroup(SyncGroupSpec{Name: "site-a", Requirements: nodelabel.Requirements{"site": {"a"}}}); err != nil {
+	if _, err := writer.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "site-a", Requirements: nodelabel.Requirements{"site": {"a"}}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := writer.CreatePullProxy(PullProxySpec{HTTPSProxy: "http://proxy.example:3128"}, ""); err != nil {
+	if _, err := writer.CreatePullProxy(testAudit, PullProxySpec{HTTPSProxy: "http://proxy.example:3128"}, ""); err != nil {
 		t.Fatal(err)
 	}
 	// The writer's own cache was dropped by its writes.

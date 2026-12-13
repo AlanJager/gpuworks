@@ -144,7 +144,7 @@ func TestAutomaticPlacementTurnsDownANodeWithNoAllowedPullSource(t *testing.T) {
 	if _, err := st.SetNodeLabels(testAudit, "auto-big", map[string]string{"pool": "air-gapped"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "docker.io", Requirements: nodelabel.Requirements{"pool": {"air-gapped"}}}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "docker.io", Requirements: nodelabel.Requirements{"pool": {"air-gapped"}}}); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()

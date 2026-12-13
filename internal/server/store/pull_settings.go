@@ -267,12 +267,13 @@ func sortedRequirementKeys(reqs nodelabel.Requirements) []string {
 }
 
 // CreatePullSourceRule adds a rule after every existing one.
-func (s *Store) CreatePullSourceRule(spec PullSourceRuleSpec) (PullSourceRuleSpec, error) {
+// a is who adds it.
+func (s *Store) CreatePullSourceRule(a Audit, spec PullSourceRuleSpec) (PullSourceRuleSpec, error) {
 	spec, err := normalizePullSourceRule(spec)
 	if err != nil {
 		return spec, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var last struct{ Max *int }
 		if err := tx.Model(&PullSourceRule{}).Select("MAX(position) AS max").Scan(&last).Error; err != nil {
 			return err
@@ -286,8 +287,11 @@ func (s *Store) CreatePullSourceRule(spec PullSourceRuleSpec) (PullSourceRuleSpe
 			return err
 		}
 		spec.ID = row.ID
-		return writeRuleChildren(tx, row.ID, spec)
-	})
+		if err := writeRuleChildren(tx, row.ID, spec); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullRuleAuditObject(row.ID, row.Match))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -296,12 +300,13 @@ func (s *Store) CreatePullSourceRule(spec PullSourceRuleSpec) (PullSourceRuleSpe
 }
 
 // UpdatePullSourceRule replaces a rule's content; its position is kept.
-func (s *Store) UpdatePullSourceRule(id uint, spec PullSourceRuleSpec) (PullSourceRuleSpec, error) {
+// a is who changes it.
+func (s *Store) UpdatePullSourceRule(a Audit, id uint, spec PullSourceRuleSpec) (PullSourceRuleSpec, error) {
 	spec, err := normalizePullSourceRule(spec)
 	if err != nil {
 		return spec, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var row PullSourceRule
 		if err := tx.First(&row, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -314,8 +319,11 @@ func (s *Store) UpdatePullSourceRule(id uint, spec PullSourceRuleSpec) (PullSour
 			return err
 		}
 		spec.ID, spec.Position = row.ID, row.Position
-		return writeRuleChildren(tx, row.ID, spec)
-	})
+		if err := writeRuleChildren(tx, row.ID, spec); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullRuleAuditObject(row.ID, row.Match))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -323,21 +331,27 @@ func (s *Store) UpdatePullSourceRule(id uint, spec PullSourceRuleSpec) (PullSour
 	return spec, nil
 }
 
-// DeletePullSourceRule removes a rule.
-func (s *Store) DeletePullSourceRule(id uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Delete(&PullSourceRule{}, id)
-		if result.Error != nil {
-			return result.Error
+// DeletePullSourceRule removes a rule; a is who removes it.
+func (s *Store) DeletePullSourceRule(a Audit, id uint) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var row PullSourceRule
+		if err := tx.Select("id", "match").First(&row, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
 		}
-		if result.RowsAffected == 0 {
-			return ErrNotFound
+		if err := tx.Delete(&PullSourceRule{}, id).Error; err != nil {
+			return err
 		}
 		if err := tx.Where("rule_id = ?", id).Delete(&PullSourceRuleEndpoint{}).Error; err != nil {
 			return err
 		}
-		return tx.Where("rule_id = ?", id).Delete(&PullSourceRuleRequirement{}).Error
-	})
+		if err := tx.Where("rule_id = ?", id).Delete(&PullSourceRuleRequirement{}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, pullRuleAuditObject(row.ID, row.Match))
+	}))
 	if err != nil {
 		return err
 	}
@@ -346,9 +360,10 @@ func (s *Store) DeletePullSourceRule(id uint) error {
 }
 
 // ReorderPullSourceRules sets the order rules are tried in. ids must name every
-// rule exactly once.
-func (s *Store) ReorderPullSourceRules(ids []uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// rule exactly once. a is who reorders them; the event names no single
+// rule.
+func (s *Store) ReorderPullSourceRules(a Audit, ids []uint) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var existing []uint
 		if err := tx.Model(&PullSourceRule{}).Pluck("id", &existing).Error; err != nil {
 			return err
@@ -371,8 +386,8 @@ func (s *Store) ReorderPullSourceRules(ids []uint) error {
 				return err
 			}
 		}
-		return nil
-	})
+		return s.recordAudit(tx, a, AuditObject{})
+	}))
 	if err != nil {
 		return err
 	}
@@ -416,8 +431,8 @@ func writeGroupRequirements(tx *gorm.DB, id uint, reqs nodelabel.Requirements) e
 	return nil
 }
 
-// CreateSyncGroup adds a sync group.
-func (s *Store) CreateSyncGroup(spec SyncGroupSpec) (SyncGroupSpec, error) {
+// CreateSyncGroup adds a sync group; a is who adds it.
+func (s *Store) CreateSyncGroup(a Audit, spec SyncGroupSpec) (SyncGroupSpec, error) {
 	spec, err := normalizeSyncGroup(spec)
 	if err != nil {
 		return spec, err
@@ -425,14 +440,17 @@ func (s *Store) CreateSyncGroup(spec SyncGroupSpec) (SyncGroupSpec, error) {
 	if err := s.checkSyncGroupName(spec.Name, 0); err != nil {
 		return spec, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		row := SyncGroup{Name: spec.Name, RateLimitKiB: spec.RateLimitKiB}
 		if err := tx.Create(&row).Error; err != nil {
 			return syncGroupWriteError(err)
 		}
 		spec.ID = row.ID
-		return writeGroupRequirements(tx, row.ID, spec.Requirements)
-	})
+		if err := writeGroupRequirements(tx, row.ID, spec.Requirements); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, syncGroupAuditObject(row.ID, row.Name))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -440,8 +458,9 @@ func (s *Store) CreateSyncGroup(spec SyncGroupSpec) (SyncGroupSpec, error) {
 	return spec, nil
 }
 
-// UpdateSyncGroup replaces a group's name, requirements and rate limit.
-func (s *Store) UpdateSyncGroup(id uint, spec SyncGroupSpec) (SyncGroupSpec, error) {
+// UpdateSyncGroup replaces a group's name, requirements and rate limit; a
+// is who changes it.
+func (s *Store) UpdateSyncGroup(a Audit, id uint, spec SyncGroupSpec) (SyncGroupSpec, error) {
 	// Check existence before validation, as other update paths do. This read
 	// completes before the write transaction, avoiding a read-to-write upgrade
 	// when two independent SQLite connections rename groups concurrently.
@@ -459,7 +478,7 @@ func (s *Store) UpdateSyncGroup(id uint, spec SyncGroupSpec) (SyncGroupSpec, err
 	if err := s.checkSyncGroupName(spec.Name, id); err != nil {
 		return spec, err
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		result := tx.Model(&SyncGroup{}).Where("id = ?", id).Updates(map[string]any{"name": spec.Name, "rate_limit_ki_b": spec.RateLimitKiB})
 		if result.Error != nil {
 			return syncGroupWriteError(result.Error)
@@ -468,8 +487,11 @@ func (s *Store) UpdateSyncGroup(id uint, spec SyncGroupSpec) (SyncGroupSpec, err
 			return ErrNotFound
 		}
 		spec.ID = id
-		return writeGroupRequirements(tx, id, spec.Requirements)
-	})
+		if err := writeGroupRequirements(tx, id, spec.Requirements); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, syncGroupAuditObject(id, spec.Name))
+	}))
 	if err != nil {
 		return spec, err
 	}
@@ -477,18 +499,25 @@ func (s *Store) UpdateSyncGroup(id uint, spec SyncGroupSpec) (SyncGroupSpec, err
 	return spec, nil
 }
 
-// DeleteSyncGroup removes a sync group, the default one included.
-func (s *Store) DeleteSyncGroup(id uint) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		result := tx.Delete(&SyncGroup{}, id)
-		if result.Error != nil {
-			return result.Error
+// DeleteSyncGroup removes a sync group, the default one included; a is who
+// removes it.
+func (s *Store) DeleteSyncGroup(a Audit, id uint) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var row SyncGroup
+		if err := tx.Select("id", "name").First(&row, id).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
 		}
-		if result.RowsAffected == 0 {
-			return ErrNotFound
+		if err := tx.Delete(&SyncGroup{}, id).Error; err != nil {
+			return err
 		}
-		return tx.Where("group_id = ?", id).Delete(&SyncGroupRequirement{}).Error
-	})
+		if err := tx.Where("group_id = ?", id).Delete(&SyncGroupRequirement{}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, syncGroupAuditObject(row.ID, row.Name))
+	}))
 	if err != nil {
 		return err
 	}
@@ -501,4 +530,15 @@ func (s *Store) pullSettingsChanged(which string) {
 	if s.Bus != nil {
 		s.Bus.PublishChange(PullSettingsTopic, which, "changed")
 	}
+}
+
+// pullRuleAuditObject is source rule id as an audit object, named by what it
+// matches: platform data.
+func pullRuleAuditObject(id uint, match string) AuditObject {
+	return AuditObject{Kind: AuditObjectPullRule, ID: AuditObjectID(id), Name: match}
+}
+
+// syncGroupAuditObject is sync group id as an audit object: platform data.
+func syncGroupAuditObject(id uint, name string) AuditObject {
+	return AuditObject{Kind: AuditObjectSyncGroup, ID: AuditObjectID(id), Name: name}
 }

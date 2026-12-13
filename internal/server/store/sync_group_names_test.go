@@ -10,18 +10,18 @@ import (
 
 func TestSyncGroupNamesRejectDuplicateCreateAndRename(t *testing.T) {
 	s := newTestStore(t)
-	first, err := s.CreateSyncGroup(SyncGroupSpec{Name: "same", Requirements: nodelabel.Requirements{"site": {"a"}}, RateLimitKiB: 12})
+	first, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "same", Requirements: nodelabel.Requirements{"site": {"a"}}, RateLimitKiB: 12})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.CreateSyncGroup(SyncGroupSpec{Name: "other", Requirements: nodelabel.Requirements{"site": {"b"}}, RateLimitKiB: 24})
+	second, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "other", Requirements: nodelabel.Requirements{"site": {"b"}}, RateLimitKiB: 24})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, call := range []func() error{
-		func() error { _, err := s.CreateSyncGroup(SyncGroupSpec{Name: " same "}); return err },
+		func() error { _, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: " same "}); return err },
 		func() error {
-			_, err := s.UpdateSyncGroup(second.ID, SyncGroupSpec{Name: "same", RateLimitKiB: 99})
+			_, err := s.UpdateSyncGroup(testAudit, second.ID, SyncGroupSpec{Name: "same", RateLimitKiB: 99})
 			return err
 		},
 	} {
@@ -43,10 +43,10 @@ func TestSyncGroupNamesRejectDuplicateCreateAndRename(t *testing.T) {
 			t.Errorf("refused rename mutated row: %+v", got)
 		}
 	}
-	if _, err := s.UpdateSyncGroup(first.ID, first); err != nil {
+	if _, err := s.UpdateSyncGroup(testAudit, first.ID, first); err != nil {
 		t.Fatalf("unchanged own name: %v", err)
 	}
-	if _, err := s.CreateSyncGroup(SyncGroupSpec{Name: "SAME"}); err != nil {
+	if _, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "SAME"}); err != nil {
 		t.Fatalf("names retain case sensitivity: %v", err)
 	}
 	if err := s.DB().Create(&SyncGroup{Name: "same"}).Error; err == nil {
@@ -70,7 +70,7 @@ func TestSyncGroupNamesConcurrentCreatesAndRenames(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := s.CreateSyncGroup(SyncGroupSpec{Name: "concurrent"})
+			_, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "concurrent"})
 			results <- err
 		}()
 	}
@@ -91,11 +91,11 @@ func TestSyncGroupNamesConcurrentCreatesAndRenames(t *testing.T) {
 	if success != 1 {
 		t.Fatalf("concurrent creates succeeded %d times, want one", success)
 	}
-	left, err := s.CreateSyncGroup(SyncGroupSpec{Name: "left"})
+	left, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "left"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	right, err := s.CreateSyncGroup(SyncGroupSpec{Name: "right"})
+	right, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "right"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestSyncGroupNamesConcurrentCreatesAndRenames(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			<-start
-			_, err := s.UpdateSyncGroup(id, SyncGroupSpec{Name: "renamed"})
+			_, err := s.UpdateSyncGroup(testAudit, id, SyncGroupSpec{Name: "renamed"})
 			results <- err
 		}()
 	}

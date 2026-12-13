@@ -78,6 +78,9 @@ const (
 	AuditObjectPlugin         = "plugin"
 	AuditObjectPluginOverride = "plugin_override"
 	AuditObjectPullCredential = "pull_credential"
+	AuditObjectPullProxy      = "pull_proxy"
+	AuditObjectPullRule       = "pull_source_rule"
+	AuditObjectSyncGroup      = "sync_group"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
@@ -87,6 +90,7 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectPriorityClass: true, AuditObjectSSHKey: true,
 	AuditObjectModel: true, AuditObjectStorage: true, AuditObjectProvider: true, AuditObjectKubeCluster: true,
 	AuditObjectSlurmCluster: true, AuditObjectPlugin: true, AuditObjectPluginOverride: true, AuditObjectPullCredential: true,
+	AuditObjectPullProxy: true, AuditObjectPullRule: true, AuditObjectSyncGroup: true,
 	AuditObjectAuditEvent: true,
 }
 
@@ -274,4 +278,17 @@ func nodeAuditObject(n *Node) AuditObject {
 		name = n.Hostname
 	}
 	return AuditObject{Kind: AuditObjectNode, ID: n.UUID, Name: name}
+}
+
+// auditedWrite runs write in one transaction and appends a's event on the
+// object write names in the same transaction (ADR 0104 decision 2): the
+// write and its event commit or roll back together.
+func (s *Store) auditedWrite(a Audit, write func(tx *gorm.DB) (AuditObject, error)) error {
+	return s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		obj, err := write(tx)
+		if err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, obj)
+	}))
 }

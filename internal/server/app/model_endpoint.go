@@ -3,6 +3,7 @@ package app
 import (
 	"fmt"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/sourceurl"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/modelrepo"
@@ -34,7 +35,10 @@ func ensureModelEndpointRules(st *store.Store, endpoint string) error {
 		if configured {
 			continue
 		}
-		if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{
+		// The flag seeds the rule at startup: a system event of the seed
+		// source (ADR 0104 decision 4).
+		seed := store.SystemAudit(store.AuditSourceSeed, auth.ActionPullManage.Name())
+		if _, err := st.CreatePullSourceRule(seed, store.PullSourceRuleSpec{
 			Match: site, Endpoints: []string{normalized}, AllowUpstream: false, ControlPlane: true, Note: "--model-endpoint",
 		}); err != nil {
 			return err

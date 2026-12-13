@@ -80,7 +80,7 @@ func TestCatalogUsesOnlyConfiguredSitesAndPreservesRateLimits(t *testing.T) {
 	}))
 	defer site.Close()
 	st := metadataSourcesStore(t, "catalog_sites")
-	_, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{site.URL}, ControlPlane: true})
+	_, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{site.URL}, ControlPlane: true})
 	if err != nil {
 		t.Fatal(err)
 	}

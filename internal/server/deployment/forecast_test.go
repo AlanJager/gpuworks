@@ -114,7 +114,7 @@ func (r *forecastRig) deleteDefaultGroup() {
 		r.t.Fatalf("groups = %+v err=%v", groups, err)
 	}
 	for _, g := range groups {
-		if err := r.st.DeleteSyncGroup(g.ID); err != nil {
+		if err := r.st.DeleteSyncGroup(testAudit, g.ID); err != nil {
 			r.t.Fatal(err)
 		}
 	}
@@ -177,7 +177,7 @@ func TestForecastImagePlans(t *testing.T) {
 		t.Fatalf("no sync group: %+v", f)
 	}
 	// A group over rack r1 lets same-rack copy from the holder, but not other-rack.
-	if _, err := rig.st.CreateSyncGroup(store.SyncGroupSpec{Name: "rack-1", Requirements: nodelabel.Requirements{"rack": {"r1"}}}); err != nil {
+	if _, err := rig.st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "rack-1", Requirements: nodelabel.Requirements{"rack": {"r1"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if f := rig.forecast("same-rack"); f.ImagePlan != "copy" || f.ImageCopyFrom != "holder" {
@@ -212,7 +212,7 @@ func TestForecastImagePullFollowsPullSourceRules(t *testing.T) {
 	rig.node("mainland", true, map[string]string{"pool": "cn"})
 	rig.node("abroad", true, map[string]string{"pool": "us"})
 
-	if _, err := rig.st.CreatePullSourceRule(store.PullSourceRuleSpec{
+	if _, err := rig.st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{
 		Match: "registry.example", Endpoints: []string{"mirror.cn.example/registry"}, AllowUpstream: false,
 		Requirements: nodelabel.Requirements{"pool": {"cn"}},
 	}); err != nil {
@@ -227,7 +227,7 @@ func TestForecastImagePullFollowsPullSourceRules(t *testing.T) {
 	// Allowing the registry after the mirror keeps both, mirror first; only
 	// the registry's own copy is ranked, and ranked is reported.
 	rules, _ := rig.st.PullSourceRules()
-	if _, err := rig.st.UpdatePullSourceRule(rules[0].ID, store.PullSourceRuleSpec{
+	if _, err := rig.st.UpdatePullSourceRule(testAudit, rules[0].ID, store.PullSourceRuleSpec{
 		Match: "registry.example", Endpoints: []string{"mirror.cn.example/registry"}, AllowUpstream: true,
 		Requirements: nodelabel.Requirements{"pool": {"cn"}},
 	}); err != nil {
@@ -239,7 +239,7 @@ func TestForecastImagePullFollowsPullSourceRules(t *testing.T) {
 
 	// A rule that matches, forbids the registry and offers no endpoint leaves
 	// the node nothing to try; the forecast says why instead of listing refs.
-	if _, err := rig.st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "registry.example", AllowUpstream: false, Requirements: nodelabel.Requirements{"pool": {"us"}}}); err != nil {
+	if _, err := rig.st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "registry.example", AllowUpstream: false, Requirements: nodelabel.Requirements{"pool": {"us"}}}); err != nil {
 		t.Fatal(err)
 	}
 	f := rig.forecast("abroad")
@@ -277,24 +277,24 @@ func TestForecastWeightPlans(t *testing.T) {
 		t.Fatalf("offline holder: %+v", f)
 	}
 	// A download goes where the site rules say, in the order the node tries.
-	mirror, err := rig.st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true})
+	mirror, err := rig.st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f := rig.forecast("fresh"); !reflect.DeepEqual(f.WeightsFetchHosts, []string{"hf-mirror.com", "huggingface.co"}) || f.WeightsFetchError != nil {
 		t.Fatalf("with a mirror rule: %+v", f)
 	}
-	if err := rig.st.DeletePullSourceRule(mirror.ID); err != nil {
+	if err := rig.st.DeletePullSourceRule(testAudit, mirror.ID); err != nil {
 		t.Fatal(err)
 	}
-	forbid, err := rig.st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false})
+	forbid, err := rig.st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if f := rig.forecast("fresh"); len(f.WeightsFetchHosts) != 0 || f.WeightsFetchError == nil || f.WeightsFetchError.Code != "WEIGHTS_FETCH_FORBIDDEN" || f.WeightsFetchError.Params["node"] != "fresh" {
 		t.Fatalf("forbidden: %+v", f)
 	}
-	if err := rig.st.DeletePullSourceRule(forbid.ID); err != nil {
+	if err := rig.st.DeletePullSourceRule(testAudit, forbid.ID); err != nil {
 		t.Fatal(err)
 	}
 	rig.online["holder"] = true

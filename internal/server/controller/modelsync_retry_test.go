@@ -127,7 +127,7 @@ func TestPeerRelayBusyRestorationPreservesFirstAutomaticGroupRate(t *testing.T) 
 	if err != nil || len(groups) == 0 {
 		t.Fatalf("groups=%v %v", groups, err)
 	}
-	if _, err := st.UpdateSyncGroup(groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
+	if _, err := st.UpdateSyncGroup(testAudit, groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
 		t.Fatal(err)
 	}
 	firstHub := &modelSyncHub{online: map[string]bool{"src": true, "dst": true}, copyErr: messages.PeerRelayBusy(), called: make(chan struct{})}

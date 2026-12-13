@@ -39,7 +39,7 @@ func TestCommunityBrowseUsesStoredRegistryLogin(t *testing.T) {
 	if _, err := browser.Browse(context.Background(), host+"/team/runner", nil); err == nil {
 		t.Fatal("private repository allowed anonymous browse")
 	}
-	credential, err := application.Store().PutSourceCredential(0, host, "reader", "fixture-password")
+	credential, err := application.Store().PutSourceCredential(testAudit, 0, host, "reader", "fixture-password")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestCommunityBrowseUsesStoredRegistryLogin(t *testing.T) {
 	if err != nil || len(row.Tags) != 1 {
 		t.Fatalf("stored login browse: error=%v tags=%d", err, len(row.Tags))
 	}
-	if err := application.Store().DeleteSourceCredential(credential.ID); err != nil {
+	if err := application.Store().DeleteSourceCredential(testAudit, credential.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := browser.Browse(context.Background(), host+"/team/runner", nil); err == nil {

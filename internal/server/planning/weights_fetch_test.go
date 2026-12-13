@@ -27,7 +27,7 @@ func weightsRulesStore(t *testing.T, name string) (*store.Store, *store.Node, *s
 		// Offline for ModelScope in the data center.
 		{Match: "https://modelscope.cn", AllowUpstream: false, Requirements: nodelabel.Requirements{"site": {"idc-a"}}},
 	} {
-		if _, err := st.CreatePullSourceRule(spec); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -132,7 +132,7 @@ func TestServerFetchCandidatesReadTheRulesChosenForTheControlPlane(t *testing.T)
 		{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true, ControlPlane: true, Requirements: nodelabel.Requirements{"site": {"office"}}},
 		{Match: "https://modelscope.cn", AllowUpstream: false, ControlPlane: true},
 	} {
-		if _, err := st.CreatePullSourceRule(spec); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -173,7 +173,7 @@ func TestPullSettingsForPicksTheFirstProxyThatSelectsTheNode(t *testing.T) {
 		{store.PullProxySpec{HTTPSProxy: "http://office-proxy:3128", NoProxy: "files.corp", ControlPlane: true, Requirements: nodelabel.Requirements{"site": {"office"}}}, ""},
 		{store.PullProxySpec{HTTPProxy: "http://never:3128", Requirements: nodelabel.Requirements{"site": {"idc-a"}}}, ""},
 	} {
-		if _, err := st.CreatePullProxy(entry.spec, entry.password); err != nil {
+		if _, err := st.CreatePullProxy(testAudit, entry.spec, entry.password); err != nil {
 			t.Fatal(err)
 		}
 	}

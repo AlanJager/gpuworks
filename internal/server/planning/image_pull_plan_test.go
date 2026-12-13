@@ -103,13 +103,13 @@ func TestPullCandidatesApplyOnlyTheRulesSelectingTheNode(t *testing.T) {
 	st := testImagePullStore(t, "planning_pull_rules_for_node")
 	idc := registerLabelled(t, st, "idc-node", map[string]string{"site": "idc-a"})
 	office := registerLabelled(t, st, "office-node", map[string]string{"site": "office"})
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{
 		Match: "docker.io", Endpoints: []string{"harbor.corp.example/dockerhub-proxy"}, AllowUpstream: false,
 		Requirements: nodelabel.Requirements{"site": {"idc-a"}},
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{
 		Match: "docker.io", Endpoints: []string{"docker.m.daocloud.io"}, AllowUpstream: true,
 		Requirements: nodelabel.Requirements{"site": {"office"}},
 	}); err != nil {
@@ -137,7 +137,7 @@ func TestPullCandidatesApplyOnlyTheRulesSelectingTheNode(t *testing.T) {
 	}
 	// A rule that only forbids, with nothing to offer, leaves the node nowhere
 	// to pull from: that is said, not hidden.
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "ghcr.io", AllowUpstream: false}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "ghcr.io", AllowUpstream: false}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := PullCandidatesFor(st, nil, plain, "ghcr.io/team/app:v1", nil); err == nil {
@@ -162,16 +162,16 @@ func TestSyncPeersFollowSharedGroups(t *testing.T) {
 	}
 
 	groups, _ := st.SyncGroups()
-	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := st.DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "A", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 500}); err != nil {
+	if _, err := st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "A", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 500}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "A narrow", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 100}); err != nil {
+	if _, err := st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "A narrow", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 100}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
+	if _, err := st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
 		t.Fatal(err)
 	}
 	peers, err = SyncPeersFor(st, nil, a1, []store.Node{*a2, *b1, *loose})
@@ -231,7 +231,7 @@ func TestRulesForSelectsOnceAndEachKindReadsItsOwn(t *testing.T) {
 		{Match: "docker.io", Endpoints: []string{"harbor.corp.example/dockerhub-proxy"}, AllowUpstream: true},
 		{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.com"}, AllowUpstream: true},
 	} {
-		if _, err := st.CreatePullSourceRule(spec); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, spec); err != nil {
 			t.Fatal(err)
 		}
 	}

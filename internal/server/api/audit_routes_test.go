@@ -292,6 +292,72 @@ var auditCases = map[string]auditCase{
 	"PUT /api/v1/mcp/settings": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		return rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`), settingObject(store.SettingMCPEnabled.String())
 	}},
+	// Pull settings: platform data. A login is named by its host and a
+	// proxy entry by its id alone; never a password, token or user name.
+	"POST /api/v1/pull/credentials": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/pull/credentials", `{"host":"ghcr.io","username":"robot","secret":"`+auditSentinel+`"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectPullCredential, ID: createdID(rec), Name: "ghcr.io"}
+	}},
+	"PUT /api/v1/pull/credentials/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.pullCredential(t)
+		return rig.request(http.MethodPut, fmt.Sprintf("/api/v1/pull/credentials/%d", c.ID), `{"host":"ghcr.io","username":"robot2","secret":"`+auditSentinel+`"}`),
+			store.AuditObject{Kind: store.AuditObjectPullCredential, ID: fmt.Sprint(c.ID), Name: "ghcr.io"}
+	}},
+	"DELETE /api/v1/pull/credentials/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.pullCredential(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/credentials/%d", c.ID), ""),
+			store.AuditObject{Kind: store.AuditObjectPullCredential, ID: fmt.Sprint(c.ID), Name: "ghcr.io"}
+	}},
+	"POST /api/v1/pull/proxies": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/pull/proxies", `{"http_proxy":"http://proxy.example:3128","username":"robot","password":"`+auditSentinel+`"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectPullProxy, ID: createdID(rec)}
+	}},
+	"PUT /api/v1/pull/proxies/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullProxy(t)
+		return rig.request(http.MethodPut, fmt.Sprintf("/api/v1/pull/proxies/%d", id), `{"http_proxy":"http://proxy.example:8080"}`),
+			store.AuditObject{Kind: store.AuditObjectPullProxy, ID: fmt.Sprint(id)}
+	}},
+	"DELETE /api/v1/pull/proxies/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullProxy(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/proxies/%d", id), ""), store.AuditObject{Kind: store.AuditObjectPullProxy, ID: fmt.Sprint(id)}
+	}},
+	// A new order names no single entry.
+	"PUT /api/v1/pull/proxies/order": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullProxy(t)
+		return rig.request(http.MethodPut, "/api/v1/pull/proxies/order", fmt.Sprintf(`{"ids":[%d]}`, id)), store.AuditObject{}
+	}},
+	"POST /api/v1/pull/source-rules": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/pull/source-rules", `{"match":"docker.io","endpoints":["m.example"],"allow_upstream":true}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectPullRule, ID: createdID(rec), Name: "docker.io"}
+	}},
+	"PUT /api/v1/pull/source-rules/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullRule(t)
+		return rig.request(http.MethodPut, fmt.Sprintf("/api/v1/pull/source-rules/%d", id), `{"match":"ghcr.io","endpoints":["m.example"],"allow_upstream":true}`),
+			store.AuditObject{Kind: store.AuditObjectPullRule, ID: fmt.Sprint(id), Name: "ghcr.io"}
+	}},
+	"DELETE /api/v1/pull/source-rules/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullRule(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/source-rules/%d", id), ""),
+			store.AuditObject{Kind: store.AuditObjectPullRule, ID: fmt.Sprint(id), Name: "docker.io"}
+	}},
+	"PUT /api/v1/pull/source-rules/order": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.pullRule(t)
+		return rig.request(http.MethodPut, "/api/v1/pull/source-rules/order", fmt.Sprintf(`{"ids":[%d]}`, id)), store.AuditObject{}
+	}},
+	"POST /api/v1/pull/sync-groups": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/pull/sync-groups", `{"name":"rack"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectSyncGroup, ID: createdID(rec), Name: "rack"}
+	}},
+	"PUT /api/v1/pull/sync-groups/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.syncGroup(t)
+		return rig.request(http.MethodPut, fmt.Sprintf("/api/v1/pull/sync-groups/%d", id), `{"name":"rack-2"}`),
+			store.AuditObject{Kind: store.AuditObjectSyncGroup, ID: fmt.Sprint(id), Name: "rack-2"}
+	}},
+	"DELETE /api/v1/pull/sync-groups/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.syncGroup(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/sync-groups/%d", id), ""),
+			store.AuditObject{Kind: store.AuditObjectSyncGroup, ID: fmt.Sprint(id), Name: "rack"}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -508,4 +574,52 @@ func (r *auditRig) node(t *testing.T) *store.Node {
 
 func nodeObject(n *store.Node) store.AuditObject {
 	return store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: n.Name}
+}
+
+// createdID is the id of the item a create answered, as text: top-level
+// "id", or "item.id".
+func createdID(rec *httptest.ResponseRecorder) string {
+	var out struct {
+		ID   uint `json:"id"`
+		Item struct {
+			ID uint `json:"id"`
+		} `json:"item"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	if out.ID == 0 {
+		out.ID = out.Item.ID
+	}
+	return fmt.Sprint(out.ID)
+}
+
+func (r *auditRig) pullCredential(t *testing.T) store.SourceCredentialView {
+	c, err := r.st.PutSourceCredential(testAudit, 0, "ghcr.io", "robot", "x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return c
+}
+
+func (r *auditRig) pullProxy(t *testing.T) uint {
+	p, err := r.st.CreatePullProxy(testAudit, store.PullProxySpec{HTTPProxy: "http://proxy.example:3128"}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p.ID
+}
+
+func (r *auditRig) pullRule(t *testing.T) uint {
+	rule, err := r.st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rule.ID
+}
+
+func (r *auditRig) syncGroup(t *testing.T) uint {
+	g, err := r.st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "rack"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return g.ID
 }

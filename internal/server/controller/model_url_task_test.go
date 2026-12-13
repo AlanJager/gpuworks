@@ -41,7 +41,7 @@ func TestPushModelFileSendsTheDirectoryAsTheTaskEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://hf-mirror.example.com", Endpoints: []string{"https://hf-mirror.other.example.com"}, AllowUpstream: false}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://hf-mirror.example.com", Endpoints: []string{"https://hf-mirror.other.example.com"}, AllowUpstream: false}); err != nil {
 		t.Fatal(err)
 	}
 	file, err := st.PrepareModelDownload(store.FileRef{ModelID: directory.ID, NodeID: node.ID}, "url/Qwen_Qwen3-0.6B-main")
@@ -80,7 +80,7 @@ func TestPushModelFilePlansRepositoryDownloadsFromTheRules(t *testing.T) {
 		t.Fatalf("direct repository task = %+v", task)
 	}
 
-	mirror, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.example.com"}, AllowUpstream: true})
+	mirror, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", Endpoints: []string{"https://hf-mirror.example.com"}, AllowUpstream: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,10 +92,10 @@ func TestPushModelFilePlansRepositoryDownloadsFromTheRules(t *testing.T) {
 		t.Fatalf("mirrored repository task = %+v", task)
 	}
 
-	if err := st.DeletePullSourceRule(mirror.ID); err != nil {
+	if err := st.DeletePullSourceRule(testAudit, mirror.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false}); err != nil {
 		t.Fatal(err)
 	}
 	pushed := len(hub.updates)
@@ -115,7 +115,7 @@ func TestAForbiddenDownloadRefusesTheReplicaUntilTheRulesAllowIt(t *testing.T) {
 	if err := st.DB().Where("model_id = ?", dep.ModelID).Delete(&store.ModelFile{}).Error; err != nil {
 		t.Fatal(err)
 	}
-	forbid, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false})
+	forbid, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "https://huggingface.co", AllowUpstream: false})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestAForbiddenDownloadRefusesTheReplicaUntilTheRulesAllowIt(t *testing.T) {
 		}
 	}
 
-	if err := st.DeletePullSourceRule(forbid.ID); err != nil {
+	if err := st.DeletePullSourceRule(testAudit, forbid.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {

@@ -36,7 +36,7 @@ func TestPullSourceRuleCRUDOrderAndValidation(t *testing.T) {
 	events := s.Bus.Subscribe(8, PullSettingsTopic)
 	defer events.Close()
 
-	first, err := s.CreatePullSourceRule(PullSourceRuleSpec{
+	first, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{
 		Match: " gpuworks/ ", Endpoints: []string{"registry.zstack.ai/gpuworks/", " "}, AllowUpstream: true, Note: " internal ",
 	})
 	if err != nil {
@@ -53,7 +53,7 @@ func TestPullSourceRuleCRUDOrderAndValidation(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatal("creating a rule published nothing")
 	}
-	second, err := s.CreatePullSourceRule(PullSourceRuleSpec{
+	second, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{
 		Match: "docker.io", Endpoints: []string{"harbor.corp.example/dockerhub-proxy"}, AllowUpstream: false,
 		Requirements: nodelabel.Requirements{"site": {"idc-a"}},
 	})
@@ -71,7 +71,7 @@ func TestPullSourceRuleCRUDOrderAndValidation(t *testing.T) {
 		t.Fatalf("rules = %#v", rules)
 	}
 
-	if err := s.ReorderPullSourceRules([]uint{second.ID, first.ID}); err != nil {
+	if err := s.ReorderPullSourceRules(testAudit, []uint{second.ID, first.ID}); err != nil {
 		t.Fatal(err)
 	}
 	rules, _ = s.PullSourceRules()
@@ -79,14 +79,14 @@ func TestPullSourceRuleCRUDOrderAndValidation(t *testing.T) {
 		t.Fatalf("reorder not reflected (stale cache?): %#v", rules)
 	}
 	var settingErr *PullSettingError
-	if err := s.ReorderPullSourceRules([]uint{second.ID}); !errors.As(err, &settingErr) || settingErr.Field != "order" {
+	if err := s.ReorderPullSourceRules(testAudit, []uint{second.ID}); !errors.As(err, &settingErr) || settingErr.Field != "order" {
 		t.Fatalf("partial order err = %v", err)
 	}
-	if err := s.ReorderPullSourceRules([]uint{second.ID, second.ID}); !errors.As(err, &settingErr) {
+	if err := s.ReorderPullSourceRules(testAudit, []uint{second.ID, second.ID}); !errors.As(err, &settingErr) {
 		t.Fatalf("duplicate order err = %v", err)
 	}
 
-	updated, err := s.UpdatePullSourceRule(first.ID, PullSourceRuleSpec{Match: "gpuworks/", Endpoints: []string{"a.example/gpuworks", "b.example/gpuworks"}, AllowUpstream: true})
+	updated, err := s.UpdatePullSourceRule(testAudit, first.ID, PullSourceRuleSpec{Match: "gpuworks/", Endpoints: []string{"a.example/gpuworks", "b.example/gpuworks"}, AllowUpstream: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,23 +107,23 @@ func TestPullSourceRuleCRUDOrderAndValidation(t *testing.T) {
 		"reserved label":    {Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true, Requirements: nodelabel.Requirements{"gpuworks.ai/nope": {"x"}}},
 		"empty requirement": {Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true, Requirements: nodelabel.Requirements{"site": {}}},
 	} {
-		if _, err := s.CreatePullSourceRule(bad); !errors.As(err, &settingErr) {
+		if _, err := s.CreatePullSourceRule(testAudit, bad); !errors.As(err, &settingErr) {
 			t.Errorf("%s: err = %v, want a PullSettingError", name, err)
 		}
 	}
 	// A rule that only forbids a registry is valid: it offers nothing and
 	// keeps nodes away from it.
-	if _, err := s.CreatePullSourceRule(PullSourceRuleSpec{Match: "ghcr.io", AllowUpstream: false}); err != nil {
+	if _, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "ghcr.io", AllowUpstream: false}); err != nil {
 		t.Fatalf("block rule: %v", err)
 	}
 
-	if err := s.DeletePullSourceRule(second.ID); err != nil {
+	if err := s.DeletePullSourceRule(testAudit, second.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeletePullSourceRule(second.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeletePullSourceRule(testAudit, second.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete err = %v", err)
 	}
-	if _, err := s.UpdatePullSourceRule(second.ID, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdatePullSourceRule(testAudit, second.ID, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update of a deleted rule err = %v", err)
 	}
 	var orphans int64
@@ -140,7 +140,7 @@ func TestSyncGroupCRUD(t *testing.T) {
 	groups, _ := s.SyncGroups()
 	seededID := groups[0].ID
 
-	idcA, err := s.CreateSyncGroup(SyncGroupSpec{Name: " 机房 A ", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 204800})
+	idcA, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: " 机房 A ", Requirements: nodelabel.Requirements{"site": {"idc-a"}}, RateLimitKiB: 204800})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,28 +148,28 @@ func TestSyncGroupCRUD(t *testing.T) {
 		t.Fatalf("created = %#v", idcA)
 	}
 	var settingErr *PullSettingError
-	if _, err := s.CreateSyncGroup(SyncGroupSpec{Name: " "}); !errors.As(err, &settingErr) || settingErr.Field != "name" {
+	if _, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: " "}); !errors.As(err, &settingErr) || settingErr.Field != "name" {
 		t.Fatalf("unnamed group err = %v", err)
 	}
-	if _, err := s.CreateSyncGroup(SyncGroupSpec{Name: "x", RateLimitKiB: -1}); !errors.As(err, &settingErr) || settingErr.Field != "rate_limit" {
+	if _, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "x", RateLimitKiB: -1}); !errors.As(err, &settingErr) || settingErr.Field != "rate_limit" {
 		t.Fatalf("negative rate err = %v", err)
 	}
 	// The seeded group is an ordinary one: it needs its name like any other,
 	// and may be narrowed and deleted.
-	if _, err := s.UpdateSyncGroup(seededID, SyncGroupSpec{Requirements: nodelabel.Requirements{"site": {"office"}}}); !errors.As(err, &settingErr) || settingErr.Field != "name" {
+	if _, err := s.UpdateSyncGroup(testAudit, seededID, SyncGroupSpec{Requirements: nodelabel.Requirements{"site": {"office"}}}); !errors.As(err, &settingErr) || settingErr.Field != "name" {
 		t.Fatalf("seeded group without a name err = %v", err)
 	}
-	if _, err := s.UpdateSyncGroup(seededID, SyncGroupSpec{Name: "office", Requirements: nodelabel.Requirements{"site": {"office"}}}); err != nil {
+	if _, err := s.UpdateSyncGroup(testAudit, seededID, SyncGroupSpec{Name: "office", Requirements: nodelabel.Requirements{"site": {"office"}}}); err != nil {
 		t.Fatal(err)
 	}
 	groups, _ = s.SyncGroups()
 	if len(groups) != 2 || groups[0].ID != seededID || !reflect.DeepEqual(groups[0].Requirements, nodelabel.Requirements{"site": {"office"}}) || groups[1].RateLimitKiB != 204800 {
 		t.Fatalf("groups = %#v", groups)
 	}
-	if err := s.DeleteSyncGroup(seededID); err != nil {
+	if err := s.DeleteSyncGroup(testAudit, seededID); err != nil {
 		t.Fatalf("the seeded group can be deleted: %v", err)
 	}
-	if err := s.DeleteSyncGroup(seededID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteSyncGroup(testAudit, seededID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete err = %v", err)
 	}
 	groups, _ = s.SyncGroups()
@@ -180,7 +180,7 @@ func TestSyncGroupCRUD(t *testing.T) {
 
 func TestSourceCredentialsEncryptAndKeepSecretOnEdit(t *testing.T) {
 	s := newTestStore(t)
-	if _, err := s.PutSourceCredential(0, "harbor.corp.example", "ci", "pw"); err == nil {
+	if _, err := s.PutSourceCredential(testAudit, 0, "harbor.corp.example", "ci", "pw"); err == nil {
 		t.Fatal("a store without a secret key must refuse to store a secret")
 	}
 	box, err := auth.NewSecretbox("registry-credential-test")
@@ -189,7 +189,7 @@ func TestSourceCredentialsEncryptAndKeepSecretOnEdit(t *testing.T) {
 	}
 	s.SetSecretbox(box)
 
-	created, err := s.PutSourceCredential(0, "https://Harbor.Corp.Example/", " ci-pull ", "s3cret")
+	created, err := s.PutSourceCredential(testAudit, 0, "https://Harbor.Corp.Example/", " ci-pull ", "s3cret")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,13 +201,13 @@ func TestSourceCredentialsEncryptAndKeepSecretOnEdit(t *testing.T) {
 	if row.SecretCipher == "" || row.SecretCipher == "s3cret" {
 		t.Fatalf("secret stored as %q, want ciphertext", row.SecretCipher)
 	}
-	hub, err := s.PutSourceCredential(0, "registry-1.docker.io", "me", "tok")
+	hub, err := s.PutSourceCredential(testAudit, 0, "registry-1.docker.io", "me", "tok")
 	if err != nil || hub.Host != "docker.io" {
 		t.Fatalf("docker hub login = %#v, %v", hub, err)
 	}
 
 	// Renaming the user without a new secret keeps the old one.
-	if _, err := s.PutSourceCredential(created.ID, "harbor.corp.example", "ci-pull-2", ""); err != nil {
+	if _, err := s.PutSourceCredential(testAudit, created.ID, "harbor.corp.example", "ci-pull-2", ""); err != nil {
 		t.Fatal(err)
 	}
 	auths, err := s.SourceAuths()
@@ -224,24 +224,30 @@ func TestSourceCredentialsEncryptAndKeepSecretOnEdit(t *testing.T) {
 
 	var settingErr *PullSettingError
 	for name, call := range map[string]func() error{
-		"duplicate host": func() error { _, err := s.PutSourceCredential(0, "harbor.corp.example", "x", "y"); return err },
-		"no secret":      func() error { _, err := s.PutSourceCredential(0, "other.example", "x", ""); return err },
-		"path":           func() error { _, err := s.PutSourceCredential(0, "other.example/team", "x", "y"); return err },
-		"not a host":     func() error { _, err := s.PutSourceCredential(0, "harbor", "x", "y"); return err },
+		"duplicate host": func() error {
+			_, err := s.PutSourceCredential(testAudit, 0, "harbor.corp.example", "x", "y")
+			return err
+		},
+		"no secret": func() error { _, err := s.PutSourceCredential(testAudit, 0, "other.example", "x", ""); return err },
+		"path": func() error {
+			_, err := s.PutSourceCredential(testAudit, 0, "other.example/team", "x", "y")
+			return err
+		},
+		"not a host": func() error { _, err := s.PutSourceCredential(testAudit, 0, "harbor", "x", "y"); return err },
 	} {
 		if err := call(); !errors.As(err, &settingErr) {
 			t.Errorf("%s: err = %v, want a PullSettingError", name, err)
 		}
 	}
 	// A model site's token has no user name.
-	site, err := s.PutSourceCredential(0, "HuggingFace.co", " ", "hf_token")
+	site, err := s.PutSourceCredential(testAudit, 0, "HuggingFace.co", " ", "hf_token")
 	if err != nil || site.Host != "huggingface.co" || site.Username != "" || !site.HasSecret {
 		t.Fatalf("site token = %#v, %v", site, err)
 	}
-	if err := s.DeleteSourceCredential(site.ID); err != nil {
+	if err := s.DeleteSourceCredential(testAudit, site.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.PutSourceCredential(9999, "other.example", "x", "y"); !errors.Is(err, ErrNotFound) {
+	if _, err := s.PutSourceCredential(testAudit, 9999, "other.example", "x", "y"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("edit of a missing login err = %v", err)
 	}
 
@@ -259,10 +265,10 @@ func TestSourceCredentialsEncryptAndKeepSecretOnEdit(t *testing.T) {
 		t.Fatal("SourceAuthFor decrypted under the wrong key")
 	}
 
-	if err := s.DeleteSourceCredential(created.ID); err != nil {
+	if err := s.DeleteSourceCredential(testAudit, created.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteSourceCredential(created.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteSourceCredential(testAudit, created.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete err = %v", err)
 	}
 }
@@ -272,7 +278,7 @@ func TestPullSettingsCacheIsSharedAcrossReads(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreatePullSourceRule(PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true}); err != nil {
+	if _, err := s.CreatePullSourceRule(testAudit, PullSourceRuleSpec{Match: "docker.io", Endpoints: []string{"m.example"}, AllowUpstream: true}); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := s.PullSourceRules()
@@ -285,7 +291,7 @@ func TestPullSettingsCacheIsSharedAcrossReads(t *testing.T) {
 	if b[0].Match != "docker.io" {
 		t.Fatalf("read went to the database: %#v", b)
 	}
-	if _, err := s.CreateSyncGroup(SyncGroupSpec{Name: "x"}); err != nil {
+	if _, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "x"}); err != nil {
 		t.Fatal(err)
 	}
 	c, _ := s.PullSourceRules()

@@ -130,7 +130,7 @@ func TestSyncImageForbiddenBySourceRulesNamesTheNode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "registry.example"}); err != nil {
+	if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: "registry.example"}); err != nil {
 		t.Fatal(err)
 	}
 	// The error the hub's pull hook passes on is planning's own.

@@ -40,7 +40,7 @@ func (a *apiHandlers) putCredential(w http.ResponseWriter, r *http.Request, id u
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	view, err := a.d.Store.PutSourceCredential(id, req.Host, req.Username, req.Secret)
+	view, err := a.d.Store.PutSourceCredential(a.audit(r), id, req.Host, req.Username, req.Secret)
 	if err != nil {
 		writePullSettingError(w, err)
 		return
@@ -63,7 +63,7 @@ func (a *apiHandlers) updateCredential(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteCredential(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeleteSourceCredential(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeleteSourceCredential(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writePullSettingError(w, err)
 		return
 	}

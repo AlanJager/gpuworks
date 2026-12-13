@@ -239,13 +239,13 @@ func TestCopyThatCannotStartFallsBackAtOnce(t *testing.T) {
 func TestNoSharedSyncGroupMeansNoCopy(t *testing.T) {
 	c, st, dep, _, holder, _, hub := imageCopyFixture(t, "controller_image_copy_no_group")
 	groups, _ := st.SyncGroups()
-	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := st.DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.SetNodeLabels(testAudit, holder.UUID, map[string]string{"site": "idc-b"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
+	if _, err := st.CreateSyncGroup(testAudit, store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -260,7 +260,7 @@ func TestNoSharedSyncGroupMeansNoCopy(t *testing.T) {
 func TestCopyRunsAtTheSharedGroupsCap(t *testing.T) {
 	c, st, dep, _, _, _, hub := imageCopyFixture(t, "controller_image_copy_rate")
 	groups, _ := st.SyncGroups()
-	if _, err := st.UpdateSyncGroup(groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
+	if _, err := st.UpdateSyncGroup(testAudit, groups[0].ID, store.SyncGroupSpec{Name: groups[0].Name, RateLimitKiB: 2048}); err != nil {
 		t.Fatal(err)
 	}
 	if err := c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -310,11 +310,11 @@ func TestImageDeliveryFailedOmitsParamsTheLedgerDidNotRecord(t *testing.T) {
 func TestNoAllowedPullSourceRefusesTheReplica(t *testing.T) {
 	c, st, dep, _, _, _, _ := imageCopyFixture(t, "controller_image_source_forbidden")
 	groups, _ := st.SyncGroups()
-	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
+	if err := st.DeleteSyncGroup(testAudit, groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
 	for _, host := range []string{"docker.io", "quay.io"} {
-		if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: host, AllowUpstream: false}); err != nil {
+		if _, err := st.CreatePullSourceRule(testAudit, store.PullSourceRuleSpec{Match: host, AllowUpstream: false}); err != nil {
 			t.Fatal(err)
 		}
 	}

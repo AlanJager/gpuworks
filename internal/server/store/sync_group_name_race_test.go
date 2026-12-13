@@ -26,20 +26,20 @@ func TestSyncGroupNamesAcrossConnections(t *testing.T) {
 		stores = append(stores, s)
 	}
 	raceSyncGroupWrites(t, stores, false, func(s *Store, _ int) error {
-		_, err := s.CreateSyncGroup(SyncGroupSpec{Name: "raced"})
+		_, err := s.CreateSyncGroup(testAudit, SyncGroupSpec{Name: "raced"})
 		return err
 	})
-	left, err := stores[0].CreateSyncGroup(SyncGroupSpec{Name: "left"})
+	left, err := stores[0].CreateSyncGroup(testAudit, SyncGroupSpec{Name: "left"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	right, err := stores[1].CreateSyncGroup(SyncGroupSpec{Name: "right"})
+	right, err := stores[1].CreateSyncGroup(testAudit, SyncGroupSpec{Name: "right"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	ids := []uint{left.ID, right.ID}
 	raceSyncGroupWrites(t, stores, true, func(s *Store, index int) error {
-		_, err := s.UpdateSyncGroup(ids[index], SyncGroupSpec{Name: "renamed"})
+		_, err := s.UpdateSyncGroup(testAudit, ids[index], SyncGroupSpec{Name: "renamed"})
 		return err
 	})
 	for _, name := range []string{"raced", "renamed"} {
