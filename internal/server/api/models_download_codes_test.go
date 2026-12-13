@@ -30,7 +30,7 @@ func TestModelDownloadFailureCodesReachHTTPAndClearOnRetry(t *testing.T) {
 				ref := store.FileRef{ModelID: model.ID, NodeID: node.ID, StorageID: r.st.DefaultLocalStorageID()}
 				listKey := "nodes"
 				if shared {
-					storage, err := r.st.CreateStorage(&store.Storage{Name: "nfs-errors", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
+					storage, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "nfs-errors", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
 					if err != nil {
 						t.Fatal(err)
 					}

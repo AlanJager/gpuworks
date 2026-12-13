@@ -69,7 +69,7 @@ func TestEvaluateCacheDiskRefusalKeepsTheCacheStorage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := f.st.CreateStorage(&store.Storage{Name: "encoder-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/mnt/encoder", Export: "cache:/encoder", CachePath: "/cache/encoder"}, []store.StorageNode{{NodeID: f.outOfTeam.ID, CachePath: "/node/cache/encoder"}})
+	cache, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "encoder-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/mnt/encoder", Export: "cache:/encoder", CachePath: "/cache/encoder"}, []store.StorageNode{{NodeID: f.outOfTeam.ID, CachePath: "/node/cache/encoder"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -128,7 +128,7 @@ func TestEvaluateDiskRefusalUsesPartialCopyAndNodeStorageOverride(t *testing.T) 
 	if err := f.st.DeleteModelFileRow(f.localModel.ID); err != nil {
 		t.Fatal(err)
 	}
-	storage, err := f.st.CreateStorage(&store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, Path: "/configured/models"}, []store.StorageNode{{NodeID: f.outOfTeam.ID, Path: "/node/model-disk"}})
+	storage, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, Path: "/configured/models"}, []store.StorageNode{{NodeID: f.outOfTeam.ID, Path: "/node/model-disk"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -180,7 +180,7 @@ func TestEvaluateDiskRefusalDoesNotAttributeAnotherDisksCapacity(t *testing.T) {
 			if err := f.st.DeleteModelFileRow(f.localModel.ID); err != nil {
 				t.Fatal(err)
 			}
-			storage, err := f.st.CreateStorage(&store.Storage{Name: "large-disk", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/large-disk"}, nil)
+			storage, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "large-disk", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/large-disk"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -29,7 +29,7 @@ func TestStorageNodeOverridesAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "overrides", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/overrides", CacheMaxBytes: 500}, []store.StorageNode{{NodeID: n1.ID, Path: "/mount", CachePath: "/cache", Existing: true}})
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "overrides", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/overrides", CacheMaxBytes: 500}, []store.StorageNode{{NodeID: n1.ID, Path: "/mount", CachePath: "/cache", Existing: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,7 +127,7 @@ func TestStorageNodeOverridesAPI(t *testing.T) {
 	// Empty pure override disappears; re-adding it cannot select an excluded node.
 	no := false
 	targets := []store.StorageNode{{NodeID: n1.ID, Path: "/mount", Existing: true}}
-	if _, err := st.UpdateStorage(cache.ID, store.StoragePatch{AllNodes: &no, Targets: &targets}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, cache.ID, store.StoragePatch{AllNodes: &no, Targets: &targets}); err != nil {
 		t.Fatal(err)
 	}
 	rec = call(admin, http.MethodPatch, endpoint, `{"node_uuids":["override-two"],"cache_max_bytes":100}`)

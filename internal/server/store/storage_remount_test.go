@@ -16,12 +16,12 @@ import (
 // 4).
 func TestLiveReadersByNodeCountsOnlyLiveReadsThroughTheMount(t *testing.T) {
 	st := newTestStore(t)
-	share, err := st.CreateStorage(&Storage{Name: "share", Type: proto.StorageNFSCache, AllNodes: true,
+	share, err := st.CreateStorage(testAudit, &Storage{Name: "share", Type: proto.StorageNFSCache, AllNodes: true,
 		Path: "/mnt/share", Export: "nfs.test:/share", CachePath: "/var/cache/share"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateStorage(&Storage{Name: "other", Type: proto.StorageNFS, AllNodes: true,
+	other, err := st.CreateStorage(testAudit, &Storage{Name: "other", Type: proto.StorageNFS, AllNodes: true,
 		Path: "/mnt/other", Export: "nfs.test:/other"}, nil)
 	if err != nil {
 		t.Fatal(err)

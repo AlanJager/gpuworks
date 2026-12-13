@@ -60,7 +60,7 @@ func cacheFile(t *testing.T, f *storageControllerFixture, name string, size int6
 func prepareCache(t *testing.T, f *storageControllerFixture, cap int64) {
 	t.Helper()
 	var err error
-	f.cached, err = f.st.UpdateStorage(f.cached.ID, store.StoragePatch{CacheMaxBytes: &cap})
+	f.cached, err = f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{CacheMaxBytes: &cap})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -187,7 +187,7 @@ func TestCachePlanInvalidatedByNewQuotaBeforeNextDeletion(t *testing.T) {
 	f.c.hub = h
 	h.hook = func() {
 		limit := int64(1000)
-		if _, err := f.st.UpdateStorage(f.cached.ID, store.StoragePatch{CacheMaxBytes: &limit}); err != nil {
+		if _, err := f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{CacheMaxBytes: &limit}); err != nil {
 			t.Fatal(err)
 		}
 	}

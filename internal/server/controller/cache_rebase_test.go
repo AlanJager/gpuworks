@@ -103,7 +103,7 @@ func TestCacheResumeChargesOnlyReservationsInCurrentDirectory(t *testing.T) {
 			}
 			if tc.changed {
 				next := "/new-cache"
-				f.cached, err = f.st.UpdateStorage(f.cached.ID, store.StoragePatch{CachePath: &next})
+				f.cached, err = f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{CachePath: &next})
 				if err != nil {
 					t.Fatal(err)
 				}

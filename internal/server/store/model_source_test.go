@@ -21,7 +21,7 @@ func newSourceFixture(t *testing.T) *sourceFixture {
 	t.Helper()
 	f := &sourceFixture{storageFixture: newStorageFixture(t)}
 	var err error
-	if f.team, err = f.st.CreateStorage(&Storage{Name: "lab-nfs", Type: proto.StorageNFS, Enabled: true,
+	if f.team, err = f.st.CreateStorage(testAudit, &Storage{Name: "lab-nfs", Type: proto.StorageNFS, Enabled: true,
 		Path: "/mnt/gpuworks/lab-nfs", Export: "nfs.example.internal:/export/lab"}, []StorageNode{{NodeID: f.n1.ID}}); err != nil {
 		t.Fatal(err)
 	}
@@ -113,7 +113,7 @@ func TestModelSourceFillsACacheBeforeDownloading(t *testing.T) {
 
 func TestModelSourceSaveOrder(t *testing.T) {
 	f := newSourceFixture(t)
-	second, err := f.st.CreateStorage(&Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme/models"}, nil)
+	second, err := f.st.CreateStorage(testAudit, &Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,13 +126,13 @@ func TestModelSourceSaveOrder(t *testing.T) {
 	}
 	// A disabled default gives way to the next enabled local storage.
 	disabled := false
-	if _, err := f.st.UpdateStorage(f.local.ID, StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.local.ID, StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if src := f.source(t, f.n1, SourceRules{SaveTo: f.local.ID}); src.Action != SourceAcquire || src.Location.Storage.ID != second.ID {
 		t.Fatalf("disabled save-to = %+v", src)
 	}
-	if _, err := f.st.UpdateStorage(second.ID, StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, second.ID, StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if src := f.source(t, f.n1, SourceRules{}); src.Action != SourceRefused || src.Reason != LocationStorageDisabled {
@@ -212,13 +212,13 @@ func TestModelSourceReadsACacheWhoseAuthoritativeCopyIsMissing(t *testing.T) {
 // failed attempt left a row there.
 func TestModelSourceSkipsAFailedRowInADisabledStorage(t *testing.T) {
 	f := newSourceFixture(t)
-	second, err := f.st.CreateStorage(&Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme/models"}, nil)
+	second, err := f.st.CreateStorage(testAudit, &Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	f.file(t, f.local, f.n1, "/opt/gpuworks/models/q", proto.MFFailed)
 	disabled := false
-	if _, err := f.st.UpdateStorage(f.local.ID, StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.local.ID, StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if src := f.source(t, f.n1, SourceRules{}); src.Action != SourceAcquire || src.Location.Storage.ID != second.ID {
@@ -246,7 +246,7 @@ func countSourceQueries(t *testing.T, extra int) int64 {
 	t.Helper()
 	f := newSourceFixture(t)
 	for i := 0; i < extra; i++ {
-		if _, err := f.st.CreateStorage(&Storage{Name: fmt.Sprintf("extra-%d", i), Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+		if _, err := f.st.CreateStorage(testAudit, &Storage{Name: fmt.Sprintf("extra-%d", i), Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 			Path: fmt.Sprintf("/mnt/gpuworks/extra-%d", i), Export: fmt.Sprintf("nfs.example.internal:/export/extra-%d", i)}, nil); err != nil {
 			t.Fatal(err)
 		}

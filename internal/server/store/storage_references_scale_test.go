@@ -22,7 +22,7 @@ func TestStorageUsersBoundsReplicaReads(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	makeStorage := func(name string) *Storage {
-		s, err := st.CreateStorage(&Storage{Name: name, Type: proto.StorageNFS, AllNodes: true,
+		s, err := st.CreateStorage(testAudit, &Storage{Name: name, Type: proto.StorageNFS, AllNodes: true,
 			Path: "/mnt/" + name, Export: "nfs.test:/" + name}, nil)
 		if err != nil {
 			t.Fatal(err)

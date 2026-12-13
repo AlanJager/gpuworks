@@ -21,7 +21,7 @@ func TestDeploymentPreparationFollowsSharedStorageDownload(t *testing.T) {
 			if err := st.SetNodeState(node.UUID, store.NodeStateOnline); err != nil {
 				t.Fatal(err)
 			}
-			storage, err := st.CreateStorage(&store.Storage{Name: "shared", Type: kind, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models", CachePath: "/cache"}, nil)
+			storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared", Type: kind, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models", CachePath: "/cache"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -130,7 +130,7 @@ func TestSharedModelStatesPreserveSchedulingAndFailurePriority(t *testing.T) {
 		t.Run(state, func(t *testing.T) {
 			st := modelEvictionStore(t, "inactive-shared")
 			model, node := modelEvictionFixture(t, st)
-			storage, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models"}, nil)
+			storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

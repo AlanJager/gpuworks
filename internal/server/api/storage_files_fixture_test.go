@@ -172,12 +172,12 @@ func newStorageFilesRig(t *testing.T, logs ...*slog.Logger) *storageFilesRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.shared, err = st.CreateStorage(&store.Storage{Name: "team", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	rig.shared, err = st.CreateStorage(testAudit, &store.Storage{Name: "team", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig.local, err = st.CreateStorage(&store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data/scratch"}, nil)
+	rig.local, err = st.CreateStorage(testAudit, &store.Storage{Name: "scratch", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data/scratch"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,7 +272,7 @@ func (r *storageFilesRig) callCount() int {
 func (r *storageFilesRig) disable() {
 	r.t.Helper()
 	disabled := false
-	if _, err := r.st.UpdateStorage(r.shared.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := r.st.UpdateStorage(testAudit, r.shared.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		r.t.Fatal(err)
 	}
 }

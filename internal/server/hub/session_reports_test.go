@@ -175,7 +175,7 @@ func TestStorageStatusQueuedAndFenced(t *testing.T) {
 	if err := st.DB().Create(&node).Error; err != nil {
 		t.Fatal(err)
 	}
-	storage, err := st.CreateStorage(&store.Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/nvme"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

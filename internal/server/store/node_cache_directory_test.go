@@ -9,7 +9,7 @@ import (
 func TestNodeCacheEntriesUseEachNodesCurrentDirectory(t *testing.T) {
 	f := newStorageFixture(t)
 	dir := "/custom-cache"
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &dir}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &dir}); err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range []*Node{f.n1, f.n2} {

@@ -52,7 +52,7 @@ func TestStorageCacheOverridesValidatePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := st.CreateStorage(&store.Storage{Name: "root-policy", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/srv/models/share", CachePath: "/srv/models/cache", Export: "nfs:/models"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "root-policy", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/srv/models/share", CachePath: "/srv/models/cache", Export: "nfs:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,7 +136,7 @@ func TestStorageDeniedPathsFollowServerSettings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	stored, err := st.CreateStorage(&store.Storage{Name: "stored-denied", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/opt/gpuworks/models"}, nil)
+	stored, err := st.CreateStorage(testAudit, &store.Storage{Name: "stored-denied", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/opt/gpuworks/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

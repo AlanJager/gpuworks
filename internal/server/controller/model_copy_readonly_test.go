@@ -12,7 +12,7 @@ func TestCopyIntoDisabledStorageRefused(t *testing.T) {
 	for _, kind := range []string{proto.StorageLocal, proto.StorageNFS, proto.StorageNFSCache, proto.StorageSharedDir} {
 		t.Run(kind, func(t *testing.T) {
 			f := newStorageControllerFixture(t)
-			target, err := f.st.CreateStorage(&store.Storage{Name: "disabled-target", Type: kind, Enabled: false, AllNodes: true, Path: "/target", Export: "nfs:/target", CachePath: "/cache-target"}, nil)
+			target, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "disabled-target", Type: kind, Enabled: false, AllNodes: true, Path: "/target", Export: "nfs:/target", CachePath: "/cache-target"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

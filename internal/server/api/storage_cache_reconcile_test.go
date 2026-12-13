@@ -27,7 +27,7 @@ func TestStorageCacheRequestAuthValidationAndDurableIntent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "cache-api", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/cache-api"}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "cache-api", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/cache-api"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestStorageCacheWireAndLegacyErrorsKeepFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "cache-wire", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/cache-wire", CacheMaxBytes: 0}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "cache-wire", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/cache-wire", CacheMaxBytes: 0}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -229,7 +229,7 @@ func TestStorageCacheWireAndLegacyErrorsKeepFiles(t *testing.T) {
 	assertEvictionReleased()
 	// A new cache path must not borrow the old directory's statfs snapshot.
 	newPath := "/different/cache"
-	if _, err := st.UpdateStorage(cache.ID, store.StoragePatch{CachePath: &newPath}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, cache.ID, store.StoragePatch{CachePath: &newPath}); err != nil {
 		t.Fatal(err)
 	}
 	rec = call(Deps{}, http.MethodGet, url+"?all_nodes=1")

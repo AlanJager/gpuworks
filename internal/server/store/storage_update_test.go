@@ -101,7 +101,7 @@ func TestStorageTargetUpdatesKeepLiveReaders(t *testing.T) {
 			f := newStorageFixture(t)
 			targets := []StorageNode{{NodeID: f.n1.ID, Path: "/node1/mount", CachePath: "/node1/cache", Existing: true},
 				{LabelKey: "pool", LabelValue: "other"}}
-			if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Targets: &targets}); err != nil {
+			if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Targets: &targets}); err != nil {
 				t.Fatal(err)
 			}
 			addStorageCacheReader(t, f, proto.InstRunning, 0)
@@ -116,7 +116,7 @@ func TestStorageTargetUpdatesKeepLiveReaders(t *testing.T) {
 			patch := tc.change(f, targets)
 			name := "updated-cache"
 			patch.Name = &name // A refused target must roll unrelated fields back too.
-			_, err = f.st.UpdateStorage(f.cache.ID, patch)
+			_, err = f.st.UpdateStorage(testAudit, f.cache.ID, patch)
 			if tc.blocked {
 				var inUse *InUseError
 				if !errors.As(err, &inUse) || !reflect.DeepEqual(referrerUUIDs(inUse, "instance"), []string{"reader"}) {
@@ -154,7 +154,7 @@ func TestStorageTargetChangesProtectUnfinishedReaders(t *testing.T) {
 			f := newStorageFixture(t)
 			addStorageCacheReader(t, f, state, 1) // Sleeping instances still own their model files.
 			targets := []StorageNode{{NodeID: f.n1.ID, CachePath: "/moved/cache"}}
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Targets: &targets})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Targets: &targets})
 			ended := state == proto.InstStopped || state == proto.InstFailed
 			if ended && err != nil || !ended && !errors.Is(err, ErrStorageInUse) {
 				t.Fatalf("state %s: update = %v", state, err)
@@ -183,11 +183,11 @@ func TestStorageTargetUpdatesRespectEffectiveLabelScope(t *testing.T) {
 			}
 			targets := []StorageNode{{LabelKey: "pool", LabelValue: "reader"}, {LabelKey: "zone", LabelValue: "a"}}
 			all := false
-			if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
+			if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
 				t.Fatal(err)
 			}
 			addStorageCacheReader(t, f, proto.InstRunning, 0)
-			_, err = f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &tc.allNodes, Targets: &tc.targets})
+			_, err = f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &tc.allNodes, Targets: &tc.targets})
 			if tc.blocked && !errors.Is(err, ErrStorageInUse) || !tc.blocked && err != nil {
 				t.Fatalf("update = %v", err)
 			}

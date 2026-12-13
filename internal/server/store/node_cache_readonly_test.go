@@ -11,7 +11,7 @@ func TestDisabledCacheDeletionProtections(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			f := newStorageFixture(t)
 			no := false
-			if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Enabled: &no}); err != nil {
+			if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Enabled: &no}); err != nil {
 				t.Fatal(err)
 			}
 			f.report(t, f.n1, proto.StorageStatus{ID: f.cache.ID, State: proto.StorageStateReady, CachePath: f.cache.CachePath, Writable: false})
@@ -40,7 +40,7 @@ func TestDisabledCacheDeletionProtections(t *testing.T) {
 			case "old_directory":
 				must(f.st.db.Model(f.cache).Update("cache_path", "/other-cache").Error)
 			case "scope_removed":
-				_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &no, Targets: &[]StorageNode{{NodeID: f.n2.ID}}})
+				_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &no, Targets: &[]StorageNode{{NodeID: f.n2.ID}}})
 				must(err)
 			case "type_changed":
 				// UpdateStorage refuses this switch while the cache holds the

@@ -117,7 +117,7 @@ func TestInstanceModelFilesMigrationRecordsWhatEachInstanceMounts(t *testing.T) 
 		t.Fatalf("records after a second run = %d err=%v", total, err)
 	}
 	// What the records say is what "in use" reads now.
-	if err := f.st.DeleteStorage(f.nfs.ID); !errors.Is(err, ErrStorageInUse) {
+	if err := f.st.DeleteStorage(testAudit, f.nfs.ID); !errors.Is(err, ErrStorageInUse) {
 		t.Fatalf("delete a storage an instance reads = %v", err)
 	}
 }

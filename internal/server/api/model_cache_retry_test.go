@@ -21,7 +21,7 @@ import (
 func TestCacheRetryRouteContract(t *testing.T) {
 	st := modelEvictionStore(t, "cache-retry")
 	model, node := modelEvictionFixture(t, st)
-	storage, err := st.CreateStorage(&store.Storage{Name: "cache", Type: proto.StorageNFSCache, AllNodes: true, Enabled: true, Export: "fixture:/models", Path: "/mnt/fixture", CachePath: "/tmp/fixture-cache"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "cache", Type: proto.StorageNFSCache, AllNodes: true, Enabled: true, Export: "fixture:/models", Path: "/mnt/fixture", CachePath: "/tmp/fixture-cache"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

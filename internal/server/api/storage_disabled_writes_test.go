@@ -27,7 +27,7 @@ func TestDisabledStorageWriteBoundary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			storage, err := st.CreateStorage(&store.Storage{Name: "boundary", Type: kind, Enabled: true, AllNodes: true, Path: "/srv/boundary", Export: "nfs.example:/boundary", CachePath: "/var/cache/boundary"}, nil)
+			storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "boundary", Type: kind, Enabled: true, AllNodes: true, Path: "/srv/boundary", Export: "nfs.example:/boundary", CachePath: "/var/cache/boundary"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

@@ -40,7 +40,7 @@ func newSaveToRig(t *testing.T) *saveToRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)

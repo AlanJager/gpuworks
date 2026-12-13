@@ -325,7 +325,7 @@ func buildWorld(t *rapid.T, w acquisitionWorld) *worldFixture {
 	f.peer = worldNode(t, st, worldPeerNode, w.Shape.PeerGPUs, w.Shape.CardMemoryGiB, false, false)
 	online := map[string]bool{f.target.UUID: true, f.peer.UUID: true}
 	f.svc = New(Deps{Store: st, Online: func(uuid string) bool { return online[uuid] }})
-	f.nfs, err = st.CreateStorage(&store.Storage{Name: "team-models", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	f.nfs, err = st.CreateStorage(testAudit, &store.Storage{Name: "team-models", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/models", Export: "nfs.example.internal:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

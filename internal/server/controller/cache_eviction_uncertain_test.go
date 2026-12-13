@@ -115,7 +115,7 @@ func TestCacheDeletionRetryKeepsIdentityAfterPolicyChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cap := int64(10000)
-	if _, err := f.st.UpdateStorage(f.cached.ID, store.StoragePatch{CacheMaxBytes: &cap}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{CacheMaxBytes: &cap}); err != nil {
 		t.Fatal(err)
 	}
 	f.c.hub = &cacheReceiptHub{storageHub: f.hub, check: func(params map[string]string) {

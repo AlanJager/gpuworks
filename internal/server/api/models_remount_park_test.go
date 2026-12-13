@@ -32,7 +32,7 @@ func TestAParkedDownloadReachesTheModelDetailAsWaitingForARemount(t *testing.T) 
 			if err != nil {
 				t.Fatal(err)
 			}
-			storage, err := r.st.CreateStorage(&store.Storage{Name: "nfs-park", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
+			storage, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "nfs-park", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

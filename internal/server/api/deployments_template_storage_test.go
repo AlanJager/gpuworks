@@ -37,7 +37,7 @@ func newTemplateStorageFixture(t *testing.T, storageType string, scoped, mounted
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.nfs, err = st.CreateStorage(&store.Storage{Name: "team-models", Type: storageType, Enabled: true, AllNodes: scoped,
+	f.nfs, err = st.CreateStorage(testAudit, &store.Storage{Name: "team-models", Type: storageType, Enabled: true, AllNodes: scoped,
 		Path: "/mnt/models", Export: "nfs.example.internal:/models", CachePath: "/cache/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

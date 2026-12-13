@@ -41,7 +41,7 @@ func TestEvaluateSharedSaveTargetsRequirePublicModelSource(t *testing.T) {
 					}
 				}
 			}
-			empty, err := h.d.Store.CreateStorage(&store.Storage{Name: "empty-default", Type: proto.StorageNFS,
+			empty, err := h.d.Store.CreateStorage(testAudit, &store.Storage{Name: "empty-default", Type: proto.StorageNFS,
 				Enabled: true, AllNodes: true, IsDefault: true, Path: "/mnt/empty-default", Export: "nfs.example:/empty"}, nil)
 			if err != nil {
 				t.Fatal(err)

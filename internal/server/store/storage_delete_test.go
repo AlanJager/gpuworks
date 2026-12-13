@@ -49,7 +49,7 @@ func TestDeleteStorageSelectedModelsPreserveGuards(t *testing.T) {
 			}
 			sub := f.st.Bus.Subscribe(8, "storage", "model", "modelfile")
 			defer sub.Close()
-			err = f.st.DeleteStorage(f.nfs.ID, modelIDs...)
+			err = f.st.DeleteStorage(testAudit, f.nfs.ID, modelIDs...)
 			switch reason {
 			case "referenced_model":
 				var inUse *InUseError

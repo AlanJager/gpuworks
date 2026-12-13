@@ -52,7 +52,7 @@ func (a *apiHandlers) reconcileStorageCache(w http.ResponseWriter, r *http.Reque
 			seen[id] = true
 		}
 	}
-	if err := a.d.Store.RequestCacheOperations(storage.ID, ids, req.Mode, true); err != nil {
+	if err := a.d.Store.ReconcileStorageCache(a.audit(r), storage.ID, ids, req.Mode); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

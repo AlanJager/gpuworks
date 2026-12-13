@@ -58,7 +58,7 @@ func newRemountFixture(t *testing.T) *remountFixture {
 			targets = append(targets, store.StorageNode{NodeID: n.ID})
 		}
 	}
-	f.storage, err = st.CreateStorage(&store.Storage{Name: "share", Type: proto.StorageNFS, Enabled: true,
+	f.storage, err = st.CreateStorage(testAudit, &store.Storage{Name: "share", Type: proto.StorageNFS, Enabled: true,
 		Path: "/mnt/share", Export: "nas.example:/share", MountOptions: "vers=4.1"}, targets)
 	if err != nil {
 		t.Fatal(err)

@@ -41,7 +41,7 @@ func TestCreateDeploymentSavingToAStorage(t *testing.T) {
 			h.d.Online = func(string) bool { return true }
 			storageID := st.DefaultLocalStorageID()
 			if shared {
-				storage, err := st.CreateStorage(&store.Storage{Name: "network-shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
+				storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "network-shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nfs.example:/models"}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

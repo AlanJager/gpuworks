@@ -41,24 +41,24 @@ func TestStorageNodeRowsCarryTheMountOptionsCheck(t *testing.T) {
 	}
 	current, outdated, unknown, failed, offline, existing := node("current", true), node("outdated", true), node("unknown", true),
 		node("failed", true), node("offline", false), node("existing", true)
-	archive, err := st.CreateStorage(&store.Storage{Name: "archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	archive, err := st.CreateStorage(testAudit, &store.Storage{Name: "archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/archive", Export: "nas.example:/archive", MountOptions: "vers=4.1"},
 		[]store.StorageNode{{NodeID: existing.ID, OverrideOnly: true, Existing: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	plain, err := st.CreateStorage(&store.Storage{Name: "plain", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	plain, err := st.CreateStorage(testAudit, &store.Storage{Name: "plain", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/plain", Export: "nas.example:/plain"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Saved before the options were limited to 255 characters.
-	legacy, err := st.CreateStorage(&store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	legacy, err := st.CreateStorage(testAudit, &store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/legacy", Export: "nas.example:/legacy", MountOptions: longOptions(storagerules.MaxMountOptionsLen + 1)}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dir, err := st.CreateStorage(&store.Storage{Name: "dir", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/shared"}, nil)
+	dir, err := st.CreateStorage(testAudit, &store.Storage{Name: "dir", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/shared"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

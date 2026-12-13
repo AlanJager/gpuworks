@@ -31,7 +31,7 @@ func TestDeletingAModelFromACacheStorageSeesTheCacheReaders(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "lab-nfs", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "lab-nfs", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/lab-nfs", Export: "nfs.example.internal:/export/lab"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -101,7 +101,7 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -118,7 +118,7 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 			return json.RawMessage(`{"peers":[]}`), nil
 		}}}
 
-	if _, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data"}, nil); !errors.Is(err, store.ErrStorageNameTaken) {
+	if _, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/data"}, nil); !errors.Is(err, store.ErrStorageNameTaken) {
 		t.Fatalf("duplicate name = %v", err)
 	}
 	rec := httptest.NewRecorder()
@@ -137,7 +137,7 @@ func TestStorageNameConflictAndRefusedDeleteKeepTheHeartbeat(t *testing.T) {
 		rctx.URLParams.Add("id", fmt.Sprint(nfs.ID))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 		rec := httptest.NewRecorder()
-		h.deleteStorage(rec, req)
+		h.deleteStorage(rec, asAdminOn(req, "/api/v1/storages/{id}"))
 		return rec
 	}
 	if rec := del(); rec.Code != http.StatusConflict {

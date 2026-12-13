@@ -15,7 +15,7 @@ func TestCacheChangedDirectoryStillTrimsCurrentFiles(t *testing.T) {
 	old := cacheFile(t, f, "old-directory", 60, true)
 	nextPath := "/new-cache"
 	var err error
-	f.cached, err = f.st.UpdateStorage(f.cached.ID, store.StoragePatch{CachePath: &nextPath})
+	f.cached, err = f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{CachePath: &nextPath})
 	if err != nil {
 		t.Fatal(err)
 	}

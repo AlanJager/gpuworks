@@ -75,7 +75,7 @@ func (a *apiHandlers) patchStorageNodeOverrides(w http.ResponseWriter, r *http.R
 		nodeIDs = append(nodeIDs, node.ID)
 		nodeUUIDs = append(nodeUUIDs, node.UUID)
 	}
-	updated, err := a.d.Store.PatchStorageNodeOverrides(id, nodeIDs, patch)
+	updated, err := a.d.Store.PatchStorageNodeOverrides(a.audit(r), id, nodeIDs, patch)
 	if err != nil {
 		writeStoreErr(w, r, err)
 		return

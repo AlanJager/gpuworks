@@ -3,6 +3,10 @@ package store
 import (
 	"encoding/json"
 	"errors"
+	"strings"
+	"time"
+
+	"gorm.io/gorm"
 )
 
 // StoragePolicy holds the platform-wide storage settings.
@@ -55,4 +59,83 @@ func (s *Store) SetStoragePolicy(policy StoragePolicy) error {
 		return err
 	}
 	return s.SetSetting(SettingStoragePolicy, string(b))
+}
+
+// StorageSettingsChange is what one request changes of the storage
+// settings: this installation's name on shared storages and the free space
+// every storage keeps; a nil field is left as it is.
+type StorageSettingsChange struct {
+	ControlPlaneName *string
+	ReserveFreeBytes *int64
+}
+
+// ErrControlPlaneNameInvalid refuses a name outside 1-64 characters.
+var ErrControlPlaneNameInvalid = errors.New("control plane name must be 1-64 characters")
+
+// ErrReserveFreeBytesNegative refuses a negative free space to keep.
+var ErrReserveFreeBytesNegative = errors.New("reserve_free_bytes must be non-negative")
+
+// SetStorageSettings writes the settings change names in one transaction,
+// with a's event on each setting it writes (control_plane, storage_policy),
+// so a request that names both commits both or neither. It returns the
+// identity as stored. A refused field writes nothing.
+func (s *Store) SetStorageSettings(a Audit, change StorageSettingsChange) (ControlPlaneIdentity, error) {
+	controlPlaneMu.Lock()
+	defer controlPlaneMu.Unlock()
+	identity, err := s.ensureControlPlaneIdentityLocked()
+	if err != nil {
+		return identity, err
+	}
+	writes := map[SettingKey]string{}
+	if change.ControlPlaneName != nil {
+		name := strings.TrimSpace(*change.ControlPlaneName)
+		if name == "" || len(name) > 64 {
+			return identity, ErrControlPlaneNameInvalid
+		}
+		identity.Name = name
+		b, err := json.Marshal(identity)
+		if err != nil {
+			return identity, err
+		}
+		writes[SettingControlPlane] = string(b)
+	}
+	if change.ReserveFreeBytes != nil {
+		policy := s.StoragePolicy()
+		policy.ReserveFreeBytes = *change.ReserveFreeBytes
+		if policy.ReserveFreeBytes < 0 {
+			return identity, ErrReserveFreeBytesNegative
+		}
+		b, err := json.Marshal(policy)
+		if err != nil {
+			return identity, err
+		}
+		writes[SettingStoragePolicy] = string(b)
+	}
+	if len(writes) == 0 {
+		return identity, nil
+	}
+	keys := make([]SettingKey, 0, len(writes))
+	for _, key := range []SettingKey{SettingControlPlane, SettingStoragePolicy} {
+		if _, ok := writes[key]; ok {
+			keys = append(keys, key)
+		}
+	}
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		for _, key := range keys {
+			if err := tx.Save(&Setting{Key: string(key), Value: writes[key], UpdatedAt: time.Now().UTC()}).Error; err != nil {
+				return err
+			}
+			if err := s.recordAudit(tx, a, settingAuditObject(key)); err != nil {
+				return err
+			}
+		}
+		return nil
+	}))
+	if err != nil {
+		return identity, err
+	}
+	for _, key := range keys {
+		s.Bus.PublishChange("setting", string(key), "updated")
+	}
+	return identity, nil
 }

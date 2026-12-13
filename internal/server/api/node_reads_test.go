@@ -84,7 +84,7 @@ func TestIdentityReadsSkipTheWholeFleet(t *testing.T) {
 	if err := r.st.SetNodeRecoveryPhase("au-1", store.RecoveryPhaseProbing, 1, nil, store.RecoveryError{}); err != nil {
 		t.Fatal(err)
 	}
-	storage, err := r.st.CreateStorage(&store.Storage{Name: "identity-reads", Type: proto.StorageLocal, Path: "/data/identity", AllNodes: true, Enabled: true}, nil)
+	storage, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "identity-reads", Type: proto.StorageLocal, Path: "/data/identity", AllNodes: true, Enabled: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

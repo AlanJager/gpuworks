@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/provider"
@@ -440,6 +441,34 @@ var auditCases = map[string]auditCase{
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/image-series/%d", series.ID), ""),
 			store.AuditObject{Kind: store.AuditObjectImageSeries, ID: fmt.Sprint(series.ID), Name: series.Name}
 	}},
+	// Storages: platform data, named by name. The settings route names the
+	// setting it changes.
+	"POST /api/v1/storages": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/storages", `{"name":"nvme","type":"local","path":"/nvme/models"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectStorage, ID: createdID(rec), Name: "nvme"}
+	}},
+	"PATCH /api/v1/storages/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		st := rig.storage(t, &store.Storage{Name: "nvme", Type: proto.StorageLocal, Path: "/nvme/models", Enabled: true, AllNodes: true})
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/storages/%d", st.ID), `{"name":"nvme-2"}`),
+			store.AuditObject{Kind: store.AuditObjectStorage, ID: fmt.Sprint(st.ID), Name: "nvme-2"}
+	}},
+	"DELETE /api/v1/storages/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		st := rig.storage(t, &store.Storage{Name: "nvme", Type: proto.StorageLocal, Path: "/nvme/models", Enabled: true, AllNodes: true})
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/storages/%d", st.ID), ""), storageObject(st)
+	}},
+	"PATCH /api/v1/storages/{id}/node-overrides": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		st := rig.storage(t, &store.Storage{Name: "shared", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/shared", CacheMaxBytes: 500})
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/storages/%d/node-overrides", st.ID), `{"node_uuids":["`+n.UUID+`"],"cache_max_bytes":0}`), storageObject(st)
+	}},
+	"POST /api/v1/storages/{id}/cache/reconcile": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		st := rig.storage(t, &store.Storage{Name: "shared", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/shared", CacheMaxBytes: 500})
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/storages/%d/cache/reconcile", st.ID), `{"mode":"trim","node_uuids":["`+n.UUID+`"]}`), storageObject(st)
+	}},
+	"PATCH /api/v1/storages/settings": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPatch, "/api/v1/storages/settings", `{"reserve_free_bytes":1073741824}`), settingObject(store.SettingStoragePolicy.String())
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -801,4 +830,25 @@ func (r *auditRig) imageSeries(t *testing.T) *store.ImageSeries {
 		t.Fatal(err)
 	}
 	return series
+}
+
+func (r *auditRig) storage(t *testing.T, row *store.Storage) *store.Storage {
+	st, err := r.st.CreateStorage(testAudit, row, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st
+}
+
+func storageObject(st *store.Storage) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectStorage, ID: fmt.Sprint(st.ID), Name: st.Name}
+}
+
+// registeredNode is a node whose agent registered.
+func (r *auditRig) registeredNode(t *testing.T) *store.Node {
+	n, err := r.st.RegisterNode("gpu-registered", store.HashToken("gpu-registered"), "gpu-registered")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
 }

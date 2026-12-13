@@ -44,7 +44,7 @@ func TestModelPreparationFleetListLoad(t *testing.T) {
 	if err := st.DB().Create(&models).Error; err != nil {
 		t.Fatal(err)
 	}
-	storage, err := st.CreateStorage(&store.Storage{Name: "cache", Type: proto.StorageNFSCache, Enabled: true, Path: "/nfs", Export: "fixture:/models"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "cache", Type: proto.StorageNFSCache, Enabled: true, Path: "/nfs", Export: "fixture:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

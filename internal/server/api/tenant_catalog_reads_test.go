@@ -115,7 +115,7 @@ func TestTenantCatalogModelsAreReadWithoutTheirFleetPresence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := rig.st.CreateStorage(&store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := rig.st.CreateStorage(testAudit, &store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/models-nfs", Export: "nfs.example.com:/export/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

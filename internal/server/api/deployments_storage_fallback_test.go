@@ -51,7 +51,7 @@ func TestCreateFallsBackLocallyOutsidePreferredNFSCache(t *testing.T) {
 func TestCreateOutsideDefaultNFSCacheFetchesIntoLocalStorageAtStart(t *testing.T) {
 	h, model, node, cache := storageFallbackFixture(t)
 	defaultStorage := true
-	if _, err := h.d.Store.UpdateStorage(cache.ID, store.StoragePatch{IsDefault: &defaultStorage}); err != nil {
+	if _, err := h.d.Store.UpdateStorage(testAudit, cache.ID, store.StoragePatch{IsDefault: &defaultStorage}); err != nil {
 		t.Fatal(err)
 	}
 	body := fmt.Sprintf(`{"model_id":%d,"node_uuid":%q,"engine":"vllm","image":"vllm/vllm-openai:latest","model_source":{"provider":"huggingface"}}`, model.ID, node.UUID)
@@ -92,7 +92,7 @@ func TestStorageFallbackPreservesExplicitDestinationAndMountFailures(t *testing.
 			h, model, node, cache := storageFallbackFixture(t)
 			if tc.configured {
 				all := true
-				if _, err := h.d.Store.UpdateStorage(cache.ID, store.StoragePatch{AllNodes: &all}); err != nil {
+				if _, err := h.d.Store.UpdateStorage(testAudit, cache.ID, store.StoragePatch{AllNodes: &all}); err != nil {
 					t.Fatal(err)
 				}
 				if err := h.d.Store.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{
@@ -121,7 +121,7 @@ func storageFallbackFixture(t *testing.T) (*apiHandlers, *store.Model, *store.No
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "team-cache", Type: proto.StorageNFSCache,
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-cache", Type: proto.StorageNFSCache,
 		Enabled: true, Path: "/mnt/team-cache", CachePath: "/data/cache", Export: "nfs.example:/models"}, []store.StorageNode{{NodeID: old.ID}})
 	if err != nil {
 		t.Fatal(err)

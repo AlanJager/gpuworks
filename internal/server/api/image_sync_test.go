@@ -285,7 +285,7 @@ func TestImageSyncIgnoresDisabledModelStorages(t *testing.T) {
 		t.Fatalf("storages = %+v err=%v", rows, err)
 	}
 	disabled := false
-	if _, err := st.UpdateStorage(rows[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, rows[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	calls := 0

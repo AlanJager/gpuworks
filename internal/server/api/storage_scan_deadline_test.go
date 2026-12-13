@@ -29,7 +29,7 @@ func TestScanStorageUsesPageBudgetWithoutCancellationRPC(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nas:/models"}, nil)
+	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "nas:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

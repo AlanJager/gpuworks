@@ -12,7 +12,7 @@ func TestStorageOverridesDoNotSelectNodes(t *testing.T) {
 	all := false
 	zero := int64(0)
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}, {NodeID: f.n1.ID, OverrideOnly: true, CacheMaxBytes: &zero}, {NodeID: f.n2.ID}}
-	row, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets})
+	row, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,12 +41,12 @@ func TestStorageOverridesDoNotSelectNodes(t *testing.T) {
 func TestStorageNodeOverridePatchPreservesFieldsAndRevision(t *testing.T) {
 	f := newStorageFixture(t)
 	targets := []StorageNode{{NodeID: f.n1.ID, Path: "/mount", CachePath: "/cache", Existing: true}}
-	before, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Targets: &targets})
+	before, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Targets: &targets})
 	if err != nil {
 		t.Fatal(err)
 	}
 	zero := int64(0)
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID, f.n2.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &zero}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID, f.n2.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &zero}); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := f.st.StorageNodes(f.cache.ID)
@@ -54,10 +54,10 @@ func TestStorageNodeOverridePatchPreservesFieldsAndRevision(t *testing.T) {
 		t.Fatalf("identity/fields changed: %+v", rows)
 	}
 	nextPath := "/other"
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &nextPath}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &nextPath}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true}); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ = f.st.StorageNodes(f.cache.ID)
@@ -65,7 +65,7 @@ func TestStorageNodeOverridePatchPreservesFieldsAndRevision(t *testing.T) {
 		t.Fatalf("independent fields lost: %+v", rows)
 	}
 	name := "stale"
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Name: &name, ExpectedUpdatedAt: &before.UpdatedAt}); !errors.Is(err, ErrStorageConfigChanged) {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Name: &name, ExpectedUpdatedAt: &before.UpdatedAt}); !errors.Is(err, ErrStorageConfigChanged) {
 		t.Fatalf("stale edit accepted: %v", err)
 	}
 }
@@ -74,14 +74,14 @@ func TestStorageNodeOverridePatchIsAtomicAndProtectsReaders(t *testing.T) {
 	f := newStorageFixture(t)
 	addStorageCacheReader(t, f, proto.InstRunning, 0)
 	path := "/moved"
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n2.ID, f.n1.ID}, StorageNodeOverridePatch{CachePath: &path}); !errors.Is(err, ErrStorageInUse) {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n2.ID, f.n1.ID}, StorageNodeOverridePatch{CachePath: &path}); !errors.Is(err, ErrStorageInUse) {
 		t.Fatalf("reader move: %v", err)
 	}
 	if rows, _ := f.st.StorageNodes(f.cache.ID); len(rows) != 0 {
 		t.Fatalf("partial write: %+v", rows)
 	}
 	zero := int64(0)
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &zero}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &zero}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -91,7 +91,7 @@ func TestAutoadoptedPathDoesNotPinLabelMembership(t *testing.T) {
 	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"})
 	all := false
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}}
-	row, err := f.st.UpdateStorage(f.local.ID, StoragePatch{AllNodes: &all, Targets: &targets})
+	row, err := f.st.UpdateStorage(testAudit, f.local.ID, StoragePatch{AllNodes: &all, Targets: &targets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +109,7 @@ func TestReadyStorageNodesDiscardStaleOutOfScopeReports(t *testing.T) {
 	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"})
 	all := false
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}}
-	row, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets})
+	row, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestStorageCapacityReportsDoNotInvalidateConfigurationRevision(t *testing.T
 		t.Fatalf("capacity changed config revision: %+v -> %+v", initial, reported)
 	}
 	cap := int64(300)
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{CacheMaxBytes: &cap, ExpectedUpdatedAt: &initial.UpdatedAt}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{CacheMaxBytes: &cap, ExpectedUpdatedAt: &initial.UpdatedAt}); err != nil {
 		t.Fatalf("capacity caused edit conflict: %v", err)
 	}
 }
@@ -194,7 +194,7 @@ func TestStorageNodeOverrideConcurrentIndependentFields(t *testing.T) {
 	for _, patch := range []StorageNodeOverridePatch{{SetCacheMaxBytes: true, CacheMaxBytes: &cap}, {CachePath: &dir}} {
 		go func(patch StorageNodeOverridePatch) {
 			<-start
-			_, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, patch)
+			_, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, patch)
 			results <- err
 		}(patch)
 	}
@@ -229,7 +229,7 @@ func TestStorageAndNodeDeletionRemoveCacheOperations(t *testing.T) {
 			if removeNode {
 				err = f.st.DeleteNode(f.n1.UUID)
 			} else {
-				err = f.st.DeleteStorage(f.cache.ID)
+				err = f.st.DeleteStorage(testAudit, f.cache.ID)
 			}
 			if err != nil {
 				t.Fatal(err)

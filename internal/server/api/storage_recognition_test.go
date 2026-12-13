@@ -52,7 +52,7 @@ func TestStorageImportReparsesMetadataAndKeepsEntryDirectoryIdentity(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := st.CreateStorage(&store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: root, Export: "example:/models"}, nil)
+	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: root, Export: "example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

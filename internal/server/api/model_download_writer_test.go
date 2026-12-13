@@ -38,7 +38,7 @@ func TestSharedDownloadHonorsSelectedWriter(t *testing.T) {
 			}
 			if scenario == "outside-scope" {
 				r.nfs.AllNodes = false
-				if _, err := r.st.UpdateStorage(r.nfs.ID, store.StoragePatch{AllNodes: &r.nfs.AllNodes, Targets: &[]store.StorageNode{{NodeID: r.node.ID}}}); err != nil {
+				if _, err := r.st.UpdateStorage(testAudit, r.nfs.ID, store.StoragePatch{AllNodes: &r.nfs.AllNodes, Targets: &[]store.StorageNode{{NodeID: r.node.ID}}}); err != nil {
 					t.Fatal(err)
 				}
 			}

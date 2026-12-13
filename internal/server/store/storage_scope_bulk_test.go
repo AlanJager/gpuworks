@@ -14,7 +14,7 @@ func TestEffectiveStoragesMatchesTheSingleNodeAnswer(t *testing.T) {
 	all := false
 	small := int64(8 << 30)
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}, {NodeID: f.n1.ID, OverrideOnly: true, CacheMaxBytes: &small}, {NodeID: f.n2.ID}}
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets}); err != nil {
 		t.Fatal(err)
 	}
 	var err error

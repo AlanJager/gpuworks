@@ -27,47 +27,47 @@ func TestPendingCacheDeletionProtectsParentsAndStorageConfig(t *testing.T) {
 			return err
 		}},
 		{"delete node", func(f *storageFixture) error { return f.st.DeleteNode(f.n1.UUID) }},
-		{"delete storage", func(f *storageFixture) error { return f.st.DeleteStorage(f.cache.ID) }},
+		{"delete storage", func(f *storageFixture) error { return f.st.DeleteStorage(testAudit, f.cache.ID) }},
 		{"direct node mount path", func(f *storageFixture) error { return f.st.SetStorageNodePath(f.cache.ID, f.n1.ID, "/other/mount") }},
 		{"switch type", func(f *storageFixture) error {
 			kind := proto.StorageNFS
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Type: &kind})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Type: &kind})
 			return err
 		}},
 		{"disable", func(f *storageFixture) error {
 			no := false
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Enabled: &no})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Enabled: &no})
 			return err
 		}},
 		{"default cache path", func(f *storageFixture) error {
 			dir := "/other/cache"
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{CachePath: &dir})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{CachePath: &dir})
 			return err
 		}},
 		{"mount path", func(f *storageFixture) error {
 			dir := "/other/mount"
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Path: &dir})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Path: &dir})
 			return err
 		}},
 		{"mount options", func(f *storageFixture) error {
 			options := "ro"
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{MountOptions: &options})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{MountOptions: &options})
 			return err
 		}},
 		{"scope", func(f *storageFixture) error {
 			no := false
 			targets := []StorageNode{{NodeID: f.n2.ID}}
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &no, Targets: &targets})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &no, Targets: &targets})
 			return err
 		}},
 		{"node cache path", func(f *storageFixture) error {
 			dir := "/other/cache"
-			_, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{CachePath: &dir})
+			_, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{CachePath: &dir})
 			return err
 		}},
 		{"node mount ownership", func(f *storageFixture) error {
 			targets := []StorageNode{{NodeID: f.n1.ID, Existing: true}}
-			_, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Targets: &targets})
+			_, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Targets: &targets})
 			return err
 		}},
 	} {
@@ -98,14 +98,14 @@ func TestPendingCacheDeletionProtectsParentsAndStorageConfig(t *testing.T) {
 func TestPendingCacheDeletionAllowsBudgetAndUnrelatedChanges(t *testing.T) {
 	f, file := pendingDeletionFixture(t)
 	cap := int64(50)
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{CacheMaxBytes: &cap}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{CacheMaxBytes: &cap}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &cap}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &cap}); err != nil {
 		t.Fatal(err)
 	}
 	dir := "/unrelated/cache"
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &dir}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &dir}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"unrelated": "label"}); err != nil {
@@ -124,7 +124,7 @@ func TestPendingCacheDeletionProtectsLabelMembership(t *testing.T) {
 	}
 	no := false
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "cache"}}
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &no, Targets: &targets}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{AllNodes: &no, Targets: &targets}); err != nil {
 		t.Fatal(err)
 	}
 	file, err := f.st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, NodeID: f.n1.ID, StorageID: f.cache.ID, Path: f.cache.CachePath + "/model", State: proto.MFDeleting, TransferID: "pending"})

@@ -146,7 +146,7 @@ func newStorageDeleteFixture(t *testing.T, configure ...func(*Deps)) *storageDel
 
 func (f *storageDeleteFixture) storage(name string) *store.Storage {
 	f.t.Helper()
-	row, err := f.st.CreateStorage(&store.Storage{Name: name, Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	row, err := f.st.CreateStorage(testAudit, &store.Storage{Name: name, Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: f.t.TempDir(), Export: "nfs.test:/" + name}, nil)
 	if err != nil {
 		f.t.Fatal(err)

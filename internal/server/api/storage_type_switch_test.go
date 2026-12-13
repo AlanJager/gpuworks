@@ -58,7 +58,7 @@ func newSwitchAPI(t *testing.T) *switchAPI {
 		router.ServeHTTP(rec, req)
 		return rec.Code, rec.Body.String()
 	}
-	a.cache, err = st.CreateStorage(&store.Storage{Name: "nfsc", Type: proto.StorageNFSCache, Export: "nfs.example.internal:/models", Enabled: true, AllNodes: true}, nil)
+	a.cache, err = st.CreateStorage(testAudit, &store.Storage{Name: "nfsc", Type: proto.StorageNFSCache, Export: "nfs.example.internal:/models", Enabled: true, AllNodes: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

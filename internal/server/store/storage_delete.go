@@ -10,9 +10,10 @@ import (
 // DeleteStorage removes the storage, its registrations and the models selected
 // by the caller in one transaction. Physical files are left alone. Omitting
 // modelIDs keeps model definitions, as storage deletion previously did.
-func (s *Store) DeleteStorage(id uint, modelIDs ...uint) error {
+// a is who deletes it.
+func (s *Store) DeleteStorage(a Audit, id uint, modelIDs ...uint) error {
 	modelIDs = sortedUnique(modelIDs)
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var row Storage
 		if err := acrossTenants(tx).db.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
@@ -60,8 +61,11 @@ func (s *Store) DeleteStorage(id uint, modelIDs ...uint) error {
 				return fmt.Errorf("model cleanup deleted %d rows, expected %d", result.RowsAffected, len(modelIDs))
 			}
 		}
-		return acrossTenants(tx).db.Delete(&Storage{}, id).Error
-	})
+		if err := acrossTenants(tx).db.Delete(&Storage{}, id).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, storageAuditObject(&row))
+	}))
 	if err != nil {
 		return err
 	}

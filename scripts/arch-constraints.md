@@ -651,6 +651,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 收紧：Kubernetes 与 Slurm 集群条目的建、改、改节点池、吊销与删除 9 条加上用例，113 → 104。
 收紧：AI 助手的模型服务的建、改与删 3 条加上用例，104 → 101。
 收紧：镜像版本与镜像系列的修改与删除 4 条加上用例，101 → 97。
+收紧：存储的建、改、删、节点覆盖、缓存对账与存储设置 6 条加上用例，97 → 91。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 

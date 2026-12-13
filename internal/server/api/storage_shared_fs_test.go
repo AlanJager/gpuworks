@@ -37,7 +37,7 @@ func TestStorageSaysWhichNodesHaveItsLocalDirectoryOnASharedFilesystem(t *testin
 		}
 	}
 	local := st.DefaultLocalStorageID()
-	shared, err := st.CreateStorage(&store.Storage{Name: "nas", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/models"}, nil)
+	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "nas", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

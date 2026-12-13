@@ -58,7 +58,7 @@ func TestCreateRefusalNamingOnlyANodeReadsTheSameInAnotherTenant(t *testing.T) {
 func TestCreateRefusalOverAStorageHidesItFromAnotherTenant(t *testing.T) {
 	h, model, node, cache := storageFallbackFixture(t)
 	all := true
-	if _, err := h.d.Store.UpdateStorage(cache.ID, store.StoragePatch{AllNodes: &all}); err != nil {
+	if _, err := h.d.Store.UpdateStorage(testAudit, cache.ID, store.StoragePatch{AllNodes: &all}); err != nil {
 		t.Fatal(err)
 	}
 	if err := h.d.Store.ApplyStorageStatus(node.ID, proto.StorageStatusReport{Storages: []proto.StorageStatus{{ID: cache.ID, State: proto.StorageStateFailed, Reason: "not_mounted"}}}); err != nil {

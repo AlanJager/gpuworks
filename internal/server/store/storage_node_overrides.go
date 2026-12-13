@@ -31,7 +31,8 @@ func nextStorageRevision(previous time.Time) time.Time {
 
 // PatchStorageNodeOverrides merges cache fields into the latest node rows in
 // one transaction. It never changes node selection or any unmentioned field.
-func (s *Store) PatchStorageNodeOverrides(storageID uint, nodeIDs []uint, patch StorageNodeOverridePatch) (*Storage, error) {
+// a is who changes them.
+func (s *Store) PatchStorageNodeOverrides(a Audit, storageID uint, nodeIDs []uint, patch StorageNodeOverridePatch) (*Storage, error) {
 	if len(nodeIDs) == 0 || (patch.CachePath == nil && !patch.SetCacheMaxBytes) {
 		return nil, fmt.Errorf("node selection and cache changes are required")
 	}
@@ -46,7 +47,7 @@ func (s *Store) PatchStorageNodeOverrides(storageID uint, nodeIDs []uint, patch 
 		}
 	}
 	var storage Storage
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&storage, storageID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
@@ -112,8 +113,11 @@ func (s *Store) PatchStorageNodeOverrides(storageID uint, nodeIDs []uint, patch 
 		if err := tx.Model(&Storage{}).Where("id = ?", storageID).Update("updated_at", storage.UpdatedAt).Error; err != nil {
 			return err
 		}
-		return requestCacheOperationsTx(tx, storageID, nodeIDs, "trim", false, true)
-	})
+		if err := requestCacheOperationsTx(tx, storageID, nodeIDs, "trim", false, true); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, storageAuditObject(&storage))
+	}))
 	if err != nil {
 		return nil, err
 	}

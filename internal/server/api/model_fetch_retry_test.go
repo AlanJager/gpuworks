@@ -78,7 +78,7 @@ func TestADownloadsRetryReachesTheModelPageAndThePreparation(t *testing.T) {
 	}
 
 	// A shared row and a throttled wait carry the field the same way.
-	storage, err := st.CreateStorage(&store.Storage{Name: "shared-retry", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared-retry", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/shared", Export: "fixture:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

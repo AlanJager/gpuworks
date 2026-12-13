@@ -144,7 +144,7 @@ func TestLocalPeerAdmissionMatchesForecast(t *testing.T) {
 func TestCachedModelDiagnosticsDoNotRequireSharedMount(t *testing.T) {
 	r := newForecastRig(t)
 	node := r.node("cached", true, nil)
-	cache, err := r.st.CreateStorage(&store.Storage{Name: "cached-models", Type: proto.StorageNFSCache,
+	cache, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "cached-models", Type: proto.StorageNFSCache,
 		Enabled: true, AllNodes: true, Path: "/mnt/shared", CachePath: "/models/cache", Export: "nfs.example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -339,7 +339,7 @@ func TestDisabledStorageStillReportsReadableExistingModel(t *testing.T) {
 	r.nfsState(t, proto.StorageStateReady, false)
 	r.nfsHoldsModel(t)
 	enabled := false
-	if _, err := r.st.UpdateStorage(r.nfs.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
+	if _, err := r.st.UpdateStorage(testAudit, r.nfs.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
 	report, err := r.h.inspectDeploymentModel(context.Background(), r.model, store.SourceRules{SaveTo: r.nfs.ID}, []*store.Node{r.node}, false)

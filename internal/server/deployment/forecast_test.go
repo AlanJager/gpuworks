@@ -306,7 +306,7 @@ func TestForecastWeightPlans(t *testing.T) {
 	// A shared storage the node caches from (nfs_cache): the node fills its
 	// cache from it; the forecast names the storage.
 	fresh, _ := rig.st.NodeByUUID("fresh")
-	cache, err := rig.st.CreateStorage(&store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
+	cache, err := rig.st.CreateStorage(testAudit, &store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
 		Path: "/mnt/team-cache", CachePath: "/data/cache", Export: "nfs.example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -25,7 +25,7 @@ func TestDeploymentPreparationUsesActualNodeComponentsAndChosenStorage(t *testin
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := st.CreateStorage(&store.Storage{Name: "chosen", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/chosen"}, nil)
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "chosen", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/chosen"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

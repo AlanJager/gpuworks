@@ -265,22 +265,21 @@ func (a *apiHandlers) patchStorageSettings(w http.ResponseWriter, r *http.Reques
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if req.ControlPlaneName != nil {
-		if !validateName(w, *req.ControlPlaneName) {
-			return
-		}
-		if _, err := a.d.Store.SetControlPlaneName(*req.ControlPlaneName); err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorStorageNameInvalid, err.Error(), nil)
-			return
-		}
+	if req.ControlPlaneName != nil && !validateName(w, *req.ControlPlaneName) {
+		return
 	}
-	if req.ReserveFreeBytes != nil {
-		policy := a.d.Store.StoragePolicy()
-		policy.ReserveFreeBytes = *req.ReserveFreeBytes
-		if err := a.d.Store.SetStoragePolicy(policy); err != nil {
-			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, err.Error(), map[string]any{"field": "reserve_free_bytes", "detail": err.Error()})
-			return
-		}
+	// Both fields are written in one transaction, or neither.
+	_, err := a.d.Store.SetStorageSettings(a.audit(r), store.StorageSettingsChange{ControlPlaneName: req.ControlPlaneName, ReserveFreeBytes: req.ReserveFreeBytes})
+	switch {
+	case errors.Is(err, store.ErrControlPlaneNameInvalid):
+		writeProductError(w, http.StatusBadRequest, ErrorStorageNameInvalid, err.Error(), nil)
+		return
+	case errors.Is(err, store.ErrReserveFreeBytesNegative):
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, err.Error(), map[string]any{"field": "reserve_free_bytes", "detail": err.Error()})
+		return
+	case err != nil:
+		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)
+		return
 	}
 	a.getStorageSettings(w, r)
 }

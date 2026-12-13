@@ -48,7 +48,7 @@ func newStorageAdmissionFixture(t *testing.T) *storageAdmissionFixture {
 			f.outOfTeam = node
 		}
 	}
-	if f.team, err = st.CreateStorage(&store.Storage{Name: "lab-nfs", Type: proto.StorageNFS, Enabled: true, Path: "/mnt/gpuworks/lab-nfs", Export: "h:/lab"},
+	if f.team, err = st.CreateStorage(testAudit, &store.Storage{Name: "lab-nfs", Type: proto.StorageNFS, Enabled: true, Path: "/mnt/gpuworks/lab-nfs", Export: "h:/lab"},
 		[]store.StorageNode{{NodeID: f.inTeam.ID}}); err != nil {
 		t.Fatal(err)
 	}

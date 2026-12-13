@@ -578,7 +578,7 @@ func TestDownloadModelRejectsWhenTheStorageIsDisabled(t *testing.T) {
 		t.Fatalf("storages = %+v err=%v", storages, err)
 	}
 	disabled := false
-	if _, err := st.UpdateStorage(storages[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, storages[0].ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	model, _ := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3", Revision: "main", Name: "Qwen3"})

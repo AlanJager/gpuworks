@@ -154,7 +154,7 @@ func TestCreateDeploymentBoundsFallbackServedNameBeforeAcquisition(t *testing.T)
 			if _, err := h.d.Store.UpsertModel(model); err != nil {
 				t.Fatal(err)
 			}
-			storage, err := h.d.Store.CreateStorage(&store.Storage{Name: "download-target", Type: proto.StorageNFS,
+			storage, err := h.d.Store.CreateStorage(testAudit, &store.Storage{Name: "download-target", Type: proto.StorageNFS,
 				Enabled: true, AllNodes: true, Path: "/mnt/gpuworks/download-target", Export: "nfs.example:/download-target"}, nil)
 			if err != nil {
 				t.Fatal(err)

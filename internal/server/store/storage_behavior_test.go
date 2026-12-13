@@ -36,11 +36,11 @@ func newStorageFixture(t *testing.T) *storageFixture {
 	if f.local, err = st.StorageByID(st.DefaultLocalStorageID()); err != nil {
 		t.Fatal(err)
 	}
-	if f.nfs, err = st.CreateStorage(&Storage{Name: "model-archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	if f.nfs, err = st.CreateStorage(testAudit, &Storage{Name: "model-archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/model-archive", Export: "nfs.example.internal:/export/models"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if f.cache, err = st.CreateStorage(&Storage{Name: "archive-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
+	if f.cache, err = st.CreateStorage(testAudit, &Storage{Name: "archive-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/archive-cache", Export: "nfs.example.internal:/export/cache", CacheMaxBytes: 100}, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -121,7 +121,7 @@ func TestModelLocationPerStorageType(t *testing.T) {
 		t.Fatalf("cache filled = %+v", loc)
 	}
 	// A storage limited to n1 does not apply to n2.
-	limited, err := st.CreateStorage(&Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, Path: "/nvme"}, []StorageNode{{NodeID: f.n1.ID}})
+	limited, err := st.CreateStorage(testAudit, &Storage{Name: "nvme", Type: proto.StorageLocal, Enabled: true, Path: "/nvme"}, []StorageNode{{NodeID: f.n1.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,7 +194,7 @@ func TestStorageAcceptsWritesAndHeartbeatNode(t *testing.T) {
 		t.Fatalf("nfs with a writable node refused: %v", err)
 	}
 	disabled := false
-	if _, err := f.st.UpdateStorage(f.nfs.ID, StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.nfs.ID, StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	nfs, _ := f.st.StorageByID(f.nfs.ID)
@@ -233,20 +233,20 @@ func TestStorageAcceptsWritesAndHeartbeatNode(t *testing.T) {
 func TestStorageInvariants(t *testing.T) {
 	f := newStorageFixture(t)
 	st := f.st
-	if err := st.DeleteStorage(f.local.ID); !errors.Is(err, ErrStorageIsDefault) {
+	if err := st.DeleteStorage(testAudit, f.local.ID); !errors.Is(err, ErrStorageIsDefault) {
 		t.Fatalf("delete default storage = %v", err)
 	}
 	if row, err := st.StorageByID(f.local.ID); err != nil || !row.IsDefault {
 		t.Fatalf("default storage after refused delete = %+v err=%v", row, err)
 	}
-	if _, err := st.CreateStorage(&Storage{Name: "dup", Type: proto.StorageNFS, Export: "NFS.example.internal:/export/models/", Path: "/mnt/x"}, nil); !errors.Is(err, ErrStorageExportTaken) {
+	if _, err := st.CreateStorage(testAudit, &Storage{Name: "dup", Type: proto.StorageNFS, Export: "NFS.example.internal:/export/models/", Path: "/mnt/x"}, nil); !errors.Is(err, ErrStorageExportTaken) {
 		t.Fatalf("second registration of an export = %v", err)
 	}
 	makeDefault := true
-	if _, err := st.UpdateStorage(f.nfs.ID, StoragePatch{IsDefault: &makeDefault}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, f.nfs.ID, StoragePatch{IsDefault: &makeDefault}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteStorage(f.nfs.ID); !errors.Is(err, ErrStorageIsDefault) {
+	if err := st.DeleteStorage(testAudit, f.nfs.ID); !errors.Is(err, ErrStorageIsDefault) {
 		t.Fatalf("delete the storage that just became default = %v", err)
 	}
 	var defaults int64
@@ -276,7 +276,7 @@ func TestStorageInvariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	var inUse *InUseError
-	if err := st.DeleteStorage(f.local.ID); !errors.As(err, &inUse) || !slices.Equal(referrerIDs(inUse, "deployment"), []uint{pinned.ID}) || !errors.Is(err, ErrStorageInUse) {
+	if err := st.DeleteStorage(testAudit, f.local.ID); !errors.As(err, &inUse) || !slices.Equal(referrerIDs(inUse, "deployment"), []uint{pinned.ID}) || !errors.Is(err, ErrStorageInUse) {
 		t.Fatalf("delete a storage a deployment is limited to = %v", err)
 	}
 	if ids, err := st.DeploymentsUsingStorage(f.local.ID); err != nil || len(ids) != 1 || ids[0] != pinned.ID {
@@ -293,12 +293,12 @@ func TestStorageInvariants(t *testing.T) {
 		t.Fatal(err)
 	}
 	moved := "/elsewhere"
-	if _, err := st.UpdateStorage(f.local.ID, StoragePatch{Path: &moved}); !errors.Is(err, ErrStorageInUse) {
+	if _, err := st.UpdateStorage(testAudit, f.local.ID, StoragePatch{Path: &moved}); !errors.Is(err, ErrStorageInUse) {
 		t.Fatalf("move under a live instance = %v", err)
 	}
 	// Renaming is not a move.
 	name := "local-main"
-	if _, err := st.UpdateStorage(f.local.ID, StoragePatch{Name: &name}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, f.local.ID, StoragePatch{Name: &name}); err != nil {
 		t.Fatalf("rename = %v", err)
 	}
 	// Removing a storage nothing reads removes its index rows, not files. A
@@ -310,7 +310,7 @@ func TestStorageInvariants(t *testing.T) {
 	if _, err := st.UpsertModelFile(&ModelFile{ModelID: f.model.ID, StorageID: f.cache.ID, Path: "Qwen/Qwen3-8B", State: proto.MFPresent}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteStorage(f.cache.ID); err != nil {
+	if err := st.DeleteStorage(testAudit, f.cache.ID); err != nil {
 		t.Fatal(err)
 	}
 	if rows, _ := st.ModelFilesInStorage(f.cache.ID); len(rows) != 0 {

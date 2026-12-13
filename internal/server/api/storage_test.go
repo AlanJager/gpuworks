@@ -241,7 +241,7 @@ func TestCreateSharedStorageProbesFirst(t *testing.T) {
 		}}}
 	create := func(body string) (int, string) {
 		rec := httptest.NewRecorder()
-		h.createStorage(rec, httptest.NewRequest(http.MethodPost, "/api/v1/storages", strings.NewReader(body)))
+		h.createStorage(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/storages", strings.NewReader(body)), "/api/v1/storages"))
 		return rec.Code, rec.Body.String()
 	}
 	const body = `{"name":"model-archive","type":"nfs","export":"nfs.example.internal:/export/models"}`
@@ -283,7 +283,7 @@ func TestRescanReconcilesSharedModelFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	shared, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -463,7 +463,7 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 	}
 	mk := func(name, export string, enabled, writable bool) *store.Storage {
 		t.Helper()
-		row, err := st.CreateStorage(&store.Storage{Name: name, Type: proto.StorageNFS, Enabled: enabled, AllNodes: true,
+		row, err := st.CreateStorage(testAudit, &store.Storage{Name: name, Type: proto.StorageNFS, Enabled: enabled, AllNodes: true,
 			Path: "/mnt/gpuworks/" + name, Export: export}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -498,7 +498,7 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 
 	// A node's own files: deletable unless they are in a read-only local
 	// storage; a node cache stays deletable whatever its storage's setting.
-	cache, err := st.CreateStorage(&store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: false, AllNodes: true,
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: false, AllNodes: true,
 		Path: "/mnt/gpuworks/team-cache", Export: "nfs.example.internal:/export/cache"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -514,7 +514,7 @@ func TestModelStoragePresenceSaysWhetherTheStorageIsWritable(t *testing.T) {
 		}
 	}
 	disabled := false
-	if _, err := st.UpdateStorage(local, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := st.UpdateStorage(testAudit, local, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	d = dto.Model{}

@@ -34,7 +34,7 @@ func TestModelPageCountsDiskSpaceFailureAndKeepsItsDetail(t *testing.T) {
 			const detail = "insufficient disk space at /mnt/models: available=1048576 required=1073741824"
 			file := store.ModelFile{ModelID: model.ID, NodeID: node.ID, Path: "/mnt/models/fixture/model", State: proto.MFInsufficientDisk, Message: detail}
 			if location == "shared" {
-				storage, err := st.CreateStorage(&store.Storage{Name: "shared-models", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "fixture:/models"}, nil)
+				storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared-models", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/models", Export: "fixture:/models"}, nil)
 				if err != nil {
 					t.Fatal(err)
 				}

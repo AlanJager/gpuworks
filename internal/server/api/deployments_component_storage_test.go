@@ -92,7 +92,7 @@ func TestEvaluateForecastsTemplateComponents(t *testing.T) {
 		t.Fatalf("nothing anywhere: components = %+v", got)
 	}
 
-	nfs, err := st.CreateStorage(&store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := st.CreateStorage(testAudit, &store.Storage{Name: "models-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/models-nfs", Export: "nfs.example.internal:/export/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

@@ -49,7 +49,7 @@ func TestStorageDetailListsModelFilesAndNodeCapacity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-cache", Export: "nfs.example.internal:/export/team", CachePath: "/data/cache", CacheMaxBytes: 100 << 30}, nil)
 	if err != nil {
 		t.Fatal(err)

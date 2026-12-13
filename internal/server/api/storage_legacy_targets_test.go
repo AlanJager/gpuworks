@@ -25,7 +25,7 @@ func TestStorageLegacyTargetsRemainEditableThroughAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "legacy-cache", Type: proto.StorageNFSCache, Enabled: true, Export: "nfs:/legacy", CachePath: "/cache"}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "legacy-cache", Type: proto.StorageNFSCache, Enabled: true, Export: "nfs:/legacy", CachePath: "/cache"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

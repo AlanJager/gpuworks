@@ -67,7 +67,7 @@ func TestAssistantReadsNoPlantedSecret(t *testing.T) {
 	if _, err := env.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: node.ID, State: proto.MFPresent, Path: testenv.ModelDir(t, "fake")}); err != nil {
 		t.Fatal(err)
 	}
-	storage, err := env.Store().CreateStorage(&store.Storage{
+	storage, err := env.Store().CreateStorage(testAudit, &store.Storage{
 		Name: "secrets-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/secrets-nfs", Export: "nfs.example.com:/models",
 		MountOptions: "vers=4.1,username=loader,password=" + planted["storage mount option password="],
 	}, nil)

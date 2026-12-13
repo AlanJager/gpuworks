@@ -106,7 +106,7 @@ func TestModelSourceSnapshotPreservesNodeOverridesAndLabelScope(t *testing.T) {
 		{{NodeID: f.n1.ID, Path: "/first"}, {NodeID: f.n2.ID, Path: "/second"}, {LabelKey: "rack", LabelValue: "a"}},
 		{{LabelKey: "rack", LabelValue: "a"}},
 	} {
-		storage, err := f.st.CreateStorage(&Storage{Name: fmt.Sprintf("scoped-%d", i), Type: proto.StorageLocal, Enabled: true, Path: "/default"}, targets)
+		storage, err := f.st.CreateStorage(testAudit, &Storage{Name: fmt.Sprintf("scoped-%d", i), Type: proto.StorageLocal, Enabled: true, Path: "/default"}, targets)
 		if err != nil {
 			t.Fatal(err)
 		}

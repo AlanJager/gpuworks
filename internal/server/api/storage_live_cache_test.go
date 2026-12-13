@@ -24,7 +24,7 @@ func TestStorageNewNodeCacheWhileAnotherNodeIsServing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	storage, err := st.CreateStorage(&store.Storage{Name: "cached", Type: proto.StorageNFSCache,
+	storage, err := st.CreateStorage(testAudit, &store.Storage{Name: "cached", Type: proto.StorageNFSCache,
 		Enabled: true, AllNodes: true, Path: "/mnt/cached", Export: "nfs.example:/models", CachePath: "/cache/default"},
 		[]store.StorageNode{{NodeID: old.ID, CachePath: "/cache/old"}})
 	if err != nil {

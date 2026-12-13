@@ -34,7 +34,7 @@ func TestModelFilesForModelsScopesTheBatch(t *testing.T) {
 
 func TestModelFilesForModelsScopesNodeCachesButKeepsLocalPeers(t *testing.T) {
 	f := newSourceFixture(t)
-	cache, err := f.st.CreateStorage(&Storage{Name: "cache", Type: proto.StorageNFSCache, Enabled: true,
+	cache, err := f.st.CreateStorage(testAudit, &Storage{Name: "cache", Type: proto.StorageNFSCache, Enabled: true,
 		AllNodes: true, Path: "/mnt/cache", Export: "nfs.example.internal:/cache", CachePath: "/cache/models"}, nil)
 	if err != nil {
 		t.Fatal(err)

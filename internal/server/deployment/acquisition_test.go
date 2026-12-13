@@ -46,7 +46,7 @@ func newSaveToRig(t *testing.T) *saveToRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -154,7 +154,7 @@ func TestResolveSaveToStorage(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		scoped, err := r.st.CreateStorage(&store.Storage{Name: "b-only", Type: proto.StorageNFS, Enabled: true,
+		scoped, err := r.st.CreateStorage(testAudit, &store.Storage{Name: "b-only", Type: proto.StorageNFS, Enabled: true,
 			Path: "/mnt/gpuworks/b-only", Export: "nfs.example.internal:/export/b"}, []store.StorageNode{{NodeID: other.ID}})
 		if err != nil {
 			t.Fatal(err)
@@ -274,7 +274,7 @@ func TestPreviewSaveToStorageIDMatchesTheCreate(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -323,12 +323,12 @@ func TestStorageFactsDoNotOfferSavingWhereTheModelIs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	holding, err := st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	holding, err := st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	empty, err := st.CreateStorage(&store.Storage{Name: "scratch-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	empty, err := st.CreateStorage(testAudit, &store.Storage{Name: "scratch-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/scratch-nfs", Export: "nfs.example.internal:/export/scratch"}, nil)
 	if err != nil {
 		t.Fatal(err)

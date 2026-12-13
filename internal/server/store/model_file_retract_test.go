@@ -101,7 +101,7 @@ func TestOnlyAReadyNodeLocalStorageLosesItsRowToAnAbsentReport(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newRetractFixture(t)
-			storage, err := f.st.CreateStorage(&Storage{Name: "retract-" + name, Type: tc.storageType, Enabled: true, Path: "/models", AllNodes: true}, nil)
+			storage, err := f.st.CreateStorage(testAudit, &Storage{Name: "retract-" + name, Type: tc.storageType, Enabled: true, Path: "/models", AllNodes: true}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

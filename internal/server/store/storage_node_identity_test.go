@@ -13,7 +13,7 @@ func TestStorageNodeOverrideMergesLegacyIdentityBeforePatch(t *testing.T) {
 	if err := f.st.db.Create(&legacy).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &changed}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{SetCacheMaxBytes: true, CacheMaxBytes: &changed}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := f.st.StorageNodes(f.cache.ID)
@@ -27,7 +27,7 @@ func TestStorageNodeOverrideMergesLegacyIdentityBeforePatch(t *testing.T) {
 		t.Fatalf("unrelated override changed: %+v", rows[1])
 	}
 	empty := ""
-	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{CachePath: &empty, SetCacheMaxBytes: true}); err != nil {
+	if _, err := f.st.PatchStorageNodeOverrides(testAudit, f.cache.ID, []uint{f.n1.ID}, StorageNodeOverridePatch{CachePath: &empty, SetCacheMaxBytes: true}); err != nil {
 		t.Fatal(err)
 	}
 	eff, applies, err := f.st.EffectiveStorageForNode(f.cache, f.n1)
@@ -45,7 +45,7 @@ func TestStorageTargetsUseOneNodeIdentity(t *testing.T) {
 		{LabelKey: "pool", LabelValue: "a"},
 		{LabelKey: "pool", LabelValue: "a"},
 	}
-	if _, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{Targets: &targets}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cache.ID, StoragePatch{Targets: &targets}); err != nil {
 		t.Fatal(err)
 	}
 	rows, err := f.st.StorageNodes(f.cache.ID)

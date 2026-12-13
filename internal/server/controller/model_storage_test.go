@@ -64,10 +64,10 @@ func newStorageControllerFixture(t *testing.T) *storageControllerFixture {
 	if f.model, err = st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "Qwen/Qwen3-8B", Name: "Qwen3-8B", WeightBytes: 15 << 30}); err != nil {
 		t.Fatal(err)
 	}
-	if f.nfs, err = st.CreateStorage(&store.Storage{Name: "model-archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/gpuworks/model-archive", Export: "h:/a"}, nil); err != nil {
+	if f.nfs, err = st.CreateStorage(testAudit, &store.Storage{Name: "model-archive", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: "/mnt/gpuworks/model-archive", Export: "h:/a"}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if f.cached, err = st.CreateStorage(&store.Storage{Name: "archive-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/mnt/gpuworks/archive-cache", Export: "h:/b", CacheMaxBytes: 20 << 30, CachePath: "/var/cache/gw"}, nil); err != nil {
+	if f.cached, err = st.CreateStorage(testAudit, &store.Storage{Name: "archive-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Path: "/mnt/gpuworks/archive-cache", Export: "h:/b", CacheMaxBytes: 20 << 30, CachePath: "/var/cache/gw"}, nil); err != nil {
 		t.Fatal(err)
 	}
 	f.hub = &storageHub{distributedTestHub: distributedTestHub{online: map[string]bool{f.node.UUID: true, f.other.UUID: true}, updates: map[string][]proto.StateUpdate{}}}
@@ -124,7 +124,7 @@ func TestNFSCacheEvictsLeastRecentlyUsedBeforeFilling(t *testing.T) {
 		t.Run(fmt.Sprintf("enabled=%t", enabled), func(t *testing.T) {
 			f := newStorageControllerFixture(t)
 			var err error
-			f.cached, err = f.st.UpdateStorage(f.cached.ID, store.StoragePatch{Enabled: &enabled})
+			f.cached, err = f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{Enabled: &enabled})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -221,7 +221,7 @@ func TestDisabledLocalStorageTakesNoNewDownload(t *testing.T) {
 		t.Fatal(err)
 	}
 	disabled := false
-	if _, err := f.st.UpdateStorage(local.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, local.ID, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	dep := f.deployment(t, local)
@@ -252,7 +252,7 @@ func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 	}
 	// Into a read-only storage: refused.
 	disabled := false
-	if _, err := f.st.UpdateStorage(local, store.StoragePatch{Enabled: &disabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, local, store.StoragePatch{Enabled: &disabled}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := f.c.Transfers().Copy(context.Background(), f.model.ID, store.FileRef{StorageID: f.nfs.ID}, store.FileRef{StorageID: local, NodeID: f.other.ID}, 0); err == nil {
@@ -261,7 +261,7 @@ func TestCopyModelFilePicksTheTransfer(t *testing.T) {
 	// Local storage on n1 into the NFS: the node that holds it and mounts the
 	// NFS writes it.
 	enabled := true
-	if _, err := f.st.UpdateStorage(local, store.StoragePatch{Enabled: &enabled}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, local, store.StoragePatch{Enabled: &enabled}); err != nil {
 		t.Fatal(err)
 	}
 	other, err := f.st.UpsertModel(&store.Model{Source: "modelscope", SourceID: "org/other", Name: "other"})

@@ -29,7 +29,7 @@ func TestModelCopyRejectsSameLocationAsBadRequest(t *testing.T) {
 		t.Fatal(err)
 	}
 	localID := st.DefaultLocalStorageID()
-	shared, err := st.CreateStorage(&store.Storage{Name: "copy-shared", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/mnt/models"}, nil)
+	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "copy-shared", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/mnt/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

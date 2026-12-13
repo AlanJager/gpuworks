@@ -75,6 +75,31 @@ func (s *Store) RequestCacheOperations(storageID uint, nodeIDs []uint, mode stri
 	return s.requestCacheOperations(storageID, nodeIDs, mode, explicit, false)
 }
 
+// ReconcileStorageCache is an administrator's explicit request of mode on
+// the nodes of storage storageID, with a's event on the storage in the same
+// transaction.
+func (s *Store) ReconcileStorageCache(a Audit, storageID uint, nodeIDs []uint, mode string) error {
+	if mode != "trim" && mode != "clear" {
+		return fmt.Errorf("invalid cache operation %q", mode)
+	}
+	if len(nodeIDs) == 0 {
+		return errors.New("cache operation requires nodes")
+	}
+	err := s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		var storage Storage
+		if err := tx.Select("id", "name").First(&storage, storageID).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return AuditObject{}, ErrNotFound
+		} else if err != nil {
+			return AuditObject{}, err
+		}
+		return storageAuditObject(&storage), requestCacheOperationsTx(tx, storageID, nodeIDs, mode, true, false)
+	})
+	if err == nil && s.Bus != nil {
+		s.Bus.PublishChange(StorageCacheTopic, uintKey(storageID), "requested")
+	}
+	return err
+}
+
 // RequestCachePolicyTrim retries the new policy without replacing an unfinished
 // manual clear. Ordinary fact notifications do not erase a failed outcome.
 func (s *Store) RequestCachePolicyTrim(storageID uint, nodeIDs []uint) error {

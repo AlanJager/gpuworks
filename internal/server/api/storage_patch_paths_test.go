@@ -74,7 +74,7 @@ func TestStoragePatchPaths(t *testing.T) {
 					row.CachePath = "/opt/gpuworks/cache/legacy"
 				}
 			}
-			row, err = st.CreateStorage(row, nil)
+			row, err = st.CreateStorage(testAudit, row, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

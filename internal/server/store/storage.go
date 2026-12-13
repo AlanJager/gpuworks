@@ -181,13 +181,14 @@ func settleStorageDirs(row *Storage) error {
 
 // CreateStorage inserts a storage and its node targets. A new default storage
 // takes the mark from the previous one.
-func (s *Store) CreateStorage(row *Storage, targets []StorageNode) (*Storage, error) {
+// a is who adds it.
+func (s *Store) CreateStorage(a Audit, row *Storage, targets []StorageNode) (*Storage, error) {
 	row.Name = strings.TrimSpace(row.Name)
 	row.Export = strings.TrimSpace(row.Export)
 	if err := settleStorageDirs(row); err != nil {
 		return nil, err
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := checkStorageNameFree(tx, row.Name, 0); err != nil {
 			return err
 		}
@@ -202,8 +203,11 @@ func (s *Store) CreateStorage(row *Storage, targets []StorageNode) (*Storage, er
 		if err := tx.Create(row).Error; err != nil {
 			return err
 		}
-		return replaceStorageNodes(tx, row.ID, targets)
-	})
+		if err := replaceStorageNodes(tx, row.ID, targets); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, storageAuditObject(row))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -229,9 +233,10 @@ type StoragePatch struct {
 // UpdateStorage applies a patch. Moving a storage's directory, changing its
 // type is refused while instances read its model files. Target edits must keep
 // each live reader in scope with the same effective paths and mount ownership.
-func (s *Store) UpdateStorage(id uint, patch StoragePatch) (*Storage, error) {
+// a is who changes it.
+func (s *Store) UpdateStorage(a Audit, id uint, patch StoragePatch) (*Storage, error) {
 	var out Storage
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&out, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
@@ -343,8 +348,11 @@ func (s *Store) UpdateStorage(id uint, patch StoragePatch) (*Storage, error) {
 				return err
 			}
 		}
-		return tx.First(&out, id).Error
-	})
+		if err := tx.First(&out, id).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, storageAuditObject(&out))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -579,4 +587,10 @@ func storageRelPathClean(rel string) (string, error) {
 		return "", fmt.Errorf("invalid storage-relative path %q", rel)
 	}
 	return clean, nil
+}
+
+// storageAuditObject is storage st as an audit object: platform data, named
+// by its name.
+func storageAuditObject(st *Storage) AuditObject {
+	return AuditObject{Kind: AuditObjectStorage, ID: AuditObjectID(st.ID), Name: st.Name}
 }

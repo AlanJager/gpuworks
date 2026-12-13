@@ -62,12 +62,12 @@ func TestInferenceTemplateListCarriesMasterState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	nfs, err := f.st.CreateStorage(&store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+	nfs, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "team-nfs", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-nfs", Export: "nfs.example.internal:/export/team"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := f.st.CreateStorage(&store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
+	cache, err := f.st.CreateStorage(testAudit, &store.Storage{Name: "team-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true,
 		Path: "/mnt/gpuworks/team-cache", Export: "nfs.example.internal:/export/cache", CachePath: "/var/cache/gpuworks"}, nil)
 	if err != nil {
 		t.Fatal(err)

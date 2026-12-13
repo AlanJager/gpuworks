@@ -22,7 +22,7 @@ func TestUnmanagedStoragePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateStorage(&Storage{
+	if _, err := st.CreateStorage(testAudit, &Storage{
 		Name: "mixed", Type: proto.StorageLocal, Enabled: true, AllNodes: false,
 		Path: "/var/lib/gpuworks/models", CachePath: "/opt/outside/cache",
 	}, []StorageNode{
@@ -32,12 +32,12 @@ func TestUnmanagedStoragePaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	// A sibling of the root is outside; the root directory itself is inside.
-	if _, err := st.CreateStorage(&Storage{
+	if _, err := st.CreateStorage(testAudit, &Storage{
 		Name: "sibling", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/var/lib/gpuworks-other",
 	}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateStorage(&Storage{
+	if _, err := st.CreateStorage(testAudit, &Storage{
 		Name: "rootish", Type: proto.StorageLocal, Enabled: true, AllNodes: true, Path: "/var/lib/gpuworks",
 	}, nil); err != nil {
 		t.Fatal(err)

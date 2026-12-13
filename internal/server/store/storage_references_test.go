@@ -42,7 +42,7 @@ func TestStorageReferencesUseReaderAndDistinctProjection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateStorage(&Storage{Name: "other", Type: proto.StorageLocal, Path: t.TempDir(), AllNodes: true}, nil)
+	other, err := st.CreateStorage(testAudit, &Storage{Name: "other", Type: proto.StorageLocal, Path: t.TempDir(), AllNodes: true}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

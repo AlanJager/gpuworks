@@ -29,7 +29,7 @@ func TestCacheUsageCountsDownloadedBytesButKeepsTransferBudget(t *testing.T) {
 		t.Fatal(err)
 	}
 	const gib = int64(1 << 30)
-	cache, err := st.CreateStorage(&store.Storage{Name: "usage-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/usage", CacheMaxBytes: 20 * gib}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "usage-cache", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/usage", CacheMaxBytes: 20 * gib}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestCacheUsageFleetProjectionUsesFixedQueries(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	cache, err := st.CreateStorage(&store.Storage{Name: "fleet-usage", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/fleet-usage"}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "fleet-usage", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/fleet-usage"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestCacheUsageExcludesHistoricalDirectory(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cache, err := st.CreateStorage(&store.Storage{Name: "directory-usage", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/directory-usage", CacheMaxBytes: 100}, nil)
+	cache, err := st.CreateStorage(testAudit, &store.Storage{Name: "directory-usage", Type: proto.StorageNFSCache, Enabled: true, AllNodes: true, Export: "nfs:/directory-usage", CacheMaxBytes: 100}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

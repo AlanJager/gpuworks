@@ -19,7 +19,7 @@ func TestDisabledCacheBackgroundCleanup(t *testing.T) {
 			f := newStorageControllerFixture(t)
 			prepareCache(t, f, 1000)
 			file := cacheFile(t, f, "safe", 60, true)
-			if _, err := f.st.UpdateStorage(f.cached.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
+			if _, err := f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{Enabled: &enabled}); err != nil {
 				t.Fatal(err)
 			}
 			runCache(t, f, "clear")
@@ -44,7 +44,7 @@ func TestDisabledCachePolicyChangeQueuesTrim(t *testing.T) {
 	cacheFile(t, f, "safe", 60, true)
 	enabled := false
 	cap := int64(10)
-	if _, err := f.st.UpdateStorage(f.cached.ID, store.StoragePatch{Enabled: &enabled, CacheMaxBytes: &cap}); err != nil {
+	if _, err := f.st.UpdateStorage(testAudit, f.cached.ID, store.StoragePatch{Enabled: &enabled, CacheMaxBytes: &cap}); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.cacheWork(context.Background(), fmt.Sprintf("config/%d", f.cached.ID)); err != nil {

@@ -62,7 +62,7 @@ func TestAnEHPCEntryIsOfferedToRegisterItsNASAsModelStorage(t *testing.T) {
 	if h := hint(); h == nil {
 		t.Fatal("a local storage withdrew the offer")
 	}
-	nas, err := rig.st.CreateStorage(&store.Storage{Name: "nas", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/gpuworks-models"}, nil)
+	nas, err := rig.st.CreateStorage(testAudit, &store.Storage{Name: "nas", Type: proto.StorageSharedDir, Enabled: true, AllNodes: true, Path: "/opt/gpuworks-models"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

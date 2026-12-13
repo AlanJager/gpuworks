@@ -38,7 +38,7 @@ func TestPatchingALegacyStorageChecksOnlySubmittedMountOptions(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = st.Close() })
-			row, err := st.CreateStorage(&store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
+			row, err := st.CreateStorage(testAudit, &store.Storage{Name: "legacy", Type: proto.StorageNFS, Enabled: true, AllNodes: true,
 				Path: "/mnt/legacy", Export: "nas.example:/legacy", MountOptions: legacyOptions}, nil)
 			if err != nil {
 				t.Fatal(err)
