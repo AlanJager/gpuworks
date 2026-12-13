@@ -344,7 +344,7 @@ A display name is an optional, human-readable name on an account ([ADR 0135](../
 
 ## Tenants (Tenants)
 
-A platform administrator creates tenants here, reads them, renames them, and disables and enables them ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 11, [ADR 0100](../adr/0100-account-and-tenant-states.md) decision 5); while no extension sets a tenant capacity no tenant can be created, and the tenants there are stay as they are (see below). All six routes take the action `tenants.manage` (platform scope, administrator level), so only a platform administrator calls them: a member of the default tenant gets `403 ADMINISTRATOR_REQUIRED`, and a caller of another tenant (its administrators included) gets `403 ACTION_NOT_ALLOWED{action}`, so a tenant's own administrator cannot enable its tenant. Tenants are never deleted.
+A platform administrator creates tenants here, reads them, renames them, and disables and enables them ([ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 11, [ADR 0100](../adr/0100-account-and-tenant-states.md) decision 5); while no extension sets a tenant capacity no tenant can be created, and existing tenants are unaffected (see below). All six routes take the action `tenants.manage` (platform scope, administrator level), so only a platform administrator calls them: a member of the default tenant gets `403 ADMINISTRATOR_REQUIRED`, and a caller of another tenant (its administrators included) gets `403 ACTION_NOT_ALLOWED{action}`, so a tenant's own administrator cannot enable its tenant. Tenants are never deleted.
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
@@ -3265,7 +3265,7 @@ Fields of `GET /api/v1/console/manifest`:
 | `actions[]` | The core [actions](#路由的动作) the caller may perform now, in vocabulary order: its role ceiling less the action restrictions extensions pushed; a platform administrator's are every action. They are there for the console to hide the entries it may not use without a rule of its own; the console does not read them yet |
 | `banners[]` | Notices shown at the top of every page `{id, severity, message, link?, ack_key?}`; `severity` is `info` / `warning` / `danger` (any other value is returned as `info`), and `message` is a product message `{code, params?, message}`; a notice with `ack_key` can be acknowledged by the user, the console remembers the acknowledged keys per user and no longer shows a notice with the same key, and a new key from the source shows it again (`ack_key` is letters, digits and `._:-`, at most 128 characters; one that does not match is not returned) |
 | `experience_available` | Boolean (omitted when `false`); `true` when this server offers the experience environment. Omitted (`false`) on control-plane cluster members or builds without an experience launcher, so the console hides the Settings card without probing `/api/v1/experience` |
-| `tenants_available` | Boolean (omitted when `false`); `true` when the caller has `tenants.manage` and a tenant can be created now or a tenant besides the default exists. The console shows the tenants menu by it; omitted while no extension sets a tenant capacity and only the default tenant exists |
+| `tenants_available` | Boolean (omitted when `false`); `true` when the caller has `tenants.manage` and a tenant can be created now or a tenant besides the default exists. The console offers the tenants menu and page by it; omitted while no extension sets a tenant capacity and only the default tenant exists |
 | `tenant_shown` | Boolean (omitted when `false`); `true` when the caller is outside the default tenant, or a tenant can be created now, or a tenant besides the default exists, whatever the role. The console shows by it the caller's tenant (the `tenant` of `/auth/me`) in the account menu; omitted while no extension sets a tenant capacity and only the default tenant exists |
 
 ### Whether GPU capacity is known
@@ -3498,6 +3498,6 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 
-<!-- translation-source-sha256: 88ab1d247f9545dc3562698dd19b236e26b7434b1799c3710c25086bbafd0314 ### Console manifest and extension routes -->
+<!-- translation-source-sha256: d65dbd4c9b00102a056a19caac4fde96089538620edb3076bf4e51586634f40d ### Console manifest and extension routes -->
 
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->
