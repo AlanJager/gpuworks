@@ -16,7 +16,7 @@ func TestTemplateSpecImagesReadsManySpecsInOneQuery(t *testing.T) {
 	a.Specs[0].Image = "vllm/vllm-openai:v0.10.1"
 	a.Specs[0].ImageSources = `["quay.io/vllm/vllm-openai:v0.10.1"]`
 	b := observationModel("org/b", "")
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{a, b}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{a, b}, false); err != nil {
 		t.Fatal(err)
 	}
 	rowA, err := st.InferenceModelByModelID("org/a")

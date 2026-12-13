@@ -74,7 +74,7 @@ func TestEvaluateInferenceTemplatesWarnsAboutCallableWithoutMetricsAndWritesNoth
 	}
 	// The same document then imports, and reports the same warnings.
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(evaluateCallableNoAPI)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(evaluateCallableNoAPI)), "/api/v1/inference-templates/import"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("import status/body=%d %s", rec.Code, rec.Body.String())
 	}
@@ -89,7 +89,7 @@ func TestEvaluateInferenceTemplatesWarnsAboutCallableWithoutMetricsAndWritesNoth
 func TestImportInferenceTemplatesWireJSONWithAndWithoutWarnings(t *testing.T) {
 	h, _ := evaluateRig(t)
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(evaluateCallableNoAPI)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(evaluateCallableNoAPI)), "/api/v1/inference-templates/import"))
 	want := `{"models":1,"package_digest":"","warnings":[` +
 		`{"code":"CATALOG_CALLABLE_METRICS_UNDECLARED","params":{"model_id":"acme/adapter","spec":"serve"},"error":"Callable spec serve of acme/adapter declares no api.metrics, so the monitoring center shows no engine metrics for it unless its /metrics happens to use vLLM or SGLang metric names."},` +
 		`{"code":"CATALOG_HEALTH_ENDPOINT_UNDECLARED","params":{"model_id":"acme/adapter","spec":"serve"},"error":"Callable spec serve of acme/adapter declares no api.health_endpoint, so its readiness is probed on the default /health."}]}` + "\n"
@@ -100,7 +100,7 @@ func TestImportInferenceTemplatesWireJSONWithAndWithoutWarnings(t *testing.T) {
 	// field existed.
 	clean := strings.Replace(evaluateCallableWithBoth, "Acme/Adapter", "Acme/Clean", 1)
 	rec = httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(clean)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(clean)), "/api/v1/inference-templates/import"))
 	if rec.Code != http.StatusOK || rec.Body.String() != `{"models":1,"package_digest":""}`+"\n" {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -143,7 +143,7 @@ func TestEvaluateInferenceTemplatesReportsParseAndValidationErrors(t *testing.T)
 			}
 			// The import finds the same code (400 body: {"error","code"}).
 			rec := httptest.NewRecorder()
-			h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(test.body)))
+			h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(test.body)), "/api/v1/inference-templates/import"))
 			if rec.Code != http.StatusBadRequest {
 				t.Fatalf("import status=%d body=%s", rec.Code, rec.Body.String())
 			}

@@ -100,7 +100,7 @@ func sourcesFixture(t *testing.T) (*Service, *store.Store, *store.Deployment) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "org/chat", Source: "user", Specs: []store.InferenceSpecRow{{
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "org/chat", Source: "user", Specs: []store.InferenceSpecRow{{
 		Name: "general", Engine: "vllm", Image: sourcesImage, ImageSources: specSources(newSource), Quantization: "bf16",
 		WeightSources: `[]`, GPUs: `{}`, Args: `[]`, Env: `{}`,
 	}}}}, false); err != nil {

@@ -223,7 +223,7 @@ func TestInferenceTemplateImportBackfillsSubfolderWeightBytes(t *testing.T) {
     gpus: {vendor: nvidia}
 `
 	recorder := httptest.NewRecorder()
-	h.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}

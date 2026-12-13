@@ -51,7 +51,7 @@ func TestCloneAndEditATemplateThatMountsAComponentModel(t *testing.T) {
 	handler := &apiHandlers{d: Deps{Store: database, CatalogPackages: packageStore}}
 
 	recorder := httptest.NewRecorder()
-	handler.cloneInferenceTemplate(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", bytes.NewBufferString(`{"source_model_id":"mia-ailab/glm-5.3-flash"}`)))
+	handler.cloneInferenceTemplate(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", bytes.NewBufferString(`{"source_model_id":"mia-ailab/glm-5.3-flash"}`)), "/api/v1/inference-templates/clone"))
 	if recorder.Code != http.StatusCreated {
 		t.Fatalf("clone status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -104,7 +104,7 @@ func TestCloneAndEditATemplateThatMountsAComponentModel(t *testing.T) {
 		t.Fatal("the edited document validates on its own; it no longer exercises the server's component models")
 	}
 	recorder = httptest.NewRecorder()
-	handler.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(editedYAML)))
+	handler.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(editedYAML)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("edit status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -127,7 +127,7 @@ func TestCloneAndEditATemplateThatMountsAComponentModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	recorder = httptest.NewRecorder()
-	handler.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(missingYAML)))
+	handler.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(missingYAML)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusBadRequest || !strings.Contains(recorder.Body.String(), "references missing original model nobody/missing-draft") {
 		t.Fatalf("missing component status/body=%d %s", recorder.Code, recorder.Body.String())
 	}

@@ -86,7 +86,10 @@ func (s *Store) ReconcileInferenceCatalogKeeping(models []InferenceModel, keep [
 // (original model, user source, spec name): an import may add another user
 // spec for the same engine, while replacing an equally named user spec still
 // requires overwrite=true.
-func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bool) error {
+//
+// a is who imports them: each imported template gets its event in the same
+// transaction.
+func (s *Store) ImportUserInferenceCatalog(a Audit, models []InferenceModel, overwrite bool) error {
 	if len(models) == 0 {
 		return errors.New("inference catalog is empty")
 	}
@@ -149,8 +152,16 @@ func (s *Store) ImportUserInferenceCatalog(models []InferenceModel, overwrite bo
 				models[i].Source = "upstream"
 			}
 		}
-		return reconcileInferenceCatalog(tx, models, false, nil)
+		if err := reconcileInferenceCatalog(tx, models, false, nil); err != nil {
+			return err
+		}
+		objs := make([]AuditObject, len(models))
+		for i := range models {
+			objs[i] = inferenceTemplateAuditObject(&models[i])
+		}
+		return s.recordAudits(tx, a, objs)
 	})
+	err = s.settleAudit(a, err)
 	if err == nil {
 		for _, model := range models {
 			s.Bus.PublishChange(InferenceTemplateTopic, strconv.FormatUint(uint64(model.ID), 10), "")

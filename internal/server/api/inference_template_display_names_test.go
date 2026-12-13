@@ -23,7 +23,7 @@ func TestImportInferenceTemplatesAcceptsRetiredDisplayProfileWithWarning(t *test
     gpus: {vendor: nvidia, cc: ">=8.0", display_target: nvidia}
 `
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(legacy)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(legacy)), "/api/v1/inference-templates/import"))
 	want := `{"models":1,"package_digest":"","warnings":[` +
 		`{"code":"CATALOG_DISPLAY_PROFILE_RETIRED","params":{"model_id":"acme/legacy","spec":"bf16"},"error":"Spec bf16 of acme/legacy sets display_profile or gpus.display_target, which are no longer used and were ignored; name the spec with display_name_zh_cn and display_name_en."}]}` + "\n"
 	if rec.Code != http.StatusOK || rec.Body.String() != want {
@@ -59,7 +59,7 @@ func TestImportInferenceTemplatesRejectsSiblingSpecsWithOneName(t *testing.T) {
     gpus: {vendor: nvidia, cc: ">=8.0"}
 `
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(clash)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(clash)), "/api/v1/inference-templates/import"))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "share display_name_en") {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

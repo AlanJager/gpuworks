@@ -668,6 +668,18 @@ var auditCases = map[string]auditCase{
 		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", m.ID), `{}`), modelObject(m)
 	}},
+	// Importing and cloning user templates: one event per template written.
+	"POST /api/v1/inference-templates/import": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/inference-templates/import", auditTemplateYAML)
+		return rec, rig.templateObject(t, "acme/flat")
+	}},
+	"POST /api/v1/inference-templates/clone": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		if err := rig.st.ReconcileInferenceCatalog([]store.InferenceModel{flatAPIFixture("acme/org/model", "balanced")}); err != nil {
+			t.Fatal(err)
+		}
+		rec := rig.request(http.MethodPost, "/api/v1/inference-templates/clone", `{"source_model_id":"acme/org/model","model_id":"me/editable"}`)
+		return rec, rig.templateObject(t, "me/editable")
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1140,7 +1152,7 @@ func (r *auditRig) userTemplate(t *testing.T, model string, specs ...string) sto
 	for _, spec := range specs[1:] {
 		batch.Specs = append(batch.Specs, flatAPIFixture(model, spec).Specs[0])
 	}
-	if err := r.st.ImportUserInferenceCatalog([]store.InferenceModel{batch}, true); err != nil {
+	if err := r.st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{batch}, true); err != nil {
 		t.Fatal(err)
 	}
 	var row store.InferenceModel
@@ -1297,4 +1309,30 @@ func withModelMeta(_ *testing.T, d *Deps) {
 	d.FetchModelMeta = func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		return &modelmeta.Meta{Arch: "Qwen3ForCausalLM", WeightBytes: 4096, ConfigRaw: `{"model_type":"qwen3"}`}, nil
 	}
+}
+
+const auditTemplateYAML = `models:
+- model_id: Acme/Flat
+  display_title: Flat
+  specs:
+  - name: fp8-balanced
+    display_name_zh_cn: Ada 及以上 · FP8
+    display_name_en: Ada+ · FP8
+    scenario: balanced
+    engine: vllm
+    image: vllm/vllm-openai:latest
+    weights:
+      quantization: fp8
+      sources:
+      - huggingface: Acme/Flat-FP8
+    gpus: {vendor: nvidia, cc: ">=8.9"}
+`
+
+// templateObject is the stored template model as its events name it.
+func (r *auditRig) templateObject(t *testing.T, model string) store.AuditObject {
+	var row store.InferenceModel
+	if err := r.st.DB().Where("model_id = ?", model).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return store.AuditObject{Kind: store.AuditObjectInferenceTemplate, ID: fmt.Sprint(row.ID), Name: model}
 }

@@ -44,7 +44,7 @@ func TestImportedArchIDSelectorReachesPlannerGPUValidation(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err := st.ImportUserInferenceCatalog(rows, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, rows, true); err != nil {
 		t.Fatal(err)
 	}
 	model, err := st.InferenceModelByModelID("org/arch-model")

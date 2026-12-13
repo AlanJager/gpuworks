@@ -226,7 +226,7 @@ func TestLoadStartsFromTheTemplateSpecTheDeploymentNames(t *testing.T) {
 	}
 	// A user spec may share the upstream spec's name; the deployment's
 	// recorded source says which one it was made from.
-	if err := f.st.ImportUserInferenceCatalog([]store.InferenceModel{{
+	if err := f.st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{
 		ModelID: "allenai/olmo-2-0425-1b-instruct", Source: "user",
 		Specs: []store.InferenceSpecRow{spec("bf16-vllm", "user", `["--mine"]`)},
 	}}, false); err != nil {

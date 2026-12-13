@@ -277,7 +277,7 @@ func newFullTemplateFixture(t *testing.T) yamlFixture {
 	}
 	f := yamlFixture{handler: &apiHandlers{d: Deps{Store: database, CatalogPackages: packageStore}}, database: database, packages: packageStore, asset: asset}
 	recorder := httptest.NewRecorder()
-	f.handler.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", bytes.NewReader(archive.Bytes())))
+	f.handler.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", bytes.NewReader(archive.Bytes())), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("package import status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -345,7 +345,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 	}
 
 	save := httptest.NewRecorder()
-	f.handler.importInferenceTemplates(save, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", strings.NewReader(text)))
+	f.handler.importInferenceTemplates(save, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", strings.NewReader(text)), "/api/v1/inference-templates/import"))
 	if save.Code != http.StatusOK {
 		t.Fatalf("saving the editor text status/body=%d %s\n%s", save.Code, save.Body.String(), text)
 	}
@@ -388,7 +388,7 @@ func TestInferenceTemplateYAMLForUpstreamTemplateSelectsSpecSource(t *testing.T)
 	}
 	custom := flatAPIFixture("acme/overlay", "mine")
 	custom.Specs[0].Image = "private.example/mine:1"
-	if err := database.ImportUserInferenceCatalog([]store.InferenceModel{custom}, false); err != nil {
+	if err := database.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{custom}, false); err != nil {
 		t.Fatal(err)
 	}
 	handler := &apiHandlers{d: Deps{Store: database}}
@@ -424,7 +424,7 @@ func TestInferenceTemplateYAMLWireContract(t *testing.T) {
 		RuntimeWeightBytes: 12884901888, PDMode: "vllm-nixl", ShmBytes: 429496729600, MemlockUnlimited: true, StartTimeoutSec: 5400,
 		DockerArgs: `["--cap-add=SYS_PTRACE"]`,
 	}}}
-	if err := database.ImportUserInferenceCatalog([]store.InferenceModel{row}, false); err != nil {
+	if err := database.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{row}, false); err != nil {
 		t.Fatal(err)
 	}
 	handler := &apiHandlers{d: Deps{Store: database}}

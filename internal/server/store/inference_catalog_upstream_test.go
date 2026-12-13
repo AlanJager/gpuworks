@@ -20,7 +20,7 @@ func TestUserImportKeepsAnUpstreamModelsEstimationFacts(t *testing.T) {
 	edited := observationModel("org/up", "")
 	edited.Specs[0].Name = "mine"
 	edited.InputModalities, edited.ModelConfig, edited.KVBytesPerToken = `["text"]`, "", ""
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{edited}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{edited}, true); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.InferenceModelByModelID("org/up")

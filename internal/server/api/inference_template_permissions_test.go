@@ -26,7 +26,7 @@ func TestInferenceTemplateDetailDeleteCapability(t *testing.T) {
 	if err := st.ReconcileInferenceCatalog([]store.InferenceModel{builtin}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{custom}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{custom}, true); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("template-permission-test-secret", time.Hour)

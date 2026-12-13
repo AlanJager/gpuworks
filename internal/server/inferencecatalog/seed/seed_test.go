@@ -29,7 +29,7 @@ func TestEmbeddedFlatCatalogSeedsIdempotentlyAndPreservesUserModels(t *testing.T
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	user := store.InferenceModel{ModelID: "me/custom", Source: "user", Specs: []store.InferenceSpecRow{{Name: "default", Engine: "vllm", Image: "custom:image", Quantization: "bf16", WeightSources: `[{"provider":"huggingface","repo_id":"me/custom"}]`, GPUs: `{"vendor":"nvidia"}`, Args: `[]`, Env: `{}`}}}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{user}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{user}, false); err != nil {
 		t.Fatal(err)
 	}
 	if err := reconcileEmbeddedCatalog(st); err != nil {

@@ -61,7 +61,7 @@ func TestInferenceTemplateIndexPreservesSameNameSources(t *testing.T) {
 	custom.Source = "user"
 	custom.Specs[0].Source = "user"
 	custom.Specs[0].Image = "private.example/optimized:mine"
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{custom}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{custom}, false); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()
@@ -202,7 +202,7 @@ func TestInferenceTemplateImportUsesFlatYAMLAndRejectsLegacyShape(t *testing.T) 
 	t.Cleanup(func() { _ = st.Close() })
 	h := &apiHandlers{d: Deps{Store: st}}
 	legacy := httptest.NewRecorder()
-	h.importInferenceTemplates(legacy, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(`{"templates":[]}`)))
+	h.importInferenceTemplates(legacy, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(`{"templates":[]}`)), "/api/v1/inference-templates/import"))
 	if legacy.Code != http.StatusBadRequest {
 		t.Fatalf("legacy status/body=%d %s", legacy.Code, legacy.Body.String())
 	}
@@ -227,7 +227,7 @@ func TestInferenceTemplateImportUsesFlatYAMLAndRejectsLegacyShape(t *testing.T) 
     pre_start_argv: [prepare]
 `
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", rec.Code, rec.Body.String())
 	}
@@ -236,12 +236,12 @@ func TestInferenceTemplateImportUsesFlatYAMLAndRejectsLegacyShape(t *testing.T) 
 		t.Fatalf("model=%+v err=%v", model, err)
 	}
 	conflict := httptest.NewRecorder()
-	h.importInferenceTemplates(conflict, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(conflict, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if conflict.Code != http.StatusConflict {
 		t.Fatalf("duplicate import status/body=%d %s", conflict.Code, conflict.Body.String())
 	}
 	overwrite := httptest.NewRecorder()
-	h.importInferenceTemplates(overwrite, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", strings.NewReader(yaml)))
+	h.importInferenceTemplates(overwrite, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if overwrite.Code != http.StatusOK {
 		t.Fatalf("overwrite status/body=%d %s", overwrite.Code, overwrite.Body.String())
 	}
@@ -267,7 +267,7 @@ func TestInferenceTemplateImportAddsSameNamedUserSpecBesideBuiltIn(t *testing.T)
     gpus: {vendor: nvidia}
 `
 	recorder := httptest.NewRecorder()
-	h.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -325,7 +325,7 @@ func TestInferenceTemplateModelIDSplatCloneAndDetectedChips(t *testing.T) {
 		t.Fatalf("splat get status/body=%d %s", getRec.Code, getRec.Body.String())
 	}
 	cloneRec := httptest.NewRecorder()
-	h.cloneInferenceTemplate(cloneRec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", strings.NewReader(`{"source_model_id":"acme/org/model","model_id":"me/editable"}`)))
+	h.cloneInferenceTemplate(cloneRec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", strings.NewReader(`{"source_model_id":"acme/org/model","model_id":"me/editable"}`)), "/api/v1/inference-templates/clone"))
 	if cloneRec.Code != http.StatusCreated {
 		t.Fatalf("clone status/body=%d %s", cloneRec.Code, cloneRec.Body.String())
 	}
@@ -369,7 +369,7 @@ func TestInferenceTemplateImportBackfillsWeightBytesUsingDeclaredSourceOrder(t *
     gpus: {vendor: nvidia}
 `
 	recorder := httptest.NewRecorder()
-	h.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)))
+	h.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(yaml)), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}

@@ -253,7 +253,7 @@ func TestEmbeddedUpgradeKeepsSameNamedUserSpecSeparatedBySource(t *testing.T) {
 	user := InferenceModel{ModelID: initial.ModelID, Source: "user", PackageDigest: userDigest, Specs: []InferenceSpecRow{{
 		Name: "general", Engine: "vllm", Image: "user/image:stable", Quantization: "int8", WeightSources: `[]`, GPUs: `{}`,
 	}}}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{user}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{user}, false); err != nil {
 		t.Fatal(err)
 	}
 	upgraded := InferenceModel{ModelID: initial.ModelID, Source: "upstream", DisplayTitle: "Built-in v2", PackageDigest: upstreamDigest, Specs: []InferenceSpecRow{
@@ -291,16 +291,16 @@ func TestImportUserInferenceCatalogRequiresExplicitSameNameOverwrite(t *testing.
 	row := func(name, engine, image string) InferenceModel {
 		return InferenceModel{ModelID: "org/custom", Source: "user", Specs: []InferenceSpecRow{{Name: name, Engine: engine, Image: image, Quantization: "bf16", WeightSources: `[{"provider":"huggingface","repo_id":"org/custom"}]`, GPUs: `{"vendor":"nvidia"}`, Args: `[]`, Env: `{}`}}}
 	}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{row("general", "vllm", "vllm:one")}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{row("general", "vllm", "vllm:one")}, false); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{row("throughput", "vllm", "vllm:throughput")}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{row("throughput", "vllm", "vllm:throughput")}, false); err != nil {
 		t.Fatalf("second same-engine spec import: %v", err)
 	}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{row("general", "vllm", "vllm:two")}, false); !errors.Is(err, ErrInferenceCatalogConflict) {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{row("general", "vllm", "vllm:two")}, false); !errors.Is(err, ErrInferenceCatalogConflict) {
 		t.Fatalf("duplicate spec error=%v", err)
 	}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{row("general", "vllm", "vllm:two")}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{row("general", "vllm", "vllm:two")}, true); err != nil {
 		t.Fatalf("explicit overwrite: %v", err)
 	}
 	model, err := st.InferenceModelByModelID("org/custom")

@@ -43,7 +43,7 @@ func importTemplateImageSources(t *testing.T, name string) (*apiHandlers, *store
 	t.Cleanup(func() { _ = st.Close() })
 	h := &apiHandlers{d: Deps{Store: st}}
 	rec := httptest.NewRecorder()
-	h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(templateImageSourcesYAML)))
+	h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(templateImageSourcesYAML)), "/api/v1/inference-templates/import"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("import = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -123,7 +123,7 @@ func TestInferenceTemplateListExposesImageSources(t *testing.T) {
 func TestInferenceTemplateCloneKeepsImageSources(t *testing.T) {
 	h, st := importTemplateImageSources(t, "clone")
 	rec := httptest.NewRecorder()
-	h.cloneInferenceTemplate(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", strings.NewReader(`{"source_model_id":"acme/sources","model_id":"me/sources"}`)))
+	h.cloneInferenceTemplate(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", strings.NewReader(`{"source_model_id":"acme/sources","model_id":"me/sources"}`)), "/api/v1/inference-templates/clone"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("clone = %d: %s", rec.Code, rec.Body.String())
 	}
@@ -159,7 +159,7 @@ func TestInferenceTemplateImportRefusesInvalidImageSources(t *testing.T) {
 			h := &apiHandlers{d: Deps{Store: st}}
 			document := strings.Replace(templateImageSourcesYAML, "    image_sources:\n    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/runner@sha256:22789f0c1a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5\n    - ghcr.nju.edu.cn/org/runner:v0.6.0\n", "    image_sources:\n"+tc.sources, 1)
 			rec := httptest.NewRecorder()
-			h.importInferenceTemplates(rec, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(document)))
+			h.importInferenceTemplates(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", strings.NewReader(document)), "/api/v1/inference-templates/import"))
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), tc.wantError) || !strings.Contains(rec.Body.String(), "image_sources[") {
 				t.Fatalf("import = %d: %s", rec.Code, rec.Body.String())
 			}

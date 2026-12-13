@@ -29,7 +29,7 @@ func TestListsReadTemplateSpecImagesOncePerListAndOncePerPage(t *testing.T) {
 			WeightSources: `[]`, GPUs: `{}`, Args: `[]`, Env: `{}`,
 		}}}}
 	}
-	if err := st.ImportUserInferenceCatalog(spec(specSources(newSource)), false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, spec(specSources(newSource)), false); err != nil {
 		t.Fatal(err)
 	}
 	template, err := st.InferenceModelByModelID("org/chat")
@@ -84,7 +84,7 @@ func TestListsReadTemplateSpecImagesOncePerListAndOncePerPage(t *testing.T) {
 
 	// The template goes back to the deployments' sources. The snapshot keeps
 	// what it read; the page reads its own deployments' specs again, once.
-	if err := st.ImportUserInferenceCatalog(spec(specSources(oldSource)), true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, spec(specSources(oldSource)), true); err != nil {
 		t.Fatal(err)
 	}
 	specReads.Store(0)

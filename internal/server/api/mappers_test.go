@@ -59,7 +59,7 @@ func TestModelDTOHonorsExplicitlyClearedOperationsForCatalogModel(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{
 		ModelID: "acme/catalog", Source: "user", InputModalities: `["text"]`,
 		Specs: []store.InferenceSpecRow{{Name: "default", Engine: "vllm", Image: "busybox:1.36", Quantization: "bf16", WeightSources: `[]`, GPUs: `{}`, APIContract: `{"operations":[{"type":"openai.chat"}]}`}},
 	}}, false); err != nil {

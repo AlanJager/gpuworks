@@ -65,7 +65,7 @@ func (f *observationFixture) importTemplate(t *testing.T, contract string, overw
 		Name: "general", Engine: "callable", Image: "acme/tf:v1", Quantization: "fp8",
 		WeightSources: `[]`, GPUs: `{}`, Args: `[]`, Env: `{}`, APIContract: contract,
 	}}}
-	if err := f.st.ImportUserInferenceCatalog([]store.InferenceModel{model}, overwrite); err != nil {
+	if err := f.st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{model}, overwrite); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := f.st.InferenceModelByModelID("acme/tf")

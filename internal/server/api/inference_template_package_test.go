@@ -60,7 +60,7 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 	handler := &apiHandlers{d: Deps{Store: database, CatalogPackages: packages}}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", bytes.NewReader(archive.Bytes()))
 	recorder := httptest.NewRecorder()
-	handler.importInferenceTemplates(recorder, request)
+	handler.importInferenceTemplates(recorder, asAdminOn(request, "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -108,7 +108,7 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 	}
 
 	cloneRecorder := httptest.NewRecorder()
-	handler.cloneInferenceTemplate(cloneRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", bytes.NewBufferString(`{"source_model_id":"acme/asset-model","model_id":"me/asset-model-copy"}`)))
+	handler.cloneInferenceTemplate(cloneRecorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/clone", bytes.NewBufferString(`{"source_model_id":"acme/asset-model","model_id":"me/asset-model-copy"}`)), "/api/v1/inference-templates/clone"))
 	if cloneRecorder.Code != http.StatusCreated {
 		t.Fatalf("clone status/body=%d %s", cloneRecorder.Code, cloneRecorder.Body.String())
 	}
@@ -151,7 +151,7 @@ func TestImportInferenceTemplatePackagePersistsContentAddressedAssets(t *testing
 		t.Fatal(err)
 	}
 	editRecorder := httptest.NewRecorder()
-	handler.importInferenceTemplates(editRecorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(editedYAML)))
+	handler.importInferenceTemplates(editRecorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import?overwrite=true", bytes.NewReader(editedYAML)), "/api/v1/inference-templates/import"))
 	if editRecorder.Code != http.StatusOK {
 		t.Fatalf("edit status/body=%d %s", editRecorder.Code, editRecorder.Body.String())
 	}
@@ -240,7 +240,7 @@ func TestSameNamedBuiltInAndUserSpecsReadAssetsFromTheirOwnPackages(t *testing.T
 	}
 	handler := &apiHandlers{d: Deps{Store: database, CatalogPackages: packages}}
 	recorder := httptest.NewRecorder()
-	handler.importInferenceTemplates(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", bytes.NewReader(archive.Bytes())))
+	handler.importInferenceTemplates(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/inference-templates/import", bytes.NewReader(archive.Bytes())), "/api/v1/inference-templates/import"))
 	if recorder.Code != http.StatusOK {
 		t.Fatalf("status/body=%d %s", recorder.Code, recorder.Body.String())
 	}
@@ -315,7 +315,7 @@ func TestFailedCatalogImportCleanupNeverDeletesACommittedConcurrentReference(t *
 		t.Fatal(err)
 	}
 	rows[0].PackageDigest = digest
-	if err := database.ImportUserInferenceCatalog(rows, false); err != nil {
+	if err := database.ImportUserInferenceCatalog(testAudit, rows, false); err != nil {
 		t.Fatal(err)
 	}
 	handler.removeCatalogPackageOnFailure(digest, true)

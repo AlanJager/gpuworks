@@ -26,7 +26,7 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 	}
 	batch := flatAPIFixture(custom, "first")
 	batch.Specs = append(batch.Specs, flatAPIFixture(custom, "second").Specs[0])
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{batch, flatAPIFixture(builtin, "extension")}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{batch, flatAPIFixture(builtin, "extension")}, true); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}
@@ -78,7 +78,7 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 
 	owner := flatAPIFixture("acme/combo", "combo")
 	owner.Specs[0].Components = `[{"name":"rerank","role":"component","model_id":"acme/custom","mount_path":"/models/rerank"}]`
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{owner}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{owner}, false); err != nil {
 		t.Fatal(err)
 	}
 	body = deleteTemplate(custom, http.StatusConflict)
@@ -109,7 +109,7 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 			WeightSources: `[{"provider":"huggingface","repo_id":"acme/useronly"}]`, GPUs: `{"vendor":"nvidia"}`,
 		}
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{
 		ModelID: "acme/useronly", Source: "user", Specs: []store.InferenceSpecRow{userSpec("solo"), userSpec("extra")},
 	}}, true); err != nil {
 		t.Fatal(err)
@@ -188,7 +188,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 			WeightSources: `[{"provider":"huggingface","repo_id":"acme/base"}]`, GPUs: `{"vendor":"nvidia"}`,
 		}}
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "acme/base", Source: "user", Specs: userSpecs("tuned")}}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "acme/base", Source: "user", Specs: userSpecs("tuned")}}, true); err != nil {
 		t.Fatal(err)
 	}
 	base, err := st.InferenceModelByModelID("acme/base")
@@ -204,7 +204,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "acme/useronly", Source: "user", Specs: userSpecs("only")}}, true); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "acme/useronly", Source: "user", Specs: userSpecs("only")}}, true); err != nil {
 		t.Fatal(err)
 	}
 	h := &apiHandlers{d: Deps{Store: st}}

@@ -56,7 +56,7 @@ func TestCatalogWritesPublishTheChangedTemplates(t *testing.T) {
 		t.Fatalf("reconcile key = %q", key)
 	}
 
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{observationModel("org/custom", "")}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{observationModel("org/custom", "")}, false); err != nil {
 		t.Fatal(err)
 	}
 	model, err := st.InferenceModelByModelID("org/custom")
@@ -77,7 +77,7 @@ func TestCatalogWritesPublishTheChangedTemplates(t *testing.T) {
 	}
 
 	// A refused write publishes nothing.
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{observationModel("org/custom", "")}, false); !errors.Is(err, ErrInferenceCatalogConflict) {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{observationModel("org/custom", "")}, false); !errors.Is(err, ErrInferenceCatalogConflict) {
 		t.Fatalf("conflict = %v", err)
 	}
 	select {
@@ -107,7 +107,7 @@ func TestDeploymentCannotPinDeletedCatalogSelection(t *testing.T) {
 			second := model.Specs[0]
 			second.Name = "other"
 			model.Specs = append(model.Specs, second)
-			if err := st.ImportUserInferenceCatalog([]InferenceModel{model}, false); err != nil {
+			if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{model}, false); err != nil {
 				t.Fatal(err)
 			}
 			resolved, err := st.InferenceModelByModelID(model.ModelID)
@@ -136,7 +136,7 @@ func TestDeploymentCannotPinDeletedCatalogSelection(t *testing.T) {
 func TestTemplateSpecAPIContractReadsOneSpecByIdentity(t *testing.T) {
 	st := openObservationStore(t)
 	contract := `{"operations":[{"type":"openai.chat"}],"metrics":{"map":{"x":"requests_running"}}}`
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{observationModel("org/tf", contract)}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{observationModel("org/tf", contract)}, false); err != nil {
 		t.Fatal(err)
 	}
 	model, err := st.InferenceModelByModelID("org/tf")
@@ -325,7 +325,7 @@ func TestTemplateSpecAPIContractsReadsManySpecsInOneQuery(t *testing.T) {
 	st := openObservationStore(t)
 	first := `{"operations":[{"type":"openai.chat"}],"request_stats":{"tensorfold.prefill_s":"prefill_seconds"}}`
 	second := `{"operations":[{"type":"openai.chat"}]}`
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{observationModel("org/a", first), observationModel("org/b", second)}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{observationModel("org/a", first), observationModel("org/b", second)}, false); err != nil {
 		t.Fatal(err)
 	}
 	a, err := st.InferenceModelByModelID("org/a")

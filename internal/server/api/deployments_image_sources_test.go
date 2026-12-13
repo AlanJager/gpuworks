@@ -24,7 +24,7 @@ func imageSourcesRouter(t *testing.T) (http.Handler, *store.Store, *store.Deploy
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if err := st.ImportUserInferenceCatalog([]store.InferenceModel{{ModelID: "org/chat", Source: "user", Specs: []store.InferenceSpecRow{{
+	if err := st.ImportUserInferenceCatalog(testAudit, []store.InferenceModel{{ModelID: "org/chat", Source: "user", Specs: []store.InferenceSpecRow{{
 		Name: "general", Engine: "vllm", Image: "vllm/vllm-openai:v0.10.1", ImageSources: `["quay.io/new/vllm-openai:v0.10.1"]`,
 		Quantization: "bf16", WeightSources: `[]`, GPUs: `{}`, Args: `[]`, Env: `{}`,
 	}}}}, false); err != nil {

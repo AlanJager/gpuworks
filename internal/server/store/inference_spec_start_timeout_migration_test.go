@@ -110,7 +110,7 @@ func TestInferenceSpecStartTimeoutRoundTrip(t *testing.T) {
 	if got := read(); len(got) != 2 || got["slow"] != 5400 || got["plain"] != 0 {
 		t.Fatalf("start_timeout_sec = %v", got)
 	}
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{{ModelID: "acme/slow", Specs: []InferenceSpecRow{spec("mine", 600)}}}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{{ModelID: "acme/slow", Specs: []InferenceSpecRow{spec("mine", 600)}}}, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); len(got) != 3 || got["slow"] != 5400 || got["plain"] != 0 || got["mine"] != 600 {

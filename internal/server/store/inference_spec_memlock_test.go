@@ -42,7 +42,7 @@ func TestInferenceSpecMemlockUnlimitedRoundTrip(t *testing.T) {
 		t.Fatalf("memlock_unlimited = %v", got)
 	}
 	user := spec("mine", true)
-	if err := st.ImportUserInferenceCatalog([]InferenceModel{{ModelID: "acme/memlock", Specs: []InferenceSpecRow{user}}}, false); err != nil {
+	if err := st.ImportUserInferenceCatalog(testAudit, []InferenceModel{{ModelID: "acme/memlock", Specs: []InferenceSpecRow{user}}}, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(); len(got) != 3 || !got["pinned"] || got["plain"] || !got["mine"] {

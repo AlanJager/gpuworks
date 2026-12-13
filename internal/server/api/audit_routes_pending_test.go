@@ -25,8 +25,6 @@ var auditRoutesPending = []string{
 	"POST /api/v1/deployments/{id}/wake-on-request",
 	"POST /api/v1/images/import",
 	"POST /api/v1/images/sync",
-	"POST /api/v1/inference-templates/clone",
-	"POST /api/v1/inference-templates/import",
 	"POST /api/v1/inference-templates/official",
 	"POST /api/v1/inference-templates/sync",
 	"POST /api/v1/instances/{uuid}/restart",

@@ -251,7 +251,7 @@ func (a *apiHandlers) cloneInferenceTemplate(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := a.d.Store.ImportUserInferenceCatalog([]store.InferenceModel{clone}, false); err != nil {
+	if err := a.d.Store.ImportUserInferenceCatalog(a.audit(r), []store.InferenceModel{clone}, false); err != nil {
 		a.removeCatalogPackageOnFailure(packageDigest, packageCreated)
 		status := http.StatusBadRequest
 		if errors.Is(err, store.ErrInferenceCatalogConflict) {
@@ -356,7 +356,7 @@ func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Re
 			models[index].Specs[specIndex].PackageDigest = digest
 		}
 	}
-	if err := a.d.Store.ImportUserInferenceCatalog(models, overwrite); err != nil {
+	if err := a.d.Store.ImportUserInferenceCatalog(a.audit(r), models, overwrite); err != nil {
 		a.removeCatalogPackageOnFailure(digest, created)
 		status := http.StatusBadRequest
 		if errors.Is(err, store.ErrInferenceCatalogConflict) {
