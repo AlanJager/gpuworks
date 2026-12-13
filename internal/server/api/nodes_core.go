@@ -346,7 +346,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	if err := a.d.Store.SetNodeRuntimePreference(uuid, preference); err != nil {
+	if err := a.d.Store.SetNodeRuntimePreferenceAudited(a.audit(r), uuid, preference); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

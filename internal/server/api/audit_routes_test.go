@@ -564,6 +564,20 @@ var auditCases = map[string]auditCase{
 		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
 		return rig.request(http.MethodPost, "/api/v1/models/batch-delete", fmt.Sprintf(`{"ids":[%d]}`, m.ID)), modelObject(m)
 	}},
+	// A node's cards and runtime: the events name the node. The agent's
+	// answer comes first; the write and its event follow it.
+	"PUT /api/v1/nodes/{uuid}/gpus/scheduling": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.gpuNode(t)
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/gpus/scheduling", `{"uuid":"GPU-audit","scheduling":"stopped"}`), nodeObject(n)
+	}},
+	"PATCH /api/v1/nodes/{uuid}/accelerator": {deps: withAgentAnswer(`{"accelerator":"auto"}`), do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.gpuNode(t)
+		return rig.request(http.MethodPatch, "/api/v1/nodes/"+n.UUID+"/accelerator", `{"accelerator":"auto"}`), nodeObject(n)
+	}},
+	"PATCH /api/v1/nodes/{uuid}/runtime": {deps: withAgentAnswer(`{"runtime":"docker"}`), do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.gpuNode(t)
+		return rig.request(http.MethodPatch, "/api/v1/nodes/"+n.UUID+"/runtime", `{"runtime":"docker"}`), nodeObject(n)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1005,5 +1019,26 @@ func modelObject(m *store.Model) store.AuditObject {
 func withoutModelMeta(_ *testing.T, d *Deps) {
 	d.FetchModelMeta = func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		return nil, errors.New("offline")
+	}
+}
+
+// gpuNode is a registered node that reported one card, GPU-audit.
+func (r *auditRig) gpuNode(t *testing.T) *store.Node {
+	n := r.registeredNode(t)
+	if err := r.st.UpdateNodeStatus(n.UUID, proto.NodeStatus{
+		Sys:  proto.SysInfo{Hostname: n.Hostname, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "nvidia"},
+		GPUs: []proto.GPUInfo{{Index: 0, UUID: "GPU-audit", Name: "NVIDIA L20", Vendor: "nvidia", MemoryTotalBytes: 48 << 30, Healthy: true}},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+// withAgentAnswer has every node RPC answered with answer.
+func withAgentAnswer(answer string) func(*testing.T, *Deps) {
+	return func(_ *testing.T, d *Deps) {
+		d.CallNode = func(context.Context, string, string, any) (json.RawMessage, error) {
+			return json.RawMessage(answer), nil
+		}
 	}
 }

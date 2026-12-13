@@ -87,7 +87,7 @@ func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	uuid := chi.URLParam(r, "uuid")
-	_, err := a.d.Store.SetCardScheduling(uuid, ident, to)
+	_, err := a.d.Store.SetCardScheduling(a.audit(r), uuid, ident, to)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

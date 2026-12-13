@@ -363,7 +363,7 @@ func TestOpsStatsCountsAHeldCardAsSchedulableOnlyWhenAnOperatorEnabledIt(t *test
 				t.Fatal(err)
 			}
 			if tc.enabled {
-				if _, err := st.SetCardScheduling("n1", card.Ident, store.CardSchedulingSchedulable); err != nil {
+				if _, err := st.SetCardScheduling(testAudit, "n1", card.Ident, store.CardSchedulingSchedulable); err != nil {
 					t.Fatal(err)
 				}
 			}

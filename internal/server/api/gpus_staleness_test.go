@@ -70,7 +70,7 @@ func TestGPUInventoryRebuildsAfterANodeOrCardChange(t *testing.T) {
 	if err != nil || len(stored.GPUs) != 1 {
 		t.Fatalf("node cards = %+v %v", stored, err)
 	}
-	if _, err := st.SetCardScheduling(node.UUID, stored.GPUs[0].Ident, store.CardSchedulingStopped); err != nil {
+	if _, err := st.SetCardScheduling(testAudit, node.UUID, stored.GPUs[0].Ident, store.CardSchedulingStopped); err != nil {
 		t.Fatal(err)
 	}
 	pastFloor()

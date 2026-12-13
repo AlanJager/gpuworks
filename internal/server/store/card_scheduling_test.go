@@ -55,7 +55,7 @@ func TestAnOperatorsCardStopHoldsUntilTheyLiftIt(t *testing.T) {
 	s := newTestStore(t)
 	report := cardNode(t, s, "n-stop")
 	report("", false)
-	if _, err := s.SetCardScheduling("n-stop", card40, CardSchedulingStopped); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-stop", card40, CardSchedulingStopped); err != nil {
 		t.Fatal(err)
 	}
 	c := cardOf(t, s, "n-stop", "0000:40:00.0")
@@ -76,7 +76,7 @@ func TestAnOperatorsCardStopHoldsUntilTheyLiftIt(t *testing.T) {
 	if other := cardOf(t, s, "n-stop", "0000:3f:00.0"); !other.CanTakeWork() {
 		t.Fatal("stopping one card stopped another")
 	}
-	if _, err := s.SetCardScheduling("n-stop", card40, CardSchedulingSchedulable); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-stop", card40, CardSchedulingSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if c := cardOf(t, s, "n-stop", "0000:40:00.0"); !c.CanTakeWork() || c.SchedulingStopped {
@@ -88,19 +88,19 @@ func TestSetCardSchedulingRefusals(t *testing.T) {
 	s := newTestStore(t)
 	report := cardNode(t, s, "n-refuse")
 	report("", false)
-	if _, err := s.SetCardScheduling("n-refuse", card40, "paused"); !errors.Is(err, ErrInvalidCardScheduling) {
+	if _, err := s.SetCardScheduling(testAudit, "n-refuse", card40, "paused"); !errors.Is(err, ErrInvalidCardScheduling) {
 		t.Fatalf("invalid = %v", err)
 	}
-	if _, err := s.SetCardScheduling("n-refuse", "pci:0000:99:00.0", CardSchedulingStopped); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetCardScheduling(testAudit, "n-refuse", "pci:0000:99:00.0", CardSchedulingStopped); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown card = %v", err)
 	}
-	if _, err := s.SetCardScheduling("n-missing", card40, CardSchedulingStopped); !errors.Is(err, ErrNotFound) {
+	if _, err := s.SetCardScheduling(testAudit, "n-missing", card40, CardSchedulingStopped); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown node = %v", err)
 	}
 	if err := s.db.Model(&GPU{}).Where("ident = ?", card40).Update("ownership", accelerator.CardPassedThrough).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetCardScheduling("n-refuse", card40, CardSchedulingSchedulable); !errors.Is(err, ErrCardNotOwned) {
+	if _, err := s.SetCardScheduling(testAudit, "n-refuse", card40, CardSchedulingSchedulable); !errors.Is(err, ErrCardNotOwned) {
 		t.Fatalf("lent card = %v", err)
 	}
 	if c := cardOf(t, s, "n-refuse", "0000:40:00.0"); c.SchedulingActions() != nil {
@@ -126,13 +126,13 @@ func TestFleetCountsReadTheOperatorsCardDecisions(t *testing.T) {
 	if c, u := count(); c != 1 || u != 1 {
 		t.Fatalf("faulty: cards=%d unusable=%d", c, u)
 	}
-	if _, err := s.SetCardScheduling("n-fleet", card40, CardSchedulingSchedulable); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-fleet", card40, CardSchedulingSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if c, u := count(); c != 2 || u != 0 {
 		t.Fatalf("allowed: cards=%d unusable=%d", c, u)
 	}
-	if _, err := s.SetCardScheduling("n-fleet", accelerator.CardIdent("GPU-3f", "0000:3f:00.0"), CardSchedulingStopped); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-fleet", accelerator.CardIdent("GPU-3f", "0000:3f:00.0"), CardSchedulingStopped); err != nil {
 		t.Fatal(err)
 	}
 	if c, u := count(); c != 1 || u != 1 {

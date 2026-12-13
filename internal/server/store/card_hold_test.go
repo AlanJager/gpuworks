@@ -141,7 +141,7 @@ func TestAnOperatorUnderACardHold(t *testing.T) {
 	report := cardNode(t, s, "n-op")
 	report(accelerator.HealthRuntimeUnusable, false)
 	// The faulty card enabled by the operator, then held.
-	if _, err := s.SetCardScheduling("n-op", card40, CardSchedulingSchedulable); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-op", card40, CardSchedulingSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	h.set(card40, true)
@@ -150,12 +150,12 @@ func TestAnOperatorUnderACardHold(t *testing.T) {
 	if c := cardOf(t, s, "n-op", "0000:40:00.0"); c.CanTakeWork() || c.SchedulingAllowedAt == nil {
 		t.Fatalf("an enabled card under a hold: can=%v allowed=%v", c.CanTakeWork(), c.SchedulingAllowedAt != nil)
 	}
-	_, err := s.SetCardScheduling("n-op", card3f, CardSchedulingSchedulable)
+	_, err := s.SetCardScheduling(testAudit, "n-op", card3f, CardSchedulingSchedulable)
 	var pe *messages.ProductError
 	if !errors.Is(err, ErrCardHeld) || !errors.As(err, &pe) || pe.Code() != "CAP_CARD" {
 		t.Fatalf("enable a held card = %v", err)
 	}
-	if _, err := s.SetCardScheduling("n-op", card3f, CardSchedulingStopped); err != nil {
+	if _, err := s.SetCardScheduling(testAudit, "n-op", card3f, CardSchedulingStopped); err != nil {
 		t.Fatalf("stopping a held card was refused: %v", err)
 	}
 	if c := cardOf(t, s, "n-op", "0000:3f:00.0"); c.SchedulingActions() != nil {

@@ -41,8 +41,9 @@ func (s CardScheduling) Valid() bool {
 // intent even when it is healthy now, so later reports cannot revoke it.
 // A card that is not this node's to use cannot be enabled, nor can one a
 // card holder holds (ErrCardHeld, wrapping the hold's product error); a
-// held card may still be stopped.
-func (s *Store) SetCardScheduling(nodeUUID, ident string, to CardScheduling) (*GPU, error) {
+// held card may still be stopped. a is who decides; the event names the
+// node.
+func (s *Store) SetCardScheduling(a Audit, nodeUUID, ident string, to CardScheduling) (*GPU, error) {
 	if !to.Valid() {
 		return nil, ErrInvalidCardScheduling
 	}
@@ -67,7 +68,10 @@ func (s *Store) SetCardScheduling(nodeUUID, ident string, to CardScheduling) (*G
 		}
 		updates["scheduling_allowed_at"] = time.Now().UTC()
 	}
-	if err := s.db.Model(&GPU{}).Where("id = ?", card.ID).Updates(updates).Error; err != nil {
+	// The event names the node; the card is a part of it.
+	if err := s.auditedNodeWrite(&a, node, func(tx *gorm.DB) error {
+		return tx.Model(&GPU{}).Where("id = ?", card.ID).Updates(updates).Error
+	}); err != nil {
 		return nil, err
 	}
 	// Placing work reads the cards through the node: every deployment

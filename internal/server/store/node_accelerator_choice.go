@@ -63,18 +63,11 @@ func encodeAcceleratorVendors(vendors []proto.AcceleratorPresence) string {
 
 // SetNodeAcceleratorPreference stores the operator's choice of which
 // vendor's cards the node manages. The caller has had the agent accept it.
-func (s *Store) SetNodeAcceleratorPreference(uuid, preference string) error {
+// a is who chooses.
+func (s *Store) SetNodeAcceleratorPreference(a Audit, uuid, preference string) error {
 	stored, ok := NormalizeAcceleratorPreference(preference)
 	if !ok {
 		return fmt.Errorf("invalid accelerator preference %q", preference)
 	}
-	result := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("accelerator_preference", stored)
-	if result.Error != nil {
-		return result.Error
-	}
-	if result.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishNode(uuid, "accelerator_preference")
-	return nil
+	return s.setNodeColumn(&a, uuid, "accelerator_preference", stored)
 }

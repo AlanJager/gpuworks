@@ -484,7 +484,7 @@ func TestUpdateNodeRuntimeEndpoint(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/"+nodes[0].UUID+"/runtime", bytes.NewReader([]byte(`{"runtime":"udocker"}`)))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": nodes[0].UUID}))
 	rec := httptest.NewRecorder()
-	h.updateNodeRuntime(rec, req)
+	h.updateNodeRuntime(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/runtime"))
 	if rec.Code != http.StatusOK || gotMethod != proto.RPCNodeSetRuntime {
 		t.Fatalf("status=%d method=%q body=%s", rec.Code, gotMethod, rec.Body.String())
 	}

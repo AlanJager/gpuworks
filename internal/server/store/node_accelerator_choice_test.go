@@ -87,7 +87,7 @@ func TestTheAcceleratorChoiceIsStoredAndReplayed(t *testing.T) {
 		t.Fatalf("a node nobody chose for replays %q", ds.AcceleratorPreference)
 	}
 	for _, tc := range []struct{ in, want string }{{" NVIDIA ", "nvidia"}, {"auto", "auto"}, {" AMD ", "amd"}, {"ascend", "ascend"}} {
-		if err := s.SetNodeAcceleratorPreference(node.UUID, tc.in); err != nil {
+		if err := s.SetNodeAcceleratorPreference(testAudit, node.UUID, tc.in); err != nil {
 			t.Fatal(err)
 		}
 		ds, err := s.DesiredStateForNode(node.ID)
@@ -99,14 +99,14 @@ func TestTheAcceleratorChoiceIsStoredAndReplayed(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "apple", "unknown-vendor", "nvidia,ascend"} {
-		if err := s.SetNodeAcceleratorPreference(node.UUID, bad); err == nil {
+		if err := s.SetNodeAcceleratorPreference(testAudit, node.UUID, bad); err == nil {
 			t.Fatalf("%q was stored", bad)
 		}
 	}
 	if got, _ := s.NodeByUUID(node.UUID); got.AcceleratorPreference != "ascend" {
 		t.Fatalf("a refused choice changed the stored one to %q", got.AcceleratorPreference)
 	}
-	if err := s.SetNodeAcceleratorPreference("no-such-node", "nvidia"); !errors.Is(err, ErrNotFound) {
+	if err := s.SetNodeAcceleratorPreference(testAudit, "no-such-node", "nvidia"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown node: %v", err)
 	}
 }

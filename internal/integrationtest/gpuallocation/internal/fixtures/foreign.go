@@ -8,12 +8,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+// operatorAudit is the administrator's session the fixtures act as.
+var operatorAudit = store.Audit{Tenant: store.DefaultTenantID, ActorKind: store.AuditActorSession, ActorUserID: 1, ActorName: "admin", Action: "nodes.update", RequestID: "rtest-1"}
+
 // EnableCards records an operator's decision to enable scheduling on every
 // card of the node, through the same store call as the card's own action.
 func (w World) EnableCards(t *testing.T) {
 	t.Helper()
 	for _, gpu := range w.Node.GPUs {
-		if _, err := w.Store.SetCardScheduling(w.Node.UUID, gpu.Ident, store.CardSchedulingSchedulable); err != nil {
+		if _, err := w.Store.SetCardScheduling(operatorAudit, w.Node.UUID, gpu.Ident, store.CardSchedulingSchedulable); err != nil {
 			t.Fatal(err)
 		}
 	}

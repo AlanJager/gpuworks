@@ -75,7 +75,7 @@ func (a *apiHandlers) updateNodeAccelerator(w http.ResponseWriter, r *http.Reque
 		writeErr(w, http.StatusBadGateway, err)
 		return
 	}
-	if err := a.d.Store.SetNodeAcceleratorPreference(uuid, preference); err != nil {
+	if err := a.d.Store.SetNodeAcceleratorPreference(a.audit(r), uuid, preference); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

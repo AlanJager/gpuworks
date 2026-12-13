@@ -68,7 +68,7 @@ func enableHeldCards(t *testing.T, st *store.Store, nodeUUID string) {
 		if !g.HeldOutsidePlatform() {
 			continue
 		}
-		if _, err := st.SetCardScheduling(nodeUUID, g.Ident, store.CardSchedulingSchedulable); err != nil {
+		if _, err := st.SetCardScheduling(testAudit, nodeUUID, g.Ident, store.CardSchedulingSchedulable); err != nil {
 			t.Fatal(err)
 		}
 		enabled++

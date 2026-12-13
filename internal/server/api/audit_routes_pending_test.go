@@ -17,8 +17,6 @@ var auditRoutesPending = []string{
 	"DELETE /api/v1/providers/{id}",
 	"DELETE /api/v1/providers/{id}/instances/{externalID}",
 	"DELETE /api/v1/storages/{id}/cache",
-	"PATCH /api/v1/nodes/{uuid}/accelerator",
-	"PATCH /api/v1/nodes/{uuid}/runtime",
 	"POST /api/v1/agent-upgrades",
 	"POST /api/v1/agent-upgrades/preview",
 	"POST /api/v1/agent-upgrades/{id}/continue-preview",
@@ -75,7 +73,6 @@ var auditRoutesPending = []string{
 	"PUT /api/v1/deployments/{id}/schedule/{sid}",
 	"PUT /api/v1/deployments/{id}/tokenize",
 	"PUT /api/v1/deployments/{id}/yield-policy",
-	"PUT /api/v1/nodes/{uuid}/gpus/scheduling",
 	"PUT /api/v1/providers/{id}",
 	"PUT /api/v1/telemetry/export",
 }

@@ -417,6 +417,19 @@ func (s *Store) SetNodeRuntimePreference(uuid, preference string) error {
 	return nil
 }
 
+// SetNodeRuntimePreferenceAudited is SetNodeRuntimePreference for a
+// management write: a's event on the node goes in the same transaction.
+func (s *Store) SetNodeRuntimePreferenceAudited(a Audit, uuid, preference string) error {
+	preference = strings.ToLower(strings.TrimSpace(preference))
+	if preference == "" {
+		preference = proto.RuntimePreferenceAuto
+	}
+	if !proto.ValidRuntimePreference(preference) {
+		return fmt.Errorf("invalid runtime preference %q", preference)
+	}
+	return s.setNodeColumn(&a, uuid, "runtime_preference", preference)
+}
+
 // SetNodeReject records the latest authentication/protocol rejection.
 func (s *Store) SetNodeReject(uuid, reason string) error {
 	now := time.Now().UTC()
