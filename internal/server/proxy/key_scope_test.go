@@ -112,7 +112,7 @@ func TestScopedKeyReachesOnlyItsDeployments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.alpha}})
+	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.alpha}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestScopedKeyReachesOnlyItsDeployments(t *testing.T) {
 // time.
 func TestInProcessRequestsKeepTheirKeyScope(t *testing.T) {
 	rig := newKeyScopeRig(t)
-	if _, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(testAudit, "batch", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.alpha}}); err != nil {
+	if _, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(testAudit, "batch", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.alpha}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	var k store.APIKey

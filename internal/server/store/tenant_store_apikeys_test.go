@@ -25,7 +25,7 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doraKey, err := first.CreateScopedAPIKey(testAudit, "dora-ci", dora.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}})
+	doraKey, err := first.CreateScopedAPIKey(testAudit, "dora-ci", dora.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,7 +35,7 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 	}
 	// A grant of the other tenant's deployment is an unknown deployment.
 	var unknown *UnknownDeploymentsError
-	if _, err := second.CreateScopedAPIKey(testAudit, "carol-reach", carol.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) || len(unknown.IDs) != 1 || unknown.IDs[0] != mine.ID {
+	if _, err := second.CreateScopedAPIKey(testAudit, "carol-reach", carol.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}, nil); !errors.As(err, &unknown) || len(unknown.IDs) != 1 || unknown.IDs[0] != mine.ID {
 		t.Fatalf("a key of tenant 2 granted tenant 1's deployment = %v, want UnknownDeploymentsError naming it", err)
 	}
 	if err := second.SetAPIKeyScope(testAudit, auth.PrefixOf(carolKey), APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) {

@@ -48,7 +48,7 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}})
+	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -371,35 +371,7 @@ func (t *TenantStore) SetAPIKeyPriority(a Audit, prefix string, binding APIKeyPr
 			}
 			return err
 		}
-		classID, err := priorityClassIDByName(tx, binding.Class)
-		if err != nil {
-			return err
-		}
-		if !PriorityPolicyTakesCeiling(binding.Policy) {
-			binding.Ceiling = ""
-		}
-		ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
-		if err != nil {
-			return err
-		}
-		if ceilingID != nil {
-			// A ceiling below the key's own class (the default's when it
-			// binds none) would be ignored; refuse it rather than store it.
-			own, ceiling, err := bindingValues(tx, classID, *ceilingID)
-			if err != nil {
-				return err
-			}
-			if ceiling < own {
-				return fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
-			}
-		}
-		policy := binding.Policy
-		if policy == priority.DefaultPolicy {
-			policy = ""
-		}
-		if err := t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
-			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
-		}).Error; err != nil {
+		if err := t.bindAPIKeyPriorityTx(tx, k.ID, binding); err != nil {
 			return err
 		}
 		return t.s.recordAudit(tx, a, apiKeyAuditObject(&k))
@@ -410,6 +382,41 @@ func (t *TenantStore) SetAPIKeyPriority(a Audit, prefix string, binding APIKeyPr
 		t.s.Bus.PublishChange("apikey", prefix, "updated")
 	}
 	return err
+}
+
+// bindAPIKeyPriorityTx writes binding on the tenant's key id in tx: an
+// unknown class is ErrPriorityClassInvalid, and so is a ceiling below the
+// key's own class.
+func (t *TenantStore) bindAPIKeyPriorityTx(tx *gorm.DB, id uint, binding APIKeyPriority) error {
+	classID, err := priorityClassIDByName(tx, binding.Class)
+	if err != nil {
+		return err
+	}
+	if !PriorityPolicyTakesCeiling(binding.Policy) {
+		binding.Ceiling = ""
+	}
+	ceilingID, err := priorityClassIDByName(tx, binding.Ceiling)
+	if err != nil {
+		return err
+	}
+	if ceilingID != nil {
+		// A ceiling below the key's own class (the default's when it
+		// binds none) would be ignored; refuse it rather than store it.
+		own, ceiling, err := bindingValues(tx, classID, *ceilingID)
+		if err != nil {
+			return err
+		}
+		if ceiling < own {
+			return fmt.Errorf("%w: ceiling %q is below the key's class", ErrPriorityClassInvalid, binding.Ceiling)
+		}
+	}
+	policy := binding.Policy
+	if policy == priority.DefaultPolicy {
+		policy = ""
+	}
+	return t.keys(tx).Where("id = ?", id).Updates(map[string]any{
+		"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
+	}).Error
 }
 
 // bindingValues are the values of a binding's own class (the default class

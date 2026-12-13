@@ -28,13 +28,13 @@ func TestScopedAPIKeyCreateRefusesBadScopesWithoutAKey(t *testing.T) {
 	st := openAPIKeyStore(t)
 	a := scopeTestDeployment(t, st, "a")
 
-	_, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "unknown", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, 999, 998}})
+	_, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "unknown", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, 999, 998}}, nil)
 	var unknown *UnknownDeploymentsError
 	if !errors.As(err, &unknown) || !reflect.DeepEqual(unknown.IDs, []uint{998, 999}) {
 		t.Fatalf("err = %v", err)
 	}
 	for _, ids := range [][]uint{nil, {}, {0}} {
-		if _, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "empty", 0, APIKeyScope{Restricted: true, DeploymentIDs: ids}); !errors.Is(err, ErrAPIKeyScopeEmpty) {
+		if _, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "empty", 0, APIKeyScope{Restricted: true, DeploymentIDs: ids}, nil); !errors.Is(err, ErrAPIKeyScopeEmpty) {
 			t.Fatalf("ids %v: err = %v", ids, err)
 		}
 	}
@@ -51,7 +51,7 @@ func TestScopedAPIKeyResolvesItsDeploymentsOnBothPaths(t *testing.T) {
 	calls := countSlowChecks(t)
 	st := openAPIKeyStore(t)
 	a, b := scopeTestDeployment(t, st, "a"), scopeTestDeployment(t, st, "b")
-	key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 3, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, a}})
+	key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 3, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, a}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -83,7 +83,7 @@ func TestSetAPIKeyScopeTakesEffectOnTheNextRequest(t *testing.T) {
 	calls := countSlowChecks(t)
 	st := openAPIKeyStore(t)
 	a, b := scopeTestDeployment(t, st, "a"), scopeTestDeployment(t, st, "b")
-	key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "k", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a}})
+	key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "k", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,11 +140,11 @@ func TestSetAPIKeyScopeTakesEffectOnTheNextRequest(t *testing.T) {
 func TestDeletingADeploymentDropsItsGrants(t *testing.T) {
 	st := openAPIKeyStore(t)
 	a, b := scopeTestDeployment(t, st, "a"), scopeTestDeployment(t, st, "b")
-	both, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "both", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, b}})
+	both, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "both", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a, b}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	onlyA, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "only-a", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a}})
+	onlyA, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "only-a", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{a}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

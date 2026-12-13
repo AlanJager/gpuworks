@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 	"unicode/utf8"
@@ -155,5 +156,21 @@ func TestAuditTextIsStoredAsValidUTF8(t *testing.T) {
 	}
 	if v := verifyAll(t, s); v.Broken != nil {
 		t.Fatalf("verify %+v", v)
+	}
+}
+
+// A key whose binding the store refuses is not created: no key, no event.
+func TestAPIKeyWithARefusedBindingIsNotCreated(t *testing.T) {
+	s := newTestStore(t)
+	_, err := s.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "client", 7, APIKeyScope{}, &APIKeyPriority{Class: "no-such-class"})
+	if !errors.Is(err, ErrPriorityClassInvalid) {
+		t.Fatalf("err = %v", err)
+	}
+	var keys int64
+	if err := tenantAPIKeys(s.DB(), DefaultTenantID).Count(&keys).Error; err != nil || keys != 0 {
+		t.Fatalf("%d keys after a refused binding (%v)", keys, err)
+	}
+	if n := len(storedAudit(t, s)); n != 0 {
+		t.Fatalf("%d events after a refused binding", n)
 	}
 }

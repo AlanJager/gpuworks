@@ -164,19 +164,16 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		binding = &parsed
 	}
 	claims, _ := a.claimsFromRequest(r)
-	full, err := a.inTenant(r).CreateScopedAPIKey(a.audit(r), req.Name, claims.UserID, scope)
+	// The key and its binding are one write with one event: a key is never
+	// handed out with a priority other than the one asked for.
+	full, err := a.inTenant(r).CreateScopedAPIKey(a.audit(r), req.Name, claims.UserID, scope, binding)
+	if errors.Is(err, store.ErrPriorityClassInvalid) {
+		writeAPIKeyPriorityError(w, err)
+		return
+	}
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
-	}
-	if binding != nil {
-		if err := a.inTenant(r).SetAPIKeyPriority(a.auditAs(r, auth.ActionPriorityClassesAssign.Name()), auth.PrefixOf(full), *binding); err != nil {
-			// The key exists but runs unbound: revoke it rather than hand
-			// out a key with a priority other than the one asked for.
-			_ = a.inTenant(r).RevokeAPIKey(a.audit(r), auth.PrefixOf(full))
-			writeAPIKeyPriorityError(w, err)
-			return
-		}
 	}
 	// The full key is returned exactly once.
 	writeJSON(w, http.StatusCreated, map[string]string{"name": req.Name, "key": full})

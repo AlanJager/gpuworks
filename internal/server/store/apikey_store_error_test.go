@@ -97,7 +97,7 @@ func TestResolveAPIKeyStoreFailureIsNotARefusedKey(t *testing.T) {
 			st := openAPIKeyOwnerStore(t)
 			owner := insertUser(t, st, "erin", "user", false)
 			dep := scopeTestDeployment(t, st, "a")
-			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}})
+			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}}, nil)
 			if err != nil {
 				t.Fatal(err)
 			}

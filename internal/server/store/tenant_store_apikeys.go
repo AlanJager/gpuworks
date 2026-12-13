@@ -45,19 +45,21 @@ func (t *TenantStore) grantsUnder(db *gorm.DB) *gorm.DB {
 // It records no audit event: no management route calls it (the API creates
 // keys with CreateScopedAPIKey); fixtures and tools do.
 func (t *TenantStore) CreateAPIKey(name string, userID uint) (fullKey string, err error) {
-	return t.createScopedAPIKey(nil, name, userID, APIKeyScope{})
+	return t.createScopedAPIKey(nil, name, userID, APIKeyScope{}, nil)
 }
 
 // CreateScopedAPIKey is CreateAPIKey limited to scope, whose deployments
 // must be the tenant's: an id of another tenant's deployment is unknown here
 // (UnknownDeploymentsError), as one that does not exist is. a's event on the
-// key is appended in the same transaction.
-func (t *TenantStore) CreateScopedAPIKey(a Audit, name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
-	return t.createScopedAPIKey(&a, name, userID, scope)
+// key is appended in the same transaction. A binding, when given, is written
+// in the same transaction: the key is created bound or not at all
+// (ErrPriorityClassInvalid for a class the binding cannot take).
+func (t *TenantStore) CreateScopedAPIKey(a Audit, name string, userID uint, scope APIKeyScope, binding *APIKeyPriority) (fullKey string, err error) {
+	return t.createScopedAPIKey(&a, name, userID, scope, binding)
 }
 
 // createScopedAPIKey creates the key, with a's event when a is not nil.
-func (t *TenantStore) createScopedAPIKey(a *Audit, name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
+func (t *TenantStore) createScopedAPIKey(a *Audit, name string, userID uint, scope APIKeyScope, binding *APIKeyPriority) (fullKey string, err error) {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return "", err
@@ -72,8 +74,16 @@ func (t *TenantStore) createScopedAPIKey(a *Audit, name string, userID uint, sco
 		if err := t.mark(tx).Create(k).Error; err != nil {
 			return err
 		}
-		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil || a == nil {
+		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
 			return err
+		}
+		if binding != nil {
+			if err := t.bindAPIKeyPriorityTx(tx, k.ID, *binding); err != nil {
+				return err
+			}
+		}
+		if a == nil {
+			return nil
 		}
 		return t.s.recordAudit(tx, *a, apiKeyAuditObject(k))
 	})
