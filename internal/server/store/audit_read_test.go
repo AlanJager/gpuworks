@@ -3,6 +3,8 @@ package store
 import (
 	"context"
 	"errors"
+	"fmt"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -89,23 +91,78 @@ func TestAuditExportRangeIsAContiguousRun(t *testing.T) {
 		}
 	}
 	ms := func(v int64) time.Time { return time.UnixMilli(v) }
-	first, last, err := s.AuditExportRangeAcrossTenants(ctx, ms(1000), ms(3000))
-	if err != nil || first != 1 || last != 3 {
-		t.Fatalf("[1000, 3000) = %d..%d %v, want 1..3 (row 3 dated 1500 inside)", first, last, err)
+	export := func(from, to time.Time) []uint64 {
+		t.Helper()
+		var ids []uint64
+		if err := s.ExportAuditChainAcrossTenants(ctx, from, to, func(rows []AuditEvent) error {
+			for _, r := range rows {
+				ids = append(ids, r.ID)
+			}
+			return nil
+		}); err != nil {
+			t.Fatal(err)
+		}
+		return ids
 	}
-	first2, _, err := s.AuditExportRangeAcrossTenants(ctx, ms(3000), time.Time{})
-	if err != nil || first2 != last+1 {
-		t.Fatalf("the next range starts at %d, want %d", first2, last+1)
+	if got := export(ms(1000), ms(3000)); fmt.Sprint(got) != "[1 2 3]" {
+		t.Fatalf("[1000, 3000) = %v, want 1..3 (row 3 dated 1500 inside)", got)
 	}
-	rows, err := s.AuditExportRowsAcrossTenants(ctx, first-1, last)
-	if err != nil || len(rows) != 3 || rows[2].ID != 3 {
-		t.Fatalf("rows %+v %v", rows, err)
+	if got := export(ms(3000), time.Time{}); fmt.Sprint(got) != "[4 5]" {
+		t.Fatalf("the next range = %v, want it to start where the first ended", got)
 	}
-	if f, _, err := s.AuditExportRangeAcrossTenants(ctx, ms(5000), time.Time{}); err != nil || f != 0 {
-		t.Fatalf("a range after the head = %d %v", f, err)
+	if got := export(ms(5000), time.Time{}); len(got) != 0 {
+		t.Fatalf("a range after the head = %v", got)
 	}
-	if f, _, err := s.AuditExportRangeAcrossTenants(ctx, ms(3000), ms(1000)); err != nil || f != 0 {
-		t.Fatalf("an empty range = %d %v", f, err)
+	if got := export(ms(3000), ms(1000)); len(got) != 0 {
+		t.Fatalf("an empty range = %v", got)
+	}
+	tenant := 0
+	if err := s.InTenant(1).ExportAuditEvents(ctx, 1500, 0, func(rows []AuditEvent) error { tenant += len(rows); return nil }); err != nil || tenant != 4 {
+		t.Fatalf("tenant export from 1500 = %d rows, %v", tenant, err)
+	}
+}
+
+// A verification and an export that run while the trim deletes the old end
+// of the chain read one snapshot each: neither reports a break nor leaves a
+// gap.
+func TestAuditVerifyAndExportBesideATrim(t *testing.T) {
+	old := auditTrimBatch
+	auditTrimBatch = 5
+	t.Cleanup(func() { auditTrimBatch = old })
+	s := newTestStoreOnDisk(t)
+	appendAuditAt(t, s, time.Now().Add(-400*24*time.Hour), 600)
+	appendAuditAt(t, s, time.Now().Add(-time.Hour), 5)
+	ctx := context.Background()
+	done := make(chan error, 1)
+	go func() {
+		_, err := s.TrimAuditEvents(ctx, time.Now().Add(-180*24*time.Hour))
+		done <- err
+	}()
+	for trimming := true; trimming; {
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Fatal(err)
+			}
+			trimming = false
+		default:
+		}
+		got, err := s.VerifyAuditChain(ctx, nil, 0)
+		if err != nil || got.Broken != nil {
+			t.Fatalf("verification beside the trim: %+v %v", got, err)
+		}
+		var last uint64
+		if err := s.ExportAuditChainAcrossTenants(ctx, time.Time{}, time.Time{}, func(rows []AuditEvent) error {
+			for _, r := range rows {
+				if last != 0 && r.ID != last+1 {
+					return fmt.Errorf("gap after %d: %d", last, r.ID)
+				}
+				last = r.ID
+			}
+			return nil
+		}); err != nil {
+			t.Fatalf("export beside the trim: %v", err)
+		}
 	}
 }
 
@@ -193,4 +250,16 @@ func TestAuditEventChangeOf(t *testing.T) {
 			t.Errorf("%+v = %+v %v", tc.ev, c, ok)
 		}
 	}
+}
+
+// newTestStoreOnDisk is a store on a database file, with the read pool a
+// file database has (an in-memory one reads on the writer).
+func newTestStoreOnDisk(t *testing.T) *Store {
+	t.Helper()
+	s, err := Open(filepath.Join(t.TempDir(), "gpuworks.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	return s
 }

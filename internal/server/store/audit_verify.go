@@ -6,6 +6,8 @@ import (
 	"strconv"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -57,14 +59,29 @@ type auditChainRow = AuditEvent
 // row before it. Each later row's prev_hash must be the previous row's hash,
 // and every row's recomputed hash its stored one. It stops at the first row
 // that breaks, reporting AUDIT_CHAIN_BROKEN with its id.
+//
+// Every read of one call is in one read transaction, one snapshot of the
+// database: a trim that commits meanwhile deletes rows and appends its
+// anchor all at once for this call, never between its reads, so it never
+// reads a chain cut short at the old end as a break.
 func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, limit int) (AuditChainCheck, error) {
+	var out AuditChainCheck
+	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var err error
+		out, err = verifyAuditChainIn(ctx, tx, after, limit)
+		return err
+	})
+	return out, err
+}
+
+// verifyAuditChainIn is VerifyAuditChain's reads in db, a read transaction.
+func verifyAuditChainIn(ctx context.Context, db *gorm.DB, after *AuditChainLink, limit int) (AuditChainCheck, error) {
 	var out AuditChainCheck
 	if limit <= 0 || limit > AuditVerifyMaxRows {
 		limit = AuditVerifyMaxRows
 	}
-	db := acrossTenants(s.reader().WithContext(ctx))
 	var oldest []auditChainRow
-	if err := db.auditEvents().Order("id ASC").Limit(1).Find(&oldest).Error; err != nil {
+	if err := acrossTenants(db).auditEvents().Order("id ASC").Limit(1).Find(&oldest).Error; err != nil {
 		return out, err
 	}
 	if len(oldest) == 0 {
@@ -73,7 +90,7 @@ func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, lim
 	}
 	at := time.UnixMilli(oldest[0].At).UTC()
 	out.OldestAt = &at
-	if t, ok, err := s.latestAuditAnchorAt(ctx); err != nil {
+	if t, ok, err := latestAuditAnchorAt(db); err != nil {
 		return out, err
 	} else if ok {
 		out.LatestAnchorAt = &t
@@ -86,7 +103,7 @@ func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, lim
 	case oldest[0].ID == 1:
 		startAfter, expect = 0, auditZeroHash
 	default:
-		anchor, ok, err := s.auditAnchorBefore(ctx, oldest[0].ID)
+		anchor, ok, err := auditAnchorBefore(db, oldest[0].ID)
 		if err != nil {
 			return out, err
 		}
@@ -102,7 +119,7 @@ func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, lim
 		}
 		page := min(auditVerifyPage, limit-int(out.Checked))
 		var rows []auditChainRow
-		if err := acrossTenants(s.reader().WithContext(ctx)).auditEvents().Where("id > ?", startAfter).Order("id ASC").Limit(page).Find(&rows).Error; err != nil {
+		if err := acrossTenants(db).auditEvents().Where("id > ?", startAfter).Order("id ASC").Limit(page).Find(&rows).Error; err != nil {
 			return out, err
 		}
 		for i := range rows {
@@ -134,9 +151,10 @@ func (c *AuditChainCheck) broken(id uint64) {
 // the row before oldest: the anchor whose object is row oldest-1. Anchors
 // are in the default tenant, so the read is one lookup on the
 // (tenant_id, object_kind, object_id, at) index.
-func (s *Store) auditAnchorBefore(ctx context.Context, oldest uint64) ([]byte, bool, error) {
+func auditAnchorBefore(db *gorm.DB, oldest uint64) ([]byte, bool, error) {
 	var anchors []AuditEvent
-	err := s.InTenant(DefaultTenantID).auditEvents(s.InTenant(DefaultTenantID).reader().WithContext(ctx)).
+	t := TenantStore{id: DefaultTenantID}
+	err := t.auditEvents(t.mark(db)).
 		Where("object_kind = ? AND object_id = ? AND action = ?", AuditObjectAuditEvent, strconv.FormatUint(oldest-1, 10), auditTrimAction).
 		Order("at DESC").Limit(1).Find(&anchors).Error
 	if err != nil || len(anchors) == 0 {
@@ -147,10 +165,10 @@ func (s *Store) auditAnchorBefore(ctx context.Context, oldest uint64) ([]byte, b
 
 // latestAuditAnchorAt reads when the latest trim anchor was appended, on the
 // (tenant_id, action, at) index.
-func (s *Store) latestAuditAnchorAt(ctx context.Context) (time.Time, bool, error) {
+func latestAuditAnchorAt(db *gorm.DB) (time.Time, bool, error) {
 	var ats []int64
-	t := s.InTenant(DefaultTenantID)
-	err := t.auditEvents(t.reader().WithContext(ctx)).Where("action = ?", auditTrimAction).
+	t := TenantStore{id: DefaultTenantID}
+	err := t.auditEvents(t.mark(db)).Where("action = ?", auditTrimAction).
 		Order("at DESC").Limit(1).Pluck("at", &ats).Error
 	if err != nil || len(ats) == 0 {
 		return time.Time{}, false, err

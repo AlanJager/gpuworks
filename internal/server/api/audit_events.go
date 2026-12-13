@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -224,7 +225,9 @@ func (a *apiHandlers) verifyAuditChain(w http.ResponseWriter, r *http.Request) {
 	if start != "" {
 		obj = store.AuditObject{Kind: store.AuditObjectAuditEvent, ID: start}
 	}
-	if err := a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, result, code); err != nil {
+	ctx, cancel := auditedReadContext(r)
+	defer cancel()
+	if err := a.d.Store.AppendAudit(ctx, a.audit(r), obj, result, code); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -286,40 +289,27 @@ func (a *apiHandlers) exportAuditEvents(w http.ResponseWriter, r *http.Request) 
 		result, code = store.AuditResultFailed, messages.GenericErrorCode(http.StatusInternalServerError)
 	}
 	audit := a.auditAs(r, auth.ActionAuditRead.Name())
-	if aerr := a.d.Store.AppendAudit(r.Context(), audit, store.AuditObject{}, result, code); aerr != nil && a.d.Log != nil {
+	ctx, cancel := auditedReadContext(r)
+	defer cancel()
+	if aerr := a.d.Store.AppendAudit(ctx, audit, store.AuditObject{}, result, code); aerr != nil && a.d.Log != nil {
 		a.d.Log.Warn("audit export not recorded", "err", aerr)
 	}
 }
 
-// exportChain writes the platform administrator's export.
+// exportChain writes the platform administrator's export, read in one
+// snapshot so a trim meanwhile cuts no row out of it.
 func (a *apiHandlers) exportChain(w http.ResponseWriter, r *http.Request, from, to time.Time) error {
-	first, last, err := a.d.Store.AuditExportRangeAcrossTenants(r.Context(), from, to)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return err
-	}
 	w.WriteHeader(http.StatusOK)
-	if first == 0 {
-		return nil
-	}
 	enc := json.NewEncoder(w)
-	after := first - 1
-	for {
-		rows, err := a.d.Store.AuditExportRowsAcrossTenants(r.Context(), after, last)
-		if err != nil {
-			return err
-		}
+	return a.d.Store.ExportAuditChainAcrossTenants(r.Context(), from, to, func(rows []store.AuditEvent) error {
 		for _, ev := range rows {
 			if err := enc.Encode(auditExportDTO(ev)); err != nil {
 				return err
 			}
-			after = ev.ID
 		}
 		flush(w)
-		if len(rows) < store.AuditExportPage {
-			return nil
-		}
-	}
+		return nil
+	})
 }
 
 // exportTenant writes a tenant's export.
@@ -333,25 +323,25 @@ func (a *apiHandlers) exportTenant(w http.ResponseWriter, r *http.Request, tenan
 	}
 	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)
-	var afterAt int64
-	var afterID uint64
-	t := a.d.Store.InTenant(tenant)
-	for {
-		rows, err := t.AuditExportRows(r.Context(), fromMS, toMS, afterAt, afterID)
-		if err != nil {
-			return err
-		}
+	return a.d.Store.InTenant(tenant).ExportAuditEvents(r.Context(), fromMS, toMS, func(rows []store.AuditEvent) error {
 		for _, ev := range rows {
 			if err := enc.Encode(auditEventDTO(ev)); err != nil {
 				return err
 			}
-			afterAt, afterID = ev.At, ev.ID
 		}
 		flush(w)
-		if len(rows) < store.AuditExportPage {
-			return nil
-		}
-	}
+		return nil
+	})
+}
+
+// auditedReadTimeout bounds the append of an audited read's event.
+const auditedReadTimeout = 10 * time.Second
+
+// auditedReadContext is the context an audited read appends its event in:
+// r's, without its cancellation, so a client that hangs up once it has the
+// rows still leaves the event (ADR 0104 decision 4: only a crash loses one).
+func auditedReadContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), auditedReadTimeout)
 }
 
 func flush(w http.ResponseWriter) { _ = http.NewResponseController(w).Flush() }

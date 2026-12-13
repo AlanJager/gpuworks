@@ -283,3 +283,19 @@ func (r *auditRig) doFrom(peer, bearer, method, path, body string) *httptest.Res
 	r.h.ServeHTTP(rec, req)
 	return rec
 }
+
+// An export whose client is gone (its request context cancelled) still
+// appends its audit.read event: only a crash loses an audited read's event.
+func TestAuditExportOfAGoneClientIsRecorded(t *testing.T) {
+	rig := newAuditRig(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/audit-events/export", nil).WithContext(ctx)
+	req.Header.Set("Authorization", "Bearer "+rig.session)
+	before := len(rig.events())
+	rig.h.ServeHTTP(httptest.NewRecorder(), req)
+	all := rig.events()[before:]
+	if len(all) != 1 || all[0].Action != auth.ActionAuditRead.Name() {
+		t.Fatalf("events after an export of a gone client: %+v", all)
+	}
+}
