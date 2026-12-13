@@ -175,6 +175,10 @@ Step numbers are cited by other documents and stay unchanged.
 6. Plugin packages pushing `actions.restrictions`: when the first plugin package needs it.
 7. Default-member fallback rows (the 2026-12-11 and 2026-12-12 amendments of decisions 5 and 6): not implemented yet.
 
+## Amendment (2026-12-10): a fifth audit-only action code
+
+Decision 2's audit-only action codes also include `auth.display_name`, which names the audit event of changing one's own display name ([ADR 0104](0104-audit-events.md) decision 4, [ADR 0135](0135-account-display-name-and-sign-in-without-provisioning.md) decision 5). Like the other four it grants and refuses nothing, is not among the 82 actions, is not read by the ceiling function, and a row of `actions.restrictions` that names it is refused as an unknown action.
+
 <!-- translation-source-sha256: 88f0efe98b49c1d9a2620110529c5a1eeeffadbfbb6a542dccaf59b28903c1f9 # ADR 0101: Each Core Route Declares Its Action; the Core Sets a Role Ceiling, and Extensions Can Only Tighten It per Tenant and Account -->
 
 <!-- translation-source-sha256: b74ddf36c5bdd8c1136c7f65f9f619ca4b7ac5f4b3ef81e1eb6235ffd9a90511 ## Background -->
@@ -185,4 +189,6 @@ Step numbers are cited by other documents and stay unchanged.
 
 <!-- translation-source-sha256: b8c3127aecc6b30416dbd2e1c54676dcf5631a66121db8479fa1e7d8b47bdd36 ## Trade-offs -->
 
-<!-- translation-source-sha256: 47e6bf1bf259370743cb9cecd7092e28267836ef3dc36d8fb5ac5b2dd161f608 ## Implementation status -->
+<!-- translation-source-sha256: 668c6f6a8ca3225d833f112ec3cee10f7781123bf16864734ce027f585c10c54 ## Implementation status -->
+
+<!-- translation-source-sha256: 1c972385e39ac1eee1c1c9d60337d8a7a83000b9860d07a6819909024d560f16 ## Amendment (2026-12-10): a fifth audit-only action code -->

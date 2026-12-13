@@ -224,6 +224,22 @@ func TestAuditAccountEvents(t *testing.T) {
 			t.Fatalf("refusal %d = %+v code %q", i, ev, deref(ev.Code))
 		}
 	}
+	// The account's own display name: an event of the account itself,
+	// without the value (ADR 0135 decision 5); the same value again
+	// changes nothing and records nothing.
+	before = len(rig.events())
+	for range 2 {
+		if rec := rig.do(out.Token, http.MethodPut, "/api/v1/auth/display-name", `{"display_name":"`+auditSentinel+`"}`); rec.Code != http.StatusOK {
+			t.Fatalf("own display name = %d %s", rec.Code, rec.Body)
+		}
+	}
+	all = rig.events()
+	if len(all) != before+1 || all[before].Action != auth.AuditDisplayName || all[before].ActorName != "admin" || deref(all[before].CredentialRef) != ref ||
+		deref(all[before].ObjectKind) != store.AuditObjectUser || deref(all[before].ObjectName) != "admin" {
+		t.Fatalf("own display name events %+v", all[before:])
+	}
+	assertNoSentinel(t, all)
+
 	before = len(rig.events())
 	if rec := rig.do(out.Token, http.MethodPost, "/api/v1/auth/password", `{"current_password":"gpuworks-test-password-2026","new_password":"another-password-2026!"}`); rec.Code != http.StatusOK {
 		t.Fatalf("password = %d %s", rec.Code, rec.Body)

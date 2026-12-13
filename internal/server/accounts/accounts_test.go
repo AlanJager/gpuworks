@@ -168,8 +168,8 @@ func (f *fakeStore) CreateExternalUser(by, username, displayName, _, subject str
 
 // SetLinkedAccountDisplayName refuses an administrator, as the core does
 // (IDENTITY_PROTECTED_USER), and otherwise answers the account renamed.
-func (f *fakeStore) SetLinkedAccountDisplayName(_, subject, displayName string) (User, error) {
-	f.calls = append(f.calls, "display_name:"+displayName)
+func (f *fakeStore) SetLinkedAccountDisplayName(by, _, subject, displayName string) (User, error) {
+	f.calls, f.by = append(f.calls, "display_name:"+displayName), append(f.by, by)
 	u, err := f.find(subject)
 	if err != nil {
 		return User{}, err

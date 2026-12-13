@@ -174,3 +174,7 @@ ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，�
 5. 扩展路由的 `Scope` 与清单 schema 2 的 `scope`，主体加 `tenant_id`，两条扩展链在功能门之后检查、`authorizeDynamic` 去掉；编译路由缺 `Action` 的过渡（部分实施，2026-12-10：过渡与租户范围扩展的控制台导航未做）。
 6. 插件包推 `actions.restrictions`：等第一个需要它的插件包。
 7. 缺省成员回退行（决策 5、6 的 2026-12-11 与 2026-12-12 修订）：尚未实施。
+
+## 修订（2026-12-10）：第五个只用于审计的动作码
+
+决策 2 的只用于审计的动作码另有 `auth.display_name`，给修改自己的显示名的审计事件命名（[ADR 0104](0104-audit-events.md) 决策 4，[ADR 0135](0135-account-display-name-and-sign-in-without-provisioning.md) 决策 5）。它与另外四个一样，不授予也不拒绝任何东西，不算在 82 个动作里，上限函数不看它，`actions.restrictions` 的行点名它时按未知动作拒绝。

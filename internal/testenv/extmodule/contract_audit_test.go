@@ -63,6 +63,14 @@ func TestHostAccountOperationsAppendAuditEvents(t *testing.T) {
 		want int
 	}{
 		{"rename", func() error { _, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin2"}); return err }, 1},
+		{"display name", func() error {
+			_, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin2", DisplayName: "Erin sentinel-5e1f"})
+			return err
+		}, 1},
+		{"the same display name again", func() error {
+			_, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin2", DisplayName: "Erin sentinel-5e1f"})
+			return err
+		}, 0},
 		{"disable", func() error { return acc.Disable("acme", subject) }, 1},
 		{"second disable", func() error { return acc.Disable("acme", subject) }, 0},
 		{"enable", func() error { return acc.Enable("acme", subject) }, 1},

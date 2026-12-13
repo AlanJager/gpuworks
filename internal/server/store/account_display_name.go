@@ -25,20 +25,23 @@ var ErrDisplayNameFromIdentitySource = errors.New("the account's display name co
 // SetUserDisplayName sets the display name of the tenant's account id, as an
 // administrator asks: any account, administrators and linked accounts
 // included. "" (after trimming) clears it. A value outside the rule is
-// ErrDisplayNameInvalid; an account of another tenant is ErrNotFound.
-func (t *TenantStore) SetUserDisplayName(id uint, displayName string) (*User, error) {
-	return t.setDisplayName(id, displayName, false)
+// ErrDisplayNameInvalid; an account of another tenant is ErrNotFound. a's
+// event names the account, never the value (ADR 0135 decision 5), in the
+// same transaction; an unchanged value writes nothing and has no event.
+func (t *TenantStore) SetUserDisplayName(a Audit, id uint, displayName string) (*User, error) {
+	return t.setDisplayName(a, id, displayName, false)
 }
 
 // SetOwnDisplayName sets the display name of the tenant's account id for the
 // account itself: only an account linked to no external identity may
 // (ErrDisplayNameFromIdentitySource otherwise), judged in the writing
-// transaction, so a link made a moment earlier is seen.
-func (t *TenantStore) SetOwnDisplayName(id uint, displayName string) (*User, error) {
-	return t.setDisplayName(id, displayName, true)
+// transaction, so a link made a moment earlier is seen. a's event is
+// recorded as by SetUserDisplayName.
+func (t *TenantStore) SetOwnDisplayName(a Audit, id uint, displayName string) (*User, error) {
+	return t.setDisplayName(a, id, displayName, true)
 }
 
-func (t *TenantStore) setDisplayName(id uint, displayName string, own bool) (*User, error) {
+func (t *TenantStore) setDisplayName(a Audit, id uint, displayName string, own bool) (*User, error) {
 	clean, err := displayname.Clean(displayName)
 	if err != nil {
 		return nil, err
@@ -57,9 +60,9 @@ func (t *TenantStore) setDisplayName(id uint, displayName string, own bool) (*Us
 				return ErrDisplayNameFromIdentitySource
 			}
 		}
-		return t.writeDisplayNameTx(tx, &u, clean)
+		return t.writeDisplayNameTx(tx, a, &u, clean)
 	})
-	if err != nil {
+	if err = t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	return &u, nil
@@ -86,8 +89,9 @@ func (t *TenantStore) hasLinks(db *gorm.DB, id uint) (bool, error) {
 // SetLinkedAccountDisplayName sets the display name of the account linked to
 // (source, subject), as a connector's directory sync asks (ADR 0135 decision
 // 3). An administrator is ErrProtectedAccount, as for a rename, read in the
-// writing transaction; an unchanged value is not written.
-func (t *TenantStore) SetLinkedAccountDisplayName(source, subject, displayName string) (*User, error) {
+// writing transaction; an unchanged value is not written and has no event.
+// a's event is recorded as by SetUserDisplayName.
+func (t *TenantStore) SetLinkedAccountDisplayName(a Audit, source, subject, displayName string) (*User, error) {
 	clean, err := displayname.Clean(displayName)
 	if err != nil {
 		return nil, err
@@ -99,17 +103,18 @@ func (t *TenantStore) SetLinkedAccountDisplayName(source, subject, displayName s
 			return err
 		}
 		out = u
-		return t.writeDisplayNameTx(tx, u, clean)
+		return t.writeDisplayNameTx(tx, a, u, clean)
 	})
-	if err != nil {
+	if err = t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	return out, nil
 }
 
 // writeDisplayNameTx writes clean, already through displayname.Clean, as u's
-// display name in tx, and nothing when it is u's already.
-func (t *TenantStore) writeDisplayNameTx(tx *gorm.DB, u *User, clean string) error {
+// display name in tx with a's event on u, and nothing when it is u's
+// already.
+func (t *TenantStore) writeDisplayNameTx(tx *gorm.DB, a Audit, u *User, clean string) error {
 	if u.DisplayName == clean {
 		return nil
 	}
@@ -117,5 +122,5 @@ func (t *TenantStore) writeDisplayNameTx(tx *gorm.DB, u *User, clean string) err
 		return err
 	}
 	u.DisplayName = clean
-	return nil
+	return t.s.recordAudit(tx, a, userAuditObject(u))
 }

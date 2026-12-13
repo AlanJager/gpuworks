@@ -178,8 +178,8 @@ func (s accountStore) RenameLinkedAccount(by, source, subject, username string) 
 	return accountUser(u), nil
 }
 
-func (s accountStore) SetLinkedAccountDisplayName(source, subject, displayName string) (accounts.User, error) {
-	u, err := s.st.InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(source, subject, displayName)
+func (s accountStore) SetLinkedAccountDisplayName(by, source, subject, displayName string) (accounts.User, error) {
+	u, err := s.st.InTenant(store.DefaultTenantID).SetLinkedAccountDisplayName(hostAudit(by), source, subject, displayName)
 	if err != nil {
 		return accounts.User{}, accountError(err, "")
 	}

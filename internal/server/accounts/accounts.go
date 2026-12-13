@@ -94,7 +94,7 @@ type Store interface {
 	// SetLinkedAccountDisplayName writes the linked account's display name,
 	// already through displayname.Clean; an administrator is
 	// IDENTITY_PROTECTED_USER, as for a rename.
-	SetLinkedAccountDisplayName(source, subject, displayName string) (User, error)
+	SetLinkedAccountDisplayName(by, source, subject, displayName string) (User, error)
 	DisableLinkedAccount(by, source, subject string) (User, error)
 	EnableLinkedAccount(by, source, subject string) (User, error)
 	// LockLinkedAccount locks the linked account for reason (policy or
@@ -388,7 +388,7 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 			a.changed(actionRename, source, u.ID)
 		}
 		if u.DisplayName != p.DisplayName && !u.Admin {
-			if u, err = a.r.st.SetLinkedAccountDisplayName(source, subject, p.DisplayName); err != nil {
+			if u, err = a.r.st.SetLinkedAccountDisplayName(a.owner, source, subject, p.DisplayName); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionDisplayName, source, u.ID)

@@ -47,7 +47,7 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	u, err := tenant.SetUserDisplayName(id, value)
+	u, err := tenant.SetUserDisplayName(a.audit(r), id, value)
 	if errors.Is(err, store.ErrDisplayNameInvalid) {
 		writeDisplayNameInvalid(w)
 		return
@@ -73,7 +73,7 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	tenant := a.callerTenant(r)
-	u, err := tenant.SetOwnDisplayName(claims.UserID, value)
+	u, err := tenant.SetOwnDisplayName(a.auditAs(r, auth.AuditDisplayName), claims.UserID, value)
 	switch {
 	case errors.Is(err, store.ErrDisplayNameInvalid):
 		writeDisplayNameInvalid(w)

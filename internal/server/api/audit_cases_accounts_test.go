@@ -47,6 +47,12 @@ var auditCasesAccounts = map[string]auditCase{
 		}
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/revoke-api-keys", u.ID), ""), userObject(u)
 	}},
+	// The event names the account, never the display name (ADR 0135
+	// decision 5).
+	"PUT /api/v1/users/{id}/display-name": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		u := rig.member("carol")
+		return rig.request(http.MethodPut, fmt.Sprintf("/api/v1/users/%d/display-name", u.ID), `{"display_name":"`+auditSentinel+`"}`), userObject(u)
+	}},
 	"POST /api/v1/users/{id}/identities": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		// The subject is the identity source's id of a person: never
