@@ -160,6 +160,24 @@ func TestSignInOptionsNameTheTenantOfThePage(t *testing.T) {
 	if code, _ := rig.do(http.MethodPost, "/api/v1/auth/sign-in-options?tenant=second", anonymous, ""); code != http.StatusMethodNotAllowed {
 		t.Fatalf("POST sign-in-options = %d, want 405", code)
 	}
+
+	// An installation with only the default tenant that can create no other
+	// names no tenant (ADR 0136 decision 11.10): its default tenant's page
+	// answers as /login does, and a slug no tenant has is still 404.
+	single := newTenantsRigWith(t, tenantsRigSetup{})
+	for _, c := range []struct {
+		path   string
+		status int
+		want   string
+	}{
+		{"/api/v1/auth/sign-in-options?tenant=default", http.StatusOK, options + `}`},
+		{"/api/v1/auth/sign-in-options?tenant=nowhere", http.StatusNotFound, `{"code":"TENANT_NOT_FOUND","error":"no tenant has this slug","params":{"slug":"nowhere"}}`},
+	} {
+		code, got := single.do(http.MethodGet, c.path, anonymous, "")
+		if code != c.status || got != c.want+"\n" {
+			t.Errorf("only the default tenant: GET %s = %d %s, want %d %s", c.path, code, got, c.status, c.want)
+		}
+	}
 }
 
 // A sign-in under a slug no tenant has does the password work of one under

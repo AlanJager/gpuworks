@@ -107,6 +107,10 @@ func (rig *tenantsRig) do(method, path string, cookie *http.Cookie, body string)
 // sets.
 var createdAtRE = regexp.MustCompile(`"created_at":"[^"]+"`)
 
+// platformRE drops the manifest's platform object, which a limited platform
+// adds before the actions.
+var platformRE = regexp.MustCompile(`"platform":\{"access":"[a-z_]+","message":\{[^{}]*\}\},`)
+
 func (rig *tenantsRig) tenants(t *testing.T) int64 {
 	t.Helper()
 	n, err := rig.st.CountTenants(context.Background())
@@ -479,8 +483,13 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 			}
 			if rig.other != nil {
 				code, got = rig.do(http.MethodGet, "/api/v1/console/manifest", rig.other, "")
-				if code != http.StatusOK || strings.Contains(got, "tenants_available") || !strings.Contains(got, `"tenant_shown":true`) {
-					t.Fatalf("another tenant's administrator's manifest = %d %s, want tenant_shown and no tenants_available", code, got)
+				const otherManifest = `{"edition":"community","features":[],"nav":[],"banners":[],"actions":["deployments.read","deployments.create","deployments.update","deployments.operate","deployments.delete","instances.read","instances.operate","benchmarks.read","benchmarks.run","benchmarks.delete","batches.read","batches.submit","batches.create","users.read","users.manage","platform_tokens.manage","limits.read","models.read","images.read","templates.read"],"tenant_shown":true}`
+				if c.limit != featuregate.Full {
+					// A limited platform adds its platform object; the rest is as below.
+					got = platformRE.ReplaceAllString(got, "")
+				}
+				if code != http.StatusOK || got != otherManifest+"\n" {
+					t.Fatalf("another tenant's administrator's manifest = %d %s, want %s", code, got, otherManifest)
 				}
 			}
 			// A cookie that is no session: the request is anonymous.

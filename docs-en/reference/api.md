@@ -196,7 +196,7 @@ An identity connector is an extension module that integrates the site's identity
 | `entries[].icon` | The icon name the connector gave, returned as is; the field is reserved, and the console does not show it today |
 | `entries[].url` | The button's link: the server's sign-in start |
 | `refusal` | Why this browser's last sign-in through a connector was refused: a product message `{code, params, message}` (like the evaluation endpoints' product messages: `message` is the English fallback, empty for `SERVICE_UNAVAILABLE`, and the console shows localized text from `code` and `params`); absent when there is none. It comes from the refusal cookie (see below), and its code is always one in the table below |
-| `tenant` | With `?tenant=<slug>`, the tenant this sign-in page signs in to, `{slug, name}`; the default tenant's `/login` (no parameter) has no such field. A slug no tenant has (an empty one included) returns `404 TENANT_NOT_FOUND` (`params.slug`), and the parameter given more than once returns `400 FIELD_INVALID`. Only someone who knows a slug sees the tenant's name; there is no list of tenants. Connector entries appear on every tenant's sign-in page, and a sign-in through a connector lands in the tenant its sign-in ticket names, whatever the page (ADR 0136 decision 4) |
+| `tenant` | With `?tenant=<slug>`, the tenant this sign-in page signs in to, `{slug, name}`; the default tenant's `/login` (no parameter) has no such field, and neither has `?tenant=default` on an installation that has only the default tenant and can create no other (where the console manifest gives no `tenant_shown`). A slug no tenant has (an empty one included) returns `404 TENANT_NOT_FOUND` (`params.slug`), and the parameter given more than once returns `400 FIELD_INVALID`. Only someone who knows a slug sees the tenant's name; there is no list of tenants. Connector entries appear on every tenant's sign-in page, and a sign-in through a connector lands in the tenant its sign-in ticket names, whatever the page (ADR 0136 decision 4) |
 | `notice` | When `local_password` is `local_admin` and no connector is available now, why nobody but the local administrators can sign in, for the sign-in page to say: `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}` when connectors offer entries that are not available now (their feature is locked or hidden), `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}` when no connector offers one at all; absent otherwise |
 
 A connector whose feature is locked or hidden is not listed in `entries`. The sign-in page renders only this answer: whether the password form is shown or folded, and what refusal is shown, are the server's to decide; parameters in the address bar have no effect.
@@ -3302,7 +3302,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 9f79d18ddf2ad496a66e9d62f9f424de0c190905da1e157b77793b7affaa559a ### Login Request and Response -->
 
-<!-- translation-source-sha256: 9aae584aea96b4c56cfbdab8a60903d0b52e44a137e1be3fce61abf90d13c0c0 ### Signing In Through an Identity Connector -->
+<!-- translation-source-sha256: de61f66f67627b104f91d982c5f49a808696b2c4dba7168d0e1b1e8853da89f8 ### Signing In Through an Identity Connector -->
 
 <!-- translation-source-sha256: b26548164d91b2d41c179b5ef6fedb60752e9e7d8fec52834d2501a918c40e0a ### Change Password -->
 
