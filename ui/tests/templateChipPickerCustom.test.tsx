@@ -146,3 +146,183 @@ test("multiple custom chips expose distinct per-chip Edit and Delete aria labels
   assert.ok(screen.getByRole("button", { name: "Delete 910C3" }));
   assert.ok(screen.getByRole("button", { name: "Delete 910C4" }));
 });
+
+test("unwatching a custom chip keeps it in customChips until explicitly deleted, and editing an unwatched custom chip preserves its unwatched state", async () => {
+  const originalResolve = api.resolveInferenceTemplateChip;
+  const customH800D: DetectedTemplateChip = {
+    key: "v1~nvidia~aDgwMGQ~9~",
+    vendor: "nvidia",
+    name: "H800D",
+    display_name: "H800D",
+    cc: "9",
+    architecture: "Hopper",
+    source: "custom",
+  };
+  api.resolveInferenceTemplateChip = (async (params) => {
+    if (!params?.name) return { status: "profiles", vendor_profiles: profiles };
+    return {
+      status: "custom_valid",
+      chip: {
+        key: "v1~nvidia~aDgwMGQ~9~",
+        vendor: "nvidia",
+        name: "H800D-Rev2",
+        display_name: "H800D-Rev2",
+        cc: "9",
+        architecture: "Hopper",
+      },
+      match_preview: { models: 10, deployable: 20 },
+    };
+  }) as typeof api.resolveInferenceTemplateChip;
+
+  try {
+    // 1. Uncheck watched custom chip -> removed from watched, retained in customChips.
+    let savedWatched: DetectedTemplateChip[] = [];
+    let savedCustom: DetectedTemplateChip[] | undefined;
+    const { unmount } = render(wrap(
+      <TemplateChipPicker
+        catalog={catalog}
+        existing={[customH800D]}
+        customChips={[customH800D]}
+        detectedKeys={new Set()}
+        vendorProfiles={profiles}
+        onClose={() => {}}
+        onApply={(watched, _mig, custom) => { savedWatched = watched; savedCustom = custom; }}
+      />,
+    ));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByRole("checkbox", { name: /H800D/ }));
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    assert.deepEqual(savedWatched, []);
+    assert.equal(savedCustom?.length, 1);
+    assert.equal(savedCustom?.[0].key, customH800D.key);
+    unmount();
+
+    // 2. Reopen with unwatched custom chip -> appears unchecked; editing preserves unwatched state and enables Save.
+    let editedWatched: DetectedTemplateChip[] = [];
+    let editedCustom: DetectedTemplateChip[] | undefined;
+    const second = render(wrap(
+      <TemplateChipPicker
+        catalog={catalog}
+        existing={[]}
+        customChips={savedCustom}
+        detectedKeys={new Set()}
+        vendorProfiles={profiles}
+        onClose={() => {}}
+        onApply={(watched, _mig, custom) => { editedWatched = watched; editedCustom = custom; }}
+      />,
+    ));
+    const checkbox = screen.getByRole("checkbox", { name: /H800D/ });
+    assert.equal(checkbox.getAttribute("aria-checked"), "false");
+    await user.click(screen.getByRole("button", { name: "Edit H800D" }));
+    const nameInput = screen.getByRole("textbox", { name: "Chip model name" });
+    await user.clear(nameInput);
+    await user.type(nameInput, "H800D-Rev2");
+    await waitFor(() => assert.equal(screen.getByRole("button", { name: "Update chip" }).hasAttribute("disabled"), false));
+    await user.click(screen.getByRole("button", { name: "Update chip" }));
+    assert.equal(screen.getByRole("checkbox", { name: /H800D-Rev2/ }).getAttribute("aria-checked"), "false");
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    assert.deepEqual(editedWatched, []);
+    assert.equal(editedCustom?.[0].name, "H800D-Rev2");
+    second.unmount();
+
+    // 3. Reopen and explicitly Delete the unwatched custom chip -> enables Save and clears customChips.
+    let afterDeleteCustom: DetectedTemplateChip[] | undefined;
+    render(wrap(
+      <TemplateChipPicker
+        catalog={catalog}
+        existing={[]}
+        customChips={editedCustom}
+        detectedKeys={new Set()}
+        vendorProfiles={profiles}
+        onClose={() => {}}
+        onApply={(_watched, _mig, custom) => { afterDeleteCustom = custom; }}
+      />,
+    ));
+    await user.click(screen.getByRole("button", { name: "Delete H800D-Rev2" }));
+    assert.equal(screen.queryByRole("checkbox", { name: /H800D-Rev2/ }), null);
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    assert.deepEqual(afterDeleteCustom, []);
+  } finally {
+    api.resolveInferenceTemplateChip = originalResolve;
+  }
+});
+
+test("clearing or removing a custom chip from the watched pane only unwatches it, and editing into a watched key preserves watched state", async () => {
+  const originalResolve = api.resolveInferenceTemplateChip;
+  const customA: DetectedTemplateChip = {
+    key: "v1~nvidia~aDgwMGQ~9~",
+    vendor: "nvidia",
+    name: "H800D",
+    display_name: "H800D",
+    cc: "9",
+    architecture: "Hopper",
+    source: "custom",
+  };
+  const customB: DetectedTemplateChip = {
+    key: "v1~nvidia~aDgwMGU~9~",
+    vendor: "nvidia",
+    name: "H800E",
+    display_name: "H800E",
+    cc: "9",
+    architecture: "Hopper",
+    source: "custom",
+  };
+  api.resolveInferenceTemplateChip = (async (params) => {
+    if (!params?.name) return { status: "profiles", vendor_profiles: profiles };
+    return {
+      status: "custom_valid",
+      chip: { ...customA, name: params.name, display_name: params.name },
+      match_preview: { models: 10, deployable: 20 },
+    };
+  }) as typeof api.resolveInferenceTemplateChip;
+
+  try {
+    // 1. Clicking Clear in the watched pane un-watches both custom chips while preserving both in customChips.
+    let savedWatched: DetectedTemplateChip[] = [];
+    let savedCustom: DetectedTemplateChip[] | undefined;
+    const first = render(wrap(
+      <TemplateChipPicker
+        catalog={catalog}
+        existing={[customA, customB]}
+        customChips={[customA, customB]}
+        detectedKeys={new Set()}
+        vendorProfiles={profiles}
+        onClose={() => {}}
+        onApply={(watched, _mig, custom) => { savedWatched = watched; savedCustom = custom; }}
+      />,
+    ));
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    await user.click(screen.getByRole("button", { name: "Clear", exact: true }));
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    assert.deepEqual(savedWatched, []);
+    assert.deepEqual(savedCustom?.map((c) => c.key), [customA.key, customB.key]);
+    first.unmount();
+
+    // 2. Editing unwatched customB so its canonical key collides with already-watched customA keeps customA watched.
+    let mergedWatched: DetectedTemplateChip[] = [];
+    let mergedCustom: DetectedTemplateChip[] | undefined;
+    render(wrap(
+      <TemplateChipPicker
+        catalog={catalog}
+        existing={[customA]}
+        customChips={[customA, customB]}
+        detectedKeys={new Set()}
+        vendorProfiles={profiles}
+        onClose={() => {}}
+        onApply={(watched, _mig, custom) => { mergedWatched = watched; mergedCustom = custom; }}
+      />,
+    ));
+    await user.click(screen.getByRole("button", { name: "Edit H800E" }));
+    const nameInput = screen.getByRole("textbox", { name: "Chip model name" });
+    await user.clear(nameInput);
+    await user.type(nameInput, "H800D");
+    await waitFor(() => assert.equal(screen.getByRole("button", { name: "Update chip" }).hasAttribute("disabled"), false));
+    await user.click(screen.getByRole("button", { name: "Update chip" }));
+    assert.equal(screen.getByRole("checkbox", { name: /H800D/ }).getAttribute("aria-checked"), "true");
+    await user.click(screen.getByRole("button", { name: "Save", exact: true }));
+    assert.deepEqual(mergedWatched.map((c) => c.key), [customA.key]);
+    assert.deepEqual(mergedCustom?.map((c) => c.key), [customA.key]);
+  } finally {
+    api.resolveInferenceTemplateChip = originalResolve;
+  }
+});

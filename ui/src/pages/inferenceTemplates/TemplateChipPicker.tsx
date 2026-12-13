@@ -8,19 +8,21 @@ import { Button } from "../../components/ui/button";
 import { Checkbox } from "../../components/ui/checkbox";
 import { Input } from "../../components/ui/input";
 import VendorLogo from "../../components/VendorLogo";
-import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { confirm } from "../../ui-kit/feedback";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
 import { compareVendors } from "../../vendors";
 import { vendorName } from "../../vendorName";
 import { chipDisplayLabel, chipKey, normalizeCatalogChip } from "../inferenceTemplateFlat";
 import { CustomChipForm } from "./CustomChipForm";
+import { TemplateChipPickerWatchedPane } from "./TemplateChipPickerWatchedPane";
+import { chipSelectionChanged, filterPickerChips, groupPickerChips } from "./templateChipPickerModel";
 
 export { normalizeCatalogChip };
 
 export function TemplateChipPicker({
   catalog,
   existing,
+  customChips: savedCustomChips = [],
   detectedKeys,
   vendorProfiles: initialProfiles,
   onClose,
@@ -28,10 +30,15 @@ export function TemplateChipPicker({
 }: {
   catalog: InferenceTemplateChip[];
   existing: DetectedTemplateChip[];
+  customChips?: DetectedTemplateChip[];
   detectedKeys: Set<string>;
   vendorProfiles?: TemplateChipVendorProfile[];
   onClose: () => void;
-  onApply: (chips: DetectedTemplateChip[], keyMigrations?: Record<string, string>) => void;
+  onApply: (
+    chips: DetectedTemplateChip[],
+    keyMigrations?: Record<string, string>,
+    customChips?: DetectedTemplateChip[],
+  ) => void;
 }) {
   const { t } = useTranslation("inferenceTemplates");
   const vendorDict = useVendorDictionary();
@@ -87,7 +94,25 @@ export function TemplateChipPicker({
     return map;
   }, [catalog]);
 
-  // Merge catalog chips, existing saved/detected chips, and newly staged custom chips.
+  // Existing saved custom chip definitions (both watched and unwatched).
+  const existingCustomByKey = useMemo(() => {
+    const map = new Map<string, DetectedTemplateChip>();
+    for (const item of savedCustomChips) {
+      const key = chipKey(item);
+      if (!catalogByKey.has(key)) {
+        map.set(key, { ...item, source: "custom" });
+      }
+    }
+    for (const item of existing) {
+      const key = chipKey(item);
+      if (item.source === "custom" && !catalogByKey.has(key) && !detectedKeys.has(key) && !map.has(key)) {
+        map.set(key, { ...item, source: "custom" });
+      }
+    }
+    return map;
+  }, [savedCustomChips, existing, catalogByKey, detectedKeys]);
+
+  // Merge catalog chips, existing saved/detected chips, unwatched custom definitions, and newly staged custom chips.
   const chips = useMemo(() => {
     const merged = new Map<string, DetectedTemplateChip>();
     for (const item of catalog) {
@@ -101,11 +126,15 @@ export function TemplateChipPicker({
         merged.set(key, { ...item, source: item.source ?? (detectedKeys.has(key) ? undefined : "custom") });
       }
     }
+    for (const [key, item] of existingCustomByKey.entries()) {
+      if (removedCustomKeys.has(key)) continue;
+      if (!merged.has(key)) merged.set(key, item);
+    }
     for (const [key, item] of customDrafts.entries()) {
       if (!removedCustomKeys.has(key)) merged.set(key, item);
     }
     return [...merged.values()];
-  }, [catalog, existing, removedCustomKeys, customDrafts, detectedKeys]);
+  }, [catalog, existing, existingCustomByKey, removedCustomKeys, customDrafts, detectedKeys]);
 
   const vendors = useMemo(
     () => [...new Set(chips.map((chip) => chip.vendor))].sort(compareVendors),
@@ -174,6 +203,19 @@ export function TemplateChipPicker({
     return ordered;
   }, [chips, detectedKeys, changes, existingKeys, removedCustomKeys, selectionOrder]);
 
+  const pendingCustomChips = useMemo(() => {
+    const next = new Map<string, DetectedTemplateChip>();
+    for (const [key, item] of existingCustomByKey.entries()) {
+      if (removedCustomKeys.has(key) || catalogByKey.has(key)) continue;
+      next.set(key, customDrafts.get(key) ?? item);
+    }
+    for (const [key, item] of customDrafts.entries()) {
+      if (removedCustomKeys.has(key) || catalogByKey.has(key)) continue;
+      next.set(key, { ...item, source: "custom" });
+    }
+    return [...next.values()];
+  }, [existingCustomByKey, customDrafts, removedCustomKeys, catalogByKey]);
+
   const watchedGroups = useMemo(() => {
     const byVendor = new Map<string, DetectedTemplateChip[]>();
     for (const chip of pending) {
@@ -183,75 +225,25 @@ export function TemplateChipPicker({
       .sort(([a], [b]) => compareVendors(a, b))
       .map(([v, items]) => ({ vendor: v, items }));
   }, [pending, vendorDict]);
-  const changed = useMemo(() => {
-    if (Object.keys(keyMigrations).length > 0) return true;
-    if (pending.length !== existingKeys.size) return true;
-    return pending.some((chip) => {
-      const key = chipKey(chip);
-      const prev = existingByKey.get(key);
-      if (!prev) return true;
-      if (!customDrafts.has(key)) return false;
-      return (
-        prev.name !== chip.name ||
-        (prev.display_name ?? "") !== (chip.display_name ?? "") ||
-        (prev.cc ?? "") !== (chip.cc ?? "") ||
-        (prev.arch_id ?? "") !== (chip.arch_id ?? "") ||
-        (prev.architecture ?? "") !== (chip.architecture ?? "")
-      );
-    });
-  }, [pending, existingKeys, existingByKey, customDrafts, keyMigrations]);
+  const changed = useMemo(
+    () =>
+      Object.keys(keyMigrations).length > 0 ||
+      chipSelectionChanged(pending, existingByKey, customDrafts) ||
+      chipSelectionChanged(pendingCustomChips, existingCustomByKey, customDrafts),
+    [pending, existingByKey, pendingCustomChips, existingCustomByKey, customDrafts, keyMigrations],
+  );
 
   const needle = query.trim().toLowerCase();
-  const shown = useMemo(() => {
-    return chips.filter((chip) => {
-      if (!needle) return chip.vendor === activeVendor;
-      const catalogMeta = catalogByKey.get(chipKey(chip));
-      const haystack = [
-        chipDisplayLabel(chip),
-        chip.name,
-        chip.architecture ?? catalogMeta?.architecture ?? "",
-        chip.arch_id ?? "",
-        ...(catalogMeta?.aliases ?? []),
-        vendorName(chip.vendor, t),
-      ].join(" ").toLowerCase();
-      return haystack.includes(needle);
-    });
-  }, [chips, needle, activeVendor, catalogByKey, t]);
+  const shown = useMemo(
+    () => filterPickerChips(chips, needle, activeVendor, catalogByKey, t),
+    [chips, needle, activeVendor, catalogByKey, t],
+  );
 
   // Group single-column options by custom first, then architecture when a vendor has multiple generations.
-  const groupedShown = useMemo(() => {
-    const customItems: DetectedTemplateChip[] = [];
-    const regularItems: DetectedTemplateChip[] = [];
-    for (const chip of shown) {
-      const key = chipKey(chip);
-      if (chip.source === "custom" && !detectedKeys.has(key) && !catalogByKey.has(key)) {
-        customItems.push(chip);
-      } else {
-        regularItems.push(chip);
-      }
-    }
-    const groups: Array<{ title: string; items: DetectedTemplateChip[] }> = [];
-    if (customItems.length > 0) {
-      groups.push({ title: t("chips.customGroup"), items: customItems });
-    }
-    if (!needle) {
-      const archMap = new Map<string, DetectedTemplateChip[]>();
-      for (const chip of regularItems) {
-        const arch = chip.architecture || catalogByKey.get(chipKey(chip))?.architecture || "";
-        archMap.set(arch, [...(archMap.get(arch) ?? []), chip]);
-      }
-      if (archMap.size > 1) {
-        for (const [arch, items] of archMap.entries()) {
-          groups.push({ title: arch, items });
-        }
-      } else if (regularItems.length > 0) {
-        groups.push({ title: "", items: regularItems });
-      }
-    } else if (regularItems.length > 0) {
-      groups.push({ title: "", items: regularItems });
-    }
-    return groups;
-  }, [shown, needle, detectedKeys, catalogByKey, t]);
+  const groupedShown = useMemo(
+    () => groupPickerChips(shown, needle, detectedKeys, catalogByKey, t("chips.customGroup")),
+    [shown, needle, detectedKeys, catalogByKey, t],
+  );
 
   const openAddCustom = (prefillName = "", prefillVendor = "") => {
     setEditingChip(undefined);
@@ -300,6 +292,10 @@ export function TemplateChipPicker({
 
   const handleSubmitCustom = (chip: DetectedTemplateChip, replacedKey?: string) => {
     const nextKey = chipKey(chip);
+    // Preserve watched status when editing an existing custom model; brand-new custom models start watched.
+    const shouldWatch = replacedKey
+      ? isSelected(replacedKey) || (nextKey !== replacedKey && isSelected(nextKey))
+      : true;
     if (replacedKey && replacedKey !== nextKey) {
       replaceStagedKey(replacedKey, nextKey);
     }
@@ -310,10 +306,10 @@ export function TemplateChipPicker({
       return copy;
     });
     setCustomDrafts((prev) => new Map(prev).set(nextKey, chip));
-    setChanges((prev) => new Map(prev).set(nextKey, true));
+    setChanges((prev) => new Map(prev).set(nextKey, shouldWatch));
     setSelectionOrder((prev) => {
       const cleaned = prev.filter((item) => item !== replacedKey && item !== nextKey);
-      return [...cleaned, nextKey];
+      return shouldWatch ? [...cleaned, nextKey] : cleaned;
     });
     setVendor(chip.vendor);
     setQuery("");
@@ -349,7 +345,7 @@ export function TemplateChipPicker({
       copy.delete(key);
       return copy;
     });
-    if (existingByKey.has(key)) {
+    if (existingCustomByKey.has(key) || existingByKey.has(key)) {
       setRemovedCustomKeys((prev) => new Set(prev).add(key));
     }
     setChanges((prev) => new Map(prev).set(key, false));
@@ -523,49 +519,13 @@ export function TemplateChipPicker({
                 </div>
               </div>
 
-              <aside className="template-chip-watched-pane" aria-label={t("chips.watchedCount", { count: pending.length })}>
-                <div className="template-chip-selection-head">
-                  <span>{t("chips.watchedCount", { count: pending.length })}</span>
-                  {pending.length >= 2 && (
-                    <Button type="button" variant="link" size="sm" onClick={handleClearWatched}>
-                      {t("chips.clearWatched")}
-                    </Button>
-                  )}
-                </div>
-                <div className="template-chip-selection">
-                  {pending.length === 0 ? (
-                    <span className="template-chip-watched-empty">{t("chips.emptyWatched")}</span>
-                  ) : (
-                    watchedGroups.map((group) => (
-                      <div key={group.vendor} className="template-chip-watched-group">
-                        <div className="template-chip-watched-vendor">
-                          {vendorName(group.vendor, t)}
-                        </div>
-                        {group.items.map((chip) => {
-                          const key = chipKey(chip);
-                          const isCustom = chip.source === "custom" && !catalogByKey.has(key);
-                          const label = isCustom && chip.architecture ? `${chipDisplayLabel(chip)} · ${chip.architecture}` : chipDisplayLabel(chip);
-                          return (
-                            <div key={key} className="template-chip-watched-item">
-                              <span className="template-chip-watched-name" title={label}>{label}</span>
-                              <Button
-                                type="button"
-                                size="xs"
-                                variant="ghost"
-                                iconOnly
-                                aria-label={t("chips.remove", { name: chipDisplayLabel(chip) })}
-                                onClick={() => setSelected(key, false)}
-                              >
-                                <ConsoleIcon.close size={13} />
-                              </Button>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    ))
-                  )}
-                </div>
-              </aside>
+              <TemplateChipPickerWatchedPane
+                totalCount={pending.length}
+                groups={watchedGroups}
+                catalogByKey={catalogByKey}
+                onClear={handleClearWatched}
+                onRemove={(key) => setSelected(key, false)}
+              />
             </div>
 
             <DialogFooter>
@@ -573,7 +533,11 @@ export function TemplateChipPicker({
               <Button
                 variant="primary"
                 disabled={!changed}
-                onClick={() => onApply(pending, Object.keys(keyMigrations).length > 0 ? keyMigrations : undefined)}
+                onClick={() => onApply(
+                  pending,
+                  Object.keys(keyMigrations).length > 0 ? keyMigrations : undefined,
+                  pendingCustomChips,
+                )}
               >
                 {t("chips.saveSelection")}
               </Button>

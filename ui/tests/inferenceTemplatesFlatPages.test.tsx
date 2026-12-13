@@ -320,7 +320,8 @@ test("shared ?chip= URL for an unwatched catalog card renders a transient filter
   assert.ok(await screen.findByRole("button", { name: "H20" }), "unwatched shared catalog chip should be visible in filter bar");
   assert.equal(screen.queryByText("No chip models"), null);
   assert.equal(screen.queryByText(/no longer in your environment/i), null);
-  assert.equal(localStorage.getItem("gpuworks.templateHypotheticalChips"), null);
+  assert.equal(localStorage.getItem("gpuworks.inferenceTemplates.hypotheticalChips"), null);
+  assert.equal(localStorage.getItem("gpuworks.inferenceTemplates.customChips"), null);
 });
 
 test("operation counts intersect with the selected chip and engine", async () => {
@@ -1184,6 +1185,81 @@ test("removing the selected hypothetical chip clears its filter, persists remova
   await screen.findByText("DeepSeek Model");
   assert.ok(screen.queryByRole("button", { name: /8060S/ }) === null);
   assert.ok(screen.getByRole("button", { name: "H100", exact: true }));
+});
+
+test("unwatching a custom chip removes it from the filter bar while keeping it in the picker until explicitly deleted", async () => {
+  const customChip = {
+    key: "v1~ascend~OTEwYzM~~",
+    vendor: "ascend",
+    name: "910C3",
+    display_name: "910C3",
+    source: "custom" as const,
+  };
+  localStorage.setItem("gpuworks.inferenceTemplates.hypotheticalChips", JSON.stringify([customChip]));
+  api.inferenceTemplates = (async () => list([upstreamModel])) as never;
+  api.detectedInferenceTemplateChips = (async () => list([])) as never;
+  api.inferenceTemplateChips = (async () => list([
+    { key: "v1~ascend~OTEwYg~~", vendor: "ascend", name: "Ascend 910B", display_name: "910B", category: "domestic", architecture: "Ascend" },
+  ])) as never;
+  renderList();
+  await screen.findByText("DeepSeek Model");
+  assert.ok(screen.getByRole("button", { name: "910C3" }));
+
+  const user = userEvent.setup();
+  // Unwatch 910C3 and save -> disappears from filter bar, stays in customChips storage.
+  await user.click(screen.getByRole("button", { name: "Manage watched chips", exact: true }));
+  const picker1 = within(screen.getByRole("dialog", { name: "Manage watched chips" }));
+  await user.click(picker1.getByRole("checkbox", { name: /910C3/ }));
+  await user.click(picker1.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Manage watched chips" }), null));
+  assert.equal(screen.queryByRole("button", { name: "910C3" }), null);
+  assert.deepEqual(JSON.parse(localStorage.getItem("gpuworks.inferenceTemplates.hypotheticalChips")!), []);
+  assert.equal(JSON.parse(localStorage.getItem("gpuworks.inferenceTemplates.customChips")!).length, 1);
+
+  // Reopen picker -> 910C3 is still present (unchecked) and can be explicitly deleted.
+  await user.click(screen.getByRole("button", { name: "Manage watched chips", exact: true }));
+  const picker2 = within(screen.getByRole("dialog", { name: "Manage watched chips" }));
+  assert.equal(picker2.getByRole("checkbox", { name: /910C3/ }).getAttribute("aria-checked"), "false");
+  await user.click(picker2.getByRole("button", { name: "Delete 910C3" }));
+  await user.click(picker2.getByRole("button", { name: "Save", exact: true }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "Manage watched chips" }), null));
+  assert.deepEqual(JSON.parse(localStorage.getItem("gpuworks.inferenceTemplates.customChips")!), []);
+
+  // Reopen picker again -> 910C3 is completely gone.
+  await user.click(screen.getByRole("button", { name: "Manage watched chips", exact: true }));
+  const picker3 = within(screen.getByRole("dialog", { name: "Manage watched chips" }));
+  assert.equal(picker3.queryByRole("checkbox", { name: /910C3/ }), null);
+});
+
+test("saved custom chips promoted into the official catalog are pruned on load, and shared ?chip= resolves unwatched custom chips", async () => {
+  const promotedH20 = {
+    key: "v1~nvidia~aDIw~9~",
+    vendor: "nvidia",
+    name: "NVIDIA H20",
+    display_name: "H20",
+    cc: "9",
+    source: "custom" as const,
+  };
+  const unwatchedCustom = {
+    key: "v1~ascend~OTEwYzM~~",
+    vendor: "ascend",
+    name: "910C3",
+    display_name: "910C3",
+    source: "custom" as const,
+  };
+  localStorage.setItem("gpuworks.inferenceTemplates.customChips", JSON.stringify([promotedH20, unwatchedCustom]));
+  api.inferenceTemplates = (async () => list([upstreamModel])) as never;
+  api.detectedInferenceTemplateChips = (async () => list([])) as never;
+  api.inferenceTemplateChips = (async () => list([
+    { key: "v1~nvidia~aDIw~9~", vendor: "nvidia", name: "NVIDIA H20", display_name: "H20", cc: 9, category: "data-center", architecture: "Hopper" },
+  ])) as never;
+
+  renderCatalogFlow("/inference-templates?chip=" + encodeURIComponent(unwatchedCustom.key));
+  await screen.findByText("DeepSeek Model");
+  assert.ok(await screen.findByRole("button", { name: "910C3" }), "shared ?chip= should show unwatched saved custom chip pill");
+  assert.equal(localStorage.getItem("gpuworks.inferenceTemplates.hypotheticalChips"), null);
+  const prunedCustom = JSON.parse(localStorage.getItem("gpuworks.inferenceTemplates.customChips")!);
+  assert.deepEqual(prunedCustom.map((c: { key: string }) => c.key), [unwatchedCustom.key]);
 });
 
 test("empty detail tabs keep the same compact illustration and explain what each tab lacks", async () => {
