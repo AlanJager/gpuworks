@@ -284,6 +284,29 @@ func (r *auditRig) doFrom(peer, bearer, method, path, body string) *httptest.Res
 	return rec
 }
 
+// A path parameter that is not UTF-8 is stored as valid UTF-8, so the
+// platform export of its event still verifies outside the server.
+func TestAuditEventOfABinaryPathParameterExportsVerifiably(t *testing.T) {
+	rig := newAuditRig(t)
+	member, _ := rig.memberSession("mallory")
+	if rec := rig.do(member, http.MethodDelete, "/api/v1/nodes/%FF%FE", ""); rec.Code != http.StatusForbidden {
+		t.Fatalf("member delete = %d", rec.Code)
+	}
+	rig.flushed()
+	rec := rig.do(rig.session, http.MethodGet, "/api/v1/audit-events/export", "")
+	var lines []map[string]any
+	for _, l := range strings.Split(strings.TrimSpace(rec.Body.String()), "\n") {
+		var m map[string]any
+		if err := json.Unmarshal([]byte(l), &m); err != nil {
+			t.Fatal(err)
+		}
+		lines = append(lines, m)
+	}
+	if err := verifyExport(lines, nil); err != nil {
+		t.Fatalf("export of a binary path parameter: %v", err)
+	}
+}
+
 // An export whose client is gone (its request context cancelled) still
 // appends its audit.read event: only a crash loses an audited read's event.
 func TestAuditExportOfAGoneClientIsRecorded(t *testing.T) {

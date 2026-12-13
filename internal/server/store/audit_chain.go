@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"strings"
 	"unicode/utf8"
 
 	"gorm.io/gorm"
@@ -187,11 +188,15 @@ func validAuditRow(row *AuditEvent) error {
 	return nil
 }
 
-// limitAuditText cuts every text column of row to its limit.
+// limitAuditText makes every text column of row valid UTF-8, an invalid
+// sequence replaced by U+FFFD, and cuts it to its limit: a path parameter
+// can carry any bytes, and the export, a JSON document, can only carry
+// UTF-8, so an outside verifier recomputes the hash from exactly what it
+// reads.
 func limitAuditText(row *AuditEvent) {
 	l := auditTextLimits
-	row.ActorName = cutUTF8(row.ActorName, l.actorName)
-	row.Action = cutUTF8(row.Action, l.action)
+	row.ActorName = cutUTF8(strings.ToValidUTF8(row.ActorName, "\uFFFD"), l.actorName)
+	row.Action = cutUTF8(strings.ToValidUTF8(row.Action, "\uFFFD"), l.action)
 	for _, c := range []struct {
 		p     **string
 		limit int
@@ -200,8 +205,8 @@ func limitAuditText(row *AuditEvent) {
 		{&row.ObjectName, l.objectName}, {&row.Code, l.code}, {&row.RequestID, l.requestID},
 		{&row.ClientAddr, l.addr}, {&row.PeerAddr, l.addr}, {&row.CredentialRef, l.credential},
 	} {
-		if *c.p != nil && len(**c.p) > c.limit {
-			v := cutUTF8(**c.p, c.limit)
+		if *c.p != nil && (len(**c.p) > c.limit || !utf8.ValidString(**c.p)) {
+			v := cutUTF8(strings.ToValidUTF8(**c.p, "\uFFFD"), c.limit)
 			*c.p = &v
 		}
 	}

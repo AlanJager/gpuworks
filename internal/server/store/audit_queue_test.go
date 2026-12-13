@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 	"time"
+	"unicode/utf8"
 )
 
 func refusal(name, client string) Audit {
@@ -140,5 +141,19 @@ func TestAuditSystemEventsOfSeedAndPasswordReset(t *testing.T) {
 			r.RequestID != nil || r.ClientAddr != nil || r.CredentialRef != nil || deref(r.ObjectName) != "root" || r.TenantID != DefaultTenantID {
 			t.Fatalf("event %d = %+v", i, r)
 		}
+	}
+}
+
+// Text that is not UTF-8 is stored, and hashed, as valid UTF-8.
+func TestAuditTextIsStoredAsValidUTF8(t *testing.T) {
+	s := newTestStore(t)
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{ID: "\xff\xfe"}, AuditResultRefused, "X_CODE")
+	s.FlushAuditQueue(context.Background())
+	rows := storedAudit(t, s)
+	if len(rows) != 1 || !utf8.ValidString(deref(rows[0].ObjectID)) {
+		t.Fatalf("stored %q", deref(rows[0].ObjectID))
+	}
+	if v := verifyAll(t, s); v.Broken != nil {
+		t.Fatalf("verify %+v", v)
 	}
 }

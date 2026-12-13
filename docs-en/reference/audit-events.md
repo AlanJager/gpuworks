@@ -62,7 +62,7 @@ Canonical encoding version 1, `enc`, in order:
 10. `code`, `request_id`, `client_addr`, `peer_addr`, `credential_ref`: nullable text;
 11. `anchor_hash`: a presence byte, then the 32 raw bytes when set.
 
-A text is a 4-byte big-endian length and the stored UTF-8 bytes (not normalized); a nullable column starts with a presence byte (0 NULL, 1 a value), so an empty text and NULL encode differently. Version 1 never changes once released; a new column means a new version, which also raises the version of the core marker `audit`.
+A text is a 4-byte big-endian length and the stored UTF-8 bytes (not normalized; an invalid byte sequence is replaced by U+FFFD before the row is written, so the text in the database and in an export is always valid UTF-8); a nullable column starts with a presence byte (0 NULL, 1 a value), so an empty text and NULL encode differently. Version 1 never changes once released; a new column means a new version, which also raises the version of the core marker `audit`.
 
 The chain finds changes made without recomputing it: changing, deleting or swapping a middle row breaks it from that row on. It cannot find the latest rows deleted, a whole stretch recomputed, or the oldest rows deleted and a forged anchor appended; those need a chain head kept outside the database (the head a verification prints, an export, or an extension's signing and forwarding) and a copy.
 
@@ -84,6 +84,6 @@ An outside tool verifies an export by recomputing each line's `hash` with the en
 
 <!-- translation-source-sha256: 6a6b9200478951d1b9cf1607b0a3e0230dd1b4d982e0579cc885f710ab3227b3 ## Retention -->
 
-<!-- translation-source-sha256: 1a9d029834f357bf8817ac0573151b262fe1f08ae60433f9206d8811e8cc6aa1 ## Hash chain -->
+<!-- translation-source-sha256: 79efd05349f0f4c0a517fc108d6ce474a95e27dd1e30ffe6667859c9deb4fd28 ## Hash chain -->
 
 <!-- translation-source-sha256: 2481dc75e1a5bc9214028b7758bfc1746f0edb2e65bd0f9b18e3687a2ea45064 ## Export format -->
