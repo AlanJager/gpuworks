@@ -89,7 +89,6 @@ var auditAfterEffect = map[string]auditEffect{
 	"DELETE /api/v1/storages/{id}/cache":                      {store.AuditObjectStorage, "deletes the storage's cached files on its nodes through their agents; the cache rows follow what each agent reports (invalidated, deleting, deleted)"},
 	"DELETE /api/v1/models/{id}/nodes/{uuid}":                 {store.AuditObjectNode, "removes the model's files from the node through its agent; the core database then drops their row"},
 	"DELETE /api/v1/models/{id}/storages/{storage_id}":        {store.AuditObjectStorage, "deletes the model's files on the storage through a node's agent, and its nodes' caches of them; the core database then drops their rows"},
-	"POST /api/v1/models/{id}/download/cancel":                {store.AuditObjectModel, "cancels the download the node's agent runs and removes what it wrote"},
 	"POST /api/v1/storages/probe":                             {"", "probes a storage path from nodes, through their agents"},
 	"POST /api/v1/storages/{id}/remount":                      {store.AuditObjectStorage, "remounts the storage on its nodes, through their agents"},
 	"POST /api/v1/storages/{id}/files/mkdir":                  {store.AuditObjectStorage, "makes a directory on the storage, through a node's agent"},

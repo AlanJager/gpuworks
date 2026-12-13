@@ -48,6 +48,18 @@ var ErrModelDownloadInactive = errors.New("the model file has no active public d
 // (ResumeWithdrawnDownload). Without one it is an operator's cancel, which no
 // deployment undoes: the row loses its owner.
 func (s *Store) CancelModelDownload(id uint, transferID, message string, owner ...uint) (*ModelFile, error) {
+	return s.cancelModelDownload(nil, id, transferID, message, owner...)
+}
+
+// CancelModelDownloadAudited is an operator's CancelModelDownload: the row
+// is marked canceled with one event on its model in the same transaction
+// (ADR 0104 decision 2). A row already canceled is answered as it is, with
+// no event.
+func (s *Store) CancelModelDownloadAudited(a Audit, id uint, transferID, message string) (*ModelFile, error) {
+	return s.cancelModelDownload(&a, id, transferID, message)
+}
+
+func (s *Store) cancelModelDownload(a *Audit, id uint, transferID, message string, owner ...uint) (*ModelFile, error) {
 	row, err := s.ModelFileByID(id)
 	if err != nil {
 		return nil, err
@@ -58,20 +70,38 @@ func (s *Store) CancelModelDownload(id uint, transferID, message string, owner .
 	if row.Acquisition != proto.ModelAcquireDownload || row.Ready() || row.State == proto.MFDeleting {
 		return nil, ErrModelDownloadInactive
 	}
-	q := s.db.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND acquisition = ? AND state NOT IN ?", id, transferID, proto.ModelAcquireDownload, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled})
-	if len(owner) > 0 {
-		q = q.Where("download_deployment_id = ?", owner[0])
+	write := func(tx *gorm.DB) error {
+		q := tx.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND acquisition = ? AND state NOT IN ?", id, transferID, proto.ModelAcquireDownload, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled})
+		if len(owner) > 0 {
+			q = q.Where("download_deployment_id = ?", owner[0])
+		}
+		updates := map[string]any{"state": proto.MFCanceled, "rate_bps": 0, "message": message, "transfer_error_code": ""}
+		if len(owner) == 0 {
+			updates["download_deployment_id"] = 0
+		}
+		result := q.Updates(updates)
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected == 0 {
+			return ErrModelDownloadInactive
+		}
+		if a == nil {
+			return nil
+		}
+		var m Model
+		if err := tx.First(&m, row.ModelID).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, modelAuditObject(&m))
 	}
-	updates := map[string]any{"state": proto.MFCanceled, "rate_bps": 0, "message": message, "transfer_error_code": ""}
-	if len(owner) == 0 {
-		updates["download_deployment_id"] = 0
+	if a == nil {
+		err = write(s.db)
+	} else {
+		err = s.settleAudit(*a, s.db.Transaction(write))
 	}
-	result := q.Updates(updates)
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return nil, ErrModelDownloadInactive
+	if err != nil {
+		return nil, err
 	}
 	s.publishModelFile(id, proto.MFCanceled)
 	return s.ModelFileByID(id)

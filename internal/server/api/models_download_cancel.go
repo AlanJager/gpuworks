@@ -1,6 +1,7 @@
 package api
 
 import (
+	"errors"
 	"net/http"
 	"strings"
 
@@ -63,9 +64,13 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		writeStoreErr(w, r, err)
 		return
 	}
-	canceled, err := a.d.Store.CancelModelDownload(row.ID, row.TransferID, "Download canceled by user")
-	if err != nil {
+	canceled, err := a.d.Store.CancelModelDownloadAudited(a.audit(r), row.ID, row.TransferID, "Download canceled by user")
+	if errors.Is(err, store.ErrModelDownloadInactive) {
 		writeErr(w, http.StatusConflict, err)
+		return
+	}
+	if err != nil {
+		writeStoreErr(w, r, err)
 		return
 	}
 	executor := canceled.NodeID

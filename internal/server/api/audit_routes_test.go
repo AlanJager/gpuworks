@@ -666,6 +666,18 @@ var auditCases = map[string]auditCase{
 		rec := rig.request(http.MethodPost, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q,"source_id":"Acme/Url","name":"url-model"}`, urlModelDirectory(t)))
 		return rec, store.AuditObject{Kind: store.AuditObjectModel, ID: createdID(rec), Name: "url-model"}
 	}},
+	"POST /api/v1/models/{id}/download/cancel": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		node, err := rig.st.RegisterNode("node-dl", store.HashToken("t"), "dl")
+		if err != nil {
+			t.Fatal(err)
+		}
+		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/dl", Revision: "main", Name: "dl"})
+		storageID := rig.st.DefaultLocalStorageID()
+		if _, err := rig.st.PrepareModelDownload(store.FileRef{ModelID: m.ID, StorageID: storageID, NodeID: node.ID}, "acme/dl"); err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/download/cancel", m.ID), fmt.Sprintf(`{"storage_id":%d,"node_uuid":%q}`, storageID, node.UUID)), modelObject(m)
+	}},
 	"POST /api/v1/models/{id}/metadata/refresh": {deps: withModelMeta, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", m.ID), `{}`), modelObject(m)

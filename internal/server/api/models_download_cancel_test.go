@@ -35,7 +35,7 @@ func TestCancelDownloadAPIStorageLocations(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(r.model.ID)}))
 			rec := httptest.NewRecorder()
-			r.h.cancelModelDownload(rec, req)
+			r.h.cancelModelDownload(rec, asAdminOn(req, "/api/v1/models/{id}/download/cancel"))
 			if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"state":"canceled"`) || pushed != r.node.UUID {
 				t.Fatalf("response=%d %s writer=%s", rec.Code, rec.Body.String(), pushed)
 			}
@@ -70,7 +70,7 @@ func TestCancelDownloadAPIErrors(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": tc.id}))
 			rec := httptest.NewRecorder()
-			r.h.cancelModelDownload(rec, req)
+			r.h.cancelModelDownload(rec, asAdminOn(req, "/api/v1/models/{id}/download/cancel"))
 			if rec.Code != tc.want {
 				t.Fatalf("status=%d body=%s want=%d", rec.Code, rec.Body.String(), tc.want)
 			}

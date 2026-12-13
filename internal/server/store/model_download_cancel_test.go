@@ -138,3 +138,45 @@ func TestOnlyADownloadWithdrawnWithItsServiceResumes(t *testing.T) {
 		t.Fatalf("resume of an operator's cancel: %v", err)
 	}
 }
+
+// An operator's cancel marks the row canceled with one event on the model,
+// in the same transaction; a cancel of a row already canceled answers it as
+// it is and records nothing; one that fails records nothing either.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestAnOperatorsDownloadCancelIsOneAuditedWrite
+func TestAnOperatorsDownloadCancelIsOneAuditedWrite(t *testing.T) {
+	st, model, _, ref := downloadTransferFixture(t)
+	row, err := st.PrepareModelDownload(ref, "Qwen/a")
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := func() []AuditEvent {
+		var rows []AuditEvent
+		if err := st.DB().Order("id").Find(&rows).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rows
+	}
+	before := len(events())
+	if _, err := st.CancelModelDownloadAudited(testAudit, row.ID, "another-transfer", "Download canceled by user"); err != ErrModelDownloadInactive {
+		t.Fatalf("cancel of another transfer = %v, want ErrModelDownloadInactive", err)
+	}
+	if got := events()[before:]; len(got) != 0 {
+		t.Fatalf("a refused cancel recorded %d events", len(got))
+	}
+	canceled, err := st.CancelModelDownloadAudited(testAudit, row.ID, row.TransferID, "Download canceled by user")
+	if err != nil || canceled.State != proto.MFCanceled || canceled.DownloadDeploymentID != 0 {
+		t.Fatalf("cancel = %+v %v", canceled, err)
+	}
+	got := events()[before:]
+	if len(got) != 1 || got[0].Action != testAudit.Action || got[0].Result != AuditResultOK ||
+		got[0].ObjectKind == nil || *got[0].ObjectKind != AuditObjectModel || got[0].ObjectID == nil || *got[0].ObjectID != AuditObjectID(model.ID) {
+		t.Fatalf("want one ok event on model %d, got %+v", model.ID, got)
+	}
+	if _, err := st.CancelModelDownloadAudited(testAudit, row.ID, row.TransferID, "again"); err != nil {
+		t.Fatal(err)
+	}
+	if again := events()[before:]; len(again) != 1 {
+		t.Fatalf("a cancel of a canceled row recorded another event: %d", len(again))
+	}
+}
