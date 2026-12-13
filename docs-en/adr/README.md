@@ -816,7 +816,7 @@ Audit events are appended in the same transaction as each core management write 
 
 [Decision record](0104-audit-events.md) · 2026-12-02
 
-**Status** Accepted
+**Status** Accepted, steps 1, 2 and 5 implemented, steps 3, 4, 6 and 7 in part
 
 ## ADR 0105
 
@@ -1314,7 +1314,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
-<!-- translation-source-sha256: ec960a883963d699f7b958096cf65dcaa9a0487dfc0fa861f1cd180cb3e0983f ## ADR 0104 -->
+<!-- translation-source-sha256: fcccc69db7e1c2ffdc5edec07af1091828ce3e8071a6ca703358cebe8293a00b ## ADR 0104 -->
 
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
 

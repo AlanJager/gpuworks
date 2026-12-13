@@ -2558,7 +2558,7 @@ Each range-based response includes `range`: `from_ms`, `to_ms`, `granularity`, `
 
 ## Audit (Audit Events)
 
-Who did what, in which tenant, to what, and how it ended ([ADR 0104](../adr/0104-audit-events.md)). Every core management write appends one event in the write's own transaction; refused and failed write requests, sign-ins and sign-outs go through a bounded queue written in batches once a second; the events form one hash chain by `id`. The format, the chain's canonical encoding and the export format are in [Audit events](audit-events.md).
+Who did what, in which tenant, to what, and how it ended ([ADR 0104](../adr/0104-audit-events.md)). Every core management write appends one event in the write's own transaction; refused and failed write requests and failed sign-ins go through a bounded queue written in batches once a second; the events form one hash chain by `id`. The format, the chain's canonical encoding and the export format are in [Audit events](audit-events.md).
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
@@ -3402,7 +3402,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 3b58bda423a9713537ebaf7bdde31e72b980a01563c63ac69bce9ec367bb9577 ## Kubernetes (Cluster Connection) -->
 
-<!-- translation-source-sha256: 60ffa83cb6cffd7ec3fb3a92a2bd49c80b526e58e40a6ac6f623c4ac447a08f2 ## Slurm (Cluster Connection) -->
+<!-- translation-source-sha256: 5b3246708814c87354b7d36cbc92af498404cba1789196798e90bc360d197c06 ## Slurm (Cluster Connection) -->
 
 <!-- translation-source-sha256: c5bc1b9f0e59a92f2a04d88b44cddaa353e8d984ef2c5cbea18b9ee423ce20ab ## Models -->
 
@@ -3476,7 +3476,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 6bcf12f225305d725f14798764df6de5aaf4e45f3b6d0e61917818240baa19d4 ### PD Disaggregation Deployments (`placement.pd`) -->
 
-<!-- translation-source-sha256: 71b08bb677c9083b59335bffd46d2e001af32b1deaa787bfecc518f08855f082 ## Benchmarks -->
+<!-- translation-source-sha256: f2a7d78374f24eeba64007765638f9d37cb881a135adb23b3c729a3c2030cda8 ## Benchmarks -->
 
 <!-- translation-source-sha256: efbf359534454e5c8e63e27ba2370d065ca45bad59ef32e6e41a2c20831aef1e ### Benchmark conflicts and the queue -->
 
@@ -3532,7 +3532,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 2e8960b4a2e8d5a0b174a62a05dc2b728cf5cde4b772646607234033915b3832 ## Analytics (Usage Analysis) -->
 
-<!-- translation-source-sha256: a7e6459e8ae3022fa76ac0a86f891e0a576747dd87065e6ca7a411930f1b8bac ## Audit (Audit Events) -->
+<!-- translation-source-sha256: d19026898dae0269fe01e9a0345065ad03c932cb907f6ceda6ca6167e475fb47 ## Audit (Audit Events) -->
 
 <!-- translation-source-sha256: 3106033257c7a0fb62d6324d11aa9b27a2a24df47a9a76fee4f0125c1fe430b6 ## AI Helper (AI Assistant) -->
 

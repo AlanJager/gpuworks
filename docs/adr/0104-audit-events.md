@@ -1,6 +1,6 @@
 # ADR 0104: 审计事件在核心写入的同一事务里追加并连成哈希链：谁、在哪个租户、对什么、做了什么、结果
 
-日期：2026-12-02 · 状态：已接受（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
+日期：2026-12-02 · 状态：已接受，第 1、2、5 步已实施，第 3、4、6、7 步部分实施，修订见文末（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
 
 ## 背景
 
@@ -145,7 +145,9 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 实施状态
 
-未实施。本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
+部分实施（2026-12-07）：第 1、2、5 步已实施，第 3、4、6、7 步部分实施，见列表后的「已实施的部分」。
+
+本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
 
 1. 表与迁移：`audit_events` 与七个索引，含来源与凭证的三列和哈希链的四列，同一事务写核心标记 `audit`（版本 1）并加进 `compat.CoreMarkers`；链：规范编码第 1 版（黄金文件钉住一行固定数据的编码字节与哈希）、唯一的带链插入函数、store 里的校验函数；契约测试证明改动、删除与调换中间的一行都在那一行被发现（`AUDIT_CHAIN_BROKEN` 的 `id` 正确），回滚的事务不在链上留下任何东西，拒绝记录的批量写入接在同一条链上；迁移测试覆盖结果 schema、重复打开幂等、中途注入失败时步骤与标记一起回滚，另测不认识标记的构建拒绝启动；实体加进 ADR 0094 决策 9 的清单与 `store_entities_without_ownership` 的代码清单；每种列表查询与修剪的 `EXPLAIN QUERY PLAN` 测试。
 2. `store.Audit`、`recordAudit` 与请求内的记号；api 从 `identity`、路由动作、请求 id、客户端地址与凭证引用构造它的辅助函数；地址取自 `auth.ProxyTrust.ClientAddr` 与 `auth.PeerAddr`，凭证引用取自 `identity.credentialRef`，与访问日志相同（终端会话的 `ClientIP` 仍记 socket 对端，hub 的 `agentRemote` 不变）；测试：经 `TrustedProxies` 里列出的代理的请求记下转发来的客户端地址并在 `peer_addr` 记代理，经没有列出的代理的请求记 socket 对端、忽略它送来的转发头，直连的请求 `peer_addr` 为空，租户范围的读取不带 `peer_addr`；一次写入的 `credential_ref` 等于它的会话的 `auth.sign_in` 事件的，平台令牌与 API key 的引用是各自的前缀，事件的 `client_addr`、`peer_addr` 与 `credential_ref` 等于同一请求的访问日志行的 `client_addr`、`peer_addr` 与 `credential`，任何一列都不出现令牌或令牌哈希；审计中间件的写入器经 `productErrorNoter` 拿到产品码，访问日志照样在请求行上记下它；请求 id 跨重启唯一（两次启动的 id 不重复）；`on_behalf_of` 的取值。
@@ -154,6 +156,27 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 5. 保留期：`audit_days`、修剪（分批、上下文结束即停、读走读连接池的测试）与每批的锚点行、保留状态里的行数与大小；契约测试证明修剪之后从最新锚点的校验照样通过，删掉或改掉锚点、或者删掉锚点之后剩下的第一行，都会被发现。
 6. 读取面：租户句柄与 `AuditEventsAcrossTenants`；`GET /api/v1/audit-events`，路由清单黄金文件，字面 wire JSON 的 DTO 测试，覆盖平台管理员、租户管理员、成员（403）、匿名（401）、参数校验、405；控制台的审计页（只展示 server 下发的字段与可用的过滤）；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `WriteAudited`，`internal/testenv/extmodule` 的契约测试（不是自己的前缀、没有授予的跨租户读取都被拒绝，租户范围的读取不带链的列，游标不透露 `id`，没有 `audit.read` 的调用方被拒绝）。插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 等第一个要用它的包，届时加对假插件进程的契约测试（另含过期的请求 id）。校验与导出：`gpuworks audit verify`（SQLite 构建上 server 停着与运行时各测一次，副本库构建上 server 运行时由 `server.lock` 拒绝；输出含最旧的剩余行与最新锚点的 `at`）、`POST /api/v1/audit-events/verify`（只给平台管理员，租户管理员 403，分段与游标）、`GET /api/v1/audit-events/export`（平台管理员的导出交给一个独立实现的校验器能通过，跨两段导出首尾相接；租户管理员的列表与导出只含本租户、不带链的列；每次导出与校验各记一条事件）。
 7. 文档：`docs/reference/api.md`（新路由；`PUT /api/v1/data-retention` 多一个可选字段 `audit_days`，不带时保留当前值）、`docs/how-to/upgrade-and-compatibility.md` 的升级说明写明三处行为变化（每个管理写入多一条插入、审计插入失败时写入失败、`audit` 标记拒绝降级到不认识它的发布），CLI 参考里的 `audit` 标记、`configuration.md`（数据保留）、`plugin-protocol.md`、`docs/dev/extensions.md`；`docs/reference/cli.md` 的 `gpuworks audit verify`；导出格式与规范编码写进参考文档；新码 `AUDIT_ACTION_NOT_OWNED`、`AUDIT_REQUEST_UNKNOWN`、`AUDIT_CHAIN_BROKEN` 的 en/zh 文案；`CONTEXT.md` 的术语。
+
+已实施的部分：
+
+- 第 1 步：迁移 318 建 `audit_events` 与七个索引，同一事务写核心标记 `audit`（版本 1），`compat.CoreMarkers` 认识它；规范编码第 1 版由黄金文件 `store/testdata/audit_encoding_v1.golden` 钉住；唯一的带链插入 `appendAuditEvents`（单行的 `appendAuditEvent` 经它插入）与校验 `VerifyAuditChain`；改动、删除、调换中间一行与回滚的测试；迁移的 schema、幂等、中途失败回滚与不认识标记拒绝启动的测试；查询计划测试。
+- 第 2 步：`store.Audit`、`recordAudit`、请求内的记号（`AuditMark`），api 从 `identity`、路由动作、请求 id、`auth.ProxyTrust.ClientAddr`、`auth.PeerAddr` 与 `identity.credentialRef` 构造它；请求 id 改为 `r<8 位十六进制>-<序号>`，跨重启唯一。
+- 第 3 步（部分）：`TestEveryWriteRouteAppendsAuditEvent` 与封闭清单 `auditNoEffect`、`auditAfterEffect`、`auditRoutesPending`，预算 `audit_routes_pending` 登记在 `scripts/arch-constraints.txt`。在写入的事务里追加的：账号（停用、启用、锁定、解锁、撤销 key、链接与解除外部身份）、平台令牌、API key、优先级类、设置（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`、存储设置、请求链路导出、MCP 开关）、节点（建、改名、标签、调度、重新生成令牌、SSH 凭据、server 拨号地址与 server 地址、卡调度、加速卡厂商、容器运行时、管理网络的角色）、平台 SSH 密钥、拉取设置（登录、代理、源规则、同步组）、Kubernetes 与 Slurm 集群条目、AI 助手的模型服务、镜像版本与系列的修改与删除、存储（建、改、删、节点覆盖、缓存对账）、网络与挂载、模型（注册、快速注册、本地注册、按地址注册、注册目录、改源 id、改推理配置、刷新元数据、取消下载、删除与批量删除）、用户推理模板（导入、复制、删除模板与规格）、云账号、基准测试、agent 升级批次（创建、停止、放行），以及 `POST /api/v1/audit-events/verify`。批量写入（批量删模型、导入模板、批量改管理网络角色、拉取代理与源规则的新顺序）为请求点名的每个对象各记一条事件，同一个事务里写入；一批同租户的事件读一次链头、按批插入（`appendAuditEvents`），语句数不随对象数增长。一次请求分几步的写入是一个事务：存储设置的两个字段一起写或都不写；带着离线节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除，事件只记条目；把网络批量挂到多个节点是一次写入、一条记网络的事件；给模型注册节点上的目录时，文件行、钉住的提交与从目录补上的元数据在一个事务里写入。`TestWriteRoutesNamingSeveralObjectsCommitOneEventEach` 用多对象、多字段的形式发存储设置、带节点删除 Slurm 条目、把网络挂到多个节点与拉取代理和源规则的新顺序；其余批量写入有单对象的契约用例，批量改管理网络角色另有 `TestManagementRolesBatchAppendsItsEventsInOneBatch`。效果不在核心库里的 75 条路由在 `auditAfterEffect` 里，各写明效果在哪里（对 agent 的 RPC、云厂商与集群、插件宿主、`server.yaml` 与 server 进程、节点或存储上的文件），中间件在效果返回之后、请求结束之前用自己的事务追加 `ok` 或 `failed`；agent 中心开始发送请求的第一个 RPC 或流时在请求上标出「效果已开始」（`store.NoteEffect`），之后这些路由答的 4xx 是效果失败，同样在自己的事务里记为 `failed`，不当作拒绝；处理函数只为检查请求而发的读取放在 `store.EffectPrecondition` 上，不算效果；其他路由的 4xx 一律是拒绝。客户端在答复之前断开的请求记为 `failed`（`REQUEST_ABANDONED`）。其中几条的效果另在核心库里留下一行（扫描标出找不到的模型文件、经 agent 删掉文件之后删掉文件行、删除缓存时各节点报来的缓存行、云账号同步读到的实例行与状态、插件宿主存下的限制覆盖），条目写明。只回 410 的已移除路由与只算预览的两条 agent 升级路由在 `auditNoEffect` 里。其余写路由在 `auditRoutesPending` 里（43 条：部署与实例 29 条，等部署与实例归属租户之后覆盖；云账号的实例 4 条（建、删、开关机、改规格）；批处理 2 条随 `/v1` 批处理一起；镜像目录与官方推理模板的导入和同步 4 条；模型下载、存储导入、删节点与驱逐节点上的实例 4 条），这些路由成功时由中间件经队列补一条路由级事件。`host.accounts` 的各操作带 `store.Audit`，契约测试 `TestHostAccountOperationsAppendAuditEvents`。哨兵值放在查询串、请求头与密钥字段里，断言不出现在任何事件里。未做：上面待覆盖的 43 条、`/v1` 批处理与文件写入的覆盖、打开终端的 `nodes.terminal` 事件，以及机群 churn 用例。
+- 第 4 步（部分）：审计中间件、有上限的队列（每秒至多一批）、按操作者限速、指标 `gpuworks_audit_dropped_total{reason}`；登录、登出、改密码与登录失败的事件；`seed` 与 `reset_password` 的系统事件；路由级事件的补记。未做：调度中心与 `plugin_maintenance`、`held_actions` 的系统事件。
+- 第 5 步：`audit_days`（默认 180，30 到 1825，`PUT /api/v1/data-retention` 不带时保留当前值）；主节点按批修剪并留锚点；修剪后校验、删改锚点与删掉锚点后第一行的测试；保留状态里的行数与估算大小。
+- 第 6 步（部分）：`GET /api/v1/audit-events`、`GET /api/v1/audit-events/export`、`POST /api/v1/audit-events/verify`；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.Audit`、`WriteAudited`、`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `internal/testenv/extmodule` 的契约测试；`gpuworks audit verify`。扩展 id 不能是核心动作的资源名、`auth` 或 `audit`（`PLUGIN_ID_TAKEN`）。未做：控制台的审计页；插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 按本 ADR 等第一个要用它的包。
+- 第 7 步（部分）：`docs/reference/api.md`、[审计事件](../reference/audit-events.md)（规范编码与导出格式）、CLI 参考、升级说明、[扩展点](../dev/extensions.md)、`CONTEXT.md` 的术语与码的 en/zh 文案。数据保留的字段只在 `docs/reference/api.md` 里列出（`configuration.md` 没有数据保留一节），`audit_days` 写在那里和审计事件参考里。未做：`plugin-protocol.md` 与 `AUDIT_REQUEST_UNKNOWN` 的码和文案，随插件包的审计路由一起加。
+- 已知的缺口与限制：集群里经成员转发的请求，主节点的访问日志另给它一个请求 id，覆盖转发来的 `X-Request-ID`，所以事件的 `request_id` 对得上主节点的访问日志行，对不上转发它的成员的那一行。带着节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除（决策 2），1000 个节点时这个事务在一台用 SQLite 的开发机上占住写连接约 2.5–5.6 秒，超过 [批量操作](../dev/batch-operations.md#规模) 同步批量 200 条的上限与 100 ms 的写锁目标；另行设计的删除规则将把它换成标记删除，由 Slurm 的清理分块收尾。
+
+## 修订（2026-12-07）：实施时写准的几处
+
+实施时下面几处写得更准，以本节为准：
+
+1. 决策 2 经宿主操作做的核心写入：契约测试 `TestHostAccountOperationsAppendAuditEvents` 断言改了账号的操作恰好一条事件、发现账号已经如所要求的操作没有事件，事件与写入一起回滚。原文的「每个操作恰好一条事件」没有区分后一种：它没有写入，按决策 2 也就没有事件。
+2. 决策 2 内部路径的事务函数：另一个包里的内部路径（控制器、云账号、恢复）要调用的写保持导出、不带 `store.Audit`，管理入口用带 `Audit` 的同名方法（`…Audited`）；这时管理入口选错了方法照样编译，由路由契约测试 `TestEveryWriteRouteAppendsAuditEvent` 发现。原文「少一个参数编译不过」只对同一个包里不导出的事务函数成立。
+3. 决策 2 效果不在核心库里的路由：「效果留下的一行的」是笔误，应为「效果留下的一行」。
+4. 决策 3 效果失败的界线：「效果已经发出之后」改为「开始发出效果之后」，即 server 已经开始向 agent 发送这个请求的第一个 RPC 或流，或者效果的一部分已经做完；相应地，「效果发出之前的拒绝」改为「开始发出效果之前的拒绝」。agent 中心在发送之前就标出效果：发送中途失败的 RPC 也可能已经到了 agent。
+5. 决策 4 `system` 事件的来源 `seed` 另包括启动参数 `--model-endpoint` 在启动时补上的拉取源规则：它与第一个管理员一样，是平台在启动时按操作者给的参数写下的。
 
 ## 修订（2026-12-08）：发现没有要改的写入不记事件
 
