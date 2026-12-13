@@ -1229,11 +1229,14 @@ specs:
 # attention weights, 189 GiB Engram tables offloaded to host RAM (per_rank
 # HSA IPC layout), DP8+EP8 DeepEP + DeepGEMM + DSPARK (block size 5) on
 # gpuworks-runner:dtk26.04-sglang0.5.23-r3. Capping --max-total-tokens 524288
-# per rank (4.2M total KV tokens) preserves headroom for the 0.51 GiB DSpark
-# draft decode CUDA graph and 30K+ sparse prefill workspace. Measured on 8x
-# BW1000: 67.2-105.7 tok/s single stream (2.06x-3.24x over non-DSPARK),
-# 1,713.8 tok/s at 64 concurrent requests, GSM8K 99% (first 100, 32 conc),
-# NIAH 4K-30K 5/5 cold + 99.6% hot radix cache hit (23.4x latency speedup).
+# per rank (4.2M total KV tokens) and --cuda-graph-max-bs-decode 8 (8 per DP
+# rank = 64 concurrent requests covered by CUDA graphs under DP8, avoiding OOM
+# at bs=16 when --max-running-requests 128) leaves ~1.65 GiB free headroom for
+# both target/draft CUDA graphs and 64K sparse prefill. Setting
+# --chunked-prefill-size 8192 (1024 tokens/rank under DP8, inside LightOp
+# gfx936's 768 < rows <= 1536 4-lane window) lifts 8K-64K cold prefill by
+# 31%-37% (2,631-2,845 tok/s single, 17,264 tok/s at 16Kx8) and 64-conc decode
+# by 21.8% (1,563 tok/s, 29.0 tok/s/user median, 0 errors) vs 4096.
 - name: w4a8-sglang-hygon-bw-dp8-dspark
   display_name_zh_cn: 海光 BW · W4A8 · 8 卡 · Engram 卸载 · DSPARK
   display_name_en: Hygon BW · W4A8 · 8 cards · Engram offload · DSPARK
@@ -1279,7 +1282,7 @@ specs:
   - --max-total-tokens
   - '524288'
   - --chunked-prefill-size
-  - '4096'
+  - '8192'
   - --dist-timeout
   - '1800'
   - --max-running-requests
@@ -1293,7 +1296,7 @@ specs:
   - --deepep-mode
   - auto
   - --cuda-graph-max-bs-decode
-  - '64'
+  - '8'
   - --speculative-algorithm
   - DSPARK
   - --speculative-dspark-block-size
