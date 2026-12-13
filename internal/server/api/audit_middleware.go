@@ -22,7 +22,11 @@ import (
 // 2xx whose request committed no event of its own (an extension route that
 // appended none, or a core route that forgot, which the contract test
 // catches) gets a route-level ok event. All of them go through the store's
-// bounded queue (Store.QueueAudit): no I/O on the request path. A request
+// bounded queue (Store.QueueAudit): no I/O on the request path. The routes
+// on auditAfterEffect are the exception: their ok or failed event is
+// appended in its own transaction before the request ends
+// (appendAfterEffect), since their effect has no transaction of ours to
+// share and an ok outcome must not be dropped by a full queue. A request
 // that committed an event of its own (a write, or an effect's ok or failed
 // event) gets nothing more.
 
@@ -101,6 +105,11 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	status := aw.statusCode()
+	if eff, ok := afterEffectOf(r); ok && (status < 400 || status >= 500) {
+		obj.Kind = eff.kind
+		a.appendAfterEffect(r, audit, obj, status, aw)
+		return
+	}
 	switch {
 	case status >= 200 && status < 300:
 		a.d.Store.QueueAudit(audit, obj, store.AuditResultOK, "")
@@ -108,6 +117,36 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		a.d.Store.QueueAudit(audit, obj, store.AuditResultRefused, aw.codeOr(status))
 	case status >= 500:
 		a.d.Store.QueueAudit(audit, obj, store.AuditResultFailed, aw.codeOr(status))
+	}
+}
+
+// afterEffectOf is r's entry on auditAfterEffect, if it has one.
+func afterEffectOf(r *http.Request) (auditEffect, bool) {
+	rctx := chi.RouteContext(r.Context())
+	if rctx == nil {
+		return auditEffect{}, false
+	}
+	eff, ok := auditAfterEffect[r.Method+" "+rctx.RoutePattern()]
+	return eff, ok
+}
+
+// appendAfterEffect records the outcome of an auditAfterEffect route once
+// its effect returned: ok for a 2xx, failed with the response's code for a
+// 5xx, in a transaction of its own and before the request ends (ADR 0104
+// decision 3), on a context the client's going cannot cancel. When that
+// append fails the event goes through the queue rather than nowhere.
+func (a *apiHandlers) appendAfterEffect(r *http.Request, audit store.Audit, obj store.AuditObject, status int, aw *auditWriter) {
+	result, code := store.AuditResultOK, ""
+	if status >= 500 {
+		result, code = store.AuditResultFailed, aw.codeOr(status)
+	}
+	ctx, cancel := auditAppendContext(r)
+	defer cancel()
+	if err := a.d.Store.AppendAudit(ctx, audit, obj, result, code); err != nil {
+		if a.d.Log != nil {
+			a.d.Log.Warn("audit event of an effect not appended; queued", "err", err)
+		}
+		a.d.Store.QueueAudit(audit, obj, result, code)
 	}
 }
 

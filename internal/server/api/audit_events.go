@@ -225,7 +225,7 @@ func (a *apiHandlers) verifyAuditChain(w http.ResponseWriter, r *http.Request) {
 	if start != "" {
 		obj = store.AuditObject{Kind: store.AuditObjectAuditEvent, ID: start}
 	}
-	ctx, cancel := auditedReadContext(r)
+	ctx, cancel := auditAppendContext(r)
 	defer cancel()
 	if err := a.d.Store.AppendAudit(ctx, a.audit(r), obj, result, code); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -297,7 +297,7 @@ func (a *apiHandlers) exportAuditEvents(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 	audit := a.auditAs(r, auth.ActionAuditRead.Name())
-	ctx, cancel := auditedReadContext(r)
+	ctx, cancel := auditAppendContext(r)
 	defer cancel()
 	if aerr := a.d.Store.AppendAudit(ctx, audit, store.AuditObject{}, result, code); aerr != nil && a.d.Log != nil {
 		a.d.Log.Warn("audit export not recorded", "err", aerr)
@@ -347,14 +347,16 @@ func (a *apiHandlers) exportTenant(w http.ResponseWriter, r *http.Request, tenan
 	})
 }
 
-// auditedReadTimeout bounds the append of an audited read's event.
-const auditedReadTimeout = 10 * time.Second
+// auditAppendTimeout bounds the append of an event in its own transaction:
+// an audited read's, or an effect's (auditAfterEffect).
+const auditAppendTimeout = 10 * time.Second
 
-// auditedReadContext is the context an audited read appends its event in:
-// r's, without its cancellation, so a client that hangs up once it has the
-// rows still leaves the event (ADR 0104 decision 4: only a crash loses one).
-func auditedReadContext(r *http.Request) (context.Context, context.CancelFunc) {
-	return context.WithTimeout(context.WithoutCancel(r.Context()), auditedReadTimeout)
+// auditAppendContext is the context an audited read or an effect appends
+// its event in: r's, without its cancellation, so a client that hangs up
+// once it has the rows, or while the effect runs, still leaves the event
+// (ADR 0104 decisions 3 and 4: only a crash loses one).
+func auditAppendContext(r *http.Request) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(context.WithoutCancel(r.Context()), auditAppendTimeout)
 }
 
 func flush(w http.ResponseWriter) { _ = http.NewResponseController(w).Flush() }

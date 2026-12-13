@@ -11,6 +11,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -120,28 +121,28 @@ func (w *paramRecorder) NoteProductError(code string, params map[string]any) {
 // the pending list, or an extension route that appended none) gets a
 // route-level ok event: the action, no object kind, the path's id.
 func TestAuditMiddlewareRecordsAWriteWithoutItsOwnEvent(t *testing.T) {
-	rig := newAuditRig(t, func(d *Deps) { d.Server = &autoCheckServer{} })
+	rig := newAuditRig(t, func(d *Deps) { d.Batches = &fakeBatches{batch: dto.Batch{ID: "batch_1", Status: "cancelling"}} })
 	before := len(rig.flushed())
 	// A route still on auditRoutesPending.
-	rec := rig.request(http.MethodPut, "/api/v1/updates/auto-check", `{"enabled":false}`)
+	rec := rig.request(http.MethodPost, "/api/v1/batches/batch_1/cancel", "")
 	if rec.Code != http.StatusOK {
-		t.Fatalf("auto-check = %d %s", rec.Code, rec.Body)
+		t.Fatalf("cancel = %d %s", rec.Code, rec.Body)
 	}
 	all := rig.flushed()[before:]
 	if len(all) != 1 {
 		t.Fatalf("%d events, want the route-level one", len(all))
 	}
 	ev := all[0]
-	if ev.Action != auth.ActionServerUpgrade.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || ev.Code != nil {
+	if ev.Action != auth.ActionBatchesCancel.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || deref(ev.ObjectID) != "batch_1" || ev.Code != nil {
 		t.Fatalf("event %+v", ev)
 	}
 	assertNoSentinel(t, all)
 	// Route-level events of successes are bounded by the writes, not by
-	// the actor's rate: thirty in a row are all kept.
+	// the actor's rate of refusals: thirty in a row are all kept.
 	before = len(rig.flushed())
 	for i := 0; i < 30; i++ {
-		if rec := rig.request(http.MethodPut, "/api/v1/updates/auto-check", `{"enabled":false}`); rec.Code != http.StatusOK {
-			t.Fatalf("auto-check = %d", rec.Code)
+		if rec := rig.request(http.MethodPost, "/api/v1/batches/batch_1/cancel", ""); rec.Code != http.StatusOK {
+			t.Fatalf("cancel = %d", rec.Code)
 		}
 	}
 	if got := len(rig.flushed()) - before; got != 30 {

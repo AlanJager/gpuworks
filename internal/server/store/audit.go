@@ -60,16 +60,24 @@ type AuditObject struct {
 
 // The object kinds of audit events: a closed set (ADR 0104 decision 1).
 const (
-	AuditObjectUser          = "user"
-	AuditObjectIdentity      = "user_identity"
-	AuditObjectPlatformToken = "platform_token"
-	AuditObjectAPIKey        = "api_key"
-	AuditObjectSession       = "management_session"
-	AuditObjectNode          = "node"
-	AuditObjectDeployment    = "deployment"
-	AuditObjectSetting       = "setting"
-	AuditObjectPriorityClass = "priority_class"
-	AuditObjectSSHKey        = "ssh_key"
+	AuditObjectUser           = "user"
+	AuditObjectIdentity       = "user_identity"
+	AuditObjectPlatformToken  = "platform_token"
+	AuditObjectAPIKey         = "api_key"
+	AuditObjectSession        = "management_session"
+	AuditObjectNode           = "node"
+	AuditObjectDeployment     = "deployment"
+	AuditObjectSetting        = "setting"
+	AuditObjectPriorityClass  = "priority_class"
+	AuditObjectSSHKey         = "ssh_key"
+	AuditObjectModel          = "model"
+	AuditObjectStorage        = "storage"
+	AuditObjectProvider       = "provider"
+	AuditObjectKubeCluster    = "kube_cluster"
+	AuditObjectSlurmCluster   = "slurm_cluster"
+	AuditObjectPlugin         = "plugin"
+	AuditObjectPluginOverride = "plugin_override"
+	AuditObjectPullCredential = "pull_credential"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
@@ -77,6 +85,8 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectUser: true, AuditObjectIdentity: true, AuditObjectPlatformToken: true, AuditObjectAPIKey: true,
 	AuditObjectSession: true, AuditObjectNode: true, AuditObjectDeployment: true, AuditObjectSetting: true,
 	AuditObjectPriorityClass: true, AuditObjectSSHKey: true,
+	AuditObjectModel: true, AuditObjectStorage: true, AuditObjectProvider: true, AuditObjectKubeCluster: true,
+	AuditObjectSlurmCluster: true, AuditObjectPlugin: true, AuditObjectPluginOverride: true, AuditObjectPullCredential: true,
 	AuditObjectAuditEvent: true,
 }
 

@@ -27,6 +27,7 @@ Never recorded: request bodies and query strings, headers and cookies, tokens, k
 ## When it is recorded
 
 - **Successful writes**: appended in the write's own transaction, committed and rolled back with it.
+- **Writes whose effect is not in the core database**: RPCs to agents, cloud and cluster APIs, files on a node or a storage, the plugin host, `server.yaml` and the server process itself. Once the effect returned and before the request ends, `ok` (2xx) or `failed` (5xx) is appended in a transaction of its own; an effect that completes while the process stops before that append is not recorded. The object is the one the path gives (such as a node, a storage or a plugin).
 - **Refused and failed write requests**: a write route's 4xx is recorded as `refused` and its 5xx as `failed`, with the response's product code. They go through a bounded in-process queue written in a batch at most once a second, rate-limited per actor (the route-level events recorded after successes on write routes not yet covered have ten times the allowance); when the queue is full or an actor is over its rate the event is dropped and counted in the metric `gpuworks_audit_dropped_total{reason}` (`queue_full`, `rate_limited`, `write_failed`, and `invalid` for an event without an actor or action). Unauthenticated requests (401) and cross-origin refusals are not recorded.
 - **Sign-ins and sign-outs**: a successful password or identity-source sign-in records `auth.sign_in`, a sign-out `auth.sign_out`, a change of one's own password `auth.password`. A failed password sign-in is recorded as `refused` only when the username names an account (`INVALID_CREDENTIALS`, `USER_DISABLED`, `ACCOUNT_LOCKED`, `LOGIN_THROTTLED`).
 - **System events**: the first administrator created at startup (`seed`), `gpuworks reset-password` and the experience environment's password changes (`reset_password`), and the trim's anchors (`retention`).
@@ -80,7 +81,7 @@ An outside tool verifies an export by recomputing each line's `hash` with the en
 
 <!-- translation-source-sha256: 60215ecc003bb40a16d6dcb57c3972a5c57cac487a4e6fbbae1f6560c03de872 ## What is recorded -->
 
-<!-- translation-source-sha256: ce4e9352fb1a7d3d6276c9345049d30c449bcb87f485abc7a1b940b3d5e6808e ## When it is recorded -->
+<!-- translation-source-sha256: 9b2ddcb966b3fbda813678516207689fea3b9e24c13b8bd44d09093764ab7b11 ## When it is recorded -->
 
 <!-- translation-source-sha256: 1bd74ff11056bfe85401321eb71b78c8a3ecd3026a6b200d9dcf50805040c1e5 ## Reading -->
 

@@ -635,7 +635,7 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads
 ### audit_routes_pending（初值 227，2026-12-05）
 
 意图：核心的每条带动作的写路由在写入成功时，于写入的同一个事务里追加恰好一条审计事件（ADR 0104 决策 2）；还没有做到的路由列在一份只减不增的清单里，第 3 步结束时为 0。
-数的是 `internal/server/api/audit_routes_pending_test.go` 里 `auditRoutesPending` 的条目（每行一个带引号的路由）。契约测试 `TestEveryWriteRouteAppendsAuditEvent` 要求每条写路由恰好在 `auditCases`（有用例）、`auditNoEffect`（不审计，带理由）与这份清单之一里；路由离开清单时在同一个改动里加上它的用例并调低预算。
+数的是 `internal/server/api/audit_routes_pending_test.go` 里 `auditRoutesPending` 的条目（每行一个带引号的路由）。契约测试 `TestEveryWriteRouteAppendsAuditEvent` 要求每条写路由恰好在 `auditCases`（有用例）、`auditNoEffect`（不审计，带理由）、`auditAfterEffect`（效果不在核心库里，事件在效果之后追加，写明效果在哪里）与这份清单之一里；路由离开清单时在同一个改动里加上它的用例并调低预算。
 
 ```sh
 sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pending_test.go | grep -cE '^[[:space:]]+"'
@@ -646,6 +646,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 收紧：平台令牌、API key、优先级类与设置（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`）14 条加上用例，227 → 213。
 收紧：节点改名、标签、调度与重新生成令牌 4 条加上用例，213 → 209。
 收紧：节点的 SSH 凭据（设置、删除）、server 拨号地址与 server 地址、平台 SSH 密钥（导入、轮换）与 MCP 开关 7 条加上用例，209 → 202。
+收紧：效果不在核心库里的 70 条进 `auditAfterEffect`（对 agent 的 RPC、云厂商与集群、插件宿主、`server.yaml` 与 server 进程、数据目录里的文件），已移除、只回 410 的 5 条进 `auditNoEffect`，202 → 127。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 

@@ -23,7 +23,9 @@ import (
 // succeeds, in the write's transaction, naming the route's action, the
 // object, the actor and the tenant. A route either has a case here, or is
 // on one of the closed lists: auditNoEffect (it changes nothing and touches
-// nothing outside the server, decision 4), or auditRoutesPending (not
+// nothing outside the server, decision 4), auditAfterEffect (its effect is
+// outside the core database, so its event follows the effect, decision 3;
+// TestEveryAfterEffectRouteAppendsItsEvent), or auditRoutesPending (not
 // covered yet; the list only shrinks, budget audit_routes_pending).
 
 // auditSentinel is put in every request's query string and headers, and in
@@ -340,6 +342,7 @@ func TestEveryWriteRouteAppendsAuditEvent(t *testing.T) {
 	for name, list := range map[string][]string{
 		"auditCases":         auditKeys(auditCases),
 		"auditNoEffect":      auditKeys(auditNoEffect),
+		"auditAfterEffect":   auditKeys(auditAfterEffect),
 		"auditRoutesPending": auditRoutesPending,
 	} {
 		for _, route := range list {
