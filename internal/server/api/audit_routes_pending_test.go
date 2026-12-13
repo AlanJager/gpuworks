@@ -72,5 +72,4 @@ var auditRoutesPending = []string{
 	"PUT /api/v1/deployments/{id}/tokenize",
 	"PUT /api/v1/deployments/{id}/yield-policy",
 	"PUT /api/v1/providers/{id}",
-	"PUT /api/v1/telemetry/export",
 }

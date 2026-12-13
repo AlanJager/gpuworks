@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // TelemetryService is the export of the gateway's request traces to an
@@ -16,7 +17,8 @@ type TelemetryService interface {
 	Export() dto.TelemetryExport
 	// UpdateExport validates and stores the whole setting and applies it at
 	// once; a refused one is a *TelemetryError.
-	UpdateExport(update dto.TelemetryExportUpdate) (dto.TelemetryExport, error)
+	// a is who changes it.
+	UpdateExport(a store.Audit, update dto.TelemetryExportUpdate) (dto.TelemetryExport, error)
 	// TestExport sends one test span with a draft setting; a draft that is
 	// not valid is a *TelemetryError, a collector that refuses is a result.
 	TestExport(ctx context.Context, update dto.TelemetryExportUpdate) (dto.TelemetryExportTest, error)
@@ -52,7 +54,7 @@ func (a *apiHandlers) putTelemetryExport(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	out, err := a.d.Telemetry.UpdateExport(update)
+	out, err := a.d.Telemetry.UpdateExport(a.audit(r), update)
 	if err != nil {
 		writeTelemetryError(w, err)
 		return

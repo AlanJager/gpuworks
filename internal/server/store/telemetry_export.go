@@ -88,6 +88,17 @@ func (s *Store) SetTelemetryExport(t TelemetryExport) error {
 	return s.SetSetting(SettingTelemetryExport, raw)
 }
 
+// SetTelemetryExportAudited is SetTelemetryExport for a management write:
+// a's event on the setting goes in the same transaction; never the header
+// values.
+func (s *Store) SetTelemetryExportAudited(a Audit, t TelemetryExport) error {
+	raw, err := s.EncodeTelemetryExport(t)
+	if err != nil {
+		return err
+	}
+	return s.SetSettingAudited(a, SettingTelemetryExport, raw)
+}
+
 // EncodeTelemetryExport is the setting's stored value for t, the header
 // values encrypted.
 func (s *Store) EncodeTelemetryExport(t TelemetryExport) (string, error) {

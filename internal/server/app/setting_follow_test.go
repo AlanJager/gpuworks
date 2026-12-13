@@ -203,7 +203,7 @@ func TestTelemetryExportSavedThroughAnotherMemberIsFollowed(t *testing.T) {
 	}
 
 	secret := "Bearer follow"
-	if _, err := svcA.UpdateExport(dto.TelemetryExportUpdate{Enabled: true, Endpoint: sink.server.URL, SampleRatio: ptr(1.0),
+	if _, err := svcA.UpdateExport(testAudit, dto.TelemetryExportUpdate{Enabled: true, Endpoint: sink.server.URL, SampleRatio: ptr(1.0),
 		Headers: []dto.TelemetryHeaderUpdate{{Name: "Authorization", Value: &secret}}}); err != nil {
 		t.Fatal(err)
 	}
@@ -214,7 +214,7 @@ func TestTelemetryExportSavedThroughAnotherMemberIsFollowed(t *testing.T) {
 		t.Fatal("member B does not sample at the saved ratio 1")
 	}
 
-	if _, err := svcA.UpdateExport(dto.TelemetryExportUpdate{Endpoint: sink.server.URL}); err != nil {
+	if _, err := svcA.UpdateExport(testAudit, dto.TelemetryExportUpdate{Endpoint: sink.server.URL}); err != nil {
 		t.Fatal(err)
 	}
 	waitB("off", func(got dto.TelemetryExport) bool { return !got.Status.Active })
@@ -228,7 +228,7 @@ func TestTelemetryExportSavedThroughAnotherMemberIsFollowed(t *testing.T) {
 	})
 
 	// On again; then member B cannot read: it keeps exporting and says why.
-	if _, err := svcA.UpdateExport(dto.TelemetryExportUpdate{Enabled: true, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
+	if _, err := svcA.UpdateExport(testAudit, dto.TelemetryExportUpdate{Enabled: true, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
 		t.Fatal(err)
 	}
 	waitB("on again", func(got dto.TelemetryExport) bool { return got.Status.Active && got.Status.SettingError == "" })

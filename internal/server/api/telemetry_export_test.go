@@ -28,7 +28,7 @@ type fakeTelemetry struct {
 
 func (f *fakeTelemetry) Export() dto.TelemetryExport { return f.export }
 
-func (f *fakeTelemetry) UpdateExport(u dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
+func (f *fakeTelemetry) UpdateExport(_ store.Audit, u dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
 	f.updates = append(f.updates, u)
 	return f.export, f.updateErr
 }

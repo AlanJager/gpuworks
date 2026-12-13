@@ -587,6 +587,10 @@ var auditCases = map[string]auditCase{
 		obj := rig.userTemplate(t, "acme/custom", "first", "second")
 		return rig.request(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fcustom&spec=second", ""), obj
 	}},
+	"PUT /api/v1/telemetry/export": {deps: withStoreTelemetry, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPut, "/api/v1/telemetry/export", `{"enabled":false,"endpoint":"http://collector.example:4318","headers":[{"name":"Authorization","value":"`+auditSentinel+`"}]}`),
+			settingObject(store.SettingTelemetryExport.String())
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1068,3 +1072,22 @@ func (r *auditRig) userTemplate(t *testing.T, model string, specs ...string) sto
 	}
 	return store.AuditObject{Kind: store.AuditObjectInferenceTemplate, ID: fmt.Sprint(row.ID), Name: model}
 }
+
+// storeTelemetry saves the export setting as the app's service does,
+// without an exporter.
+type storeTelemetry struct {
+	fakeTelemetry
+	st *store.Store
+}
+
+func (s *storeTelemetry) UpdateExport(a store.Audit, u dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
+	headers := make([]store.TelemetryHeader, 0, len(u.Headers))
+	for _, h := range u.Headers {
+		if h.Value != nil {
+			headers = append(headers, store.TelemetryHeader{Name: h.Name, Value: *h.Value})
+		}
+	}
+	return dto.TelemetryExport{}, s.st.SetTelemetryExportAudited(a, store.TelemetryExport{Enabled: u.Enabled, Endpoint: u.Endpoint, Headers: headers})
+}
+
+func withStoreTelemetry(_ *testing.T, d *Deps) { d.Telemetry = &storeTelemetry{st: d.Store} }

@@ -84,7 +84,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("round %d: save through member %d: %v", round, w, err)
 		}
 		enabled := round%2 == 1
-		if _, err := members[w].tel.UpdateExport(dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
+		if _, err := members[w].tel.UpdateExport(testAudit, dto.TelemetryExportUpdate{Enabled: enabled, Endpoint: sink.server.URL, SampleRatio: ptr(1.0)}); err != nil {
 			t.Fatalf("round %d: telemetry save through member %d: %v", round, w, err)
 		}
 		match := "registry-" + string(rune('a'+round)) + ".example"

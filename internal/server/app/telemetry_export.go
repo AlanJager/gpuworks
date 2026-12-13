@@ -163,13 +163,16 @@ func unixMS(at time.Time) *int64 {
 	return &ms
 }
 
-func (t *telemetryService) UpdateExport(update dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
+func (t *telemetryService) UpdateExport(a store.Audit, update dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
 	t.updateMu.Lock()
 	next, _, err := t.resolve(update, update.Enabled)
 	if err == nil {
-		// Validated above; saving configures the exporter (configure).
+		// Validated above; saving configures the exporter (configure), with
+		// a's event on the setting in the row's transaction.
 		ctx, cancel := context.WithTimeout(context.Background(), telemetrySaveTimeout)
-		err = t.setting.Save(ctx, telemetrySetting{export: next})
+		err = t.setting.SaveWith(ctx, telemetrySetting{export: next}, func(ctx context.Context, key, raw string) error {
+			return t.store.SaveSettingRowAudited(ctx, a, key, raw)
+		})
 		cancel()
 	}
 	t.updateMu.Unlock()
