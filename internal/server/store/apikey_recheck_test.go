@@ -69,7 +69,7 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	if err := a.InTenant(DefaultTenantID).SetAPIKeyScope(auth.PrefixOf(scoped), APIKeyScope{Restricted: true, DeploymentIDs: []uint{first}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.DisableUser(owner.ID); err != nil {
+	if _, err := a.DisableUser(testAudit, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Inside the recheck interval B still serves what it verified.

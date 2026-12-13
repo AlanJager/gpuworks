@@ -87,7 +87,7 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 		}
 	}
 	// Revoking every key of tenant 2's account leaves tenant 1's.
-	if _, n, err := second.RevokeUserAPIKeys(carol.ID); err != nil || n != 1 {
+	if _, n, err := second.RevokeUserAPIKeys(testAudit, carol.ID); err != nil || n != 1 {
 		t.Fatalf("revoking carol's keys = %d, %v", n, err)
 	}
 	if _, err := st.ResolveAPIKey(carolKey); !errors.Is(err, ErrInvalidAPIKey) {

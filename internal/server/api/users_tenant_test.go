@@ -53,7 +53,7 @@ func newUsersTenantRig(t *testing.T) usersTenantRig {
 		user   uint
 		into   *uint
 	}{{2, rig.worker.ID, &rig.workerLink}, {store.DefaultTenantID, rig.alice.ID, &rig.aliceLink}} {
-		link, err := st.InTenant(l.tenant).LinkIdentity(l.user, "acme", "corp:"+itoa(l.user))
+		link, err := st.InTenant(l.tenant).LinkIdentity(testAudit, l.user, "acme", "corp:"+itoa(l.user))
 		if err != nil {
 			t.Fatal(err)
 		}

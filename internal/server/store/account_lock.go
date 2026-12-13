@@ -15,14 +15,14 @@ import (
 // ErrLockUntilInvalid; a missing account is ErrNotFound, and the last local
 // administrator who can sign in is ErrLastLocalAdmin. Locking a locked
 // account replaces its reason and end; a disable stays as it is.
-func (t *TenantStore) LockUser(id uint, reason string, until *time.Time) (*User, error) {
+func (t *TenantStore) LockUser(a Audit, id uint, reason string, until *time.Time) (*User, error) {
 	until = utcTime(until)
 	if err := checkLock(reason, until, time.Now().UTC()); err != nil {
 		return nil, err
 	}
 	// Checked again against the time the write takes place: an end that
 	// passed while the write waited for the writer is refused, not written.
-	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) {
+	return t.changeUser(a, id, func(tx *gorm.DB, u *User) (accountChange, error) {
 		return t.lockUserTx(tx, u, reason, until, time.Now().UTC())
 	})
 }
@@ -30,8 +30,8 @@ func (t *TenantStore) LockUser(id uint, reason string, until *time.Time) (*User,
 // UnlockUser unlocks the tenant's account id; an account that is not
 // locked is left as it is, and a disable stays. A missing account is
 // ErrNotFound.
-func (t *TenantStore) UnlockUser(id uint) (*User, error) {
-	return t.changeUser(id, func(tx *gorm.DB, u *User) (accountChange, error) {
+func (t *TenantStore) UnlockUser(a Audit, id uint) (*User, error) {
+	return t.changeUser(a, id, func(tx *gorm.DB, u *User) (accountChange, error) {
 		return t.unlockUserTx(tx, u, time.Now().UTC())
 	})
 }
@@ -42,7 +42,7 @@ func (t *TenantStore) UnlockUser(id uint) (*User, error) {
 // process's cache and announced, as RevokeAPIKey does for one; other
 // processes stop serving them within their caches' TTL. A missing account
 // is ErrNotFound. The account's state does not change.
-func (t *TenantStore) RevokeUserAPIKeys(id uint) (*User, int, error) {
+func (t *TenantStore) RevokeUserAPIKeys(a Audit, id uint) (*User, int, error) {
 	var out User
 	var prefixes []string
 	err := t.db().Transaction(func(tx *gorm.DB) error {
@@ -52,12 +52,14 @@ func (t *TenantStore) RevokeUserAPIKeys(id uint) (*User, int, error) {
 		if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Pluck("prefix", &prefixes).Error; err != nil {
 			return err
 		}
-		if len(prefixes) == 0 {
-			return nil
+		if len(prefixes) > 0 {
+			if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Update("revoked_at", time.Now().UTC()).Error; err != nil {
+				return err
+			}
 		}
-		return t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Update("revoked_at", time.Now().UTC()).Error
+		return t.s.recordAudit(tx, a, userAuditObject(&out))
 	})
-	if err != nil {
+	if err := a.Settle(err); err != nil {
 		return nil, 0, err
 	}
 	for _, prefix := range prefixes {

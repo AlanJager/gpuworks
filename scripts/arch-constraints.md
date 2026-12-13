@@ -632,6 +632,17 @@ CGO_ENABLED=0 go run ./scripts/structcount -dir internal,cmd -measure statereads
 
 `-v` 逐条打印位置。测不到的写法：运行时拼出的列名，以及换了名字的字段；评审按 ADR 0100 决策 7 核对。
 
+### audit_routes_pending（初值 227，2026-12-05）
+
+意图：核心的每条带动作的写路由在写入成功时，于写入的同一个事务里追加恰好一条审计事件（ADR 0104 决策 2）；还没有做到的路由列在一份只减不增的清单里，第 3 步结束时为 0。
+数的是 `internal/server/api/audit_routes_pending_test.go` 里 `auditRoutesPending` 的条目（每行一个带引号的路由）。契约测试 `TestEveryWriteRouteAppendsAuditEvent` 要求每条写路由恰好在 `auditCases`（有用例）、`auditNoEffect`（不审计，带理由）与这份清单之一里；路由离开清单时在同一个改动里加上它的用例并调低预算。
+
+```sh
+sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pending_test.go | grep -cE '^[[:space:]]+"'
+```
+
+初值：248 条带动作的写路由里，用户组 7 条有用例，`auditNoEffect` 14 条，其余 227 条待覆盖。
+
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 
 意图：凭证还不带租户时，按凭证读出它的账号一律在默认租户里读，并把租户谓词写出来（ADR 0094 决策 4）；这样的地方只减不增。

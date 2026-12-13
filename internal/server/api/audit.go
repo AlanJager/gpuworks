@@ -1,0 +1,89 @@
+package api
+
+import (
+	"context"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// auditMarkKey carries the request's store.AuditMark, set by managementAuth.
+type auditMarkKey struct{}
+
+// withAuditMark is r with a new audit mark.
+func withAuditMark(r *http.Request) (*http.Request, *store.AuditMark) {
+	m := store.NewAuditMark()
+	return r.WithContext(context.WithValue(r.Context(), auditMarkKey{}, m)), m
+}
+
+func auditMarkOf(r *http.Request) *store.AuditMark {
+	m, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
+	return m
+}
+
+// routeActionName is the action of the core route r was routed to (ADR
+// 0101): the name coreRouteActions gives its method and full pattern.
+// Empty for a route without an action.
+func routeActionName(r *http.Request) string {
+	rctx := chi.RouteContext(r.Context())
+	if rctx == nil {
+		return ""
+	}
+	if act, ok := coreRouteAction(r.Method, rctx.RoutePattern()); ok {
+		return act.Name()
+	}
+	return ""
+}
+
+// audit is the store.Audit of the management request r (ADR 0104 decision
+// 2): who the identity managementAuth resolved is, the route's action, the
+// request id the access log names the request by, the client address as
+// the trusted proxies say (the login throttle's and the access log's
+// auth.ProxyTrust.ClientAddr), the socket peer when it differs, and the
+// credential's reference (identity.credentialRef, the access log's
+// credential). A request the assistant sends for its user is on behalf of
+// the assistant.
+func (a *apiHandlers) audit(r *http.Request) store.Audit {
+	return a.auditAs(r, routeActionName(r))
+}
+
+// auditAs is audit with action in place of the route's.
+func (a *apiHandlers) auditAs(r *http.Request, action string) store.Audit {
+	id, _ := r.Context().Value(identityKey{}).(identity)
+	out := store.Audit{
+		Tenant:      store.TenantID(id.claims.TenantID),
+		ActorKind:   store.AuditActorSession,
+		ActorUserID: id.claims.UserID,
+		ActorName:   id.claims.Username,
+		Action:      action,
+		RequestID:   middleware.GetReqID(r.Context()),
+		Mark:        auditMarkOf(r),
+	}
+	if out.Tenant == 0 {
+		out.Tenant = store.DefaultTenantID
+	}
+	if id.token != nil {
+		out.ActorKind = store.AuditActorPlatformToken
+	}
+	out.ClientAddr, out.PeerAddr = a.clientAndPeer(r)
+	out.CredentialRef = id.credentialRef()
+	if isAssistantRead(r) {
+		out.OnBehalfOf = store.AuditOnBehalfOfAssistant
+	}
+	return out
+}
+
+// clientAndPeer is where r came from as the access log names it: the client
+// (auth.ProxyTrust.ClientAddr) and the socket peer when it is not the client
+// (the request came through a trusted proxy), else "".
+func (a *apiHandlers) clientAndPeer(r *http.Request) (client, peer string) {
+	client = a.sessionPolicy.Proxies.ClientAddr(r)
+	if p := auth.PeerAddr(r); p != client {
+		peer = p
+	}
+	return client, peer
+}

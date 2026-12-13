@@ -35,7 +35,7 @@ func newTenantCredentials(t *testing.T) *tenantCredentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	link, err := tenant.LinkIdentity(u.ID, "acme", "corp:2")
+	link, err := tenant.LinkIdentity(testAudit, u.ID, "acme", "corp:2")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,10 +150,10 @@ func TestTheTenantIsRefusedBeforeItsAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.DisableUser(c.user.ID); err != nil {
+	if _, err := tenant.DisableUser(testAudit, c.user.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.LockUser(locked.ID, LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockUser(testAudit, locked.ID, LockReasonPolicy, nil); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.DisableTenant(context.Background(), 2, LockReasonAdmin); err != nil {

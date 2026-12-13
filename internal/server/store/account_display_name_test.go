@@ -99,7 +99,7 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 		t.Fatalf("a linked account naming itself = %v, want ErrDisplayNameFromIdentitySource", err)
 	}
 
-	if _, err := first.LinkIdentity(local.ID, "acme", "corp:11"); err != nil {
+	if _, err := first.LinkIdentity(testAudit, local.ID, "acme", "corp:11"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.SetOwnDisplayName(local.ID, "Lucy L"); !errors.Is(err, ErrDisplayNameFromIdentitySource) {
@@ -151,7 +151,7 @@ func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := first.LinkIdentity(admin.ID, "acme", "corp:1"); err != nil {
+	if _, err := first.LinkIdentity(testAudit, admin.ID, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := first.SetLinkedAccountDisplayName("acme", "corp:1", "Not the admin"); !errors.Is(err, ErrProtectedAccount) {

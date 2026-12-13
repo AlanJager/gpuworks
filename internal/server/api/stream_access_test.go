@@ -58,7 +58,7 @@ func TestManagementStreamAccessTellsRefusalFromUnchecked(t *testing.T) {
 	if err := rig.st.DB().Where("username = ?", "stream-disabled").First(&u).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.DisableUser(u.ID); err != nil {
+	if _, err := rig.st.DisableUser(testAudit, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	goneClaims, err := rig.signer.Verify(gone)

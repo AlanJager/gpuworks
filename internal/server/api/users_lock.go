@@ -31,7 +31,7 @@ func (a *apiHandlers) lockUser(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	u, err := tenant.LockUser(id, req.Reason, req.Until)
+	u, err := tenant.LockUser(a.audit(r), id, req.Reason, req.Until)
 	switch {
 	case errors.Is(err, store.ErrStateReasonInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorStateReasonInvalid,
@@ -60,7 +60,7 @@ func (a *apiHandlers) unlockUser(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	u, err := tenant.UnlockUser(id)
+	u, err := tenant.UnlockUser(a.audit(r), id)
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
@@ -79,7 +79,7 @@ func (a *apiHandlers) revokeUserAPIKeys(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	u, n, err := tenant.RevokeUserAPIKeys(id)
+	u, n, err := tenant.RevokeUserAPIKeys(a.audit(r), id)
 	if writeAccountWriteError(w, id, err) {
 		return
 	}

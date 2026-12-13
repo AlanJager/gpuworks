@@ -79,7 +79,7 @@ func TestResolveAPIKeyRefusedCredentialsAreErrInvalidAPIKey(t *testing.T) {
 	if _, err := st.ResolveAPIKey(key); err != nil {
 		t.Fatalf("valid key before the disable: %v", err)
 	}
-	if _, err := st.DisableUser(owner.ID); err != nil {
+	if _, err := st.DisableUser(testAudit, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ResolveAPIKey(key); !errors.Is(err, ErrInvalidAPIKey) {

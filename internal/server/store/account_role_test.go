@@ -108,7 +108,7 @@ func TestGrantAndRevokeAdminInAnotherTenant(t *testing.T) {
 		t.Fatalf("a second grant = %+v, %v; want the account as it is", again, err)
 	}
 
-	if _, err := tenant.DisableUser(rig.worker.ID); err != nil {
+	if _, err := tenant.DisableUser(testAudit, rig.worker.ID); err != nil {
 		t.Fatal(err)
 	}
 	revoked, err := tenant.RevokeAdmin(rig.worker.ID)
@@ -118,7 +118,7 @@ func TestGrantAndRevokeAdminInAnotherTenant(t *testing.T) {
 	if ev := <-sub.C(); ev.Key != strconv.FormatUint(uint64(rig.worker.ID), 10) || ev.Reason != "role-changed" {
 		t.Fatalf("event after the revoke = %+v", ev)
 	}
-	if _, err := tenant.EnableUser(rig.worker.ID); err != nil {
+	if _, err := tenant.EnableUser(testAudit, rig.worker.ID); err != nil {
 		t.Fatal(err)
 	}
 	if token, key := rig.roles(t); token != memberRole || key != memberRole {

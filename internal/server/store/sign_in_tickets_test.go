@@ -184,13 +184,13 @@ func TestSignInTicketsRefuseDisabledAccountsAndAreSwept(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DisableUser(u.ID); err != nil {
+	if _, err := st.DisableUser(testAudit, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RedeemSignInTicket(ticket, "acme", testHandle); !errors.Is(err, ErrUserDisabled) {
 		t.Fatalf("a disabled account's ticket = %v, want ErrUserDisabled", err)
 	}
-	if _, err := st.EnableUser(u.ID); err != nil {
+	if _, err := st.EnableUser(testAudit, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {

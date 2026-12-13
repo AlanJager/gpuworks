@@ -132,12 +132,12 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).LockUser(dora.ID, store.LockReasonAdmin, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).LockUser(testAudit, dora.ID, store.LockReasonAdmin, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertRefusal(t, check(full), benchexec.CredentialAccountLocked)
 	assertGatewayAgrees(t, router, full, false)
-	if _, err := st.DisableUser(dora.ID); err != nil {
+	if _, err := st.DisableUser(testAudit, dora.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertRefusal(t, check(full), benchexec.CredentialAccountDisabled)

@@ -3,6 +3,9 @@ package app
 import (
 	"bufio"
 	"bytes"
+	"crypto/rand"
+	"encoding/binary"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -45,9 +48,10 @@ func accessLogHandlerFor(log *slog.Logger, dataDir string, next http.Handler) ht
 // management write as proxies say (auth.ProxyTrust.ClientAddr, the address
 // the login throttle uses), so the write can be traced to who sent it.
 func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust, next http.Handler) http.Handler {
+	ids := newRequestIDs()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
-		requestID := "r" + strconv.FormatUint(middleware.NextRequestID(), 10)
+		requestID := ids.next()
 		r.Header.Set("X-Request-ID", requestID)
 		w.Header().Set("X-Request-ID", requestID)
 		params := accessLogParams(r)
@@ -353,4 +357,26 @@ func (w *accessResponseWriter) statusCode() int {
 		return http.StatusOK
 	}
 	return w.status
+}
+
+// requestIDs names the requests of one server start: "r", a prefix drawn at
+// random when the access log is built, "-" and a sequence number. The prefix
+// keeps ids unique across restarts and across the members of a cluster, each
+// counting on its own (ADR 0104 decision 1: an audit event and a held action
+// approved after a restart find their request by it), and the id stays well
+// within the 128 bytes of an extension principal's request_id.
+type requestIDs struct{ prefix string }
+
+func newRequestIDs() requestIDs {
+	var b [4]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		// crypto/rand does not fail on the supported platforms; a clock
+		// prefix still differs between starts.
+		binary.BigEndian.PutUint32(b[:], uint32(time.Now().UnixNano()))
+	}
+	return requestIDs{prefix: "r" + hex.EncodeToString(b[:]) + "-"}
+}
+
+func (ids requestIDs) next() string {
+	return ids.prefix + strconv.FormatUint(middleware.NextRequestID(), 10)
 }

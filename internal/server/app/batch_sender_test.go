@@ -83,7 +83,7 @@ func TestBatchAuthTellsAnUncheckedKeyFromAnInvalidOne(t *testing.T) {
 	}
 	// The key of a disabled account is batch's ErrUserDisabled, not an
 	// invalid key and not a store failure.
-	if _, err := st.DisableUser(owner.ID); err != nil {
+	if _, err := st.DisableUser(testAudit, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := authenticate(request(disabledKey)); !errors.Is(err, batch.ErrUserDisabled) || errors.Is(err, batch.ErrInvalidAPIKey) {

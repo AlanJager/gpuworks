@@ -161,7 +161,7 @@ func TestGatewayRefusesADisabledAccountsKeyWithUserDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.DisableUser(owner.ID); err != nil {
+	if _, err := rig.st.DisableUser(testAudit, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	send := func(handler http.HandlerFunc, method, path, body, key string) *httptest.ResponseRecorder {
@@ -197,7 +197,7 @@ func TestGatewayRefusesADisabledAccountsKeyWithUserDisabled(t *testing.T) {
 	if strings.Contains(logs.String(), "proxy could not check the API key") {
 		t.Fatalf("a refused key was logged as a store failure:\n%s", logs.String())
 	}
-	if _, err := rig.st.EnableUser(owner.ID); err != nil {
+	if _, err := rig.st.EnableUser(testAudit, owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	if rec := chat(key); rec.Code != http.StatusOK {

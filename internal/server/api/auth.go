@@ -383,6 +383,9 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 				a.setManagementCookie(w, r, cookie.Value, session.AbsoluteExpiresAt)
 			}
 		}
+		// The request's audit mark: the Store marks it once an event of
+		// this request committed (ADR 0104 decision 2).
+		r, _ = withAuditMark(r)
 		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
 	})
 }

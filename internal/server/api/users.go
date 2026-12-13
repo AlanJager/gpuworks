@@ -175,9 +175,9 @@ func (a *apiHandlers) setUserDisabled(w http.ResponseWriter, r *http.Request, di
 		err error
 	)
 	if disabled {
-		u, err = tenant.DisableUser(id)
+		u, err = tenant.DisableUser(a.audit(r), id)
 	} else {
-		u, err = tenant.EnableUser(id)
+		u, err = tenant.EnableUser(a.audit(r), id)
 	}
 	if writeAccountWriteError(w, id, err) {
 		return
@@ -253,7 +253,7 @@ func (a *apiHandlers) linkUserIdentity(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	row, err := tenant.LinkIdentity(id, req.Source, req.Subject)
+	row, err := tenant.LinkIdentity(a.audit(r), id, req.Source, req.Subject)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorUserNotFound, "no account has this id", map[string]any{"id": id})
@@ -289,7 +289,7 @@ func (a *apiHandlers) unlinkUserIdentity(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
-	removed, err := tenant.UnlinkIdentity(id, identityID)
+	removed, err := tenant.UnlinkIdentity(a.audit(r), id, identityID)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorExternalIdentityNotFound,

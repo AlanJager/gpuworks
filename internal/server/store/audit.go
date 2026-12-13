@@ -1,0 +1,198 @@
+package store
+
+import (
+	"strconv"
+	"sync"
+	"time"
+
+	"gorm.io/gorm"
+)
+
+// Audit is who makes a management write and how it reached the server (ADR
+// 0104 decision 2): the api builds it from the request (the identity
+// managementAuth resolved, the route's action, the request id, the client
+// address and the credential reference) and passes it as the first argument
+// of the Store method that writes, which appends one event per object the
+// request names in the write's own transaction (recordAudit). The internal
+// paths (controller, reconcile, scheduling) never take one: they share the
+// unexported transaction functions, so an internal write is never recorded
+// as a management write, and a management entry cannot forget its event
+// without failing to compile.
+type Audit struct {
+	// Tenant is the caller's tenant: where an event goes whose object does
+	// not name one (a refusal before any object was resolved).
+	Tenant TenantID
+	// ActorKind is one of the AuditActor values; ActorUserID the acting user
+	// (0 for system and extension events); ActorName the user's name, or the
+	// system source's or extension's.
+	ActorKind   string
+	ActorUserID uint
+	ActorName   string
+	// OnBehalfOf is the agent that sent the request for the user: an
+	// extension id, AuditOnBehalfOfAssistant or AuditOnBehalfOfMCP; empty
+	// when the user sent it.
+	OnBehalfOf string
+	// Action is the route's action (ADR 0101), an audit-only name, or an
+	// extension's.
+	Action string
+	// RequestID is the request's id; empty for system events.
+	RequestID string
+	// ClientAddr, PeerAddr and CredentialRef are where the request came from
+	// and with which credential, as the access log names them; PeerAddr is
+	// empty unless it differs from ClientAddr.
+	ClientAddr, PeerAddr, CredentialRef string
+	// Mark is the request's mark (AuditMark), set once an event of this
+	// request committed; nil outside a request.
+	Mark *AuditMark
+}
+
+// AuditObject is what an event is about: its kind (lower_snake, one of the
+// AuditObject kinds), its stable id as text and its name then. Tenant is
+// the object's tenant when the object is tenant data that stores one (an
+// account); zero means platform data, or tenant data whose table carries no
+// tenant yet, both of which record in the default tenant (ADR 0104
+// decision 1).
+type AuditObject struct {
+	Kind, ID, Name string
+	Tenant         TenantID
+}
+
+// The object kinds of audit events: a closed set (ADR 0104 decision 1).
+const (
+	AuditObjectUser          = "user"
+	AuditObjectIdentity      = "user_identity"
+	AuditObjectPlatformToken = "platform_token"
+	AuditObjectAPIKey        = "api_key"
+	AuditObjectSession       = "management_session"
+	AuditObjectNode          = "node"
+	AuditObjectDeployment    = "deployment"
+	AuditObjectSetting       = "setting"
+)
+
+// auditObjectKinds is the closed set recordAudit accepts.
+var auditObjectKinds = map[string]bool{
+	AuditObjectUser: true, AuditObjectIdentity: true, AuditObjectPlatformToken: true, AuditObjectAPIKey: true,
+	AuditObjectSession: true, AuditObjectNode: true, AuditObjectDeployment: true, AuditObjectSetting: true,
+	AuditObjectAuditEvent: true,
+}
+
+// AuditObjectID is the text of a numeric object id.
+func AuditObjectID(id uint) string { return strconv.FormatUint(uint64(id), 10) }
+
+// AuditMark is a request's record of its events: the Store marks it once the
+// transaction that appended an event committed. After a write route answered
+// 2xx, a mark without an event means the write path appended none; the
+// middleware then appends a route-level event so the write is not without
+// one (ADR 0104 decision 3).
+type AuditMark struct {
+	mu                 sync.Mutex
+	pending, committed int
+}
+
+// NewAuditMark is the mark of a new request.
+func NewAuditMark() *AuditMark { return &AuditMark{} }
+
+// Committed is how many events of the request committed.
+func (m *AuditMark) Committed() int {
+	if m == nil {
+		return 0
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.committed
+}
+
+func (m *AuditMark) appended() {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	m.pending++
+	m.mu.Unlock()
+}
+
+// settled moves the events appended since the last call to committed when
+// the transaction committed (err nil), and forgets them when it did not.
+func (m *AuditMark) settled(err error) {
+	if m == nil {
+		return
+	}
+	m.mu.Lock()
+	if err == nil {
+		m.committed += m.pending
+	}
+	m.pending = 0
+	m.mu.Unlock()
+}
+
+// Settle ends a transaction that recorded a's events: with err nil it
+// committed and the events count for the request. Every Store method that
+// calls recordAudit returns through it.
+func (a Audit) Settle(err error) error {
+	a.Mark.settled(err)
+	return err
+}
+
+// SystemAudit is the Audit of the platform acting from a closed source (ADR
+// 0104 decision 4: automation, reset_password, seed, plugin_maintenance,
+// held_actions, retention) in the default tenant, with no request.
+func SystemAudit(source, action string) Audit {
+	return Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSystem, ActorName: source, Action: action}
+}
+
+// recordAudit appends the ok event of a's write on obj in tx, the write's own
+// transaction: the write and its event commit or roll back together (ADR
+// 0104 decision 2). It is the only way a management write records itself.
+func (s *Store) recordAudit(tx *gorm.DB, a Audit, obj AuditObject) error {
+	if obj.Kind != "" && !auditObjectKinds[obj.Kind] {
+		return errAuditRowInvalid
+	}
+	row := a.row(obj, AuditResultOK, "")
+	if err := appendAuditEvent(tx, s, row); err != nil {
+		return err
+	}
+	a.Mark.appended()
+	return nil
+}
+
+// row is the event of a on obj with result and code, appended now.
+func (a Audit) row(obj AuditObject, result, code string) *AuditEvent {
+	return a.rowAt(time.Now().UTC(), obj, result, code)
+}
+
+func (a Audit) rowAt(at time.Time, obj AuditObject, result, code string) *AuditEvent {
+	tenant := obj.Tenant
+	if tenant == 0 {
+		tenant = DefaultTenantID
+		if obj.Kind == "" && a.Tenant != 0 {
+			tenant = a.Tenant
+		}
+	}
+	row := &AuditEvent{
+		At: at.UTC().UnixMilli(), TenantID: tenant, ActorKind: a.ActorKind, ActorName: a.ActorName,
+		OnBehalfOf: nonEmpty(a.OnBehalfOf), Action: a.Action, Result: result, Code: nonEmpty(code),
+		ObjectKind: nonEmpty(obj.Kind), ObjectID: nonEmpty(obj.ID), ObjectName: nonEmpty(obj.Name),
+		RequestID: nonEmpty(a.RequestID), ClientAddr: nonEmpty(a.ClientAddr), PeerAddr: nonEmpty(a.PeerAddr),
+		CredentialRef: nonEmpty(a.CredentialRef),
+	}
+	if a.ActorUserID != 0 {
+		id := a.ActorUserID
+		row.ActorUserID = &id
+	}
+	return row
+}
+
+// nonEmpty is s as a nullable column: NULL when empty (ADR 0104 decision 9:
+// "empty" in the ADR is NULL, never the empty string).
+func nonEmpty(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+// userAuditObject is the account u as an audit object: its id, its username
+// then, in its tenant.
+func userAuditObject(u *User) AuditObject {
+	return AuditObject{Kind: AuditObjectUser, ID: AuditObjectID(u.ID), Name: u.Username, Tenant: u.TenantID}
+}

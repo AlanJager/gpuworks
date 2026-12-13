@@ -101,7 +101,7 @@ func TestAConnectorSetsTheDisplayName(t *testing.T) {
 	if err := e.Store().DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().LinkIdentity(admin.ID, "acme", "boss"); err != nil {
+	if _, err := e.Store().LinkIdentity(testAudit, admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
 	// An administrator an administrator named keeps the name through a sync

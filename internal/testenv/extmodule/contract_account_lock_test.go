@@ -28,7 +28,7 @@ func TestAModuleLocksOnlyOrdinaryAccountsOfItsSource(t *testing.T) {
 	if err := e.Store().DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().LinkIdentity(admin.ID, "acme", "boss"); err != nil {
+	if _, err := e.Store().LinkIdentity(testAudit, admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
 	acc := m.accounts
@@ -105,7 +105,7 @@ func TestAModuleLocksOnlyOrdinaryAccountsOfItsSource(t *testing.T) {
 
 	// A lock an administrator wrote is the administrator's: the module can
 	// neither lift it nor replace it with its own.
-	if _, err := e.Store().InTenant(store.DefaultTenantID).LockUser(erin.ID, store.LockReasonAdmin, nil); err != nil {
+	if _, err := e.Store().InTenant(store.DefaultTenantID).LockUser(testAudit, erin.ID, store.LockReasonAdmin, nil); err != nil {
 		t.Fatal(err)
 	}
 	isAdminLock := func(err error) bool {
@@ -121,7 +121,7 @@ func TestAModuleLocksOnlyOrdinaryAccountsOfItsSource(t *testing.T) {
 	if got, err := e.Store().UserByID(erin.ID); err != nil || store.AccountStateOf(got, time.Now().UTC()).Lock.Reason != store.LockReasonAdmin {
 		t.Fatalf("erin after the module's attempts = %+v %v", got, err)
 	}
-	if _, err := e.Store().InTenant(store.DefaultTenantID).UnlockUser(erin.ID); err != nil {
+	if _, err := e.Store().InTenant(store.DefaultTenantID).UnlockUser(testAudit, erin.ID); err != nil {
 		t.Fatal(err)
 	}
 	c = erinBrowser(t)

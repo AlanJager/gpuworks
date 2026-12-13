@@ -466,6 +466,12 @@ measure() {
     fi
     rm -f "$sr_err"
     ;;
+  audit_routes_pending)
+    # ADR 0104 decision 2: the write routes that do not append their audit
+    # event yet, one quoted route per line of auditRoutesPending.
+    sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pending_test.go \
+      | grep -cE '^[[:space:]]+"' || true
+    ;;
   store_credential_owner_reads)
     # ADR 0094 decision 4: the account behind a credential read in the
     # default tenant because the credential does not store its tenant. Every

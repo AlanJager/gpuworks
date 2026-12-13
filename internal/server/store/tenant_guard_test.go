@@ -182,7 +182,7 @@ func TestTenantGuardPassesTheAccountMethodsInASecondTenant(t *testing.T) {
 	if _, err := second.FindUserByIdentity("acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.LinkIdentity(carol.ID, "acme", "corp:10"); err != nil {
+	if _, err := second.LinkIdentity(testAudit, carol.ID, "acme", "corp:10"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := second.AccountsBySource("acme", 0, 10); err != nil {
@@ -197,7 +197,7 @@ func TestTenantGuardPassesTheAccountMethodsInASecondTenant(t *testing.T) {
 	if _, err := second.EnableLinkedAccount("acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.UnlinkIdentity(carol.ID, link.ID); err != nil {
+	if _, err := second.UnlinkIdentity(testAudit, carol.ID, link.ID); err != nil {
 		t.Fatal(err)
 	}
 }

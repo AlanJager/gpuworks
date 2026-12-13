@@ -193,7 +193,7 @@ func TestMeSaysWhetherTheAccountNamesItself(t *testing.T) {
 		t.Fatalf("me with a platform token = %s, want %s", rec.Body, wantMe("Mia", false))
 	}
 
-	if _, err := rig.st.LinkIdentity(user.ID, "acme", "corp:1"); err != nil {
+	if _, err := rig.st.LinkIdentity(testAudit, user.ID, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
 	if rec := rig.do(member, http.MethodGet, "/api/v1/auth/me", ""); strings.TrimSpace(rec.Body.String()) != wantMe("Mia", false) {

@@ -412,3 +412,67 @@ func TestAuditChainQueryPlans(t *testing.T) {
 		}
 	}
 }
+
+// testAudit is the Audit store tests write with: an administrator's session
+// in the default tenant.
+var testAudit = Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSession, ActorUserID: 1, ActorName: "admin", Action: "users.manage", RequestID: "rtest-1"}
+
+// A request's mark counts an event only once its transaction committed: a
+// rolled back write leaves the mark empty, and a later committed one counts.
+func TestAuditMarkCountsCommittedEvents(t *testing.T) {
+	s := newTestStore(t)
+	u := &User{TenantID: DefaultTenantID, Username: "carol", Role: "user"}
+	if err := s.DB().Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	a := testAudit
+	a.Mark = NewAuditMark()
+	if _, err := s.InTenant(DefaultTenantID).LockUser(a, u.ID, "wrong", nil); err == nil {
+		t.Fatal("an invalid lock was accepted")
+	}
+	boom := errors.New("injected")
+	if err := a.Settle(s.db.Transaction(func(tx *gorm.DB) error {
+		if err := s.recordAudit(tx, a, userAuditObject(u)); err != nil {
+			return err
+		}
+		return boom
+	})); !errors.Is(err, boom) {
+		t.Fatal(err)
+	}
+	if a.Mark.Committed() != 0 || len(storedAudit(t, s)) != 0 {
+		t.Fatalf("a rolled back write counts %d events, %d stored", a.Mark.Committed(), len(storedAudit(t, s)))
+	}
+	if _, err := s.InTenant(DefaultTenantID).LockUser(a, u.ID, LockReasonAdmin, nil); err != nil {
+		t.Fatal(err)
+	}
+	if a.Mark.Committed() != 1 {
+		t.Fatalf("a committed write counts %d events", a.Mark.Committed())
+	}
+	ev := storedAudit(t, s)[0]
+	if deref(ev.ObjectKind) != AuditObjectUser || deref(ev.ObjectID) != AuditObjectID(u.ID) || deref(ev.ObjectName) != "carol" || ev.TenantID != DefaultTenantID {
+		t.Fatalf("event %+v", ev)
+	}
+}
+
+// An account of another tenant records its events in its own tenant.
+func TestAuditEventOfAnAccountIsInItsTenant(t *testing.T) {
+	s := newTestStore(t)
+	ensureTestTenant(t, s, 2)
+	u := &User{TenantID: 2, Username: "dave", Role: "user"}
+	if err := s.DB().Create(u).Error; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InTenant(2).DisableUser(testAudit, u.ID); err != nil {
+		t.Fatal(err)
+	}
+	if ev := storedAudit(t, s)[0]; ev.TenantID != 2 {
+		t.Fatalf("event in tenant %d, want 2", ev.TenantID)
+	}
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}

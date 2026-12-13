@@ -235,7 +235,7 @@ func TestACompletionRefusesAWithdrawnSourceAndADisabledAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.Store().DisableUser(u.ID); err != nil {
+	if _, err := e.Store().DisableUser(testAudit, u.ID); err != nil {
 		t.Fatal(err)
 	}
 	status, location, _ = get(t, c, e.URL()+*m.lastURL.Load())
