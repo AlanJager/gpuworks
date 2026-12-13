@@ -872,7 +872,7 @@ The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGT
 
 [Decision record](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
-**Status** Proposed
+**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 proposed (GWKS-455)
 
 ## ADR 0113
 
@@ -1336,7 +1336,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 4244e5eab3c217c74ae8fee29ef36aaf103b40632c9ff885b05a6cd6d71cad4c ## ADR 0110 -->
 
-<!-- translation-source-sha256: 1c21402750c2a44493c5aba5151b2c552988c810dfab13a7fcaf745e67ba1b0e ## ADR 0112 -->
+<!-- translation-source-sha256: 7334dcda7547d1840a558a67c7225757a9a67c2eb8803272d35ef340148cc928 ## ADR 0112 -->
 
 <!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
 
