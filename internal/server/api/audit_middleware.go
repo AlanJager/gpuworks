@@ -80,16 +80,27 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	aw := &auditWriter{ResponseWriter: w}
-	// The compiled extension serving r builds its events from it
-	// (RequestAudit, Host.Audit).
-	r = r.WithContext(context.WithValue(r.Context(), requestAuditKey{}, a.auditAs(r, action)))
-	next.ServeHTTP(aw, r)
+	// The request's mark, and its audit for the compiled extension that
+	// serves it (RequestAudit, Host.Audit).
+	r, _ = withAuditMark(r)
 	audit := a.auditAs(r, action)
+	r = r.WithContext(context.WithValue(r.Context(), requestAuditKey{}, audit))
+	obj := store.AuditObject{ID: routeObjectID(r)}
+	// A handler that panics answers 500 through the recoverer above; it is
+	// recorded as failed before the panic goes on.
+	defer func() {
+		if p := recover(); p != nil {
+			if audit.Mark.Committed() == 0 {
+				a.d.Store.QueueAudit(audit, obj, store.AuditResultFailed, messages.GenericErrorCode(http.StatusInternalServerError))
+			}
+			panic(p)
+		}
+	}()
+	next.ServeHTTP(aw, r)
 	if audit.Mark.Committed() > 0 {
 		return
 	}
 	status := aw.statusCode()
-	obj := store.AuditObject{ID: routeObjectID(r)}
 	switch {
 	case status >= 200 && status < 300:
 		a.d.Store.QueueAudit(audit, obj, store.AuditResultOK, "")

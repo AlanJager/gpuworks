@@ -402,11 +402,10 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 				a.setManagementCookie(w, r, cookie.Value, session.AbsoluteExpiresAt)
 			}
 		}
-		// The request's audit mark: the Store marks it once an event of
-		// this request committed (ADR 0104 decision 2). The audit
-		// middleware records what the write routes refuse or fail, before
-		// the token rules and the action check (decision 3).
-		r, _ = withAuditMark(r)
+		// The audit middleware gives an audited write its mark, which the
+		// Store marks once an event of the request committed (ADR 0104
+		// decision 2), and records what the write routes refuse or fail,
+		// before the token rules and the action check (decision 3).
 		a.auditRequest(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)), next)
 	})
 }

@@ -135,9 +135,11 @@ type AuditEventStats struct {
 const auditStatsSample = 200
 
 // AuditEventStats reads the table's size on the read pool without walking
-// it: only the trim deletes rows, from the oldest by id, so the rows are the
-// ids from the oldest to the head; the bytes are estimated from the newest
-// rows.
+// it: ids are given without gaps (the head's plus one) and only the trim
+// deletes rows, from the oldest by id, so the rows are the ids from the
+// oldest to the head; a row deleted outside the server would make the count
+// high, which verification reports anyway. The bytes are estimated from the
+// newest rows.
 func (s *Store) AuditEventStats(ctx context.Context) (AuditEventStats, error) {
 	var out AuditEventStats
 	db := s.reader().WithContext(ctx)

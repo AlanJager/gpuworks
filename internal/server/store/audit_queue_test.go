@@ -174,3 +174,23 @@ func TestAPIKeyWithARefusedBindingIsNotCreated(t *testing.T) {
 		t.Fatalf("%d events after a refused binding", n)
 	}
 }
+
+// The writes of credentials (an API key, a platform token) record their
+// events in the caller's tenant, not in the default tenant.
+func TestAuditEventsOfCredentialsAreInTheCallersTenant(t *testing.T) {
+	s := newTestStore(t)
+	ensureTestTenant(t, s, 2)
+	a := testAudit
+	a.Tenant = 2
+	if _, _, err := s.InTenant(2).CreatePlatformToken(a, 7, "ci", PlatformTokenRead, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.InTenant(2).CreateScopedAPIKey(a, "client", 7, APIKeyScope{}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, ev := range storedAudit(t, s) {
+		if ev.TenantID != 2 {
+			t.Fatalf("%s event in tenant %d, want 2", deref(ev.ObjectKind), ev.TenantID)
+		}
+	}
+}

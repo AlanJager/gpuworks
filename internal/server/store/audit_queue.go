@@ -79,9 +79,9 @@ func (q *auditQueue) allow(actor string, now time.Time) bool {
 
 // QueueAudit puts the refused or failed event of a with code on obj, or a
 // route-level ok event, on the queue for the next batch (ADR 0104 decision
-// 3). It never blocks and does no I/O: an event over the queue's capacity or
-// its actor's rate is dropped and counted. The event keeps the time it was
-// queued.
+// 3). It never blocks and does no I/O: an event over the queue's capacity,
+// or a refusal or failure over its actor's rate, is dropped and counted. The
+// event keeps the time it was queued.
 func (s *Store) QueueAudit(a Audit, obj AuditObject, result, code string) {
 	row := a.rowAt(time.Now().UTC(), obj, result, code)
 	if validAuditRow(row) != nil {
@@ -95,7 +95,10 @@ func (s *Store) QueueAudit(a Audit, obj AuditObject, result, code string) {
 	case len(q.rows) >= auditQueueCapacity:
 		q.dropped[AuditDropQueueFull]++
 		return
-	case !q.allow(auditActorKey(a), elapsedClock()):
+	case result != AuditResultOK && !q.allow(auditActorKey(a), elapsedClock()):
+		// The rate bounds refusals and failures, which cost the caller
+		// nothing; an ok event follows a write that happened, so its
+		// number is the writes' and only the capacity bounds it.
 		q.dropped[AuditDropRateLimited]++
 		return
 	}

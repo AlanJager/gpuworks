@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/go-chi/chi/v5"
+
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -134,13 +136,25 @@ func TestAuditMiddlewareRecordsAWriteWithoutItsOwnEvent(t *testing.T) {
 		t.Fatalf("event %+v", ev)
 	}
 	assertNoSentinel(t, all)
+	// Route-level events of successes are bounded by the writes, not by
+	// the actor's rate: thirty in a row are all kept.
+	before = len(rig.flushed())
+	for i := 0; i < 30; i++ {
+		if rec := rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`); rec.Code != http.StatusOK {
+			t.Fatalf("mcp settings = %d", rec.Code)
+		}
+	}
+	if got := len(rig.flushed()) - before; got != 30 {
+		t.Fatalf("%d of 30 successful writes recorded", got)
+	}
 	// A write that recorded its own event gets nothing more.
+	before = len(rig.flushed())
 	u := rig.member("carol")
 	if rec := rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/disable", u.ID), ""); rec.Code != http.StatusOK {
 		t.Fatalf("disable = %d", rec.Code)
 	}
-	if got := rig.flushed()[before:]; len(got) != 2 {
-		t.Fatalf("%d events after a write that recorded its own, want 2", len(got))
+	if got := rig.flushed()[before:]; len(got) != 1 {
+		t.Fatalf("%d events after a write that recorded its own, want 1", len(got))
 	}
 }
 
@@ -282,6 +296,32 @@ func (r *auditRig) doFrom(peer, bearer, method, path, body string) *httptest.Res
 	rec := httptest.NewRecorder()
 	r.h.ServeHTTP(rec, req)
 	return rec
+}
+
+// A write whose handler panics answers 500 through the recoverer and is
+// recorded as failed before the panic goes on.
+func TestAuditMiddlewareRecordsAPanickingWrite(t *testing.T) {
+	rig := newAuditRig(t)
+	a := &apiHandlers{d: rig.deps}
+	rctx := chi.NewRouteContext()
+	rctx.RoutePatterns = []string{"/api/v1/nodes/{uuid}"}
+	rctx.URLParams.Add("uuid", "n-1")
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/n-1", nil)
+	req = withIdentity(req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)),
+		identity{claims: auth.Claims{UserID: rig.adminID, Username: "admin", Role: "admin", TenantID: 1}})
+	before := len(rig.flushed())
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Fatal("the panic did not go on")
+			}
+		}()
+		a.auditRequest(httptest.NewRecorder(), req, http.HandlerFunc(func(http.ResponseWriter, *http.Request) { panic("boom") }))
+	}()
+	all := rig.flushed()[before:]
+	if len(all) != 1 || all[0].Result != store.AuditResultFailed || deref(all[0].Code) != "INTERNAL_ERROR" || all[0].Action != auth.ActionNodesDelete.Name() || deref(all[0].ObjectID) != "n-1" {
+		t.Fatalf("events %+v", all)
+	}
 }
 
 // A path parameter that is not UTF-8 is stored as valid UTF-8, so the

@@ -79,6 +79,12 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectAuditEvent:    true,
 }
 
+// callerTenantObjects are the object kinds that are tenant data whose rows
+// do not store a tenant yet (ADR 0094 decision 9: platform tokens): their
+// events go to the caller's tenant, whose own credentials they are, rather
+// than to the default tenant as platform data does.
+var callerTenantObjects = map[string]bool{AuditObjectPlatformToken: true}
+
 // AuditObjectID is the text of a numeric object id.
 func AuditObjectID(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 
@@ -175,7 +181,7 @@ func (a Audit) rowAt(at time.Time, obj AuditObject, result, code string) *AuditE
 	tenant := obj.Tenant
 	if tenant == 0 {
 		tenant = DefaultTenantID
-		if obj.Kind == "" && a.Tenant != 0 {
+		if (obj.Kind == "" || callerTenantObjects[obj.Kind]) && a.Tenant != 0 {
 			tenant = a.Tenant
 		}
 	}
@@ -238,10 +244,10 @@ func platformTokenAuditObject(t *PlatformToken) AuditObject {
 	return AuditObject{Kind: AuditObjectPlatformToken, ID: AuditObjectID(t.ID), Name: t.Name, Tenant: t.TenantID}
 }
 
-// apiKeyAuditObject is key k as an audit object: its prefix, which the
-// console shows, and its name; never the key or its hash.
+// apiKeyAuditObject is key k as an audit object in the key's tenant: its
+// prefix, which the console shows, and its name; never the key or its hash.
 func apiKeyAuditObject(k *APIKey) AuditObject {
-	return AuditObject{Kind: AuditObjectAPIKey, ID: k.Prefix, Name: k.Name}
+	return AuditObject{Kind: AuditObjectAPIKey, ID: k.Prefix, Name: k.Name, Tenant: TenantID(k.TenantID)}
 }
 
 // priorityClassAuditObject is class name as an audit object.
