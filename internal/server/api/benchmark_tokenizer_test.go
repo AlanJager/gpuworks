@@ -493,7 +493,7 @@ func TestCreateBenchmarkTokenizerSourceContract(t *testing.T) {
 		}
 		for i := range runs {
 			if runs[i].State == "pending" || runs[i].State == "running" {
-				if err := f.admission.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(runs[i].ID, "test cleanup"); err != nil {
+				if err := f.admission.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, runs[i].ID, "test cleanup"); err != nil {
 					t.Fatal(err)
 				}
 			}

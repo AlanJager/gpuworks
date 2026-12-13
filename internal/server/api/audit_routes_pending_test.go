@@ -5,7 +5,6 @@ package api
 // route leaves it with its case in auditCases, and the budget
 // audit_routes_pending (scripts/arch-constraints.txt) holds its length.
 var auditRoutesPending = []string{
-	"DELETE /api/v1/benchmarks/{id}",
 	"DELETE /api/v1/deployments/{id}",
 	"DELETE /api/v1/deployments/{id}/schedule/{sid}",
 	"DELETE /api/v1/deployments/{id}/wake-waiting",
@@ -21,8 +20,6 @@ var auditRoutesPending = []string{
 	"POST /api/v1/agent-upgrades/{id}/stop",
 	"POST /api/v1/batches",
 	"POST /api/v1/batches/{id}/cancel",
-	"POST /api/v1/benchmarks",
-	"POST /api/v1/benchmarks/{id}/cancel",
 	"POST /api/v1/deployments",
 	"POST /api/v1/deployments/preflight",
 	"POST /api/v1/deployments/{id}/clone",

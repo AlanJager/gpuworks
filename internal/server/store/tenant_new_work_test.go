@@ -99,7 +99,7 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	refused("a wake", st.OrderWake(r.active, []string{"awake-a"}, false, WakeRecord{Code: EventWakeOrdered}))
 	refused("a whole wake", st.OrderWake(r.active, []string{"awake-a", "awake-b"}, true, WakeRecord{Code: "AUTO_WAKE"}))
 	refused("a batch", tenant.CreateBatch(r.batch("batch_after"), nil))
-	_, err = tenant.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
+	_, err = tenant.CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart)
 	refused("a benchmark run", err)
 
 	deps, err := tenant.ListDeployments()
@@ -146,7 +146,7 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	if err := tenant.CreateBatch(r.batch("batch_after"), nil); err != nil {
 		t.Fatalf("a batch after the enable = %v", err)
 	}
-	if _, err := tenant.CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart); err != nil {
+	if _, err := tenant.CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", Mode: "grid"}, BenchmarkConflictStart); err != nil {
 		t.Fatalf("a benchmark run after the enable = %v", err)
 	}
 	if _, err := tenant.CreateDeploymentWithRequirements(&Deployment{OwnerAccountID: r.owner.ID, ModelID: 1, Name: "new", ServedName: "new", Engine: "vllm", Replicas: 1}, nil); err != nil {

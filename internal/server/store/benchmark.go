@@ -359,3 +359,9 @@ func validBenchmarkTransition(from, to string) bool {
 	}
 	return false
 }
+
+// benchmarkAuditObject is run r as an audit object in the run's tenant,
+// named by its name (ADR 0104 decision 1).
+func benchmarkAuditObject(r *BenchmarkRun) AuditObject {
+	return AuditObject{Kind: AuditObjectBenchmark, ID: AuditObjectID(r.ID), Name: r.Name, Tenant: r.TenantID}
+}

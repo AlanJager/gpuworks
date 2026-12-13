@@ -604,6 +604,29 @@ var auditCases = map[string]auditCase{
 		id := rig.provider(t)
 		return rig.request(http.MethodDelete, "/api/v1/providers/"+id, ""), store.AuditObject{Kind: store.AuditObjectProvider, ID: id, Name: "cloud"}
 	}},
+	// Benchmark runs: named by name.
+	"POST /api/v1/benchmarks": {deps: withBenchmarkGateway, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		node := rig.registeredNode(t)
+		dep, err := rig.st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(&store.Deployment{Name: "managed", ModelID: benchmarkChatModel(t, rig.st, "managed").ID, ServedName: "managed-model", State: "active"}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := rig.st.CreateInstance(&store.Instance{UUID: "managed-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 31000, GPUIndexes: `[0]`}); err != nil {
+			t.Fatal(err)
+		}
+		body := fmt.Sprintf(`{"name":"bench","target_kind":"instance","deployment_id":%d,"load_origin":"server","tokenizer_ref":%q,"dataset":{"kind":"random","input_tokens":8,"output_tokens":4},"mode":"grid","search":{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":1,"warmup_requests":1}}`, dep.ID, benchmarkArtifactTokenizer(t, rig.deps.Benchmarks.ArtifactDir))
+		// The leader's executor runs the run, not the API: it stays pending.
+		rec := rig.request(http.MethodPost, "/api/v1/benchmarks", body)
+		return rec, store.AuditObject{Kind: store.AuditObjectBenchmark, ID: createdID(rec), Name: "bench"}
+	}},
+	"POST /api/v1/benchmarks/{id}/cancel": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		run := rig.benchmark(t, "pending")
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), ""), benchmarkObject(run)
+	}},
+	"DELETE /api/v1/benchmarks/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		run := rig.benchmark(t, "done")
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/benchmarks/%d", run.ID), ""), benchmarkObject(run)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1123,4 +1146,38 @@ func (r *auditRig) provider(t *testing.T) string {
 		t.Fatal(err)
 	}
 	return fmt.Sprint(p.ID)
+}
+
+// benchmark is a run in state measured from the server, created as an
+// internal write.
+func (r *auditRig) benchmark(t *testing.T, state string) *store.BenchmarkRun {
+	run, err := r.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{Name: "bench", TargetKind: "external", BaseURL: "http://bench.example", LoadOrigin: "server", State: state}, store.BenchmarkConflictStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return run
+}
+
+func benchmarkObject(run *store.BenchmarkRun) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectBenchmark, ID: fmt.Sprint(run.ID), Name: run.Name}
+}
+
+// withBenchmarkGateway runs server benchmarks against a gateway that
+// refuses every request permanently, so a run ends at once.
+func withBenchmarkGateway(t *testing.T, d *Deps) {
+	gateway := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = w.Write([]byte(`{"error":{"message":"refused","type":"invalid_request_error"}}`))
+	}))
+	t.Cleanup(gateway.Close)
+	box, err := auth.NewSecretbox("audit-benchmark")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.AISecretbox = box
+	d.Outside = OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}
+	d.Server = StaticServerSettings{Loopback: gateway.URL}
+	// A server-origin run takes only a tokenizer the server keeps.
+	d.Benchmarks.ArtifactDir = benchmarkArtifactDir(t)
 }

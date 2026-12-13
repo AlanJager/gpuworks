@@ -287,7 +287,7 @@ func TestManagedBenchmarkKeepsServerOriginAndTargetInstance(t *testing.T) {
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	h.createBenchmark(rec, req)
+	h.createBenchmark(rec, asAdminOn(req, "/api/v1/benchmarks"))
 	if rec.Code != http.StatusAccepted {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -447,7 +447,7 @@ func TestCancelAgentBenchmarkRequiresExecutionAcknowledgement(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: tc.name, LoadOrigin: "agent-1", State: "running"}, store.BenchmarkConflictStart)
+			run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{Name: tc.name, LoadOrigin: "agent-1", State: "running"}, store.BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -505,7 +505,7 @@ func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{
 		Name: "grid summary", LoadOrigin: "server", State: "done", Mode: "grid",
 		Verdict: `{"kind":"grid_done","best_point_seq":2}`,
 	}, store.BenchmarkConflictStart)
@@ -742,9 +742,9 @@ func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
 	if err := os.WriteFile(artifact, []byte("detail"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	done, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "done"}, store.BenchmarkConflictStart)
+	done, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{LoadOrigin: "server", State: "done"}, store.BenchmarkConflictStart)
 	_ = st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: done.ID, Seq: 1, DetailPath: artifact})
-	active, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
+	active, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	signer, _ := auth.NewTokenSigner("benchmark-delete-api", time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	h := Router(Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, Bus: bus.New(), AuthSigner: signer, Benchmarks: BenchmarkHooks{ArtifactDir: dir}})

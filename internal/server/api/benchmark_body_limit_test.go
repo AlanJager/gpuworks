@@ -82,7 +82,7 @@ func TestBenchmarkCreateReadsABodyJustOverTheGeneralLimit(t *testing.T) {
 	pad := strings.Repeat("x", (1<<20)+1024)
 	body := fmt.Sprintf(`{"name":"just-over","deployment_id":424242,"dataset":{"kind":"imported","samples":[{"messages":[{"role":"user","content":%q}]}]}}`, pad)
 	rec := httptest.NewRecorder()
-	h.createBenchmark(rec, httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body)))
+	h.createBenchmark(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body)), "/api/v1/benchmarks"))
 	if rec.Code == http.StatusRequestEntityTooLarge || strings.Contains(rec.Body.String(), `"field":"body"`) {
 		t.Fatalf("a create of %d bytes = %d %.300s", len(body), rec.Code, rec.Body)
 	}

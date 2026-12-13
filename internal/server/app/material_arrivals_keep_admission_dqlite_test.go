@@ -186,7 +186,7 @@ func TestNativeUnmanagedTokenizerRunsAndNewMaterialCloseNoSource(t *testing.T) {
 		t.Fatal(err)
 	}
 	run := store.BenchmarkRun{Name: "typed server path", LoadOrigin: "server", TokenizerRef: outside, State: "pending"}
-	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
 

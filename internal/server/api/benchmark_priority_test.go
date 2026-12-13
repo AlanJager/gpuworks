@@ -54,6 +54,13 @@ func TestBenchmarkPriorityClassNeedsTheGateway(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+bearer)
 		rec := httptest.NewRecorder()
+		// Each caller's request is served as the router serves it, with its
+		// identity, so its write records its event.
+		if bearer == token {
+			req = asAdminOn(req, "/api/v1/benchmarks")
+		} else {
+			req = asMemberOn(req, "/api/v1/benchmarks")
+		}
 		h.createBenchmark(rec, req)
 		var out map[string]any
 		_ = json.Unmarshal(rec.Body.Bytes(), &out)

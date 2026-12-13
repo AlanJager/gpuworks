@@ -17,7 +17,7 @@ func TestBenchmarkRunAndStatusPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "smoke", LoadOrigin: "server", BaseURL: "http://fixture", Dataset: `{"kind":"random"}`}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "smoke", LoadOrigin: "server", BaseURL: "http://fixture", Dataset: `{"kind":"random"}`}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestBenchmarkPointWirePersistsPeaksAndTiming(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server"}, BenchmarkConflictStart)
+	run, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server"}, BenchmarkConflictStart)
 	started := time.Date(2026, 8, 25, 1, 2, 3, 0, time.UTC)
 	ended := started.Add(12 * time.Second)
 	point, _ := json.Marshal(map[string]any{
@@ -77,7 +77,7 @@ func TestBenchmarkStatusRejectsWrongAgent(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "smoke", LoadOrigin: "other-node"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "smoke", LoadOrigin: "other-node"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestBenchmarkStatusDoesNotRegress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "transition", LoadOrigin: "server"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "transition", LoadOrigin: "server"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -123,7 +123,7 @@ func TestBenchmarkProgressPersistsCurrentPointAndTrueRequestTotal(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server"}, BenchmarkConflictStart)
+	run, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server"}, BenchmarkConflictStart)
 	current := &proto.BenchmarkCurrentPoint{Seq: 3, Concurrency: 4, TargetISL: 4096, TargetOSL: 1024, RequestTotal: 40}
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", PointIndex: 3, Completed: 32, CurrentPoint: current}); err != nil {
 		t.Fatal(err)
@@ -144,13 +144,13 @@ func TestDeleteBenchmarkRunCascadesPointsAndRejectsActive(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	active, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running"}, BenchmarkConflictStart)
-	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(active.ID); !errors.Is(err, ErrBenchmarkActive) {
+	active, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "running"}, BenchmarkConflictStart)
+	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(testAudit, active.ID); !errors.Is(err, ErrBenchmarkActive) {
 		t.Fatalf("active delete err=%v", err)
 	}
-	done, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "done"}, BenchmarkConflictStart)
+	done, _ := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "done"}, BenchmarkConflictStart)
 	_ = st.InTenant(DefaultTenantID).UpsertBenchmarkPoint(&BenchmarkPoint{RunID: done.ID, Seq: 1})
-	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(done.ID); err != nil {
+	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(testAudit, done.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.GetBenchmarkRun(done.ID); !errors.Is(err, ErrNotFound) {
@@ -168,14 +168,14 @@ func TestCanceledBenchmarkRetainsWarmupDiagnosticWithoutReopening(t *testing.T) 
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "warmup", LoadOrigin: "server"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "warmup", LoadOrigin: "server"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", CurrentPoint: &proto.BenchmarkCurrentPoint{Warmup: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "user canceled"); err != nil {
+	if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "user canceled"); err != nil {
 		t.Fatal(err)
 	}
 	raw := json.RawMessage(`[{"version":1,"point_seq":0,"session_id":"warmup-1","attempt":1,"http_status":503,"error_text":"engine restarting"}]`)
@@ -202,7 +202,7 @@ func TestBenchmarkWarmupEvidenceSurvivesMeasuredProgress(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "recovered", LoadOrigin: "server"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "recovered", LoadOrigin: "server"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

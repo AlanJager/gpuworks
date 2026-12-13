@@ -59,7 +59,7 @@ func TestBenchmarkConcurrentCancelPreservesTerminalStateAndPoint(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -76,7 +76,7 @@ func TestBenchmarkConcurrentCancelPreservesTerminalStateAndPoint(t *testing.T) {
 				done <- st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: tc.envelope, Point: point})
 			}()
 			waitBenchmarkRunRead(t, read)
-			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "operator canceled"); err != nil {
+			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled"); err != nil {
 				release()
 				t.Fatal(err)
 			}
@@ -134,7 +134,7 @@ func TestBenchmarkConcurrentCompletionWinsStaleCancel(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer st.Close()
-			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid", Search: `{"concurrency":[1]}`}, BenchmarkConflictStart)
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid", Search: `{"concurrency":[1]}`}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -142,7 +142,7 @@ func TestBenchmarkConcurrentCompletionWinsStaleCancel(t *testing.T) {
 			defer sub.Close()
 			read, release := pauseBenchmarkRunRead(t, st)
 			done := make(chan error, 1)
-			go func() { done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(run.ID, "stale cancellation") }()
+			go func() { done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "stale cancellation") }()
 			waitBenchmarkRunRead(t, read)
 			err = st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: terminal, Message: "original terminal reason", StopReason: proto.BenchmarkStopGridExhausted, Point: json.RawMessage(`{"seq":1,"state":"done","success":1,"output_tput":2}`)})
 			if err != nil {
@@ -179,7 +179,7 @@ func TestBenchmarkPointFailureRollsBackStatusWithoutPublishing(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "running", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,7 +211,7 @@ func TestBenchmarkDeletedCanceledRunCannotAcquireLatePoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +223,7 @@ func TestBenchmarkDeletedCanceledRunCannotAcquireLatePoint(t *testing.T) {
 		done <- st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", Point: json.RawMessage(`{"seq":1,"state":"canceled","errors":1}`)})
 	}()
 	waitBenchmarkRunRead(t, read)
-	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(run.ID); err != nil {
+	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(testAudit, run.ID); err != nil {
 		release()
 		t.Fatal(err)
 	}

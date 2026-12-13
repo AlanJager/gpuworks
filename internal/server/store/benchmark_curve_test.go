@@ -18,7 +18,7 @@ func TestBenchmarkCurveIsIncrementalBoundedAndPreservedByFinalPoint(t *testing.T
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{Name: "curve", State: "running"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "curve", State: "running"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,14 +59,14 @@ func TestBenchmarkDeletedRunCannotAcquireLateCurve(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
+	run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: "canceled", Mode: "grid"}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", PointIndex: 1}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(run.ID); err != nil {
+	if err := st.InTenant(DefaultTenantID).DeleteBenchmarkRun(testAudit, run.ID); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendBenchmarkCurveSample(run.ID, 1, time.Now(), metrics.ProcessSample{OutputTput: 4}); err != nil {
@@ -92,7 +92,7 @@ func TestBenchmarkTerminalRunRetainsFinalCurveWithoutChangingFacts(t *testing.T)
 	defer st.Close()
 	for _, state := range []string{"done", "failed", "canceled"} {
 		t.Run(state, func(t *testing.T) {
-			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(&BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"}, BenchmarkConflictStart)
+			run, err := st.InTenant(DefaultTenantID).CreateBenchmarkRun(testAudit, &BenchmarkRun{LoadOrigin: "server", State: state, Mode: "grid", Error: "terminal reason"}, BenchmarkConflictStart)
 			if err != nil {
 				t.Fatal(err)
 			}

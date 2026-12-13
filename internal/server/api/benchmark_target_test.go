@@ -54,7 +54,7 @@ func TestBenchmarkEntryDefaultsToGatewayAndNamesInstances(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/benchmarks", strings.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
-		h.createBenchmark(rec, req)
+		h.createBenchmark(rec, asAdminOn(req, "/api/v1/benchmarks"))
 		var created benchmarkDTO
 		_ = json.Unmarshal(rec.Body.Bytes(), &created)
 		var snapshot map[string]any

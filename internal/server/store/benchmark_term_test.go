@@ -69,7 +69,7 @@ func TestClaimTakesAPendingRunOnce(t *testing.T) {
 		t.Fatalf("claimed: %q started %v", claimed.State, claimed.StartedAt)
 	}
 	canceled := createRun(t, s, BenchmarkRun{Name: "c", LoadOrigin: "node-2"}, BenchmarkConflictRefuse)
-	if err := s.InTenant(DefaultTenantID).CancelBenchmarkRun(canceled.ID, "canceled by user"); err != nil {
+	if err := s.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, canceled.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if ok, err := w.Claim(canceled.ID); ok || err != nil {

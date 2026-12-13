@@ -30,7 +30,7 @@ func (a *apiHandlers) deleteBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := tenant.DeleteBenchmarkRun(id); errors.Is(err, store.ErrBenchmarkActive) {
+	if err := tenant.DeleteBenchmarkRun(a.audit(r), id); errors.Is(err, store.ErrBenchmarkActive) {
 		writeErr(w, http.StatusConflict, err)
 		return
 	} else if err != nil {

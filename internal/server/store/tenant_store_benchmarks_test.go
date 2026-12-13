@@ -32,11 +32,11 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	mine, err := first.CreateBenchmarkRun(&BenchmarkRun{Name: "mine", LoadOrigin: "node-a", State: "running", CreatedBy: alice.ID}, BenchmarkConflictStart)
+	mine, err := first.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "mine", LoadOrigin: "node-a", State: "running", CreatedBy: alice.ID}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
-	theirs, err := second.CreateBenchmarkRun(&BenchmarkRun{Name: "theirs", LoadOrigin: "server", State: "running", CreatedBy: carol.ID}, BenchmarkConflictStart)
+	theirs, err := second.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "theirs", LoadOrigin: "server", State: "running", CreatedBy: carol.ID}, BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,10 +78,10 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 		if err := c.h.UpsertBenchmarkPoint(&BenchmarkPoint{RunID: c.other.ID, Seq: 2}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d writes a point of the other tenant's run: %v", tenant, err)
 		}
-		if err := c.h.CancelBenchmarkRun(c.other.ID, "canceled by user"); !errors.Is(err, ErrNotFound) {
+		if err := c.h.CancelBenchmarkRun(testAudit, c.other.ID, "canceled by user"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d cancels the other tenant's run: %v", tenant, err)
 		}
-		if err := c.h.DeleteBenchmarkRun(c.other.ID); !errors.Is(err, ErrNotFound) {
+		if err := c.h.DeleteBenchmarkRun(testAudit, c.other.ID); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d deletes the other tenant's run: %v", tenant, err)
 		}
 	}
@@ -107,10 +107,10 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 	if open, err := st.ActiveBenchmarkRuns(); err != nil || len(open) != 2 {
 		t.Fatalf("open runs across tenants = %+v (%v), want both", open, err)
 	}
-	if err := second.CancelBenchmarkRun(theirs.ID, "canceled by user"); err != nil {
+	if err := second.CancelBenchmarkRun(testAudit, theirs.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
-	if err := second.DeleteBenchmarkRun(theirs.ID); err != nil {
+	if err := second.DeleteBenchmarkRun(testAudit, theirs.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := second.GetBenchmarkRun(theirs.ID); !errors.Is(err, ErrNotFound) {
@@ -129,12 +129,12 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 func TestTenantBenchmarkConflictsNameOnlyTheTenantsRuns(t *testing.T) {
 	st := newTestStore(t)
 	first, second := st.InTenant(DefaultTenantID), secondTenant(t, st)
-	held, err := first.CreateBenchmarkRun(&BenchmarkRun{Name: "first-server", LoadOrigin: "server"}, BenchmarkConflictRefuse)
+	held, err := first.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "first-server", LoadOrigin: "server"}, BenchmarkConflictRefuse)
 	if err != nil || held.State != "pending" {
 		t.Fatalf("first run = %+v (%v)", held, err)
 	}
 
-	_, err = second.CreateBenchmarkRun(&BenchmarkRun{Name: "second-server", LoadOrigin: "server"}, BenchmarkConflictRefuse)
+	_, err = second.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "second-server", LoadOrigin: "server"}, BenchmarkConflictRefuse)
 	var conflict *BenchmarkConflictError
 	if !errors.As(err, &conflict) {
 		t.Fatalf("tenant 2's run on the busy origin = %v, want a conflict", err)
@@ -143,7 +143,7 @@ func TestTenantBenchmarkConflictsNameOnlyTheTenantsRuns(t *testing.T) {
 		t.Fatalf("tenant 2 is told %+v (%d conflicts), want the kind without tenant 1's run", b, conflict.Conflicts)
 	}
 
-	_, err = first.CreateBenchmarkRun(&BenchmarkRun{Name: "first-again", LoadOrigin: "server"}, BenchmarkConflictRefuse)
+	_, err = first.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "first-again", LoadOrigin: "server"}, BenchmarkConflictRefuse)
 	if !errors.As(err, &conflict) {
 		t.Fatalf("tenant 1's second run = %v, want a conflict", err)
 	}
@@ -151,7 +151,7 @@ func TestTenantBenchmarkConflictsNameOnlyTheTenantsRuns(t *testing.T) {
 		t.Fatalf("tenant 1 is told %+v, want its own run %d named", b, held.ID)
 	}
 
-	queued, err := second.CreateBenchmarkRun(&BenchmarkRun{Name: "second-queued", LoadOrigin: "server"}, BenchmarkConflictQueue)
+	queued, err := second.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "second-queued", LoadOrigin: "server"}, BenchmarkConflictQueue)
 	if err != nil || queued.State != "queued" {
 		t.Fatalf("queued = %+v (%v)", queued, err)
 	}
@@ -163,7 +163,7 @@ func TestTenantBenchmarkConflictsNameOnlyTheTenantsRuns(t *testing.T) {
 	if !ok || len(standing.Blockers) != 1 || standing.Blockers[0].RunID != 0 || standing.Blockers[0].RunName != "" {
 		t.Fatalf("tenant 2's queued run stands %+v (%v), want tenant 1's run unnamed", standing, ok)
 	}
-	mineQueued, err := first.CreateBenchmarkRun(&BenchmarkRun{Name: "first-queued", LoadOrigin: "server"}, BenchmarkConflictQueue)
+	mineQueued, err := first.CreateBenchmarkRun(testAudit, &BenchmarkRun{Name: "first-queued", LoadOrigin: "server"}, BenchmarkConflictQueue)
 	if err != nil {
 		t.Fatal(err)
 	}

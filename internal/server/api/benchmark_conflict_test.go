@@ -78,7 +78,7 @@ func (a *benchmarkAdmission) activeRun(t *testing.T, run store.BenchmarkRun) *st
 	if run.State == "" {
 		run.State = "running"
 	}
-	created, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart)
+	created, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &run, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func (a *benchmarkAdmission) create(t *testing.T, body string) *httptest.Respons
 	req.Header.Set("Authorization", "Bearer "+a.token)
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
-	a.handlers.createBenchmark(rec, req)
+	a.handlers.createBenchmark(rec, asAdminOn(req, "/api/v1/benchmarks"))
 	return rec
 }
 
@@ -188,7 +188,7 @@ func TestBenchmarkAdmissionFlagsEachKindOfOverlap(t *testing.T) {
 			}
 			for i := range stale {
 				if stale[i].State == "queued" || stale[i].State == "pending" || stale[i].State == "running" {
-					if err := a.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(stale[i].ID, "test cleanup"); err != nil {
+					if err := a.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, stale[i].ID, "test cleanup"); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -255,7 +255,7 @@ func TestBenchmarkAdmissionRefusesThenAdmitsOnRequest(t *testing.T) {
 	}
 	// An unrelated create still carries no warning: the record marks the
 	// override, not the run.
-	clean, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"}, store.BenchmarkConflictStart)
+	clean, err := a.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{Name: "clean", TargetKind: "external", LoadOrigin: "elsewhere"}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}
