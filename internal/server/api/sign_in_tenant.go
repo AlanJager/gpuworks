@@ -81,7 +81,8 @@ func (a *apiHandlers) signInPageTenant(w http.ResponseWriter, r *http.Request) (
 		writeProductError(w, http.StatusNotFound, ErrorTenantNotFound, "no tenant has this slug", map[string]any{"slug": values[0]})
 		return nil, false
 	}
-	if !a.tenancyInUse(r.Context(), auth.Claims{}) {
+	// A tenant besides the default already shows that tenants are in use.
+	if tenant.ID == store.DefaultTenantID && !a.tenancyInUse(r.Context(), auth.Claims{}) {
 		return nil, true
 	}
 	return &dto.SignInTenant{Slug: tenant.Slug, Name: tenant.Name}, true

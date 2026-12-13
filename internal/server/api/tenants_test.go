@@ -483,7 +483,7 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 			}
 			if rig.other != nil {
 				code, got = rig.do(http.MethodGet, "/api/v1/console/manifest", rig.other, "")
-				const otherManifest = `{"edition":"community","features":[],"nav":[],"banners":[],"actions":["deployments.read","deployments.create","deployments.update","deployments.operate","deployments.delete","instances.read","instances.operate","benchmarks.read","benchmarks.run","benchmarks.delete","batches.read","batches.submit","batches.create","users.read","users.manage","platform_tokens.manage","limits.read","models.read","images.read","templates.read"],"tenant_shown":true}`
+				otherManifest := `{"edition":"community","features":[],"nav":[],"banners":[],"actions":` + tenantAdminActionsJSON(t) + `,"tenant_shown":true}`
 				if c.limit != featuregate.Full {
 					// A limited platform adds its platform object; the rest is as below.
 					got = platformRE.ReplaceAllString(got, "")
@@ -528,4 +528,23 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 	if code != http.StatusOK || !strings.Contains(got, `"tenants_available":true`) || !strings.Contains(got, `"tenant_shown":true`) {
 		t.Fatalf("the manifest after a tenant was found = %d %s", code, got)
 	}
+}
+
+// tenantAdminActionsJSON is the manifest's "actions" array of an
+// administrator outside the default tenant: the vocabulary's actions within
+// that caller's ceiling (the tenant action allowlist), in ordinal order.
+func tenantAdminActionsJSON(t *testing.T) string {
+	t.Helper()
+	caller := auth.Claims{Role: auth.RoleAdmin, TenantID: auth.DefaultTenantID + 1}
+	var names []string
+	for _, a := range auth.AllActions() {
+		if caller.Ceiling(a) == auth.CeilingAllows {
+			names = append(names, `"`+a.Name()+`"`)
+		}
+	}
+	got := "[" + strings.Join(names, ",") + "]"
+	if !strings.Contains(got, `"users.manage"`) || strings.Contains(got, `"tenants.manage"`) {
+		t.Fatalf("a tenant administrator's actions = %s, want users.manage and not tenants.manage", got)
+	}
+	return got
 }
