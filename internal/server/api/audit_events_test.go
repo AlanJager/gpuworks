@@ -20,10 +20,9 @@ import (
 )
 
 // auditReadRig is a router with events in two tenants: three in the
-// default tenant, two in tenant 2. Accounts of tenant 2 cannot sign in yet
-// (a session's account is read in the default tenant until ADR 0094 step
-// 3), so its administrator and member call the handlers through the route's
-// action check with the identity managementAuth would have resolved.
+// default tenant, two in tenant 2. Tenant 2's administrator and member call
+// the handlers through the route's action check with the identity
+// managementAuth would have resolved.
 type auditReadRig struct {
 	*auditRig
 	tenantAdmin, tenantMember auth.Claims

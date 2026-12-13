@@ -66,6 +66,11 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogImagesCountOnlyTheTenantsReferences",
 		"internal/server/store/image_references_test.go:TestTenantImageReferenceCountsHoldOnlyTheTenantsOwn",
 	},
+	ActionAuditRead: {
+		"internal/server/api/audit_events_test.go:TestAuditEventsListScopesByCaller",
+		"internal/server/api/audit_events_test.go:TestAuditExportVerifiesIndependently",
+		"internal/server/api/audit_events_tenant_view_test.go:TestATenantReadsAPlatformAdministratorAsSuch",
+	},
 }
 
 // pendingTenantActions are the actions of tenant or catalog scope that are
@@ -77,7 +82,6 @@ var pendingTenantActions = []Action{
 	ActionAPIKeysRead, ActionAPIKeysManage, ActionAPIKeysManageAll,
 	ActionUsageRead, ActionUsageReadKeys,
 	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
-	ActionAuditRead,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
 }
 

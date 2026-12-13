@@ -31,6 +31,7 @@ var tenantActions = [len(actionVocabulary)]bool{
 	ActionTemplatesRead:        true,
 	ActionModelsRead:           true,
 	ActionImagesRead:           true,
+	ActionAuditRead:            true,
 }
 
 // OpenToTenants reports whether a caller outside the default tenant may take

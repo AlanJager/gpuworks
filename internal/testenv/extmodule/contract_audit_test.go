@@ -308,7 +308,9 @@ func TestAModuleAppendsAuditEventsOfItsOwnActions(t *testing.T) {
 // A module's read of the audit events is bound to the request it serves:
 // an administrator's request reads the tenant's events without the chain's
 // columns; a member's is refused with ACTION_NOT_ALLOWED; a read outside a
-// request with HOST_READ_CALLER_REQUIRED. The cross-tenant read pages
+// request with HOST_READ_CALLER_REQUIRED. Another tenant's administrator
+// reads a platform administrator's event in its tenant without the actor's
+// name, address or credential (ADR 0104 decision 7, amended 2026-12-10). The cross-tenant read pages
 // through the chain with its columns, in id order.
 func TestAModuleReadsAuditEventsWithinTheRequest(t *testing.T) {
 	m := &auditModule{}
@@ -342,6 +344,46 @@ func TestAModuleReadsAuditEventsWithinTheRequest(t *testing.T) {
 	}
 	if _, _, err := m.host.AuditEvents(context.Background(), store.AuditFilter{}, "", 0); !isProductCode(err, messages.ErrorHostReadCallerRequired) {
 		t.Fatalf("read outside a request = %v", err)
+	}
+
+	// A tenant's administrator reads an event a platform administrator
+	// caused in the tenant with the actor named only as a platform
+	// administrator, and the tenant's own actor in full, as the core's read
+	// answers it.
+	if err := e.Store().DB().Exec(`INSERT INTO tenants (id, slug, name, created_at) VALUES (2, 'acme', 'Acme', CURRENT_TIMESTAMP)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	dana := &store.User{TenantID: 2, Username: "dana", Role: "admin"}
+	if err := e.Store().DB().Create(dana).Error; err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []store.Audit{
+		{Tenant: store.DefaultTenantID, ActorKind: store.AuditActorSession, ActorUserID: 1, ActorName: "admin", Action: "users.manage",
+			RequestID: "rplatform-1", ClientAddr: "198.51.100.7", CredentialRef: "s:aaaaaaaaaaaa"},
+		{Tenant: 2, ActorKind: store.AuditActorSession, ActorUserID: dana.ID, ActorName: "dana", Action: "users.manage",
+			RequestID: "rtenant-1", ClientAddr: "203.0.113.4", CredentialRef: "s:bbbbbbbbbbbb"},
+	} {
+		if err := e.Store().AppendAudit(context.Background(), a, store.AuditObject{Kind: store.AuditObjectUser, ID: "8", Name: "erin", Tenant: 2}, store.AuditResultOK, ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	tenantCtx := auth.WithClaims(context.Background(), auth.Claims{UserID: dana.ID, Username: "dana", Role: "admin", TenantID: 2})
+	recs, _, err := m.host.AuditEvents(tenantCtx, store.AuditFilter{}, "", 0)
+	if err != nil {
+		t.Fatalf("tenant administrator's read: %v", err)
+	}
+	byRequest := map[string]store.AuditRecord{}
+	for _, rec := range recs {
+		if rec.RequestID != nil {
+			byRequest[*rec.RequestID] = rec
+		}
+	}
+	if p, ok := byRequest["rplatform-1"]; !ok || !p.ActorPlatformAdministrator || p.ActorUserID != nil || p.ActorName != "" || p.ClientAddr != nil || p.CredentialRef != nil {
+		t.Fatalf("the platform administrator's event reads %+v (found %t), want only a platform administrator", p, ok)
+	}
+	if o, ok := byRequest["rtenant-1"]; !ok || o.ActorPlatformAdministrator || o.ActorUserID == nil || *o.ActorUserID != dana.ID || o.ActorName != "dana" ||
+		o.ClientAddr == nil || *o.ClientAddr != "203.0.113.4" || o.CredentialRef == nil || *o.CredentialRef != "s:bbbbbbbbbbbb" {
+		t.Fatalf("the tenant's own event reads %+v (found %t), want the actor in full", o, ok)
 	}
 
 	chain, err := m.host.AuditEventsAcrossTenants(context.Background(), 0, 2)
