@@ -1074,16 +1074,24 @@ ADR 0055、ADR 0103（计量部分尚未实施）。部署持卡的时长，每�
 _Avoid_: GPU 小时、算力时
 
 **审计事件 — Audit Event**:
-ADR 0104（尚未实施）。核心在一次管理写入的同一事务里追加到 `audit_events` 的一行：[[操作者]]、所在租户、对象、[[动作]]、结果（`ok`、`refused`、`failed`）与码；只追加，按数据保留期修剪。成功的写入是完整的，拒绝与写入之外的效果是尽力的。全部事件在追加的写事务里连成整台安装的一条哈希链（`prev_hash`、`hash`），不重算后面各行就改动、删除或调换中间的一行，可由 `gpuworks audit verify` 发现；链不带密钥，防有意的篡改要靠库外的链头与副本（ADR 0104 决策 9）。
+ADR 0104（已实施；核心写路由的覆盖逐组完成，未覆盖的列在 `auditRoutesPending`，由预算 `audit_routes_pending` 守住）。核心在一次管理写入的同一事务里追加到 `audit_events` 的一行：[[操作者]]、所在租户、对象、[[动作]]、结果（`ok`、`refused`、`failed`）与码；只追加，按数据保留期修剪。成功的写入是完整的，拒绝与写入之外的效果是尽力的。全部事件在追加的写事务里连成整台安装的一条哈希链（`prev_hash`、`hash`），不重算后面各行就改动、删除或调换中间的一行，可由 `gpuworks audit verify` 发现；链不带密钥，防有意的篡改要靠库外的链头与副本（ADR 0104 决策 9）。
 _Avoid_: 操作日志、审计日志（后者指进程日志里带 `"audit", true` 的行）
 
 **操作者 — Actor**:
-ADR 0104（尚未实施）。[[审计事件]]里做这次写入的一方，`actor_kind` 为 `session`、`platform_token`、`api_key`、`system`（来源是封闭集合）或 `extension`。
+ADR 0104。[[审计事件]]里做这次写入的一方，`actor_kind` 为 `session`、`platform_token`、`api_key`、`system`（来源是封闭集合）或 `extension`。
 _Avoid_: 主体（指插件路由的 `Principal`）、用户（操作者不一定是用户）
 
 **代为发起方 — On Behalf Of**:
-ADR 0104（尚未实施）。替用户发起写入的代理：`assistant`、`mcp` 或扩展 id；为空表示用户自己。
+ADR 0104。替用户发起写入的代理：`assistant`、`mcp` 或扩展 id；为空表示用户自己。
 _Avoid_: 委托、代理人
+
+**链头 — Chain Head**:
+ADR 0104。[[审计事件]]哈希链上 `id` 最大的一行；下一行的 `id` 是它的加一，`prev_hash` 是它的 `hash`。追加时在写事务里按主键读出，从不缓存；`gpuworks audit verify` 与校验路由打印它的 `id` 与 `hash`，记到库外之后能发现删掉最新几行或整段重算。
+_Avoid_: 最新事件（列表按时间排，墙钟回拨时不一定是链头）
+
+**修剪锚点 — Trim Anchor**:
+ADR 0104。保留期修剪每删一批[[审计事件]]，在同一事务里追加的一行（动作 `audit.trim`，系统来源 `retention`，默认租户）：对象是被删的最后一行，`anchor_hash` 是那一行的 `hash`。修剪之后剩下的第一行接在最新锚点上，校验从这里起算。
+_Avoid_: 检查点、快照
 
 **受控动作 — Holdable Action**:
 ADR 0105（尚未实施）。核心封闭清单上的一个写入[[动作]]（部署的创建与增长、模型注册、API key 的创建与范围放宽、批处理与基准测试），有一个具名请求快照类型，调用可以先记为[[待批操作]]。

@@ -1669,6 +1669,18 @@
       }
     },
     {
+      "term_en": "Chain Head",
+      "translations": {
+        "zh": "链头"
+      }
+    },
+    {
+      "term_en": "Trim Anchor",
+      "translations": {
+        "zh": "修剪锚点"
+      }
+    },
+    {
       "term_en": "Actor",
       "translations": {
         "zh": "操作者"
