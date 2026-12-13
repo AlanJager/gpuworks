@@ -40,7 +40,7 @@ func TestNodeSSHProbeUsesPersistedNodeIdentity(t *testing.T) {
 	req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(
 		`{"host":"gpu.example","user":"root","auth_mode":"platform_key","probe":true}`)), "uuid", node.UUID)
 	rec := httptest.NewRecorder()
-	h.putNodeSSH(rec, req)
+	h.putNodeSSH(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/ssh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -77,7 +77,7 @@ func TestNodeSSHAPIIsWriteOnlyForSecretMaterial(t *testing.T) {
 	put := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+node.UUID+"/ssh", bytes.NewBufferString(body))
 	put = withNodeRecoveryURLParam(put, "uuid", node.UUID)
 	putRec := httptest.NewRecorder()
-	h.putNodeSSH(putRec, put)
+	h.putNodeSSH(putRec, asAdminOn(put, "/api/v1/nodes/{uuid}/ssh"))
 	if putRec.Code != http.StatusOK {
 		t.Fatalf("PUT status=%d body=%s", putRec.Code, putRec.Body.String())
 	}
@@ -102,7 +102,7 @@ func TestNodeSSHAPIIsWriteOnlyForSecretMaterial(t *testing.T) {
 	del := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+node.UUID+"/ssh", nil)
 	del = withNodeRecoveryURLParam(del, "uuid", node.UUID)
 	delRec := httptest.NewRecorder()
-	h.deleteNodeSSH(delRec, del)
+	h.deleteNodeSSH(delRec, asAdminOn(del, "/api/v1/nodes/{uuid}/ssh"))
 	if delRec.Code != http.StatusOK || !strings.Contains(delRec.Body.String(), `"status":"deleted"`) {
 		t.Fatalf("DELETE status=%d body=%s", delRec.Code, delRec.Body.String())
 	}

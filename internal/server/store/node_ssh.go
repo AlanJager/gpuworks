@@ -91,6 +91,17 @@ func (s NodeSSHSecrets) Empty() bool {
 
 // SetNodeSSHCredential replaces a node's write-only SSH authentication record.
 func (s *Store) SetNodeSSHCredential(uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
+	return s.setNodeSSHCredential(nil, uuid, host, port, user, secrets)
+}
+
+// SetNodeSSHCredentialAudited is SetNodeSSHCredential for an
+// administrator's write, with a's event on the node in the same transaction
+// (ADR 0104 decision 2); never the credential.
+func (s *Store) SetNodeSSHCredentialAudited(a Audit, uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
+	return s.setNodeSSHCredential(&a, uuid, host, port, user, secrets)
+}
+
+func (s *Store) setNodeSSHCredential(a *Audit, uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
 	host = strings.TrimSpace(host)
 	user = strings.TrimSpace(user)
 	if strings.Contains(host, ":") {
@@ -118,22 +129,25 @@ func (s *Store) SetNodeSSHCredential(uuid, host string, port int, user string, s
 		return nil, fmt.Errorf("encrypt ssh credential: %w", err)
 	}
 	row := NodeSSHCredential{NodeID: node.ID, Host: host, Port: port, User: user, CredsCipher: ciphertext}
-	var existing NodeSSHCredential
-	err = s.db.Where("node_id = ?", node.ID).First(&existing).Error
-	switch {
-	case err == nil:
-		if err := s.db.Model(&existing).Updates(map[string]any{
-			"host": host, "port": port, "user": user, "creds_cipher": ciphertext,
-		}).Error; err != nil {
-			return nil, err
+	err = s.auditedNodeWrite(a, node, func(tx *gorm.DB) error {
+		var existing NodeSSHCredential
+		err := tx.Where("node_id = ?", node.ID).First(&existing).Error
+		switch {
+		case err == nil:
+			if err := tx.Model(&existing).Updates(map[string]any{
+				"host": host, "port": port, "user": user, "creds_cipher": ciphertext,
+			}).Error; err != nil {
+				return err
+			}
+			row.CreatedAt = existing.CreatedAt
+			row.UpdatedAt = time.Now().UTC()
+			return nil
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return tx.Create(&row).Error
 		}
-		row.CreatedAt = existing.CreatedAt
-		row.UpdatedAt = time.Now().UTC()
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		if err := s.db.Create(&row).Error; err != nil {
-			return nil, err
-		}
-	default:
+		return err
+	})
+	if err != nil {
 		return nil, err
 	}
 	s.publishNode(uuid, "ssh_credential:updated")
@@ -187,17 +201,23 @@ func (s *Store) GetNodeSSHCredential(uuid string) (*NodeSSHCredential, NodeSSHSe
 	return &row, secrets, nil
 }
 
-func (s *Store) DeleteNodeSSHCredential(uuid string) error {
+func (s *Store) DeleteNodeSSHCredential(a Audit, uuid string) error {
 	node, err := s.NodeByUUID(uuid)
 	if err != nil {
 		return err
 	}
-	res := s.db.Where("node_id = ?", node.ID).Delete(&NodeSSHCredential{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
+	err = s.auditedNodeWrite(&a, node, func(tx *gorm.DB) error {
+		res := tx.Where("node_id = ?", node.ID).Delete(&NodeSSHCredential{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return nil
+	})
+	if err != nil {
+		return err
 	}
 	s.publishNode(uuid, "ssh_credential:deleted")
 	return nil

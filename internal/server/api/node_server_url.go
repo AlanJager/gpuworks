@@ -71,7 +71,7 @@ func (a *apiHandlers) putNodeServerURL(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if serverURL != n.ServerURL {
-		if err := a.d.Store.SetNodeServerURL(uuid, serverURL); err != nil {
+		if err := a.d.Store.SetNodeServerURLAudited(a.audit(r), uuid, serverURL); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeErr(w, http.StatusNotFound, err)
 				return

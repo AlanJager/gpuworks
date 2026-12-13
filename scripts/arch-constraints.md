@@ -645,6 +645,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 
 收紧：平台令牌、API key、优先级类与设置（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`）14 条加上用例，227 → 213。
 收紧：节点改名、标签、调度与重新生成令牌 4 条加上用例，213 → 209。
+收紧：节点的 SSH 凭据（设置、删除）、server 拨号地址与 server 地址、平台 SSH 密钥（导入、轮换）与 MCP 开关 7 条加上用例，209 → 202。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 

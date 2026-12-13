@@ -50,6 +50,16 @@ func (s *Store) PlatformSSHKey() (PlatformSSHKey, string, error) {
 // SetPlatformSSHKey replaces the platform key. The caller has validated the
 // key and derived publicKey and fingerprint from it.
 func (s *Store) SetPlatformSSHKey(privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
+	return s.setPlatformSSHKey(nil, privatePEM, publicKey, fingerprint)
+}
+
+// SetPlatformSSHKeyAudited is SetPlatformSSHKey for an administrator's
+// write, with a's event naming the key by its fingerprint (never the key).
+func (s *Store) SetPlatformSSHKeyAudited(a Audit, privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
+	return s.setPlatformSSHKey(&a, privatePEM, publicKey, fingerprint)
+}
+
+func (s *Store) setPlatformSSHKey(a *Audit, privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
 	if s.secretbox == nil {
 		return PlatformSSHKey{}, errors.New("ssh credential encryption is not configured")
 	}
@@ -65,7 +75,16 @@ func (s *Store) SetPlatformSSHKey(privatePEM, publicKey, fingerprint string) (Pl
 		PublicKey: strings.TrimSpace(publicKey), Fingerprint: strings.TrimSpace(fingerprint),
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.db.Save(&row).Error; err != nil {
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Save(&row).Error; err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, AuditObject{Kind: AuditObjectSSHKey, ID: row.Fingerprint, Name: row.Fingerprint})
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
+	if err != nil {
 		return PlatformSSHKey{}, err
 	}
 	return row, nil

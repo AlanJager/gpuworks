@@ -7,12 +7,14 @@ import (
 	"net/http/httptest"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -53,6 +55,12 @@ type auditRig struct {
 func newAuditRig(t *testing.T, with ...func(*Deps)) *auditRig {
 	t.Helper()
 	rig := newTokenRig(t, with...)
+	// Credentials the node access routes store are sealed.
+	box, err := auth.NewSecretbox("audit-rig")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rig.st.SetSecretbox(box)
 	t.Cleanup(func() { _ = rig.st.Close() })
 	admin, ok := rig.st.VerifyUser("admin", "gpuworks-test-password-2026")
 	if !ok {
@@ -233,6 +241,54 @@ var auditCases = map[string]auditCase{
 	"POST /api/v1/nodes/{uuid}/token/regenerate": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		n := rig.node(t)
 		return rig.request(http.MethodPost, "/api/v1/nodes/"+n.UUID+"/token/regenerate", ""), nodeObject(n)
+	}},
+	// Node access: the event names the node, never the credential.
+	"PUT /api/v1/nodes/{uuid}/ssh": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/ssh", `{"host":"gpu.example","port":22,"user":"ubuntu","password":"`+auditSentinel+`"}`), nodeObject(n)
+	}},
+	"DELETE /api/v1/nodes/{uuid}/ssh": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		if _, err := rig.st.SetNodeSSHCredential(n.UUID, "gpu.example", 22, "ubuntu", store.NodeSSHSecrets{Password: "x"}); err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodDelete, "/api/v1/nodes/"+n.UUID+"/ssh", ""), nodeObject(n)
+	}},
+	"PUT /api/v1/nodes/{uuid}/server-dial-address": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n, _, err := rig.st.CreateNodePending("dialed", "server_dial")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/server-dial-address", `{"host_address":"10.0.0.9"}`), nodeObject(n)
+	}},
+	"PUT /api/v1/nodes/{uuid}/server-url": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n, _, err := rig.st.CreateNodePending("dialing", "agent_dial")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.st.SetNodeServerURL(n.UUID, "http://old.example:8800"); err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/server-url", `{"server_url":"http://new.example:8800"}`), nodeObject(n)
+	}},
+	"PUT /api/v1/ssh-key": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		key, err := provision.GeneratePlatformKey("audit-test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPut, "/api/v1/ssh-key", `{"private_key_pem":`+strconv.Quote(key.PrivatePEM)+`}`),
+			store.AuditObject{Kind: store.AuditObjectSSHKey, ID: key.Fingerprint, Name: key.Fingerprint}
+	}},
+	"POST /api/v1/ssh-key/rotate": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/ssh-key/rotate", "")
+		var out struct {
+			Fingerprint string `json:"fingerprint"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec, store.AuditObject{Kind: store.AuditObjectSSHKey, ID: out.Fingerprint, Name: out.Fingerprint}
+	}},
+	"PUT /api/v1/mcp/settings": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`), settingObject(store.SettingMCPEnabled.String())
 	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")

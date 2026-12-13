@@ -517,15 +517,49 @@ func (s *Store) SetNodeState(uuid, state string) error {
 // SetNodeServerDialAddress persists the endpoint learned from a successful
 // reverse connection so the server can reconnect without repeating SSH setup.
 func (s *Store) SetNodeServerDialAddress(uuid, addr string) error {
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("server_dial_address", addr)
-	if res.Error != nil {
+	return s.setNodeColumn(nil, uuid, "server_dial_address", addr)
+}
+
+// SetNodeServerDialAddressAudited is SetNodeServerDialAddress for an
+// administrator's write, with a's event on the node.
+func (s *Store) SetNodeServerDialAddressAudited(a Audit, uuid, addr string) error {
+	return s.setNodeColumn(&a, uuid, "server_dial_address", addr)
+}
+
+// setNodeColumn writes one column of node uuid, with a's event when a is
+// not nil, and announces the change under the column's name.
+func (s *Store) setNodeColumn(a *Audit, uuid, column string, value any) error {
+	var n Node
+	if err := s.db.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+		return sessionLookupError(err)
+	}
+	err := s.auditedNodeWrite(a, &n, func(tx *gorm.DB) error {
+		res := tx.Model(&Node{}).Where("id = ?", n.ID).Update(column, value)
+		if res.Error == nil && res.RowsAffected == 0 {
+			return ErrNotFound
+		}
 		return res.Error
+	})
+	if err != nil {
+		return err
 	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishNode(uuid, "server_dial_address")
+	s.publishNode(uuid, column)
 	return nil
+}
+
+// auditedNodeWrite runs write in one transaction, with a's event on node n
+// appended in it when a is not nil.
+func (s *Store) auditedNodeWrite(a *Audit, n *Node, write func(tx *gorm.DB) error) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := write(tx); err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, nodeAuditObject(n))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
+	return err
 }
 
 func (s *Store) SetNodeServerDialListen(uuid, listen string) error {
@@ -555,13 +589,11 @@ func (s *Store) SetNodeInstallDir(uuid, dir string) error {
 
 // SetNodeServerURL persists the control-plane address used to enroll a node.
 func (s *Store) SetNodeServerURL(uuid, serverURL string) error {
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
-	}
-	s.publishNode(uuid, "server_url")
-	return nil
+	return s.setNodeColumn(nil, uuid, "server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
+}
+
+// SetNodeServerURLAudited is SetNodeServerURL for an administrator's write,
+// with a's event on the node.
+func (s *Store) SetNodeServerURLAudited(a Audit, uuid, serverURL string) error {
+	return s.setNodeColumn(&a, uuid, "server_url", strings.TrimRight(strings.TrimSpace(serverURL), "/"))
 }

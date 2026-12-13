@@ -76,7 +76,11 @@ func TestPlatformSSHKeyEndpoints(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st}}
 	call := func(method, body string, handler http.HandlerFunc) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		handler(rec, httptest.NewRequest(method, "/api/v1/ssh-key", strings.NewReader(body)))
+		path := "/api/v1/ssh-key"
+		if method == http.MethodPost {
+			path = "/api/v1/ssh-key/rotate"
+		}
+		handler(rec, asAdminOn(httptest.NewRequest(method, path, strings.NewReader(body)), path))
 		return rec
 	}
 
@@ -217,7 +221,7 @@ func TestSavingAPasswordAuthorizesThePlatformKeyInstead(t *testing.T) {
 			body := `{"host":"gpu.example","port":2222,"user":"root","auth_mode":` + jsonString(tc.mode) + `,"password":"pw-123","private_key_pem":"ignored","probe":true}`
 			req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(body)), "uuid", node.UUID)
 			rec := httptest.NewRecorder()
-			h.putNodeSSH(rec, req)
+			h.putNodeSSH(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/ssh"))
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 			}
@@ -284,7 +288,7 @@ func TestSavingThePlatformKeyModeStoresNoSecret(t *testing.T) {
 	h := apiHandlers{d: Deps{Store: st, NodeInstaller: installer}}
 	req := withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key","password":"stale"}`)), "uuid", node.UUID)
 	rec := httptest.NewRecorder()
-	h.putNodeSSH(rec, req)
+	h.putNodeSSH(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/ssh"))
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"auth_mode":"platform_key"`) || strings.Contains(rec.Body.String(), `"platform_key":{`) {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -301,7 +305,7 @@ func TestSavingThePlatformKeyModeStoresNoSecret(t *testing.T) {
 	h = apiHandlers{d: Deps{Store: bare}}
 	req = withNodeRecoveryURLParam(httptest.NewRequest(http.MethodPut, "/", strings.NewReader(`{"host":"gpu.example","user":"root","auth_mode":"platform_key"}`)), "uuid", other.UUID)
 	rec = httptest.NewRecorder()
-	h.putNodeSSH(rec, req)
+	h.putNodeSSH(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/ssh"))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "platform SSH key is not available") {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

@@ -69,14 +69,15 @@ const (
 	AuditObjectDeployment    = "deployment"
 	AuditObjectSetting       = "setting"
 	AuditObjectPriorityClass = "priority_class"
+	AuditObjectSSHKey        = "ssh_key"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
 var auditObjectKinds = map[string]bool{
 	AuditObjectUser: true, AuditObjectIdentity: true, AuditObjectPlatformToken: true, AuditObjectAPIKey: true,
 	AuditObjectSession: true, AuditObjectNode: true, AuditObjectDeployment: true, AuditObjectSetting: true,
-	AuditObjectPriorityClass: true,
-	AuditObjectAuditEvent:    true,
+	AuditObjectPriorityClass: true, AuditObjectSSHKey: true,
+	AuditObjectAuditEvent: true,
 }
 
 // callerTenantObjects are the object kinds that are tenant data whose rows

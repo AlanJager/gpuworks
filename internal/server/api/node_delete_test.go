@@ -170,7 +170,7 @@ func TestDeleteNodeWithoutSSHRequiresExplicitForce(t *testing.T) {
 	for _, configured := range []bool{true, false} {
 		t.Run(fmt.Sprintf("uninstaller-configured=%t", configured), func(t *testing.T) {
 			st, node := nodeDeleteFixture(t)
-			if err := st.DeleteNodeSSHCredential(node.UUID); err != nil {
+			if err := st.DeleteNodeSSHCredential(testAudit, node.UUID); err != nil {
 				t.Fatal(err)
 			}
 			st.SetSecretbox(nil)
@@ -249,7 +249,7 @@ func TestDeleteNodeStillRejectsInstances(t *testing.T) {
 		t.Run(fmt.Sprintf("saved-ssh=%t", hasSSH), func(t *testing.T) {
 			st, node := nodeDeleteFixture(t)
 			if !hasSSH {
-				if err := st.DeleteNodeSSHCredential(node.UUID); err != nil {
+				if err := st.DeleteNodeSSHCredential(testAudit, node.UUID); err != nil {
 					t.Fatal(err)
 				}
 			}
@@ -278,7 +278,7 @@ func TestDeleteNodeStillRejectsInstances(t *testing.T) {
 
 func TestDeleteNodeForceWithoutSSHRetainsRecordsWhenCleanupFails(t *testing.T) {
 	st, node := nodeDeleteFixture(t)
-	if err := st.DeleteNodeSSHCredential(node.UUID); err != nil {
+	if err := st.DeleteNodeSSHCredential(testAudit, node.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Exec(`CREATE TRIGGER reject_node_delete BEFORE DELETE ON nodes BEGIN SELECT RAISE(ABORT, 'injected delete failure'); END`).Error; err != nil {

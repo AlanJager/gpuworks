@@ -127,7 +127,7 @@ func (a *apiHandlers) putMCPSettings(w http.ResponseWriter, r *http.Request) {
 	if req.Enabled {
 		value = "true"
 	}
-	if err := a.d.Store.SetSetting(store.SettingMCPEnabled, value); err != nil {
+	if err := a.d.Store.SetSettingAudited(a.audit(r), store.SettingMCPEnabled, value); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

@@ -62,7 +62,7 @@ func (a *apiHandlers) rotatePlatformSSHKey(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.savePlatformSSHKey(w, key)
+	a.savePlatformSSHKey(w, r, key)
 }
 
 // importPlatformSSHKey makes an existing, unencrypted private key the
@@ -80,11 +80,11 @@ func (a *apiHandlers) importPlatformSSHKey(w http.ResponseWriter, r *http.Reques
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	a.savePlatformSSHKey(w, key)
+	a.savePlatformSSHKey(w, r, key)
 }
 
-func (a *apiHandlers) savePlatformSSHKey(w http.ResponseWriter, key provision.PlatformKey) {
-	row, err := a.d.Store.SetPlatformSSHKey(key.PrivatePEM, key.PublicKey, key.Fingerprint)
+func (a *apiHandlers) savePlatformSSHKey(w http.ResponseWriter, r *http.Request, key provision.PlatformKey) {
+	row, err := a.d.Store.SetPlatformSSHKeyAudited(a.audit(r), key.PrivatePEM, key.PublicKey, key.Fingerprint)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

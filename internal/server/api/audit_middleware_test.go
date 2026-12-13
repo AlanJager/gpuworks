@@ -120,19 +120,19 @@ func (w *paramRecorder) NoteProductError(code string, params map[string]any) {
 // the pending list, or an extension route that appended none) gets a
 // route-level ok event: the action, no object kind, the path's id.
 func TestAuditMiddlewareRecordsAWriteWithoutItsOwnEvent(t *testing.T) {
-	rig := newAuditRig(t)
+	rig := newAuditRig(t, func(d *Deps) { d.Server = &autoCheckServer{} })
 	before := len(rig.flushed())
 	// A route still on auditRoutesPending.
-	rec := rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`)
+	rec := rig.request(http.MethodPut, "/api/v1/updates/auto-check", `{"enabled":false}`)
 	if rec.Code != http.StatusOK {
-		t.Fatalf("mcp settings = %d %s", rec.Code, rec.Body)
+		t.Fatalf("auto-check = %d %s", rec.Code, rec.Body)
 	}
 	all := rig.flushed()[before:]
 	if len(all) != 1 {
 		t.Fatalf("%d events, want the route-level one", len(all))
 	}
 	ev := all[0]
-	if ev.Action != auth.ActionMCPConfigure.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || ev.Code != nil {
+	if ev.Action != auth.ActionServerUpgrade.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || ev.Code != nil {
 		t.Fatalf("event %+v", ev)
 	}
 	assertNoSentinel(t, all)
@@ -140,8 +140,8 @@ func TestAuditMiddlewareRecordsAWriteWithoutItsOwnEvent(t *testing.T) {
 	// the actor's rate: thirty in a row are all kept.
 	before = len(rig.flushed())
 	for i := 0; i < 30; i++ {
-		if rec := rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`); rec.Code != http.StatusOK {
-			t.Fatalf("mcp settings = %d", rec.Code)
+		if rec := rig.request(http.MethodPut, "/api/v1/updates/auto-check", `{"enabled":false}`); rec.Code != http.StatusOK {
+			t.Fatalf("auto-check = %d", rec.Code)
 		}
 	}
 	if got := len(rig.flushed()) - before; got != 30 {

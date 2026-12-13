@@ -70,7 +70,7 @@ func TestNodeSSHCredentialEncryptedRoundTripAndRecoveryQueries(t *testing.T) {
 	if err != nil || len(needed) != 0 {
 		t.Fatalf("blocked needed=%+v err=%v", needed, err)
 	}
-	if err := st.DeleteNodeSSHCredential(node.UUID); err != nil {
+	if err := st.DeleteNodeSSHCredential(testAudit, node.UUID); err != nil {
 		t.Fatal(err)
 	}
 	loaded, _ = st.NodeByUUID(node.UUID)
