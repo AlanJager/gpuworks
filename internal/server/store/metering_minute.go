@@ -29,9 +29,10 @@ import (
 
 // cardTimeMinuteChunk is the most card time rows one transaction of a
 // minute writes. A minute's rows are the deployments and card models that
-// held cards (about 1000 at the platform's scale target), each upsert about
-// 27 µs on SQLite, so a chunk holds the writer about 6 ms instead of the
-// whole minute's 35 ms (ADR 0103, amendment of 2026-12-10).
+// held cards (about 1000 at the platform's scale target); written in one
+// transaction they held the writer over the 30 ms target, and a chunk keeps
+// each transaction within it on a quiet host (ADR 0103, amendment of
+// 2026-12-10).
 const cardTimeMinuteChunk = 200
 
 // errMeteringMinuteWithoutKey refuses a sampled minute that names no key:
