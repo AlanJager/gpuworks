@@ -1,6 +1,6 @@
 # ADR 0101: 核心路由各自声明动作；核心给出角色上限，扩展只能按租户与账号收紧
 
-日期：2026-12-02 · 状态：已接受，第 1、2、4 步已实施，第 3、5 步部分实施，其余尚未实施（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)；第 5 步里扩展路由「缺省为平台」由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 7 提前到 ADR 0094 第 3 步，`Scope` 随第 5 步）；2026-12-11 修订：决策 5 加缺省成员回退行，只作用于同一推送方没有给账号行的成员；2026-12-12 修订：更正上一修订，租户管理员仍受租户硬限制行与自己的账号行约束，角色按请求时判断，决策 6 与实施状态第 7 步随之补充，尚未实施
+日期：2026-12-02 · 状态：已接受，第 1、2、4 步已实施，第 3、5 步部分实施，其余尚未实施（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 2、3 步与 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2；修订 [ADR 0081](0081-role-gated-plugin-routes.md) 决策 6（拒绝码 `PLUGIN_ACTION_FORBIDDEN` 改为 `ACTION_NOT_ALLOWED`）、决策 9 与它的实施顺序第 1 步；把以 `role` 为 `admin` 为条件的契约改为平台管理员：ADR 0081 决策 1、5，[ADR 0085](0085-external-identity-connectors.md) 决策 4（`IDENTITY_PROTECTED_USER`），ADR 0071 决策 11（插件管理路由）；表的类别规则沿用 [ADR 0071](0071-installable-extensions.md) 决策 8 到 11；资源归属的分类见 [ADR 0099](0099-resource-ownership-classified.md)；第 5 步里扩展路由「缺省为平台」由 [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) 决策 7 提前到 ADR 0094 第 3 步，`Scope` 随第 5 步）；2026-12-11 修订：决策 5 加缺省成员回退行，只作用于同一推送方没有给账号行的成员；2026-12-12 修订：更正上一修订，租户管理员仍受租户硬限制行与自己的账号行约束，角色按请求时判断，决策 6 与实施状态第 7 步随之补充，尚未实施；背景第一句于 2026-12-13 修订（ADR 0136 决策 11.4）
 
 ## 背景
 
@@ -15,7 +15,7 @@
 
 扩展路由那边已经有动作名：编译模块的 `api.RouteSpec.Action`（`internal/server/api/extension.go`，今天只用于路由清单）与插件清单 `RouteDecl.Action`（`pkg/extapi/manifest.go`，`<包 id>.<动词>`）；`RouteInventory`（`route_inventory.go`）为扩展路由打印 `[access=]` 与 `[action=]`。插件路由的授权点 `authorizeDynamic`（`dynamic_extension_proxy.go`）总是通过。ADR 0081 为插件路由定了 `access: role` 与两张授权表，把核心路由留给保留的表种类 `roles.core_actions`（`pkg/extapi/permission.go` 的 `reservedTableKinds`，没有 schema）。
 
-ADR 0094 第 3 步之后会有非默认租户与租户管理员。到那时，「登录了就能调」意味着一个租户的成员能改平台的节点与云账号。要给租户划出能做的事，又不能让任何现有安装的行为变化，需要三样东西：每条核心路由说清它做什么（动作），核心说清每种角色最多能做什么（上限），以及扩展按自己的组织结构再收紧的地方。核心只认两级归属：租户与账号（ADR 0094）；部门、项目这类更深的组织由扩展展开成按租户、按账号的行。
+ADR 0094 第 3 步之后会有非默认租户与租户管理员（2026-12-13 修订：只在有扩展设定租户容量的安装上新建；没有扩展设定时不能新建租户，已有的租户不受影响，见 ADR 0136 决策 11.4）。到那时，「登录了就能调」意味着一个租户的成员能改平台的节点与云账号。要给租户划出能做的事，又不能让任何现有安装的行为变化，需要三样东西：每条核心路由说清它做什么（动作），核心说清每种角色最多能做什么（上限），以及扩展按自己的组织结构再收紧的地方。核心只认两级归属：租户与账号（ADR 0094）；部门、项目这类更深的组织由扩展展开成按租户、按账号的行。
 
 ## 决策
 

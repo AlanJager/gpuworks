@@ -67,6 +67,10 @@ export interface ConsoleManifest {
   // manage tenants and a tenant can be created now or one besides the
   // default exists. Absent hides the menu entry.
   tenants_available?: boolean;
+  // Present (true) when the server has the console name the viewer's
+  // tenant (the account menu): they are outside the default tenant, or a
+  // tenant can be created now, or one besides the default exists.
+  tenant_shown?: boolean;
 }
 
 // An object rather than bare functions, so tests can replace the request.

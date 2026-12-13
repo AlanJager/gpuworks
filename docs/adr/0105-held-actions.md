@@ -1,6 +1,6 @@
 # ADR 0105: 受控动作：核心写入可以先记为待批操作，另一个主体批准后由核心重新校验再执行
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2 的表种类注册表与进程内推送，[ADR 0101](0101-action-authorization.md) 的动作词汇与调用方，[ADR 0102](0102-count-limits-and-resource-scope.md) 的计数上限与资源范围，[ADR 0104](0104-audit-events.md) 的审计事件，[ADR 0100](0100-account-and-tenant-states.md) 的账号与租户状态；补充 [ADR 0071](0071-installable-extensions.md) 决策 8 的推送表种类；租户管理员的裁决随 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步）
+日期：2026-12-02 · 状态：提议中（依赖 [ADR 0084](0084-extension-levels-and-table-kind-registry.md) 实施步骤 1、2 的表种类注册表与进程内推送，[ADR 0101](0101-action-authorization.md) 的动作词汇与调用方，[ADR 0102](0102-count-limits-and-resource-scope.md) 的计数上限与资源范围，[ADR 0104](0104-audit-events.md) 的审计事件，[ADR 0100](0100-account-and-tenant-states.md) 的账号与租户状态；补充 [ADR 0071](0071-installable-extensions.md) 决策 8 的推送表种类；租户管理员的裁决随 [ADR 0094](0094-tenant-as-ownership-scope.md) 第 3 步）；决策里裁决人的括注于 2026-12-13 修订（ADR 0136 决策 11.4）
 
 ## 背景
 
@@ -62,7 +62,7 @@
 5. **裁决是数据：推送表 `held_actions.verdicts`，或核心路由；不新增 Host 判定方法。**
    - 推送表的行是 `{held_id, verdict, by, reason}`：`verdict` 为 `approve` 或 `reject`，`by` 是扩展报告的裁决人名字，`reason` 是拒绝的码（UPPER_SNAKE，拒绝时必填）。类别是授权，按 ADR 0071 决策 8 的授权类规则处理：批准放行一个被挡住的写入，所以它是特权表，要有命名空间权威给的证书授予才能推（`push:held_actions.verdicts`，与 `roles.*` 一样）；编译模块经 ADR 0084 决策 6 的进程内入口推同一种表。掉线超过宽限后未消费的行不再生效（ADR 0071 决策 9）。
    - 行按 `held_id` 独占：在推送的 tick 里、同一个写事务中消费（ADR 0071 决策 8），把 `pending` 改为 `approved` 或 `rejected`，写审计事件，之后核心从持久化的推送状态里丢掉这一行。之后再推同一行是空操作，因为那个操作已经不是待批；推送结果里按行报告「未知」或「已裁决」，不拒绝整表，因为裁决方的表总会落后于核心。键是独占的：两个推送方对同一个尚未消费的 `held_id` 都给了裁决，后到的那次推送以冲突整表拒绝（ADR 0071 决策 8 的按键独占、冲突即拒绝），不按「拒绝优先」合并。
-   - 核心路由 `POST /api/v1/held-actions/{id}/decide`（动作 `held_actions.decide`，正文 `{"verdict":"approve"|"reject","reason":"…","note":"…"}`）：平台管理员可裁决任何租户的操作，租户管理员只能裁决本租户的（ADR 0094 第 3 步之前只有默认租户，所以只有平台管理员）；成员不能裁决。请求人不能裁决自己的操作（`HELD_ACTION_SELF_DECISION`），不是待批的以 `HELD_ACTION_STATE_CONFLICT{state}` 拒绝；别的租户的 id 与不存在的 id 一样读作 `HELD_ACTION_NOT_FOUND`（404）。经控制台拒绝而不给码时，`reason_code` 记为 `HELD_ACTION_REJECTED`。
+   - 核心路由 `POST /api/v1/held-actions/{id}/decide`（动作 `held_actions.decide`，正文 `{"verdict":"approve"|"reject","reason":"…","note":"…"}`）：平台管理员可裁决任何租户的操作，租户管理员只能裁决本租户的（ADR 0094 第 3 步之前只有默认租户，所以只有平台管理员；2026-12-13 修订：没有扩展设定租户容量、也没有已有的别的租户时同样只有默认租户，见 ADR 0136 决策 11.4）；成员不能裁决。请求人不能裁决自己的操作（`HELD_ACTION_SELF_DECISION`），不是待批的以 `HELD_ACTION_STATE_CONFLICT{state}` 拒绝；别的租户的 id 与不存在的 id 一样读作 `HELD_ACTION_NOT_FOUND`（404）。经控制台拒绝而不给码时，`reason_code` 记为 `HELD_ACTION_REJECTED`。
    - 批准从不授予请求人没有的东西，它只是去掉挡在前面的那一步，执行时一切照常检查（决策 6）。所以加上这张授权类的表，结果仍不会比没有任何扩展时宽松。
    - 扩展要知道有哪些操作在等它，读接口是 `Host.HeldActions()`（编译模块）与插件能力 `host.held_actions`：分页列出待批操作、按 id 读一个，带请求的 DTO（封存的密钥只显示「已设置」）。它是读，不是判定函数。范围以调用请求为界（[ADR 0103](0103-metering-facts.md) 决策 4 修订的 ADR 0094 决策 9.4）：在核心转发给扩展的一次请求里，只读那个请求所在的租户；没有调用请求、也没有跨租户授予的读返回 `HOST_READ_CALLER_REQUIRED{read}`，从不分页读遍所有租户。为所有租户服务的审批扩展按 ADR 0103 决策 4 的跨租户读授予来读：插件包持有权限 `read:held_actions_across_tenants`（能力 `host.held_actions`，风险 `high`），只有发布者证书的 `grants.reads`（ADR 0103 决策 4 新增的字段，主机运营者的授予同样有效）授予时才能持有；编译模块编进构建就是授予，用 `Host.HeldActionsAcrossTenants`；跨租户读同样分页，从不一次返回整张表。
    - 新路由的动作由 [ADR 0101](0101-action-authorization.md) 定义：`held_actions.read`（列表与读一个）、`held_actions.cancel`、`held_actions.collect` 是租户范围、成员级的动作，只作用于自己提交的待批操作（ADR 0101 把待批操作列为按账号的归属之一）；`held_actions.decide` 是租户范围、管理员级。
