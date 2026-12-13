@@ -17,7 +17,7 @@
     "delete": "Delete",
     "deleteCustomAria": "Delete {{name}}",
     "editCustomAria": "Edit {{name}}",
-    "customGroup": "Custom watched",
+    "customGroup": "Custom models",
     "addCustom": "Add custom model",
     "addCustomNamed": "Add \"{{name}}\" as custom chip",
     "editCustom": "Edit custom chip",

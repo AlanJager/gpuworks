@@ -26,23 +26,40 @@ import type { OperationType } from "../inferenceApi";
 import { modelOrganizationColor, modelOrganizationIcon, modelOrganizationKey, modelOrganizationName } from "./inferenceTemplatePresentation.ts";
 
 const hypotheticalKey = "gpuworks.inferenceTemplates.hypotheticalChips";
+const customChipsKey = "gpuworks.inferenceTemplates.customChips";
 const pageSize = 200;
 
-function saveHypotheticalChips(chips: DetectedTemplateChip[]) {
+function saveChipList(storageKey: string, chips: DetectedTemplateChip[]) {
   try {
-    localStorage.setItem(hypotheticalKey, JSON.stringify(chips));
+    localStorage.setItem(storageKey, JSON.stringify(chips));
   } catch {
     // Ignore storage quota or private-mode errors so catalog browsing never breaks.
   }
 }
 
-export function loadHypotheticalChips(): DetectedTemplateChip[] {
+function loadChipList(storageKey: string): DetectedTemplateChip[] {
   try {
-    const parsed = JSON.parse(localStorage.getItem(hypotheticalKey) || "[]") as DetectedTemplateChip[];
+    const parsed = JSON.parse(localStorage.getItem(storageKey) || "[]") as DetectedTemplateChip[];
     return Array.isArray(parsed) ? parsed.filter((item) => item?.vendor && item?.name) : [];
   } catch {
     return [];
   }
+}
+
+function saveHypotheticalChips(chips: DetectedTemplateChip[]) {
+  saveChipList(hypotheticalKey, chips);
+}
+
+export function loadHypotheticalChips(): DetectedTemplateChip[] {
+  return loadChipList(hypotheticalKey);
+}
+
+function saveCustomChips(chips: DetectedTemplateChip[]) {
+  saveChipList(customChipsKey, chips);
+}
+
+export function loadCustomChips(): DetectedTemplateChip[] {
+  return loadChipList(customChipsKey);
 }
 
 // The catalog is small enough to hold whole; it is read page by page all the
@@ -81,6 +98,7 @@ export default function InferenceTemplatesPage() {
   const fileRef = useRef<HTMLInputElement>(null);
   const [models, setModels] = useState<InferenceTemplate[]>([]);
   const [chips, setChips] = useState<DetectedTemplateChip[]>([]);
+  const [savedCustomChips, setSavedCustomChips] = useState<DetectedTemplateChip[]>([]);
   const [catalogChips, setCatalogChips] = useState<InferenceTemplateChip[]>([]);
   const [selectedChip, setSelectedChip] = useState(() => urlSearch.get("chip") || "");
   const selectedChipRef = useRef(selectedChip);
@@ -119,14 +137,38 @@ export default function InferenceTemplatesPage() {
       if (changed) {
         saveHypotheticalChips(watched);
       }
+      const catalogKeySet = new Set(available.items.map((item) => chipKey(normalizeCatalogChip(item))));
+      const storedCustom = loadCustomChips();
+      // Backfill any previously watched custom models into the standalone custom library.
+      const customSeedMap = new Map<string, DetectedTemplateChip>();
+      for (const item of storedCustom) {
+        customSeedMap.set(chipKey(item), { ...item, source: "custom" });
+      }
+      let seededFromWatched = false;
+      for (const item of watched) {
+        const key = chipKey(item);
+        if (item.source === "custom" && !catalogKeySet.has(key) && !customSeedMap.has(key)) {
+          customSeedMap.set(key, { ...item, source: "custom" });
+          seededFromWatched = true;
+        }
+      }
+      const customRecon = await reconcileWatchedChips([...customSeedMap.values()], available.items, api.resolveInferenceTemplateChip);
+      if (!mountedRef.current || reloadSeqRef.current !== seq) return;
+      const nextCustom = customRecon.watched
+        .filter((item) => !catalogKeySet.has(chipKey(item)))
+        .map((item) => ({ ...item, source: "custom" as const }));
+      if (customRecon.changed || seededFromWatched || nextCustom.length !== storedCustom.length) {
+        saveCustomChips(nextCustom);
+      }
+      setSavedCustomChips(nextCustom);
       const combined = [...watched, ...detected.items];
       const unique = new Map(combined.map((chip) => [chipKey(chip), chip]));
       const nextChips = [...unique.values()];
       setChips(nextChips);
       const currentSelected = selectedChipRef.current;
       if (currentSelected) {
-        const migrated = keyMigrations[currentSelected] ?? currentSelected;
-        const catalogPool = [...nextChips, ...available.items.map(normalizeCatalogChip)];
+        const migrated = keyMigrations[currentSelected] ?? customRecon.keyMigrations[currentSelected] ?? currentSelected;
+        const catalogPool = [...nextChips, ...nextCustom, ...available.items.map(normalizeCatalogChip)];
         const matched = await resolveChipURLParam(migrated, catalogPool, api.resolveInferenceTemplateChip);
         if (!mountedRef.current || reloadSeqRef.current !== seq) return;
         if (selectedChipRef.current === currentSelected) {
@@ -170,9 +212,11 @@ export default function InferenceTemplatesPage() {
   const activeChip = useMemo(() => {
     const direct = chips.find((chip) => chipKey(chip) === selectedChip);
     if (direct) return direct;
+    const fromCustom = savedCustomChips.find((chip) => chipKey(chip) === selectedChip);
+    if (fromCustom) return fromCustom;
     const fromCatalog = catalogChips.map(normalizeCatalogChip).find((chip) => chipKey(chip) === selectedChip);
     return fromCatalog;
-  }, [chips, catalogChips, selectedChip]);
+  }, [chips, savedCustomChips, catalogChips, selectedChip]);
   // Include a shared-link catalog chip transiently in the filter pills without
   // writing it to localStorage watched chips.
   const filterChips = useMemo(
@@ -237,10 +281,22 @@ export default function InferenceTemplatesPage() {
     return [...seen].sort();
   }, [models, catalogModels, engine]);
 
-  const applyHypothetical = (selected: DetectedTemplateChip[], keyMigrations?: Record<string, string>) => {
+  const applyHypothetical = (
+    selected: DetectedTemplateChip[],
+    keyMigrations?: Record<string, string>,
+    nextCustom?: DetectedTemplateChip[],
+  ) => {
     reloadSeqRef.current++;
     const next = selected.filter(chip => !detectedKeys.has(chipKey(chip)));
     saveHypotheticalChips(next);
+    if (nextCustom) {
+      const catalogKeySet = new Set(catalogChips.map((item) => chipKey(normalizeCatalogChip(item))));
+      const cleanedCustom = nextCustom
+        .filter((chip) => !catalogKeySet.has(chipKey(chip)))
+        .map((chip) => ({ ...chip, source: "custom" as const }));
+      saveCustomChips(cleanedCustom);
+      setSavedCustomChips(cleanedCustom);
+    }
     setChips(current => [...next, ...current.filter(chip => detectedKeys.has(chipKey(chip)))]);
     const retainedKeys = new Set([...detectedKeys, ...next.map(chipKey)]);
     setSelectedChip((current) => {
@@ -333,7 +389,7 @@ export default function InferenceTemplatesPage() {
         </>}</main>
       </div>}
     </section>
-    {addingChip && <TemplateChipPicker catalog={catalogChips} existing={chips} detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={applyHypothetical} />}
+    {addingChip && <TemplateChipPicker catalog={catalogChips} existing={chips} customChips={savedCustomChips} detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={applyHypothetical} />}
 
   </div>;
 }

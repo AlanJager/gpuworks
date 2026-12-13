@@ -17,7 +17,7 @@
     "delete": "删除",
     "deleteCustomAria": "删除 {{name}}",
     "editCustomAria": "编辑 {{name}}",
-    "customGroup": "自定义关注",
+    "customGroup": "自定义型号",
     "addCustom": "添加自定义型号",
     "addCustomNamed": "添加「{{name}}」为自定义芯片",
     "editCustom": "编辑自定义芯片",
