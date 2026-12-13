@@ -142,7 +142,7 @@ func TestDeleteModelsAtTheLimitHoldsTheWriterBriefly(t *testing.T) {
 		stop = make(chan struct{})
 		during, _ := heartbeats(stop)
 		time.Sleep(20 * time.Millisecond) // heartbeats are flowing before the batch starts
-		out, err := s.DeleteModels(ids, true, PlatformProcess)
+		out, err := s.DeleteModels(testAudit, ids, true, PlatformProcess)
 		time.Sleep(20 * time.Millisecond) // and keep flowing after it
 		close(stop)
 		slowest, count := during()
@@ -257,14 +257,16 @@ func (t *timedTx) Commit() error {
 func (t *timedTx) Rollback() error { return t.committer.Rollback() }
 
 // batchDeleteStatements is how many statements DeleteModels runs for a batch
-// of models that each have file rows and a stopped deployment.
-const batchDeleteStatements = 18
+// of models that each have file rows and a stopped deployment, besides the
+// inserts of its audit events.
+const batchDeleteStatements = 19
 
 // The write lock's hold time is what the scale test measures, and a loaded
 // machine stretches it; what makes it short is that the batch runs the same
-// statements however many models it deletes. Deleting 20 models and deleting
-// 200, each with file rows and a stopped deployment, runs the same number of
-// statements.
+// statements however many models it deletes. Deleting 1, 20 and 200 models,
+// each with file rows and a stopped deployment, runs the same number of
+// statements, besides one insert of audit events for each auditInsertBatch
+// of them (ADR 0104).
 //
 //	go test ./internal/server/store/ -run TestDeleteModelsRunsAsManyStatementsForAnyBatchSize -count=1 -v
 func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
@@ -290,14 +292,21 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 		}
 		return ids
 	}
-	small, large := seed("small", 20), seed("large", 200)
-	var statements atomic.Int64
+	one, small, large := seed("one", 1), seed("small", 20), seed("large", 200)
+	var statements, auditInserts atomic.Int64
 	count := func(*gorm.DB) { statements.Add(1) }
+	countCreate := func(db *gorm.DB) {
+		if db.Statement.Table == "audit_events" {
+			auditInserts.Add(1)
+			return
+		}
+		statements.Add(1)
+	}
 	cb := s.DB().Callback()
 	const hook = "test:count_statements"
 	for _, register := range []func() error{
 		func() error { return cb.Query().After("gorm:query").Register(hook, count) },
-		func() error { return cb.Create().After("gorm:create").Register(hook, count) },
+		func() error { return cb.Create().After("gorm:create").Register(hook, countCreate) },
 		func() error { return cb.Update().After("gorm:update").Register(hook, count) },
 		func() error { return cb.Delete().After("gorm:delete").Register(hook, count) },
 		func() error { return cb.Row().After("gorm:row").Register(hook, count) },
@@ -315,10 +324,20 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 		_ = cb.Row().Remove(hook)
 		_ = cb.Raw().Remove(hook)
 	})
+	events := func() int64 {
+		t.Helper()
+		var n int64
+		if err := s.DB().Model(&AuditEvent{}).Count(&n).Error; err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
 	run := func(ids []uint) int64 {
 		t.Helper()
+		before := events()
 		statements.Store(0)
-		out, err := s.DeleteModels(ids, true, PlatformProcess)
+		auditInserts.Store(0)
+		out, err := s.DeleteModels(testAudit, ids, true, PlatformProcess)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -327,12 +346,17 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 				t.Fatalf("model %d: %v", o.ID, o.Err)
 			}
 		}
-		return statements.Load()
+		n, inserts := statements.Load(), auditInserts.Load()
+		appended := events() - before
+		if want := (appended + auditInsertBatch - 1) / auditInsertBatch; inserts != want {
+			t.Fatalf("deleting %d models appended %d audit events in %d inserts, want %d (one per %d)", len(ids), appended, inserts, want, auditInsertBatch)
+		}
+		return n
 	}
-	few, many := run(small), run(large)
-	t.Logf("20 models: %d statements; 200 models: %d statements", few, many)
-	if few != many {
-		t.Fatalf("deleting 200 models ran %d statements and deleting 20 ran %d: some statement runs per model", many, few)
+	single, few, many := run(one), run(small), run(large)
+	t.Logf("1 model: %d statements; 20 models: %d statements; 200 models: %d statements", single, few, many)
+	if single != few || few != many {
+		t.Fatalf("deleting 1, 20 and 200 models ran %d, %d and %d statements: some statement runs per model", single, few, many)
 	}
 	// The statements of a batch, counted: the models, their deployments with
 	// instance counts, their pending cache deletions (5 reads), then the
@@ -340,9 +364,11 @@ func TestDeleteModelsRunsAsManyStatementsForAnyBatchSize(t *testing.T) {
 	// deployments' names (a delete of any older row under the same ids and
 	// an insert in the deployments' tenant: an upsert from a tenant handle
 	// must name tenant_id in its conflict target, which the id key does not,
-	// ADR 0099) and a delete per table (8). One more is
-	// a constant cost on every batch, so it is a change to look at too.
-	if many > batchDeleteStatements {
-		t.Fatalf("a batch ran %d statements, more than the %d it is known to run", many, batchDeleteStatements)
+	// ADR 0099), a delete per table (8), and the batch's audit events: the
+	// chain head (1 read) here, and their inserts, counted apart above (ADR
+	// 0104). One more is a constant cost on every batch, so it is a change
+	// to look at too.
+	if many != batchDeleteStatements {
+		t.Fatalf("a batch ran %d statements, not the %d it is known to run", many, batchDeleteStatements)
 	}
 }

@@ -150,7 +150,7 @@ func TestSpeechExampleUsesUpdatedCatalogForExistingModel(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetModelInferenceConfig(model.ID, string(encoded), ""); err != nil {
+	if _, err := st.SetModelInferenceConfig(testAudit, model.ID, string(encoded), ""); err != nil {
 		t.Fatal(err)
 	}
 	checkDeployment(after, "casual_male")

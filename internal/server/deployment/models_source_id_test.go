@@ -26,7 +26,7 @@ func TestRenamedLocalModelServesTheTemplateWeightSource(t *testing.T) {
 	if options := h.evaluateWeightSourceOptions(selection); len(options) != 1 || options[0].Registered {
 		t.Fatalf("before rename: %+v", options)
 	}
-	if _, _, err := st.SetModelSourceID(model.ID, "Qwen/Qwen3-0.6B"); err != nil {
+	if _, _, err := st.SetModelSourceID(testAudit, model.ID, "Qwen/Qwen3-0.6B"); err != nil {
 		t.Fatal(err)
 	}
 	if options := h.evaluateWeightSourceOptions(selection); len(options) != 1 || !options[0].Registered {

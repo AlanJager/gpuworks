@@ -122,8 +122,8 @@ func TestQuickRegisteredTemplateWeightsTakeTheTemplateOperations(t *testing.T) {
 		}, nil
 	}
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(
-		`{"source":"modelscope","source_id":"Acme/Embed","revision":"0123456789abcdef0123456789abcdef01234567"}`)))
+	h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(
+		`{"source":"modelscope","source_id":"Acme/Embed","revision":"0123456789abcdef0123456789abcdef01234567"}`)), "/api/v1/models/quick-register"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("quick register=%d: %s", rec.Code, rec.Body.String())
 	}

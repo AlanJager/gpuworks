@@ -42,10 +42,11 @@ var modelTransferStates = []string{proto.MFPending, proto.MFDownloading, proto.M
 
 // SetModelSourceID renames a local or URL model's source id. Paths already
 // recorded on its files are kept; later copies derive theirs from the new id.
-// changed is false when the id was already the requested one.
-func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, changed bool, err error) {
+// changed is false when the id was already the requested one, and nothing
+// is written then. a is who renames it.
+func (s *Store) SetModelSourceID(a Audit, id uint, sourceID string) (model *Model, changed bool, err error) {
 	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var current Model
 		if err := tx.First(&current, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -79,8 +80,9 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 			return err
 		}
 		changed = true
-		return nil
-	})
+		current.SourceID = sourceID
+		return s.recordAudit(tx, a, modelAuditObject(&current))
+	}))
 	if err != nil {
 		return nil, false, err
 	}

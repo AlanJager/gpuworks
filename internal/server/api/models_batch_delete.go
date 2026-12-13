@@ -56,7 +56,7 @@ func (a *apiHandlers) batchDeleteModels(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	by := requestDeleter(r)
-	outcomes, err := a.d.Store.DeleteModels(ids, req.DeleteStoppedDeployments, by)
+	outcomes, err := a.d.Store.DeleteModels(a.audit(r), ids, req.DeleteStoppedDeployments, by)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

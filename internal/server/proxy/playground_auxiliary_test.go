@@ -48,7 +48,7 @@ func TestPlaygroundServesTokenizeAsTheGatewayDoes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := storeOf(p.store).SetModelInferenceConfig(dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
+	if _, err := storeOf(p.store).SetModelInferenceConfig(testAudit, dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	servedUnder(t, p, "/runtime/model")

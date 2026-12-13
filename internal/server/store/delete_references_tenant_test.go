@@ -91,7 +91,7 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 			t.Fatal(err)
 		}
 		mine, theirs := referencedByTwoTenants(t, st, func(d *Deployment) { d.ModelID = model.ID })
-		_, err = st.DeleteModel(model.ID, false, defaultTenantMember)
+		_, err = st.DeleteModel(testAudit, model.ID, false, defaultTenantMember)
 		refused := inUseOf(t, err, messages.ErrorModelInUse)
 		if got := referrerTenants(refused); !slices.Equal(got, []TenantID{DefaultTenantID, 2}) {
 			t.Fatalf("references' tenants = %v, want [1 2]", got)
@@ -99,14 +99,14 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 		if deletableWith(refused) {
 			t.Fatal("a member may delete another tenant's deployments with the model")
 		}
-		_, err = st.DeleteModel(model.ID, false, platformAdmin)
+		_, err = st.DeleteModel(testAudit, model.ID, false, platformAdmin)
 		if !deletableWith(inUseOf(t, err, messages.ErrorModelInUse)) {
 			t.Fatal("a platform administrator may not delete the idle deployments with the model")
 		}
 
-		_, err = st.DeleteModel(model.ID, true, defaultTenantMember)
+		_, err = st.DeleteModel(testAudit, model.ID, true, defaultTenantMember)
 		inUseOf(t, err, messages.ErrorModelInUse)
-		out, err := st.DeleteModels([]uint{model.ID}, true, defaultTenantMember)
+		out, err := st.DeleteModels(testAudit, []uint{model.ID}, true, defaultTenantMember)
 		if err != nil || len(out) != 1 {
 			t.Fatalf("a member's batch deletion with the deployments = %+v, %v; want the refusal", out, err)
 		}
@@ -116,7 +116,7 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 		}
 		assertDeploymentsKept(t, st, mine, theirs)
 
-		deleted, err := st.DeleteModel(model.ID, true, platformAdmin)
+		deleted, err := st.DeleteModel(testAudit, model.ID, true, platformAdmin)
 		if err != nil || len(deleted) != 2 {
 			t.Fatalf("a platform administrator's deletion = %+v, %v; want both deployments deleted", deleted, err)
 		}
@@ -185,10 +185,10 @@ func TestDeletingPlatformDataTakesTheCallersOwnTenantsIdleDeployments(t *testing
 	}
 	tenantMember := Deleter{Tenant: 2}
 	// The default tenant's member may not take them.
-	if _, err := st.DeleteModel(model.ID, true, defaultTenantMember); !errors.Is(err, ErrReferenced) {
+	if _, err := st.DeleteModel(testAudit, model.ID, true, defaultTenantMember); !errors.Is(err, ErrReferenced) {
 		t.Fatalf("the default tenant's member deleting tenant 2's deployment with the model = %v, want the refusal", err)
 	}
-	if deleted, err := st.DeleteModel(model.ID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onModel.ID {
+	if deleted, err := st.DeleteModel(testAudit, model.ID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onModel.ID {
 		t.Fatalf("tenant 2 deleting the model with its deployment = %+v, %v", deleted, err)
 	}
 	if deleted, err := st.DeleteNodeAndDeployments(node.UUID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onNode.ID {

@@ -166,7 +166,7 @@ func TestChatInputFollowsModelModalityEdits(t *testing.T) {
 	setModalities := func(modalities string) {
 		t.Helper()
 		ops, _ := json.Marshal([]inferenceapi.Operation{{Type: "openai.chat"}})
-		if _, err := storeOf(p.store).SetModelInferenceConfig(model.ID, string(ops), modalities); err != nil {
+		if _, err := storeOf(p.store).SetModelInferenceConfig(testAudit, model.ID, string(ops), modalities); err != nil {
 			t.Fatal(err)
 		}
 	}

@@ -151,6 +151,46 @@ func appendAuditEvent(tx *gorm.DB, s *Store, row *AuditEvent) error {
 	return s.InTenant(row.TenantID).mark(tx).Create(row).Error
 }
 
+// auditInsertBatch is how many rows one insert of appendAuditEvents carries:
+// under SQLite's bound-parameter limit with every column of a row bound.
+const auditInsertBatch = 500
+
+// appendAuditEvents appends rows, all of one tenant, to the chain in tx in
+// their order: the head is read once and each row links to the one before
+// it, inserted a batch per statement, so a write that records an event per
+// object (a batch delete) spends a constant number of statements on them.
+func appendAuditEvents(tx *gorm.DB, s *Store, rows []*AuditEvent) error {
+	if len(rows) == 0 {
+		return nil
+	}
+	tenant := rows[0].TenantID
+	for _, row := range rows {
+		if err := validAuditRow(row); err != nil {
+			return err
+		}
+		if row.TenantID != tenant {
+			return fmt.Errorf("%w: one batch, several tenants", errAuditRowInvalid)
+		}
+		limitAuditText(row)
+	}
+	head, ok, err := readAuditChainHead(tx)
+	if err != nil {
+		return err
+	}
+	prevID, prevHash := uint64(0), auditZeroHash
+	if ok {
+		prevID, prevHash = head.ID, head.Hash
+	}
+	for _, row := range rows {
+		row.ID, row.PrevHash, row.HashVersion = prevID+1, prevHash, AuditHashVersion
+		if row.Hash, err = auditLinkHash(row.PrevHash, row); err != nil {
+			return err
+		}
+		prevID, prevHash = row.ID, row.Hash
+	}
+	return s.InTenant(tenant).mark(tx).CreateInBatches(rows, auditInsertBatch).Error
+}
+
 // errAuditRowInvalid is a row appendAuditEvent refuses: a programming error
 // in the caller, which fails the write rather than leave it unrecorded or
 // recorded without its actor, action or tenant.

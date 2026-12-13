@@ -58,7 +58,7 @@ func TestPlaygroundOperationsThroughRealControlPlane(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store().SetModelInferenceConfig(model.ID, string(operationsJSON), string(modalitiesJSON)); err != nil {
+	if _, err := env.Store().SetModelInferenceConfig(testAudit, model.ID, string(operationsJSON), string(modalitiesJSON)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := env.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, NodeID: nodes[0].ID, State: proto.MFPresent, Path: testenv.ModelDir(t, "all-operations")}); err != nil {

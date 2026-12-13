@@ -333,8 +333,8 @@ func TestRegisterURLModelRefusesADirectoryItCannotRead(t *testing.T) {
 func TestCreateModelRefusesADirectorySourceWithoutItsURL(t *testing.T) {
 	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: urlModelStore(t, "api_create_url_without_directory")}}
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models",
-		strings.NewReader(`{"source":"url","source_id":"Qwen/Qwen3-0.6B"}`)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models",
+		strings.NewReader(`{"source":"url","source_id":"Qwen/Qwen3-0.6B"}`)), "/api/v1/models"))
 	var wire struct {
 		Code string `json:"code"`
 	}

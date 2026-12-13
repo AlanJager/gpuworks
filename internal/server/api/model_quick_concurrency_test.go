@@ -9,12 +9,14 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -26,9 +28,15 @@ func TestQuickRegistrationConcurrentIdentityReturnsOneModel(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
+	// Both requests pass the handler's lookup before either inserts: the
+	// barrier holds each lookup that found nothing until both have. The
+	// inserts then meet in the store, where the write transaction (with
+	// the creator's audit event, ADR 0104) lets one create the model and
+	// the other find it.
 	entered, release := make(chan struct{}, 2), make(chan struct{})
-	if err := st.DB().Callback().Create().Before("gorm:begin_transaction").Register("test:concurrent_model_insert", func(tx *gorm.DB) {
-		if tx.Statement.Table != "models" {
+	var held atomic.Int32
+	if err := st.DB().Callback().Query().After("gorm:query").Register("test:concurrent_model_insert", func(tx *gorm.DB) {
+		if tx.Statement.Table != "models" || !errors.Is(tx.Error, gorm.ErrRecordNotFound) || held.Add(1) > 2 {
 			return
 		}
 		entered <- struct{}{}
@@ -40,7 +48,7 @@ func TestQuickRegistrationConcurrentIdentityReturnsOneModel(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB().Callback().Create().Remove("test:concurrent_model_insert")
+	defer st.DB().Callback().Query().Remove("test:concurrent_model_insert")
 	h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
 		return nil, errors.New("offline")
 	}}}
@@ -51,7 +59,7 @@ func TestQuickRegistrationConcurrentIdentityReturnsOneModel(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 			results[i] = httptest.NewRecorder()
-			h.quickRegisterModel(results[i], httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(fmt.Sprintf(`{"source":"huggingface","source_id":"Org/Concurrent","name":"request-%d"}`, i))))
+			h.quickRegisterModel(results[i], asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(fmt.Sprintf(`{"source":"huggingface","source_id":"Org/Concurrent","name":"request-%d"}`, i))), "/api/v1/models/quick-register"))
 		}(i)
 	}
 	for range 2 {
@@ -88,6 +96,11 @@ func TestQuickRegistrationConcurrentIdentityReturnsOneModel(t *testing.T) {
 	if err != nil || len(rows) != 1 || rows[0].Name != name {
 		t.Fatalf("rows=%+v err=%v", rows, err)
 	}
+	// Only the request that created the model recorded it.
+	var events []store.AuditEvent
+	if err := st.DB().Where("action = ?", auth.ActionModelsCreate.Name()).Find(&events).Error; err != nil || len(events) != 1 {
+		t.Fatalf("audit events = %+v, %v; want the creator's one", events, err)
+	}
 }
 
 func TestQuickRegistrationPreservesWinnerBeforeUpsertLookup(t *testing.T) {
@@ -117,7 +130,7 @@ func TestQuickRegistrationPreservesWinnerBeforeUpsertLookup(t *testing.T) {
 		return nil, errors.New("offline")
 	}}}
 	rec := httptest.NewRecorder()
-	h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(`{"source":"huggingface","source_id":"Org/Concurrent","name":"losing request"}`)))
+	h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(`{"source":"huggingface","source_id":"Org/Concurrent","name":"losing request"}`)), "/api/v1/models/quick-register"))
 	if rec.Code != http.StatusOK && rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

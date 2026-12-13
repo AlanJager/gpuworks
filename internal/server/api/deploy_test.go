@@ -377,7 +377,7 @@ func TestDeleteModelRejectsReferencedModel(t *testing.T) {
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(model.ID), 10))
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/models/1", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	h.deleteModel(rec, req)
+	h.deleteModel(rec, asAdminOn(req, "/api/v1/models/{id}"))
 	if rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), `"code":"`+ErrorModelInUse+`"`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}

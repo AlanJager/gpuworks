@@ -76,7 +76,7 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 		WeightBytes: weightBytes, QuantLabel: strings.TrimSpace(req.Quantization),
 		Arch: strings.TrimSpace(req.Architecture), ContextLength: int64(req.ContextLength),
 	}
-	created, err := a.d.Store.FindOrCreateModel(entity)
+	created, err := a.d.Store.FindOrCreateModelAudited(a.audit(r), entity)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

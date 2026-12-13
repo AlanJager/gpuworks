@@ -110,7 +110,7 @@ func TestCreateDeploymentWithTemplateInferenceConfigKeepsUserEdit(t *testing.T) 
 	// edit then lands before its transaction; the conditional writes must keep
 	// that newer explicit contract rather than restoring either candidate.
 	editedOperations := `[{"inputs":[],"type":"openai.chat","endpoint":"/v1/chat/completions","mode":"stream"}]`
-	if _, err := st.SetModelInferenceConfig(model.ID, editedOperations, `["text"]`); err != nil {
+	if _, err := st.SetModelInferenceConfig(testAudit, model.ID, editedOperations, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	sub := st.Bus.Subscribe(4, "model", "deployment")

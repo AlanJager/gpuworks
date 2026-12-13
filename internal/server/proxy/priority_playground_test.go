@@ -20,7 +20,7 @@ func TestPlaygroundRequestsRunAtTheClassNamed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.st.SetModelInferenceConfig(dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
+	if _, err := rig.st.SetModelInferenceConfig(testAudit, dep.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	carol := rig.secondTenantServesS(t, dep)

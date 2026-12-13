@@ -49,7 +49,7 @@ func (r *metadataReads) hook(meta *modelmeta.Meta) func(context.Context, string,
 func registerModelWire(t *testing.T, h *apiHandlers, body string) dto.Model {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+	h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)), "/api/v1/models"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -220,7 +220,7 @@ func TestRegistrationOfARepositoryTheSourceLacksIsRefusedUnlessForced(t *testing
 	register := func(answer modelmeta.Answer, body string) *httptest.ResponseRecorder {
 		h := &apiHandlers{d: Deps{Store: st, FetchModelMeta: (&metadataReads{}).hook(&modelmeta.Meta{Answer: answer})}}
 		rec := httptest.NewRecorder()
-		h.createModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)))
+		h.createModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models", strings.NewReader(body)), "/api/v1/models"))
 		return rec
 	}
 	stored := func() int {

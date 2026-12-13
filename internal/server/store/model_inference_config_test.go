@@ -67,7 +67,7 @@ func TestInitModelInferenceConfigKeepsNonEmptyOperations(t *testing.T) {
 	}
 	// ... then an edit lands a real value before the deploy's write.
 	edited := `[{"type":"openai.embeddings"}]`
-	if _, err := st.SetModelInferenceConfig(model.ID, edited, `["text"]`); err != nil {
+	if _, err := st.SetModelInferenceConfig(testAudit, model.ID, edited, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	got, err := st.InitModelInferenceConfig(model.ID, `[{"type":"openai.chat"}]`, `["text","image"]`)
@@ -159,7 +159,7 @@ func TestInitTemplateModelInferenceConfigLetsAConcurrentEditWin(t *testing.T) {
 					// The template read its inferred placeholder; another request
 					// commits before the conditional UPDATE. The old-value guard
 					// must preserve that edit.
-					if _, err := other.SetModelInferenceConfig(model.ID, tc.edited, `["text"]`); err != nil {
+					if _, err := other.SetModelInferenceConfig(testAudit, model.ID, tc.edited, `["text"]`); err != nil {
 						tx.AddError(err)
 					}
 				})

@@ -23,7 +23,7 @@ func TestPendingCacheDeletionProtectsParentsAndStorageConfig(t *testing.T) {
 		change func(*storageFixture) error
 	}{
 		{"delete model", func(f *storageFixture) error {
-			_, err := f.st.DeleteModel(f.model.ID, false, PlatformProcess)
+			_, err := f.st.DeleteModel(testAudit, f.model.ID, false, PlatformProcess)
 			return err
 		}},
 		{"delete node", func(f *storageFixture) error { return f.st.DeleteNode(f.n1.UUID) }},

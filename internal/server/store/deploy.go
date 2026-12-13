@@ -72,16 +72,22 @@ func (s *Store) GetModel(id uint) (*Model, error) {
 
 // SetModelInferenceConfig persists the user-editable inference contract. The
 // API layer validates and normalizes the JSON before calling this method; the
-// store deliberately treats both arrays as opaque JSON values.
-func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities string) (*Model, error) {
-	result := s.db.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
-		"operations": operations, "input_modalities": inputModalities,
+// store deliberately treats both arrays as opaque JSON values. a is who
+// changes it.
+func (s *Store) SetModelInferenceConfig(a Audit, id uint, operations, inputModalities string) (*Model, error) {
+	err := s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		var m Model
+		if err := tx.Select("id", "name", "source_id").First(&m, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			return AuditObject{}, ErrNotFound
+		} else if err != nil {
+			return AuditObject{}, err
+		}
+		return modelAuditObject(&m), tx.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
+			"operations": operations, "input_modalities": inputModalities,
+		}).Error
 	})
-	if result.Error != nil {
-		return nil, result.Error
-	}
-	if result.RowsAffected == 0 {
-		return nil, ErrNotFound
+	if err != nil {
+		return nil, err
 	}
 	s.Bus.PublishChange("model", uintKey(id), "inference_config")
 	return s.GetModel(id)

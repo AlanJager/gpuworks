@@ -153,7 +153,7 @@ func TestImportStorageModelsBindsTheRenamedHolder(t *testing.T) {
 	if _, err := r.st.UpsertModelFile(&store.ModelFile{ModelID: holder.ID, StorageID: r.nfs.ID, Path: rel, State: proto.MFPresent}); err != nil {
 		t.Fatal(err)
 	}
-	if _, changed, err := r.st.SetModelSourceID(holder.ID, "Qwen/Qwen3-0.6B"); err != nil || !changed {
+	if _, changed, err := r.st.SetModelSourceID(testAudit, holder.ID, "Qwen/Qwen3-0.6B"); err != nil || !changed {
 		t.Fatalf("rename: changed=%t err=%v", changed, err)
 	}
 	before, err := r.st.ListModels()

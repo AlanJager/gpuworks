@@ -10,7 +10,7 @@ import (
 // template imports and metadata refreshes use, still refreshes it (GWKS-559).
 func TestRegisterModelRefusesAnIdentityAModelHolds(t *testing.T) {
 	st := newTestStore(t)
-	first, err := st.RegisterModel(&Model{Source: "huggingface", SourceID: "Org/Model", Revision: "main", Name: "kept", Arch: "Qwen3ForCausalLM"})
+	first, err := st.RegisterModel(testAudit, &Model{Source: "huggingface", SourceID: "Org/Model", Revision: "main", Name: "kept", Arch: "Qwen3ForCausalLM"})
 	if err != nil || first.ID == 0 {
 		t.Fatalf("first = %+v, %v", first, err)
 	}
@@ -18,7 +18,7 @@ func TestRegisterModelRefusesAnIdentityAModelHolds(t *testing.T) {
 		{Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "other"},
 		{Source: " HuggingFace ", SourceID: " ORG/MODEL ", Revision: " main ", Name: "other"},
 	} {
-		_, err := st.RegisterModel(again)
+		_, err := st.RegisterModel(testAudit, again)
 		var registered *ModelRegisteredError
 		if !errors.As(err, &registered) || registered.Model.ID != first.ID || registered.Model.Name != "kept" {
 			t.Fatalf("again %+v = %v, want the existing model named", again, err)
@@ -34,11 +34,11 @@ func TestRegisterModelRefusesAnIdentityAModelHolds(t *testing.T) {
 		{Source: "huggingface", SourceID: "org/model", Revision: "main", ArtifactSubfolder: "int4", Name: "int4"},
 		{Source: "modelscope", SourceID: "org/model", Revision: "main", Name: "ms"},
 	} {
-		if created, err := st.RegisterModel(other); err != nil || created.ID == first.ID {
+		if created, err := st.RegisterModel(testAudit, other); err != nil || created.ID == first.ID {
 			t.Fatalf("other %+v = %+v, %v", other, created, err)
 		}
 	}
-	if _, err := st.RegisterModel(&Model{Source: "huggingface", SourceID: "org/model", ArtifactSubfolder: "../escape"}); err == nil {
+	if _, err := st.RegisterModel(testAudit, &Model{Source: "huggingface", SourceID: "org/model", ArtifactSubfolder: "../escape"}); err == nil {
 		t.Fatal("an invalid subfolder was registered")
 	}
 	refreshed, err := st.UpsertModel(&Model{Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "refreshed"})

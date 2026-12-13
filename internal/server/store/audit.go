@@ -192,6 +192,27 @@ func (s *Store) recordAudit(tx *gorm.DB, a Audit, obj AuditObject) error {
 	return nil
 }
 
+// recordAudits appends the ok events of a's write on each of objs, all of
+// one tenant, in tx, the write's own transaction, in a constant number of
+// statements (appendAuditEvents).
+func (s *Store) recordAudits(tx *gorm.DB, a Audit, objs []AuditObject) error {
+	rows := make([]*AuditEvent, 0, len(objs))
+	at := time.Now().UTC()
+	for _, obj := range objs {
+		if obj.Kind != "" && !auditObjectKinds[obj.Kind] {
+			return errAuditRowInvalid
+		}
+		rows = append(rows, a.rowAt(at, obj, AuditResultOK, ""))
+	}
+	if err := appendAuditEvents(tx, s, rows); err != nil {
+		return err
+	}
+	for _, row := range rows {
+		a.Mark.appended(row.TenantID)
+	}
+	return nil
+}
+
 // row is the event of a on obj with result and code, appended now.
 func (a Audit) row(obj AuditObject, result, code string) *AuditEvent {
 	return a.rowAt(time.Now().UTC(), obj, result, code)

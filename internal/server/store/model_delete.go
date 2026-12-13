@@ -67,9 +67,9 @@ type ModelDeletion struct {
 // and in by's tenant unless by is a platform administrator); any other
 // still refuses the whole deletion (GWKS-530, ADR 0099 decision 7). It
 // returns the deployments it deleted. It is DeleteModels with one model, and
-// answers that model's refusal as its error.
-func (s *Store) DeleteModel(id uint, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
-	out, err := s.DeleteModels([]uint{id}, withIdleDeployments, by)
+// answers that model's refusal as its error. a is who deletes it.
+func (s *Store) DeleteModel(a Audit, id uint, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
+	out, err := s.DeleteModels(a, []uint{id}, withIdleDeployments, by)
 	if err != nil {
 		return nil, err
 	}
@@ -85,16 +85,17 @@ func (s *Store) DeleteModel(id uint, withIdleDeployments bool, by Deleter) ([]De
 // model's reason is its Err, checked in DeleteModel's order: gone, named by
 // deployments, a cache deletion not yet confirmed. The error is the
 // transaction's own failure, after which nothing was deleted. Changes are
-// published after the commit, one per deleted object.
+// published after the commit, one per deleted object. a is who deletes
+// them: each deleted model gets its event in the same transaction.
 //
 // The rule on who may delete the deployments with a model is decided here,
 // in the transaction that deletes them, so a deployment another tenant
 // makes after a caller's read ahead is never deleted by it.
-func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) ([]ModelDeletion, error) {
+func (s *Store) DeleteModels(a Audit, ids []uint, withIdleDeployments bool, by Deleter) ([]ModelDeletion, error) {
 	ids = sortedUnique(ids)
 	var out []ModelDeletion
 	var gone map[uint]deletedDeployment
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	decide := func(tx *gorm.DB) error {
 		out, gone = make([]ModelDeletion, len(ids)), map[uint]deletedDeployment{}
 		if len(ids) == 0 {
 			return nil
@@ -169,7 +170,19 @@ func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) (
 			}
 		}
 		return nil
-	})
+	}
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		if err := decide(tx); err != nil {
+			return err
+		}
+		var objs []AuditObject
+		for _, o := range out {
+			if o.Err == nil {
+				objs = append(objs, AuditObject{Kind: AuditObjectModel, ID: AuditObjectID(o.ID), Name: o.Name})
+			}
+		}
+		return s.recordAudits(tx, a, objs)
+	}))
 	if err != nil {
 		return nil, err
 	}

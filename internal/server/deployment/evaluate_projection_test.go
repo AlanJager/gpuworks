@@ -34,7 +34,7 @@ func TestEvaluateWeightSourceRegistrationProjection(t *testing.T) {
 	}
 	for _, model := range models {
 		if model.SourceID == "Acme/Deploy-FP8" {
-			if _, err := st.DeleteModel(model.ID, false, store.PlatformProcess); err != nil {
+			if _, err := st.DeleteModel(testAudit, model.ID, false, store.PlatformProcess); err != nil {
 				t.Fatal(err)
 			}
 		}

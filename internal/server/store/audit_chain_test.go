@@ -304,6 +304,66 @@ func TestAuditAppendsInOneTransactionJoinTheChain(t *testing.T) {
 	}
 }
 
+// A batch of one tenant's rows joins the chain in order, links each row to
+// the one before and verifies; a batch that mixes tenants is refused whole.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestAuditBatchAppendJoinsTheChain
+func TestAuditBatchAppendJoinsTheChain(t *testing.T) {
+	s := newTestStore(t)
+	appendTestAudit(t, s, 2)
+	batch := func(tenants ...TenantID) []*AuditEvent {
+		rows := make([]*AuditEvent, len(tenants))
+		for i, tenant := range tenants {
+			rows[i] = &AuditEvent{TenantID: tenant, At: int64(20 + i), ActorKind: AuditActorSession, ActorName: "alice", Action: "models.delete", Result: AuditResultOK}
+		}
+		return rows
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error { return appendAuditEvents(tx, s, batch(1, 1, 1)) }); err != nil {
+		t.Fatal(err)
+	}
+	rows := storedAudit(t, s)
+	if len(rows) != 5 || rows[2].ID != 3 || !bytes.Equal(rows[2].PrevHash, rows[1].Hash) || !bytes.Equal(rows[4].PrevHash, rows[3].Hash) {
+		t.Fatalf("rows = %+v", rows)
+	}
+	if got := verifyAll(t, s); got.Broken != nil || got.Checked != 5 {
+		t.Fatalf("verify = %+v", got)
+	}
+	ensureTestTenant(t, s, 2)
+	err := s.db.Transaction(func(tx *gorm.DB) error { return appendAuditEvents(tx, s, batch(1, 2)) })
+	if !errors.Is(err, errAuditRowInvalid) || len(storedAudit(t, s)) != 5 {
+		t.Fatalf("a mixed batch: %v, %d rows", err, len(storedAudit(t, s)))
+	}
+}
+
+// A batch longer than one insert statement carries (auditInsertBatch) is
+// inserted in several statements and still joins the chain whole, every
+// row linked to the one before across the statements' boundary.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestAuditBatchAppendPastOneInsert
+func TestAuditBatchAppendPastOneInsert(t *testing.T) {
+	s := newTestStore(t)
+	appendTestAudit(t, s, 1)
+	rows := make([]*AuditEvent, auditInsertBatch+1)
+	for i := range rows {
+		rows[i] = &AuditEvent{TenantID: DefaultTenantID, At: int64(20 + i), ActorKind: AuditActorSession, ActorName: "alice", Action: "models.delete", Result: AuditResultOK}
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error { return appendAuditEvents(tx, s, rows) }); err != nil {
+		t.Fatal(err)
+	}
+	stored := storedAudit(t, s)
+	if len(stored) != auditInsertBatch+2 {
+		t.Fatalf("%d rows, want %d", len(stored), auditInsertBatch+2)
+	}
+	for i := 1; i < len(stored); i++ {
+		if stored[i].ID != stored[i-1].ID+1 || !bytes.Equal(stored[i].PrevHash, stored[i-1].Hash) {
+			t.Fatalf("row %d (id %d) does not follow row %d", i, stored[i].ID, i-1)
+		}
+	}
+	if got := verifyAll(t, s); got.Broken != nil || got.Checked != int64(auditInsertBatch+2) {
+		t.Fatalf("verify = %+v", got)
+	}
+}
+
 // A verification in parts continues after the cursor it returned and
 // reaches the same head as one call.
 func TestAuditVerifyContinuesAfterItsCursor(t *testing.T) {

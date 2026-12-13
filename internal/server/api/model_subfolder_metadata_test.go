@@ -118,7 +118,7 @@ func TestQuickRegisterSubfolderRefreshStoresTheSubfolderWeightSize(t *testing.T)
 			register := func(subfolder string) dto.Model {
 				body := fmt.Sprintf(`{"source":%q,"source_id":"ISTA-DASLab/Quants","revision":%q,"artifact_subfolder":%q}`, source, revision, subfolder)
 				rec := httptest.NewRecorder()
-				h.quickRegisterModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)))
+				h.quickRegisterModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/quick-register", strings.NewReader(body)), "/api/v1/models/quick-register"))
 				if rec.Code != http.StatusCreated {
 					t.Fatalf("quick register %q = %d %s", subfolder, rec.Code, rec.Body.String())
 				}

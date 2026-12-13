@@ -143,7 +143,7 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	initRegisteredModelContract(entity)
-	m, err := a.d.Store.RegisterModel(entity)
+	m, err := a.d.Store.RegisterModel(a.audit(r), entity)
 	var registered *store.ModelRegisteredError
 	if errors.As(err, &registered) {
 		writeModelAlreadyRegistered(w, registered.Model)
@@ -177,7 +177,7 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by := requestDeleter(r)
-	deleted, err := a.d.Store.DeleteModel(id, withIdle, by)
+	deleted, err := a.d.Store.DeleteModel(a.audit(r), id, withIdle, by)
 	if err != nil {
 		if refusal := modelDeleteRefusalOf(r, err); refusal.product {
 			writeProductError(w, refusal.status, refusal.Code, refusal.Message, refusal.Params)
@@ -250,7 +250,7 @@ func (a *apiHandlers) updateModelInferenceConfig(w http.ResponseWriter, r *http.
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	model, err := a.d.Store.SetModelInferenceConfig(parseUint(chi.URLParam(r, "id")), string(operationsJSON), string(modalitiesJSON))
+	model, err := a.d.Store.SetModelInferenceConfig(a.audit(r), parseUint(chi.URLParam(r, "id")), string(operationsJSON), string(modalitiesJSON))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

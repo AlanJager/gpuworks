@@ -38,7 +38,7 @@ func (a *apiHandlers) updateModel(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorModelSourceIDInvalid, detail, map[string]any{"detail": detail})
 		return
 	}
-	model, _, err := a.d.Store.SetModelSourceID(parseUint(chi.URLParam(r, "id")), sourceID)
+	model, _, err := a.d.Store.SetModelSourceID(a.audit(r), parseUint(chi.URLParam(r, "id")), sourceID)
 	var taken *store.ModelSourceIDTakenError
 	switch {
 	case err == nil:

@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -537,6 +539,31 @@ var auditCases = map[string]auditCase{
 		n := rig.registeredNode(t)
 		return rig.request(http.MethodPatch, "/api/v1/nodes/management-roles", `{"node_uuids":["`+n.UUID+`"],"deny":["compute"]}`), nodeObject(n)
 	}},
+	// Models: platform data, named by name.
+	"POST /api/v1/models": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/models", `{"source":"huggingface","source_id":"Acme/Model","name":"acme-model","revision":"0123456789abcdef0123456789abcdef01234567","browser_metadata":true}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectModel, ID: createdID(rec), Name: "acme-model"}
+	}},
+	"POST /api/v1/models/quick-register": {deps: withoutModelMeta, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/models/quick-register", `{"source":"huggingface","source_id":"Acme/Quick","name":"quick"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectModel, ID: createdID(rec), Name: "quick"}
+	}},
+	"PATCH /api/v1/models/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		m := rig.model(t, &store.Model{Source: "local", SourceID: "shard-1", Name: "local-model"})
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/models/%d", m.ID), `{"source_id":"Acme/Local"}`), modelObject(m)
+	}},
+	"PATCH /api/v1/models/{id}/inference-config": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/models/%d/inference-config", m.ID), `{"operations":[{"type":"openai.chat"}],"input_modalities":["text"]}`), modelObject(m)
+	}},
+	"DELETE /api/v1/models/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/models/%d", m.ID), ""), modelObject(m)
+	}},
+	"POST /api/v1/models/batch-delete": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+		return rig.request(http.MethodPost, "/api/v1/models/batch-delete", fmt.Sprintf(`{"ids":[%d]}`, m.ID)), modelObject(m)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -959,4 +986,24 @@ func (r *auditRig) attachment(t *testing.T, id string, att *store.NetworkAttachm
 
 func networkObject(id, name string) store.AuditObject {
 	return store.AuditObject{Kind: store.AuditObjectNetwork, ID: id, Name: name}
+}
+
+func (r *auditRig) model(t *testing.T, m *store.Model) *store.Model {
+	out, err := r.st.UpsertModel(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func modelObject(m *store.Model) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectModel, ID: fmt.Sprint(m.ID), Name: m.Name}
+}
+
+// withoutModelMeta answers every model metadata read with nothing, so no
+// request leaves the machine.
+func withoutModelMeta(_ *testing.T, d *Deps) {
+	d.FetchModelMeta = func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
+		return nil, errors.New("offline")
+	}
 }

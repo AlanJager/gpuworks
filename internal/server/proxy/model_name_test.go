@@ -62,7 +62,7 @@ func TestProxyKeepsPublicDiscoveryAndRewritesJSONModel(t *testing.T) {
 		t.Fatalf("deployments serving omni = %v, %v", serving, err)
 	}
 	deployment := serving[0]
-	if _, err := storeOf(p.store).SetModelInferenceConfig(deployment.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
+	if _, err := storeOf(p.store).SetModelInferenceConfig(testAudit, deployment.ModelID, `[{"type":"openai.chat"}]`, `["text"]`); err != nil {
 		t.Fatal(err)
 	}
 	desired, _ := json.Marshal(proto.InstanceDesiredState{ResolvedLaunch: proto.ResolvedLaunch{Entrypoint: []string{"vllm", "serve", "/runtime/model"}, ModelMount: "/runtime/model", APIContract: json.RawMessage(`{"operations":[{"type":"openai.chat","endpoint":"/v1/chat/completions","mode":"stream"}]}`)}})

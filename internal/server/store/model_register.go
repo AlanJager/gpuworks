@@ -37,16 +37,30 @@ func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
 // insertModel creates m unless its identity is taken. It returns m when it
 // was created, or the model that holds the identity (left as it was) with
 // created false, including when another insert won a race for it.
-func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
+//
+// With a not nil, a created model gets a's event in the insert's own
+// transaction.
+func (s *Store) insertModel(a *Audit, m *Model) (model *Model, created bool, err error) {
 	normalizeModelIdentity(m)
 	if err := checkModelSubfolder(m); err != nil {
 		return nil, false, err
 	}
-	result := s.db.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
-	if result.Error != nil {
-		return nil, false, result.Error
+	err = s.db.Transaction(func(tx *gorm.DB) error {
+		result := tx.Clauses(clause.OnConflict{DoNothing: true}).Create(m)
+		if result.Error != nil || result.RowsAffected == 0 || a == nil {
+			created = result.Error == nil && result.RowsAffected > 0
+			return result.Error
+		}
+		created = true
+		return s.recordAudit(tx, *a, modelAuditObject(m))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
 	}
-	if result.RowsAffected > 0 {
+	if err != nil {
+		return nil, false, err
+	}
+	if created {
 		return m, true, nil
 	}
 	var existing Model
@@ -60,7 +74,15 @@ func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
 // that an earlier registration already committed. Unlike UpsertModel, this
 // remains read-only for the winning row under every concurrent lookup timing.
 func (s *Store) FindOrCreateModel(m *Model) (*Model, error) {
-	model, _, err := s.insertModel(m)
+	model, _, err := s.insertModel(nil, m)
+	return model, err
+}
+
+// FindOrCreateModelAudited is FindOrCreateModel for a management write: a
+// model it creates gets a's event in the same transaction; finding one
+// writes nothing.
+func (s *Store) FindOrCreateModelAudited(a Audit, m *Model) (*Model, error) {
+	model, _, err := s.insertModel(&a, m)
 	return model, err
 }
 
@@ -79,8 +101,10 @@ func (e *ModelRegisteredError) Error() string {
 // writes over an existing model: a second registration of the same identity,
 // including one that loses a race to another, returns *ModelRegisteredError
 // naming the model that holds it (GWKS-559).
-func (s *Store) RegisterModel(m *Model) (*Model, error) {
-	model, created, err := s.insertModel(m)
+//
+// a is who registers it.
+func (s *Store) RegisterModel(a Audit, m *Model) (*Model, error) {
+	model, created, err := s.insertModel(&a, m)
 	if err != nil {
 		return nil, err
 	}
@@ -88,4 +112,14 @@ func (s *Store) RegisterModel(m *Model) (*Model, error) {
 		return nil, &ModelRegisteredError{Model: model}
 	}
 	return model, nil
+}
+
+// modelAuditObject is model m as an audit object: platform data, named by
+// its name, or its source id until it has one.
+func modelAuditObject(m *Model) AuditObject {
+	name := m.Name
+	if name == "" {
+		name = m.SourceID
+	}
+	return AuditObject{Kind: AuditObjectModel, ID: AuditObjectID(m.ID), Name: name}
 }
