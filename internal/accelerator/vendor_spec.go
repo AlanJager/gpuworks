@@ -1,6 +1,7 @@
 package accelerator
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 )
@@ -32,9 +33,21 @@ type vendorSpec struct {
 	// namePrefixes are the brand words its probes put in front of a model
 	// name, which say nothing the vendor field does not (NormalizeGPUName).
 	namePrefixes []string
+	// displaySubBrands are secondary product-line prefixes stripped for concise
+	// UI chip labels after NormalizeGPUName (StripDisplaySubBrand).
+	displaySubBrands []string
 	// domestic: the vendor has its own runtime ABI, so its nodes cannot
 	// inherit a CUDA/ROCm engine default image (IsDomestic).
 	domestic bool
+	// modelNameHint reports whether a raw GPU model name (without needing the
+	// vendor's own brand word) strongly identifies this vendor for planning
+	// hints (SuggestVendorByModelName). Unlike InferVendor, an unrecognized
+	// name yields "" rather than NVIDIA.
+	modelNameHint func(string) bool
+	// templateMatchField names the extra hardware fact beyond vendor and model
+	// name that inference-template predicates require for this vendor ("cc",
+	// "arch_id", or "").
+	templateMatchField string
 
 	// Finding its cards on a host.
 
@@ -171,6 +184,11 @@ func exactly(names ...string) func(string) bool {
 		}
 		return false
 	}
+}
+
+func matchesPattern(pattern string) func(string) bool {
+	re := regexp.MustCompile(pattern)
+	return re.MatchString
 }
 
 // vendorSpecs lists every vendor, in the order KnownVendors reports them.

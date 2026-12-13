@@ -228,6 +228,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/inference-templates/index":               auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/organizations":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/chips":               auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/chips/resolve":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/my-chips":            auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/schema":              auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/summary":             auth.ActionTemplatesRead,

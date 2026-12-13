@@ -1090,6 +1090,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 **状态** 已接受
 
+## ADR 0140
+
+推理模板关注芯片的目录解析、规范键与服务端校验（修订 0009 决策 8）：不放宽内置模板 `gpus` 谓词，短名与不改变谓词结果的别名在静态硬件目录层解析（延续 0009 决策 10–11）；厂商型号提示（多厂商同时命中返回空）、子品牌裁剪与额外匹配维度单一归口于 `internal/accelerator/<vendor>.go`；规范 `ChipKey`（`v1~<vendor>~<b64url>~<cc>~<arch>`）仅将厂商的额外匹配维度入键以对齐上报 `ArchID` 的国产实测卡，`v26.11`/`v26.12` 旧键经服务端迁移并在 `v26.14` 后退场；`GET /api/v1/inference-templates/chips/resolve` 仅作只读规划，校验规则归服务端且 7 个字段错误码在 `internal/server/messages` 声明（0067）
+
+[决策原文](0140-watched-chips-and-catalog-resolution.md) · 2026-12-10
+
+**状态** 提议中
+
 ## ADR 0141
 
 server 失守时节点守住自己的边界：agent 只接受发布密钥签名的二进制（防回退下限）；节点本地策略文件（`strict`/`permissive`，下限只升不降）由节点执行，`strict` 下主机终端、容器宿主访问、数据根之外的路径与本机网络目标都由 agent 拒绝；Kubernetes 与云厂商租用的节点不在保护范围内；平台 SSH 公钥收窄为只能探测与重启 agent，轮换下发新钥并删除旧钥；不再保存节点口令；节点 token 可全部重签、不再明文保存；节点侧留下安全事件日志
