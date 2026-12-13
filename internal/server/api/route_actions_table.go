@@ -15,10 +15,12 @@ import "gpuworks.ai/gpuworks/internal/server/auth"
 var coreRouteActions = map[string]auth.Action{
 
 	// Tenants (ADR 0136 decision 11).
-	"GET /api/v1/tenants":        auth.ActionTenantsManage,
-	"POST /api/v1/tenants":       auth.ActionTenantsManage,
-	"GET /api/v1/tenants/{id}":   auth.ActionTenantsManage,
-	"PATCH /api/v1/tenants/{id}": auth.ActionTenantsManage,
+	"GET /api/v1/tenants":               auth.ActionTenantsManage,
+	"POST /api/v1/tenants":              auth.ActionTenantsManage,
+	"GET /api/v1/tenants/{id}":          auth.ActionTenantsManage,
+	"PATCH /api/v1/tenants/{id}":        auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/disable": auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/enable":  auth.ActionTenantsManage,
 
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,

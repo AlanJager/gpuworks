@@ -149,7 +149,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/deployments/{}/image-sources/refresh": "让部署按模板档位当前的镜像来源拉取镜像（只改部署快照里的来源，下次拉取生效，不重启实例）。只在部署的 `image_sources_outdated` 为 `true` 时可用，否则 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`；部署正在删除时 409 `DEPLOYMENT_DELETING`；期间快照被别的写入连续改动时 409 `DEPLOYMENT_CHANGED`；部署不存在 404。成功返回部署详情",
 
-	"POST /api/v1/deployments/{}/restart": "按当前配置重建部署，重置副本重试次数；请求体可选 `strategy`（默认 `rolling`，`all` 会中断服务）；见[重启策略](#重启策略)",
+	"POST /api/v1/deployments/{}/restart": "按当前配置重建部署，重置副本重试次数；请求体可选 `strategy`（默认 `rolling`，`all` 会中断服务）；租户已停用时 409 `TENANT_DISABLED`；见[重启策略](#重启策略)",
 
 	"POST /api/v1/deployments/{}/schedule": "新建一条定时计划，201 返回该计划；校验失败 400 `SCHEDULE_INVALID` / `SCHEDULE_TIMEZONE_UNKNOWN` / `SCHEDULE_REPLICAS_MANUAL_PLACEMENT`（手动放置的多机或 PD 部署） / `SLEEP_NOT_ENABLED` / `SLEEP_ENGINE_UNSUPPORTED`",
 
@@ -207,7 +207,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/inference-templates/sync": "「检查更新」：从发布通道取官方推理模板目录包，按 upstream 来源对账（用户档位不动）；请求体忽略。返回 `{models, package_digest, version}`；本 server 读不懂的模型或 spec 被跳过并保持原样，此时多一个 `skipped: [{model_id, spec?, reason}]`（跳过整个模型时不带 `spec`，见[官方目录包里读不懂的内容](inference-catalog-package.md#官方目录包里读不懂的内容)）；目录包 schema 高于本 server 时 409 `UPDATE_CATALOG_INCOMPATIBLE`；目录包整体读不了（损坏、清单不符，或没有一个模型读得懂）时 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER`（`params.error` 带原始报错，界面提示该版本推理模板依赖最新版本服务端）；其余错误见[目录导入结果](#目录导入结果)",
 
-	"POST /api/v1/instances/{}/restart": "重启该实例所在的副本（follower 代表它所在的整代）：默认让副本的 leader 进入 `draining`（网关不再派发新请求，处理完手上的请求后退役），同时启动替换实例；`?drain=false` 立即移除整代；不占用副本的重试次数；记部署事件 `REPLICA_RESTARTED{instance,drain}`；部署非 active 409 `DEPLOYMENT_NOT_ACTIVE`，实例没有在承担副本（失败、排空中、移除中）409 `INSTANCE_NOT_SERVING`",
+	"POST /api/v1/instances/{}/restart": "重启该实例所在的副本（follower 代表它所在的整代）：默认让副本的 leader 进入 `draining`（网关不再派发新请求，处理完手上的请求后退役），同时启动替换实例；`?drain=false` 立即移除整代；不占用副本的重试次数；记部署事件 `REPLICA_RESTARTED{instance,drain}`；部署非 active 409 `DEPLOYMENT_NOT_ACTIVE`，实例没有在承担副本（失败、排空中、移除中）409 `INSTANCE_NOT_SERVING`；租户已停用时 409 `TENANT_DISABLED`",
 
 	"POST /api/v1/instances/{}/sleep": "只睡该实例所在的副本（`?level=`、`?mode=`、`?wake_on_request=` 同部署级）；多机副本的任一 rank 都代表整个副本，意图写在它的全部实例上，由 leader 的引擎带着 follower 一起睡，响应的 `instances` 列出全部 rank。部署其余副本照常服务，部署不算整体睡眠（该副本被重建时新实例醒着）。部署不可睡 400（同部署级的码）；实例没有在承担副本 409 `INSTANCE_NOT_SERVING`；PD 模式不允许为空的角色的最后一个醒着的副本 409 `SLEEP_ROLE_CANNOT_EMPTY`；副本的唤醒还没落地（期限之内）409 `SLEEP_WAKE_IN_FLIGHT`（参数同部署级），一个副本整体睡或不睡",
 
@@ -371,6 +371,10 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/tenants": "建租户：`{slug, name, admin?: {username, password?, display_name?}}`。给了 `admin` 时，在同一个事务里按 `POST /api/v1/users` 的规则建这个账号并让它成为新租户的管理员；任何一步被拒都什么也不建。返回 201 与租户，另带 `admin`（建出的账号，字段同账号列表；没有要求时为 `null`）",
 
+	"POST /api/v1/tenants/{}/disable": "停用租户：`{reason}`，`reason` 为 `admin`、`policy` 或 `security`。返回停用后的租户；已停用的租户原样返回，保留第一次停用的原因与时间，什么也不写。效果见下面的[停用与启用租户](#停用与启用租户)",
+
+	"POST /api/v1/tenants/{}/enable": "启用租户，不带请求体。返回启用后的租户；已启用的租户原样返回，什么也不写",
+
 	"POST /api/v1/updates/prefetch": "登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、自动检测已关闭、或版本类型没有在线渠道时什么也不做，所以无论调用多频繁，server 对外的检查次数不变",
 
 	"POST /api/v1/updates/server": "可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；见[服务端升级限制](#服务端升级限制)",
@@ -405,7 +409,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/data-retention": "整体替换设置并立即生效（ux.db 的上限立即改，清理与按天汇总立即跑一轮）。body 必须给全 `value` 的每个字段，缺字段 400 `FIELD_INVALID`，多余字段 400 `REQUEST_FIELD_UNKNOWN`（`field`）；超出 `limits`、按天保留短于按小时、时区不存在时 400 `FIELD_INVALID`（`field`、`detail`）且不写入。改短的部分在后台分批删除。返回同 GET。`PUT /settings/data_retention` 回 400 `SETTING_HAS_OWN_ROUTE`，`GET /settings` 不含它",
 
-	"PUT /api/v1/deployments/{}": "编辑部署。**要点**：请求体是完整的 draft（`GET /api/v1/deployments/{id}/draft`，含环境变量，AI 助手读不到），只改一项时用对应的子接口：副本数 `PUT .../replicas`，健康检查、路由、出让策略、调度需求等各有 `PUT .../<项>`。提交改过的 draft 与 `base_revision`，`?dry_run=1` 只返回变更计划。启动配置的变化按 `apply`（`rolling`/`all`/`none`）替换实例；省略 `apply` 时按计划的 `default_apply` 执行，先用 `?dry_run=1` 查看。见[编辑部署](#编辑部署)。随编辑启动或加副本会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。",
+	"PUT /api/v1/deployments/{}": "编辑部署。**要点**：请求体是完整的 draft（`GET /api/v1/deployments/{id}/draft`，含环境变量，AI 助手读不到），只改一项时用对应的子接口：副本数 `PUT .../replicas`，健康检查、路由、出让策略、调度需求等各有 `PUT .../<项>`。提交改过的 draft 与 `base_revision`，`?dry_run=1` 只返回变更计划。启动配置的变化按 `apply`（`rolling`/`all`/`none`）替换实例；省略 `apply` 时按计划的 `default_apply` 执行，先用 `?dry_run=1` 查看。见[编辑部署](#编辑部署)。随编辑启动或加副本会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写；租户已停用时，启动、唤醒、加副本或重启副本的编辑 409 `TENANT_DISABLED`。",
 
 	"PUT /api/v1/deployments/{}/dgpu": "调整单机 dGPU 部署的 `vram_limit_gib`，返回立即生效的 `live` 与待重启的 `pending` 实例；见[调整显存上限](#调整显存上限)",
 

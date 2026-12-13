@@ -1,6 +1,7 @@
 package store
 
 import (
+	"encoding/json"
 	"errors"
 	"maps"
 	"slices"
@@ -10,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
 // DeploymentEditApply is how an edit of a deployment's configuration reaches
@@ -101,6 +103,19 @@ func (s *Store) EditDeployment(read *Deployment, readReqs nodelabel.Requirements
 		}
 		if !sameRequirements(currentReqs, readReqs) {
 			return ErrStateChanged
+		}
+		// An edit that starts, wakes, adds replicas or names a unit of a
+		// multi-node or PD placement the deployment does not have (more units,
+		// or units moved: the running one drains and the new one would wait)
+		// is new work, which a disabled tenant does not start (ADR 0100
+		// decision 5); a restart it applies is refused by the restart's own
+		// write below. An edit of the configuration alone, or with fewer of the
+		// same units, is served.
+		if edit.Start && current.State == DeployStopped || edit.Wake || max(edit.Next.Replicas, 1) > max(current.Replicas, 1) ||
+			unitsAdded(current.Placement, edit.Next.Placement) {
+			if err := tenantRefusalTx(tx, current.TenantID); err != nil {
+				return err
+			}
 		}
 		updates := editColumnValues(edit.Next)
 		if edit.Start && current.State == DeployStopped {
@@ -278,4 +293,59 @@ func sameRequirements(a, b nodelabel.Requirements) bool {
 		}
 	}
 	return true
+}
+
+// unitsAdded reports whether next names a unit of a multi-node or PD
+// placement that current does not: a unit counts with its role and its
+// shape (placement.Unit.ShapeKey: nodes and cards, the cards in any order),
+// so a moved unit is an added one and a reordered one is not. A next
+// placement that cannot be read, and differs from current, counts as adding
+// (the tenant's state is then read, never assumed).
+func unitsAdded(current, next string) bool {
+	if next == current {
+		return false
+	}
+	nextKeys, ok := unitKeys(next)
+	if !ok {
+		return true
+	}
+	have, _ := unitKeys(current)
+	held := map[string]int{}
+	for _, key := range have {
+		held[key]++
+	}
+	for _, key := range nextKeys {
+		if held[key] == 0 {
+			return true
+		}
+		held[key]--
+	}
+	return false
+}
+
+// unitKeys are the units a stored placement names, each as its role and its
+// encoded shape; false when it cannot be read.
+func unitKeys(raw string) ([]string, bool) {
+	if raw == "" || raw == "null" {
+		return nil, true
+	}
+	var doc placement.Document
+	if json.Unmarshal([]byte(raw), &doc) != nil {
+		return nil, false
+	}
+	var keys []string
+	add := func(role string, unit placement.Unit) {
+		keys = append(keys, role+"|"+unit.ShapeKey())
+	}
+	for _, unit := range doc.Units {
+		add("", unit)
+	}
+	if doc.PD != nil {
+		for role, r := range doc.PD.Roles {
+			for _, unit := range r.Units {
+				add(role, unit)
+			}
+		}
+	}
+	return keys, true
 }

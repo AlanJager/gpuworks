@@ -177,7 +177,7 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 		if err := tx.Create(&row).Error; err != nil {
 			return err
 		}
-		out.Tenant = TenantSummary(row)
+		out.Tenant = TenantSummary{ID: row.ID, Slug: row.Slug, Name: row.Name, CreatedAt: row.CreatedAt}
 		if admin != nil {
 			t, ttx := s.InTenant(row.ID), markTenant(tx, row.ID)
 			u, err := t.insertLocalUserTx(ttx, *admin)

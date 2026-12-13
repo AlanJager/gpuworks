@@ -117,9 +117,9 @@ func (rig *tenantsRig) tenants(t *testing.T) int64 {
 }
 
 const (
-	defaultTenantJSON = `{"id":1,"slug":"default","name":"Default","state":"enabled","created_at":"T","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}`
-	secondTenantJSON  = `{"id":2,"slug":"second","name":"Second","state":"enabled","created_at":"T","sign_in_path":"/t/second/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}`
-	acmeTenantJSON    = `{"id":3,"slug":"acme","name":"Acme","state":"enabled","created_at":"T","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}`
+	defaultTenantJSON = `{"id":1,"slug":"default","name":"Default","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}`
+	secondTenantJSON  = `{"id":2,"slug":"second","name":"Second","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/second/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}`
+	acmeTenantJSON    = `{"id":3,"slug":"acme","name":"Acme","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}`
 )
 
 // A platform administrator lists the tenants, the default tenant first, all
@@ -168,10 +168,10 @@ func TestTenantRoutesWireJSON(t *testing.T) {
 	}
 
 	want(http.MethodGet, "/api/v1/tenants?page=2&page_size=2", "", http.StatusOK,
-		`{"items":[`+acmeTenantJSON+`,{"id":4,"slug":"beta","name":"Beta","state":"enabled","created_at":"T","sign_in_path":"/t/beta/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}],"page":2,"page_size":2,"total":4,"actions":{"can_create":true},"create_refusal":null}`)
+		`{"items":[`+acmeTenantJSON+`,{"id":4,"slug":"beta","name":"Beta","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/beta/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}],"page":2,"page_size":2,"total":4,"actions":{"can_create":true},"create_refusal":null}`)
 	want(http.MethodGet, "/api/v1/tenants/3", "", http.StatusOK, acmeTenantJSON)
 	want(http.MethodPatch, "/api/v1/tenants/3", `{"name":"Acme Labs"}`, http.StatusOK,
-		`{"id":3,"slug":"acme","name":"Acme Labs","state":"enabled","created_at":"T","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}`)
+		`{"id":3,"slug":"acme","name":"Acme Labs","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}`)
 
 	for name, c := range map[string]struct {
 		method, path, body string
