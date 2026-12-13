@@ -62,7 +62,7 @@ func (a *apiHandlers) deleteInferenceTemplateSpec(w http.ResponseWriter, r *http
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceSpecTargetRequired, "model_id and spec are required", nil)
 		return
 	}
-	modelDeleted, err := a.d.Store.DeleteUserInferenceSpec(modelID, specName)
+	modelDeleted, err := a.d.Store.DeleteUserInferenceSpec(a.audit(r), modelID, specName)
 	a.finishInferenceTemplateDelete(w, r, modelDeleted, err)
 }
 
@@ -72,7 +72,7 @@ func (a *apiHandlers) deleteInferenceTemplate(w http.ResponseWriter, r *http.Req
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceTemplateModelRequired, "model_id is required", nil)
 		return
 	}
-	a.finishInferenceTemplateDelete(w, r, true, a.d.Store.DeleteUserInferenceTemplate(modelID))
+	a.finishInferenceTemplateDelete(w, r, true, a.d.Store.DeleteUserInferenceTemplate(a.audit(r), modelID))
 }
 
 func (a *apiHandlers) finishInferenceTemplateDelete(w http.ResponseWriter, r *http.Request, modelDeleted bool, err error) {

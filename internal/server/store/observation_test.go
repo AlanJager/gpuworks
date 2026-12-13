@@ -86,7 +86,7 @@ func TestCatalogWritesPublishTheChangedTemplates(t *testing.T) {
 	case <-time.After(100 * time.Millisecond):
 	}
 
-	if err := st.DeleteUserInferenceTemplate(model.ModelID); err != nil {
+	if err := st.DeleteUserInferenceTemplate(testAudit, model.ModelID); err != nil {
 		t.Fatal(err)
 	}
 	if key := waitTemplateEvent(t, sub); key != strconv.FormatUint(uint64(model.ID), 10) {
@@ -116,9 +116,9 @@ func TestDeploymentCannotPinDeletedCatalogSelection(t *testing.T) {
 			}
 			dep := &Deployment{TemplateID: resolved.ID, TemplateSpecName: "general", TemplateSpecSource: "user", ServedName: "stale"}
 			if target == "template" {
-				err = st.DeleteUserInferenceTemplate(model.ModelID)
+				err = st.DeleteUserInferenceTemplate(testAudit, model.ModelID)
 			} else {
-				_, err = st.DeleteUserInferenceSpec(model.ModelID, dep.TemplateSpecName)
+				_, err = st.DeleteUserInferenceSpec(testAudit, model.ModelID, dep.TemplateSpecName)
 			}
 			if err != nil {
 				t.Fatal(err)

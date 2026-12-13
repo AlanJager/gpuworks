@@ -21,13 +21,15 @@ var ErrInferenceTemplateMixedSources = errors.New("template contains non-user sp
 // and never reach that branch. Deletion refuses while a deployment outside
 // "deleting" still pins the spec, or while another model mounts a
 // to-be-dropped model as a component.
-func (s *Store) DeleteUserInferenceSpec(modelID, specName string) (modelDeleted bool, err error) {
+//
+// a is who deletes it; the event names the template.
+func (s *Store) DeleteUserInferenceSpec(a Audit, modelID, specName string) (modelDeleted bool, err error) {
 	modelID = strings.ToLower(strings.TrimSpace(modelID))
 	specName = strings.TrimSpace(specName)
 	if modelID == "" || specName == "" {
 		return false, errors.New("model_id and spec are required")
 	}
-	err = s.db.Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var model InferenceModel
 		if err := tx.Preload("Specs").Where("model_id = ?", modelID).First(&model).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -51,6 +53,9 @@ func (s *Store) DeleteUserInferenceSpec(modelID, specName string) (modelDeleted 
 		if err := tx.Delete(&InferenceSpecRow{}, model.Specs[target].ID).Error; err != nil {
 			return err
 		}
+		if err := s.recordAudit(tx, a, inferenceTemplateAuditObject(&model)); err != nil {
+			return err
+		}
 		if len(model.Specs) > 1 {
 			return nil
 		}
@@ -67,14 +72,15 @@ func (s *Store) DeleteUserInferenceSpec(modelID, specName string) (modelDeleted 
 		}
 		modelDeleted = true
 		return tx.Delete(&InferenceModel{}, model.ID).Error
-	})
+	}))
 	return modelDeleted, err
 }
 
-// DeleteUserInferenceTemplate removes a custom model and its specs atomically.
-func (s *Store) DeleteUserInferenceTemplate(modelID string) error {
+// DeleteUserInferenceTemplate removes a custom model and its specs
+// atomically; a is who deletes it.
+func (s *Store) DeleteUserInferenceTemplate(a Audit, modelID string) error {
 	var model InferenceModel
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		err := tx.Where("model_id = ? AND source = ?", strings.ToLower(strings.TrimSpace(modelID)), "user").First(&model).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
@@ -100,8 +106,11 @@ func (s *Store) DeleteUserInferenceTemplate(modelID string) error {
 				fmt.Sprintf("template %s contains non-user specs and cannot be deleted as a whole", model.ModelID),
 				map[string]any{"model": model.ModelID}, ErrInferenceTemplateMixedSources)
 		}
-		return tx.Delete(&model).Error
-	})
+		if err := tx.Delete(&model).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, inferenceTemplateAuditObject(&model))
+	}))
 	if err == nil {
 		s.Bus.PublishChange(InferenceTemplateTopic, strconv.FormatUint(uint64(model.ID), 10), "")
 	}
@@ -178,4 +187,10 @@ func refuseDanglingComponentReference(tx *gorm.DB, modelRowID uint, modelID stri
 		}
 	}
 	return nil
+}
+
+// inferenceTemplateAuditObject is inference template m as an audit object:
+// platform data, named by its model id.
+func inferenceTemplateAuditObject(m *InferenceModel) AuditObject {
+	return AuditObject{Kind: AuditObjectInferenceTemplate, ID: AuditObjectID(m.ID), Name: m.ModelID}
 }

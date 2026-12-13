@@ -578,6 +578,15 @@ var auditCases = map[string]auditCase{
 		n := rig.gpuNode(t)
 		return rig.request(http.MethodPatch, "/api/v1/nodes/"+n.UUID+"/runtime", `{"runtime":"docker"}`), nodeObject(n)
 	}},
+	// Inference templates a user imported: platform data, named by model id.
+	"DELETE /api/v1/inference-templates": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		obj := rig.userTemplate(t, "acme/custom", "first")
+		return rig.request(http.MethodDelete, "/api/v1/inference-templates?model_id=acme%2Fcustom", ""), obj
+	}},
+	"DELETE /api/v1/inference-templates/spec": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		obj := rig.userTemplate(t, "acme/custom", "first", "second")
+		return rig.request(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fcustom&spec=second", ""), obj
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1041,4 +1050,21 @@ func withAgentAnswer(answer string) func(*testing.T, *Deps) {
 			return json.RawMessage(answer), nil
 		}
 	}
+}
+
+// userTemplate imports a user template model with the named specs and
+// returns it as its events name it.
+func (r *auditRig) userTemplate(t *testing.T, model string, specs ...string) store.AuditObject {
+	batch := flatAPIFixture(model, specs[0])
+	for _, spec := range specs[1:] {
+		batch.Specs = append(batch.Specs, flatAPIFixture(model, spec).Specs[0])
+	}
+	if err := r.st.ImportUserInferenceCatalog([]store.InferenceModel{batch}, true); err != nil {
+		t.Fatal(err)
+	}
+	var row store.InferenceModel
+	if err := r.st.DB().Where("model_id = ?", model).First(&row).Error; err != nil {
+		t.Fatal(err)
+	}
+	return store.AuditObject{Kind: store.AuditObjectInferenceTemplate, ID: fmt.Sprint(row.ID), Name: model}
 }

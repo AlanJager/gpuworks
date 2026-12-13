@@ -9,8 +9,6 @@ var auditRoutesPending = []string{
 	"DELETE /api/v1/deployments/{id}",
 	"DELETE /api/v1/deployments/{id}/schedule/{sid}",
 	"DELETE /api/v1/deployments/{id}/wake-waiting",
-	"DELETE /api/v1/inference-templates",
-	"DELETE /api/v1/inference-templates/spec",
 	"DELETE /api/v1/models/{id}/nodes/{uuid}",
 	"DELETE /api/v1/models/{id}/storages/{storage_id}",
 	"DELETE /api/v1/nodes/{uuid}",
