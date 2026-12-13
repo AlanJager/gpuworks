@@ -1,6 +1,6 @@
 # ADR 0104: 审计事件在核心写入的同一事务里追加并连成哈希链：谁、在哪个租户、对什么、做了什么、结果
 
-日期：2026-12-02 · 状态：提议中（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
+日期：2026-12-02 · 状态：已接受（依赖 [ADR 0094](0094-tenant-as-ownership-scope.md) 的租户句柄与租户数据规则、[ADR 0101](0101-action-authorization.md) 的动作名；补充 [ADR 0071](0071-installable-extensions.md) 决策 10、11、12 里「审计」的落处，落实 ADR 0071 决策 19 的哈希链，并修订其中保留期的分工（决策 6、9）；与 [ADR 0103](0103-metering-facts.md) 的计量事实分工；扩展等级的说法见 [ADR 0084](0084-extension-levels-and-table-kind-registry.md)）
 
 ## 背景
 
@@ -52,11 +52,11 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
    - 写入与事件一起提交、一起回滚：没有事件的写入不会提交，没有写入的 `ok` 事件也不会存在。插入失败时写入随之失败；这是「完整」的代价，见取舍。
    - 内部路径（控制器、对账、调度）共用的事务函数保持不导出、不带 `store.Audit`（今天的 `deleteDeploymentTx` 就是这种形状），只有管理入口的导出方法加上事件。所以内部的写不会被误记成管理写入，管理入口也不会忘掉参数：少一个参数编译不过。
    - 为什么不是别的位置：ORM 钩子按 `CLAUDE.md` 禁止，而且它看不到操作者与动作；中间件不知道事务是否提交、新建对象的 id 是什么；放进 `context.Context` 让 Store 读，忘了放的写入照样编译、照样不记。
-   - 写入的效果不在核心库里的路由（对 agent 的 RPC、云厂商接口、节点或存储上的文件、插件包文件、server 升级），在效果返回之后用自己的事务追加 `ok` 或 `failed`；效果完成而进程在追加之前退出，这条事件会丢。这类路由是封闭清单 `auditAfterEffect`，每条在测试里写明效果在哪里。
+   - 写入的效果不在核心库里的路由（对 agent 的 RPC、云厂商接口、节点或存储上的文件、插件包文件、server 升级），在效果返回之后用自己的事务追加 `ok` 或 `failed`；效果完成而进程在追加之前退出，这条事件会丢。这类路由是封闭清单 `auditAfterEffect`，每条在测试里写明效果在哪里。效果的执行方随后在核心库里记下效果留下的一行的（经 agent 删掉文件之后删掉文件行、扫描之后标出找不到的模型文件、插件宿主随推送状态存下的限制覆盖），这一行跟着效果走，路由同样在这份清单里，条目写明哪一部分在核心库里。
    - 执行：契约测试 `TestEveryWriteRouteAppendsAuditEvent`（`internal/server/api`）。它遍历 `fullRouteInventory` 与 `V1Routes` 里每一条带动作的非 GET 路由（封闭清单 `auditNoEffect` 里的除外，见决策 4）：每条都要有一个用例，用夹具让写入成功，断言恰好一条 `ok` 事件，动作、对象类型、对象 id、操作者与租户都对；`object_id` 只有事务里的路径才知道，所以不在 `auditAfterEffect` 里的路由的事件必须有它。另有用例在 `recordAudit` 之后注入失败，断言写入与事件都不存在。新路由没有用例，测试失败。落地期间尚未覆盖的路由列在一份只减不增的清单里，条数由预算 `audit_routes_pending` 守护，第 3 步结束时为 0。
 
 3. **拒绝与失败的记录是尽力的；成功的写入是完整的。**
-   - 审计中间件紧接在 `managementAuth` 之后，在 `sessionOnly`、`readTokensRead` 与 ADR 0101 的动作检查之前，所以这些 403 也被记下；它只处理带动作的非 GET 路由（`auditNoEffect` 除外）。处理函数返回之后，状态码 4xx 记为 `refused`，5xx 与效果失败记为 `failed`，`code` 是响应里的产品码：`writeErrWith`（`api/responses.go`）今天已经经 `noteProductError` 把码与参数交给包着它的、实现 `productErrorNoter` 的响应写入器（访问日志就这样把码记在请求行上），审计中间件的写入器实现同一个接口，只留码、不留参数，再把码与参数交给它自己包着的写入器（`noteProductError` 停在第一个实现接口的写入器上，不往下交，访问日志就记不到码了）；没有自己的码的错误由 `messages.HTTPErrorCode` 给出状态码对应的通用码，500 记 `INTERNAL_ERROR`；不读、不解析响应体。`object_id` 只在路由有 id 参数时记请求里给的值，不去解析它。
+   - 审计中间件紧接在 `managementAuth` 之后，在 `sessionOnly`、`readTokensRead` 与 ADR 0101 的动作检查之前，所以这些 403 也被记下；它只处理带动作的非 GET 路由（`auditNoEffect` 除外）。处理函数返回之后，状态码 4xx 记为 `refused`，5xx 与效果失败记为 `failed`（`auditAfterEffect` 里的路由在效果已经发出之后答的 4xx 是效果失败：server 已经向 agent 发出了这个请求的第一个 RPC 或流，或者效果的一部分已经做完；它与 `ok` 一样在自己的事务里追加。效果发出之前的拒绝，包括只为检查请求而发给 agent、什么都不改的读取之后的拒绝，以及效果就在自己事务里的路由答的 4xx，仍是 `refused`。云厂商接口、SSH 与插件宿主的效果按处理函数自己的状态码记；客户端在 server 答复之前断开的请求记为 `failed`，码为 `REQUEST_ABANDONED`，不当作成功），`code` 是响应里的产品码：`writeErrWith`（`api/responses.go`）今天已经经 `noteProductError` 把码与参数交给包着它的、实现 `productErrorNoter` 的响应写入器（访问日志就这样把码记在请求行上），审计中间件的写入器实现同一个接口，只留码、不留参数，再把码与参数交给它自己包着的写入器（`noteProductError` 停在第一个实现接口的写入器上，不往下交，访问日志就记不到码了）；没有自己的码的错误由 `messages.HTTPErrorCode` 给出状态码对应的通用码，500 记 `INTERNAL_ERROR`；不读、不解析响应体。`object_id` 只在路由有 id 参数时记请求里给的值，不去解析它。
    - 它们发生在任何写入之前或写入回滚之后，没有可以共用的事务。所以放进进程内有上限的队列，每秒至多一次、一个事务批量写入，不在请求路径上做 I/O；按操作者限速。队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`。进程退出时队列里的记录会丢。
    - 每个写入路由用一个 `store.Audit` 带着请求内的记号：事务提交后 Store 把它标为已记录。处理函数返回 2xx 而记号没有被标上（核心路由里这是缺陷，契约测试防住；扩展路由见决策 5），中间件经同一个队列补一条只有路由动作、没有对象的 `ok` 事件。
    - 未认证的请求（401）、跨源拒绝（`MANAGEMENT_ORIGIN_REJECTED`，在身份放进上下文之前）不记：没有操作者，也就没有租户。平台上限的拒绝（ADR 0088、0091）同样不记：`platformGuard` 在 `api/api.go` 里挂在整个路由器上，先于 `managementAuth` 运行，审计中间件看不到这些请求。
