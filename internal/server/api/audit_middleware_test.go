@@ -329,11 +329,16 @@ func TestAuditMiddlewareRecordsAPanickingWrite(t *testing.T) {
 func TestAuditEventOfABinaryPathParameterExportsVerifiably(t *testing.T) {
 	rig := newAuditRig(t)
 	member, _ := rig.memberSession("mallory")
-	if rec := rig.do(member, http.MethodDelete, "/api/v1/nodes/%FF%FE", ""); rec.Code != http.StatusForbidden {
-		t.Fatalf("member delete = %d", rec.Code)
+	for _, path := range []string{"/api/v1/nodes/%FF%FE", "/api/v1/nodes/a%00b"} {
+		if rec := rig.do(member, http.MethodDelete, path, ""); rec.Code < 400 {
+			t.Fatalf("member delete %s = %d", path, rec.Code)
+		}
 	}
 	rig.flushed()
 	rec := rig.do(rig.session, http.MethodGet, "/api/v1/audit-events/export", "")
+	if got := rec.Result().Trailer.Get("Gpuworks-Export-Complete"); got != "true" {
+		t.Fatalf("export complete trailer = %q", got)
+	}
 	var lines []map[string]any
 	for _, l := range strings.Split(strings.TrimSpace(rec.Body.String()), "\n") {
 		var m map[string]any

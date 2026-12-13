@@ -123,8 +123,9 @@ func TestAuditExportRangeIsAContiguousRun(t *testing.T) {
 }
 
 // A verification and an export that run while the trim deletes the old end
-// of the chain read one snapshot each: neither reports a break nor leaves a
-// gap.
+// of the chain read page by page without holding the writer: the
+// verification starts again from the trim's anchor instead of reporting a
+// break, and the export ends early instead of leaving a gap.
 func TestAuditVerifyAndExportBesideATrim(t *testing.T) {
 	old := auditTrimBatch
 	auditTrimBatch = 5
@@ -148,11 +149,11 @@ func TestAuditVerifyAndExportBesideATrim(t *testing.T) {
 		default:
 		}
 		got, err := s.VerifyAuditChain(ctx, nil, 0)
-		if err != nil || got.Broken != nil {
+		if err != nil || got.Broken != nil || !got.Done {
 			t.Fatalf("verification beside the trim: %+v %v", got, err)
 		}
 		var last uint64
-		if err := s.ExportAuditChainAcrossTenants(ctx, time.Time{}, time.Time{}, func(rows []AuditEvent) error {
+		err = s.ExportAuditChainAcrossTenants(ctx, time.Time{}, time.Time{}, func(rows []AuditEvent) error {
 			for _, r := range rows {
 				if last != 0 && r.ID != last+1 {
 					return fmt.Errorf("gap after %d: %d", last, r.ID)
@@ -160,7 +161,10 @@ func TestAuditVerifyAndExportBesideATrim(t *testing.T) {
 				last = r.ID
 			}
 			return nil
-		}); err != nil {
+		})
+		// The trim may cut the run ahead of the export: it then ends,
+		// never with a gap.
+		if err != nil && !errors.Is(err, ErrAuditExportCut) {
 			t.Fatalf("export beside the trim: %v", err)
 		}
 	}
@@ -262,4 +266,35 @@ func newTestStoreOnDisk(t *testing.T) *Store {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+// Rows missing in the middle that no trim explains are a break, not a
+// restart: the verification reports the first row after the hole.
+func TestAuditVerifyReportsAHoleNoTrimExplains(t *testing.T) {
+	s := newTestStore(t)
+	appendTestAudit(t, s, 6)
+	if err := s.DB().Exec(`DELETE FROM audit_events WHERE id IN (3, 4)`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if got := verifyAll(t, s); got.BrokenID != 5 {
+		t.Fatalf("verify = %+v, want broken at 5", got)
+	}
+}
+
+// The tenant's export holds its rows in (at, id) order, page by page.
+func TestTenantAuditExportIsTheTenantsRows(t *testing.T) {
+	s := newTestStore(t)
+	appendTestAudit(t, s, 7)
+	var got []AuditEvent
+	if err := s.InTenant(2).ExportAuditEvents(context.Background(), 0, 0, func(rows []AuditEvent) error { got = append(got, rows...); return nil }); err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 3 {
+		t.Fatalf("tenant 2 exported %d rows, want 3", len(got))
+	}
+	for _, r := range got {
+		if r.TenantID != 2 {
+			t.Fatalf("row of tenant %d", r.TenantID)
+		}
+	}
 }

@@ -10,7 +10,8 @@ import (
 
 // metricAuditDroppedTotal counts the best-effort audit events (refusals,
 // failures and route-level events of write requests) this member dropped,
-// by reason: queue_full, rate_limited or write_failed (ADR 0104 decision 3).
+// by reason: queue_full, rate_limited, write_failed or invalid (ADR 0104
+// decision 3).
 const metricAuditDroppedTotal = "gpuworks_audit_dropped_total"
 
 // runAuditQueue appends the audit events this member's requests queued, and

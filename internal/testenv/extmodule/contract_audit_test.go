@@ -246,6 +246,24 @@ func TestAModuleAppendsAuditEventsOfItsOwnActions(t *testing.T) {
 	if bg.ActorKind != store.AuditActorExtension || bg.ActorName != "acmeaudit" || bg.TenantID != store.DefaultTenantID || bg.RequestID != nil || bg.ClientAddr != nil {
 		t.Fatalf("background event %+v", bg)
 	}
+
+	// The event is the caller's tenant's, whatever object the module names
+	// and whatever tenant it puts on it.
+	caller := m.host.Audit(context.Background(), "acmeaudit.write")
+	caller.Tenant = 2
+	before = len(auditEvents(t, e))
+	for _, obj := range []store.AuditObject{{Kind: store.AuditObjectSetting, ID: "x"}, {Kind: store.AuditObjectUser, ID: "1", Tenant: 3}, {}} {
+		if err := m.host.Tables().WriteAudited(caller, obj, func(tx *gorm.DB) error {
+			return tx.Exec("INSERT INTO ee_acmeaudit_notes (note) VALUES ('t2')").Error
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, ev := range auditEvents(t, e)[before:] {
+		if ev.TenantID != 2 {
+			t.Fatalf("a module event of a tenant-2 caller in tenant %d: %+v", ev.TenantID, ev)
+		}
+	}
 }
 
 // A module's read of the audit events is bound to the request it serves:

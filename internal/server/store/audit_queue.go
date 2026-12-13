@@ -23,6 +23,10 @@ const (
 	AuditDropQueueFull   = "queue_full"
 	AuditDropRateLimited = "rate_limited"
 	AuditDropWriteFailed = "write_failed"
+	// AuditDropInvalid: the event lacked what every event needs (an actor,
+	// an action, a tenant); a programming error, counted rather than
+	// silently lost.
+	AuditDropInvalid = "invalid"
 )
 
 // auditQueueCapacity is how many events wait for the next batch at most;
@@ -32,11 +36,16 @@ const (
 	auditQueueBatch    = 500
 )
 
-// auditActorRate and auditActorBurst bound one actor's queued events: a
-// script hitting a refusal in a loop fills its own bucket, not the queue.
+// auditActorRate and auditActorBurst bound one actor's queued refusals and
+// failures: a script hitting a refusal in a loop fills its own bucket, not
+// the queue. An actor's route-level ok events, each after a write that
+// happened, have a bucket of their own ten times as large, so a busy
+// script's successes are kept while one actor alone still cannot fill the
+// queue that holds everyone's refusals.
 const (
 	auditActorRate  = 5.0 // events per second
 	auditActorBurst = 20.0
+	auditOKFactor   = 10.0
 )
 
 // auditQueue is the Store's queue of best-effort events.
@@ -51,6 +60,9 @@ type auditQueue struct {
 type auditBucket struct {
 	tokens float64
 	at     time.Time
+	// scale multiplies the rate and the burst (auditOKFactor for ok
+	// events).
+	scale float64
 }
 
 func (q *auditQueue) init() {
@@ -61,14 +73,14 @@ func (q *auditQueue) init() {
 	}
 }
 
-// allow takes one token of actor's bucket at now.
-func (q *auditQueue) allow(actor string, now time.Time) bool {
+// allow takes one token of actor's bucket at now; scale sizes a new bucket.
+func (q *auditQueue) allow(actor string, scale float64, now time.Time) bool {
 	b := q.buckets[actor]
 	if b == nil {
-		b = &auditBucket{tokens: auditActorBurst, at: now}
+		b = &auditBucket{tokens: auditActorBurst * scale, at: now, scale: scale}
 		q.buckets[actor] = b
 	}
-	b.tokens = min(auditActorBurst, b.tokens+now.Sub(b.at).Seconds()*auditActorRate)
+	b.tokens = min(auditActorBurst*b.scale, b.tokens+now.Sub(b.at).Seconds()*auditActorRate*b.scale)
 	b.at = now
 	if b.tokens < 1 {
 		return false
@@ -84,21 +96,22 @@ func (q *auditQueue) allow(actor string, now time.Time) bool {
 // event keeps the time it was queued.
 func (s *Store) QueueAudit(a Audit, obj AuditObject, result, code string) {
 	row := a.rowAt(time.Now().UTC(), obj, result, code)
-	if validAuditRow(row) != nil {
-		return
-	}
 	q := &s.auditQueue
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.init()
+	key, scale := auditActorKey(a), 1.0
+	if result == AuditResultOK {
+		key, scale = "ok\x00"+key, auditOKFactor
+	}
 	switch {
+	case validAuditRow(row) != nil:
+		q.dropped[AuditDropInvalid]++
+		return
 	case len(q.rows) >= auditQueueCapacity:
 		q.dropped[AuditDropQueueFull]++
 		return
-	case result != AuditResultOK && !q.allow(auditActorKey(a), elapsedClock()):
-		// The rate bounds refusals and failures, which cost the caller
-		// nothing; an ok event follows a write that happened, so its
-		// number is the writes' and only the capacity bounds it.
+	case !q.allow(key, scale, elapsedClock()):
 		q.dropped[AuditDropRateLimited]++
 		return
 	}
@@ -192,7 +205,7 @@ func (s *Store) flushAuditQueue(ctx context.Context) {
 			q.rows = nil
 			now := elapsedClock()
 			for k, b := range q.buckets {
-				if b.tokens+now.Sub(b.at).Seconds()*auditActorRate >= auditActorBurst {
+				if b.tokens+now.Sub(b.at).Seconds()*auditActorRate*b.scale >= auditActorBurst*b.scale {
 					delete(q.buckets, k)
 				}
 			}

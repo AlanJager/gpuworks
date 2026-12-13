@@ -43,7 +43,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/audit-events": "审计事件，新的在前，按页：`{items, next}`。参数：`from`、`to`（RFC 3339，`at` 的范围，含起不含止）、`actor_user_id`、`action`、`object_kind` 与 `object_id`（`object_id` 要与 `object_kind` 一起）、`result`（`ok`/`refused`/`failed`）、`limit`（1 到 200，默认 50）、`cursor`（上一页的 `next`，不透明，只在同一范围里有效）。租户管理员读本租户的事件；平台管理员读全部租户，或带 `tenant_id` 只读一个，另可按 `client_addr`、`credential_ref` 过滤，跨租户按 `action` 或对象过滤时必须带 `tenant_id`。每项：`at`、`actor_kind`、`actor_user_id`、`actor_name`、`on_behalf_of`、`action`、`object_kind`、`object_id`、`object_name`、`result`、`code`、`request_id`、`client_addr`、`credential_ref`；平台管理员的每项另带 `tenant_id` 与 `peer_addr`。不带链的列。参数不合法、租户管理员带 `tenant_id`/`client_addr`/`credential_ref`、游标不属于这个范围时 400 `FIELD_INVALID`（`field`、`detail`）；成员 403",
 
-	"/api/v1/audit-events/export": "按时间段导出 NDJSON（`application/x-ndjson`），每行一个事件；`from`、`to` 可选（RFC 3339）。平台管理员的导出是一段连续的 `id`（从 `from` 起第一行到 `to` 起第一行的前一行，按 (`at`, `id`) 排序定界），每行带全部列与链的列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`，十六进制）与 `at_ms`，可以单独校验，前一段的 `to` 作后一段的 `from` 时首尾相接；租户管理员的导出只含本租户的事件，形状同列表的每项，不能校验。每次导出结束后记一条 `audit.read` 事件",
+	"/api/v1/audit-events/export": "按时间段导出 NDJSON（`application/x-ndjson`），每行一个事件；`from`、`to` 可选（RFC 3339）。平台管理员的导出是一段连续的 `id`（从 `from` 起第一行到 `to` 起第一行的前一行，按 (`at`, `id`) 排序定界），每行带全部列与链的列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`，十六进制）与 `at_ms`，可以单独校验，前一段的 `to` 作后一段的 `from` 时首尾相接，是否完整见尾部 `Gpuworks-Export-Complete`；租户管理员的导出只含本租户的事件，形状同列表的每项，不能校验。每次导出结束后记一条 `audit.read` 事件",
 
 	"/api/v1/auth/complete": "在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台",
 

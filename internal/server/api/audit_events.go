@@ -278,15 +278,23 @@ func (a *apiHandlers) exportAuditEvents(w http.ResponseWriter, r *http.Request) 
 	}
 	w.Header().Set("Content-Type", "application/x-ndjson")
 	w.Header().Set("Cache-Control", "no-store")
+	// The rows are streamed after the status, so whether the export
+	// reached its end is said in a trailer: false when it stopped early (a
+	// read failed, or the retention trim deleted rows it had not reached).
+	w.Header().Set("Trailer", auditExportCompleteTrailer)
 	var err error
 	if platform {
 		err = a.exportChain(w, r, from, to)
 	} else {
 		err = a.exportTenant(w, r, tenant, from, to)
 	}
+	w.Header().Set(auditExportCompleteTrailer, strconv.FormatBool(err == nil))
 	result, code := store.AuditResultOK, ""
 	if err != nil {
 		result, code = store.AuditResultFailed, messages.GenericErrorCode(http.StatusInternalServerError)
+		if a.d.Log != nil {
+			a.d.Log.Warn("audit export ended early", "err", err)
+		}
 	}
 	audit := a.auditAs(r, auth.ActionAuditRead.Name())
 	ctx, cancel := auditedReadContext(r)
@@ -296,8 +304,13 @@ func (a *apiHandlers) exportAuditEvents(w http.ResponseWriter, r *http.Request) 
 	}
 }
 
-// exportChain writes the platform administrator's export, read in one
-// snapshot so a trim meanwhile cuts no row out of it.
+// auditExportCompleteTrailer is the export's trailer saying whether it
+// reached its end.
+const auditExportCompleteTrailer = "Gpuworks-Export-Complete"
+
+// exportChain writes the platform administrator's export: a run of
+// consecutive ids, ended early (store.ErrAuditExportCut) rather than with a
+// gap when the trim deletes rows it has not reached.
 func (a *apiHandlers) exportChain(w http.ResponseWriter, r *http.Request, from, to time.Time) error {
 	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)

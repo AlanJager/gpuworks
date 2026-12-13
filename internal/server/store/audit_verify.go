@@ -60,59 +60,41 @@ type auditChainRow = AuditEvent
 // and every row's recomputed hash its stored one. It stops at the first row
 // that breaks, reporting AUDIT_CHAIN_BROKEN with its id.
 //
-// Every read of one call is in one read transaction, one snapshot of the
-// database: a trim that commits meanwhile deletes rows and appends its
-// anchor all at once for this call, never between its reads, so it never
-// reads a chain cut short at the old end as a break.
+// Its reads are separate statements, never one transaction: on a
+// replicated database a transaction, read-only or not, waits for and holds
+// the one writer slot, and a verification of 100,000 rows would stop every
+// write meanwhile. A trim may therefore delete rows between two reads. Ids
+// are given without gaps, so a page that does not start at the next id says
+// rows went missing in between; when the oldest remaining row is then past
+// the position reached, a trim took them, and the verification starts again
+// from the anchor it left. Only a gap the trim does not explain is a break.
 func (s *Store) VerifyAuditChain(ctx context.Context, after *AuditChainLink, limit int) (AuditChainCheck, error) {
-	var out AuditChainCheck
-	err := s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var err error
-		out, err = verifyAuditChainIn(ctx, tx, after, limit)
-		return err
-	})
-	return out, err
+	return verifyAuditChainIn(ctx, s.reader().WithContext(ctx), after, limit)
 }
 
-// verifyAuditChainIn is VerifyAuditChain's reads in db, a read transaction.
+// auditVerifyRestarts bounds how often one verification starts again behind
+// a trim; a trim that outruns it that often is a trim of a chain shorter
+// than one batch per page, which the next call verifies.
+const auditVerifyRestarts = 8
+
+// verifyAuditChainIn is VerifyAuditChain's reads in db.
 func verifyAuditChainIn(ctx context.Context, db *gorm.DB, after *AuditChainLink, limit int) (AuditChainCheck, error) {
 	var out AuditChainCheck
 	if limit <= 0 || limit > AuditVerifyMaxRows {
 		limit = AuditVerifyMaxRows
 	}
-	var oldest []auditChainRow
-	if err := acrossTenants(db).auditEvents().Order("id ASC").Limit(1).Find(&oldest).Error; err != nil {
-		return out, err
-	}
-	if len(oldest) == 0 {
-		out.Done = true
-		return out, nil
-	}
-	at := time.UnixMilli(oldest[0].At).UTC()
-	out.OldestAt = &at
 	if t, ok, err := latestAuditAnchorAt(db); err != nil {
 		return out, err
 	} else if ok {
 		out.LatestAnchorAt = &t
 	}
-	var startAfter uint64
-	var expect []byte
-	switch {
-	case after != nil && oldest[0].ID <= after.ID:
-		startAfter, expect = after.ID, after.Hash
-	case oldest[0].ID == 1:
-		startAfter, expect = 0, auditZeroHash
-	default:
-		anchor, ok, err := auditAnchorBefore(db, oldest[0].ID)
-		if err != nil {
-			return out, err
-		}
-		if !ok {
-			out.broken(oldest[0].ID)
-			return out, nil
-		}
-		startAfter, expect = oldest[0].ID-1, anchor
+	startAfter, expect, oldest, ok, err := auditVerifyStart(db, after, &out)
+	if err != nil || !ok {
+		return out, err
 	}
+	at := time.UnixMilli(oldest.At).UTC()
+	out.OldestAt = &at
+	restarts := 0
 	for out.Checked < int64(limit) {
 		if err := ctx.Err(); err != nil {
 			return out, err
@@ -124,6 +106,26 @@ func verifyAuditChainIn(ctx context.Context, db *gorm.DB, after *AuditChainLink,
 		}
 		for i := range rows {
 			row := &rows[i]
+			if row.ID != startAfter+1 {
+				// Rows went missing since the last read: a trim, if the
+				// oldest remaining row is now past them; otherwise a break.
+				var now []auditChainRow
+				if err := acrossTenants(db).auditEvents().Select("id").Order("id ASC").Limit(1).Find(&now).Error; err != nil {
+					return out, err
+				}
+				if len(now) == 0 || now[0].ID <= startAfter+1 || restarts >= auditVerifyRestarts {
+					out.broken(row.ID)
+					return out, nil
+				}
+				restarts++
+				var ok bool
+				if startAfter, expect, oldest, ok, err = auditVerifyStart(db, nil, &out); err != nil || !ok {
+					return out, err
+				}
+				at := time.UnixMilli(oldest.At).UTC()
+				out.OldestAt = &at
+				break
+			}
 			if !auditRowLinks(row, expect) {
 				out.broken(row.ID)
 				return out, nil
@@ -134,12 +136,44 @@ func verifyAuditChainIn(ctx context.Context, db *gorm.DB, after *AuditChainLink,
 			}
 			out.Last, out.Checked, expect, startAfter = link, out.Checked+1, row.Hash, row.ID
 		}
-		if len(rows) < page {
+		if len(rows) < page && (len(rows) == 0 || rows[len(rows)-1].ID == startAfter) {
 			out.Done = true
 			break
 		}
 	}
 	return out, nil
+}
+
+// auditVerifyStart is where a verification starts: after the cursor after
+// while its row is still there, else after the row before the oldest
+// remaining one, expecting 32 zero bytes for the first row ever and the
+// anchor's hash otherwise. ok is false when there is nothing to check (out
+// is then done) or the start is already broken (out says where).
+func auditVerifyStart(db *gorm.DB, after *AuditChainLink, out *AuditChainCheck) (startAfter uint64, expect []byte, oldest auditChainRow, ok bool, err error) {
+	var rows []auditChainRow
+	if err := acrossTenants(db).auditEvents().Order("id ASC").Limit(1).Find(&rows).Error; err != nil {
+		return 0, nil, oldest, false, err
+	}
+	if len(rows) == 0 {
+		out.Done = true
+		return 0, nil, oldest, false, nil
+	}
+	oldest = rows[0]
+	switch {
+	case after != nil && oldest.ID <= after.ID:
+		return after.ID, after.Hash, oldest, true, nil
+	case oldest.ID == 1:
+		return 0, auditZeroHash, oldest, true, nil
+	}
+	anchor, found, err := auditAnchorBefore(db, oldest.ID)
+	if err != nil {
+		return 0, nil, oldest, false, err
+	}
+	if !found {
+		out.broken(oldest.ID)
+		return 0, nil, oldest, false, nil
+	}
+	return oldest.ID - 1, anchor, oldest, true, nil
 }
 
 func (c *AuditChainCheck) broken(id uint64) {

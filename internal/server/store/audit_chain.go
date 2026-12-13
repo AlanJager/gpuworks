@@ -188,15 +188,17 @@ func validAuditRow(row *AuditEvent) error {
 	return nil
 }
 
-// limitAuditText makes every text column of row valid UTF-8, an invalid
-// sequence replaced by U+FFFD, and cuts it to its limit: a path parameter
-// can carry any bytes, and the export, a JSON document, can only carry
-// UTF-8, so an outside verifier recomputes the hash from exactly what it
-// reads.
+// limitAuditText makes every text column of row clean text and cuts it to
+// its limit: an invalid UTF-8 sequence and every C0 control character
+// (NUL included) become U+FFFD. A path parameter can carry any bytes; the
+// export, a JSON document, carries only UTF-8, and the replicated database
+// stores a text up to its first NUL, so the bytes hashed are the bytes
+// stored and exported, and an outside verifier recomputes the hash from
+// exactly what it reads.
 func limitAuditText(row *AuditEvent) {
 	l := auditTextLimits
-	row.ActorName = cutUTF8(strings.ToValidUTF8(row.ActorName, "\uFFFD"), l.actorName)
-	row.Action = cutUTF8(strings.ToValidUTF8(row.Action, "\uFFFD"), l.action)
+	row.ActorName = cutUTF8(cleanAuditText(row.ActorName), l.actorName)
+	row.Action = cutUTF8(cleanAuditText(row.Action), l.action)
 	for _, c := range []struct {
 		p     **string
 		limit int
@@ -205,11 +207,30 @@ func limitAuditText(row *AuditEvent) {
 		{&row.ObjectName, l.objectName}, {&row.Code, l.code}, {&row.RequestID, l.requestID},
 		{&row.ClientAddr, l.addr}, {&row.PeerAddr, l.addr}, {&row.CredentialRef, l.credential},
 	} {
-		if *c.p != nil && (len(**c.p) > c.limit || !utf8.ValidString(**c.p)) {
-			v := cutUTF8(strings.ToValidUTF8(**c.p, "\uFFFD"), c.limit)
-			*c.p = &v
+		if *c.p != nil {
+			if v := cutUTF8(cleanAuditText(**c.p), c.limit); v != **c.p {
+				*c.p = &v
+			}
 		}
 	}
+}
+
+// cleanAuditText is s as valid UTF-8 without C0 control characters, each
+// invalid sequence and control character replaced by U+FFFD.
+func cleanAuditText(s string) string {
+	clean := utf8.ValidString(s)
+	for i := 0; clean && i < len(s); i++ {
+		clean = s[i] >= 0x20 && s[i] != 0x7f
+	}
+	if clean {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return utf8.RuneError
+		}
+		return r
+	}, strings.ToValidUTF8(s, "\uFFFD"))
 }
 
 // cutUTF8 is s cut to at most n bytes, at a rune boundary.

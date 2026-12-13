@@ -247,37 +247,51 @@ const AuditExportPage = 500
 // time, in id order: the run of ids from the first row, in (at, id) order, at
 // or after from, to the row before the first at or after to (a zero to runs
 // to the head). A range that follows another, its from the other's to,
-// starts where that one ended: no gap, so each verifies on its own. It reads
-// in one read transaction, one snapshot: a trim that commits meanwhile cuts
-// no row out of the middle of the run.
+// starts where that one ended: no gap, so each verifies on its own.
+//
+// Each page is its own statement, never one transaction: on a replicated
+// database a transaction holds the one writer slot, and an export waits on
+// its client between pages. Ids are given without gaps, so a page that does
+// not start at the next id means a trim deleted rows the export had not
+// reached; the export then ends with ErrAuditExportCut rather than hand out
+// a run with a gap in it.
 func (s *Store) ExportAuditChainAcrossTenants(ctx context.Context, from, to time.Time, emit func([]AuditEvent) error) error {
-	return s.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		first, last, ok, err := auditExportRange(tx, from, to)
-		if err != nil || !ok {
+	db := s.reader().WithContext(ctx)
+	first, last, ok, err := auditExportRange(db, from, to)
+	if err != nil || !ok {
+		return err
+	}
+	after := first - 1
+	for {
+		if err := ctx.Err(); err != nil {
 			return err
 		}
-		after := first - 1
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			var rows []AuditEvent
-			if err := acrossTenants(tx).auditEvents().Where("id > ? AND id <= ?", after, last).
-				Order("id ASC").Limit(AuditExportPage).Find(&rows).Error; err != nil {
-				return err
-			}
-			if len(rows) > 0 {
-				if err := emit(rows); err != nil {
-					return err
-				}
-				after = rows[len(rows)-1].ID
-			}
-			if len(rows) < AuditExportPage {
-				return nil
+		var rows []AuditEvent
+		if err := acrossTenants(db).auditEvents().Where("id > ? AND id <= ?", after, last).
+			Order("id ASC").Limit(AuditExportPage).Find(&rows).Error; err != nil {
+			return err
+		}
+		for i, r := range rows {
+			if r.ID != after+uint64(i)+1 {
+				return ErrAuditExportCut
 			}
 		}
-	})
+		if len(rows) > 0 {
+			if err := emit(rows); err != nil {
+				return err
+			}
+			after = rows[len(rows)-1].ID
+		}
+		if len(rows) < AuditExportPage {
+			return nil
+		}
+	}
 }
+
+// ErrAuditExportCut: a trim deleted rows of the run an export was reading
+// before it reached them; the export ends rather than leave a gap, and the
+// next one starts at the oldest remaining row.
+var ErrAuditExportCut = errors.New("the retention trim deleted rows the export had not reached")
 
 // auditExportRange is the run of ids from to to covers; ok is false when it
 // is empty.
@@ -318,38 +332,37 @@ func auditBoundary(db *gorm.DB, t time.Time) (uint64, bool, error) {
 
 // ExportAuditEvents hands emit the tenant's export (decision 10): at in
 // [fromMS, toMS) (toMS 0: no end), in (at, id) order, a page of
-// AuditExportPage at a time, in one read transaction. A tenant's export is
-// not verifiable, so it follows its own index rather than the chain's ids.
+// AuditExportPage at a time, each its own statement on the read pool. A
+// tenant's export is not verifiable, so it follows its own index rather than
+// the chain's ids.
 func (t *TenantStore) ExportAuditEvents(ctx context.Context, fromMS, toMS int64, emit func([]AuditEvent) error) error {
-	return t.reader().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		var afterAt int64
-		var afterID uint64
-		for {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
-			q := t.auditEvents(t.mark(tx)).Where("at >= ?", fromMS)
-			if toMS != 0 {
-				q = q.Where("at < ?", toMS)
-			}
-			if afterID != 0 {
-				q = q.Where("at > ? OR (at = ? AND id > ?)", afterAt, afterAt, afterID)
-			}
-			var rows []AuditEvent
-			if err := q.Order("at ASC").Order("id ASC").Limit(AuditExportPage).Find(&rows).Error; err != nil {
-				return err
-			}
-			if len(rows) > 0 {
-				if err := emit(rows); err != nil {
-					return err
-				}
-				afterAt, afterID = rows[len(rows)-1].At, rows[len(rows)-1].ID
-			}
-			if len(rows) < AuditExportPage {
-				return nil
-			}
+	var afterAt int64
+	var afterID uint64
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
 		}
-	})
+		q := t.auditEvents(t.reader().WithContext(ctx)).Where("at >= ?", fromMS)
+		if toMS != 0 {
+			q = q.Where("at < ?", toMS)
+		}
+		if afterID != 0 {
+			q = q.Where("at > ? OR (at = ? AND id > ?)", afterAt, afterAt, afterID)
+		}
+		var rows []AuditEvent
+		if err := q.Order("at ASC").Order("id ASC").Limit(AuditExportPage).Find(&rows).Error; err != nil {
+			return err
+		}
+		if len(rows) > 0 {
+			if err := emit(rows); err != nil {
+				return err
+			}
+			afterAt, afterID = rows[len(rows)-1].At, rows[len(rows)-1].ID
+		}
+		if len(rows) < AuditExportPage {
+			return nil
+		}
+	}
 }
 
 // AuditRecord is an audit event as a tenant-scoped read hands it out (ADR

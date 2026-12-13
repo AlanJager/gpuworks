@@ -678,7 +678,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `analytics_names.go` `UserNamesAcrossTenants`（a）：用量分析的整台安装视图按用户 id 取名字。
 - `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
 - `audit_chain.go` `readAuditChainHead`（c）：审计事件的带链插入在写事务里读链头（ADR 0104 决策 9）；整台安装只有一条链，链头是全表 `id` 最大的一行，一次按主键的查找。
-- `audit_verify.go` `verifyAuditChainIn`（c）：链的校验在一个读事务里按 `id` 逐行重算整条链（ADR 0104 决策 10），读每个租户的行；只给平台管理员与 `gpuworks audit verify`。
+- `audit_verify.go` `verifyAuditChainIn`（c）：链的校验按 `id` 分页逐行重算整条链（ADR 0104 决策 10），读每个租户的行；只给平台管理员与 `gpuworks audit verify`。
+- `audit_verify.go` `auditVerifyStart`（c）：校验的起点，最旧的剩余行；修剪在两次读之间删掉行时从新的锚点重新起算。
 - `audit_trim.go` `TrimAuditEvents`（c）：审计事件的保留期修剪按 `id` 从最旧的一行读起（ADR 0104 决策 6），整台安装的维护流程。
 - `audit_trim.go` `trimAuditBatch`（c）：修剪的一批在一个写事务里删掉并追加锚点，读链头以保留它。
 - `audit_trim.go` `AuditEventStats`（c）：保留状态里本表的行数与估算大小，按主键各读最旧与最新一行。

@@ -94,6 +94,13 @@ func (t *ExtensionTables) WriteAudited(a Audit, obj AuditObject, fn func(tx *gor
 	if !strings.HasPrefix(a.Action, t.owner+".") || len(a.Action) == len(t.owner)+1 {
 		return messages.AuditActionNotOwned(t.owner, a.Action)
 	}
+	// The event is the caller's tenant's, whatever the object (decision 5:
+	// an extension writes only in its caller's tenant); the module's own
+	// tables store no tenant the event could take instead.
+	obj.Tenant = a.Tenant
+	if obj.Tenant == 0 {
+		obj.Tenant = DefaultTenantID
+	}
 	return t.store.settleAudit(a, t.writer.Transaction(func(tx *gorm.DB) error {
 		if err := fn(tx); err != nil {
 			return err

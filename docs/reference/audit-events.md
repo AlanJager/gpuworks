@@ -27,7 +27,7 @@
 ## 什么时候记
 
 - **成功的写入**：在写入的同一个事务里追加，与写入一起提交、一起回滚。
-- **被拒绝与失败的写入请求**：写路由回 4xx 记 `refused`、回 5xx 记 `failed`，码取响应的产品码。它们放进进程内有上限的队列，每秒至多一次批量写入，按操作者限速；队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`（`queue_full`、`rate_limited`、`write_failed`）。未认证（401）与跨源拒绝不记。
+- **被拒绝与失败的写入请求**：写路由回 4xx 记 `refused`、回 5xx 记 `failed`，码取响应的产品码。它们放进进程内有上限的队列，每秒至多一次批量写入，按操作者限速（尚未覆盖的写路由成功后补记的路由级事件另有十倍的额度）；队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`（`queue_full`、`rate_limited`、`write_failed`，缺操作者或动作的事件为 `invalid`）。未认证（401）与跨源拒绝不记。
 - **登录与登出**：密码登录与经身份源登录成功记 `auth.sign_in`，登出记 `auth.sign_out`，修改自己的密码记 `auth.password`。密码登录失败只在用户名对应一个账号时记 `refused`（`INVALID_CREDENTIALS`、`USER_DISABLED`、`ACCOUNT_LOCKED`、`LOGIN_THROTTLED`）。
 - **系统事件**：启动时建第一个管理员（`seed`）、`gpuworks reset-password` 与体验环境的改密（`reset_password`）、修剪的锚点（`retention`）。
 - **审计的读取**：导出与链的校验在结束之后各记一条（`audit.read`、`audit.verify`）。
@@ -62,7 +62,7 @@
 10. `code`、`request_id`、`client_addr`、`peer_addr`、`credential_ref`：可空文本；
 11. `anchor_hash`：存在字节，有值时再跟 32 个原始字节。
 
-文本是 4 字节大端长度加库里存的 UTF-8 字节（不做规范化；写入前不合法的字节序列替换为 U+FFFD，所以库里与导出里的文本总是合法的 UTF-8）；可空的列前加一个存在字节（0 为 NULL，1 为有值），所以空串与 NULL 编码不同。第 1 版一经发布不再改；加列时升版本，同时提高核心标记 `audit` 的版本。
+文本是 4 字节大端长度加库里存的 UTF-8 字节（不做规范化；写入前不合法的字节序列与 C0 控制字符（含 NUL）替换为 U+FFFD，所以库里与导出里的文本总是合法的 UTF-8，副本库也不会在 NUL 处截断）；可空的列前加一个存在字节（0 为 NULL，1 为有值），所以空串与 NULL 编码不同。第 1 版一经发布不再改；加列时升版本，同时提高核心标记 `audit` 的版本。
 
 链发现的是不重算链的改动：改动、删除或调换中间的一行，从那一行起对不上。它发现不了删掉最新的几行、整段重算，以及删掉最旧的若干行再伪造锚点；这些要靠存在库外的链头（校验打印的链头、导出，或扩展的签名与外送）与副本。
 
@@ -71,5 +71,7 @@
 `GET /api/v1/audit-events/export` 回 NDJSON，每行一个 JSON 对象。平台管理员的导出按 `id` 升序，是一段连续的 `id`，每行的键：
 
 `id`、`hash_version`、`prev_hash`、`hash`（十六进制）、`at_ms`（库里存的 `at`）、`tenant_id`、`actor_kind`、`actor_user_id`、`actor_name`、`on_behalf_of`、`action`、`object_kind`、`object_id`、`object_name`、`result`、`code`、`request_id`、`client_addr`、`peer_addr`、`credential_ref`、`anchor_hash`（十六进制）；NULL 写成 `null`。
+
+导出先回状态再逐页流出行，所以是否到达终点写在 HTTP 尾部 `Gpuworks-Export-Complete`（`true`/`false`）：读失败，或保留期修剪删掉了导出还没读到的行时，导出提前结束而不留缺口，已导出的部分仍是一段连续、可以校验的 `id`，这次导出的 `audit.read` 事件记为 `failed`。
 
 外部工具按上面的编码重算每行的 `hash`，并检查每行的 `prev_hash` 等于上一行的 `hash`，就能校验一段导出；前一段的 `to` 作后一段的 `from` 时，后一段第一行的 `prev_hash` 是前一段最后一行的 `hash`。租户管理员的导出只含本租户的行，形状同列表的每项，不带链的列，不能校验。

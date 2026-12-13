@@ -194,3 +194,39 @@ func TestAuditEventsOfCredentialsAreInTheCallersTenant(t *testing.T) {
 		}
 	}
 }
+
+// Control characters, NUL included, are stored and hashed as U+FFFD: a
+// replicated database stores a text up to its first NUL.
+func TestAuditTextHasNoControlCharacters(t *testing.T) {
+	s := newTestStore(t)
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{ID: "a\x00b\x1bc\x7f"}, AuditResultRefused, "X_CODE")
+	s.FlushAuditQueue(context.Background())
+	rows := storedAudit(t, s)
+	if got := deref(rows[0].ObjectID); got != "a\uFFFDb\uFFFDc\uFFFD" {
+		t.Fatalf("stored %q", got)
+	}
+	if v := verifyAll(t, s); v.Broken != nil {
+		t.Fatalf("verify %+v", v)
+	}
+}
+
+// One actor's route-level ok events are bounded by a bucket of their own,
+// ten times the refusals', so a loop of successes cannot fill the queue
+// that holds everyone's refusals; an invalid event is counted.
+func TestAuditQueueBoundsOneActorsSuccesses(t *testing.T) {
+	s := newTestStore(t)
+	for i := 0; i < int(auditActorBurst*auditOKFactor)+50; i++ {
+		s.QueueAudit(refusal("script", "198.51.100.7"), AuditObject{}, AuditResultOK, "")
+	}
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	s.QueueAudit(Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSession}, AuditObject{}, AuditResultRefused, "X")
+	got := s.AuditDropped()
+	if got[AuditDropRateLimited] < 50 || got[AuditDropInvalid] != 1 || got[AuditDropQueueFull] != 0 {
+		t.Fatalf("dropped = %v", got)
+	}
+	s.FlushAuditQueue(context.Background())
+	rows := storedAudit(t, s)
+	if rows[len(rows)-1].ActorName != "alice" {
+		t.Fatal("the other actor's refusal was not kept")
+	}
+}
