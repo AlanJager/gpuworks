@@ -680,6 +680,16 @@ var auditCases = map[string]auditCase{
 		rec := rig.request(http.MethodPost, "/api/v1/inference-templates/clone", `{"source_model_id":"acme/org/model","model_id":"me/editable"}`)
 		return rec, rig.templateObject(t, "me/editable")
 	}},
+	"POST /api/v1/nodes": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/nodes", `{"name":"gpu-new","server_url":"https://gw.example:8800"}`)
+		var out struct {
+			Node struct {
+				UUID string `json:"uuid"`
+			} `json:"node"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec, store.AuditObject{Kind: store.AuditObjectNode, ID: out.Node.UUID, Name: "gpu-new"}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)

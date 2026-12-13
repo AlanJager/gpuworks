@@ -344,6 +344,16 @@ func (s *Store) RegisterNode(uuid, tokenHash, hostname string, connectModeOpt ..
 // the one-time generated display token. The token is also kept in plaintext by
 // design so an administrator can copy it again from the management UI.
 func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node, string, error) {
+	return s.createNodePending(nil, name, connectModeOpt...)
+}
+
+// CreateNodePendingAudited is CreateNodePending for a management write: the
+// new node gets a's event in the insert's own transaction.
+func (s *Store) CreateNodePendingAudited(a Audit, name string, connectModeOpt ...string) (*Node, string, error) {
+	return s.createNodePending(&a, name, connectModeOpt...)
+}
+
+func (s *Store) createNodePending(a *Audit, name string, connectModeOpt ...string) (*Node, string, error) {
 	name = strings.TrimSpace(name)
 	if len(name) > 255 {
 		return nil, "", errors.New("node name is too long")
@@ -364,7 +374,16 @@ func (s *Store) CreateNodePending(name string, connectModeOpt ...string) (*Node,
 		State:       NodeStateConnecting,
 		ConnectMode: connectMode,
 	}
-	if err := s.db.Transaction(func(tx *gorm.DB) error { return s.insertNodeTx(tx, n) }); err != nil {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := s.insertNodeTx(tx, n); err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, nodeAuditObject(n))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
+	if err != nil {
 		return nil, "", err
 	}
 	s.publishNode(n.UUID, "pending")
@@ -537,42 +556,6 @@ func (s *Store) SetNodeServerDialAddress(uuid, addr string) error {
 // administrator's write, with a's event on the node.
 func (s *Store) SetNodeServerDialAddressAudited(a Audit, uuid, addr string) error {
 	return s.setNodeColumn(&a, uuid, "server_dial_address", addr)
-}
-
-// setNodeColumn writes one column of node uuid, with a's event when a is
-// not nil, and announces the change under the column's name.
-func (s *Store) setNodeColumn(a *Audit, uuid, column string, value any) error {
-	var n Node
-	if err := s.db.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
-		return sessionLookupError(err)
-	}
-	err := s.auditedNodeWrite(a, &n, func(tx *gorm.DB) error {
-		res := tx.Model(&Node{}).Where("id = ?", n.ID).Update(column, value)
-		if res.Error == nil && res.RowsAffected == 0 {
-			return ErrNotFound
-		}
-		return res.Error
-	})
-	if err != nil {
-		return err
-	}
-	s.publishNode(uuid, column)
-	return nil
-}
-
-// auditedNodeWrite runs write in one transaction, with a's event on node n
-// appended in it when a is not nil.
-func (s *Store) auditedNodeWrite(a *Audit, n *Node, write func(tx *gorm.DB) error) error {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := write(tx); err != nil || a == nil {
-			return err
-		}
-		return s.recordAudit(tx, *a, nodeAuditObject(n))
-	})
-	if a != nil {
-		err = s.settleAudit(*a, err)
-	}
-	return err
 }
 
 func (s *Store) SetNodeServerDialListen(uuid, listen string) error {

@@ -125,7 +125,7 @@ func (a *apiHandlers) createNode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, serverURLErr)
 		return
 	}
-	n, token, err := a.d.Store.CreateNodePending(req.Name, req.ConnectMode)
+	n, token, err := a.d.Store.CreateNodePendingAudited(a.audit(r), req.Name, req.ConnectMode)
 	if writeNodeEnrollmentRefused(w, err) {
 		return
 	}

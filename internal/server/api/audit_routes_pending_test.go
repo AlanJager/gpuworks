@@ -31,8 +31,6 @@ var auditRoutesPending = []string{
 	"POST /api/v1/instances/{uuid}/sleep",
 	"POST /api/v1/instances/{uuid}/wake",
 	"POST /api/v1/models/{id}/download",
-	"POST /api/v1/nodes",
-	"POST /api/v1/nodes/install",
 	"POST /api/v1/nodes/{uuid}/evict",
 	"POST /api/v1/providers/{id}/instances",
 	"POST /api/v1/providers/{id}/instances/{externalID}/power",

@@ -52,6 +52,7 @@ type auditEffect struct {
 // effect is; the object id is the one the path gives.
 var auditAfterEffect = map[string]auditEffect{
 	// Agents: RPCs and streams to a node's agent.
+	"POST /api/v1/nodes/install":                              {"", "installs an agent on a host over SSH with the platform key, and enrolls the host as a node"},
 	"POST /api/v1/nodes/precheck":                             {"", "connects to a host over SSH with the platform key to check it can take an agent"},
 	"POST /api/v1/nodes/{uuid}/connection-diagnostics":        {store.AuditObjectNode, "connects to the node over SSH and asks its agent how it reaches the server"},
 	"POST /api/v1/nodes/{uuid}/doctor":                        {store.AuditObjectNode, "runs the agent's checks on the node"},

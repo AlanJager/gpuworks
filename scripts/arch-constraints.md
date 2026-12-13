@@ -663,6 +663,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 收紧：模型的本地注册、按地址注册、注册节点上的目录与刷新元数据 4 条加上用例，56 → 52。
 收紧：效果在节点或存储的文件上的 5 条进 `auditAfterEffect`（存储扫描、清缓存、从节点或存储删模型文件、取消下载），52 → 47。
 收紧：用户推理模板的导入与复制 2 条加上用例，47 → 45。
+收紧：建节点加上用例，经 SSH 安装节点进 `auditAfterEffect`，45 → 43。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 

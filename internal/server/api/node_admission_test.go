@@ -100,7 +100,7 @@ func TestNodeEnrollmentRefusalAnswers403BeforeAnythingIsSpent(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, guard)
 
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)), "/api/v1/nodes"))
 	assertRefusedWire(t, "POST /nodes", rec)
 
 	installer := h.d.NodeInstaller.(*fakeInstaller)
@@ -152,7 +152,7 @@ func TestProviderInstallAnswersARefusalAtTheInsert(t *testing.T) {
 func TestNodeCreationWithoutAGuardIsUnchanged(t *testing.T) {
 	h, st, drv, providerID := guardedProviderHandlers(t, nil)
 	rec := httptest.NewRecorder()
-	h.createNode(rec, httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)))
+	h.createNode(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/nodes", strings.NewReader(`{"name":"a","server_url":"https://gw.example"}`)), "/api/v1/nodes"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("POST /nodes = %d %s", rec.Code, rec.Body)
 	}
