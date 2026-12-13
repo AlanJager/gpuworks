@@ -45,7 +45,7 @@ func managementSessionTestToken(t *testing.T, st *store.Store, signer *auth.Toke
 	if user.Role != claims.Role {
 		t.Fatalf("fixture user %q role = %q, want %q", user.Username, user.Role, claims.Role)
 	}
-	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(testAudit, &user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

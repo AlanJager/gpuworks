@@ -56,7 +56,7 @@ func TestFleetPluginRouteLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	admin, _ := st.VerifyUser("admin", "gpuworks-test-password-2026")
-	session, _, err := st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(testAudit, admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

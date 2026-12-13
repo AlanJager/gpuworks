@@ -115,7 +115,8 @@
       "gateway": "Gateway",
       "kv_disk": "KV cache disk",
       "benchmark": "Benchmark",
-      "peer_transfer": "Peer transfers"
+      "peer_transfer": "Peer transfers",
+      "server": "Server"
     },
     "requestUrl": "Request: {{url}}",
     "empty": "No data for this selection",

@@ -34,12 +34,12 @@ func TestRejectedPasswordChangePreservesPasswordAndSessions(t *testing.T) {
 	if !ok {
 		t.Fatal("initial password rejected")
 	}
-	_, session, err := s.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	_, session, err := s.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, password := range []string{"123", "password", "GPUWorks"} {
-		if err := s.SetUserPassword("admin", password); err == nil {
+		if err := s.SetUserPassword(testAudit, "admin", password); err == nil {
 			t.Errorf("weak replacement password was accepted")
 		}
 		current, valid := s.VerifyUser("admin", original)
@@ -68,7 +68,7 @@ func TestPasswordPolicyPreservesExistingWeakAccountLogin(t *testing.T) {
 	if _, valid := s.VerifyUser("admin", "123"); !valid {
 		t.Fatal("existing weak password can no longer log in")
 	}
-	if err := s.SetUserPassword("admin", "sunrise over the quiet mountain"); err != nil {
+	if err := s.SetUserPassword(testAudit, "admin", "sunrise over the quiet mountain"); err != nil {
 		t.Fatal(err)
 	}
 	if _, valid := s.VerifyUser("admin", "123"); valid {

@@ -73,7 +73,7 @@ func TestLockAndUnlock(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "jo", "user", false)
 	tenant := st.InTenant(DefaultTenantID)
-	session, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

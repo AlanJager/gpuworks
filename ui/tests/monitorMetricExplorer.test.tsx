@@ -258,6 +258,7 @@ test("metric groups and options come from the server's catalog", async () => {
     ["gpuworks_proxy_routed_total", "Gateway"],
     ["gpuworks_kv_disk_used_bytes", "KV cache disk"],
     ["gpuworks_bench_output_tput", "Benchmark"],
+    ["gpuworks_audit_dropped_total", "Server"],
   ]) {
     fireEvent.mouseDown(combo);
     await user.clear(combo);

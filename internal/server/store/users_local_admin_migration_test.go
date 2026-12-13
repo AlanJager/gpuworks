@@ -170,7 +170,7 @@ func TestLocalAdminOnNewDatabaseAndPasswordRecovery(t *testing.T) {
 	if got := localAdmins(t, st.DB()); !got["admin"] || got["ops"] || got["alice"] {
 		t.Fatalf("local_admin on a new database = %v; want the bootstrapped admin only", got)
 	}
-	if err := st.SetUserPassword("ops", "ops-password-2026-x"); err != nil {
+	if err := st.SetUserPassword(testAudit, "ops", "ops-password-2026-x"); err != nil {
 		t.Fatal(err)
 	}
 	if localAdmins(t, st.DB())["ops"] {

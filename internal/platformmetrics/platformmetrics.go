@@ -27,6 +27,7 @@ const (
 	SourcePeerTransfer Source = "peer_transfer" // server-coordinated peer transfers
 	SourceGateway      Source = "gateway"       // the gateway's operational counters
 	SourcePlugin       Source = "plugin"        // the plugin host's scrape-only operational metrics
+	SourceServer       Source = "server"        // the server's own operational counters, such as the audit queue's drops
 )
 
 // Kind is how a value behaves over time.
@@ -117,6 +118,8 @@ var definitions = []Definition{
 	{"gpuworks_proxy_pd_prefill_duration_ms_sum", SourceGateway, Counter, "milliseconds", []string{"deployment", "node"}, "Total time spent in the prefill step of prefill/decode requests; with _count, the mean."},
 	{"gpuworks_proxy_pd_prefill_duration_ms_count", SourceGateway, Counter, "requests", []string{"deployment", "node"}, "Prefill/decode requests whose prefill step was timed."},
 	{"gpuworks_proxy_accounting_dropped_total", SourceGateway, Counter, "events", []string{"node"}, "Usage accounting records the gateway dropped because its queue was full."},
+
+	{"gpuworks_audit_dropped_total", SourceServer, Counter, "events", []string{"node", "reason"}, "Refused, failed and route-level audit events this server dropped instead of recording, by reason: queue_full, rate_limited, write_failed or invalid."},
 }
 
 var bySeries = func() map[string]Definition {

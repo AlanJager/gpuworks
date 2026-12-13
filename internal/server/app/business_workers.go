@@ -115,6 +115,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			func(ctx context.Context) {
 				forgetDeletedNodes(ctx, a.store.Bus, a.store, a.log, a.cards.ForgetNodes, a.hub.KickNodes)
 			}),
+		leaderterm.Every("audit_queue", "appends the refusals and failures of the write requests this member served, which only this member queued", a.runAuditQueue),
 	}
 	if a.obs != nil {
 		workers = append(workers,

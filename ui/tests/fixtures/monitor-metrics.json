@@ -633,6 +633,19 @@
       "quantiles": false
     },
     {
+      "series": "gpuworks_audit_dropped_total",
+      "name": "audit_dropped_total",
+      "source": "server",
+      "kind": "counter",
+      "unit": "events",
+      "quantiles": false,
+      "labels": [
+        "node",
+        "reason"
+      ],
+      "description": "Refused, failed and route-level audit events this server dropped instead of recording, by reason: queue_full, rate_limited, write_failed or invalid."
+    },
+    {
       "series": "gpuworks_bench_latency_p99_ms",
       "name": "bench_latency_p99_ms",
       "source": "benchmark",
@@ -1357,5 +1370,5 @@
       "description": "Requests the gateway routed to each replica."
     }
   ],
-  "total": 132
+  "total": 133
 }

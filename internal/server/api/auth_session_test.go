@@ -76,7 +76,7 @@ func TestPasswordResetInvalidatesCapturedManagementCredentials(t *testing.T) {
 	st, _, router := newSessionRouter(t)
 	cookie, token := sessionLogin(t, router, "gpuworks-test-password-2026")
 	otherCookie, otherToken := sessionLogin(t, router, "gpuworks-test-password-2026")
-	if err := st.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+	if err := st.SetUserPassword(testAudit, "admin", "gpuworks-new-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	for _, captured := range []struct {

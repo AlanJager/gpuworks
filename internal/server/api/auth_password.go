@@ -68,7 +68,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorPasswordUnchanged, "the new password is the current password", nil)
 		return
 	}
-	if err := account.SetUserPassword(claims.Username, req.NewPassword); err != nil {
+	if err := account.SetUserPassword(a.auditAs(r, auth.AuditPassword), claims.Username, req.NewPassword); err != nil {
 		if errors.Is(err, auth.ErrPasswordPolicy) {
 			writePasswordPolicyError(w, err)
 			return

@@ -1,0 +1,144 @@
+package store
+
+import (
+	"context"
+	"testing"
+	"time"
+)
+
+func refusal(name, client string) Audit {
+	return Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSession, ActorUserID: 9, ActorName: name, Action: "nodes.delete", ClientAddr: client}
+}
+
+// A refusal queued by a request is appended by the next batch, on the same
+// chain as the writes around it, keeping the time it was queued.
+func TestAuditQueueAppendsRefusalsToTheChain(t *testing.T) {
+	s := newTestStore(t)
+	appendTestAudit(t, s, 2)
+	before := time.Now().UTC().UnixMilli()
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{ID: "n1"}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{}, AuditResultFailed, "INTERNAL_ERROR")
+	if n := len(storedAudit(t, s)); n != 2 {
+		t.Fatalf("%d rows before the batch, want 2: queueing writes nothing", n)
+	}
+	s.FlushAuditQueue(context.Background())
+	appendTestAudit(t, s, 1)
+	rows := storedAudit(t, s)
+	if len(rows) != 5 || rows[2].Result != AuditResultRefused || deref(rows[2].Code) != "ACTION_NOT_ALLOWED" || deref(rows[2].ObjectID) != "n1" ||
+		rows[3].Result != AuditResultFailed || rows[2].At < before {
+		t.Fatalf("rows %+v", rows)
+	}
+	if v := verifyAll(t, s); v.Broken != nil || v.Checked != 5 {
+		t.Fatalf("verify = %+v", v)
+	}
+}
+
+// One actor over its rate is dropped and counted, without holding back
+// another actor; an incomplete event is not queued at all.
+func TestAuditQueueLimitsEachActor(t *testing.T) {
+	s := newTestStore(t)
+	for i := 0; i < int(auditActorBurst)+30; i++ {
+		s.QueueAudit(refusal("script", "198.51.100.7"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	}
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	s.QueueAudit(Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSession, ActorName: "x"}, AuditObject{}, AuditResultRefused, "X")
+	s.FlushAuditQueue(context.Background())
+	rows := storedAudit(t, s)
+	if len(rows) != int(auditActorBurst)+1 || rows[len(rows)-1].ActorName != "alice" {
+		t.Fatalf("%d rows appended, want the burst of one actor and the other's", len(rows))
+	}
+	if got := s.AuditDropped(); got[AuditDropRateLimited] < 29 || got[AuditDropQueueFull] != 0 {
+		t.Fatalf("dropped = %v", got)
+	}
+}
+
+// A full queue drops what does not fit and counts it.
+func TestAuditQueueDropsWhenFull(t *testing.T) {
+	s := newTestStore(t)
+	for i := 0; i < auditQueueCapacity+5; i++ {
+		s.QueueAudit(refusal("u", string(rune('a'+i%26))+time.Duration(i).String()), AuditObject{}, AuditResultRefused, "X_CODE")
+	}
+	if got := s.AuditDropped()[AuditDropQueueFull]; got != 5 {
+		t.Fatalf("queue_full = %d, want 5", got)
+	}
+	s.FlushAuditQueue(context.Background())
+	if n := len(storedAudit(t, s)); n != auditQueueCapacity {
+		t.Fatalf("%d appended, want %d in batches of %d", n, auditQueueCapacity, auditQueueBatch)
+	}
+	if v := verifyAll(t, s); v.Broken != nil {
+		t.Fatalf("verify = %+v", v)
+	}
+}
+
+// A batch the database refuses is dropped and counted, and the queue goes on.
+func TestAuditQueueCountsAFailedBatch(t *testing.T) {
+	s := newTestStore(t)
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	s.FlushAuditQueue(ctx)
+	if got := s.AuditDropped()[AuditDropWriteFailed]; got != 1 {
+		t.Fatalf("write_failed = %d, want 1", got)
+	}
+	if n := len(storedAudit(t, s)); n != 0 {
+		t.Fatalf("%d rows written", n)
+	}
+}
+
+// The loop appends what is queued within about a second, reports the drop
+// counts, and on stop writes the last batch.
+func TestRunAuditQueueAppendsAndStops(t *testing.T) {
+	s := newTestStore(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	reported := make(chan map[string]uint64, 8)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		s.RunAuditQueue(ctx, func(m map[string]uint64) { reported <- m })
+	}()
+	s.QueueAudit(refusal("alice", "203.0.113.1"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	select {
+	case <-reported:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the loop never appended the batch")
+	}
+	if n := len(storedAudit(t, s)); n != 1 {
+		t.Fatalf("%d rows after a tick", n)
+	}
+	s.QueueAudit(refusal("bob", "203.0.113.2"), AuditObject{}, AuditResultRefused, "ACTION_NOT_ALLOWED")
+	cancel()
+	<-done
+	if n := len(storedAudit(t, s)); n != 2 {
+		t.Fatalf("%d rows after the stop, want the last batch written", n)
+	}
+	if v := verifyAll(t, s); v.Broken != nil {
+		t.Fatalf("verify = %+v", v)
+	}
+}
+
+// The system events of the closed sources: the first administrator is a
+// seed event, `gpuworks reset-password` and a password set on the host are
+// reset_password events, each on the account and with no request.
+func TestAuditSystemEventsOfSeedAndPasswordReset(t *testing.T) {
+	s := newTestStore(t)
+	if _, _, _, err := s.EnsureAdmin("root", "gpuworks-test-password-2026"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.RecoverUserPassword("root", "another-password-2026!"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.SetUserPasswordFromHost("root", "third-password-2026!"); err != nil {
+		t.Fatal(err)
+	}
+	rows := storedAudit(t, s)
+	if len(rows) != 3 {
+		t.Fatalf("%d events, want 3", len(rows))
+	}
+	for i, want := range []struct{ source, action string }{{AuditSourceSeed, "users.manage"}, {AuditSourceResetPassword, "auth.password"}, {AuditSourceResetPassword, "auth.password"}} {
+		r := rows[i]
+		if r.ActorKind != AuditActorSystem || r.ActorName != want.source || r.Action != want.action || r.ActorUserID != nil ||
+			r.RequestID != nil || r.ClientAddr != nil || r.CredentialRef != nil || deref(r.ObjectName) != "root" || r.TenantID != DefaultTenantID {
+			t.Fatalf("event %d = %+v", i, r)
+		}
+	}
+}

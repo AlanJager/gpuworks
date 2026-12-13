@@ -242,7 +242,7 @@ func TestResetUserMFA(t *testing.T) {
 	now := time.Now().UTC()
 	bob := insertUser(t, st, "bob", "user", false)
 	enableTOTP(t, st, bob.ID, now)
-	if _, _, err := st.CreateManagementSession(bob, time.Hour, time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(testAudit, bob, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tenant.ResetUserMFA(1, 1); !errors.Is(err, ErrOwnMFAReset) {
@@ -275,7 +275,7 @@ func TestResetUserMFA(t *testing.T) {
 func TestRecoverUserPasswordRemovesTheSecondFactors(t *testing.T) {
 	st := openMFAStore(t)
 	enableTOTP(t, st, 1, time.Now().UTC())
-	if err := st.SetUserPassword("admin", "gpuworks-test-password-2027"); err != nil {
+	if err := st.SetUserPassword(testAudit, "admin", "gpuworks-test-password-2027"); err != nil {
 		t.Fatal(err)
 	}
 	if got := methodsOf(t, st, 1); got != "[totp]" {

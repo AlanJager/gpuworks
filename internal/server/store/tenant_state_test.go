@@ -39,7 +39,7 @@ func newTenantCredentials(t *testing.T) *tenantCredentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	session, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestADisabledTenantRefusesEveryCredentialOfItsAccounts(t *testing.T) {
 	if _, _, err := st.ManagementSessionByHash(HashToken(c.session)); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the session = %v, want it deleted", err)
 	}
-	if _, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour); !errors.Is(err, ErrTenantDisabled) {
+	if _, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour); !errors.Is(err, ErrTenantDisabled) {
 		t.Fatalf("a new session = %v, want ErrTenantDisabled", err)
 	}
 	if _, err := tenant.FindUserByIdentity("acme", "corp:2"); !errors.Is(err, ErrTenantDisabled) {
@@ -121,7 +121,7 @@ func TestADisabledTenantRefusesEveryCredentialOfItsAccounts(t *testing.T) {
 	if _, err := tenant.AuthenticateUser("tess", tenantTwoPassword); err != nil {
 		t.Fatalf("sign-in after the enable = %v", err)
 	}
-	if _, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour); err != nil {
+	if _, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour); err != nil {
 		t.Fatalf("a session after the enable = %v", err)
 	}
 	if _, _, err := st.VerifyPlatformToken(c.token); err != nil {
@@ -188,7 +188,7 @@ func TestDisableAndEnableTenantWriteOnceAndAnnounce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	adminSession, _, err := st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	adminSession, _, err := st.CreateManagementSession(testAudit, admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

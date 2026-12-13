@@ -269,7 +269,7 @@ export function engineReportsNoMetrics(sources: MonitorDeployment["sources"]): b
 // One stored series from the metric catalog GET /api/v1/monitor/metrics. An
 // inference histogram contributes its quantile gauges (quantiles: true) and
 // its _sum/_count.
-export type MonitorMetricSource = "gpu" | "dgpu" | "node" | "network" | "engine" | "gateway" | "kv_disk" | "benchmark" | "peer_transfer";
+export type MonitorMetricSource = "gpu" | "dgpu" | "node" | "network" | "engine" | "gateway" | "kv_disk" | "benchmark" | "peer_transfer" | "server";
 export interface MonitorMetricSeriesInfo {
   series: string;
   name: string;

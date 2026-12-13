@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"strconv"
 	"sync"
 	"time"
@@ -195,4 +196,24 @@ func nonEmpty(s string) *string {
 // then, in its tenant.
 func userAuditObject(u *User) AuditObject {
 	return AuditObject{Kind: AuditObjectUser, ID: AuditObjectID(u.ID), Name: u.Username, Tenant: u.TenantID}
+}
+
+// AppendAudit appends a's event on obj with result and code in its own
+// transaction (ADR 0104 decisions 2 and 4): for a write whose effect is not
+// in the core database (an RPC to an agent, a cloud API, a file), after the
+// effect returned; for an audited read, after the read. An effect that
+// completes while the process stops before this append is not recorded.
+func (s *Store) AppendAudit(ctx context.Context, a Audit, obj AuditObject, result, code string) error {
+	if obj.Kind != "" && !auditObjectKinds[obj.Kind] {
+		return errAuditRowInvalid
+	}
+	row := a.row(obj, result, code)
+	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := appendAuditEvent(tx, s, row); err != nil {
+			return err
+		}
+		a.Mark.appended()
+		return nil
+	})
+	return a.Settle(err)
 }

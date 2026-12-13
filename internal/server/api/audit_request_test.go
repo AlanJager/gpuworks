@@ -106,7 +106,8 @@ func TestAuditEventCredentialIsTheSessionReference(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ev := rig.events()[0]
+	all := rig.events()
+	ev := all[len(all)-1]
 	if got := deref(ev.CredentialRef); got != auth.SessionRef(claims.SessionID) || strings.Contains(got, claims.SessionID) || !strings.HasPrefix(got, "s:") {
 		t.Fatalf("credential %q, want %q", got, auth.SessionRef(claims.SessionID))
 	}

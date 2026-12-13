@@ -58,6 +58,14 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	}
 	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), account)
 	if wait > 0 {
+		// The refusal is recorded only for a name that is an account of
+		// the tenant the sign-in names; a slug no tenant has records
+		// nothing.
+		if found {
+			if u, err := a.d.Store.InTenant(tenant.ID).AccountNamed(username); err == nil {
+				a.signInRefused(r, u, ErrorLoginThrottled)
+			}
+		}
 		loginThrottled(w, wait)
 		return
 	}
@@ -76,6 +84,14 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	// step are judged (beginSecondStep).
 	if err != nil {
 		finish(store.PasswordCheckOutcome(err), time.Now().UTC())
+	}
+	var refused *store.SignInRefusedError
+	if errors.As(err, &refused) {
+		code := ErrorInvalidCredentials
+		if pe, ok := store.AccountRefusalError(err); ok {
+			code = pe.Code()
+		}
+		a.signInRefused(r, refused.Account, code)
 	}
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
@@ -115,9 +131,12 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 // token for other clients, bound to the same revocable session.
 func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *store.User) {
 	policy := a.sessionPolicy.Normalized()
-	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
+	credential, session, err := a.d.Store.CreateManagementSession(a.signInAudit(r, u), u, policy.IdleTimeout, policy.MaxLifetime)
 	if err != nil {
 		// Disabled or locked between the password check and the session.
+		if pe, ok := store.AccountRefusalError(err); ok {
+			a.signInRefused(r, u, pe.Code())
+		}
 		if writeAccountRefusal(w, err) {
 			a.usageCounters().Inc(usagereport.KindLogin, "failed")
 			return
@@ -169,7 +188,7 @@ func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {
 		if a.d.Store == nil {
 			break
 		}
-		if err := a.d.Store.DeleteManagementSession(hash); err != nil {
+		if err := a.d.Store.SignOut(a.signOutAudit(r), hash); err != nil {
 			writeErr(w, http.StatusServiceUnavailable, err)
 			return
 		}
@@ -384,9 +403,11 @@ func (a *apiHandlers) managementAuth(next http.Handler) http.Handler {
 			}
 		}
 		// The request's audit mark: the Store marks it once an event of
-		// this request committed (ADR 0104 decision 2).
+		// this request committed (ADR 0104 decision 2). The audit
+		// middleware records what the write routes refuse or fail, before
+		// the token rules and the action check (decision 3).
 		r, _ = withAuditMark(r)
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)))
+		a.auditRequest(w, r.WithContext(context.WithValue(r.Context(), identityKey{}, id)), next)
 	})
 }
 

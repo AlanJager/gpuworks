@@ -12,8 +12,11 @@ import (
 // CreateManagementSession creates a revocable credential after verifying that
 // the password snapshot used at login still matches the account in storage
 // and that the account may hold a session now: ErrUserDisabled, or an
-// AccountLockedError, when it may not.
-func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
+// AccountLockedError, when it may not. The sign-in's audit event (a's action,
+// auth.sign_in for a sign-in) is appended in the same transaction, on the
+// account, naming the session it opened (auth.SessionRef), so every later
+// write of the session finds it (ADR 0104 decision 1).
+func (s *Store) CreateManagementSession(a Audit, user *User, idleTTL, maxTTL time.Duration) (string, *ManagementSession, error) {
 	if user == nil {
 		return "", nil, ErrNotFound
 	}
@@ -50,9 +53,13 @@ func (s *Store) CreateManagementSession(user *User, idleTTL, maxTTL time.Duratio
 		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
 			session.ExpiresAt = session.AbsoluteExpiresAt
 		}
-		return t.mark(tx).Create(&session).Error
+		if err := t.mark(tx).Create(&session).Error; err != nil {
+			return err
+		}
+		a.CredentialRef = auth.SessionRef(session.TokenHash)
+		return s.recordAudit(tx, a, userAuditObject(&current))
 	})
-	if err != nil {
+	if err := a.Settle(err); err != nil {
 		return "", nil, err
 	}
 	return raw, &session, nil
@@ -135,8 +142,36 @@ func (s *Store) RenewManagementSession(hash string, idleTTL time.Duration) (*Man
 	return session, nil
 }
 
+// SignOut ends the session hash names with a's sign-out event (ADR 0104
+// decision 4) in the same transaction: the actor is the session's account,
+// the credential the session's reference. A session that is gone or expired,
+// or whose account may no longer hold one, is deleted all the same and
+// records nothing: no live session ended.
+func (s *Store) SignOut(a Audit, hash string) error {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		user, _, err := managementSessionByHash(tx, hash, time.Now().UTC())
+		live := err == nil
+		if err != nil && !errors.Is(err, ErrNotFound) && !errors.Is(err, ErrUserDisabled) && !errors.Is(err, ErrAccountLocked) {
+			return err
+		}
+		if err := deleteSessionByHash(tx, hash); err != nil || !live {
+			return err
+		}
+		a.ActorKind, a.ActorUserID, a.ActorName, a.Tenant = AuditActorSession, user.ID, user.Username, user.TenantID
+		a.CredentialRef = auth.SessionRef(hash)
+		return s.recordAudit(tx, a, userAuditObject(user))
+	})
+	if err := a.Settle(err); err != nil {
+		return err
+	}
+	s.publishManagementSession(hash, "deleted")
+	return nil
+}
+
 // DeleteManagementSession revokes only the presented login, including when
-// called again after its first successful deletion.
+// called again after its first successful deletion. It records nothing: the
+// sign-in that could not finish uses it to take back the session it opened;
+// a sign-out is SignOut.
 func (s *Store) DeleteManagementSession(hash string) error {
 	if err := deleteSessionByHash(s.db, hash); err != nil {
 		return err

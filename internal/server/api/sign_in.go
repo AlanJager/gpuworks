@@ -260,7 +260,7 @@ func (a *apiHandlers) signInComplete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	policy := a.sessionPolicy.Normalized()
-	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
+	credential, session, err := a.d.Store.CreateManagementSession(a.signInAudit(r, u), u, policy.IdleTimeout, policy.MaxLifetime)
 	// Disabled or locked between the redemption and the session: the same
 	// refusal the redemption would have given.
 	if pe, refused := store.AccountRefusalError(err); refused {

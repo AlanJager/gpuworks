@@ -44,7 +44,16 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 		return "", "", false, err
 	}
 	u := &User{TenantID: t.id, Username: username, PasswordHash: hash, Role: "admin", LocalAdmin: true}
-	if err := t.db().Create(u).Error; err != nil {
+	// The first administrator is the platform's own doing at its first
+	// start: a system event of the seed source (ADR 0104 decision 4).
+	a := SystemAudit(AuditSourceSeed, auth.ActionUsersManage.Name())
+	err = t.db().Transaction(func(tx *gorm.DB) error {
+		if err := t.mark(tx).Create(u).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, userAuditObject(u))
+	})
+	if err != nil {
 		return "", "", false, err
 	}
 	return username, password, true, nil
@@ -63,6 +72,11 @@ func (s *Store) AuthenticateUser(username, password string) (*User, error) {
 }
 
 // AuthenticateUser distinguishes rejected credentials from storage failures.
+// A refusal of an account that exists (a wrong password, ErrNotFound; a
+// disabled or locked account) comes as a *SignInRefusedError naming the
+// account, for the sign-in's audit event; a name that is no account is plain
+// ErrNotFound, so nothing typed into the name field is ever recorded (ADR 0104
+// decision 4).
 func (t *TenantStore) AuthenticateUser(username, password string) (*User, error) {
 	var u User
 	if err := t.users(t.db()).Where("username = ?", username).First(&u).Error; err != nil {
@@ -74,7 +88,7 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 		return nil, err
 	}
 	if !auth.VerifyPassword(password, u.PasswordHash) {
-		return nil, ErrNotFound
+		return nil, &SignInRefusedError{Account: &u, Err: ErrNotFound}
 	}
 	// Checked after the password, so a disabled tenant, a disabled or a
 	// locked account is told apart only for someone who already proved they
@@ -84,9 +98,35 @@ func (t *TenantStore) AuthenticateUser(username, password string) (*User, error)
 		return nil, err
 	}
 	if err := AccountRefusalWithLock(&u, AccountUseSignIn, time.Now().UTC()); err != nil {
-		return nil, err
+		return nil, &SignInRefusedError{Account: &u, Err: err}
 	}
 	return &u, nil
+}
+
+// SignInRefusedError is a sign-in refused for an account that exists: Err is
+// ErrNotFound for a wrong password (the response does not tell it from a
+// name that is no account), ErrUserDisabled or an *AccountLockedError.
+// errors.Is and errors.As see Err.
+type SignInRefusedError struct {
+	Account *User
+	Err     error
+}
+
+func (e *SignInRefusedError) Error() string { return e.Err.Error() }
+func (e *SignInRefusedError) Unwrap() error { return e.Err }
+
+// AccountNamed reads the tenant's account username on the read pool: the
+// account a sign-in throttled before its password was checked names, for its
+// audit event. ErrNotFound when there is none.
+func (t *TenantStore) AccountNamed(username string) (*User, error) {
+	var users []User
+	if err := t.users(t.reader()).Where("username = ?", username).Limit(1).Find(&users).Error; err != nil {
+		return nil, err
+	}
+	if len(users) == 0 {
+		return nil, ErrNotFound
+	}
+	return &users[0], nil
 }
 
 // apiKeyOwnerRefused answers whether the owner of a key of tenant refuses
@@ -128,15 +168,25 @@ type apiKeyOwner struct {
 	role string
 }
 
-// SetUserPassword replaces a user's password hash, in the default tenant.
-func (s *Store) SetUserPassword(username, password string) error {
-	return s.defaultTenant().setUserPassword(username, password, false)
+// SetUserPassword replaces a user's password hash, in the default tenant,
+// with a's event on the account (auth.password for a change of one's own).
+func (s *Store) SetUserPassword(a Audit, username, password string) error {
+	return s.defaultTenant().setUserPassword(a, username, password, false)
+}
+
+// SetUserPasswordFromHost is SetUserPassword for whoever sets it on the
+// server's host rather than through the API (the experience launcher's
+// password file): a system event of the reset_password source, as `gpuworks
+// reset-password` (ADR 0104 decision 4), without restoring the floor.
+func (s *Store) SetUserPasswordFromHost(username, password string) error {
+	return s.SetUserPassword(SystemAudit(AuditSourceResetPassword, auth.AuditPassword), username, password)
 }
 
 // SetUserPassword replaces the password hash of the tenant's account named
-// username and ends its sessions.
-func (t *TenantStore) SetUserPassword(username, password string) error {
-	return t.setUserPassword(username, password, false)
+// username and ends its sessions, with a's event on the account
+// (auth.password for a change of one's own).
+func (t *TenantStore) SetUserPassword(a Audit, username, password string) error {
+	return t.setUserPassword(a, username, password, false)
 }
 
 // RecoverUserPassword is SetUserPassword for the offline reset-password
@@ -146,11 +196,13 @@ func (t *TenantStore) SetUserPassword(username, password string) error {
 // flag as it was; it counts only for administrators. It removes the
 // account's second factors too (ADR 0143 decision 6): whoever lost them
 // signs in with the new password alone and adds them again.
+// Its audit event is a system event of the reset_password source (ADR 0104
+// decision 4).
 func (s *Store) RecoverUserPassword(username, password string) error {
-	return s.defaultTenant().setUserPassword(username, password, true)
+	return s.defaultTenant().setUserPassword(SystemAudit(AuditSourceResetPassword, auth.AuditPassword), username, password, true)
 }
 
-func (t *TenantStore) setUserPassword(username, password string, restoreFloor bool) error {
+func (t *TenantStore) setUserPassword(a Audit, username, password string, restoreFloor bool) error {
 	if err := auth.ValidatePassword(password); err != nil {
 		return err
 	}
@@ -176,9 +228,12 @@ func (t *TenantStore) setUserPassword(username, password string, restoreFloor bo
 				return err
 			}
 		}
-		return t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
+		if err := t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, userAuditObject(&user))
 	})
-	if err != nil {
+	if err := a.Settle(err); err != nil {
 		return err
 	}
 	t.s.publishManagementSession(strconv.FormatUint(uint64(user.ID), 10), "password-changed")

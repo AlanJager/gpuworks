@@ -87,3 +87,36 @@ func (a *apiHandlers) clientAndPeer(r *http.Request) (client, peer string) {
 	}
 	return client, peer
 }
+
+// signInAudit is the audit of a sign-in by u from r (ADR 0104 decision 4):
+// u's session, in u's tenant, under the audit-only action auth.sign_in. The
+// store adds the reference of the session the sign-in opens.
+func (a *apiHandlers) signInAudit(r *http.Request, u *store.User) store.Audit {
+	out := store.Audit{
+		Tenant: u.TenantID, ActorKind: store.AuditActorSession, ActorUserID: u.ID, ActorName: u.Username,
+		Action: auth.AuditSignIn, RequestID: middleware.GetReqID(r.Context()),
+	}
+	out.ClientAddr, out.PeerAddr = a.clientAndPeer(r)
+	return out
+}
+
+// signInRefused queues the refused event of a password sign-in of the
+// account u with code (INVALID_CREDENTIALS, USER_DISABLED, ACCOUNT_LOCKED or
+// LOGIN_THROTTLED). Only an account that exists is recorded: a name that is
+// no account may be a password typed into the wrong field (ADR 0104
+// decision 4). There is no session, so no credential.
+func (a *apiHandlers) signInRefused(r *http.Request, u *store.User, code string) {
+	if u == nil || a.d.Store == nil {
+		return
+	}
+	a.d.Store.QueueAudit(a.signInAudit(r, u), store.AuditObject{Kind: store.AuditObjectUser, ID: store.AuditObjectID(u.ID), Name: u.Username, Tenant: u.TenantID},
+		store.AuditResultRefused, code)
+}
+
+// signOutAudit is the audit of a sign-out from r; the store names the
+// session's account and the session.
+func (a *apiHandlers) signOutAudit(r *http.Request) store.Audit {
+	out := store.Audit{Action: auth.AuditSignOut, RequestID: middleware.GetReqID(r.Context())}
+	out.ClientAddr, out.PeerAddr = a.clientAndPeer(r)
+	return out
+}

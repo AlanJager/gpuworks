@@ -55,7 +55,7 @@ func TestManagementSessionRevocationClosesSSE(t *testing.T) {
 				}
 				defer writer.Close()
 			}
-			if err := writer.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+			if err := writer.SetUserPassword(testAudit, "admin", "gpuworks-new-test-password-2026"); err != nil {
 				t.Fatal(err)
 			}
 			if _, err := io.Copy(io.Discard, reader); err != nil {

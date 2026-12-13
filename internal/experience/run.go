@@ -352,7 +352,9 @@ func followPassword(ctx context.Context, app *serverapp.App, c *apiClient, path,
 		if err != nil || next == current {
 			continue
 		}
-		if err := app.Store().SetUserPassword(user, next); err != nil {
+		// Whoever writes the file on the host sets the password, as
+		// `gpuworks reset-password` does.
+		if err := app.Store().SetUserPasswordFromHost(user, next); err != nil {
 			log.Warn("console password not changed", "err", err)
 			continue
 		}

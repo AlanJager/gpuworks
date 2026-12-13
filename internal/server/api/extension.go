@@ -398,7 +398,7 @@ func (a *apiHandlers) extensionChain(name string, spec RouteSpec, h http.Handler
 	} else {
 		h = tokensWithinScope(h)
 	}
-	return a.managementAuth(h)
+	return withAuditAction(extensionRouteAction(name, spec), name, a.managementAuth(h))
 }
 
 // extensionRouteAction is the action extension name's route takes: the one

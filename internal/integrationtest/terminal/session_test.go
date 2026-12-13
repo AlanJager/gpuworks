@@ -35,7 +35,7 @@ func terminalSessionTestToken(t *testing.T, st *store.Store, signer *auth.TokenS
 	} else if err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(&user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(testAudit, &user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestTerminalSessionRevocationClosesConnection(t *testing.T) {
 
 			switch mode {
 			case "password-reset":
-				if err := h.store.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+				if err := h.store.SetUserPassword(testAudit, "admin", "gpuworks-new-test-password-2026"); err != nil {
 					t.Fatal(err)
 				}
 			case "logout":
@@ -117,7 +117,7 @@ func TestTerminalSessionRevocationClosesConnection(t *testing.T) {
 					t.Fatal(err)
 				}
 				t.Cleanup(func() { _ = other.Close() })
-				if err := other.SetUserPassword("admin", "gpuworks-new-test-password-2026"); err != nil {
+				if err := other.SetUserPassword(testAudit, "admin", "gpuworks-new-test-password-2026"); err != nil {
 					t.Fatal(err)
 				}
 			}

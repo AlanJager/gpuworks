@@ -20,7 +20,7 @@ func tenantSession(t *testing.T, rig *tokenRig, tenant store.TenantID, username,
 	if err := rig.st.DB().Create(&u).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := rig.st.CreateManagementSession(&u, time.Hour, 24*time.Hour)
+	_, session, err := rig.st.CreateManagementSession(testAudit, &u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

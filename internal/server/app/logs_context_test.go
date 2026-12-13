@@ -61,7 +61,7 @@ func TestLogsContextMissingAnchorWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, session, err := st.CreateManagementSession(user, time.Hour, 24*time.Hour)
+	_, session, err := st.CreateManagementSession(testAudit, user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

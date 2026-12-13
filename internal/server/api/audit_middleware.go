@@ -1,0 +1,176 @@
+package api
+
+import (
+	"bufio"
+	"context"
+	"net"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// The audit middleware (ADR 0104 decision 3) runs inside managementAuth,
+// right after the identity is known and before the platform token rules and
+// the action check, so their refusals are recorded too. It handles the write
+// routes with an action, auditNoEffect excepted. After the handler: a 4xx is
+// recorded as refused and a 5xx as failed, with the product code the
+// response carried (the handlers hand it to the writer through
+// noteProductError, as to the access log) or the status's generic code; a
+// 2xx whose request committed no event of its own (an extension route that
+// appended none, or a core route that forgot, which the contract test
+// catches) gets a route-level ok event. All of them go through the store's
+// bounded queue (Store.QueueAudit): no I/O on the request path. A request
+// that committed an event of its own (a write, or an effect's ok or failed
+// event) gets nothing more.
+
+// auditActionKey carries the action of a compiled extension's route, which
+// the core's table does not know, with the extension's name.
+type auditActionKey struct{}
+
+type auditRouteAction struct{ action, extension string }
+
+// withAuditAction is h with the action of extension's route put where the
+// audit middleware reads it.
+func withAuditAction(action, extension string, h http.Handler) http.Handler {
+	v := auditRouteAction{action: action, extension: extension}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), auditActionKey{}, v)))
+	})
+}
+
+// auditedAction is the action the audit middleware records r under, and
+// whether r is audited at all: a write (not GET, HEAD or OPTIONS) of a core
+// route with an action that is not on auditNoEffect, of a compiled
+// extension's route, or of a plugin route.
+func auditedAction(r *http.Request) (string, bool) {
+	switch r.Method {
+	case http.MethodGet, http.MethodHead, http.MethodOptions:
+		return "", false
+	}
+	if v, ok := r.Context().Value(auditActionKey{}).(auditRouteAction); ok {
+		return v.action, v.action != ""
+	}
+	if m := matchedFrom(r); m != nil && m.route != nil {
+		return m.route.Action, m.route.Action != ""
+	}
+	rctx := chi.RouteContext(r.Context())
+	if rctx == nil {
+		return "", false
+	}
+	pattern := rctx.RoutePattern()
+	if _, skip := auditNoEffect[r.Method+" "+pattern]; skip {
+		return "", false
+	}
+	act, ok := coreRouteAction(r.Method, pattern)
+	if !ok {
+		return "", false
+	}
+	return act.Name(), true
+}
+
+// auditRequest serves next and records r's outcome when r is an audited
+// write (auditedAction). r already carries its identity and mark.
+func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	action, ok := auditedAction(r)
+	if !ok || a.d.Store == nil {
+		next.ServeHTTP(w, r)
+		return
+	}
+	aw := &auditWriter{ResponseWriter: w}
+	next.ServeHTTP(aw, r)
+	audit := a.auditAs(r, action)
+	if audit.Mark.Committed() > 0 {
+		return
+	}
+	status := aw.statusCode()
+	obj := store.AuditObject{ID: routeObjectID(r)}
+	switch {
+	case status >= 200 && status < 300:
+		a.d.Store.QueueAudit(audit, obj, store.AuditResultOK, "")
+	case status >= 400 && status < 500:
+		a.d.Store.QueueAudit(audit, obj, store.AuditResultRefused, aw.codeOr(status))
+	case status >= 500:
+		a.d.Store.QueueAudit(audit, obj, store.AuditResultFailed, aw.codeOr(status))
+	}
+}
+
+// routeObjectID is the id the request names in its path, as given: the last
+// URL parameter of the route (an {id}, a {uuid}, a {prefix}), never
+// resolved; "" for a route without one. The wildcard of a mounted route is
+// not an id.
+func routeObjectID(r *http.Request) string {
+	rctx := chi.RouteContext(r.Context())
+	if rctx == nil {
+		return ""
+	}
+	for i := len(rctx.URLParams.Keys) - 1; i >= 0; i-- {
+		if rctx.URLParams.Keys[i] != "*" {
+			return rctx.URLParams.Values[i]
+		}
+	}
+	return ""
+}
+
+// auditWriter keeps a response's status and the product code its handler
+// noted, and hands the code and its parameters on to the writer it wraps
+// (the access log's): noteProductError stops at the first writer that
+// takes them.
+type auditWriter struct {
+	http.ResponseWriter
+	status int
+	code   string
+}
+
+func (w *auditWriter) WriteHeader(status int) {
+	if w.status == 0 {
+		w.status = status
+	}
+	w.ResponseWriter.WriteHeader(status)
+}
+
+func (w *auditWriter) Write(b []byte) (int, error) {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	return w.ResponseWriter.Write(b)
+}
+
+// NoteProductError keeps the code, not the parameters: an event stores no
+// parameters (ADR 0104 decision 1).
+func (w *auditWriter) NoteProductError(code string, params map[string]any) {
+	w.code = code
+	noteProductError(w.ResponseWriter, code, params)
+}
+
+func (w *auditWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
+func (w *auditWriter) Flush() {
+	if w.status == 0 {
+		w.status = http.StatusOK
+	}
+	_ = http.NewResponseController(w.ResponseWriter).Flush()
+}
+
+func (w *auditWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	return http.NewResponseController(w.ResponseWriter).Hijack()
+}
+
+// statusCode is the status written, 200 when the handler wrote nothing.
+func (w *auditWriter) statusCode() int {
+	if w.status == 0 {
+		return http.StatusOK
+	}
+	return w.status
+}
+
+// codeOr is the product code the response carried, or status's generic code
+// (INTERNAL_ERROR for a 500).
+func (w *auditWriter) codeOr(status int) string {
+	if w.code != "" {
+		return w.code
+	}
+	return messages.GenericErrorCode(status)
+}

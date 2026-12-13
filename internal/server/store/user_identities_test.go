@@ -164,7 +164,7 @@ func TestIdentitiesLinkFindAndUnlink(t *testing.T) {
 func TestDisableDeletesSessionsAndRefusesEveryCredentialUntilEnabled(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	u := insertUser(t, st, "alice", "user", false)
-	credential, _, err := st.CreateManagementSession(u, time.Hour, 24*time.Hour)
+	credential, _, err := st.CreateManagementSession(testAudit, u, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

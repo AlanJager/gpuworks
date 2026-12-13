@@ -29,6 +29,10 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 	if err := db.AutoMigrate(&User{}, &ManagementSession{}); err != nil {
 		t.Fatal(err)
 	}
+	// Sign-ins, sign-outs and password changes append their audit events.
+	if err := db.Exec(auditEventsDDL).Error; err != nil {
+		t.Fatal(err)
+	}
 	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
@@ -41,7 +45,7 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 
 func createTestManagementSession(t *testing.T, s *Store, u *User) (string, *ManagementSession) {
 	t.Helper()
-	raw, session, err := s.CreateManagementSession(u, 24*time.Hour, 30*24*time.Hour)
+	raw, session, err := s.CreateManagementSession(testAudit, u, 24*time.Hour, 30*24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +96,7 @@ func TestManagementSessionPasswordChangeRevokesAllAndRejectsOldSnapshot(t *testi
 	_, second := createTestManagementSession(t, s, u)
 	sub := s.Bus.Subscribe(4, "management-session")
 	defer sub.Close()
-	if err := s.SetUserPassword(u.Username, "gpuworks-new-test-password-2026"); err != nil {
+	if err := s.SetUserPassword(testAudit, u.Username, "gpuworks-new-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	for _, hash := range []string{first.TokenHash, second.TokenHash} {
@@ -103,7 +107,7 @@ func TestManagementSessionPasswordChangeRevokesAllAndRejectsOldSnapshot(t *testi
 			t.Fatalf("renew revoked credential err=%v", err)
 		}
 	}
-	if _, _, err := s.CreateManagementSession(u, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CreateManagementSession(testAudit, u, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("stale password snapshot err=%v", err)
 	}
 	current, ok := s.VerifyUser(u.Username, "gpuworks-new-test-password-2026")
@@ -184,7 +188,7 @@ func TestManagementSessionPasswordChangeRollback(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.SetUserPassword(u.Username, "gpuworks-new-test-password-2026"); !errors.Is(err, want) {
+	if err := s.SetUserPassword(testAudit, u.Username, "gpuworks-new-test-password-2026"); !errors.Is(err, want) {
 		t.Fatalf("err=%v", err)
 	}
 	if _, ok := s.VerifyUser(u.Username, "gpuworks-test-password-2026"); !ok {
@@ -230,7 +234,7 @@ func TestManagementSessionPersistsAcrossRestartAndExternalPasswordChange(t *test
 		t.Fatal(err)
 	}
 	defer external.Close()
-	if err := external.SetUserPassword("admin", "gpuworks-changed-by-cli-2026"); err != nil {
+	if err := external.SetUserPassword(testAudit, "admin", "gpuworks-changed-by-cli-2026"); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.ManagementSessionByHash(session.TokenHash); !errors.Is(err, ErrNotFound) {
@@ -241,14 +245,14 @@ func TestManagementSessionPersistsAcrossRestartAndExternalPasswordChange(t *test
 func TestManagementSessionInvalidLifetimesAndInitialAbsoluteLimit(t *testing.T) {
 	s, u := sessionTestStore(t)
 	for _, tt := range []struct{ idle, max time.Duration }{{0, time.Hour}, {time.Hour, 0}, {-time.Second, time.Hour}, {time.Hour, -time.Second}} {
-		if raw, session, err := s.CreateManagementSession(u, tt.idle, tt.max); err == nil || raw != "" || session != nil {
+		if raw, session, err := s.CreateManagementSession(testAudit, u, tt.idle, tt.max); err == nil || raw != "" || session != nil {
 			t.Fatalf("invalid lifetimes created credential: %q %+v %v", raw, session, err)
 		}
 	}
-	if _, _, err := s.CreateManagementSession(nil, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
+	if _, _, err := s.CreateManagementSession(testAudit, nil, time.Hour, time.Hour); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("nil account err=%v", err)
 	}
-	_, session, err := s.CreateManagementSession(u, 24*time.Hour, time.Hour)
+	_, session, err := s.CreateManagementSession(testAudit, u, 24*time.Hour, time.Hour)
 	if err != nil || !session.ExpiresAt.Equal(session.AbsoluteExpiresAt) {
 		t.Fatalf("initial absolute limit: %+v %v", session, err)
 	}
@@ -272,7 +276,7 @@ func TestManagementSessionCreateAndDeleteFailuresAreAtomic(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if raw, created, err := s.CreateManagementSession(u, time.Hour, time.Hour); !errors.Is(err, want) || raw != "" || created != nil {
+	if raw, created, err := s.CreateManagementSession(testAudit, u, time.Hour, time.Hour); !errors.Is(err, want) || raw != "" || created != nil {
 		t.Fatalf("create err=%v raw=%q session=%+v", err, raw, created)
 	}
 	var count int64

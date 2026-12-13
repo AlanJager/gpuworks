@@ -179,7 +179,7 @@ func newDynamicRig(t *testing.T, routes []DynamicRoute, with ...func(*Deps)) *dy
 	}
 	d.read, d.write = d.mint("read"), d.mint("write")
 	admin, _ := d.st.VerifyUser("admin", "gpuworks-test-password-2026")
-	raw, _, err := d.st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	raw, _, err := d.st.CreateManagementSession(testAudit, admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

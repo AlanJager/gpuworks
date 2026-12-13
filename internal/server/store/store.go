@@ -99,7 +99,10 @@ type storeState struct {
 	scheduleEvents atomic.Uint64
 	// priorityGen counts priority class changes (PriorityClassGeneration).
 	priorityGen atomic.Uint64
-	secretbox   *auth.Secretbox
+	// auditQueue holds the best-effort audit events until RunAuditQueue
+	// appends them (audit_queue.go).
+	auditQueue auditQueue
+	secretbox  *auth.Secretbox
 	// apiKeys remembers verified gateway keys so /v1 does not pay argon2id
 	// and a last_used write on every request (apikey_cache.go).
 	apiKeys apiKeyCache
