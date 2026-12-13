@@ -10,9 +10,9 @@ import (
 )
 
 // A flush appends each run of one tenant's queued events with one read of
-// the chain's head and one insert, so its statements do not grow with the
-// events queued; runs of different tenants keep the order they were queued
-// in, and the chain verifies.
+// the chain's head and one insert per auditInsertBatch events, so its
+// statements grow by the batch, not by the event; runs of different
+// tenants keep the order they were queued in, and the chain verifies.
 //
 //	go test -tags tenantguard ./internal/server/store -run TestAuditQueueFlushAppendsEachTenantsRunAtOnce
 func TestAuditQueueFlushAppendsEachTenantsRunAtOnce(t *testing.T) {
@@ -42,9 +42,11 @@ func TestAuditQueueFlushAppendsEachTenantsRunAtOnce(t *testing.T) {
 		s.FlushAuditQueue(context.Background())
 		return statements.Load()
 	}
-	few, many := flush(3, DefaultTenantID), flush(60, DefaultTenantID)
-	if few != many {
-		t.Fatalf("a flush of 3 events ran %d statements and one of 60 ran %d, want the same", few, many)
+	for _, n := range []int{3, 60} {
+		want := int64(1 + (n+auditInsertBatch-1)/auditInsertBatch)
+		if got := flush(n, DefaultTenantID); got != want {
+			t.Fatalf("a flush of %d events ran %d statements, want %d (one head read, one insert per %d events)", n, got, want, auditInsertBatch)
+		}
 	}
 	for i, tenant := range []TenantID{DefaultTenantID, DefaultTenantID, 2, 2, DefaultTenantID} {
 		a := refusal(fmt.Sprintf("order-%d", i), "203.0.113.1")

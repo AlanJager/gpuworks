@@ -215,20 +215,10 @@ func (s *Store) flushAuditQueue(ctx context.Context) {
 		if n == 0 {
 			return
 		}
-		// Each run of rows of one tenant is one append, in queue order, so
-		// the chain keeps the order the requests were answered in.
+		// One append in queue order, so the chain keeps the order the
+		// requests were answered in, whatever their tenants.
 		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			for start := 0; start < len(batch); {
-				end := start + 1
-				for end < len(batch) && batch[end].TenantID == batch[start].TenantID {
-					end++
-				}
-				if err := appendAuditEvents(tx, s, batch[start:end]); err != nil {
-					return err
-				}
-				start = end
-			}
-			return nil
+			return appendAuditEvents(tx, s, batch)
 		})
 		if err == nil {
 			tenants := make([]TenantID, 0, len(batch))

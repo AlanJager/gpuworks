@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"unicode/utf8"
 
@@ -130,16 +131,27 @@ func appendAuditEvent(tx *gorm.DB, s *Store, row *AuditEvent) error {
 	return appendAuditEvents(tx, s, []*AuditEvent{row})
 }
 
-// auditInsertBatch is how many rows one insert of appendAuditEvents carries:
-// under SQLite's bound-parameter limit with every column of a row bound.
-const auditInsertBatch = 500
+// auditInsertBatch is how many rows one insert of appendAuditEvents carries.
+// A multi-row insert costs more per row as it grows: on a development host
+// 1000 rows of one tenant held the writer about 400 ms in inserts of 500
+// rows and about 120-170 ms in inserts of 20 to 50, so a statement fewer is
+// not time saved (TestAuditAppendAcrossTwentyTenantsHoldsTheWriterBriefly,
+// ADR 0104 实施状态).
+const auditInsertBatch = 50
 
-// appendAuditEvents is the one insert of audit_events: it appends rows, all
-// of one tenant, to the chain in tx in their order. The chain head is read
-// once in tx, and each row gets the next id, links to the one before it and
-// is hashed; the rows are inserted a batch per statement through the tenant
-// handle of their tenant, so a write that records an event per object (a
-// batch delete) spends a constant number of statements on them. The text
+// appendAuditEvents is the one insert of audit_events: it appends rows to
+// the chain in tx in their order. The chain is the installation's one chain
+// (ADR 0104 decision 9), so the head is read once in tx, across tenants,
+// and each row gets the next id, links to the one before it and is hashed
+// whatever its tenant; the head is read and the rows inserted in the
+// caller's write transaction, which holds the store's one writer, so two
+// appends never link to the same head. The rows are then inserted through
+// the tenant handle of each tenant present, up to auditInsertBatch of one
+// tenant's rows per statement, since a row of a tenant is inserted only by
+// that tenant's handle (ADR 0094 decision 5): a write that records an event
+// per object (a batch delete, a set of another tenant's objects) spends one
+// read and, for each tenant present, one insert per 50 of its rows; one
+// insert per tenant up to 50 rows each. The text
 // columns are cut to their limits first, so what is hashed is what is
 // stored. The head is never cached: a rolled back transaction or a new
 // cluster leader would leave a cache wrong, and reading it is one lookup by
@@ -148,15 +160,17 @@ func appendAuditEvents(tx *gorm.DB, s *Store, rows []*AuditEvent) error {
 	if len(rows) == 0 {
 		return nil
 	}
-	tenant := rows[0].TenantID
+	var tenants []TenantID
+	byTenant := map[TenantID][]*AuditEvent{}
 	for _, row := range rows {
 		if err := validAuditRow(row); err != nil {
 			return err
 		}
-		if row.TenantID != tenant {
-			return fmt.Errorf("%w: one batch, several tenants", errAuditRowInvalid)
-		}
 		limitAuditText(row)
+		if _, seen := byTenant[row.TenantID]; !seen {
+			tenants = append(tenants, row.TenantID)
+		}
+		byTenant[row.TenantID] = append(byTenant[row.TenantID], row)
 	}
 	head, ok, err := readAuditChainHead(tx)
 	if err != nil {
@@ -173,7 +187,17 @@ func appendAuditEvents(tx *gorm.DB, s *Store, rows []*AuditEvent) error {
 		}
 		prevID, prevHash = row.ID, row.Hash
 	}
-	return s.InTenant(tenant).mark(tx).CreateInBatches(rows, auditInsertBatch).Error
+	// One insert per auditInsertBatch rows of a tenant, without the
+	// savepoint CreateInBatches opens for more than one batch: the caller's
+	// transaction already rolls every row back with its write.
+	for _, tenant := range tenants {
+		for batch := range slices.Chunk(byTenant[tenant], auditInsertBatch) {
+			if err := s.InTenant(tenant).mark(tx).Create(batch).Error; err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // errAuditRowInvalid is a row appendAuditEvent refuses: a programming error

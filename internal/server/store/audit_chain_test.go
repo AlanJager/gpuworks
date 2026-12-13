@@ -304,8 +304,8 @@ func TestAuditAppendsInOneTransactionJoinTheChain(t *testing.T) {
 	}
 }
 
-// A batch of one tenant's rows joins the chain in order, links each row to
-// the one before and verifies; a batch that mixes tenants is refused whole.
+// A batch joins the chain in order, links each row to the one before and
+// verifies, whether its rows are of one tenant or of several.
 //
 //	go test -tags tenantguard ./internal/server/store -run TestAuditBatchAppendJoinsTheChain
 func TestAuditBatchAppendJoinsTheChain(t *testing.T) {
@@ -329,9 +329,15 @@ func TestAuditBatchAppendJoinsTheChain(t *testing.T) {
 		t.Fatalf("verify = %+v", got)
 	}
 	ensureTestTenant(t, s, 2)
-	err := s.db.Transaction(func(tx *gorm.DB) error { return appendAuditEvents(tx, s, batch(1, 2)) })
-	if !errors.Is(err, errAuditRowInvalid) || len(storedAudit(t, s)) != 5 {
-		t.Fatalf("a mixed batch: %v, %d rows", err, len(storedAudit(t, s)))
+	if err := s.db.Transaction(func(tx *gorm.DB) error { return appendAuditEvents(tx, s, batch(1, 2, 1)) }); err != nil {
+		t.Fatal(err)
+	}
+	rows = storedAudit(t, s)
+	if len(rows) != 8 || rows[5].TenantID != 1 || rows[6].TenantID != 2 || rows[7].TenantID != 1 {
+		t.Fatalf("a mixed batch: rows = %+v", rows)
+	}
+	if got := verifyAll(t, s); got.Broken != nil || got.Checked != 8 {
+		t.Fatalf("verify after a mixed batch = %+v", got)
 	}
 }
 
