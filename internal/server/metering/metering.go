@@ -8,7 +8,7 @@ package metering
 
 import "time"
 
-// Rule constants of ADR 0103 decision 2.
+// Rule constants of ADR 0103 decision 2 and refinements 8.6 and 8.10.
 const (
 	// Hour is the length of a period.
 	Hour = time.Hour

@@ -13,9 +13,9 @@ import (
 )
 
 // The token usage write-out of this process as a metering writer (ADR 0103
-// decision 2): every minute, empty or not, on its own worker (usage_flush),
-// so a slow roll-up or retention pass of ops_statistics never keeps it from
-// writing long enough to be taken for stopped.
+// decision 2): every minute, empty or not, on its own worker (usage_flush,
+// refinement 8.4), so a slow roll-up or retention pass of ops_statistics
+// never keeps it from writing long enough to be taken for stopped.
 
 // unresolvedWarnAfter is how old the oldest write of unknown outcome gets
 // before the log says so: writes are kept, never capped (ADR 0103

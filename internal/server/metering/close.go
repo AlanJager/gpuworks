@@ -35,18 +35,19 @@ func Alive(nowMS, lastMS int64) bool {
 
 // Closable returns the starts of the hours to close at nowMS, oldest first,
 // as the closer self judges them from every writer's row (ADR 0103
-// decision 2):
+// decision 2 and its refinements):
 //
-//   - only while self's own row is alive: when its writes keep failing,
-//     what it has not written would become late rows, so it closes nothing;
+//   - only while self's own row is alive (refinement 8.5): when its writes
+//     keep failing, what it has not written would become late rows, so it
+//     closes nothing;
 //   - an hour closes once every live writer's watermark is at or past its
 //     end, and a minute has passed since its end;
 //   - closing goes on after the last closed hour, and before any closed
 //     from the later of the anchor and the first whole hour of live
 //     accumulation, so a closed hour is never reopened or repeated, and
 //     neither the hour the migration ran in nor an hour the backfill may
-//     write is ever a period;
-//   - at most MaxClosePerPass hours a pass.
+//     write is ever a period (refinement 8.1);
+//   - at most MaxClosePerPass hours a pass (refinement 8.6).
 func Closable(nowMS int64, self string, writers []Writer, p Periods) []int64 {
 	horizon, own := int64(0), false
 	first := true
