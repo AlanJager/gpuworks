@@ -159,7 +159,7 @@ func TestRefreshModelMetadataKeepsTheSubfolderScope(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -187,7 +187,7 @@ func TestBrowserMetadataRefreshDoesNotReplaceASubfolderWeightSize(t *testing.T) 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}

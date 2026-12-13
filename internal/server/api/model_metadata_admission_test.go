@@ -94,7 +94,7 @@ func TestLocalRegistrationRejectsKnownMissingShard(t *testing.T) {
 	}}}
 	body, _ := json.Marshal(map[string]string{"node_uuid": node.UUID, "path": root})
 	w := httptest.NewRecorder()
-	h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+	h.registerLocalModel(w, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))), "/api/v1/models/local"))
 	shared, err := st.CreateStorage(testAudit, &store.Storage{Name: "shared", Type: proto.StorageNFS, Enabled: true, AllNodes: true, Path: filepath.Dir(root), Export: "example:/models"}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -182,7 +182,7 @@ func TestImportAdmissionAcrossEntrypoints(t *testing.T) {
 						}
 						body, _ := json.Marshal(map[string]string{"node_uuid": node.UUID, "path": modelPath})
 						w := httptest.NewRecorder()
-						h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+						h.registerLocalModel(w, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))), "/api/v1/models/local"))
 						if !accepted {
 							findings = requireDirHTTPError(t, w, http.StatusBadRequest, code)
 						} else if w.Code != http.StatusCreated {

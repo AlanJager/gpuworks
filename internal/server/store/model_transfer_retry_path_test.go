@@ -48,7 +48,7 @@ func TestLocalModelTransferRetryRejectsOccupiedAllocatedDirectory(t *testing.T) 
 				if err != nil {
 					t.Fatal(err)
 				}
-				owner, err := f.st.RegisterModelFile(FileRef{ModelID: third.ID, StorageID: f.local.ID, NodeID: f.n1.ID}, filepath.Join(f.local.Path, allocated.Path), 41)
+				owner, err := f.st.RegisterModelFile(testAudit, FileRef{ModelID: third.ID, StorageID: f.local.ID, NodeID: f.n1.ID}, filepath.Join(f.local.Path, allocated.Path), 41)
 				if err != nil {
 					t.Fatal(err)
 				}

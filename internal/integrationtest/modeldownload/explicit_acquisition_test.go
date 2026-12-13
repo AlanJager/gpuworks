@@ -193,7 +193,7 @@ func TestDeployUsesTheLocalCopyWithoutAChoice(t *testing.T) {
 	}
 	// The model is already complete on the node, so no download may be
 	// scheduled.
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: rows[0].ID}, t.TempDir(), 1<<28); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: rows[0].ID}, t.TempDir(), 1<<28); err != nil {
 		t.Fatal(err)
 	}
 	api := env.API(t)

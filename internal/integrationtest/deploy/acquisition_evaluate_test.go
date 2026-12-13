@@ -99,7 +99,7 @@ func TestEvaluateForecastsALocalCopy(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(modelDir, "model.safetensors"), []byte("weights"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: nodes[0].ID}, modelDir, 1<<28); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: nodes[0].ID}, modelDir, 1<<28); err != nil {
 		t.Fatal(err)
 	}
 	preview := evaluateAcquisition(t, env, map[string]any{
@@ -139,7 +139,7 @@ func TestEvaluateForecastsACopyFromASyncGroupPeer(t *testing.T) {
 		t.Fatal(err)
 	}
 	target, holder := nodes[0], nodes[1]
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: holder.ID}, testenv.ModelDir(t, "acq-peer"), 1<<28); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: holder.ID}, testenv.ModelDir(t, "acq-peer"), 1<<28); err != nil {
 		t.Fatal(err)
 	}
 	preview := evaluateAcquisition(t, env, map[string]any{

@@ -126,7 +126,7 @@ func TestLocalRegistrationRecordsTheDerivedIDUnlessTheRequestNamesOne(t *testing
 	register := func(body string) string {
 		t.Helper()
 		recorder := httptest.NewRecorder()
-		h.registerLocalModel(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)))
+		h.registerLocalModel(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)), "/api/v1/models/local"))
 		if recorder.Code != http.StatusCreated {
 			t.Fatalf("register %s = %d %s", body, recorder.Code, recorder.Body.String())
 		}
@@ -160,7 +160,7 @@ func TestRegisteringADirectoryAgainKeepsItsModel(t *testing.T) {
 	register := func(body string) uint {
 		t.Helper()
 		recorder := httptest.NewRecorder()
-		h.registerLocalModel(recorder, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)))
+		h.registerLocalModel(recorder, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body)), "/api/v1/models/local"))
 		if recorder.Code != http.StatusCreated {
 			t.Fatalf("register %s = %d %s", body, recorder.Code, recorder.Body.String())
 		}

@@ -286,7 +286,7 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 			return
 		}
 		a.applyClientModelMetadata(r.Context(), entity, req.ConfigRaw, req.WeightBytes, req.README, req.LogoData)
-		updated, err := a.d.Store.UpsertModel(entity)
+		updated, err := a.d.Store.UpsertModelAudited(a.audit(r), entity)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -304,7 +304,7 @@ func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a.applyFetchedMetadata(r.Context(), entity, meta)
-	updated, err := a.d.Store.UpsertModel(entity)
+	updated, err := a.d.Store.UpsertModelAudited(a.audit(r), entity)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

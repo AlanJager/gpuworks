@@ -134,7 +134,7 @@ func TestRefreshThatReadsNothingSaysWhy(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	var body struct {
 		Code   string         `json:"code"`
 		Params map[string]any `json:"params"`
@@ -203,7 +203,7 @@ func TestRefreshAnswersWithWhatTheSourceSaid(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{}`))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
 		rec := httptest.NewRecorder()
-		h.refreshModelMetadata(rec, req)
+		h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 		if rec.Code != tc.status || strings.TrimSpace(rec.Body.String()) != tc.body {
 			t.Errorf("%s: refresh = %d %s\nwant %d %s", name, rec.Code, rec.Body.String(), tc.status, tc.body)
 		}

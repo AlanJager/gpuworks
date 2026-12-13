@@ -74,7 +74,10 @@ func TestURLModelPreviewUsesTheManagementProxy(t *testing.T) {
 	if got.Arch != "qwen3" || got.WeightBytes != 7 || got.FilesCount != 2 {
 		t.Fatalf("preview = %+v", got)
 	}
-	response = postJSON(t, h.registerURLModel, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q}`, viaProxy(origin.URL)+"/model"), nil)
+	register := func(w http.ResponseWriter, r *http.Request) {
+		h.registerURLModel(w, asAdminOn(r, "/api/v1/models/register-url"))
+	}
+	response = postJSON(t, register, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q}`, viaProxy(origin.URL)+"/model"), nil)
 	if response.Code != http.StatusCreated {
 		t.Fatalf("register: %d %s", response.Code, response.Body.String())
 	}

@@ -122,7 +122,7 @@ func deploySeedInferenceTemplateFake(t *testing.T, env *cloudTestEnv, image, ser
 	}
 	modelsRoot := eff.Path
 	fakeModelPath := filepath.Join(modelsRoot, "inference-template-fake")
-	if _, err := env.Control.Store().RegisterModelFile(store.FileRef{ModelID: weightModel.ID, NodeID: node.ID}, fakeModelPath, 0); err != nil {
+	if _, err := env.Control.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: weightModel.ID, NodeID: node.ID}, fakeModelPath, 0); err != nil {
 		t.Fatal(err)
 	}
 	prepareModel := fmt.Sprintf("mkdir -p %s && printf '{}\\n' > %s", shellQuoteForTest(fakeModelPath), shellQuoteForTest(filepath.Join(fakeModelPath, "config.json")))

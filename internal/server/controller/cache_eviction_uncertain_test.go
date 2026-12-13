@@ -99,7 +99,7 @@ func TestCacheDeletionRetryKeepsIdentityAfterPolicyChange(t *testing.T) {
 	}
 	for _, change := range []func() error{
 		func() error {
-			_, err := f.st.RegisterModelFile(store.FileRef{ModelID: file.ModelID, StorageID: file.StorageID, NodeID: file.NodeID}, file.Path, 60)
+			_, err := f.st.RegisterModelFile(testAudit, store.FileRef{ModelID: file.ModelID, StorageID: file.StorageID, NodeID: file.NodeID}, file.Path, 60)
 			return err
 		},
 		func() error { _, err := f.st.UpsertModelFile(file); return err },

@@ -325,7 +325,7 @@ func TestPeerModelSyncRunsThroughTwoRealAgents(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sourceDir, "model.safetensors"), weights, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: sourceRow.ID}, sourceDir, int64(len(config)+len(weights))); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: sourceRow.ID}, sourceDir, int64(len(config)+len(weights))); err != nil {
 		t.Fatal(err)
 	}
 	api := env.API(t)

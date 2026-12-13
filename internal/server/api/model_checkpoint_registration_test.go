@@ -57,7 +57,7 @@ func TestLocalRegistrationPreservesUnrecognizedCheckpointCause(t *testing.T) {
 		t.Fatal(err)
 	}
 	w := httptest.NewRecorder()
-	h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))))
+	h.registerLocalModel(w, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(string(body))), "/api/v1/models/local"))
 	findings := requireDirHTTPError(t, w, http.StatusBadRequest, messages.ErrorModelDirectoryRejected)
 	requireFailedFinding(t, findings, "metadata_unreadable", index, "EOF")
 	models, err := st.ListModels()

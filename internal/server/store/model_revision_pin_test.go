@@ -18,11 +18,11 @@ func TestPinModelRevisionOnlyForAnUnpinnedModelWithOneCopy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RegisterModelFile(FileRef{ModelID: model.ID, NodeID: node.ID}, "/models/m", 10); err != nil {
+	if _, err := st.RegisterModelFile(testAudit, FileRef{ModelID: model.ID, NodeID: node.ID}, "/models/m", 10); err != nil {
 		t.Fatal(err)
 	}
 	// A second copy elsewhere: no pin.
-	if _, err := st.RegisterModelFile(FileRef{ModelID: model.ID, NodeID: other.ID}, "/models/m", 10); err != nil {
+	if _, err := st.RegisterModelFile(testAudit, FileRef{ModelID: model.ID, NodeID: other.ID}, "/models/m", 10); err != nil {
 		t.Fatal(err)
 	}
 	if pinned, err := st.PinModelRevision(model.ID, commit); err != nil || pinned {

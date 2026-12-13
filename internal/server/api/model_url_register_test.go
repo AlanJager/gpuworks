@@ -188,8 +188,8 @@ func TestRegisterURLModelStoresTheDirectoryAsTheModelsEndpoint(t *testing.T) {
 	}}}
 
 	rec := httptest.NewRecorder()
-	h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
-		strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B-mirror"}`, endpoint+"/"))))
+	h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+		strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B-mirror"}`, endpoint+"/"))), "/api/v1/models/register-url"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -215,8 +215,8 @@ func TestRegisterURLModelStoresTheDirectoryAsTheModelsEndpoint(t *testing.T) {
 	// Registering the same directory again is the same identity, not a second
 	// model.
 	second := httptest.NewRecorder()
-	h.registerURLModel(second, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
-		strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B-mirror"}`, endpoint))))
+	h.registerURLModel(second, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+		strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B-mirror"}`, endpoint))), "/api/v1/models/register-url"))
 	if second.Code != http.StatusCreated {
 		t.Fatalf("second registration status/body = %d %s", second.Code, second.Body.String())
 	}
@@ -242,8 +242,8 @@ func TestRegisterURLModelFollowsTheSameWeightsToANewAddress(t *testing.T) {
 	}}}
 	register := func(endpoint string) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
-			strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B"}`, endpoint))))
+		h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+			strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B"}`, endpoint))), "/api/v1/models/register-url"))
 		return rec
 	}
 	stored := func() store.Model {
@@ -300,6 +300,49 @@ func TestRegisterURLModelFollowsTheSameWeightsToANewAddress(t *testing.T) {
 	}
 }
 
+// The move of a model's address is part of the registration's write: when
+// that write fails (its audit event cannot be appended), the model keeps
+// the address it had, and nothing is recorded (ADR 0104 decision 2).
+//
+//	go test -tags tenantguard ./internal/server/api -run TestAMovedURLModelKeepsItsAddressWhenTheRegistrationFails
+func TestAMovedURLModelKeepsItsAddressWhenTheRegistrationFails(t *testing.T) {
+	weights := strings.Repeat("w", 9973)
+	directory := func() string {
+		return newURLDirectoryFixture(t, "/Qwen/Qwen3-0.6B", map[string]string{"config.json": urlModelConfig, "model.safetensors": weights}, nil)
+	}
+	first, moved := directory(), directory()
+	st := urlModelStore(t, "api_register_url_moved_fails")
+	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st, FetchModelMeta: func(_ context.Context, _, _, _, _ string, _ []string) (*modelmeta.Meta, error) {
+		return &modelmeta.Meta{Arch: "Qwen3ForCausalLM", WeightBytes: 9973, ConfigRaw: urlModelConfig}, nil
+	}}}
+	register := func(endpoint string) *httptest.ResponseRecorder {
+		rec := httptest.NewRecorder()
+		h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+			strings.NewReader(fmt.Sprintf(`{"source_url":%q,"source_id":"Qwen/Qwen3-0.6B"}`, endpoint))), "/api/v1/models/register-url"))
+		return rec
+	}
+	if rec := register(first); rec.Code != http.StatusCreated {
+		t.Fatalf("first registration = %d %s", rec.Code, rec.Body.String())
+	}
+	var events int64
+	st.DB().Model(&store.AuditEvent{}).Count(&events)
+	if err := st.DB().Exec(`CREATE TRIGGER refuse_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT, 'audit refused'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	if rec := register(moved); rec.Code != http.StatusInternalServerError {
+		t.Fatalf("registration whose event fails = %d %s", rec.Code, rec.Body.String())
+	}
+	models, err := st.ListModels()
+	if err != nil || len(models) != 1 || models[0].SourceURL != first {
+		t.Fatalf("models after the failed move = %+v (%v), want one still at %s", models, err, first)
+	}
+	var after int64
+	st.DB().Model(&store.AuditEvent{}).Count(&after)
+	if after != events {
+		t.Fatalf("%d events after the failed write, want %d", after, events)
+	}
+}
+
 func TestRegisterURLModelRefusesADirectoryItCannotRead(t *testing.T) {
 	h := apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: urlModelStore(t, "api_register_url_errors")}}
 	for _, tc := range []struct {
@@ -312,7 +355,7 @@ func TestRegisterURLModelRefusesADirectoryItCannotRead(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			rec := httptest.NewRecorder()
-			h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(tc.body)))
+			h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(tc.body)), "/api/v1/models/register-url"))
 			var wire struct {
 				Code string `json:"code"`
 			}

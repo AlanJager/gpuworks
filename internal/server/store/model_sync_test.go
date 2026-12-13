@@ -164,7 +164,7 @@ func TestExplicitAcquisitionChoiceClearsPeerTransferIdentity(t *testing.T) {
 	if len(ds.ModelFiles) != 1 || ds.ModelFiles[0].Acquisition != proto.ModelAcquireDownload || ds.ModelFiles[0].TransferID != mf.TransferID {
 		t.Fatalf("download desired state = %+v", ds.ModelFiles)
 	}
-	mf, err = st.RegisterModelFile(FileRef{ModelID: model.ID, NodeID: node.ID}, "/registered/model", 2048)
+	mf, err = st.RegisterModelFile(testAudit, FileRef{ModelID: model.ID, NodeID: node.ID}, "/registered/model", 2048)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestRegisteredModelMayRegressOnlyOnExplicitAbsentInventory(t *testing.T) {
 	defer st.Close()
 	model, _ := st.UpsertModel(&Model{Source: "local", SourceID: "registered/absent", Name: "registered"})
 	node, _ := st.RegisterNode("registered-absent", HashToken("token"), "registered")
-	_, err := st.RegisterModelFile(FileRef{ModelID: model.ID, NodeID: node.ID}, "/models/registered", 100)
+	_, err := st.RegisterModelFile(testAudit, FileRef{ModelID: model.ID, NodeID: node.ID}, "/models/registered", 100)
 	if err != nil {
 		t.Fatal(err)
 	}

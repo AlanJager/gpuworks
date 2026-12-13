@@ -63,8 +63,8 @@ func TestDefaultBranchSubstitutionStaysWithModelScope(t *testing.T) {
 	// The directory registration path writes no revision at all.
 	endpoint := urlModelDirectory(t)
 	register := httptest.NewRecorder()
-	h.registerURLModel(register, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
-		strings.NewReader(fmt.Sprintf(`{"source_url":%q}`, endpoint))))
+	h.registerURLModel(register, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url",
+		strings.NewReader(fmt.Sprintf(`{"source_url":%q}`, endpoint))), "/api/v1/models/register-url"))
 	if register.Code != http.StatusCreated {
 		t.Fatalf("register status/body = %d %s", register.Code, register.Body.String())
 	}
@@ -100,7 +100,7 @@ func TestBrowserSuppliedMetadataStaysWithHuggingFace(t *testing.T) {
 		strings.NewReader(`{"browser_metadata":true,"config_raw":"{\"model_type\":\"llama\"}","weight_bytes":9}`))
 	request = request.WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, request)
+	h.refreshModelMetadata(rec, asAdminOn(request, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}

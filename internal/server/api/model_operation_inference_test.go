@@ -65,7 +65,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 			assertOperation("local preview", preview.Operations)
 			recorder := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node","path":"/models/artifact"}`))
-			h.registerLocalModel(recorder, request)
+			h.registerLocalModel(recorder, asAdminOn(request, "/api/v1/models/local"))
 			if recorder.Code != http.StatusCreated {
 				t.Fatalf("local registration = %d %s", recorder.Code, recorder.Body.String())
 			}

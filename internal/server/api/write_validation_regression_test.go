@@ -27,7 +27,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 			h := apiHandlers{d: Deps{Store: st, Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}}}
 			body, _ := json.Marshal(map[string]string{"source_url": endpoint, "name": name})
 			rec := httptest.NewRecorder()
-			h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+			h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))), "/api/v1/models/register-url"))
 			if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
 				t.Fatalf("invalid name persisted: status=%d response bytes=%d", rec.Code, rec.Body.Len())
 			}
@@ -42,7 +42,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 		h := apiHandlers{d: Deps{Store: st, Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}}}
 		body, _ := json.Marshal(map[string]string{"source_url": endpoint})
 		rec := httptest.NewRecorder()
-		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+		h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))), "/api/v1/models/register-url"))
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
 			t.Fatalf("invalid derived name: %d %s", rec.Code, rec.Body.String())
 		}
@@ -56,7 +56,7 @@ func TestRegisterURLModelBoundsExplicitAndDerivedNames(t *testing.T) {
 		name := strings.Repeat("模", 256)
 		body, _ := json.Marshal(map[string]string{"source_url": endpoint, "name": name})
 		rec := httptest.NewRecorder()
-		h.registerURLModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))))
+		h.registerURLModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/register-url", strings.NewReader(string(body))), "/api/v1/models/register-url"))
 		rows, err := st.ListModels()
 		if rec.Code != http.StatusCreated || err != nil || len(rows) != 1 || rows[0].Name != name {
 			t.Fatalf("valid name rejected: status=%d models=%d err=%v", rec.Code, len(rows), err)
@@ -81,7 +81,7 @@ func TestURLModelWritesRejectTrailingJSONBeforeReadingSource(t *testing.T) {
 				if method == "preview" {
 					h.previewURLModel(rec, req)
 				} else {
-					h.registerURLModel(rec, req)
+					h.registerURLModel(rec, asAdminOn(req, "/api/v1/models/register-url"))
 				}
 				if (rec.Code != http.StatusBadRequest && rec.Code != http.StatusRequestEntityTooLarge) || !strings.Contains(rec.Body.String(), `"code":"FIELD_INVALID"`) {
 					t.Fatalf("trailing JSON accepted: %d %s", rec.Code, rec.Body.String())

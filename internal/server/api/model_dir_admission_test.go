@@ -202,9 +202,9 @@ func TestEntryPointsAdmitThroughTheDirectoryCheck(t *testing.T) {
 				w := httptest.NewRecorder()
 				switch entrance {
 				case "local":
-					r.h.registerLocalModel(w, req)
+					r.h.registerLocalModel(w, asAdminOn(req, "/api/v1/models/local"))
 				case "path":
-					r.h.registerModelPath(w, req)
+					r.h.registerModelPath(w, asAdminOn(req, "/api/v1/models/{id}/register-path"))
 				case "storage":
 					r.h.importStorageModels(w, req)
 				}
@@ -261,7 +261,7 @@ func TestForcedRegistrationKeepsExistingMetadata(t *testing.T) {
 	}
 	for range 2 {
 		w := httptest.NewRecorder()
-		r.h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"gpu-a","path":"/models/custom","force":true}`)))
+		r.h.registerLocalModel(w, asAdminOn(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"gpu-a","path":"/models/custom","force":true}`)), "/api/v1/models/local"))
 		if w.Code != http.StatusCreated {
 			t.Fatalf("%d %s", w.Code, w.Body.String())
 		}
@@ -301,7 +301,7 @@ func TestForcedRegistrationOfCompleteDirectoryRefreshesExistingMetadata(t *testi
 					t.Fatalf("import response: %s (%v)", w.Body, err)
 				}
 			} else {
-				r.h.registerLocalModel(w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"gpu-a","path":"/models/custom","force":true}`)))
+				r.h.registerLocalModel(w, asAdminOn(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{"node_uuid":"gpu-a","path":"/models/custom","force":true}`)), "/api/v1/models/local"))
 				if w.Code != http.StatusCreated {
 					t.Fatalf("register: %d %s", w.Code, w.Body)
 				}

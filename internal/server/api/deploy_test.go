@@ -886,7 +886,7 @@ func TestRegisterModelPathEndpoint(t *testing.T) {
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "1"}))
 	rec := httptest.NewRecorder()
 
-	h.registerModelPath(rec, req)
+	h.registerModelPath(rec, asAdminOn(req, "/api/v1/models/{id}/register-path"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -923,7 +923,7 @@ func TestRegisterModelPathEndpointRejectsInvalidDirectory(t *testing.T) {
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": "1"}))
 	rec := httptest.NewRecorder()
 
-	h.registerModelPath(rec, req)
+	h.registerModelPath(rec, asAdminOn(req, "/api/v1/models/{id}/register-path"))
 	findings := requireDirHTTPError(t, rec, http.StatusConflict, messages.ErrorModelDirectoryRejected)
 	requireFailedFinding(t, findings, modelmetadata.CheckNoModelEntry, "", "")
 }

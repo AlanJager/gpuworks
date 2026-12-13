@@ -22,6 +22,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
 
 // The route coverage of the audit events (ADR 0104 decision 2): every core
@@ -645,6 +646,28 @@ var auditCases = map[string]auditCase{
 		return rig.request(http.MethodPost, "/api/v1/agent-upgrades/"+id+"/items/upgrade-a/release", `{"note":"checked the process ended"}`),
 			store.AuditObject{Kind: store.AuditObjectAgentUpgrade, ID: id}
 	}},
+	"POST /api/v1/models/local": {deps: withLocalModelAgent, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		if _, err := rig.st.RegisterNode("node-local", store.HashToken("t"), "local"); err != nil {
+			t.Fatal(err)
+		}
+		rec := rig.request(http.MethodPost, "/api/v1/models/local", `{"node_uuid":"node-local","path":"/models/Qwen2","name":"Qwen Two"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectModel, ID: createdID(rec), Name: "Qwen Two"}
+	}},
+	"POST /api/v1/models/{id}/register-path": {deps: withLocalModelAgent, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		if _, err := rig.st.RegisterNode("node-local", store.HashToken("t"), "local"); err != nil {
+			t.Fatal(err)
+		}
+		m := rig.model(t, &store.Model{Source: "local", SourceID: "qwen2", Name: "qwen2"})
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", m.ID), `{"node_uuid":"node-local","path":"/models/Qwen2"}`), modelObject(m)
+	}},
+	"POST /api/v1/models/register-url": {deps: withURLModels, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q,"source_id":"Acme/Url","name":"url-model"}`, urlModelDirectory(t)))
+		return rec, store.AuditObject{Kind: store.AuditObjectModel, ID: createdID(rec), Name: "url-model"}
+	}},
+	"POST /api/v1/models/{id}/metadata/refresh": {deps: withModelMeta, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", m.ID), `{}`), modelObject(m)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1250,4 +1273,28 @@ func (r *auditRig) agentUpgrade(t *testing.T) string {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
 	return createdID(rec)
+}
+
+// withLocalModelAgent answers the agent's inspection of a model directory
+// with a complete Qwen2 directory, as the local registration tests do.
+func withLocalModelAgent(t *testing.T, d *Deps) {
+	report := modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "transformers"}}, ConfigRaw: `{"model_type":"qwen2","architectures":["Qwen2ForCausalLM"],"torch_dtype":"float16","max_position_embeddings":4096}`, README: "readme", Tasks: []string{"text-generation"}}
+	d.CallNode = func(_ context.Context, _, method string, params any) (json.RawMessage, error) {
+		if method != proto.RPCModelInspectDir {
+			return nil, fmt.Errorf("unexpected rpc %s", method)
+		}
+		return inspectionAnswer(t, "/models/Qwen2", 99, report), nil
+	}
+}
+
+// withURLModels lets the server read model directories on this machine.
+func withURLModels(_ *testing.T, d *Deps) {
+	d.Outside = OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}
+}
+
+// withModelMeta answers every metadata read with an architecture.
+func withModelMeta(_ *testing.T, d *Deps) {
+	d.FetchModelMeta = func(context.Context, string, string, string, string, []string) (*modelmeta.Meta, error) {
+		return &modelmeta.Meta{Arch: "Qwen3ForCausalLM", WeightBytes: 4096, ConfigRaw: `{"model_type":"qwen3"}`}, nil
+	}
 }

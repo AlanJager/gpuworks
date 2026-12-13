@@ -19,39 +19,45 @@ func (s *Store) PinModelRevision(id uint, commit string) (bool, error) {
 	}
 	pinned := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var model Model
-		if err := tx.First(&model, id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNotFound
-			}
-			return err
-		}
-		if isCommitRevision(model.Revision) {
-			return nil
-		}
-		var copies int64
-		if err := tx.Model(&ModelFile{}).Where("model_id = ?", id).Count(&copies).Error; err != nil {
-			return err
-		}
-		if copies > 1 {
-			return nil
-		}
-		candidate := model
-		candidate.Revision = commit
-		var clash int64
-		if err := modelIdentityQuery(tx.Model(&Model{}), &candidate).Where("id <> ?", id).Count(&clash).Error; err != nil {
-			return err
-		}
-		if clash > 0 {
-			return nil
-		}
-		if err := tx.Model(&Model{}).Where("id = ?", id).Update("revision", commit).Error; err != nil {
-			return err
-		}
-		pinned = true
-		return nil
+		var err error
+		pinned, err = pinModelRevision(tx, id, commit)
+		return err
 	})
 	return pinned, err
+}
+
+// pinModelRevision is PinModelRevision in tx, with commit already trimmed.
+func pinModelRevision(tx *gorm.DB, id uint, commit string) (bool, error) {
+	var model Model
+	if err := tx.First(&model, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	if isCommitRevision(model.Revision) {
+		return false, nil
+	}
+	var copies int64
+	if err := tx.Model(&ModelFile{}).Where("model_id = ?", id).Count(&copies).Error; err != nil {
+		return false, err
+	}
+	if copies > 1 {
+		return false, nil
+	}
+	candidate := model
+	candidate.Revision = commit
+	var clash int64
+	if err := modelIdentityQuery(tx.Model(&Model{}), &candidate).Where("id <> ?", id).Count(&clash).Error; err != nil {
+		return false, err
+	}
+	if clash > 0 {
+		return false, nil
+	}
+	if err := tx.Model(&Model{}).Where("id = ?", id).Update("revision", commit).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // isCommitRevision reports whether a revision names a commit (hex, at least

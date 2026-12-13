@@ -419,15 +419,13 @@ func (s *Store) PrepareModelCopy(ref FileRef, path string) (*ModelFile, error) {
 	return s.prepareModelFile(ref, path, transferReset(path, proto.MFPending, proto.ModelAcquireCopy, map[string]any{"transfer_id": auth.NewUUID(), "rate_limit": 0}))
 }
 
-// RegisterModelFile records files that are already on disk.
-func (s *Store) RegisterModelFile(ref FileRef, path string, sizeBytes int64) (*ModelFile, error) {
-	mf, err := s.prepareModelFile(ref, path, transferReset(path, proto.MFRegistered, proto.ModelAcquireRegistered, map[string]any{
-		"size_bytes": sizeBytes, "downloaded": sizeBytes,
-	}))
-	return mf, err
+func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]any) (*ModelFile, error) {
+	return s.prepareModelFileAudited(nil, ref, path, updates, ModelFileCompletion{})
 }
 
-func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]any) (*ModelFile, error) {
+// prepareModelFileAudited is prepareModelFile with c filled on the model and
+// a's event on it in the same transaction when a is not nil.
+func (s *Store) prepareModelFileAudited(a *Audit, ref FileRef, path string, updates map[string]any, c ModelFileCompletion) (*ModelFile, error) {
 	ref = s.resolveRef(ref)
 	var mf *ModelFile
 	err := s.db.Transaction(func(tx *gorm.DB) error {
@@ -457,8 +455,14 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 		if res.RowsAffected == 0 {
 			return ErrCacheDeletionPending
 		}
-		return tx.First(mf, mf.ID).Error
+		if err := tx.First(mf, mf.ID).Error; err != nil || a == nil {
+			return err
+		}
+		return s.completeModelFile(tx, *a, mf.ModelID, c)
 	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
 	if err != nil {
 		return nil, err
 	}

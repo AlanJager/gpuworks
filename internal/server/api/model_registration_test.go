@@ -279,7 +279,7 @@ func TestRegisterLocalModelEndpointIsIdempotent(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(body))
 		rec := httptest.NewRecorder()
-		h.registerLocalModel(rec, req)
+		h.registerLocalModel(rec, asAdminOn(req, "/api/v1/models/local"))
 		if rec.Code != http.StatusCreated {
 			t.Fatalf("attempt %d status = %d body=%s", i, rec.Code, rec.Body.String())
 		}
@@ -317,7 +317,7 @@ func TestRegisterLocalModelWithoutConfig(t *testing.T) {
 		return inspectionAnswer(t, "/models/gguf", 5, report), nil
 	}}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-gguf","path":"/models/gguf"}`)), "/api/v1/models/local"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -348,7 +348,7 @@ func TestRegisterLocalModelWithoutConfigOnAnOlderAgent(t *testing.T) {
 		return nil, proto.UnknownRPCMethod(method)
 	}}}
 	rec := httptest.NewRecorder()
-	h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)))
+	h.registerLocalModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-old","path":"/models/gguf"}`)), "/api/v1/models/local"))
 	requireDirHTTPError(t, rec, http.StatusBadRequest, messages.ErrorAgentUpgradeRequired)
 	if models, _ := st.ListModels(); len(models) != 0 {
 		t.Fatalf("models = %+v", models)
@@ -435,7 +435,7 @@ func TestRefreshHuggingFaceModelUsesBrowserMetadataWithoutServerFetch(t *testing
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(body))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -462,7 +462,7 @@ func TestRefreshHuggingFaceModelRejectsEmptyBrowserMetadata(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/metadata/refresh", strings.NewReader(`{"browser_metadata":true}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 	rec := httptest.NewRecorder()
-	h.refreshModelMetadata(rec, req)
+	h.refreshModelMetadata(rec, asAdminOn(req, "/api/v1/models/{id}/metadata/refresh"))
 	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+ErrorModelMetadataUnavailable+`"`) {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -638,7 +638,7 @@ func TestModelContractIsSeededAtRegistrationAndNotByRefresh(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/metadata/refresh", model.ID), nil)
 		routeContext := chi.NewRouteContext()
 		routeContext.URLParams.Add("id", fmt.Sprint(model.ID))
-		h.refreshModelMetadata(refresh, request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext)))
+		h.refreshModelMetadata(refresh, asAdminOn(request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext)), "/api/v1/models/{id}/metadata/refresh"))
 		if refresh.Code != http.StatusOK {
 			t.Fatalf("refresh %d: status=%d body=%s", model.ID, refresh.Code, refresh.Body.String())
 		}

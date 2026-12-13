@@ -118,7 +118,7 @@ func incidentEnv(t *testing.T) (*testenv.Env, *store.Model, string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: nodes[0].ID}, modelDir, 1<<30); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: nodes[0].ID}, modelDir, 1<<30); err != nil {
 		t.Fatal(err)
 	}
 	return env, model, nodes[0].UUID

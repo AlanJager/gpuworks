@@ -271,7 +271,7 @@ func TestNodeRowIsRefusedOnStoragesWithoutNodeCopies(t *testing.T) {
 	if _, err := s.PrepareModelCopy(ref, "local/m1-main"); !errors.Is(err, ErrNoNodeCache) {
 		t.Fatalf("cache copy under nfs = %v, want ErrNoNodeCache", err)
 	}
-	if _, err := s.RegisterModelFile(ref, "/x/m1", 1); !errors.Is(err, ErrNoNodeCache) {
+	if _, err := s.RegisterModelFile(testAudit, ref, "/x/m1", 1); !errors.Is(err, ErrNoNodeCache) {
 		t.Fatalf("node registration under nfs = %v, want ErrNoNodeCache", err)
 	}
 	var count int64
@@ -287,7 +287,7 @@ func TestNodeRowIsRefusedOnStoragesWithoutNodeCopies(t *testing.T) {
 	if _, err := s.PrepareModelCopy(ref, "local/m1-main"); err != nil {
 		t.Fatalf("cache copy under nfs_cache: %v", err)
 	}
-	if _, err := s.RegisterModelFile(FileRef{ModelID: 2, StorageID: st.ID}, "m2", 1); err != nil {
+	if _, err := s.RegisterModelFile(testAudit, FileRef{ModelID: 2, StorageID: st.ID}, "m2", 1); err != nil {
 		t.Fatalf("shared registration: %v", err)
 	}
 }

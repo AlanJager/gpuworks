@@ -41,7 +41,7 @@ func TestPrepareModelFileResetsExactlyItsColumns(t *testing.T) {
 			want{proto.MFPending, proto.ModelAcquireAuto, "abc123", 0, 100, 0}},
 		{"copy", func() (*ModelFile, error) { return st.PrepareModelCopy(ref, "Qwen/new") },
 			want{proto.MFPending, proto.ModelAcquireCopy, "abc123", 0, 100, 0}},
-		{"register", func() (*ModelFile, error) { return st.RegisterModelFile(ref, "Qwen/new", 55) },
+		{"register", func() (*ModelFile, error) { return st.RegisterModelFile(testAudit, ref, "Qwen/new", 55) },
 			want{proto.MFRegistered, proto.ModelAcquireRegistered, "abc123", 5, 55, 55}},
 	} {
 		used()

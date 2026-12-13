@@ -106,7 +106,10 @@ func TestRegisterURLModelRecoversBeforePersisting(t *testing.T) {
 	defer server.Close()
 	st := urlModelStore(t, "register_url_transient")
 	h := &apiHandlers{d: Deps{Outside: OutsideSources{AllowPrivateHosts: []string{"127.0.0.1"}}, Store: st}}
-	rec := postJSON(t, h.registerURLModel, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q}`, server.URL+"/model"), nil)
+	register := func(w http.ResponseWriter, r *http.Request) {
+		h.registerURLModel(w, asAdminOn(r, "/api/v1/models/register-url"))
+	}
+	rec := postJSON(t, register, "/api/v1/models/register-url", fmt.Sprintf(`{"source_url":%q}`, server.URL+"/model"), nil)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

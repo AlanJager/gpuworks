@@ -88,7 +88,7 @@ func TestModelHTTPDownloadRejectsOccupiedAllocatedDirectory(t *testing.T) {
 		modelID uint
 		path    string
 	}{{models[0].ID, base}, {models[2].ID, allocated}} {
-		if _, err := r.st.RegisterModelFile(store.FileRef{ModelID: owner.modelID, StorageID: storageID, NodeID: node.ID}, "/models/"+owner.path, 19); err != nil {
+		if _, err := r.st.RegisterModelFile(testAudit, store.FileRef{ModelID: owner.modelID, StorageID: storageID, NodeID: node.ID}, "/models/"+owner.path, 19); err != nil {
 			t.Fatal(err)
 		}
 	}

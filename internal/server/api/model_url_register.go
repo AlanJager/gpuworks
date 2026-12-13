@@ -98,17 +98,14 @@ func (a *apiHandlers) registerURLModel(w http.ResponseWriter, r *http.Request) {
 	}
 	// A model already registered under this id from another address is the
 	// same model only when the directory holds the same weights: a file server
-	// that moved or changed its port. Its address then follows the directory,
-	// so nodes that hold the files keep them and later downloads read the new
-	// address. Anything else is another model asking for a taken id.
+	// that moved or changed its port. Its address then follows the directory
+	// in the registration's own write, so nodes that hold the files keep them
+	// and later downloads read the new address. Anything else is another
+	// model asking for a taken id.
 	if existing, err := a.d.Store.FindModelArtifact(sourceID, modelmeta.SourceURL, "", ""); err == nil && existing.SourceURL != preview.SourceURL {
 		if existing.WeightBytes <= 0 || existing.WeightBytes != preview.WeightBytes {
 			writeProductError(w, http.StatusConflict, ErrorModelSourceIDTaken,
 				"another model is registered under this source id from a different directory", map[string]any{"model_id": existing.ID})
-			return
-		}
-		if err := a.d.Store.SetModelSourceURL(existing.ID, preview.SourceURL); err != nil {
-			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
 	} else if err != nil && !errors.Is(err, store.ErrNotFound) {
@@ -129,7 +126,7 @@ func (a *apiHandlers) registerURLModel(w http.ResponseWriter, r *http.Request) {
 		a.applyFetchedMetadata(r.Context(), entity, meta)
 	}
 	initRegisteredModelContract(entity)
-	m, err := a.d.Store.UpsertModel(entity)
+	m, err := a.d.Store.UpsertMovedURLModelAudited(a.audit(r), entity)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

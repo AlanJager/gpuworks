@@ -26,39 +26,6 @@ func (s *Store) SetModelWeightBytes(modelID uint, weightBytes int64) error {
 	return s.db.Model(&Model{}).Where("id = ?", modelID).Update("weight_bytes", weightBytes).Error
 }
 
-// UpsertModel finds-or-creates a model by immutable artifact identity.
-func (s *Store) UpsertModel(m *Model) (*Model, error) {
-	normalizeModelIdentity(m)
-	if err := checkModelSubfolder(m); err != nil {
-		return nil, err
-	}
-	var existing Model
-	err := modelIdentityQuery(s.db, m).First(&existing).Error
-	if err == nil {
-		// Update mutable metadata.
-		if err := s.db.Model(&existing).Updates(map[string]any{
-			"name": m.Name, "arch": m.Arch, "quant_label": m.QuantLabel,
-			"weight_bytes": m.WeightBytes, "dtype": m.Dtype, "meta": m.Meta,
-			"image_id": m.ImageID, "readme": m.README, "logo_path": m.LogoPath,
-			"origin_created_at": m.OriginCreatedAt, "origin_updated_at": m.OriginUpdatedAt,
-			"context_length": m.ContextLength, "precision": m.Precision,
-		}).Error; err != nil {
-			return nil, err
-		}
-		if err := s.db.First(&existing, existing.ID).Error; err != nil {
-			return nil, err
-		}
-		return &existing, nil
-	}
-	if !errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, err
-	}
-	// Another registration can insert the same identity after the lookup.
-	// Keep its metadata and reuse the committed artifact instead of surfacing
-	// a unique-index error or overwriting the winner's fields.
-	return s.FindOrCreateModel(m)
-}
-
 // GetModel loads a model by id.
 func (s *Store) GetModel(id uint) (*Model, error) {
 	var m Model

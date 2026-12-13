@@ -26,7 +26,7 @@ func TestRegisterLocalModelPreservesRecognitionReasons(t *testing.T) {
 				return inspectionAnswer(t, "/models/example", 1, tc.report), nil
 			})
 			rec := httptest.NewRecorder()
-			h.registerLocalModel(rec, httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-1","path":"/models/example"}`)))
+			h.registerLocalModel(rec, asAdminOn(httptest.NewRequest(http.MethodPost, "/api/v1/models/local", strings.NewReader(`{"node_uuid":"node-1","path":"/models/example"}`)), "/api/v1/models/local"))
 			body := rec.Body.String()
 			findings := requireDirHTTPError(t, rec, http.StatusBadRequest, messages.ErrorModelDirectoryRejected)
 			requireFailedFinding(t, findings, tc.check, tc.path, tc.detail)

@@ -123,7 +123,7 @@ func TestLocalModelRegistrationKeepsTheExplicitDirectory(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, id := range []uint{f.model.ID, other.ID} {
-		row, err := f.st.RegisterModelFile(FileRef{ModelID: id, StorageID: f.local.ID, NodeID: f.n1.ID}, "/operator/chosen", 13)
+		row, err := f.st.RegisterModelFile(testAudit, FileRef{ModelID: id, StorageID: f.local.ID, NodeID: f.n1.ID}, "/operator/chosen", 13)
 		if err != nil || row.Path != "/operator/chosen" {
 			t.Fatalf("explicit registration=%+v err=%v", row, err)
 		}

@@ -110,7 +110,7 @@ func registerPreloadedModel(t *testing.T, b *vmBackend, env *cloudTestEnv, model
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Control.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, NodeID: node.ID}, path, 0); err != nil {
+	if _, err := env.Control.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, NodeID: node.ID}, path, 0); err != nil {
 		t.Fatalf("register preloaded model path: %v", err)
 	}
 }

@@ -110,7 +110,7 @@ func newCopyRun(t *testing.T, lab *nfsLab, mode string) *copyRun {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := env.Store().RegisterModelFile(store.FileRef{ModelID: model.ID, StorageID: storage.ID}, rel, int64(len(weights)+len(config))); err != nil {
+	if _, err := env.Store().RegisterModelFile(testAudit, store.FileRef{ModelID: model.ID, StorageID: storage.ID}, rel, int64(len(weights)+len(config))); err != nil {
 		t.Fatal(err)
 	}
 	file, err := env.Store().UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, NodeID: node.ID, Path: rel,

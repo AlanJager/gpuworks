@@ -9,24 +9,25 @@ import (
 )
 
 // RegisterLocalModel creates or updates a local model and its registered file
-// atomically. The filesystem path is never moved or copied.
-func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, true)
+// atomically. The filesystem path is never moved or copied. a is who
+// registers it.
+func (s *Store) RegisterLocalModel(a Audit, m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(a, m, ref, path, sizeBytes, true)
 }
 
 // RegisterLocalModelKeepingMetadata adopts an explicitly selected directory
 // without erasing metadata committed by an earlier registration.
-func (s *Store) RegisterLocalModelKeepingMetadata(m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, false)
+func (s *Store) RegisterLocalModelKeepingMetadata(a Audit, m *Model, ref FileRef, path string, sizeBytes int64) (*Model, *ModelFile, error) {
+	return s.registerLocalModel(a, m, ref, path, sizeBytes, false)
 }
 
-func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata bool) (*Model, *ModelFile, error) {
+func (s *Store) registerLocalModel(a Audit, m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata bool) (*Model, *ModelFile, error) {
 	normalizeModelIdentity(m)
 	ref = s.resolveRef(ref)
 	storageID, nodeID := ref.StorageID, ref.NodeID
 	var out Model
 	var mf ModelFile
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var existing Model
 		err := modelIdentityQuery(tx, m).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -65,8 +66,8 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 				return err
 			}
 		}
-		return nil
-	})
+		return s.recordAudit(tx, a, modelAuditObject(&out))
+	}))
 	if err != nil {
 		return nil, nil, err
 	}

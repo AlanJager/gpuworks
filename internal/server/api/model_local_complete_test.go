@@ -49,7 +49,7 @@ func registerPath(t *testing.T, h *apiHandlers, id uint) {
 	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", id), strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(id)}))
 	rec := httptest.NewRecorder()
-	h.registerModelPath(rec, req)
+	h.registerModelPath(rec, asAdminOn(req, "/api/v1/models/{id}/register-path"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -142,7 +142,7 @@ func TestRegisterPathRejectsInvalidDirectoryMetadataBeforePersisting(t *testing.
 			req := httptest.NewRequest(http.MethodPost, "/api/v1/models/1/register-path", strings.NewReader(`{"node_uuid":"node-1","path":"/models/parent"}`))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
 			rec := httptest.NewRecorder()
-			h.registerModelPath(rec, req)
+			h.registerModelPath(rec, asAdminOn(req, "/api/v1/models/{id}/register-path"))
 			if tc.report == nil {
 				requireDirHTTPError(t, rec, http.StatusConflict, messages.ErrorAgentUpgradeRequired)
 			} else {
@@ -154,5 +154,51 @@ func TestRegisterPathRejectsInvalidDirectoryMetadataBeforePersisting(t *testing.
 				t.Fatalf("invalid registration persisted files=%+v err=%v", files, err)
 			}
 		})
+	}
+}
+
+// The copy's row, the pin, the filled metadata and the event on the model
+// are one write: when the model cannot be completed, no copy is registered
+// and no event is recorded, and the model keeps its revision and lacks its
+// metadata as before.
+//
+//	go test -tags tenantguard ./internal/server/api -run TestRegisterPathCompletesTheModelInItsWrite
+func TestRegisterPathCompletesTheModelInItsWrite(t *testing.T) {
+	h, st := registerPathRig(t, "api_register_path_one_write", func(map[string]any) (json.RawMessage, error) {
+		report := modelmetadata.Report{Entries: []modelmetadata.Entry{{Path: ".", Format: "transformers"}}, ConfigRaw: `{"architectures":["Qwen3ForCausalLM"],"model_type":"qwen3"}`, README: "# Qwen3"}
+		return json.Marshal(modelmetadata.DirInspection{Path: "/models/Qwen3", SizeBytes: 4096, Revision: offlineCommit, Report: report, Findings: report.Findings()})
+	})
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "Qwen/Qwen3-8B", Revision: "main", Name: "Qwen3"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var events int64
+	st.DB().Model(&store.AuditEvent{}).Count(&events)
+	if err := st.DB().Exec(`CREATE TRIGGER refuse_model_update BEFORE UPDATE ON models BEGIN SELECT RAISE(ABORT, 'model refused'); END`).Error; err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodPost, fmt.Sprintf("/api/v1/models/%d/register-path", model.ID), strings.NewReader(`{"node_uuid":"node-1","path":"/models/Qwen3"}`))
+	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(model.ID)}))
+	rec := httptest.NewRecorder()
+	h.registerModelPath(rec, asAdminOn(req, "/api/v1/models/{id}/register-path"))
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("registration whose model cannot be completed = %d %s", rec.Code, rec.Body)
+	}
+	got, err := st.GetModel(model.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Revision != "main" || got.Arch != "" || got.README != "" || got.WeightBytes != 0 {
+		t.Fatalf("model after the failed registration = %+v, want it unchanged", got)
+	}
+	var copies int64
+	st.DB().Model(&store.ModelFile{}).Where("model_id = ?", model.ID).Count(&copies)
+	if copies != 0 {
+		t.Fatalf("%d copies registered by a failed registration", copies)
+	}
+	var after int64
+	st.DB().Model(&store.AuditEvent{}).Count(&after)
+	if after != events {
+		t.Fatalf("%d events after the failed registration, want %d", after, events)
 	}
 }
