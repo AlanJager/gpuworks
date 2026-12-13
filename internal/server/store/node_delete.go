@@ -133,10 +133,14 @@ const listsOtherNodes = "node_ids NOT IN ('', 'null', '[]') AND node_ids <> '[' 
 // DeleteNode removes a node no deployment uses (DeleteNodeAndDeployments).
 // It never deletes a deployment, so who asks decides nothing: its callers
 // are the platform's own sweeps and cleanups, and API handlers that answer
-// a refusal in the caller's tenant themselves.
+// a refusal in the caller's tenant themselves. It records no event: an
+// internal deletion is not a management write (Audit).
 func (s *Store) DeleteNode(uuid string) error {
-	_, err := s.DeleteNodeAndDeployments(uuid, false, PlatformProcess)
-	return err
+	results, err := s.deleteNodes(nil, []string{uuid}, nodeDeleteOptions{by: PlatformProcess})
+	if err != nil {
+		return err
+	}
+	return results[0].Err
 }
 
 // DeleteNodeAndDeployments removes a node and clears records that point at
@@ -152,13 +156,16 @@ func (s *Store) DeleteNode(uuid string) error {
 // administrator's to delete (ADR 0099 decision 7). The rule holds in the
 // deletion's own transaction, so a deployment made after a read ahead
 // (NodeDeploymentReferences) is never deleted by a caller that may not. It
-// returns the deployments it deleted.
-func (s *Store) DeleteNodeAndDeployments(uuid string, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
-	results, err := s.deleteNodes([]string{uuid}, nodeDeleteOptions{withIdleDeployments: withIdleDeployments, by: by})
+// returns the deployments it deleted. a is who deletes: the deletion records
+// one event for the node and one for each deployment deleted with it, each
+// in its own tenant, in the same transaction (deleteNodes); a refused or
+// missing node records none.
+func (s *Store) DeleteNodeAndDeployments(a Audit, uuid string, withIdleDeployments bool, by Deleter) ([]DeploymentReference, error) {
+	results, err := s.deleteNodes(&a, []string{uuid}, nodeDeleteOptions{withIdleDeployments: withIdleDeployments, by: by})
 	if err != nil {
-		return nil, err
+		return nil, s.settleAudit(a, err)
 	}
-	return results[0].Deployments, results[0].Err
+	return results[0].Deployments, s.settleAudit(a, results[0].Err)
 }
 
 // NodeDeploymentReferences lists the deployments that use any of the nodes

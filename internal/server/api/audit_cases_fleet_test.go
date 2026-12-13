@@ -21,6 +21,12 @@ var auditCasesFleet = map[string]auditCase{
 		n := rig.node(t)
 		return rig.request(http.MethodPatch, "/api/v1/nodes/"+n.UUID+"/name", `{"name":"gpu-a"}`), store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: "gpu-a"}
 	}},
+	// A deletion forced past the agent's uninstall: the event is the
+	// node's, in the transaction that deletes it.
+	"DELETE /api/v1/nodes/{uuid}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodDelete, "/api/v1/nodes/"+n.UUID+"?force=true", ""), nodeObject(n)
+	}},
 	"PUT /api/v1/nodes/{uuid}/labels": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		n := rig.node(t)
 		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/labels", `{"labels":{"zone":"a"}}`), nodeObject(n)

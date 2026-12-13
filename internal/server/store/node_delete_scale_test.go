@@ -407,7 +407,7 @@ func (m nodeDeleteMeasure) String() string {
 func deleteNodesForMeasure(s *Store, uuids []string, chunk int) ([]NodeDeleteResult, error) {
 	var out []NodeDeleteResult
 	for start := 0; start < len(uuids); start += chunk {
-		results, err := s.deleteNodes(uuids[start:min(start+chunk, len(uuids))], nodeDeleteOptions{by: PlatformProcess})
+		results, err := s.deleteNodes(nil, uuids[start:min(start+chunk, len(uuids))], nodeDeleteOptions{by: PlatformProcess})
 		out = append(out, results...)
 		if err != nil {
 			return out, err

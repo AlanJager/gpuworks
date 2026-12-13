@@ -11,7 +11,8 @@ import (
 // rows, and the series shell when this was its last version. A version that
 // anything references (ImageReferenceCounts) is refused, by the same rule that
 // keeps a referenced system image deprecated rather than deleted. a is who
-// deletes it.
+// deletes it: the version, and the series when it goes too, get their
+// events in the same transaction.
 func (s *Store) DeleteImage(a Audit, id uint) error {
 	image, err := s.GetImage(id)
 	if err != nil {
@@ -34,16 +35,25 @@ func (s *Store) DeleteImage(a Audit, id uint) error {
 		if err := tx.Delete(&Image{}, id).Error; err != nil {
 			return err
 		}
+		objs := []AuditObject{imageAuditObject(image)}
 		var remaining int64
 		if err := tx.Model(&Image{}).Where("series_id = ?", image.SeriesID).Count(&remaining).Error; err != nil {
 			return err
 		}
 		if remaining == 0 {
-			if err := tx.Delete(&ImageSeries{}, image.SeriesID).Error; err != nil {
+			// The series goes with its last version, and gets its own
+			// event (ADR 0104 decision 2).
+			var series ImageSeries
+			if err := tx.Select("id", "name").First(&series, image.SeriesID).Error; err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 				return err
+			} else if err == nil {
+				if err := tx.Delete(&ImageSeries{}, image.SeriesID).Error; err != nil {
+					return err
+				}
+				objs = append(objs, imageSeriesAuditObject(&series))
 			}
 		}
-		return s.recordAudit(tx, a, imageAuditObject(image))
+		return s.recordAudits(tx, a, objs)
 	})); err != nil {
 		return err
 	}
@@ -52,7 +62,8 @@ func (s *Store) DeleteImage(a Audit, id uint) error {
 }
 
 // DeleteImageSeries deletes a custom/community series and all of its versions
-// after proving that no version is referenced. a is who deletes it.
+// after proving that no version is referenced. a is who deletes it: the
+// series and each version get their events in the same transaction.
 func (s *Store) DeleteImageSeries(a Audit, id uint) error {
 	series, err := s.GetImageSeries(id)
 	if err != nil {
@@ -79,7 +90,13 @@ func (s *Store) DeleteImageSeries(a Audit, id uint) error {
 		return refused
 	}
 	if err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		// The versions as the transaction deletes them, each with its own
+		// event after the series' (ADR 0104 decision 2).
+		var gone []Image
 		if len(ids) > 0 {
+			if err := tx.Select("id", "image_ref").Where("series_id = ?", id).Order("id").Find(&gone).Error; err != nil {
+				return err
+			}
 			if err := tx.Where("image_version_id IN ?", ids).Delete(&ImageNode{}).Error; err != nil {
 				return err
 			}
@@ -94,7 +111,11 @@ func (s *Store) DeleteImageSeries(a Audit, id uint) error {
 		if result.RowsAffected == 0 {
 			return ErrNotFound
 		}
-		return s.recordAudit(tx, a, imageSeriesAuditObject(series))
+		objs := []AuditObject{imageSeriesAuditObject(series)}
+		for i := range gone {
+			objs = append(objs, imageAuditObject(&gone[i]))
+		}
+		return s.recordAudits(tx, a, objs)
 	})); err != nil {
 		return err
 	}

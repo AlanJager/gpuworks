@@ -665,6 +665,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 收紧：用户推理模板的导入与复制 2 条加上用例，47 → 45。
 收紧：建节点加上用例，经 SSH 安装节点进 `auditAfterEffect`，45 → 43。
 加入：这项预算登记之后开源主线新加的写路由 `POST /api/v1/deployments/{id}/image-sources/refresh`（刷新部署的镜像来源，GWKS-926）还没有事件，与其余部署的写路由一起进清单，43 → 44；部署的写路由加上事件时一并离开。
+收紧：删节点加上用例（节点与随它删掉的部署各一条事件，各在自己的租户），44 → 43。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 

@@ -86,7 +86,7 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 		}
 		uninstalled = true
 	}
-	deleted, err := a.d.Store.DeleteNodeAndDeployments(uuid, withIdle, by)
+	deleted, err := a.d.Store.DeleteNodeAndDeployments(a.audit(r), uuid, withIdle, by)
 	if err != nil {
 		// A deployment named the node, or an instance was placed on it,
 		// while its agent was being uninstalled: the node stays, and the

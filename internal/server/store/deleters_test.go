@@ -229,7 +229,7 @@ var deleteCases = map[string]deleteCase{
 			return ids
 		},
 		del: func(s *Store, keys []string) ([]error, error) {
-			results, err := s.deleteNodes(keys, nodeDeleteOptions{withIdleDeployments: true, by: PlatformProcess})
+			results, err := s.deleteNodes(nil, keys, nodeDeleteOptions{withIdleDeployments: true, by: PlatformProcess})
 			outcomes := make([]error, len(results))
 			for i, r := range results {
 				outcomes[i] = r.Err

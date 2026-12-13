@@ -86,7 +86,8 @@ func (s *Store) DeleteModel(a Audit, id uint, withIdleDeployments bool, by Delet
 // deployments, a cache deletion not yet confirmed. The error is the
 // transaction's own failure, after which nothing was deleted. Changes are
 // published after the commit, one per deleted object. a is who deletes
-// them: each deleted model gets its event in the same transaction.
+// them: each deleted model gets its event in the same transaction, and so
+// does each deployment deleted with one, in the deployment's tenant.
 //
 // The rule on who may delete the deployments with a model is decided here,
 // in the transaction that deletes them, so a deployment another tenant
@@ -175,13 +176,21 @@ func (s *Store) DeleteModels(a Audit, ids []uint, withIdleDeployments bool, by D
 		if err := decide(tx); err != nil {
 			return err
 		}
-		var objs []AuditObject
+		var objs, deployments []AuditObject
+		seen := map[uint]bool{}
 		for _, o := range out {
-			if o.Err == nil {
-				objs = append(objs, AuditObject{Kind: AuditObjectModel, ID: AuditObjectID(o.ID), Name: o.Name})
+			if o.Err != nil {
+				continue
+			}
+			objs = append(objs, AuditObject{Kind: AuditObjectModel, ID: AuditObjectID(o.ID), Name: o.Name})
+			for _, ref := range o.Deployments {
+				if !seen[ref.ID] {
+					seen[ref.ID] = true
+					deployments = append(deployments, deploymentAuditObject(ref))
+				}
 			}
 		}
-		return s.recordAudits(tx, a, objs)
+		return s.recordAudits(tx, a, append(objs, deployments...))
 	}))
 	if err != nil {
 		return nil, err

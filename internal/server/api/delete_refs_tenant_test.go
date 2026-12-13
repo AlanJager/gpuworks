@@ -176,7 +176,7 @@ func TestDeletingANodeReferencedByTwoTenants(t *testing.T) {
 	})
 	asCaller := func(claims auth.Claims, query string) *httptest.ResponseRecorder {
 		req := as(httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+node.UUID+query, nil), claims)
-		req = withNodeRecoveryURLParam(req, "uuid", node.UUID)
+		req = onRoute(withNodeRecoveryURLParam(req, "uuid", node.UUID), "/api/v1/nodes/{uuid}")
 		rec := httptest.NewRecorder()
 		h.deleteNode(rec, req)
 		return rec

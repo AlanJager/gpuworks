@@ -86,7 +86,8 @@ func (a *apiHandlers) refuseSlurmDeleteBlockers(w http.ResponseWriter, c store.S
 // deleteSlurmClusterWithNodes deletes the entry c with its nodes, refusing
 // when some cannot go: an agent is online, a node has instances, or a
 // deployment names a node. Nothing is deleted then. Otherwise the nodes, the
-// entry and its token go in one write with one event on the entry.
+// entry and its token go in one write, with an event on the entry and one
+// on each node.
 func (a *apiHandlers) deleteSlurmClusterWithNodes(w http.ResponseWriter, r *http.Request, c store.SlurmCluster) {
 	if a.refuseSlurmDeleteBlockers(w, c) {
 		return

@@ -733,7 +733,7 @@ func TestDeleteNodeEndpoint(t *testing.T) {
 	}
 	h := apiHandlers{d: Deps{Store: st}}
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/node-delete?force=true", nil)
-	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-delete"}))
+	req = asAdminOn(req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-delete"})), "/api/v1/nodes/{uuid}")
 	rec := httptest.NewRecorder()
 
 	h.deleteNode(rec, req)

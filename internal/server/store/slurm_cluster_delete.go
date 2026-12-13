@@ -128,8 +128,8 @@ func (s *Store) SlurmClusterNodes(clusterID uint) ([]Node, error) {
 
 // DeleteSlurmClusterWithNodes removes the entry with uuid together with its
 // nodes and the GPU node list it last reported, in one transaction with a's
-// one event on the entry: the request names the entry, not its nodes (ADR
-// 0104 decision 2). The nodes go as by deletes them, by deleteNodesTx, which
+// events: one on the entry and one on each node deleted with it (ADR 0104
+// decision 2). The nodes go as by deletes them, by deleteNodesTx, which
 // takes no deployment with them. The entry's token goes with the entry in
 // that transaction, so no health check run can enroll a node again while its
 // nodes are deleted. A deployment that names one of the nodes refuses the
@@ -177,7 +177,7 @@ func (s *Store) DeleteSlurmClusterWithNodes(a Audit, uuid string, by Deleter) ([
 		if err := tx.Delete(&c).Error; err != nil {
 			return err
 		}
-		return s.recordAudit(tx, a, slurmClusterAuditObject(c))
+		return s.recordAudits(tx, a, append([]AuditObject{slurmClusterAuditObject(c)}, gone.auditObjects()...))
 	}))
 	if err != nil {
 		return nil, err

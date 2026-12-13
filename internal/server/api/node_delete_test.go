@@ -96,7 +96,7 @@ func announcedNodeDeletions(t *testing.T, st *store.Store) func() []uint {
 
 func deleteNodeRequest(h *apiHandlers, uuid, query string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/nodes/"+uuid+query, nil)
-	req = withNodeRecoveryURLParam(req, "uuid", uuid)
+	req = asAdminOn(withNodeRecoveryURLParam(req, "uuid", uuid), "/api/v1/nodes/{uuid}")
 	rec := httptest.NewRecorder()
 	h.deleteNode(rec, req)
 	return rec

@@ -137,7 +137,7 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 		if err != nil || len(refs) != 2 || referenceTenants(refs)[1] != 2 {
 			t.Fatalf("references = %+v, %v; want both tenants' deployments", refs, err)
 		}
-		_, err = st.DeleteNodeAndDeployments(node.UUID, true, defaultTenantMember)
+		_, err = st.DeleteNodeAndDeployments(testAudit, node.UUID, true, defaultTenantMember)
 		if refused := inUseOf(t, err, messages.ErrorNodeInUse); deletableWith(refused) || len(referrerTenants(refused)) != 2 {
 			t.Fatalf("a member's deletion with the deployments: refusal %+v, want both deployments and no deletion offered", refused)
 		}
@@ -146,7 +146,7 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 		}
 		assertDeploymentsKept(t, st, mine, theirs)
 
-		deleted, err := st.DeleteNodeAndDeployments(node.UUID, true, platformAdmin)
+		deleted, err := st.DeleteNodeAndDeployments(testAudit, node.UUID, true, platformAdmin)
 		if err != nil || len(deleted) != 2 {
 			t.Fatalf("a platform administrator's deletion = %+v, %v; want both deployments deleted", deleted, err)
 		}
@@ -191,7 +191,7 @@ func TestDeletingPlatformDataTakesTheCallersOwnTenantsIdleDeployments(t *testing
 	if deleted, err := st.DeleteModel(testAudit, model.ID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onModel.ID {
 		t.Fatalf("tenant 2 deleting the model with its deployment = %+v, %v", deleted, err)
 	}
-	if deleted, err := st.DeleteNodeAndDeployments(node.UUID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onNode.ID {
+	if deleted, err := st.DeleteNodeAndDeployments(testAudit, node.UUID, true, tenantMember); err != nil || len(deleted) != 1 || deleted[0].ID != onNode.ID {
 		t.Fatalf("tenant 2 deleting the node with its deployment = %+v, %v", deleted, err)
 	}
 	assertDeploymentsGone(t, st, onModel, onNode)

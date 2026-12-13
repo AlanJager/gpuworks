@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"regexp"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -239,23 +240,24 @@ func TestSlurmNodeAndCloudInstanceAreLinkedBothWays(t *testing.T) {
 	}
 }
 
-// Deleting an entry with its nodes is one write with one event on the
-// entry: when a node cannot go (an instance on it that is not only
-// leaving), nothing goes, the entry keeps taking nodes and no event is
-// committed; when they all can, the nodes, the entry and its token go
-// together.
+// Deleting an entry with its nodes is one write with an event on the entry
+// and one on each node: when a node cannot go (an instance on it that is
+// not only leaving), nothing goes, the entry keeps taking nodes and no
+// event is committed; when they all can, the nodes, the entry and its token
+// go together with their events.
 //
 //	go test -tags tenantguard ./internal/server/store -run TestDeletingASlurmEntryWithItsNodesIsOneWrite
 func TestDeletingASlurmEntryWithItsNodesIsOneWrite(t *testing.T) {
 	s := newTestStore(t)
 	c := newSlurmCluster(t, s, "hpc")
 	var ids []uint
+	var uuids []string
 	for _, name := range []string{"gpu-1", "gpu-2"} {
 		n, _, err := s.EnrollSlurmNode(c.Token, "demo", name)
 		if err != nil {
 			t.Fatal(err)
 		}
-		ids = append(ids, n.ID)
+		ids, uuids = append(ids, n.ID), append(uuids, n.UUID)
 	}
 	if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: "held", NodeID: ids[1], State: proto.InstRunning}).Error; err != nil {
 		t.Fatal(err)
@@ -290,8 +292,14 @@ func TestDeletingASlurmEntryWithItsNodesIsOneWrite(t *testing.T) {
 	if _, _, err := s.EnrollSlurmNode(c.Token, "demo", "gpu-1"); !errors.Is(err, ErrSlurmTokenUnknown) {
 		t.Fatalf("the entry's token enrolls a node after the deletion: %v", err)
 	}
-	got := storedAudit(t, s)[before:]
-	if len(got) != 1 || got[0].Action != testAudit.Action || deref(got[0].ObjectKind) != AuditObjectSlurmCluster || deref(got[0].ObjectID) != c.UUID {
-		t.Fatalf("events = %+v, want one on the entry", got)
+	var got []string
+	for _, ev := range storedAudit(t, s)[before:] {
+		if ev.Action != testAudit.Action || ev.TenantID != DefaultTenantID {
+			t.Fatalf("event %+v, want the deletion's in the default tenant", ev)
+		}
+		got = append(got, deref(ev.ObjectKind)+":"+deref(ev.ObjectID))
+	}
+	if want := []string{AuditObjectSlurmCluster + ":" + c.UUID, AuditObjectNode + ":" + uuids[0], AuditObjectNode + ":" + uuids[1]}; !slices.Equal(got, want) {
+		t.Fatalf("events = %v, want %v", got, want)
 	}
 }

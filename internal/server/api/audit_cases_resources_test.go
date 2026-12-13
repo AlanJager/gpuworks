@@ -105,8 +105,13 @@ var auditCasesResources = map[string]auditCase{
 		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/images/versions/%d", img.ID), `{"enabled":false,"registry_sources":["https://mirror.example/runner.tar"]}`),
 			store.AuditObject{Kind: store.AuditObjectImage, ID: fmt.Sprint(img.ID), Name: img.ImageRef}
 	}},
+	// A version whose series keeps another; the last version's deletion
+	// also records its series (TestDeletionsRecordTheResourcesTheyTake).
 	"DELETE /api/v1/images/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		img := rig.image(t)
+		if _, err := rig.st.UpsertImage(&store.Image{Name: "runner", ImageRef: "fixture/runner:v2", Engine: "vllm", Source: "custom", Enabled: true}); err != nil {
+			t.Fatal(err)
+		}
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/images/%d", img.ID), ""),
 			store.AuditObject{Kind: store.AuditObjectImage, ID: fmt.Sprint(img.ID), Name: img.ImageRef}
 	}},
@@ -115,8 +120,13 @@ var auditCasesResources = map[string]auditCase{
 		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/images/%d", series.ID), `{"enabled":false}`),
 			store.AuditObject{Kind: store.AuditObjectImageSeries, ID: fmt.Sprint(series.ID), Name: series.Name}
 	}},
+	// A series with no version left; a series' versions get events of their
+	// own (TestDeletionsRecordTheResourcesTheyTake).
 	"DELETE /api/v1/image-series/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
-		series := rig.imageSeries(t)
+		series, err := rig.st.UpsertImageSeries(&store.ImageSeries{Name: "runner", Source: "custom", Enabled: true})
+		if err != nil {
+			t.Fatal(err)
+		}
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/image-series/%d", series.ID), ""),
 			store.AuditObject{Kind: store.AuditObjectImageSeries, ID: fmt.Sprint(series.ID), Name: series.Name}
 	}},

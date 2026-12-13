@@ -11,10 +11,11 @@ import (
 )
 
 // auditForm is a covered write route sent in a form that names several
-// objects, or changes several fields, in one request. Its write still
-// commits once: one event for each object the request names, all in that
-// transaction (ADR 0104 decision 2), never one per step or per item the
-// write goes through.
+// objects, changes several fields, or deletes other resources with the one
+// it names, in one request. Its write still commits once: one event for
+// each object the request names or deletes, each in its object's tenant,
+// all in that transaction (ADR 0104 decision 2), never one per step or per
+// item the write goes through.
 type auditForm struct {
 	route string
 	// do prepares what the request needs, sends it and returns the response
@@ -51,13 +52,31 @@ var auditForms = map[string]auditForm{
 			if err != nil {
 				t.Fatal(err)
 			}
+			var nodes []store.Node
+			if err := rig.st.DB().Where("slurm_cluster_id = ?", c.ID).Order("id").Find(&nodes).Error; err != nil || len(nodes) != 2 {
+				t.Fatalf("enrolled nodes = %d, %v; want 2", len(nodes), err)
+			}
 			rec := rig.request(http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", "")
 			var left int64
 			rig.st.DB().Model(&store.Node{}).Where("slurm_cluster_id > 0").Count(&left)
 			if left != 0 {
 				t.Fatalf("%d nodes left after the deletion", left)
 			}
-			return rec, []store.AuditObject{slurmObject(c)}
+			return rec, []store.AuditObject{slurmObject(c), nodeObject(&nodes[0]), nodeObject(&nodes[1])}
+		}},
+	"node deleted with another tenant's stopped deployment": {route: "DELETE /api/v1/nodes/{uuid}",
+		do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, []store.AuditObject) {
+			n := rig.node(t)
+			dep := secondTenantDeployment(t, rig, func(d *store.Deployment) { d.NodeID, d.NodeIDs = n.ID, fmt.Sprintf("[%d]", n.ID) })
+			rec := rig.request(http.MethodDelete, "/api/v1/nodes/"+n.UUID+"?force=true&delete_stopped_deployments=true", "")
+			return rec, []store.AuditObject{nodeObject(n), deploymentObject(dep)}
+		}},
+	"model deleted with another tenant's stopped deployment": {route: "DELETE /api/v1/models/{id}",
+		do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, []store.AuditObject) {
+			m := rig.model(t, &store.Model{Source: "huggingface", SourceID: "acme/model", Revision: "main", Name: "model"})
+			dep := secondTenantDeployment(t, rig, func(d *store.Deployment) { d.ModelID = m.ID })
+			rec := rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/models/%d?delete_stopped_deployments=true", m.ID), "")
+			return rec, []store.AuditObject{modelObject(m), deploymentObject(dep)}
 		}},
 	"network attached to two nodes": {route: "POST /api/v1/networks/{id}/attachments/batch",
 		do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, []store.AuditObject) {
@@ -146,4 +165,29 @@ func TestStorageSettingsWithARefusedFieldChangeNothing(t *testing.T) {
 	if len(queued) != 1 || queued[0].Result != store.AuditResultRefused || deref(queued[0].Code) != ErrorFieldInvalid {
 		t.Fatalf("want one refused %s event, got %+v", ErrorFieldInvalid, queued)
 	}
+}
+
+// secondTenantDeployment makes a stopped deployment "theirs" in tenant 2,
+// owned by an account of that tenant; place points it at what the request
+// deletes.
+func secondTenantDeployment(t *testing.T, rig *auditRig, place func(*store.Deployment)) *store.Deployment {
+	t.Helper()
+	if err := rig.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := rig.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep := &store.Deployment{TenantID: 2, OwnerAccountID: carol.ID, Name: "theirs", ServedName: "theirs", State: store.DeployStopped}
+	place(dep)
+	if _, err := createDeployment(rig.st, dep); err != nil {
+		t.Fatal(err)
+	}
+	return dep
+}
+
+// deploymentObject is dep as its events name it, in its tenant.
+func deploymentObject(dep *store.Deployment) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectDeployment, ID: fmt.Sprint(dep.ID), Name: dep.Name, Tenant: dep.TenantID}
 }

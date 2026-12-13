@@ -61,7 +61,7 @@ func TestDeleteNodesRunsNoStatementPerNode(t *testing.T) {
 		gone, kept := nodes[len(nodes)-free:], nodes[:used]
 		log := logStatements(t, s)
 		log.start()
-		results, err := s.deleteNodes(append(append(uuidsOf(gone), uuidsOf(kept)...), "no-such-node"), nodeDeleteOptions{by: PlatformProcess})
+		results, err := s.deleteNodes(nil, append(append(uuidsOf(gone), uuidsOf(kept)...), "no-such-node"), nodeDeleteOptions{by: PlatformProcess})
 		runs := log.stop()
 		if err != nil {
 			t.Fatal(err)

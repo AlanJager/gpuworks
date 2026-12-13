@@ -33,6 +33,28 @@ import (
 // TestDeleteNodesRunsNoStatementPerNode holds what keeps the hold short in
 // the default suite.
 func TestDeleteNodesChunkHoldsTheWriterBriefly(t *testing.T) {
+	holdChunks(t, false)
+}
+
+// The same chunks deleted by a recorded deletion, one event per node in the
+// deletion's transaction (ADR 0104), hold the writer within the same 100 ms
+// target on the same fleet and the same judgement: it measures what a
+// chunk's events add to the hold, against the unrecorded chunks of
+// TestDeleteNodesChunkHoldsTheWriterBriefly.
+//
+//	GPUWORKS_TEST_PERF=1 go test -tags tenantguard -count=1 -v -run '^TestDeleteNodesChunkWithEventsHoldsTheWriterBriefly$' ./internal/server/store/
+//
+// Its rounds are the figures ADR 0104's implementation status records.
+func TestDeleteNodesChunkWithEventsHoldsTheWriterBriefly(t *testing.T) {
+	holdChunks(t, true)
+}
+
+// holdChunks deletes three chunks of NodeReapChunk nodes of the 1000-node
+// fleet, one a round, while heartbeats write, and judges each round:
+// unrecorded as the sweeps delete (DeleteNodes), or withEvents recorded, one
+// event per node (deleteNodes with an Audit), which it checks.
+func holdChunks(t *testing.T, withEvents bool) {
+	t.Helper()
 	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
 		t.Skip("write-lock hold on a database file; set GPUWORKS_TEST_PERF=1 on an idle host to run (full command in the test's doc comment)")
 	}
@@ -106,7 +128,19 @@ func TestDeleteNodesChunkHoldsTheWriterBriefly(t *testing.T) {
 		stop = make(chan struct{})
 		during := heartbeats(stop)
 		time.Sleep(20 * time.Millisecond) // heartbeats are flowing before the chunk starts
-		results, err := s.DeleteNodes(uuidsOf(chunk))
+		var (
+			results []NodeDeleteResult
+			err     error
+			audited Audit
+		)
+		if !withEvents {
+			results, err = s.DeleteNodes(uuidsOf(chunk))
+		} else {
+			audited = testAudit
+			audited.Action, audited.Mark = "nodes.delete", NewAuditMark()
+			results, err = s.deleteNodes(&audited, uuidsOf(chunk), nodeDeleteOptions{by: PlatformProcess})
+			err = s.settleAudit(audited, err)
+		}
 		time.Sleep(20 * time.Millisecond) // and keep flowing after it
 		close(stop)
 		slowest, count := during()
@@ -118,13 +152,16 @@ func TestDeleteNodesChunkHoldsTheWriterBriefly(t *testing.T) {
 				t.Fatalf("round %d: node %s: %v", r+1, res.UUID, res.Err)
 			}
 		}
+		if got := audited.Mark.Committed(); withEvents && got != len(chunk) {
+			t.Fatalf("round %d: %d events committed, want one per node (%d)", r+1, got, len(chunk))
+		}
 		held := holds.take()
 		if len(held) != 1 {
 			t.Fatalf("round %d: %d transactions deleted the chunk, want one", r+1, len(held))
 		}
 		budget := target + baseline
-		t.Logf("round %d: a chunk of %d nodes held the writer %v (target %v); %d heartbeats alongside, slowest %v (budget %v: the target plus %v, the slowest heartbeat alone); race=%v",
-			r+1, len(chunk), held[0], target, count, slowest, budget, baseline, raceDetectorEnabled)
+		t.Logf("round %d (events %t): a chunk of %d nodes held the writer %v (target %v); %d heartbeats alongside, slowest %v (budget %v: the target plus %v, the slowest heartbeat alone); race=%v",
+			r+1, withEvents, len(chunk), held[0], target, count, slowest, budget, baseline, raceDetectorEnabled)
 		if count == 0 {
 			t.Fatalf("round %d: no heartbeat was written alongside the chunk", r+1)
 		}

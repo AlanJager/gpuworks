@@ -220,9 +220,10 @@ func (s *Store) recordAudit(tx *gorm.DB, a Audit, obj AuditObject) error {
 	return nil
 }
 
-// recordAudits appends the ok events of a's write on each of objs, all of
-// one tenant, in tx, the write's own transaction, in a constant number of
-// statements (appendAuditEvents).
+// recordAudits appends the ok events of a's write on each of objs, each in
+// its object's tenant, in tx, the write's own transaction: one read of the
+// chain's head and, for each tenant, one insert per 50 of its objects
+// (appendAuditEvents).
 func (s *Store) recordAudits(tx *gorm.DB, a Audit, objs []AuditObject) error {
 	rows := make([]*AuditEvent, 0, len(objs))
 	at := time.Now().UTC()
@@ -332,6 +333,12 @@ func nodeAuditObject(n *Node) AuditObject {
 		name = n.Hostname
 	}
 	return AuditObject{Kind: AuditObjectNode, ID: n.UUID, Name: name}
+}
+
+// deploymentAuditObject is the deployment ref names as an audit object in
+// the deployment's tenant, named by its name then.
+func deploymentAuditObject(ref DeploymentReference) AuditObject {
+	return AuditObject{Kind: AuditObjectDeployment, ID: AuditObjectID(ref.ID), Name: ref.Name, Tenant: ref.TenantID}
 }
 
 // errUnchanged is what an auditedWrite's write returns when it found

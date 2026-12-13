@@ -292,13 +292,13 @@ func (s *Store) DeleteNodes(uuids []string) ([]NodeDeleteResult, error) {
 	var first error
 	for start := 0; start < len(uuids); start += NodeReapChunk {
 		chunk := uuids[start:min(start+NodeReapChunk, len(uuids))]
-		results, err := s.deleteNodes(chunk, nodeDeleteOptions{by: PlatformProcess})
+		results, err := s.deleteNodes(nil, chunk, nodeDeleteOptions{by: PlatformProcess})
 		if err == nil {
 			out = append(out, results...)
 			continue
 		}
 		for _, uuid := range chunk {
-			one, err := s.deleteNodes([]string{uuid}, nodeDeleteOptions{by: PlatformProcess})
+			one, err := s.deleteNodes(nil, []string{uuid}, nodeDeleteOptions{by: PlatformProcess})
 			if err != nil {
 				first = cmp.Or(first, err)
 				one = []NodeDeleteResult{{UUID: uuid, Err: err}}
@@ -310,18 +310,44 @@ func (s *Store) DeleteNodes(uuids []string) ([]NodeDeleteResult, error) {
 }
 
 // deleteNodes runs deleteNodesTx in one transaction and announces what it
-// deleted once that commits.
-func (s *Store) deleteNodes(uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
+// deleted once that commits. With a, a management write, the transaction
+// also records one event for each node and each deployment it deleted
+// (nodeDeletion.auditObjects); the caller settles a (settleAudit). The
+// internal paths pass nil and record nothing.
+func (s *Store) deleteNodes(a *Audit, uuids []string, opt nodeDeleteOptions) ([]NodeDeleteResult, error) {
 	var gone nodeDeletion
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		gone, err = deleteNodesTx(tx, uuids, opt)
-		return err
+		if gone, err = deleteNodesTx(tx, uuids, opt); err != nil || a == nil {
+			return err
+		}
+		return s.recordAudits(tx, *a, gone.auditObjects())
 	}); err != nil {
 		return nil, err
 	}
 	s.publishNodeDeletion(gone)
 	return gone.results, nil
+}
+
+// auditObjects is what the deletion deleted, as audit objects: each node
+// (platform data), then each deployment that went with them once, in the
+// deployment's own tenant, in the order the results name them (ADR 0104
+// decision 2: one event per object the write changed).
+func (d nodeDeletion) auditObjects() []AuditObject {
+	objs := make([]AuditObject, 0, len(d.nodes)+len(d.deployments))
+	for i := range d.nodes {
+		objs = append(objs, nodeAuditObject(&d.nodes[i]))
+	}
+	seen := make(map[uint]bool, len(d.deployments))
+	for _, r := range d.results {
+		for _, ref := range r.Deployments {
+			if !seen[ref.ID] {
+				seen[ref.ID] = true
+				objs = append(objs, deploymentAuditObject(ref))
+			}
+		}
+	}
+	return objs
 }
 
 // publishNodeDeletion announces a committed node deletion: the deployments
