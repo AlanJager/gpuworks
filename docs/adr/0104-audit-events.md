@@ -145,7 +145,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 实施状态
 
-部分实施（2026-12-10）：第 1、2、5 步已实施，第 3、4、6、7 步部分实施，见列表后的「已实施的部分」。
+部分实施（2026-12-13）：第 1、2、5 步已实施，第 3、4、6、7 步部分实施，见列表后的「已实施的部分」。
 
 本 ADR 不新增表种类，所以不等 ADR 0084 的第 1、2 步；它依赖 ADR 0094 第 1 步的租户句柄（已实施），以及 ADR 0101 为每条核心路由定下的动作。顺序：
 
@@ -159,21 +159,25 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 已实施的部分：
 
-- 第 1 步：迁移 318 建 `audit_events` 与七个索引，同一事务写核心标记 `audit`（版本 1），`compat.CoreMarkers` 认识它；规范编码第 1 版由黄金文件 `store/testdata/audit_encoding_v1.golden` 钉住；唯一的带链插入 `appendAuditEvents`（单行的 `appendAuditEvent` 经它插入）与校验 `VerifyAuditChain`；改动、删除、调换中间一行与回滚的测试；迁移的 schema、幂等、中途失败回滚与不认识标记拒绝启动的测试；查询计划测试。
-- 第 2 步：`store.Audit`、`recordAudit`、请求内的记号（`AuditMark`），api 从 `identity`、路由动作、请求 id、`auth.ProxyTrust.ClientAddr`、`auth.PeerAddr` 与 `identity.credentialRef` 构造它；请求 id 改为 `r<8 位十六进制>-<序号>`，跨重启唯一。
-- 第 3 步（部分）：`TestEveryWriteRouteAppendsAuditEvent` 与封闭清单 `auditNoEffect`、`auditAfterEffect`、`auditRoutesPending`，预算 `audit_routes_pending` 登记在 `scripts/arch-constraints.txt`。在写入的事务里追加的：账号（停用、启用、锁定、解锁、撤销 key、链接与解除外部身份）、平台令牌、API key、租户（建租户与改租户名，平台数据，事件在默认租户里，点名租户的 id 与 slug；建租户时一并建的第一个管理员另一条事件，在新租户里，`TestTenantWritesRecordTheirEvents`）、优先级类、设置（`/settings/{key}`、`/security/settings`、`/branding`、`/data-retention`、存储设置、请求链路导出、MCP 开关）、节点（建、删、改名、标签、调度、重新生成令牌、SSH 凭据、server 拨号地址与 server 地址、卡调度、加速卡厂商、容器运行时、管理网络的角色）、平台 SSH 密钥、拉取设置（登录、代理、源规则、同步组）、Kubernetes 与 Slurm 集群条目、AI 助手的模型服务、镜像版本与系列的修改与删除、存储（建、改、删、节点覆盖、缓存对账）、网络与挂载、模型（注册、快速注册、本地注册、按地址注册、注册目录、改源 id、改推理配置、刷新元数据、取消下载、删除与批量删除）、用户推理模板（导入、复制、删除模板与规格）、云账号、基准测试、agent 升级批次（创建、停止、放行），以及 `POST /api/v1/audit-events/verify`。批量写入（批量删模型、导入模板、批量改管理网络角色、拉取代理与源规则的新顺序）为请求点名的每个对象各记一条事件，同一个事务里写入；一批事件读一次链头，再经每个在场租户的租户句柄插入（`appendAuditEvents`；跨租户句柄不插入，ADR 0094 决策 5），每个租户每 50 行一条插入，共 1 + Σ⌈n_t/50⌉ 条语句（n_t 是租户 t 的事件数；每个租户不超过 50 行时是 1 + T），不随对象数逐条增长（`TestAuditAppendAcrossTenantsReadsTheHeadOnceAndInsertsOncePerTenant`）；一次追加在开发机上占住写连接：20 个租户 200 行 29–30 ms，一个租户 400 行 63–95 ms，一个租户 1000 行 135–168 ms（`TestAuditAppendAcrossTwentyTenantsHoldsTheWriterBriefly`，目标 100 ms；一条插入 50 行，因为插入越大每行越贵：同样 1000 行，每条 500 行时约 400 ms）；读链头与插入都在写事务里，多个写入同时追加也只有一条链（`TestConcurrentAuditAppendsKeepOneChain`）。一次请求分几步的写入是一个事务：存储设置的两个字段一起写或都不写；带着离线节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除，条目与每个节点各一条事件；删节点或删模型时连带删掉的停止的部署各一条事件，在部署的租户里（`TestNodeSetDeletionRecordsEachDeletedResourceInItsTenant`），删存储时连带删掉的模型、删镜像系列时的版本与删最后一个版本时的系列同样各一条（`TestDeletionsRecordTheResourcesTheyTake`），哪些删除连带删掉哪些资源由 `TestEveryDeletionOfAResourceIsListed` 列出并守住，第二个租户的事件插不进去时整个删除回滚（`TestACascadeDeletionRollsBackWhenTheSecondTenantsInsertFails`）；带审计地删一块节点（`NodeReapChunk`，16 个，每个一条事件）占住写连接的时长由 `TestDeleteNodesChunkWithEventsHoldsTheWriterBriefly` 量（`GPUWORKS_TEST_PERF=1`），与量内部清扫的不带审计删除的 `TestDeleteNodesChunkHoldsTheWriterBriefly` 用同一个 1000 节点机群、同一判定（目标 100 ms）：开发机上四次运行共 12 轮，11 轮 26–59 ms，1 轮 199 ms；同一时段不带审计的各轮 28–94 ms，带审计的一块与不带审计的一块占住的时长没有可见差别；把网络批量挂到多个节点是一次写入、一条记网络的事件；给模型注册节点上的目录时，文件行、钉住的提交与从目录补上的元数据在一个事务里写入。`TestWriteRoutesNamingSeveralObjectsCommitOneEventEach` 用多对象、多字段的形式发存储设置、带节点删除 Slurm 条目、连带另一个租户的部署删节点与删模型、把网络挂到多个节点与拉取代理和源规则的新顺序；其余批量写入有单对象的契约用例，批量改管理网络角色另有 `TestManagementRolesBatchAppendsItsEventsInOneBatch`。效果不在核心库里的 75 条路由在 `auditAfterEffect` 里，各写明效果在哪里（对 agent 的 RPC、云厂商与集群、插件宿主、`server.yaml` 与 server 进程、节点或存储上的文件），中间件在效果返回之后、请求结束之前用自己的事务追加 `ok` 或 `failed`；agent 中心开始发送请求的第一个 RPC 或流时在请求上标出「效果已开始」（`store.NoteEffect`），之后这些路由答的 4xx 是效果失败，同样在自己的事务里记为 `failed`，不当作拒绝；处理函数只为检查请求而发的读取放在 `store.EffectPrecondition` 上，不算效果；其他路由的 4xx 一律是拒绝。客户端在答复之前断开的请求记为 `failed`（`REQUEST_ABANDONED`）。其中几条的效果另在核心库里留下一行（扫描标出找不到的模型文件、经 agent 删掉文件之后删掉文件行、删除缓存时各节点报来的缓存行、云账号同步读到的实例行与状态、插件宿主存下的限制覆盖），条目写明。只回 410 的已移除路由与只算预览的两条 agent 升级路由在 `auditNoEffect` 里。其余写路由在 `auditRoutesPending` 里（47 条：部署与实例 30 条，等部署与实例归属租户之后覆盖；云账号的实例 4 条（建、删、开关机、改规格）；批处理 2 条随 `/v1` 批处理一起；镜像目录与官方推理模板的导入和同步 4 条；模型下载、存储导入与驱逐节点上的实例 3 条；主线新加的建账号、重置别人的密码与改角色 4 条），这些路由成功时由中间件经队列补一条路由级事件。`host.accounts` 的各操作带 `store.Audit`，契约测试 `TestHostAccountOperationsAppendAuditEvents`。哨兵值放在查询串、请求头与密钥字段里，断言不出现在任何事件里。未做：上面待覆盖的 47 条、`/v1` 批处理与文件写入的覆盖、打开终端的 `nodes.terminal` 事件，以及机群 churn 用例。
-- 第 4 步（部分）：审计中间件、有上限的队列（每秒至多一批）、按操作者限速、指标 `gpuworks_audit_dropped_total{reason}`；登录、登出、改密码、改自己的显示名（只用于审计的 `auth.display_name`，ADR 0135 决策 5）与登录失败的事件；`seed` 与 `reset_password` 的系统事件；路由级事件的补记。未做：调度中心与 `plugin_maintenance`、`held_actions` 的系统事件。
-- 第 5 步：`audit_days`（默认 180，30 到 1825，`PUT /api/v1/data-retention` 不带时保留当前值）；主节点按批修剪并留锚点；修剪后校验、删改锚点与删掉锚点后第一行的测试；保留状态里的行数与估算大小。
-- 第 6 步（部分）：`GET /api/v1/audit-events`、`GET /api/v1/audit-events/export`、`POST /api/v1/audit-events/verify`；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.Audit`、`WriteAudited`、`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `internal/testenv/extmodule` 的契约测试；`gpuworks audit verify`。扩展 id 不能是核心动作的资源名、`auth` 或 `audit`（`PLUGIN_ID_TAKEN`）。未做：控制台的审计页；插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 按本 ADR 等第一个要用它的包。
-- 第 7 步（部分）：`docs/reference/api.md`、[审计事件](../reference/audit-events.md)（规范编码与导出格式）、CLI 参考、升级说明、[扩展点](../dev/extensions.md)、`CONTEXT.md` 的术语与码的 en/zh 文案。数据保留的字段只在 `docs/reference/api.md` 里列出（`configuration.md` 没有数据保留一节），`audit_days` 写在那里和审计事件参考里。未做：`plugin-protocol.md` 与 `AUDIT_REQUEST_UNKNOWN` 的码和文案，随插件包的审计路由一起加。
-- 已知的缺口与限制：集群里经成员转发的请求，主节点的访问日志另给它一个请求 id，覆盖转发来的 `X-Request-ID`，所以事件的 `request_id` 对得上主节点的访问日志行，对不上转发它的成员的那一行。带着节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除（决策 2），1000 个节点时这个事务在一台用 SQLite 的开发机上占住写连接约 2.5–5.6 秒（量的是不带审计事件的删除），超过 [批量操作](../dev/batch-operations.md#规模) 同步批量 200 条的上限与 100 ms 的写锁目标；另行设计的删除规则将把它换成标记删除，由 Slurm 的清理分块收尾。一个租户里超过约 500 条事件的连带删除，事件的追加本身就占住写连接超过 100 ms：开发机上 600 行 79–114 ms、700 行 103–127 ms、1000 行 135–168 ms（`TestAuditAppendAcrossTwentyTenantsHoldsTheWriterBriefly` 断言 1000 行在 250 ms 以内）；能到这个规模的是带着上千个节点删除 Slurm 条目、选了几百个模型一起删的存储，以及连带很多停止的部署的批量删模型（一次至多 200 个模型，连带的部署不限个数）。把大的连带删除分成多个事务属于另行设计的删除规则，不在本 ADR 的实施里。内部的节点删除还不记事件：Slurm 与 Kubernetes 的清扫、回收，以及 SSH 安装与云账号加节点失败后的回滚经 `DeleteNode`、`DeleteNodes` 删除节点，不带 `store.Audit`（`POST /api/v1/nodes` 记过 `ok` 之后的收回见文末 2026-12-10 的修订）；这些删除不连带删部署（有部署用着的节点留下），所以也没有部署的事件。把它们记为系统事件是以后的改动。
+- 第 1 步：`audit_events` 表与核心标记 `audit`（版本 1）、规范编码第 1 版、唯一的带链追加与链的校验。
+- 第 2 步：管理写入在自己的事务里带上审计的上下文与请求内的记号；请求 id 跨重启唯一。
+- 第 3 步（部分）：核心写路由按组覆盖，路由的契约测试与三份封闭清单（没有效果、效果不在核心库里、待覆盖）守住每一条写路由，待覆盖的路由数只减不增。批量写入为请求点名的每个对象各记一条，删除连带删掉的资源各记一条（见 2026-12-10 的修订），一批事件读一次链头、按租户分批插入，语句数不随对象数逐条增长；一次请求分几步的写入是一个事务。未做：待覆盖的写路由（部署与实例，云账号的实例，`/v1` 批处理，镜像目录与官方推理模板的导入和同步，模型下载、存储导入与驱逐节点上的实例，以及主线新加的建账号、重置别人的密码与改角色），它们成功时由中间件补一条路由级事件；`/v1` 批处理与文件写入；打开终端的 `nodes.terminal` 事件；机群 churn 用例。
+- 第 4 步（部分）：审计中间件、有上限的队列、按操作者限速与丢弃的计数；账号事件（含只用于审计的 `auth.display_name`）与 `seed`、`reset_password` 的系统事件。未做：调度中心与 `plugin_maintenance`、`held_actions` 的系统事件。
+- 第 5 步：`audit_days`（默认 180，30 到 1825），主节点按批修剪并留锚点，修剪之后照样能校验。
+- 第 6 步（部分）：列表、导出与校验三条路由，总线主题 `audit_event`，宿主的审计操作，`gpuworks audit verify`；扩展 id 不能是核心动作的资源名、`auth` 或 `audit`。未做：控制台的审计页；插件包的审计路由，等第一个要用它的包。
+- 第 7 步（部分）：API、[审计事件](../reference/audit-events.md)、CLI、升级与[扩展点](../dev/extensions.md)的文档；`audit_days` 写在 API 参考与审计事件参考里，`configuration.md` 没有数据保留一节。未做：插件协议文档与它的码，随插件包的审计路由一起加。
+- 已知的缺口与限制：
+  - 集群里经成员转发的请求，事件的 `request_id` 对得上主节点的访问日志，对不上转发它的成员的那一行。
+  - 带着节点删除 Slurm 条目是一个事务（决策 2），上千个节点时占住写连接数秒，超过 [批量操作](../dev/batch-operations.md#规模) 的写锁目标；另行设计的删除规则将把它换成标记删除、分块收尾。
+  - 一个租户里超过约 500 条事件的连带删除，事件的追加本身就占住写连接超过 100 ms；批量删模型连带的部署不限个数。把大的连带删除分成多个事务属于删除规则，不在本 ADR 的实施里。
+  - 平台内部的节点删除（Slurm 与 Kubernetes 的清扫、回收，SSH 安装与云账号加节点失败后的回滚）还不记事件，也不连带删部署；记为系统事件是以后的改动。
 
 ## 修订（2026-12-07）：实施时写准的几处
 
 实施时下面几处写得更准，以本节为准：
 
-1. 决策 2 经宿主操作做的核心写入：契约测试 `TestHostAccountOperationsAppendAuditEvents` 断言改了账号的操作恰好一条事件、发现账号已经如所要求的操作没有事件，事件与写入一起回滚。原文的「每个操作恰好一条事件」没有区分后一种：它没有写入，按决策 2 也就没有事件。
-2. 决策 2 内部路径的事务函数：另一个包里的内部路径（控制器、云账号、恢复）要调用的写保持导出、不带 `store.Audit`，管理入口用带 `Audit` 的同名方法（`…Audited`）；这时管理入口选错了方法照样编译，由路由契约测试 `TestEveryWriteRouteAppendsAuditEvent` 发现。原文「少一个参数编译不过」只对同一个包里不导出的事务函数成立。
+1. 决策 2 经宿主操作做的核心写入：改了账号的操作恰好一条事件、发现账号已经如所要求的操作没有事件，事件与写入一起回滚。原文的「每个操作恰好一条事件」没有区分后一种：它没有写入，按决策 2 也就没有事件。
+2. 决策 2 内部路径的事务函数：另一个包里的内部路径（控制器、云账号、恢复）要调用的写保持导出、不带审计上下文，管理入口用带审计上下文的同名方法；这时管理入口选错了方法照样编译，由路由的契约测试发现。原文「少一个参数编译不过」只对同一个包里不导出的事务函数成立。
 3. 决策 2 效果不在核心库里的路由：「效果留下的一行的」是笔误，应为「效果留下的一行」。
 4. 决策 3 效果失败的界线：「效果已经发出之后」改为「开始发出效果之后」，即 server 已经开始向 agent 发送这个请求的第一个 RPC 或流，或者效果的一部分已经做完；相应地，「效果发出之前的拒绝」改为「开始发出效果之前的拒绝」。agent 中心在发送之前就标出效果：发送中途失败的 RPC 也可能已经到了 agent。
 5. 决策 4 `system` 事件的来源 `seed` 另包括启动参数 `--model-endpoint` 在启动时补上的拉取源规则：它与第一个管理员一样，是平台在启动时按操作者给的参数写下的。
@@ -190,27 +194,27 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 修订（2026-12-10）：删除连带删掉的资源各记一条事件
 
-决策 2 说改动多个对象的写入只为请求点名的对象各记一条；删除连带删掉的、另有自己身份的资源（有一种审计对象类型的行）是这一条的例外：每个各记一条事件，在它自己的租户里，与删除同一个事务。今天这些是：随节点或模型删掉的部署、随 Slurm 条目删掉的节点与这些节点的部署、随存储删掉的模型、随镜像系列删掉的版本，以及随最后一个版本删掉的镜像系列。连带删掉的子行仍不记：部署的实例、节点的卡与模型文件行、存储的模型文件、云账号的实例、集群的资源池。账号被停用、锁定、改密码或撤销会话时结束的会话也不另记，账号的事件已经说明；登录时清掉的过期会话本来就已结束。清单由测试 `TestEveryDeletionOfAResourceIsListed` 守住：带 `store.Audit` 的函数删掉一种资源的行而没有列出，测试失败。
+决策 2 说改动多个对象的写入只为请求点名的对象各记一条；删除连带删掉的、另有自己身份的资源（有一种审计对象类型的行）是这一条的例外：每个各记一条事件，在它自己的租户里，与删除同一个事务。今天这些是：随节点或模型删掉的部署、随 Slurm 条目删掉的节点与这些节点的部署、随存储删掉的模型、随镜像系列删掉的版本，以及随最后一个版本删掉的镜像系列。连带删掉的子行仍不记：部署的实例、节点的卡与模型文件行、存储的模型文件、云账号的实例、集群的资源池。账号被停用、锁定、改密码或撤销会话时结束的会话也不另记，账号的事件已经说明；登录时清掉的过期会话本来就已结束。清单由测试守住：一个记事件的删除删掉一种资源的行而没有列出时，测试失败。
 
-这些事件经一次追加写入：读一次链头，每个租户每 50 行一条插入，共 1 + Σ⌈n_t/50⌉ 条语句（n_t 是租户 t 的事件数；每个租户不超过 50 行时是 1 + T），不随资源数逐条增长。
+这些事件经一次追加写入：读一次链头，按租户分批插入，语句数不随资源数逐条增长。
 
 原因：平台管理员删节点时连带删掉了别的租户的停止的部署，只记请求点名的节点，那个租户读不到自己的部署没了。
 
 ## 修订（2026-12-10）：核心路由同样以开始发出效果为界
 
-决策 3 说 `auditAfterEffect` 里的路由在开始发出效果之后答的 4xx 是效果失败，记 `failed`（界线见 2026-12-07 的修订第 4 点）。这条规则同样适用于核心路由：处理函数自己做的、不在核心库里的效果，在开始之前标出效果（`store.NoteEffect`），之后答的 4xx 记 `failed`，`code` 仍是响应里的产品码。今天这样的核心路由是删除节点：经保存的 SSH 凭据卸载 agent 之后，卸载没有得到确认（`NODE_UNINSTALL_UNCONFIRMED`），或者 agent 已经卸掉、删除却因为卸载期间有部署用上了这个节点而被拒绝（`NODE_IN_USE`），都记 `failed`；没有保存的 SSH 凭据（`NODE_DELETE_SSH_REQUIRED`）在主机上什么都没运行之前就拒绝，仍是 `refused`。核心路由在效果之前只为检查请求发给 agent 的读取（存储的探测、模型本地注册前的目录检查、基准测试的外部探测与分词器读取、Kubernetes 节点的选择）在前提上下文（`store.EffectPrecondition`）里发出，不标出效果，之后的拒绝仍是 `refused`。测试：`TestANodeDeletionAfterItsUninstallRanIsFailed` 用重现 `provision.SSHInstaller.UninstallAgent` 成功与各种失败的假 SSH 执行器。
+决策 3 说 `auditAfterEffect` 里的路由在开始发出效果之后答的 4xx 是效果失败，记 `failed`（界线见 2026-12-07 的修订第 4 点）。这条规则同样适用于核心路由：处理函数自己做的、不在核心库里的效果，在开始之前标出效果，之后答的 4xx 记 `failed`，`code` 仍是响应里的产品码。今天这样的核心路由是删除节点：经保存的 SSH 凭据卸载 agent 之后，卸载没有得到确认（`NODE_UNINSTALL_UNCONFIRMED`），或者 agent 已经卸掉、删除却因为卸载期间有部署用上了这个节点而被拒绝（`NODE_IN_USE`），都记 `failed`；没有保存的 SSH 凭据（`NODE_DELETE_SSH_REQUIRED`）在主机上什么都没运行之前就拒绝，仍是 `refused`。核心路由在效果之前只为检查请求发给 agent 的读取（存储的探测、模型本地注册前的目录检查、基准测试的外部探测与分词器读取、Kubernetes 节点的选择）作为效果的前提发出，不标出效果，之后的拒绝仍是 `refused`。
 
 原因：卸载已经在主机上运行，之后的 4xx 不是拒绝：效果可能已经做了一部分，记成 `refused` 会让读事件的人以为主机上什么都没有发生。
 
 ## 修订（2026-12-10）：租户的读取只称别的租户的操作者为平台管理员
 
-决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；按 `actor_user_id` 过滤时点名本租户以外的账号什么都读不到，与点名不存在的账号一样（`store.TenantStore.AuditEventsAsTenant`），否则逐个试用户 id 就能认出是哪位平台管理员；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。测试：`TestATenantReadsAPlatformAdministratorAsSuch`（租户 2 的管理员读平台管理员造成的事件，并按它的用户 id 过滤）。
+决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；按 `actor_user_id` 过滤时点名本租户以外的账号什么都读不到，与点名不存在的账号一样，否则逐个试用户 id 就能认出是哪位平台管理员；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。
 
 原因：租户需要知道改动来自平台一方，这就是问责；平台管理员的账号名、来源地址与会话引用是平台的信息，ADR 0094 不让租户看到别的租户的账号。
 
 ## 修订（2026-12-10）：收回的建节点记一条 `failed`
 
-决策 3 说写入在自己的事务里记 `ok`。`POST /api/v1/nodes` 建了节点、记了 `ok` 之后，保存节点的连接地址（agent 连接 server 的地址、server 拨号的监听与地址）失败时把节点收回并答 500；收回的事务里同时为同一个请求记一条 `failed`，对象是这个节点，码是 `INTERNAL_ERROR`，所以这个请求留下它的 `ok` 与 `failed` 两条事件、没有节点。其余内部的节点删除仍不记事件（见实施状态的已知的缺口）。测试：`TestANodeCreateTakenBackRecordsItsFailure`。
+决策 3 说写入在自己的事务里记 `ok`。`POST /api/v1/nodes` 建了节点、记了 `ok` 之后，保存节点的连接地址（agent 连接 server 的地址、server 拨号的监听与地址）失败时把节点收回并答 500；收回的事务里同时为同一个请求记一条 `failed`，对象是这个节点，码是 `INTERNAL_ERROR`，所以这个请求留下它的 `ok` 与 `failed` 两条事件、没有节点。其余内部的节点删除仍不记事件（见实施状态的已知的缺口）。
 
 原因：只留 `ok` 会让读事件的人以为节点还在；收回与它的事件在一个事务里，要么都在，要么都不在。
 
