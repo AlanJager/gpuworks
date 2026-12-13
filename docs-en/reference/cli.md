@@ -38,6 +38,7 @@ To specify another installation directory, append `--dir /path/to/installation` 
 | | [`expose`](#gpuworks-expose) | Publish a public endpoint for the console | Operators, when the control plane is behind NAT |
 | | [`migrate`](#gpuworks-migrate) | Run migrations and seed the built-in catalog in the specified SQLite database, then exit | Operators/developers, for offline checks or database premigration |
 | | [`reset-password`](#gpuworks-reset-password) | Reset the administrator account password | Operators, when the password is forgotten |
+| | [`audit verify`](#gpuworks-audit-verify) | Recompute the audit events' hash chain and print its head | Operators, to keep the head outside the database now and then, or when the database may have been changed |
 | | [`plugin`](#gpuworks-plugin) | Verify, install, list, enable, disable and uninstall plugin packages, show pushed state, import trust and package indexes, check compatibility before a downgrade, correct the plugin clock and release restriction tables offline | Operators; works with the server stopped; enable, disable, uninstall, clock reset and pstate clear require it |
 | | `version` | Print the version | Anyone |
 | | `edition` | Print the build edition (`community` for the community build); the `version` output does not include it | Anyone; to confirm which build is installed when troubleshooting |
@@ -300,6 +301,20 @@ Reset a user's password by modifying the database directly, without going throug
 - On success, if the `initial-credentials` beside the database records this user, the command tries to delete it, since its password no longer works; a failure only prints a warning and does not affect the reset.
 - On a SQLite main database, run as the operator; `sudo` is not required. If database permissions are insufficient, the operation fails with the database's own permission error. For a replicated database see [Maintenance commands on a replicated database](#副本库上的维护命令): stop the server, and run with `sudo` or as the service account.
 - Do not write passwords or keys to shell history or logs.
+
+## gpuworks audit verify
+
+Recompute the audit events' hash chain row by row in `id` order ([Audit events](audit-events.md#哈希链)), read only.
+
+| Flag | Default | Description |
+|---|---|---|
+| `--data DIR` | As for `reset-password` | Data directory |
+| `--db PATH` | `<data>/gpuworks.db` | Main database path |
+
+- On a SQLite main database it opens the database read only and works with the server running or stopped. A replicated database (a build with the cluster runtime) belongs to one process at a time: like the other maintenance commands, the command works only with the server stopped and is refused while it runs; verify a running server with `POST /api/v1/audit-events/verify`.
+- It reads the core marker `audit` first and refuses with `PLUGIN_STATE_TOO_NEW` when it is newer than this build knows. A database last migrated by a release before audit events reports that it has none and exits non-zero.
+- It verifies from the latest trim anchor (or from the earliest row when there is none) to the chain head. When the chain holds, it prints `checked` (the rows rechecked), `head` (the head's `id` and `hash`, worth keeping outside the database to compare next time), `oldest` (when the oldest remaining row was appended) and `latest_anchor` (when the latest anchor was, to compare with the data retention's `audit_days`), and exits 0.
+- On a break it prints `AUDIT_CHAIN_BROKEN: id=<the first event that does not link>` and exits 1.
 
 ## gpuworks plugin
 
@@ -692,7 +707,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
 
-<!-- translation-source-sha256: 2d4451b1950a507532434a8616c3874860aed563b8018f00e6e77a154906ad02 ## Command Overview -->
+<!-- translation-source-sha256: f6894dd7aaa2e217c69db5e078c917f1afa3cbc5d0a010eebb5d95be7600d759 ## Command Overview -->
 
 <!-- translation-source-sha256: a777464dcaa5ab2e801882ba260ce009faaad87d7306889e1f961d3171182231 ## gpuworks serve -->
 
@@ -713,6 +728,8 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: a7440977cfb6892fcf1580b60c634f6fb932767e4764644dd177eb34ccf4cf05 ## gpuworks migrate -->
 
 <!-- translation-source-sha256: 5c69344d93c43707d42a46ca45c3fe05cdad010c7a4dd439604c40a489990018 ## gpuworks reset-password -->
+
+<!-- translation-source-sha256: 81b0395edbb22142a730c57ea82d92f6fc20803bb449f6c1c22344e909bb35da ## gpuworks audit verify -->
 
 <!-- translation-source-sha256: 8ab3f76bb3608709747109c3fb952e6731feca704604241b677e3f0880f4862a ## gpuworks plugin -->
 

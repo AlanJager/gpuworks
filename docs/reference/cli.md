@@ -38,6 +38,7 @@ gpuworks restarted (systemd)
 | | [`expose`](#gpuworks-expose) | 给控制台发布一个公网入口 | 运维，控制面在 NAT 后面时 |
 | | [`migrate`](#gpuworks-migrate) | 对指定 SQLite 执行迁移和内置目录 seed 后退出 | 运维/开发，离线检查或预迁移数据库 |
 | | [`reset-password`](#gpuworks-reset-password) | 重置管理员账户密码 | 运维，忘记密码时 |
+| | [`audit verify`](#gpuworks-audit-verify) | 重算审计事件的哈希链，打印链头 | 运维，定期把链头记到库外，或怀疑数据库被改过时 |
 | | [`plugin`](#gpuworks-plugin) | 校验、安装、列出、启停、卸载插件包，查看推送状态，导入信任与包索引，降级前检查兼容性，离线校正插件时钟与释放限制表 | 运维，server 停止时也能用；启停、卸载、时钟校正与清除表要求 server 已停止 |
 | | `version` | 打印版本 | 任何人 |
 | | `edition` | 打印构建版本类别（社区版为 `community`）；`version` 的输出不含它 | 任何人；排查时确认装的是哪种构建 |
@@ -300,6 +301,20 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 - 成功后，若数据库旁的 `initial-credentials` 记录的正是该用户，尝试删除它（其中的密码已失效）；删除失败只打告警，不影响重置结果。
 - SQLite 主库：以操作员身份运行、不需要 `sudo`；数据库权限不足时按其自身的权限错误失败。副本库见[副本库上的维护命令](#副本库上的维护命令)：要停服，并以 `sudo` 或服务账户执行。
 - 密码和 key 不要写进 shell history 或日志。
+
+## gpuworks audit verify
+
+按 `id` 逐行重算审计事件的哈希链（[审计事件](audit-events.md#哈希链)），只读。
+
+| flag | 默认值 | 说明 |
+|---|---|---|
+| `--data DIR` | 同 `reset-password` | 数据目录 |
+| `--db PATH` | `<data>/gpuworks.db` | 主库路径 |
+
+- SQLite 主库：以只读方式打开，server 运行或停止时都能用。副本库（带集群运行时的构建）同一时刻只属于一个进程，与其他维护命令一样只在 server 停止时可用，server 运行时拒绝；运行中的校验用 `POST /api/v1/audit-events/verify`。
+- 先读核心标记 `audit`：比本构建认识的版本新时以 `PLUGIN_STATE_TOO_NEW` 拒绝。数据库是加入审计事件之前的版本迁移的，报没有审计事件并以非 0 退出。
+- 从最新的修剪锚点（没有锚点时从最早的一行）起校验到链头。通过时打印 `checked`（校验的行数）、`head`（链头的 `id` 与 `hash`，可以记到库外，下次对照）、`oldest`（最旧的剩余行的时间）与 `latest_anchor`（最新锚点的时间，可以与数据保留的 `audit_days` 对照），退出码 0。
+- 断裂时打印 `AUDIT_CHAIN_BROKEN: id=<第一行对不上的事件>`，退出码 1。
 
 ## gpuworks plugin
 

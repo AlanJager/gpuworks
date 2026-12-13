@@ -1,6 +1,6 @@
 # Audit Events
 
-Audit events answer who did what, in which tenant, to what, and how it ended ([ADR 0104](../adr/0104-audit-events.md)). This page is their reference: what the table records, when, how it is read, the hash chain's canonical encoding and the export format. The routes that read and verify them are in the [REST API](api.md#audit审计事件).
+Audit events answer who did what, in which tenant, to what, and how it ended ([ADR 0104](../adr/0104-audit-events.md)). This page is their reference: what the table records, when, how it is read, the hash chain's canonical encoding and the export format. The routes that read and verify them are in the [REST API](api.md#audit审计事件), and the command-line verification in the [CLI](cli.md#gpuworks-audit-verify).
 
 ## What is recorded
 
@@ -74,7 +74,7 @@ The chain finds changes made without recomputing it: changing, deleting or swapp
 
 An outside tool verifies an export by recomputing each line's `hash` with the encoding above and checking that each line's `prev_hash` is the previous line's `hash`; with the previous export's `to` as the next one's `from`, the next export's first `prev_hash` is the previous export's last `hash`. A tenant's administrator's export holds only the tenant's rows, shaped like the list's items, without the chain columns, and does not verify.
 
-<!-- translation-source-sha256: 797ab6cbe169c4c2390060807e21c67c76f0b62063bcc29686db91d6aeded033 # Audit Events -->
+<!-- translation-source-sha256: 8fca5a642c13f4ab3e150c6b0590fdfb2520f9c423c222e233e9aabc5d8c18ea # Audit Events -->
 
 <!-- translation-source-sha256: 60215ecc003bb40a16d6dcb57c3972a5c57cac487a4e6fbbae1f6560c03de872 ## What is recorded -->
 

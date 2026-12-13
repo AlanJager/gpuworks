@@ -9,6 +9,7 @@
 //	upgrade         replace the installed server with the published release
 //	restart         restart the installed server so server.yaml takes effect
 //	reset-password  change an admin password and remove its second factors
+//	audit verify    recheck the audit events' hash chain
 //	support-bundle  collect diagnostics without the server running
 //	migrate         apply database migrations and exit
 //	plugin          install, verify, enable and uninstall plugin packages; import trust
@@ -62,7 +63,7 @@ func Main(args []string, opt Options) int {
 var builtinCommands = []string{
 	"serve", "version", "-v", "--version", "database-migration", databaseMigrationsCommand, selfinstall.EditionCommand, selfinstall.ConsoleUpgradeProtocolCommand,
 	"install", "upgrade", "uninstall", "restart", "stop", "support-bundle",
-	"reset-password", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
+	"reset-password", "audit", "migrate", "plugin", "expose", experiencelaunch.Command, pluginexec.Command,
 	"help", "-h", "--help",
 }
 
@@ -139,6 +140,8 @@ func Run(log *slog.Logger, args []string, stderr io.Writer, opt Options) int {
 			opt.logFailure(log, "reset password failed", err)
 			return 1
 		}
+	case "audit":
+		return opt.runAudit(log, rest)
 	case "migrate":
 		if err := opt.migrate(log, rest); err != nil && !errors.Is(err, flag.ErrHelp) {
 			opt.logFailure(log, "migration failed", err)
@@ -554,6 +557,7 @@ usage:
                  [--log-level info] [--stall-report-after 3s] [--supervise]
   gpuworks reset-password [--user admin] [--password NEW_PASSWORD] [--data DIR] [--db PATH]
   gpuworks migrate [--data ./data] [--db PATH]
+`+auditUsage+`
   gpuworks support-bundle [--data DIR] [--since 1h | --from T --to T]
                           [--deployments IDS] [--instances UUIDS] [--out PATH]
   gpuworks version`+extraUsage(extra)+`
