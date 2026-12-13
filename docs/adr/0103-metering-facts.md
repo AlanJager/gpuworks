@@ -4,7 +4,7 @@
 
 ## 背景
 
-多个租户共用一台 server 之后（ADR 0094），要能回答「某个租户在某段时间里用了多少卡时、多少 token」，而且答案要能交给扩展去定价、对账或限额。今天两种事实的状况不同：
+在有多个租户共用一台 server 的安装上（ADR 0094），要能回答「某个租户在某段时间里用了多少卡时、多少 token」，而且答案要能交给扩展去定价、对账或限额。今天两种事实的状况不同：
 
 - **token**：主库的 `UsageHourly`、`UsageDaily`（`store/usage_stats.go`），一行是「小时 × key × 用户 × 部署 × 来源」。网关每个结束的请求都交给 `rollup.Requests`，按请求的结束时间归到小时；`app/opsstats.go` 的 `flushUsage` 每分钟取出增量，经 `Store.AddUsage` 在一个事务里加到行上，写失败的增量还回累加器。进程死在两次写出之间，丢的是上次写出之后的那一段（ADR 0055 决策 4）。行上没有租户，ADR 0099 给它加上。
 - **卡时**：只在 `stats.db` 的 `gpu_time_hourly`（小时、部署、卡型、`gpu_seconds`、`whole_gpu_seconds`、`instance_seconds`、`max_instances`，`statsdb/statsdb.go`）。`opsStats.sampleGPUTime` 每分钟读一次 `Store.GPUTimeSnapshot`（持卡实例与在线节点的卡），交给 `rollup.GPUTimes.Sample`，每 5 分钟写到 `stats.db`。它不能当计量依据：
@@ -65,11 +65,11 @@
      1. 新的清单 schema（2），带 `read:<x>_across_tenants` 权限（这里是 `read:usage_across_tenants`，能力 `host.usage`，风险 `high`）与 `host.usage` 读的内容；schema 1 的词汇里 `read:usage` 已有名字（`pkg/extapi/permission.go`），但还没有定义读什么。
      2. 新的发布者证书格式（2），给 `grants` 加 `reads`（特权读，排序的集合），作用与 `grants.tables` 对特权表种类相同（ADR 0071 决策 5）。证书在 `format` 版本之后严格解码（`pkg/extapi/trust.go` 的 `decodeVersioned`），旧的核心遇到更新的格式以 `PLUGIN_SCHEMA_TOO_NEW` 拒绝；所以发布者要继续给旧核心发包，就为跨租户读的包另签一张证书，其余的包仍用格式 1 的证书。
    - 主题 `metering_period`（与 `node_fleet`、`deployment` 一样是一个 snake_case 词；`bus.Event` 只有 `Topic`、`Key` 与 `Reason`）：关闭小时 H 的事务提交之后，对 H 里有 token 或卡时行的每个租户各发一个事件，原因为 `closed`，键里是租户 id 与 H 的 `hour_ms`。只有带类型的读函数 `store.MeteringPeriodChangeOf` 解析这个键（与 `store.NodeFleetChangeOf` 一样），订阅方不解析。H 有哪些租户在关闭时按主键范围查一次，每小时一次，不是每个事件一次。总线会合并事件、重启会丢（`bus/bus.go`），所以主题只是提示：扩展记自己的游标（拷到的最后一个小时），启动时与收到事件时都从游标读到 `closed_through`。schema 1 的插件只能订阅 `node_fleet`，这个主题对插件包的开放随上面推后的一步。
-   - 控制台的用量分析照旧：卡时图读 `stats.db`，token 读主库。租户内谁能读用量由 ADR 0101 的 `usage.read` 决定，不在本 ADR。
+   - 控制台的用量分析照旧：卡时图读 `stats.db`，token 读主库。租户内谁能读用量由 ADR 0101 的 `usage.read` 决定，不在本 ADR。计量事实总按租户记；安装上只有默认租户时，控制台不显示按租户的分解或筛选。
 
 5. **定价、套餐、账单、余额与预付费停机不在核心。** 核心记事实，不给事实标价：没有价格、币种、余额或扣减，没有按金额判断的地方。需要停住工作的预算是一个扩展：它从关闭的周期（加上它自己对开着的小时的估计）算出余量，到了就推一个更低的计数上限（ADR 0102），或者让相关的写入停下等待批准（ADR 0105）。两者都只拒绝新的工作，不中断运行中的实例（ADR 0071 决策 13）。所以从用完到拒绝，至少要一次写出加一次推送（分钟级），余量由扩展自己留。schema 1 里为特权表保留的种类名 `prices`，本 ADR 不给它核心的判断点。
 
-6. **独立存储仍是分析，不是计量。** `ux.db` 抽样、按天整删；`stats.db` 可以关、可以整体重建；两者都不在快照里（ADR 0055 决策 5 对它们的定位不变）。它们的行不进计量读面，归属按 ADR 0099 从部署或 key 推出，只用于按租户显示分析。
+6. **独立存储仍是分析，不是计量。** `ux.db` 抽样、按天整删；`stats.db` 可以关、可以整体重建；两者都不在快照里（ADR 0055 决策 5 对它们的定位不变）。它们的行不进计量读面，归属按 ADR 0099 从部署或 key 推出，只用于显示分析，在有多个租户的安装上按租户显示。
 
 7. **旧版本不在计量数据上运行。** 建 `card_time_*`、`metering_periods` 与 `metering_writers` 的迁移在同一个事务里写核心标记 `metering`（版本 1），本构建认识它（`compat.CoreMarkers`，`internal/server/extpkg/compat/compat.go`）。从 v26.12.0 起不认识它的发布以 `PLUGIN_STATE_TOO_NEW`（标记 `metering`）拒绝启动，机制与 ADR 0094 决策 7.4 的 `tenancy` 相同。旧版本不知道关闭的周期：它按结束时间往小时里加 token，会改已关闭的小时，也不采样卡时、不推进写出者的水位。早于 v26.12.0 的发布不检查标记；降级只走恢复快照（[升级与兼容](../how-to/upgrade-and-compatibility.md#回滚)）。
 
@@ -83,8 +83,8 @@
   3. 记录在热路径上（网关逐请求，ADR 0055 测得每请求约 200 ns、不分配内存；每分钟一次采样），扩展不在其中；读面与主题都不在热路径上。
   4. 不在 GPU 容器或宿主上执行代码，不授予设备。
   5. 不需要真机验证；采样与写出的开销由 fleet 规模用例检查（实施状态第 2 步）。
-  6. 没有扩展时也有用：卡时按租户与账号在主库里，随备份与复制，账号与租户的用量能对上。行为有变化，即使没有安装任何扩展：每个进程每分钟多一个写事务（空增量也写出，决策 2）；卡时即使 `DataRetention.GPUTime` 关着也写进主库与它的备份，这个开关从此只管 `stats.db` 里供分析的那一份；`metering` 标记让 `upgrade --force` 换到不认识它的发布时被拒绝（决策 7）。网关、调度与用量分析页面不变。升级说明见实施状态第 6 步。
-  7. 愿意承担：现在只是编译模块的 Host 方法，带 `internal/testenv/extmodule` 的契约测试；插件包需要时，清单 schema 2 与证书格式 2 只增不改，带黄金文件；第二个使用方是核心自己按租户的用量视图（ADR 0101）。
+  6. 没有扩展时也有用：卡时按租户与账号在主库里，随备份与复制，账号的用量能对上，有多个租户时租户的用量也能对上。行为有变化，即使没有安装任何扩展：每个进程每分钟多一个写事务（空增量也写出，决策 2）；卡时即使 `DataRetention.GPUTime` 关着也写进主库与它的备份，这个开关从此只管 `stats.db` 里供分析的那一份；`metering` 标记让 `upgrade --force` 换到不认识它的发布时被拒绝（决策 7）。网关、调度与用量分析页面不变。升级说明见实施状态第 6 步。
+  7. 愿意承担：现在只是编译模块的 Host 方法，带 `internal/testenv/extmodule` 的契约测试；插件包需要时，清单 schema 2 与证书格式 2 只增不改，带黄金文件；第二个使用方是核心自己的用量视图（ADR 0101），按租户分只在有多个租户的安装上。
 
 ## 取舍
 
