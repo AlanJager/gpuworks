@@ -62,7 +62,7 @@ func TestAgentUpgradeQueueIdempotencyAndCAS(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now().UTC()
 	create := func(key string) (*AgentUpgradeRun, error) {
-		return st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
+		return st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	}
 	r, err := create("first")
 	if err != nil {
@@ -117,7 +117,7 @@ func drainingAttempt(t *testing.T) (*Store, uint) {
 	t.Helper()
 	st := newTestStore(t)
 	now := time.Date(2026, 11, 27, 9, 0, 0, 0, time.UTC)
-	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "drain", RequestFingerprint: "drain", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
+	run, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: "drain", RequestFingerprint: "drain", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -150,7 +150,7 @@ func TestDrainingAttemptHoldsTheSlotAndReturnsToTheQueueOnRestart(t *testing.T) 
 	if err != nil || len(pending) != 1 || pending[0].Phase != "draining" {
 		t.Fatalf("pending=%+v err=%v; want the draining attempt", pending, err)
 	}
-	meanwhile, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "meanwhile", RequestFingerprint: "meanwhile", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n2", Phase: "queued"}}, now)
+	meanwhile, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: "meanwhile", RequestFingerprint: "meanwhile", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n2", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -158,7 +158,7 @@ func TestDrainingAttemptHoldsTheSlotAndReturnsToTheQueueOnRestart(t *testing.T) 
 	if ok, err := st.ClaimAgentUpgrade(other[0].ID, "s", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 1, RunLimit: 1}); err != nil || ok {
 		t.Fatalf("a second node took the only slot while a node drained: %v %v", ok, err)
 	}
-	if err := st.StopAgentUpgrade(meanwhile.ID, now, "admin"); err != nil {
+	if err := st.StopAgentUpgrade(testAudit, meanwhile.ID, now, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	// A finished batch newer than the draining one does not let retention
@@ -227,7 +227,7 @@ func TestRequeueAgentUpgradeDrainClearsTheClaim(t *testing.T) {
 // nothing, and nothing may return it to the queue of a stopped batch.
 func TestStopAgentUpgradeCancelsADrainingAttempt(t *testing.T) {
 	st, runID := drainingAttempt(t)
-	if err := st.StopAgentUpgrade(runID, time.Now().UTC(), "admin"); err != nil {
+	if err := st.StopAgentUpgrade(testAudit, runID, time.Now().UTC(), "admin"); err != nil {
 		t.Fatal(err)
 	}
 	item, err := st.AgentUpgradeItem(runID, "n1")
@@ -248,7 +248,7 @@ func TestStopAgentUpgradeCancelsADrainingAttempt(t *testing.T) {
 func TestAgentUpgradeContinueHandoffIsAtomic(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now().UTC()
-	old, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "old", RequestFingerprint: "old", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
+	old, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: "old", RequestFingerprint: "old", TargetVersion: "target"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -265,7 +265,7 @@ func TestAgentUpgradeContinueHandoffIsAtomic(t *testing.T) {
 		t.Fatal(err)
 	}
 	req := func(key string) (*AgentUpgradeRun, error) {
-		return st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target", SourceRunID: old.ID}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
+		return st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target", SourceRunID: old.ID}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	}
 	if _, err := req("new"); !errors.Is(err, failure) {
 		t.Fatalf("injection=%v", err)
@@ -298,7 +298,7 @@ func TestAgentUpgradeCreationConcurrencyReservesOnlyOneRun(t *testing.T) {
 	results := make(chan error, 8)
 	for i := 0; i < 8; i++ {
 		go func(i int) {
-			_, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: fmt.Sprint(i), RequestFingerprint: fmt.Sprint(i)}, []AgentUpgradeItem{{NodeUUID: fmt.Sprint(i), Phase: "queued"}}, now)
+			_, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: fmt.Sprint(i), RequestFingerprint: fmt.Sprint(i)}, []AgentUpgradeItem{{NodeUUID: fmt.Sprint(i), Phase: "queued"}}, now)
 			results <- err
 		}(i)
 	}
@@ -324,7 +324,7 @@ func TestAgentUpgradeRetentionPreservesUnresolvedReservations(t *testing.T) {
 		if i == 0 {
 			phase = "unconfirmed"
 		}
-		_, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: fmt.Sprint(i), RequestFingerprint: fmt.Sprint(i)}, []AgentUpgradeItem{{NodeUUID: fmt.Sprint(i), Phase: phase, FinishedAt: &now}}, now)
+		_, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: fmt.Sprint(i), RequestFingerprint: fmt.Sprint(i)}, []AgentUpgradeItem{{NodeUUID: fmt.Sprint(i), Phase: phase, FinishedAt: &now}}, now)
 		if err != nil {
 			if i > 0 && errors.Is(err, ErrAgentUpgradeConflict) { // insert completed historical fixtures without bypassing a live operation
 				r := &AgentUpgradeRun{IdempotencyKey: fmt.Sprint(i), RequestFingerprint: fmt.Sprint(i)}
@@ -357,7 +357,7 @@ func TestAgentUpgradeRetentionPreservesUnresolvedReservations(t *testing.T) {
 func TestUnconfirmedAttemptHoldsTheSlotFromHeldSince(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Date(2026, 11, 20, 9, 0, 0, 0, time.UTC)
-	if _, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "u", RequestFingerprint: "u", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "unconfirmed", FinishedAt: &now}}, now); err != nil {
+	if _, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: "u", RequestFingerprint: "u", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n1", Phase: "unconfirmed", FinishedAt: &now}}, now); err != nil {
 		t.Fatal(err)
 	}
 	if h, err := st.AgentUpgradeSlotHolders(now); err != nil || len(h) != 1 || !h[0].HoldsSlot(now) {
@@ -366,7 +366,7 @@ func TestUnconfirmedAttemptHoldsTheSlotFromHeldSince(t *testing.T) {
 	if h, err := st.AgentUpgradeSlotHolders(now.Add(time.Second)); err != nil || len(h) != 0 {
 		t.Fatalf("after its hold: %+v, %v; want free", h, err)
 	}
-	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: "v", RequestFingerprint: "v", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n2", Phase: "queued"}}, now)
+	run, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: "v", RequestFingerprint: "v", TargetVersion: "t"}, []AgentUpgradeItem{{NodeUUID: "n2", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatalf("create within the hold = %v; want it queued", err)
 	}

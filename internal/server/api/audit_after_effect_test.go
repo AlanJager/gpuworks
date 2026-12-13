@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
@@ -152,5 +154,27 @@ func TestAfterEffectOutcomeIsTheEffects(t *testing.T) {
 	got = rig.events()[rig.before:]
 	if len(got) != 1 || got[0].Result != store.AuditResultFailed || deref(got[0].Code) == "" {
 		t.Fatalf("failing restart: want one failed event with a code, got %+v", got)
+	}
+}
+
+// With the agent upgrade service, upgrading one node queues it in a batch:
+// that write records its own event in its transaction, naming the batch,
+// and the middleware adds nothing.
+//
+//	go test -tags tenantguard ./internal/server/api -run TestUpgradingANodeRecordsItsBatch
+func TestUpgradingANodeRecordsItsBatch(t *testing.T) {
+	rig := newAuditRig(t, func(d *Deps) { withAgentUpgrades(t, d) })
+	rec := rig.request(http.MethodPost, "/api/v1/nodes/upgrade-a/upgrade", "")
+	if rec.Code != http.StatusAccepted {
+		t.Fatalf("upgrade = %d %s", rec.Code, rec.Body)
+	}
+	var out struct {
+		RunID uint `json:"run_id"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	rig.st.FlushAuditQueue(context.Background())
+	got := rig.events()[rig.before:]
+	if len(got) != 1 || deref(got[0].ObjectKind) != store.AuditObjectAgentUpgrade || deref(got[0].ObjectID) != fmt.Sprint(out.RunID) {
+		t.Fatalf("events = %+v, want the batch's one", got)
 	}
 }

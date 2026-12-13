@@ -77,6 +77,8 @@ type CreateRequest struct {
 	IdempotencyKey              string
 	SourceRunID                 uint
 	RequestedBy                 string
+	// Audit is who asked for the batch.
+	Audit store.Audit
 }
 
 type Counts struct {

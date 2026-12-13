@@ -22,8 +22,8 @@ func (a agentUpgradeAPI) Preview(ctx context.Context, uuids []string) (dto.Agent
 	p, err := a.service.Preview(ctx, uuids)
 	return toAgentUpgradePreview(p), err
 }
-func (a agentUpgradeAPI) Create(ctx context.Context, req dto.AgentUpgradeCreateRequest, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.Create(ctx, agentupgrade.CreateRequest{NodeUUIDs: req.NodeUUIDs, ExpectedTargetVersion: req.ExpectedTargetVersion, ExpectedManifestFingerprint: req.ExpectedManifestFingerprint, IdempotencyKey: req.IdempotencyKey, SourceRunID: req.SourceRunID, RequestedBy: actor})
+func (a agentUpgradeAPI) Create(ctx context.Context, by store.Audit, req dto.AgentUpgradeCreateRequest, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.Create(ctx, agentupgrade.CreateRequest{NodeUUIDs: req.NodeUUIDs, ExpectedTargetVersion: req.ExpectedTargetVersion, ExpectedManifestFingerprint: req.ExpectedManifestFingerprint, IdempotencyKey: req.IdempotencyKey, SourceRunID: req.SourceRunID, RequestedBy: actor, Audit: by})
 	return toAgentUpgradeRun(v), err
 }
 func (a agentUpgradeAPI) Get(ctx context.Context, id uint) (dto.AgentUpgradeRun, error) {
@@ -50,19 +50,19 @@ func (a agentUpgradeAPI) Items(ctx context.Context, id uint, page, size int, sta
 	}
 	return out, err
 }
-func (a agentUpgradeAPI) Stop(ctx context.Context, id uint, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.Stop(ctx, id, actor)
+func (a agentUpgradeAPI) Stop(ctx context.Context, by store.Audit, id uint, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.Stop(ctx, by, id, actor)
 	return toAgentUpgradeRun(v), err
 }
 func (a agentUpgradeAPI) ContinuePreview(ctx context.Context, id uint) (dto.AgentUpgradePreview, error) {
 	p, err := a.service.ContinuePreview(ctx, id)
 	return toAgentUpgradePreview(p), err
 }
-func (a agentUpgradeAPI) Release(ctx context.Context, id uint, uuid, actor, note string) error {
-	return a.service.Release(ctx, id, uuid, actor, note)
+func (a agentUpgradeAPI) Release(ctx context.Context, by store.Audit, id uint, uuid, actor, note string) error {
+	return a.service.Release(ctx, by, id, uuid, actor, note)
 }
-func (a agentUpgradeAPI) UpgradeNode(ctx context.Context, uuid, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.UpgradeNode(ctx, uuid, actor)
+func (a agentUpgradeAPI) UpgradeNode(ctx context.Context, by store.Audit, uuid, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.UpgradeNode(ctx, by, uuid, actor)
 	return toAgentUpgradeRun(v), err
 }
 func (a agentUpgradeAPI) BeginServerUpgrade() (func(bool), error) {

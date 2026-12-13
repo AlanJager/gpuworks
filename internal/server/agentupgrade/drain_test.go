@@ -393,7 +393,7 @@ func TestAStopWhileDrainingCancelsTheNode(t *testing.T) {
 	looks := 0
 	f.gw.inflight = func([]string) int {
 		if looks++; looks == 2 {
-			if _, err := f.s.Stop(context.Background(), r.Record.ID, "admin"); err != nil {
+			if _, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "admin"); err != nil {
 				t.Fatalf("stop: %v", err)
 			}
 		}
@@ -427,7 +427,7 @@ func TestAStopTheDrainMissedLeavesNothingQueued(t *testing.T) {
 	if claimed, err := f.st.ClaimAgentUpgradeDrain(item.ID, f.now, store.AgentUpgradeSlots{Limit: 1, RunLimit: 1, HeldSince: f.s.heldSince()}); err != nil || !claimed {
 		t.Fatalf("claim the drain: %v, %v", claimed, err)
 	}
-	if _, err := f.s.Stop(context.Background(), r.Record.ID, "admin"); err != nil {
+	if _, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	f.tick(t)

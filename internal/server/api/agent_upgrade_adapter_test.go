@@ -19,8 +19,8 @@ func (a upgradeAPITestAdapter) Preview(ctx context.Context, uuids []string) (dto
 	p, err := a.service.Preview(ctx, uuids)
 	return testAgentUpgradePreview(p), err
 }
-func (a upgradeAPITestAdapter) Create(ctx context.Context, req dto.AgentUpgradeCreateRequest, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.Create(ctx, agentupgrade.CreateRequest{NodeUUIDs: req.NodeUUIDs, ExpectedTargetVersion: req.ExpectedTargetVersion, ExpectedManifestFingerprint: req.ExpectedManifestFingerprint, IdempotencyKey: req.IdempotencyKey, SourceRunID: req.SourceRunID, RequestedBy: actor})
+func (a upgradeAPITestAdapter) Create(ctx context.Context, by store.Audit, req dto.AgentUpgradeCreateRequest, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.Create(ctx, agentupgrade.CreateRequest{NodeUUIDs: req.NodeUUIDs, ExpectedTargetVersion: req.ExpectedTargetVersion, ExpectedManifestFingerprint: req.ExpectedManifestFingerprint, IdempotencyKey: req.IdempotencyKey, SourceRunID: req.SourceRunID, RequestedBy: actor, Audit: by})
 	return testAgentUpgradeRun(v), err
 }
 func (a upgradeAPITestAdapter) Get(ctx context.Context, id uint) (dto.AgentUpgradeRun, error) {
@@ -47,19 +47,19 @@ func (a upgradeAPITestAdapter) Items(ctx context.Context, id uint, page, size in
 	}
 	return out, err
 }
-func (a upgradeAPITestAdapter) Stop(ctx context.Context, id uint, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.Stop(ctx, id, actor)
+func (a upgradeAPITestAdapter) Stop(ctx context.Context, by store.Audit, id uint, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.Stop(ctx, by, id, actor)
 	return testAgentUpgradeRun(v), err
 }
 func (a upgradeAPITestAdapter) ContinuePreview(ctx context.Context, id uint) (dto.AgentUpgradePreview, error) {
 	p, err := a.service.ContinuePreview(ctx, id)
 	return testAgentUpgradePreview(p), err
 }
-func (a upgradeAPITestAdapter) Release(ctx context.Context, id uint, uuid, actor, note string) error {
-	return a.service.Release(ctx, id, uuid, actor, note)
+func (a upgradeAPITestAdapter) Release(ctx context.Context, by store.Audit, id uint, uuid, actor, note string) error {
+	return a.service.Release(ctx, by, id, uuid, actor, note)
 }
-func (a upgradeAPITestAdapter) UpgradeNode(ctx context.Context, uuid, actor string) (dto.AgentUpgradeRun, error) {
-	v, err := a.service.UpgradeNode(ctx, uuid, actor)
+func (a upgradeAPITestAdapter) UpgradeNode(ctx context.Context, by store.Audit, uuid, actor string) (dto.AgentUpgradeRun, error) {
+	v, err := a.service.UpgradeNode(ctx, by, uuid, actor)
 	return testAgentUpgradeRun(v), err
 }
 func (a upgradeAPITestAdapter) BeginServerUpgrade() (func(bool), error) {

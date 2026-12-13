@@ -87,6 +87,7 @@ const (
 	AuditObjectNetwork           = "network"
 	AuditObjectInferenceTemplate = "inference_template"
 	AuditObjectBenchmark         = "benchmark"
+	AuditObjectAgentUpgrade      = "agent_upgrade"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
@@ -97,7 +98,7 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectModel: true, AuditObjectStorage: true, AuditObjectProvider: true, AuditObjectKubeCluster: true,
 	AuditObjectSlurmCluster: true, AuditObjectPlugin: true, AuditObjectPluginOverride: true, AuditObjectPullCredential: true,
 	AuditObjectPullProxy: true, AuditObjectPullRule: true, AuditObjectSyncGroup: true,
-	AuditObjectAIConfig: true, AuditObjectImage: true, AuditObjectImageSeries: true, AuditObjectNetwork: true, AuditObjectInferenceTemplate: true, AuditObjectBenchmark: true,
+	AuditObjectAIConfig: true, AuditObjectImage: true, AuditObjectImageSeries: true, AuditObjectNetwork: true, AuditObjectInferenceTemplate: true, AuditObjectBenchmark: true, AuditObjectAgentUpgrade: true,
 	AuditObjectAuditEvent: true,
 }
 

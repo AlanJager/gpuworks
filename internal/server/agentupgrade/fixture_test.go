@@ -151,7 +151,7 @@ func (f *fixture) create(t *testing.T, key string, uuids []string, source uint) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	r, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: key, RequestedBy: "admin", SourceRunID: source})
+	r, err := f.s.Create(context.Background(), CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: key, RequestedBy: "admin", SourceRunID: source, Audit: testAudit})
 	if err != nil {
 		t.Fatal(err)
 	}

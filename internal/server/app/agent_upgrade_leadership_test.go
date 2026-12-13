@@ -38,7 +38,7 @@ func (r *leaderRuntime) runLeaderTerm(ctx context.Context, _ *App, run func(cont
 func transferringUpgrade(t *testing.T, a *App) uint {
 	t.Helper()
 	now := time.Now().UTC()
-	run, err := a.store.CreateAgentUpgrade(&store.AgentUpgradeRun{IdempotencyKey: "mid-batch", RequestFingerprint: "mid-batch", TargetVersion: version.Version}, []store.AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
+	run, err := a.store.CreateAgentUpgrade(testAudit, &store.AgentUpgradeRun{IdempotencyKey: "mid-batch", RequestFingerprint: "mid-batch", TargetVersion: version.Version}, []store.AgentUpgradeItem{{NodeUUID: "n1", Phase: "queued"}}, now)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -43,7 +43,7 @@ func TestServerUpgradeWaitsForTheHolderReleasedLast(t *testing.T) {
 	set("n1", map[string]any{"phase": "waiting_registration", "started_at": base, "deadline_at": base.Add(10 * time.Minute)})
 	set("n2", map[string]any{"phase": "draining", "started_at": base})
 	set("n3", map[string]any{"phase": "unconfirmed", "started_at": base, "finished_at": base})
-	if err := f.st.StopAgentUpgrade(r.Record.ID, base, "admin"); err != nil {
+	if err := f.st.StopAgentUpgrade(testAudit, r.Record.ID, base, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if i := f.item(t, r.Record.ID, "n2"); i.Phase != "cancelled" {

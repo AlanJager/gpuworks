@@ -19,14 +19,15 @@ import (
 type AgentUpgradeService interface {
 	Fleet(context.Context, []store.Node) (AgentFleetStatus, error)
 	Preview(context.Context, []string) (dto.AgentUpgradePreview, error)
-	Create(context.Context, dto.AgentUpgradeCreateRequest, string) (dto.AgentUpgradeRun, error)
+	// Create, Stop and Release take who asks (ADR 0104 decision 2).
+	Create(context.Context, store.Audit, dto.AgentUpgradeCreateRequest, string) (dto.AgentUpgradeRun, error)
 	List(context.Context, int, int) (dto.AgentUpgradeRunPage, error)
 	Get(context.Context, uint) (dto.AgentUpgradeRun, error)
 	Items(context.Context, uint, int, int, string) (dto.AgentUpgradeItemPage, error)
-	Stop(context.Context, uint, string) (dto.AgentUpgradeRun, error)
+	Stop(context.Context, store.Audit, uint, string) (dto.AgentUpgradeRun, error)
 	ContinuePreview(context.Context, uint) (dto.AgentUpgradePreview, error)
-	Release(context.Context, uint, string, string, string) error
-	UpgradeNode(context.Context, string, string) (dto.AgentUpgradeRun, error)
+	Release(context.Context, store.Audit, uint, string, string, string) error
+	UpgradeNode(context.Context, store.Audit, string, string) (dto.AgentUpgradeRun, error)
 	BeginServerUpgrade() (func(bool), error)
 }
 
@@ -139,7 +140,7 @@ func (a *apiHandlers) createAgentUpgrade(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	run, err := svc.Create(r.Context(), req, a.agentUpgradeActor(r))
+	run, err := svc.Create(r.Context(), a.audit(r), req, a.agentUpgradeActor(r))
 	if err != nil {
 		writeAgentUpgradeError(w, err)
 		return
@@ -218,7 +219,7 @@ func (a *apiHandlers) stopAgentUpgrade(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	run, err := svc.Stop(r.Context(), id, a.agentUpgradeActor(r))
+	run, err := svc.Stop(r.Context(), a.audit(r), id, a.agentUpgradeActor(r))
 	if err != nil {
 		writeAgentUpgradeError(w, err)
 		return
@@ -259,7 +260,7 @@ func (a *apiHandlers) releaseAgentUpgrade(w http.ResponseWriter, r *http.Request
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := svc.Release(r.Context(), id, chi.URLParam(r, "uuid"), a.agentUpgradeActor(r), req.Note); err != nil {
+	if err := svc.Release(r.Context(), a.audit(r), id, chi.URLParam(r, "uuid"), a.agentUpgradeActor(r), req.Note); err != nil {
 		writeAgentUpgradeError(w, err)
 		return
 	}

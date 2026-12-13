@@ -359,7 +359,7 @@ func (a *apiHandlers) updateNodeRuntime(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) upgradeNode(w http.ResponseWriter, r *http.Request) {
 	if a.d.AgentUpgrades.Service != nil {
-		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), chi.URLParam(r, "uuid"), a.agentUpgradeActor(r))
+		run, err := a.d.AgentUpgrades.Service.UpgradeNode(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), a.agentUpgradeActor(r))
 		if err != nil {
 			writeAgentUpgradeError(w, err)
 			return

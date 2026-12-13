@@ -79,7 +79,7 @@ func TestStopCancelsQueueAndKeepsInFlightObserved(t *testing.T) {
 	f := newFixture(t, 2, true)
 	r := f.create(t, "all", nil, 0)
 	f.tick(t)
-	stopped, err := f.s.Stop(context.Background(), r.Record.ID, "admin")
+	stopped, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,7 +116,7 @@ func TestLegacyPinOutlivesFinishedRunAndRefusesChangedTarget(t *testing.T) {
 	if _, handled, err := restarted.DownloadBinary(name); !handled || err == nil {
 		t.Fatalf("changed target served live bytes: %v %v", handled, err)
 	}
-	if err := restarted.Release(context.Background(), r.Record.ID, "n1", "admin", "checked original upgrade process ended"); err != nil {
+	if err := restarted.Release(context.Background(), testAudit, r.Record.ID, "n1", "admin", "checked original upgrade process ended"); err != nil {
 		t.Fatal(err)
 	}
 	if _, handled, err := restarted.DownloadBinary(name); handled || err != nil {
@@ -193,7 +193,7 @@ func TestFixedArtifactsIdempotencyAndTargetChanges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	req := CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "fixed", RequestedBy: "admin"}
+	req := CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "fixed", RequestedBy: "admin", Audit: testAudit}
 	r, err := f.s.Create(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
@@ -211,7 +211,7 @@ func TestFixedArtifactsIdempotencyAndTargetChanges(t *testing.T) {
 	if _, err := f.s.Create(context.Background(), req); err == nil {
 		t.Fatal("changed request reused idempotency key")
 	}
-	if _, err := f.s.Stop(context.Background(), r.Record.ID, "admin"); err != nil {
+	if _, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	req.IdempotencyKey = "stale"
@@ -229,7 +229,7 @@ func TestServerUpgradeGateAndStopAudit(t *testing.T) {
 		t.Fatal(err)
 	}
 	p, _ := f.s.Preview(context.Background(), nil)
-	req := CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "guard"}
+	req := CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "guard", Audit: testAudit}
 	if _, err := f.s.Create(context.Background(), req); err == nil {
 		t.Fatal("create bypassed server upgrade guard")
 	}
@@ -241,11 +241,11 @@ func TestServerUpgradeGateAndStopAudit(t *testing.T) {
 	if _, err := f.s.BeginServerUpgrade(); err == nil {
 		t.Fatal("server upgrade bypassed active Agent run")
 	}
-	if _, err := f.s.Stop(context.Background(), r.Record.ID, "first-admin"); err != nil {
+	if _, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "first-admin"); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(time.Minute)
-	if _, err := f.s.Stop(context.Background(), r.Record.ID, "second-admin"); err != nil {
+	if _, err := f.s.Stop(context.Background(), testAudit, r.Record.ID, "second-admin"); err != nil {
 		t.Fatal(err)
 	}
 	saved, err := f.st.AgentUpgradeRun(r.Record.ID)

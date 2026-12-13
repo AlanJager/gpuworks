@@ -376,7 +376,7 @@ func TestABatchIsRefusedOnlyByAnotherQueue(t *testing.T) {
 	if got := f.inFlight(t, batch.Record.ID); got != "n2,n3" {
 		t.Fatalf("in flight = %q", got)
 	}
-	if _, err := f.s.UpgradeNode(context.Background(), "n5", "admin"); err == nil {
+	if _, err := f.s.UpgradeNode(context.Background(), testAudit, "n5", "admin"); err == nil {
 		t.Fatal("a single-node upgrade was created beside another batch's queue")
 	}
 	f.confirm("n2")
@@ -384,7 +384,7 @@ func TestABatchIsRefusedOnlyByAnotherQueue(t *testing.T) {
 	if got := f.inFlight(t, batch.Record.ID); got != "n3,n4" {
 		t.Fatalf("in flight = %q; want the batch's last node dispatched", got)
 	}
-	single, err := f.s.UpgradeNode(context.Background(), "n5", "admin")
+	single, err := f.s.UpgradeNode(context.Background(), testAudit, "n5", "admin")
 	if err != nil {
 		t.Fatalf("single-node upgrade beside upgrades in flight and no queue = %v", err)
 	}

@@ -199,7 +199,7 @@ func TestServerBuildInfoPreviewUsesOnlyVerifiedCachedMetadata(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	run, err := svc.Create(context.Background(), agentupgrade.CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "build-info-continue", RequestedBy: "admin"})
+	run, err := svc.Create(context.Background(), agentupgrade.CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "build-info-continue", RequestedBy: "admin", Audit: testAudit})
 	if err != nil {
 		t.Fatal(err)
 	}

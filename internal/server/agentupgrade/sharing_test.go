@@ -157,7 +157,7 @@ func TestWaitsGiveOneReasonByPrecedence(t *testing.T) {
 	if _, err := f.st.UpdateAgentUpgradeItem(f.item(t, other.Record.ID, "n1").ID, []string{"succeeded"}, map[string]any{"phase": "waiting_registration", "started_at": f.now}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.StopAgentUpgrade(other.Record.ID, f.now, "admin"); err != nil {
+	if err := f.st.StopAgentUpgrade(testAudit, other.Record.ID, f.now, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	r := f.create(t, "mine", []string{"n3", "n4", "n5"}, 0)

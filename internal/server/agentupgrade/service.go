@@ -227,7 +227,7 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 		}
 		items = append(items, item)
 	}
-	saved, err := s.st.CreateAgentUpgrade(run, items, s.now())
+	saved, err := s.st.CreateAgentUpgrade(req.Audit, run, items, s.now())
 	if errors.Is(err, store.ErrAgentUpgradeRequestChanged) {
 		return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: err.Error()}
 	}
@@ -241,12 +241,13 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 	return s.Get(ctx, saved.ID)
 }
 
-func (s *Service) UpgradeNode(ctx context.Context, uuid, actor string) (RunView, error) {
+// UpgradeNode starts a batch of the one node uuid; a is who asks for it.
+func (s *Service) UpgradeNode(ctx context.Context, a store.Audit, uuid, actor string) (RunView, error) {
 	p, err := s.Preview(ctx, []string{uuid})
 	if err != nil {
 		return RunView{}, err
 	}
-	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor})
+	return s.Create(ctx, CreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: fmt.Sprintf("single-%s-%d", uuid, s.now().UnixNano()), RequestedBy: actor, Audit: a})
 }
 
 // serverUpgradeBlocker is what a server upgrade has to wait for: a queue

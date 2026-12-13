@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/agentupgrade"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
@@ -627,6 +628,23 @@ var auditCases = map[string]auditCase{
 		run := rig.benchmark(t, "done")
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/benchmarks/%d", run.ID), ""), benchmarkObject(run)
 	}},
+	// Agent upgrade batches: named by id.
+	"POST /api/v1/agent-upgrades": {deps: withAgentUpgrades, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/agent-upgrades", rig.agentUpgradeRequest(t))
+		return rec, store.AuditObject{Kind: store.AuditObjectAgentUpgrade, ID: createdID(rec)}
+	}},
+	"POST /api/v1/agent-upgrades/{id}/stop": {deps: withAgentUpgrades, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.agentUpgrade(t)
+		return rig.request(http.MethodPost, "/api/v1/agent-upgrades/"+id+"/stop", ""), store.AuditObject{Kind: store.AuditObjectAgentUpgrade, ID: id}
+	}},
+	"POST /api/v1/agent-upgrades/{id}/items/{uuid}/release": {deps: withAgentUpgrades, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.agentUpgrade(t)
+		if err := rig.st.DB().Model(&store.AgentUpgradeItem{}).Where("node_uuid = ?", "upgrade-a").Update("phase", "unconfirmed").Error; err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPost, "/api/v1/agent-upgrades/"+id+"/items/upgrade-a/release", `{"note":"checked the process ended"}`),
+			store.AuditObject{Kind: store.AuditObjectAgentUpgrade, ID: id}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -1180,4 +1198,56 @@ func withBenchmarkGateway(t *testing.T, d *Deps) {
 	d.Server = StaticServerSettings{Loopback: gateway.URL}
 	// A server-origin run takes only a tokenizer the server keeps.
 	d.Benchmarks.ArtifactDir = benchmarkArtifactDir(t)
+}
+
+// withAgentUpgrades runs the agent upgrade service over two online nodes on
+// an old build, with the target build's binary at hand.
+func withAgentUpgrades(t *testing.T, d *Deps) {
+	tr := &upgradeAPITransport{connections: map[string]agentupgrade.Connection{}}
+	for _, uuid := range []string{"upgrade-a", "upgrade-b"} {
+		if _, err := d.Store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Store.SetNodeAgentInfo(uuid, "old-build", ""); err != nil {
+			t.Fatal(err)
+		}
+		if err := d.Store.UpdateNodeStatus(uuid, proto.NodeStatus{Sys: proto.SysInfo{OS: "linux", Arch: "amd64"}}); err != nil {
+			t.Fatal(err)
+		}
+		tr.connections[uuid] = agentupgrade.Connection{SessionID: "old-" + uuid, Version: "old-build", Caps: []string{proto.CapUpgradePush}, Ready: true}
+	}
+	svc, err := agentupgrade.New(d.Store, agentupgrade.Config{TargetVersion: "target-build", ArtifactDir: t.TempDir(), Transport: tr, Gateway: upgradeAPIGateway{},
+		BinaryAvailable: func(name string) bool { return name == "gpuworks-agent-linux-amd64" },
+		ReadBinary:      func(string) ([]byte, error) { return []byte("verified-build-fixture"), nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.AgentUpgrades = AgentUpgradeHooks{Service: upgradeAPITestAdapter{service: svc}}
+}
+
+// agentUpgradeRequest previews an upgrade of every node and returns the
+// request that starts it.
+func (r *auditRig) agentUpgradeRequest(t *testing.T) string {
+	rec := r.request(http.MethodPost, "/api/v1/agent-upgrades/preview", `{"scope":"all"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("preview = %d %s", rec.Code, rec.Body)
+	}
+	var p dto.AgentUpgradePreview
+	if err := json.Unmarshal(rec.Body.Bytes(), &p); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(dto.AgentUpgradeCreateRequest{NodeUUIDs: p.NodeUUIDs, ExpectedTargetVersion: p.TargetVersion, ExpectedManifestFingerprint: p.ManifestFingerprint, IdempotencyKey: "audit-request"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(b)
+}
+
+// agentUpgrade starts an upgrade batch through the API and returns its id.
+func (r *auditRig) agentUpgrade(t *testing.T) string {
+	rec := r.request(http.MethodPost, "/api/v1/agent-upgrades", r.agentUpgradeRequest(t))
+	if rec.Code/100 != 2 {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	return createdID(rec)
 }

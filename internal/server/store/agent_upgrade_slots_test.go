@@ -18,7 +18,7 @@ func queuedAgentUpgrade(t *testing.T, st *Store, key string, nodes ...string) (u
 	for _, n := range nodes {
 		items = append(items, AgentUpgradeItem{NodeUUID: n, Name: "host-" + n, Phase: "queued"})
 	}
-	run, err := st.CreateAgentUpgrade(&AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, items, time.Now().UTC())
+	run, err := st.CreateAgentUpgrade(testAudit, &AgentUpgradeRun{IdempotencyKey: key, RequestFingerprint: key, TargetVersion: "target"}, items, time.Now().UTC())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAgentUpgradeClaimRefusesANodeWhoseEarlierUpgradeHoldsItsSlot(t *testing
 	if ok, err := st.ClaimAgentUpgrade(ids["n1"], "s1", now, now.Add(time.Minute), AgentUpgradeSlots{Limit: 8, RunLimit: 8}); err != nil || !ok {
 		t.Fatalf("claim = %v, %v", ok, err)
 	}
-	if err := st.StopAgentUpgrade(first, now, "admin"); err != nil {
+	if err := st.StopAgentUpgrade(testAudit, first, now, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.UpdateAgentUpgradeItem(ids["n1"], []string{"transferring"}, map[string]any{"phase": "unconfirmed", "finished_at": now}); err != nil {
@@ -222,7 +222,7 @@ func TestAgentUpgradeRunsWithSuccess(t *testing.T) {
 				t.Fatalf("verify %s = %v, %v", key, ok, err)
 			}
 		}
-		if err := st.StopAgentUpgrade(run, now, "admin"); err != nil {
+		if err := st.StopAgentUpgrade(testAudit, run, now, "admin"); err != nil {
 			t.Fatal(err)
 		}
 		return run

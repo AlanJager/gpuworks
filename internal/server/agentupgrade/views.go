@@ -173,10 +173,11 @@ func (s *Service) queueWaits(shown []store.AgentUpgradeItem) (map[uint]*Wait, er
 	return s.waits(pending, runs)
 }
 
-func (s *Service) Stop(ctx context.Context, id uint, actor string) (RunView, error) {
+// Stop stops batch id; a is who stops it.
+func (s *Service) Stop(ctx context.Context, a store.Audit, id uint, actor string) (RunView, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := s.st.StopAgentUpgrade(id, s.now(), actor); err != nil {
+	if err := s.st.StopAgentUpgrade(a, id, s.now(), actor); err != nil {
 		return RunView{}, err
 	}
 	s.notify()
@@ -210,7 +211,10 @@ func (s *Service) ContinuePreview(ctx context.Context, id uint) (Preview, error)
 	}
 	return p, err
 }
-func (s *Service) Release(ctx context.Context, id uint, uuid, actor, note string) error {
+
+// Release records that an administrator checked how an unconfirmed attempt
+// ended; a is who releases it.
+func (s *Service) Release(ctx context.Context, a store.Audit, id uint, uuid, actor, note string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -226,7 +230,7 @@ func (s *Service) Release(ctx context.Context, id uint, uuid, actor, note string
 	if item.Phase != "unconfirmed" {
 		return &Error{Code: "AGENT_UPGRADE_INVALID_REQUEST", Detail: "only an unconfirmed reservation can be released"}
 	}
-	_, err = s.st.VerifyAgentUpgrade(item.ID, s.now(), actor, "operator_verified", strings.TrimSpace(note))
+	_, err = s.st.ReleaseAgentUpgrade(a, item.ID, s.now(), actor, strings.TrimSpace(note))
 	if err == nil {
 		s.notify()
 	}

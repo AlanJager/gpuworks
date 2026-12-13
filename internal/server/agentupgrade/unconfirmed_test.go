@@ -97,7 +97,7 @@ func TestUnconfirmedAttemptHoldsTheSlotOnlyForAWhile(t *testing.T) {
 	if i := f.item(t, second.Record.ID, "n2"); i.Phase != "queued" {
 		t.Fatalf("n2 took the slot within the hold: %+v", i)
 	}
-	if err := f.st.StopAgentUpgrade(second.Record.ID, f.now, "admin"); err != nil {
+	if err := f.st.StopAgentUpgrade(testAudit, second.Record.ID, f.now, "admin"); err != nil {
 		t.Fatal(err)
 	}
 	f.now = f.now.Add(f.s.cfg.UnconfirmedHold + time.Second)
