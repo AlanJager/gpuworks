@@ -72,6 +72,9 @@ type opsPasses struct {
 	// usageRollupErr and usageRetainErr are the last token usage roll-up's
 	// and retention's, which only the leader runs (runUsageMaintenance).
 	usageRollupErr, usageRetainErr string
+	// auditRetainErr is the last audit event trim's error, on the leader
+	// that ran it.
+	auditRetainErr string
 	// flushRows and flushMS describe the last usage flush, the one whose
 	// size grows with the key x deployment combinations in use.
 	flushRows int

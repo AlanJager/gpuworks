@@ -13,7 +13,7 @@ func TestDataRetentionDefaultsValidationAndSeeding(t *testing.T) {
 		t.Fatal(err)
 	}
 	if def.MetricsHours != 72 || def.LogsHours != 72 || def.RequestLogDays != 7 || def.RequestLogMaxMB != 2048 ||
-		def.UsageHourlyDays != 31 || def.UsageDailyDays != 400 || !def.Quality || !def.GPU || !def.GPUTime {
+		def.UsageHourlyDays != 31 || def.UsageDailyDays != 400 || !def.Quality || !def.GPU || !def.GPUTime || def.AuditDays != 180 {
 		t.Fatalf("defaults = %+v", def)
 	}
 	// A configured retention outside the bounds is brought inside them.
@@ -37,6 +37,8 @@ func TestDataRetentionDefaultsValidationAndSeeding(t *testing.T) {
 		{"stats_daily_days", func(r *DataRetention) { r.StatsHourlyDays, r.StatsDailyDays = 90, 60 }},
 		{"time_zone", func(r *DataRetention) { r.TimeZone = "Mars/Olympus" }},
 		{"time_zone", func(r *DataRetention) { r.TimeZone = "" }},
+		{"audit_days", func(r *DataRetention) { r.AuditDays = 29 }},
+		{"audit_days", func(r *DataRetention) { r.AuditDays = 1826 }},
 	} {
 		r := def
 		tc.mut(&r)
@@ -80,5 +82,20 @@ func TestDataRetentionDefaultsValidationAndSeeding(t *testing.T) {
 	}
 	if st.DataRetention(def) != def {
 		t.Fatal("a broken row was used")
+	}
+}
+
+// A setting stored before audit_days existed reads as the default 180 days,
+// with every other value as stored (ADR 0104 decision 6).
+func TestDataRetentionStoredBeforeAuditDaysKeepsTheDefault(t *testing.T) {
+	st := newTestStore(t)
+	old := `{"metrics_hours":72,"logs_hours":48,"request_log_days":7,"request_log_max_mb":2048,"usage_hourly_days":31,"usage_daily_days":400,` +
+		`"stats_hourly_days":31,"stats_daily_days":400,"quality":true,"gpu":false,"gpu_time":true,"time_zone":"UTC"}`
+	if err := st.SetSetting(SettingDataRetention, old); err != nil {
+		t.Fatal(err)
+	}
+	got, err := st.LoadDataRetention(DefaultDataRetention(time.Hour, "Asia/Shanghai"))
+	if err != nil || got.AuditDays != DefaultAuditDays || got.LogsHours != 48 || got.GPU || got.TimeZone != "UTC" {
+		t.Fatalf("read %+v %v", got, err)
 	}
 }

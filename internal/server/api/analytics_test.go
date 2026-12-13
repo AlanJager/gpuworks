@@ -72,6 +72,11 @@ func (f *fakeAnalytics) KeyUsage(_ context.Context, tenant store.TenantID) (dto.
 
 const retentionBody = `{"metrics_hours":72,"logs_hours":48,"request_log_days":7,"request_log_max_mb":2048,` +
 	`"usage_hourly_days":31,"usage_daily_days":400,"stats_hourly_days":31,"stats_daily_days":400,` +
+	`"quality":true,"gpu":false,"gpu_time":true,"time_zone":"Asia/Shanghai","audit_days":365}`
+
+// retentionBodyBeforeAudit is a write of a client from before audit_days.
+const retentionBodyBeforeAudit = `{"metrics_hours":72,"logs_hours":48,"request_log_days":7,"request_log_max_mb":2048,` +
+	`"usage_hourly_days":31,"usage_daily_days":400,"stats_hourly_days":31,"stats_daily_days":400,` +
 	`"quality":true,"gpu":false,"gpu_time":true,"time_zone":"Asia/Shanghai"}`
 
 func TestDataRetentionRoutes(t *testing.T) {
@@ -116,7 +121,7 @@ func TestDataRetentionRoutes(t *testing.T) {
 	if code != http.StatusOK || len(fake.set) != 1 {
 		t.Fatalf("put = %d %s", code, body)
 	}
-	if got := fake.set[0]; got.LogsHours != 48 || got.GPU || !got.GPUTime || got.TimeZone != "Asia/Shanghai" || got.UsageDailyDays != 400 {
+	if got := fake.set[0]; got.LogsHours != 48 || got.GPU || !got.GPUTime || got.TimeZone != "Asia/Shanghai" || got.UsageDailyDays != 400 || got.AuditDays != 365 {
 		t.Fatalf("decoded = %+v", got)
 	}
 	// The wire form: the value, the bounds and the server's zone.
@@ -127,6 +132,11 @@ func TestDataRetentionRoutes(t *testing.T) {
 	}
 	if code, body := call(http.MethodGet, "/api/v1/data-retention", rig.session, ""); code != http.StatusOK || !strings.Contains(body, `"logs_hours":48`) {
 		t.Fatalf("get = %d %s", code, body)
+	}
+	// audit_days alone may be left out: a client from before it keeps the
+	// value in effect (ADR 0104 decision 6).
+	if code, body := call(http.MethodPut, "/api/v1/data-retention", rig.session, retentionBodyBeforeAudit); code != http.StatusOK || len(fake.set) != 2 || fake.set[1].AuditDays != 365 {
+		t.Fatalf("put without audit_days = %d %s, set %+v", code, body, fake.set)
 	}
 
 	// The setting is replaced whole: a missing, unknown or mistyped value is
@@ -144,7 +154,7 @@ func TestDataRetentionRoutes(t *testing.T) {
 	if code, _ := call(http.MethodPut, "/api/v1/data-retention", rig.session, `not json`); code != http.StatusBadRequest {
 		t.Fatalf("not json = %d", code)
 	}
-	if len(fake.set) != 1 {
+	if len(fake.set) != 2 {
 		t.Fatalf("refused bodies reached the service: %d", len(fake.set))
 	}
 	// The service's validation error names its field.
@@ -162,11 +172,13 @@ func TestDataRetentionRoutes(t *testing.T) {
 		Stores:      []dto.DataRetentionStore{{Kind: "usage", File: "main", HourlyRows: new(int64)}},
 		LiveSinceMS: 5, Backfill: dto.StatisticsBackfill{UsageDone: true, UsageThroughMS: 3},
 		UsageFlush: dto.UsageFlush{AtMS: 9, Rows: 2, MS: 1},
+		Audit:      dto.AuditEventsStatus{Rows: 12, EstimatedBytes: 3400, OldestMS: new(int64)},
 	}
 	code, body = call(http.MethodGet, "/api/v1/data-retention/status", rig.session, "")
 	want := `{"stores":[{"kind":"usage","file":"main","file_bytes":null,"hourly_rows":0,"daily_rows":null,"earliest_ms":null}],` +
 		`"live_since_ms":5,"backfill":{"usage_done":true,"usage_through_ms":3,"quality_done":false,"quality_through_ms":0},` +
-		`"retain":{"at_ms":0},"rollup":{"at_ms":0},"usage_flush":{"at_ms":9,"rows":2,"ms":1}}` + "\n"
+		`"retain":{"at_ms":0},"rollup":{"at_ms":0},"usage_flush":{"at_ms":9,"rows":2,"ms":1},` +
+		`"audit":{"rows":12,"estimated_bytes":3400,"oldest_ms":0}}` + "\n"
 	if code != http.StatusOK || body != want {
 		t.Fatalf("status = %d\n%s\nwant\n%s", code, body, want)
 	}

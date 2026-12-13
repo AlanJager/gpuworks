@@ -458,6 +458,7 @@
     "fileSize": "{{file}} uses {{size}}",
     "rows": "{{hourly}} hourly rows, {{daily}} daily rows",
     "earliest": "available from {{time}}",
+    "auditRows": "{{rows}} events, about {{size}}",
     "requestsNote": "Whichever limit is reached first applies; under heavy traffic the size limit usually comes first. Today's data is never deleted.",
     "serverZone": "{{zone}} (the server's zone)",
     "unit": {
@@ -478,7 +479,8 @@
       "usage_hourly_days": "Token usage by hour",
       "usage_daily_days": "Token usage by day",
       "stats_hourly_days": "Statistics by hour",
-      "stats_daily_days": "Statistics by day"
+      "stats_daily_days": "Statistics by day",
+      "audit_days": "Keep audit events for"
     },
     "switches": {
       "quality": "Service quality: request outcomes, first-token and end-to-end latency",
@@ -508,6 +510,10 @@
       "stats": {
         "title": "Service quality / GPU utilization / GPU hours / scheduling activity",
         "description": "The long-term statistics of usage analytics and scheduling analysis share one retention; the first three can be switched off one by one, and a statistic switched off stops counting and what it has ages out."
+      },
+      "audit": {
+        "title": "Audit events",
+        "description": "The records of management writes, refused writes and sign-ins, linked in a hash chain."
       },
       "zone": {
         "title": "Statistics time zone",

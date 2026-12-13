@@ -15,6 +15,9 @@ type DataRetention struct {
 	GPU             bool   `json:"gpu"`
 	GPUTime         bool   `json:"gpu_time"`
 	TimeZone        string `json:"time_zone"`
+	// AuditDays keeps the audit events (ADR 0104). The only optional field
+	// of a write: left out, the value in effect stays.
+	AuditDays int `json:"audit_days"`
 }
 
 // DataRetentionLimit is the range a numeric value may take.
@@ -71,6 +74,17 @@ type DataRetentionStatus struct {
 	// UsageFlush is the last token usage write: its rows and how long it
 	// took, the cost that grows with the key x deployment combinations used.
 	UsageFlush UsageFlush `json:"usage_flush"`
+	// Audit is what the audit events hold.
+	Audit AuditEventsStatus `json:"audit"`
+}
+
+// AuditEventsStatus is the audit events' share of the main database: how many
+// rows, an estimate of their bytes (the indexes not counted), and when the
+// oldest was appended (Unix ms; null without rows).
+type AuditEventsStatus struct {
+	Rows           int64  `json:"rows"`
+	EstimatedBytes int64  `json:"estimated_bytes"`
+	OldestMS       *int64 `json:"oldest_ms"`
 }
 
 // StatisticsBackfill is how far back the fill reaches (Unix ms) per store.

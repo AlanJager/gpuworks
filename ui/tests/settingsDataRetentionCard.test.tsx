@@ -23,12 +23,12 @@ after(() => closeChannels());
 const value: Retention = {
   metrics_hours: 72, logs_hours: 72, request_log_days: 7, request_log_max_mb: 2048,
   usage_hourly_days: 31, usage_daily_days: 400, stats_hourly_days: 31, stats_daily_days: 400,
-  quality: true, gpu: true, gpu_time: true, time_zone: "Asia/Shanghai",
+  quality: true, gpu: true, gpu_time: true, time_zone: "Asia/Shanghai", audit_days: 180,
 };
 const limits = {
   metrics_hours: { min: 24, max: 720 }, logs_hours: { min: 24, max: 720 }, request_log_days: { min: 1, max: 90 },
   request_log_max_mb: { min: 512, max: 51200 }, usage_hourly_days: { min: 7, max: 93 }, usage_daily_days: { min: 31, max: 1825 },
-  stats_hourly_days: { min: 7, max: 93 }, stats_daily_days: { min: 31, max: 1825 },
+  stats_hourly_days: { min: 7, max: 93 }, stats_daily_days: { min: 31, max: 1825 }, audit_days: { min: 30, max: 1825 },
 };
 const status: Status = {
   stores: [
@@ -39,6 +39,7 @@ const status: Status = {
   ],
   live_since_ms: 1, backfill: { usage_done: true, usage_through_ms: 0, quality_done: true, quality_through_ms: 0 },
   retain: { at_ms: Date.UTC(2026, 9, 22, 12) }, rollup: { at_ms: 0 }, usage_flush: { at_ms: 0, rows: 0, ms: 0 },
+  audit: { rows: 12345, estimated_bytes: 3 * 1024 ** 2, oldest_ms: Date.UTC(2026, 6, 1) },
 };
 
 function setup(load: View | Error = { value, limits, server_time_zone: "Asia/Shanghai" }) {
@@ -133,4 +134,18 @@ test("reset puts the saved values back", async () => {
   await user.type(input, "30");
   await user.click(screen.getByRole("button", { name: d.reset }));
   assert.equal((screen.getByLabelText(d.fields.request_log_days) as HTMLInputElement).value, "7");
+});
+
+test("the audit events' retention is edited with the bounds the server sent, beside what they hold", async () => {
+  const { puts, user } = setup();
+  assert.ok(await screen.findByText(d.groups.audit.title));
+  const input = screen.getByLabelText(d.fields.audit_days) as HTMLInputElement;
+  assert.equal(input.value, "180");
+  assert.ok(screen.getByText(i18n.t("settings:dataRetention.range.days", { min: 30, max: 1825 })));
+  assert.ok(await screen.findByText(i18n.t("settings:dataRetention.auditRows", { rows: (12345).toLocaleString(), size: "3.0 MiB" }), { exact: false }));
+  await user.clear(input);
+  await user.type(input, "365");
+  await user.click(screen.getByRole("button", { name: locale.settings.common.save }));
+  await waitFor(() => assert.equal(puts.length, 1));
+  assert.equal(puts[0].audit_days, 365);
 });

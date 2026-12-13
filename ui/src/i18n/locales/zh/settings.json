@@ -458,6 +458,7 @@
     "fileSize": "{{file}} 占用 {{size}}",
     "rows": "按小时 {{hourly}} 行，按天 {{daily}} 行",
     "earliest": "最早可查 {{time}}",
+    "auditRows": "{{rows}} 条事件，约 {{size}}",
     "requestsNote": "两项哪个先到按哪个清理；流量大时容量上限通常先到。当天的数据不会被清理。",
     "serverZone": "{{zone}}（server 所在时区）",
     "unit": {
@@ -478,7 +479,8 @@
       "usage_hourly_days": "Token 用量按小时保留",
       "usage_daily_days": "Token 用量按天保留",
       "stats_hourly_days": "长期统计按小时保留",
-      "stats_daily_days": "长期统计按天保留"
+      "stats_daily_days": "长期统计按天保留",
+      "audit_days": "审计事件保留天数"
     },
     "switches": {
       "quality": "服务质量：请求结果、首 token 与端到端延迟",
@@ -508,6 +510,10 @@
       "stats": {
         "title": "服务质量 / GPU 利用 / 卡时 / 调度活动",
         "description": "用量分析与调度分析的长期统计，共用一组保留期；前三类可分别关闭，关闭后不再累计，已有数据按保留期清理。"
+      },
+      "audit": {
+        "title": "审计事件",
+        "description": "管理写入、被拒绝的写入与登录的记录，连成一条哈希链。"
       },
       "zone": {
         "title": "统计时区",

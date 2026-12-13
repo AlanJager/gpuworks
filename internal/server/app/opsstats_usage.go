@@ -27,13 +27,14 @@ func (o *opsStats) runUsageMaintenance(ctx context.Context) {
 		if force || o.now().Sub(retained) >= retainEvery {
 			retained = o.now()
 			o.retainUsage(ctx)
+			o.retainAudit(ctx)
 		}
 		select {
 		case <-ctx.Done():
 			// What this term reported is not this member's to report once
 			// another member leads.
 			o.mu.Lock()
-			o.last.usageRollupErr, o.last.usageRetainErr = "", ""
+			o.last.usageRollupErr, o.last.usageRetainErr, o.last.auditRetainErr = "", "", ""
 			o.mu.Unlock()
 			return
 		case <-tick.C:
@@ -92,5 +93,24 @@ func (o *opsStats) retainUsage(ctx context.Context) {
 	}
 	o.mu.Lock()
 	o.last.usageRetainErr = text
+	o.mu.Unlock()
+}
+
+// retainAudit trims the audit events the setting no longer keeps (ADR 0104
+// decision 6). The rows are the cluster's, so only the leader trims; a
+// trim that stops with its term leaves the rest to the next one.
+func (o *opsStats) retainAudit(ctx context.Context) {
+	cutoff := o.now().Add(-time.Duration(o.Retention().AuditDays) * 24 * time.Hour)
+	_, err := o.store.TrimAuditEvents(ctx, cutoff)
+	if ctx.Err() != nil {
+		return
+	}
+	text := ""
+	if err != nil {
+		text = "audit events: " + err.Error()
+		o.log.Warn("audit event retention failed", "err", err)
+	}
+	o.mu.Lock()
+	o.last.auditRetainErr = text
 	o.mu.Unlock()
 }

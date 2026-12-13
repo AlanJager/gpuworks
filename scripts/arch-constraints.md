@@ -676,6 +676,9 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `auth.go` `EnsureAdmin`（c）：启动时判断整台安装有没有任何账号。
 - `audit_chain.go` `readAuditChainHead`（c）：审计事件的带链插入在写事务里读链头（ADR 0104 决策 9）；整台安装只有一条链，链头是全表 `id` 最大的一行，一次按主键的查找。
 - `audit_verify.go` `VerifyAuditChain`（c）：链的校验按 `id` 逐行重算整条链（ADR 0104 决策 10），读每个租户的行；只给平台管理员与 `gpuworks audit verify`。
+- `audit_trim.go` `TrimAuditEvents`（c）：审计事件的保留期修剪按 `id` 从最旧的一行读起（ADR 0104 决策 6），整台安装的维护流程。
+- `audit_trim.go` `trimAuditBatch`（c）：修剪的一批在一个写事务里删掉并追加锚点，读链头以保留它。
+- `audit_trim.go` `AuditEventStats`（c）：保留状态里本表的行数与估算大小，按主键各读最旧与最新一行。
 - `analytics_names.go` `DeploymentNames`（c）：按部署 id 取名字。回答里只出现调用方能点名的名字：钉住的卡与按 trace 查请求先按租户筛出本租户的部署再取名；规划的占卡读出所有租户的不让出者的名字，`HeldRefusal` 在拒绝里去掉别的租户的；其余是平台视图（用量、质量、卡时与 GPU 利用分析的整台安装视图，指标的 `deployment_name` 标签，调度记录）。
 - `api_key_auth.go` `AuthenticateAPIKey`（c）：网关没有任何 key 时的开发策略，在业务写事务里再确认整台安装（所有租户）没有 key。
 - `api_key_auth.go` `HasAnyAPIKeyContext`（c）：整台安装有没有任何 key，决定不带 key 的请求怎样处理。

@@ -19,6 +19,7 @@ const GROUPS: { key: string; fields: NumericField[]; stores: DataRetentionStore[
   { key: "requests", fields: ["request_log_days", "request_log_max_mb"], stores: ["requests"] },
   { key: "usage", fields: ["usage_hourly_days", "usage_daily_days"], stores: ["usage"] },
   { key: "stats", fields: ["stats_hourly_days", "stats_daily_days"], stores: ["quality", "gpu", "gpu_time", "scheduling"] },
+  { key: "audit", fields: ["audit_days"], stores: [] },
 ];
 
 const SWITCHES: { field: "quality" | "gpu" | "gpu_time"; store: DataRetentionStore["kind"] }[] = [
@@ -142,13 +143,16 @@ export default function DataRetentionCard() {
     );
   };
 
+  // secondary is what a store holds, as one muted line.
+  const secondary = (parts: string[]) => <Text type="secondary" style={{ fontSize: 12 }}>{parts.filter(Boolean).join(" · ")}</Text>;
+
   const holding = (s?: DataRetentionStore) => {
     if (!s) return null;
     const parts: string[] = [];
     if (s.file_bytes != null) parts.push(t("dataRetention.fileSize", { file: s.file, size: formatBytes(s.file_bytes) }));
     if (s.hourly_rows != null) parts.push(t("dataRetention.rows", { hourly: s.hourly_rows.toLocaleString(), daily: (s.daily_rows ?? 0).toLocaleString() }));
     if (s.earliest_ms) parts.push(t("dataRetention.earliest", { time: formatTime(new Date(s.earliest_ms).toISOString()) }));
-    return <Text type="secondary" style={{ fontSize: 12 }}>{parts.join(" · ")}</Text>;
+    return secondary(parts);
   };
 
   return (
@@ -180,6 +184,10 @@ export default function DataRetentionCard() {
                 <Form layout="vertical">
                   <Space size={24} wrap align="start">{g.fields.map(field)}</Space>
                 </Form>
+                {g.key === "audit" && status && secondary([
+                  t("dataRetention.auditRows", { rows: status.audit.rows.toLocaleString(), size: formatBytes(status.audit.estimated_bytes) }),
+                  status.audit.oldest_ms ? t("dataRetention.earliest", { time: formatTime(new Date(status.audit.oldest_ms).toISOString()) }) : "",
+                ])}
                 {g.key === "stats" ? (
                   <Space direction="vertical" size={8} style={{ width: "100%" }}>
                     {SWITCHES.map(({ field: f, store: kind }) => (

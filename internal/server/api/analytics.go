@@ -71,7 +71,9 @@ func (a *apiHandlers) putDataRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// The setting is replaced whole: a value left out would silently become
-	// zero or off, so every one must be there and nothing else.
+	// zero or off, so every one must be there and nothing else; audit_days
+	// alone may be left out, keeping the value in effect, so a client that
+	// predates it still saves (ADR 0104 decision 6).
 	body, ok := readJSONBody(w, r, jsonBody{})
 	if !ok {
 		return
@@ -86,10 +88,13 @@ func (a *apiHandlers) putDataRetention(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	for name := range dataRetentionFields() {
-		if _, ok := stated[name]; !ok {
+		if _, ok := stated[name]; !ok && name != optionalRetentionField {
 			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, name+" is required", map[string]any{"field": name, "detail": "required"})
 			return
 		}
+	}
+	if _, ok := stated[optionalRetentionField]; !ok {
+		req.AuditDays = a.d.Analytics.Retention().Value.AuditDays
 	}
 	view, err := a.d.Analytics.SetRetention(req)
 	var invalid *store.DataRetentionError
@@ -115,6 +120,10 @@ func (a *apiHandlers) getDataRetentionStatus(w http.ResponseWriter, r *http.Requ
 	}
 	writeJSON(w, http.StatusOK, status)
 }
+
+// optionalRetentionField is the one field a data retention write may leave
+// out.
+const optionalRetentionField = "audit_days"
 
 // dataRetentionFields are dto.DataRetention's JSON names.
 func dataRetentionFields() map[string]bool {

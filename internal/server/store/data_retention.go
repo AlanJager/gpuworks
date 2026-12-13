@@ -31,6 +31,10 @@ type DataRetention struct {
 	// TimeZone is the IANA zone days are rolled up in; a change applies to
 	// days rolled up after it.
 	TimeZone string `json:"time_zone"`
+	// AuditDays keeps the audit events in the main database (ADR 0104
+	// decision 6). A setting stored before it existed reads as
+	// DefaultAuditDays (LoadDataRetention).
+	AuditDays int `json:"audit_days"`
 }
 
 // DataRetentionLimit is the range a retention value may take.
@@ -47,11 +51,13 @@ var DataRetentionLimits = map[string]DataRetentionLimit{
 	"usage_daily_days":   {31, 1825},
 	"stats_hourly_days":  {7, 93},
 	"stats_daily_days":   {31, 1825},
+	"audit_days":         {30, 1825},
 }
 
 // DefaultDataRetention is what a new installation keeps: metricsRetention for
 // samples and lines (the metrics_retention option, 72h unless configured),
-// 7 days or 2 GiB of requests, 31 days of hours and 400 of days.
+// 7 days or 2 GiB of requests, 31 days of hours and 400 of days, and 180
+// days of audit events.
 func DefaultDataRetention(metricsRetention time.Duration, zone string) DataRetention {
 	hours := int(metricsRetention / time.Hour)
 	limit := DataRetentionLimits["metrics_hours"]
@@ -62,7 +68,8 @@ func DefaultDataRetention(metricsRetention time.Duration, zone string) DataReten
 		UsageHourlyDays: 31, UsageDailyDays: 400,
 		StatsHourlyDays: 31, StatsDailyDays: 400,
 		Quality: true, GPU: true, GPUTime: true,
-		TimeZone: zone,
+		TimeZone:  zone,
+		AuditDays: DefaultAuditDays,
 	}
 }
 
@@ -85,6 +92,7 @@ func (r DataRetention) Validate() error {
 		{"request_log_days", r.RequestLogDays}, {"request_log_max_mb", r.RequestLogMaxMB},
 		{"usage_hourly_days", r.UsageHourlyDays}, {"usage_daily_days", r.UsageDailyDays},
 		{"stats_hourly_days", r.StatsHourlyDays}, {"stats_daily_days", r.StatsDailyDays},
+		{"audit_days", r.AuditDays},
 	} {
 		limit := DataRetentionLimits[v.name]
 		if v.value < limit.Min || v.value > limit.Max {
@@ -135,12 +143,18 @@ func (s *Store) LoadDataRetention(fallback DataRetention) (DataRetention, error)
 
 // DecodeDataRetention reads a stored value of the setting. A broken value is
 // the configuration's (fallback), as before: it is not a failure to read,
-// and the setting page's next save replaces it.
+// and the setting page's next save replaces it. A value saved before the
+// audit events keeps them for the default (DefaultAuditDays).
 func DecodeDataRetention(fallback DataRetention) func(raw string) (DataRetention, error) {
 	return func(raw string) (DataRetention, error) {
 		var out DataRetention
-		if json.Unmarshal([]byte(raw), &out) == nil && out.Validate() == nil {
-			return out, nil
+		if json.Unmarshal([]byte(raw), &out) == nil {
+			if out.AuditDays == 0 {
+				out.AuditDays = DefaultAuditDays
+			}
+			if out.Validate() == nil {
+				return out, nil
+			}
 		}
 		return fallback, nil
 	}

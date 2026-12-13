@@ -12,6 +12,8 @@ export interface DataRetention {
   gpu: boolean;
   gpu_time: boolean;
   time_zone: string;
+  /** How many days of audit events are kept; optional in a write, where leaving it out keeps the value in effect. */
+  audit_days: number;
 }
 
 /** The experience environment beside this server: a separate console holding only simulated data. */
@@ -47,4 +49,6 @@ export interface DataRetentionStatus {
   retain: { at_ms: number; error?: string };
   rollup: { at_ms: number; error?: string };
   usage_flush: { at_ms: number; rows: number; ms: number; error?: string };
+  /** What the audit events hold in the main database: rows, estimated bytes (indexes not counted), oldest row. */
+  audit: { rows: number; estimated_bytes: number; oldest_ms: number | null };
 }
