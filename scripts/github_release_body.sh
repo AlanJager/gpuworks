@@ -4,8 +4,14 @@
 # the archives on GitHub and on the two mainland sources, how to verify
 # and install them, the handbooks and the release commit. The summary is
 # the intro paragraph of docs-en/releases/TAG.md, so the page and the
-# notes say the same thing.
+# notes say the same thing. The intro must not hold relative links: they
+# resolve against the notes page, not this one, so the script refuses them
+# instead of printing a broken link.
 set -eu
+if [ $# -ne 2 ] || [ -z "$1" ] || [ -z "$2" ]; then
+  echo "usage: $0 TAG COMMIT" >&2
+  exit 2
+fi
 tag=$1
 commit=$2
 version=${tag#v}
@@ -18,6 +24,11 @@ test -f "$notes" || { echo "missing $notes" >&2; exit 1; }
 # The intro: the first paragraph after the "Released ..." line.
 intro=$(awk 'NR > 2 && /^## / { exit } NR > 3 && NF { printf "%s%s", sep, $0; sep = " " } NR > 3 && !NF && sep { exit }' "$notes")
 test -n "$intro" || { echo "no intro paragraph in $notes" >&2; exit 1; }
+relative=$(printf '%s' "$intro" | grep -oE '\]\([^)]*\)' | grep -vE '^\]\(https?://' || true)
+if [ -n "$relative" ]; then
+  echo "the intro of $notes has relative links, which break on the release page: $relative" >&2
+  exit 1
+fi
 # The notes say "the upgrade notes below"; on this page they are one link away.
 intro=$(printf '%s' "$intro" | sed 's/the upgrade notes below/the upgrade notes/')
 
