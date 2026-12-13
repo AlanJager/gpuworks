@@ -48,6 +48,11 @@ const (
 	// expired: sessions past their lifetime, swept by a sign-in; nothing
 	// ends that had not ended already.
 	deletesExpired = "expired"
+	// never: the scan reaches the deletion only through an option the
+	// function does not set. UndoNodeCreate calls deleteNodesTx without
+	// withIdleDeployments, which refuses a node a deployment uses rather
+	// than delete the deployment.
+	deletesNever = "never"
 )
 
 // managementDeletions lists every management write (a function that takes
@@ -82,6 +87,7 @@ var managementDeletions = map[string]map[string]string{
 	"Store.RevokeLinkedAccountSessions":       {"ManagementSession": deletesSessions},
 	"Store.SetUserPassword":                   {"ManagementSession": deletesSessions},
 	"Store.SignOut":                           {"ManagementSession": deletesNamed},
+	"Store.UndoNodeCreate":                    {"Node": deletesNamed, "Deployment": deletesNever},
 	"Store.UnlinkIdentity":                    {"UserIdentity": deletesNamed},
 	"Store.deleteNodes":                       {"Node": deletesNamed, "Deployment": deletesRecorded},
 	"TenantStore.DeleteBenchmarkRun":          {"BenchmarkRun": deletesNamed},

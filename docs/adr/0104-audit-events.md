@@ -166,7 +166,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 - 第 5 步：`audit_days`（默认 180，30 到 1825，`PUT /api/v1/data-retention` 不带时保留当前值）；主节点按批修剪并留锚点；修剪后校验、删改锚点与删掉锚点后第一行的测试；保留状态里的行数与估算大小。
 - 第 6 步（部分）：`GET /api/v1/audit-events`、`GET /api/v1/audit-events/export`、`POST /api/v1/audit-events/verify`；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.Audit`、`WriteAudited`、`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `internal/testenv/extmodule` 的契约测试；`gpuworks audit verify`。扩展 id 不能是核心动作的资源名、`auth` 或 `audit`（`PLUGIN_ID_TAKEN`）。未做：控制台的审计页；插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 按本 ADR 等第一个要用它的包。
 - 第 7 步（部分）：`docs/reference/api.md`、[审计事件](../reference/audit-events.md)（规范编码与导出格式）、CLI 参考、升级说明、[扩展点](../dev/extensions.md)、`CONTEXT.md` 的术语与码的 en/zh 文案。数据保留的字段只在 `docs/reference/api.md` 里列出（`configuration.md` 没有数据保留一节），`audit_days` 写在那里和审计事件参考里。未做：`plugin-protocol.md` 与 `AUDIT_REQUEST_UNKNOWN` 的码和文案，随插件包的审计路由一起加。
-- 已知的缺口与限制：集群里经成员转发的请求，主节点的访问日志另给它一个请求 id，覆盖转发来的 `X-Request-ID`，所以事件的 `request_id` 对得上主节点的访问日志行，对不上转发它的成员的那一行。带着节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除（决策 2），1000 个节点时这个事务在一台用 SQLite 的开发机上占住写连接约 2.5–5.6 秒（量的是不带审计事件的删除），超过 [批量操作](../dev/batch-operations.md#规模) 同步批量 200 条的上限与 100 ms 的写锁目标；另行设计的删除规则将把它换成标记删除，由 Slurm 的清理分块收尾。一个租户里超过约 500 条事件的连带删除，事件的追加本身就占住写连接超过 100 ms：开发机上 600 行 79–114 ms、700 行 103–127 ms、1000 行 135–168 ms（`TestAuditAppendAcrossTwentyTenantsHoldsTheWriterBriefly` 断言 1000 行在 250 ms 以内）；能到这个规模的是带着上千个节点删除 Slurm 条目，以及选了几百个模型一起删的存储（批量删模型一次至多 200 个，连同部署至多 400 条）。把大的连带删除分成多个事务属于另行设计的删除规则，不在本 ADR 的实施里。内部的节点删除还不记事件：Slurm 与 Kubernetes 的清扫、回收与加节点失败后的回滚经 `DeleteNode`、`DeleteNodes` 删除节点，不带 `store.Audit`；这些删除不连带删部署（有部署用着的节点留下），所以也没有部署的事件。把它们记为系统事件是以后的改动。
+- 已知的缺口与限制：集群里经成员转发的请求，主节点的访问日志另给它一个请求 id，覆盖转发来的 `X-Request-ID`，所以事件的 `request_id` 对得上主节点的访问日志行，对不上转发它的成员的那一行。带着节点删除 Slurm 条目时，节点、条目与它的令牌在一个事务里删除（决策 2），1000 个节点时这个事务在一台用 SQLite 的开发机上占住写连接约 2.5–5.6 秒（量的是不带审计事件的删除），超过 [批量操作](../dev/batch-operations.md#规模) 同步批量 200 条的上限与 100 ms 的写锁目标；另行设计的删除规则将把它换成标记删除，由 Slurm 的清理分块收尾。一个租户里超过约 500 条事件的连带删除，事件的追加本身就占住写连接超过 100 ms：开发机上 600 行 79–114 ms、700 行 103–127 ms、1000 行 135–168 ms（`TestAuditAppendAcrossTwentyTenantsHoldsTheWriterBriefly` 断言 1000 行在 250 ms 以内）；能到这个规模的是带着上千个节点删除 Slurm 条目，以及选了几百个模型一起删的存储（批量删模型一次至多 200 个，连同部署至多 400 条）。把大的连带删除分成多个事务属于另行设计的删除规则，不在本 ADR 的实施里。内部的节点删除还不记事件：Slurm 与 Kubernetes 的清扫、回收，以及 SSH 安装与云账号加节点失败后的回滚经 `DeleteNode`、`DeleteNodes` 删除节点，不带 `store.Audit`（`POST /api/v1/nodes` 记过 `ok` 之后的收回见文末 2026-12-10 的修订）；这些删除不连带删部署（有部署用着的节点留下），所以也没有部署的事件。把它们记为系统事件是以后的改动。
 
 ## 修订（2026-12-07）：实施时写准的几处
 
@@ -207,3 +207,9 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。测试：`TestATenantReadsAPlatformAdministratorAsSuch`（租户 2 的管理员读平台管理员造成的事件）。
 
 原因：租户需要知道改动来自平台一方，这就是问责；平台管理员的账号名、来源地址与会话引用是平台的信息，ADR 0094 不让租户看到别的租户的账号。
+
+## 修订（2026-12-10）：收回的建节点记一条 `failed`
+
+决策 3 说写入在自己的事务里记 `ok`。`POST /api/v1/nodes` 建了节点、记了 `ok` 之后，保存节点的连接地址（agent 连接 server 的地址、server 拨号的监听与地址）失败时把节点收回并答 500；收回的事务里同时为同一个请求记一条 `failed`，对象是这个节点，码是 `INTERNAL_ERROR`，所以这个请求留下它的 `ok` 与 `failed` 两条事件、没有节点。其余内部的节点删除仍不记事件（见实施状态的已知的缺口）。测试：`TestANodeCreateTakenBackRecordsItsFailure`。
+
+原因：只留 `ok` 会让读事件的人以为节点还在；收回与它的事件在一个事务里，要么都在，要么都不在。

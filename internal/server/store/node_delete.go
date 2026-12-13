@@ -175,3 +175,35 @@ func (s *Store) DeleteNodeAndDeployments(a Audit, uuid string, withIdleDeploymen
 func (s *Store) NodeDeploymentReferences(nodeIDs ...uint) ([]DeploymentReference, error) {
 	return nodeReferences(s.reader(), nodeIDs)
 }
+
+// UndoNodeCreate deletes the node uuid that a's request created, when the
+// create fails after its ok event committed (the node's server address could
+// not be saved), and records that request's failed event on the node, with
+// code, in the same transaction (ADR 0104 decision 3, amended 2026-12-10):
+// the request's events then say the node was made and the create failed,
+// and the deletion, which only takes back the create, has no event of its
+// own. The node never enrolled, so nothing uses it; a node that cannot be
+// deleted keeps its row and records nothing more.
+func (s *Store) UndoNodeCreate(a Audit, uuid, code string) error {
+	var gone nodeDeletion
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		if gone, err = deleteNodesTx(tx, []string{uuid}, nodeDeleteOptions{by: PlatformProcess}); err != nil {
+			return err
+		}
+		if err := gone.results[0].Err; err != nil {
+			return err
+		}
+		row := a.row(nodeAuditObject(&gone.nodes[0]), AuditResultFailed, code)
+		if err := appendAuditEvent(tx, s, row); err != nil {
+			return err
+		}
+		a.Mark.appended(row.TenantID)
+		return nil
+	})
+	if err := s.settleAudit(a, err); err != nil {
+		return err
+	}
+	s.publishNodeDeletion(gone)
+	return nil
+}
