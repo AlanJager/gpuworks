@@ -13,9 +13,10 @@ import (
 // features' availability, the extensions' menu entries the viewer's features
 // leave visible (none for a viewer outside the default tenant, who reaches
 // no extension route, ADR 0101 decision 7), the banners for this viewer,
-// and the core actions the
+// the core actions the
 // viewer may take (its role ceiling less the action restrictions, ADR 0101
-// decision 11).
+// decision 11), and whether the tenants page is offered to it (ADR 0136
+// decision 11.7).
 func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	ext := a.d.Extensions
 	out := dto.ConsoleManifest{Edition: ext.Edition, Features: []dto.ConsoleFeature{}, Nav: []dto.NavContribution{}, Banners: []dto.ConsoleBanner{}, Actions: []string{}, ExperienceAvailable: a.experienceOffered()}
@@ -37,6 +38,7 @@ func (a *apiHandlers) consoleManifest(w http.ResponseWriter, r *http.Request) {
 	}
 	if signedIn {
 		out.Actions = claims.Actions()
+		out.TenantsAvailable = a.tenantsOffered(r.Context(), claims)
 	}
 	for _, b := range ext.Banners {
 		for _, banner := range b.Banners(r.Context(), claims) {

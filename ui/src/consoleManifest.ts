@@ -63,6 +63,10 @@ export interface ConsoleManifest {
   actions: string[];
   // Present (true) when this server offers the experience environment.
   experience_available?: boolean;
+  // Present (true) when the server offers the viewer the tenants page: they
+  // manage tenants and a tenant can be created now or one besides the
+  // default exists. Absent hides the menu entry.
+  tenants_available?: boolean;
 }
 
 // An object rather than bare functions, so tests can replace the request.

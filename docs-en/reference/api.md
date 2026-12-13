@@ -365,6 +365,12 @@ The tenant's fields:
 
 The list's `actions.can_create` says whether `POST /api/v1/tenants` would create a tenant now; when it would not, `create_refusal` is the refusal it would answer, `{code, params?, message}`, and otherwise `null`. The console shows the refusal before anything is submitted.
 
+How many tenants can be created is decided by the tenant capacity an extension pushes (ADR 0136 decision 11.4). While no extension sets a tenant capacity only the default tenant is allowed: creating a tenant answers `409 TENANT_CAPACITY_NOT_SET` (no parameters), and existing tenants are not affected; at a capacity an extension set it answers 409 with the extension's notice as code and parameters. While the server (on a cluster, the leader) has just started serving and has not read the capacity in force back yet, creating a tenant answers `503 TENANT_CAPACITY_NOT_READ` with `Retry-After: 1`, and the list's `create_refusal` is the same.
+
+```json
+{"code":"TENANT_CAPACITY_NOT_SET","error":"a new tenant cannot be created: no extension sets a tenant capacity"}
+```
+
 ```json
 {"items":[{"id":1,"slug":"default","name":"Default","state":"enabled","created_at":"2026-12-10T08:00:00Z","sign_in_path":"/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}},{"id":2,"slug":"acme","name":"Acme","state":"enabled","created_at":"2026-12-10T09:30:00Z","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":false,"can_enable":false}}],"page":1,"page_size":50,"total":2,"actions":{"can_create":true},"create_refusal":null}
 ```
@@ -3235,6 +3241,7 @@ Fields of `GET /api/v1/console/manifest`:
 | `actions[]` | The core [actions](#路由的动作) the caller may perform now, in vocabulary order: its role ceiling less the action restrictions extensions pushed; a platform administrator's are every action. They are there for the console to hide the entries it may not use without a rule of its own; the console does not read them yet |
 | `banners[]` | Notices shown at the top of every page `{id, severity, message, link?, ack_key?}`; `severity` is `info` / `warning` / `danger` (any other value is returned as `info`), and `message` is a product message `{code, params?, message}`; a notice with `ack_key` can be acknowledged by the user, the console remembers the acknowledged keys per user and no longer shows a notice with the same key, and a new key from the source shows it again (`ack_key` is letters, digits and `._:-`, at most 128 characters; one that does not match is not returned) |
 | `experience_available` | Boolean (omitted when `false`); `true` when this server offers the experience environment. Omitted (`false`) on control-plane cluster members or builds without an experience launcher, so the console hides the Settings card without probing `/api/v1/experience` |
+| `tenants_available` | Boolean (omitted when `false`); `true` when the caller has `tenants.manage` and a tenant can be created now or a tenant besides the default exists. The console shows the tenants menu by it; omitted while no extension sets a tenant capacity and only the default tenant exists |
 
 ### Whether GPU capacity is known
 
@@ -3284,7 +3291,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
-<!-- translation-source-sha256: 908139367174de0a3fafb11d9940f3d55a7592c085f2a392ecb72170311d2b25 ## Tenants (Tenants) -->
+<!-- translation-source-sha256: 9e21fd1b81341d986de92b09d84a0ad00656bde039274e98c9e3f9dd32ce0f6b ## Tenants (Tenants) -->
 
 <!-- translation-source-sha256: 2993798ff6636f9f68d568ceeab4d687f0e1a64103eae0a012954479197ede12 ## Nodes (Node Connection) -->
 
@@ -3464,6 +3471,6 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d165e28fac9686bd08a6e4968e9add5a71fd8bf776c2829702a9e1fe306253c2 ## Route and Contract Maintenance -->
 
-<!-- translation-source-sha256: 808de89d6166272589a39ebef2627231767d83ff06727d605a7615062536cb41 ### Console manifest and extension routes -->
+<!-- translation-source-sha256: 06723226348acce3c477b143aefd017285d9d1270c9e43faa2b1e0c0bd22634c ### Console manifest and extension routes -->
 
 <!-- translation-source-sha256: 3b39ae121cdbd7a4964c45d1deacffa4a4772f5ddd32c4530ca202ffcd247aef ### Whether GPU capacity is known -->
