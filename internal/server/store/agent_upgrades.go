@@ -323,7 +323,8 @@ func (s *Store) PauseAgentUpgrade(id uint, reason string) error {
 }
 
 // StopAgentUpgrade stops batch id: its queue is cancelled; a is who stops
-// it.
+// it. Stopping a batch that is stopped already, with nothing left queued,
+// changes nothing and records no event.
 func (s *Store) StopAgentUpgrade(a Audit, id uint, now time.Time, actor string) error {
 	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var run AgentUpgradeRun
@@ -333,15 +334,22 @@ func (s *Store) StopAgentUpgrade(a Audit, id uint, now time.Time, actor string) 
 			}
 			return err
 		}
-		if err := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor}).Error; err != nil {
-			return err
+		stopped := tx.Model(&AgentUpgradeRun{}).Where("id = ? AND stop_requested_at IS NULL", run.ID).Updates(map[string]any{"stop_requested_at": now, "stop_requested_by": actor})
+		if stopped.Error != nil {
+			return stopped.Error
 		}
 		// A draining attempt has dispatched nothing yet: it is cancelled with
 		// the queue, so no later step can return it there under a stopped
 		// batch, and its dispatch, which moves it out of the stage by
 		// compare-and-set, cannot happen.
-		if err := tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil}).Error; err != nil {
-			return err
+		cancelled := tx.Model(&AgentUpgradeItem{}).Where("run_id = ? AND phase IN ?", id, []string{"queued", "draining"}).Updates(map[string]any{"phase": "cancelled", "reason": "stopped", "finished_at": now, "started_at": nil})
+		if cancelled.Error != nil {
+			return cancelled.Error
+		}
+		if stopped.RowsAffected == 0 && cancelled.RowsAffected == 0 {
+			// Stopped already, with nothing left in its queue: nothing
+			// changed, so there is no event.
+			return nil
 		}
 		return s.recordAudit(tx, a, agentUpgradeAuditObject(run.ID))
 	}))

@@ -55,6 +55,7 @@ func (s *Service) AttachNodes(a store.Audit, networkID uint, uuids []string) ([]
 		out = append(out, res)
 	}
 	if len(atts) == 0 {
+		a.NoteUnchanged()
 		return out, nil
 	}
 	// The nodes found are attached in one write, with one event on the
@@ -157,6 +158,7 @@ func (s *Service) EditHCAs(a store.Audit, networkID uint, edit HCAEdit) error {
 			return ErrHCANotOnNode
 		}
 		if contains(r.HCAs, port) {
+			a.NoteUnchanged()
 			return nil
 		}
 		pins[node.ID] = append(append([]string(nil), r.HCAs...), port)

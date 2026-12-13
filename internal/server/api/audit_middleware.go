@@ -23,16 +23,17 @@ import (
 // (REQUEST_ABANDONED), not as the 200 nothing written would mean; a
 // 2xx whose request committed no event of its own (an extension route that
 // appended none, or a core route that forgot, which the contract test
-// catches) gets a route-level ok event. All of them go through the store's
-// bounded queue (Store.QueueAudit): no I/O on the request path. The routes
-// on auditAfterEffect are the exception: their ok or failed event is
-// appended in its own transaction before the request ends
+// catches) gets a route-level ok event, unless its write found nothing to
+// change (store.AuditMark.Unchanged: a repeated cancel, a batch whose every
+// item was refused), which on a core route records nothing. All of them go
+// through the store's bounded queue (Store.QueueAudit): no I/O on the
+// request path. The routes on auditAfterEffect are the exception: their ok
+// or failed event is appended in its own transaction before the request ends
 // (appendAfterEffect), since their effect has no transaction of ours to
 // share and an ok outcome must not be dropped by a full queue; on them a
 // 4xx after the effect was attempted is failed too (audit_effect.go). A
-// request
-// that committed an event of its own (a write, or an effect's ok or failed
-// event) gets nothing more.
+// request that committed an event of its own (a write, or an effect's ok or
+// failed event) gets nothing more.
 
 // auditActionKey carries the action of a compiled extension's route, which
 // the core's table does not know, with the extension's name.
@@ -77,6 +78,16 @@ func auditedAction(r *http.Request) (string, bool) {
 		return "", false
 	}
 	return act.Name(), true
+}
+
+// coreAuditedRoute reports whether r is served by a core route, not by a
+// compiled extension's route or a plugin's (auditedAction).
+func coreAuditedRoute(r *http.Request) bool {
+	if _, ok := r.Context().Value(auditActionKey{}).(auditRouteAction); ok {
+		return false
+	}
+	m := matchedFrom(r)
+	return m == nil || m.route == nil
 }
 
 // auditRequest serves next and records r's outcome when r is an audited
@@ -125,6 +136,12 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		result, code = store.AuditResultFailed, aw.codeOr(status)
 	case status >= 400:
 		result, code = store.AuditResultRefused, aw.codeOr(status)
+	case !afterEffect && audit.Mark.Unchanged() && coreAuditedRoute(r):
+		// The write found nothing to change: there is no write to record.
+		// Only a core route's write paths may say so; an extension's or a
+		// plugin's 2xx records at least its route-level event (ADR 0104
+		// decision 5).
+		return
 	case afterEffect || (status >= 200 && status < 300):
 		result = store.AuditResultOK
 	default:

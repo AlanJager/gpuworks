@@ -112,6 +112,7 @@ func (s *Store) SetStorageSettings(a Audit, change StorageSettingsChange) (Contr
 		writes[SettingStoragePolicy] = string(b)
 	}
 	if len(writes) == 0 {
+		a.NoteUnchanged()
 		return identity, nil
 	}
 	keys := make([]SettingKey, 0, len(writes))

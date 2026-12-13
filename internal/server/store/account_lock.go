@@ -52,10 +52,12 @@ func (t *TenantStore) RevokeUserAPIKeys(a Audit, id uint) (*User, int, error) {
 		if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Pluck("prefix", &prefixes).Error; err != nil {
 			return err
 		}
-		if len(prefixes) > 0 {
-			if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Update("revoked_at", time.Now().UTC()).Error; err != nil {
-				return err
-			}
+		if len(prefixes) == 0 {
+			// No key to revoke: nothing is written, and there is no event.
+			return nil
+		}
+		if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Update("revoked_at", time.Now().UTC()).Error; err != nil {
+			return err
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&out))
 	})

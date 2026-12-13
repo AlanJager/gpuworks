@@ -8,20 +8,30 @@ import (
 
 // SetNodeManagementRolesOff records the roles a node's management network may
 // not carry; the caller passes them validated. Only newly started instances
-// and later syncs see the change. a is who changes them.
+// and later syncs see the change. a is who changes them; the roles the node
+// has already change nothing and have no event, as in the batch.
 func (s *Store) SetNodeManagementRolesOff(a Audit, uuid string, off []string) error {
 	var n Node
 	if err := s.db.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
 		return sessionLookupError(err)
 	}
+	unchanged := false
 	err := s.auditedNodeWrite(&a, &n, func(tx *gorm.DB) error {
+		var cur Node
+		if err := tx.Select("management_roles_off").Where("id = ?", n.ID).Take(&cur).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if sameStringSet(DecodeStringList(cur.ManagementRolesOff), off) {
+			unchanged = true
+			return errUnchanged
+		}
 		res := tx.Model(&Node{}).Where("id = ?", n.ID).Update("management_roles_off", EncodeStringList(off))
 		if res.Error == nil && res.RowsAffected == 0 {
 			return ErrNotFound
 		}
 		return res.Error
 	})
-	if err != nil {
+	if err != nil || unchanged {
 		return err
 	}
 	s.publishNode(uuid, "management_roles")

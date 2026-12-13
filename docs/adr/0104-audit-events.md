@@ -154,3 +154,9 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 5. 保留期：`audit_days`、修剪（分批、上下文结束即停、读走读连接池的测试）与每批的锚点行、保留状态里的行数与大小；契约测试证明修剪之后从最新锚点的校验照样通过，删掉或改掉锚点、或者删掉锚点之后剩下的第一行，都会被发现。
 6. 读取面：租户句柄与 `AuditEventsAcrossTenants`；`GET /api/v1/audit-events`，路由清单黄金文件，字面 wire JSON 的 DTO 测试，覆盖平台管理员、租户管理员、成员（403）、匿名（401）、参数校验、405；控制台的审计页（只展示 server 下发的字段与可用的过滤）；总线主题 `audit_event` 与 `AuditEventChangeOf`；`Host.AuditEvents`、`Host.AuditEventsAcrossTenants` 与 `WriteAudited`，`internal/testenv/extmodule` 的契约测试（不是自己的前缀、没有授予的跨租户读取都被拒绝，租户范围的读取不带链的列，游标不透露 `id`，没有 `audit.read` 的调用方被拒绝）。插件包的 `POST /host/v1/audit` 与 `GET /host/v1/audit` 等第一个要用它的包，届时加对假插件进程的契约测试（另含过期的请求 id）。校验与导出：`gpuworks audit verify`（SQLite 构建上 server 停着与运行时各测一次，副本库构建上 server 运行时由 `server.lock` 拒绝；输出含最旧的剩余行与最新锚点的 `at`）、`POST /api/v1/audit-events/verify`（只给平台管理员，租户管理员 403，分段与游标）、`GET /api/v1/audit-events/export`（平台管理员的导出交给一个独立实现的校验器能通过，跨两段导出首尾相接；租户管理员的列表与导出只含本租户、不带链的列；每次导出与校验各记一条事件）。
 7. 文档：`docs/reference/api.md`（新路由；`PUT /api/v1/data-retention` 多一个可选字段 `audit_days`，不带时保留当前值）、`docs/how-to/upgrade-and-compatibility.md` 的升级说明写明三处行为变化（每个管理写入多一条插入、审计插入失败时写入失败、`audit` 标记拒绝降级到不认识它的发布），CLI 参考里的 `audit` 标记、`configuration.md`（数据保留）、`plugin-protocol.md`、`docs/dev/extensions.md`；`docs/reference/cli.md` 的 `gpuworks audit verify`；导出格式与规范编码写进参考文档；新码 `AUDIT_ACTION_NOT_OWNED`、`AUDIT_REQUEST_UNKNOWN`、`AUDIT_CHAIN_BROKEN` 的 en/zh 文案；`CONTEXT.md` 的术语。
+
+## 修订（2026-12-08）：发现没有要改的写入不记事件
+
+决策 3 第三条（请求内的记号）补充：核心路由的写入发现没有要改的（重复的取消、每一项都被拒绝或已经做过的批量写入），写入路径（Store，或在进入 Store 之前就看出来的处理函数与服务）在记号上标出「没有改动」，中间件不补：没有写入，就没有 `ok` 事件（决策 2）。扩展与插件路由不适用这一条：它们的 2xx 照决策 5 至少有一条事件。批量写入的回答里被拒绝的单项不另记事件。
+
+原因：中间件补记的路由级 `ok` 事件是给没有追加事件的扩展路由、以及忘了记的核心路由（契约测试防住）的；核心路由的写入没有改动时答 2xx，同样拿到了补记，于是有了没有写入的 `ok` 事件，与决策 2 相反。

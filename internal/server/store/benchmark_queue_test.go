@@ -152,7 +152,7 @@ func TestQueuedRunsCancelAndStayUndeletable(t *testing.T) {
 	if n, err := s.InTenant(DefaultTenantID).CountActiveBenchmarkRuns(); err != nil || n != 1 {
 		t.Fatalf("active count %d err %v, want only the pending run", n, err)
 	}
-	if err := s.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, queued.ID, "canceled by user"); err != nil {
+	if _, err := s.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, queued.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if run, _ := s.GetBenchmarkRun(queued.ID); run.State != "canceled" || run.EndedAt == nil {

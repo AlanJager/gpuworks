@@ -1,9 +1,12 @@
 package api
 
 import (
+	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"gorm.io/gorm"
@@ -86,4 +89,31 @@ func TestAWriteThatFailsInItsTransactionIsRecordedFailed(t *testing.T) {
 		failWrites(t, rig.st.DB(), "model_files")
 		failed(t, rig, cancel)
 	})
+}
+
+// A cancel of a benchmark run commits before it asks the agent to stop the
+// execution. When the agent does not confirm, the answer is 503
+// BENCHMARK_CANCEL_UNCONFIRMED and the request keeps the one ok event of the
+// write that happened; the middleware adds no failed event for it.
+//
+//	go test -tags tenantguard ./internal/server/api -run TestACancelWhoseStopIsNotConfirmedKeepsItsOkEvent
+func TestACancelWhoseStopIsNotConfirmedKeepsItsOkEvent(t *testing.T) {
+	rig := newAuditRig(t, func(d *Deps) {
+		d.CallNode = func(context.Context, string, string, any) (json.RawMessage, error) {
+			return nil, errors.New("node not connected: agent-1")
+		}
+	})
+	run, err := rig.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(testAudit, &store.BenchmarkRun{Name: "bench", LoadOrigin: "agent-1", State: "running"}, store.BenchmarkConflictStart)
+	if err != nil {
+		t.Fatal(err)
+	}
+	before := len(rig.flushed())
+	rec := rig.request(http.MethodPost, fmt.Sprintf("/api/v1/benchmarks/%d/cancel", run.ID), "")
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), `"code":"`+ErrorBenchmarkCancelUnconfirmed+`"`) {
+		t.Fatalf("cancel = %d %s, want 503 %s", rec.Code, rec.Body, ErrorBenchmarkCancelUnconfirmed)
+	}
+	got := rig.flushed()[before:]
+	if len(got) != 1 || got[0].Result != store.AuditResultOK || deref(got[0].ObjectKind) != store.AuditObjectBenchmark || deref(got[0].ObjectID) != fmt.Sprint(run.ID) {
+		t.Fatalf("events %+v, want the cancel's one ok event on the run", got)
+	}
 }

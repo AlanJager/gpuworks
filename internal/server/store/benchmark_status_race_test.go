@@ -76,7 +76,7 @@ func TestBenchmarkConcurrentCancelPreservesTerminalStateAndPoint(t *testing.T) {
 				done <- st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: tc.envelope, Point: point})
 			}()
 			waitBenchmarkRunRead(t, read)
-			if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled"); err != nil {
+			if _, err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled"); err != nil {
 				release()
 				t.Fatal(err)
 			}
@@ -142,7 +142,10 @@ func TestBenchmarkConcurrentCompletionWinsStaleCancel(t *testing.T) {
 			defer sub.Close()
 			read, release := pauseBenchmarkRunRead(t, st)
 			done := make(chan error, 1)
-			go func() { done <- st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "stale cancellation") }()
+			go func() {
+				_, err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "stale cancellation")
+				done <- err
+			}()
 			waitBenchmarkRunRead(t, read)
 			err = st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: terminal, Message: "original terminal reason", StopReason: proto.BenchmarkStopGridExhausted, Point: json.RawMessage(`{"seq":1,"state":"done","success":1,"output_tput":2}`)})
 			if err != nil {

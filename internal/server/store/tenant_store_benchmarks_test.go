@@ -78,7 +78,7 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 		if err := c.h.UpsertBenchmarkPoint(&BenchmarkPoint{RunID: c.other.ID, Seq: 2}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d writes a point of the other tenant's run: %v", tenant, err)
 		}
-		if err := c.h.CancelBenchmarkRun(testAudit, c.other.ID, "canceled by user"); !errors.Is(err, ErrNotFound) {
+		if _, err := c.h.CancelBenchmarkRun(testAudit, c.other.ID, "canceled by user"); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d cancels the other tenant's run: %v", tenant, err)
 		}
 		if err := c.h.DeleteBenchmarkRun(testAudit, c.other.ID); !errors.Is(err, ErrNotFound) {
@@ -107,7 +107,7 @@ func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 	if open, err := st.ActiveBenchmarkRuns(); err != nil || len(open) != 2 {
 		t.Fatalf("open runs across tenants = %+v (%v), want both", open, err)
 	}
-	if err := second.CancelBenchmarkRun(testAudit, theirs.ID, "canceled by user"); err != nil {
+	if _, err := second.CancelBenchmarkRun(testAudit, theirs.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if err := second.DeleteBenchmarkRun(testAudit, theirs.ID); err != nil {

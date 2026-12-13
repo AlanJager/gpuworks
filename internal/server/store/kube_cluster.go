@@ -322,8 +322,12 @@ func (s *Store) RevokeKubeCluster(a Audit, uuid string) error {
 			return AuditObject{}, err
 		}
 		id = c.ID
-		err := tx.Model(&KubeCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now).Error
-		return kubeClusterAuditObject(c), err
+		res := tx.Model(&KubeCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now)
+		if res.Error == nil && res.RowsAffected == 0 {
+			// Revoked already: nothing changes, and there is no event.
+			return AuditObject{}, errUnchanged
+		}
+		return kubeClusterAuditObject(c), res.Error
 	})
 	if err == nil && id != 0 {
 		s.clearCrossSourceConflictCluster(id)

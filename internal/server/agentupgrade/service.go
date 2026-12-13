@@ -201,6 +201,9 @@ func (s *Service) Create(ctx context.Context, req CreateRequest) (RunView, error
 			if r.RequestFingerprint != requestFingerprint {
 				return RunView{}, &Error{Code: "AGENT_UPGRADE_REQUEST_CHANGED", Detail: store.ErrAgentUpgradeRequestChanged.Error()}
 			}
+			// The same request again: the batch it started is answered,
+			// nothing is written and there is no event.
+			req.Audit.NoteUnchanged()
 			return s.Get(ctx, r.ID)
 		}
 	}

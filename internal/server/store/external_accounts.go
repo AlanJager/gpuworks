@@ -162,6 +162,11 @@ func (t *TenantStore) RenameLinkedAccount(a Audit, source, subject, username str
 		if err != nil {
 			return err
 		}
+		if u.Username == username {
+			// The name it has already: nothing changes, and there is no event.
+			out = u
+			return nil
+		}
 		var n int64
 		if err := t.users(tx).Where("username = ? AND id <> ?", username, u.ID).Count(&n).Error; err != nil {
 			return err
@@ -176,8 +181,11 @@ func (t *TenantStore) RenameLinkedAccount(a Audit, source, subject, username str
 			return err
 		}
 		u.Username = username
+		if err := t.s.recordAudit(tx, a, userAuditObject(u)); err != nil {
+			return err
+		}
 		out = u
-		return t.s.recordAudit(tx, a, userAuditObject(u))
+		return nil
 	})
 	return out, t.s.settleAudit(a, err)
 }
@@ -252,7 +260,9 @@ func (t *TenantStore) changeLinkedAccount(a Audit, source, subject string, write
 			return err
 		}
 		out = u
-		if change, err = write(tx, u); err != nil {
+		// A write that finds the account as asked changes nothing and has
+		// no event, as on the administrator's route (changeUser).
+		if change, err = write(tx, u); err != nil || !change.wrote {
 			return err
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(u))
@@ -285,6 +295,10 @@ func (t *TenantStore) RevokeLinkedAccountSessions(a Audit, source, subject strin
 		out = u
 		if err := t.sessions(tx).Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 			return err
+		}
+		if len(sessions) == 0 {
+			// No session to end: nothing changes, and there is no event.
+			return nil
 		}
 		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
 			return err

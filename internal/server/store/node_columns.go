@@ -1,6 +1,10 @@
 package store
 
-import "gorm.io/gorm"
+import (
+	"errors"
+
+	"gorm.io/gorm"
+)
 
 // setNodeColumn writes one column of node uuid, with a's event on the node
 // in the same transaction when a is not nil, and announces the change under
@@ -28,10 +32,13 @@ func (s *Store) setNodeColumn(a *Audit, uuid, column string, value any) error {
 }
 
 // auditedNodeWrite runs write in one transaction, with a's event on node n
-// appended in it when a is not nil.
+// appended in it when a is not nil. A write that returns errUnchanged
+// commits with no event.
 func (s *Store) auditedNodeWrite(a *Audit, n *Node, write func(tx *gorm.DB) error) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := write(tx); err != nil || a == nil {
+		if err := write(tx); errors.Is(err, errUnchanged) {
+			return nil
+		} else if err != nil || a == nil {
 			return err
 		}
 		return s.recordAudit(tx, *a, nodeAuditObject(n))

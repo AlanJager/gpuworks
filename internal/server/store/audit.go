@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"sync"
 	"time"
@@ -115,13 +116,15 @@ func AuditObjectID(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 // transaction that appended an event committed. After a write route answered
 // 2xx, a mark without an event means the write path appended none; the
 // middleware then appends a route-level event so the write is not without
-// one (ADR 0104 decision 3). It also keeps the tenants of the events not yet
+// one (ADR 0104 decision 3), unless the mark says the write found nothing
+// to change (Unchanged). It also keeps the tenants of the events not yet
 // committed, so the store announces each on the bus once they are
 // (AuditEventTopic).
 type AuditMark struct {
 	mu        sync.Mutex
 	pending   []TenantID
 	committed int
+	unchanged bool
 }
 
 // NewAuditMark is the mark of a new request.
@@ -137,6 +140,30 @@ func (m *AuditMark) Committed() int {
 	return m.committed
 }
 
+// Unchanged reports that an audited write of the request committed without
+// an event, or returned before writing, because it found nothing to change
+// (a repeated cancel, a batch whose every item was refused): there is no
+// write to record (ADR 0104 decision 2).
+func (m *AuditMark) Unchanged() bool {
+	if m == nil {
+		return false
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.unchanged
+}
+
+// NoteUnchanged marks a's request as having found nothing to change, for a
+// write path that returns before its transaction (Unchanged).
+func (a Audit) NoteUnchanged() {
+	if a.Mark == nil {
+		return
+	}
+	a.Mark.mu.Lock()
+	a.Mark.unchanged = true
+	a.Mark.mu.Unlock()
+}
+
 func (m *AuditMark) appended(tenant TenantID) {
 	if m == nil {
 		return
@@ -148,7 +175,8 @@ func (m *AuditMark) appended(tenant TenantID) {
 
 // settled moves the events appended since the last call to committed when
 // the transaction committed (err nil) and returns their tenants, and forgets
-// them when it did not.
+// them when it did not. A transaction that committed without an event found
+// nothing to change (Unchanged).
 func (m *AuditMark) settled(err error) []TenantID {
 	if m == nil {
 		return nil
@@ -159,6 +187,9 @@ func (m *AuditMark) settled(err error) []TenantID {
 	m.pending = nil
 	if err != nil {
 		return nil
+	}
+	if len(pending) == 0 {
+		m.unchanged = true
 	}
 	m.committed += len(pending)
 	return pending
@@ -309,12 +340,21 @@ func nodeAuditObject(n *Node) AuditObject {
 	return AuditObject{Kind: AuditObjectNode, ID: n.UUID, Name: name}
 }
 
+// errUnchanged is what an auditedWrite's write returns when it found
+// nothing to change: the transaction commits with no event, so the mark
+// reads unchanged (AuditMark.settled).
+var errUnchanged = errors.New("store: nothing to change")
+
 // auditedWrite runs write in one transaction and appends a's event on the
 // object write names in the same transaction (ADR 0104 decision 2): the
-// write and its event commit or roll back together.
+// write and its event commit or roll back together. A write that returns
+// errUnchanged records nothing.
 func (s *Store) auditedWrite(a Audit, write func(tx *gorm.DB) (AuditObject, error)) error {
 	return s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		obj, err := write(tx)
+		if errors.Is(err, errUnchanged) {
+			return nil
+		}
 		if err != nil {
 			return err
 		}

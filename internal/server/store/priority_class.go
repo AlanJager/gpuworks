@@ -324,8 +324,10 @@ func (s *Store) DeletePriorityClass(a Audit, name string) error {
 	return err
 }
 
-// SetDefaultPriorityClass makes name the default class.
+// SetDefaultPriorityClass makes name the default class; naming the default
+// changes nothing and has no event.
 func (s *Store) SetDefaultPriorityClass(a Audit, name string) error {
+	unchanged := false
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c PriorityClass
 		if err := tx.Where("name = ?", name).First(&c).Error; err != nil {
@@ -334,15 +336,21 @@ func (s *Store) SetDefaultPriorityClass(a Audit, name string) error {
 			}
 			return err
 		}
-		if err := tx.Model(&PriorityClass{}).Where("is_default = ? AND id <> ?", true, c.ID).Update("is_default", false).Error; err != nil {
-			return err
+		others := tx.Model(&PriorityClass{}).Where("is_default = ? AND id <> ?", true, c.ID).Update("is_default", false)
+		if others.Error != nil {
+			return others.Error
+		}
+		if c.IsDefault && others.RowsAffected == 0 {
+			// It is the default already: nothing changes, and there is no event.
+			unchanged = true
+			return nil
 		}
 		if err := tx.Model(&PriorityClass{}).Where("id = ?", c.ID).Update("is_default", true).Error; err != nil {
 			return err
 		}
 		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err = s.settleAudit(a, err); err == nil {
+	if err = s.settleAudit(a, err); err == nil && !unchanged {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "default")
 	}

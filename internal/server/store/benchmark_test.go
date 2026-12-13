@@ -175,7 +175,7 @@ func TestCanceledBenchmarkRetainsWarmupDiagnosticWithoutReopening(t *testing.T) 
 	if err := st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: "running", CurrentPoint: &proto.BenchmarkCurrentPoint{Warmup: true}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "user canceled"); err != nil {
+	if _, err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "user canceled"); err != nil {
 		t.Fatal(err)
 	}
 	raw := json.RawMessage(`[{"version":1,"point_seq":0,"session_id":"warmup-1","attempt":1,"http_status":503,"error_text":"engine restarting"}]`)

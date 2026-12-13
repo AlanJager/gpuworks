@@ -149,16 +149,12 @@ func (t *TenantStore) RevokeAPIKey(a Audit, prefix string) error {
 		// a concurrent create cannot turn an unmatched target into a live key
 		// that we acknowledge without revoking.
 		var existing APIKey
-		err := t.keys(tx).Select("id", "tenant_id", "prefix", "name", "user_id").Where("prefix = ?", prefix).First(&existing).Error
+		err := t.keys(tx).Select("id").Where("prefix = ?", prefix).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		}
-		if err != nil {
-			return err
-		}
-		// Revoking a revoked key changes nothing, and the request acted on
-		// it all the same.
-		return t.s.recordAudit(tx, a, apiKeyAuditObject(&existing))
+		// Revoking a revoked key changes nothing: there is no event.
+		return err
 	})
 	err = t.s.settleAudit(a, err)
 	// Forget the key even when the write errored: re-verifying against the

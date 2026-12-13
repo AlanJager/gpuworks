@@ -65,6 +65,9 @@ func (s *Store) cancelModelDownload(a *Audit, id uint, transferID, message strin
 		return nil, err
 	}
 	if row.State == proto.MFCanceled {
+		if a != nil {
+			a.NoteUnchanged()
+		}
 		return row, nil
 	}
 	if row.Acquisition != proto.ModelAcquireDownload || row.Ready() || row.State == proto.MFDeleting {

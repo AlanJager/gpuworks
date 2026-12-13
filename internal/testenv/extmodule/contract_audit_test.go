@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -54,16 +55,23 @@ func TestHostAccountOperationsAppendAuditEvents(t *testing.T) {
 	if _, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin"}); err != nil {
 		t.Fatal(err)
 	}
+	// An operation that finds the account as asked changes nothing and
+	// appends no event.
 	ops := []struct {
 		name string
 		do   func() error
+		want int
 	}{
-		{"rename", func() error { _, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin2"}); return err }},
-		{"disable", func() error { return acc.Disable("acme", subject) }},
-		{"enable", func() error { return acc.Enable("acme", subject) }},
-		{"lock", func() error { return acc.Lock("acme", subject, nil, store.LockReasonPolicy) }},
-		{"unlock", func() error { return acc.Unlock("acme", subject) }},
-		{"revoke sessions", func() error { _, err := acc.RevokeSessions("acme", subject); return err }},
+		{"rename", func() error { _, err := acc.Upsert("acme", subject, accounts.Profile{Username: "erin2"}); return err }, 1},
+		{"disable", func() error { return acc.Disable("acme", subject) }, 1},
+		{"second disable", func() error { return acc.Disable("acme", subject) }, 0},
+		{"enable", func() error { return acc.Enable("acme", subject) }, 1},
+		{"second enable", func() error { return acc.Enable("acme", subject) }, 0},
+		{"lock", func() error { return acc.Lock("acme", subject, nil, store.LockReasonPolicy) }, 1},
+		{"the same lock again", func() error { return acc.Lock("acme", subject, nil, store.LockReasonPolicy) }, 0},
+		{"unlock", func() error { return acc.Unlock("acme", subject) }, 1},
+		{"second unlock", func() error { return acc.Unlock("acme", subject) }, 0},
+		{"revoke sessions when there is none", func() error { _, err := acc.RevokeSessions("acme", subject); return err }, 0},
 	}
 	all := auditEvents(t, e)
 	if len(all) != before+1 {
@@ -74,15 +82,38 @@ func TestHostAccountOperationsAppendAuditEvents(t *testing.T) {
 		if err := op.do(); err != nil {
 			t.Fatalf("%s: %v", op.name, err)
 		}
-		if got := len(auditEvents(t, e)) - n; got != 1 {
-			t.Fatalf("%s appended %d events, want 1", op.name, got)
+		if got := len(auditEvents(t, e)) - n; got != op.want {
+			t.Fatalf("%s appended %d events, want %d", op.name, got, op.want)
 		}
 	}
+	recorded := auditEvents(t, e)[before:]
 	erin, _, err := e.Store().LinkedAccount("acme", subject)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ev := range auditEvents(t, e)[before:] {
+	// Signing in records the session's own event, not the connector's.
+	if _, _, err := e.Store().CreateManagementSession(testAudit, erin, time.Hour, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	n := len(auditEvents(t, e))
+	if ended, err := acc.RevokeSessions("acme", subject); err != nil || ended != 1 {
+		t.Fatalf("revoke sessions: %d ended, %v", ended, err)
+	}
+	revoked := auditEvents(t, e)[n:]
+	if len(revoked) != 1 {
+		t.Fatalf("revoke sessions appended %d events, want 1", len(revoked))
+	}
+	recorded = append(recorded, revoked...)
+	// A rename to the name it has (which Upsert checks first, so only a
+	// race reaches the Store with it) records nothing either.
+	n = len(auditEvents(t, e))
+	if _, err := e.Store().RenameLinkedAccount(testAudit, "acme", subject, "erin2"); err != nil {
+		t.Fatal(err)
+	}
+	if got := len(auditEvents(t, e)) - n; got != 0 {
+		t.Fatalf("a rename to its own name appended %d events, want 0", got)
+	}
+	for _, ev := range recorded {
 		if ev.ActorKind != store.AuditActorExtension || ev.ActorName != "fakeid" || ev.ActorUserID != nil || ev.Action != auth.ActionUsersManage.Name() ||
 			deref(ev.ObjectKind) != store.AuditObjectUser || deref(ev.ObjectID) != fmt.Sprint(erin.ID) || ev.TenantID != erin.TenantID || ev.Result != store.AuditResultOK {
 			t.Fatalf("event %+v", ev)

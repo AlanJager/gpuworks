@@ -375,3 +375,30 @@ func TestUnconfirmedAttemptHoldsTheSlotFromHeldSince(t *testing.T) {
 		t.Fatalf("claim within the hold = %v %v; want refused", ok, err)
 	}
 }
+
+// Stopping a batch records one event on it; stopping it again, with nothing
+// left queued, changes nothing and records none.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestStoppingAStoppedBatchRecordsNothing
+func TestStoppingAStoppedBatchRecordsNothing(t *testing.T) {
+	st, runID := drainingAttempt(t)
+	before := len(storedAudit(t, st))
+	if err := st.StopAgentUpgrade(testAudit, runID, time.Now().UTC(), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedAudit(t, st)[before:]; len(got) != 1 || deref(got[0].ObjectID) != fmt.Sprint(runID) {
+		t.Fatalf("events of the stop = %+v, want one on the batch", got)
+	}
+	mark := &AuditMark{}
+	again := testAudit
+	again.Mark = mark
+	if err := st.StopAgentUpgrade(again, runID, time.Now().UTC(), "admin"); err != nil {
+		t.Fatal(err)
+	}
+	if got := storedAudit(t, st)[before+1:]; len(got) != 0 {
+		t.Fatalf("the second stop recorded %+v, want nothing", got)
+	}
+	if !mark.Unchanged() {
+		t.Fatal("the second stop did not mark its request unchanged")
+	}
+}

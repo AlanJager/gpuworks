@@ -369,8 +369,12 @@ func (s *Store) RevokeSlurmCluster(a Audit, uuid string) error {
 			}
 			return AuditObject{}, err
 		}
-		err := tx.Model(&SlurmCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now).Error
-		return slurmClusterAuditObject(c), err
+		res := tx.Model(&SlurmCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now)
+		if res.Error == nil && res.RowsAffected == 0 {
+			// Revoked already: nothing changes, and there is no event.
+			return AuditObject{}, errUnchanged
+		}
+		return slurmClusterAuditObject(c), res.Error
 	})
 }
 

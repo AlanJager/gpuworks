@@ -245,8 +245,8 @@ func (t *TenantStore) EnableUser(a Audit, id uint) (*User, error) {
 
 // changeUser reads the tenant's account id and applies a state write to it
 // in one transaction with a's event on the account, then runs what follows
-// its commit. A write that finds the account already as asked records its
-// event too: the request acted on the account.
+// its commit. A write that finds the account already as asked writes
+// nothing and records no event (ADR 0104 decision 2).
 func (t *TenantStore) changeUser(a Audit, id uint, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
 	var out User
 	var change accountChange
@@ -255,7 +255,7 @@ func (t *TenantStore) changeUser(a Audit, id uint, write func(*gorm.DB, *User) (
 			return sessionLookupError(err)
 		}
 		var err error
-		if change, err = write(tx, &out); err != nil {
+		if change, err = write(tx, &out); err != nil || !change.wrote {
 			return err
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&out))

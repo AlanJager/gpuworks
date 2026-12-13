@@ -60,6 +60,8 @@ func (a *apiHandlers) quickRegisterModel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	if existing, err := a.d.Store.FindModelArtifact(req.SourceID, req.Source, req.Revision, req.ArtifactSubfolder); err == nil {
+		// The model is there already: the write finds nothing to change.
+		a.audit(r).NoteUnchanged()
 		writeJSON(w, http.StatusOK, a.modelDTO(existing, true))
 		return
 	} else if err != store.ErrNotFound {

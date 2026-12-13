@@ -188,7 +188,7 @@ func TestBenchmarkAdmissionFlagsEachKindOfOverlap(t *testing.T) {
 			}
 			for i := range stale {
 				if stale[i].State == "queued" || stale[i].State == "pending" || stale[i].State == "running" {
-					if err := a.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, stale[i].ID, "test cleanup"); err != nil {
+					if _, err := a.store.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, stale[i].ID, "test cleanup"); err != nil {
 						t.Fatal(err)
 					}
 				}

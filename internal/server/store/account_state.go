@@ -197,6 +197,9 @@ func checkLock(reason string, until *time.Time, now time.Time) error {
 // accountChange is what a state write did, for the work after its commit
 // (Store.accountChanged): nothing when changed is false.
 type accountChange struct {
+	// wrote says the account's row was written; changed that its state
+	// changed (clearing an expired lock writes but changes no state).
+	wrote   bool
 	changed bool
 	// event names the change on the management-session events of the
 	// sessions it deleted ("user-disabled", "user-locked").
@@ -234,7 +237,7 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error)
 	}
 	u.DisabledAt = &now
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
+	return accountChange{wrote: true, changed: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
 }
 
 // enableUserTx enables u, read in tx; an enabled account is left as it is.
@@ -248,7 +251,7 @@ func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) (accountChange, error) 
 		return accountChange{}, err
 	}
 	u.DisabledAt = nil
-	return accountChange{changed: true, keys: true, state: AccountStateOf(u, now).State}, nil
+	return accountChange{wrote: true, changed: true, keys: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // lockUserTx locks u, read in tx, for reason until until (nil: until it is
@@ -256,14 +259,19 @@ func (t *TenantStore) enableUserTx(tx *gorm.DB, u *User) (accountChange, error) 
 // input is checked first (checkLock), then the floor: locking the last local
 // administrator who can sign in is ErrLastLocalAdmin. A lock in force is
 // replaced by the new reason and end and keeps the time it started (unless
-// the new end is not after that start); an expired one is written over. A
-// disable stays as it is.
+// the new end is not after that start); the same reason and end again write
+// nothing; an expired one is written over. A disable stays as it is.
 func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *time.Time, now time.Time) (accountChange, error) {
 	if err := checkLock(reason, until, now); err != nil {
 		return accountChange{}, err
 	}
 	if err := t.keepLocalAdminFloor(tx, u, now); err != nil {
 		return accountChange{}, err
+	}
+	// The same lock again (the reason and end of the lock in force)
+	// changes nothing, and there is no event.
+	if lockedAt(u, now) && *u.LockReason == reason && sameLockEnd(u.LockedUntil, until) {
+		return accountChange{}, nil
 	}
 	// A lock in force keeps its start, unless the new end is not after it
 	// (a member whose clock is behind the one that wrote the lock): the
@@ -277,7 +285,16 @@ func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *tim
 	}
 	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
+	return accountChange{wrote: true, changed: true, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
+}
+
+// sameLockEnd reports whether two lock ends are the same: both until it is
+// unlocked (nil), or the same instant.
+func sameLockEnd(a, b *time.Time) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Equal(*b)
 }
 
 // connectorMayChangeLock refuses, with ErrAdminLockInForce, a connector's
@@ -313,9 +330,9 @@ func (t *TenantStore) unlockUserTx(tx *gorm.DB, u *User, now time.Time) (account
 	if !inForce {
 		// An expired lock read as no lock already: clearing it changes no
 		// state, so nothing is announced.
-		return accountChange{}, nil
+		return accountChange{wrote: true}, nil
 	}
-	return accountChange{changed: true, state: AccountStateOf(u, now).State}, nil
+	return accountChange{wrote: true, changed: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // signInAdmins is db limited to the local administrators who can sign in at

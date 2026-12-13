@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -18,8 +19,14 @@ var auditCasesAccounts = map[string]auditCase{
 		u := rig.member("carol")
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/disable", u.ID), ""), userObject(u)
 	}},
+	// A write records an event only when it changes the account: the
+	// account is disabled, locked or holding a key before it is enabled,
+	// unlocked or has its keys revoked.
 	"POST /api/v1/users/{id}/enable": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
+		if err := rig.st.DB().Model(u).Update("disabled_at", time.Now().UTC()).Error; err != nil {
+			t.Fatal(err)
+		}
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/enable", u.ID), ""), userObject(u)
 	}},
 	"POST /api/v1/users/{id}/lock": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
@@ -28,10 +35,16 @@ var auditCasesAccounts = map[string]auditCase{
 	}},
 	"POST /api/v1/users/{id}/unlock": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
+		if err := rig.st.DB().Model(u).Updates(map[string]any{"locked_at": time.Now().UTC(), "lock_reason": store.LockReasonAdmin}).Error; err != nil {
+			t.Fatal(err)
+		}
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/unlock", u.ID), ""), userObject(u)
 	}},
 	"POST /api/v1/users/{id}/revoke-api-keys": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
+		if _, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("carol-key", u.ID); err != nil {
+			t.Fatal(err)
+		}
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/revoke-api-keys", u.ID), ""), userObject(u)
 	}},
 	"POST /api/v1/users/{id}/identities": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {

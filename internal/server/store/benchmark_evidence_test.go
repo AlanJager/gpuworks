@@ -143,7 +143,7 @@ func TestBenchmarkEvidenceCanceledPointReplacesRunningCurvePlaceholder(t *testin
 	if err != nil || placeholder.State != "running" || placeholder.Curve == "" || placeholder.ID == 0 || placeholder.CreatedAt.IsZero() {
 		t.Fatalf("progress did not create a running curve placeholder: %+v err=%v", placeholder, err)
 	}
-	if err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled"); err != nil {
+	if _, err := st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled"); err != nil {
 		t.Fatal(err)
 	}
 	canceledRun, err := st.GetBenchmarkRun(run.ID)
@@ -213,7 +213,7 @@ func TestBenchmarkEvidenceLateCanceledPointPreservesTerminalRun(t *testing.T) {
 				}
 			}
 			if tc.terminal == "canceled" {
-				err = st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled")
+				_, err = st.InTenant(DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "operator canceled")
 			} else {
 				err = st.ApplyBenchmarkStatus(0, proto.BenchmarkStatus{ID: run.ID, State: tc.terminal, Message: "original terminal message"})
 			}

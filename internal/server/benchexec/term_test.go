@@ -207,7 +207,7 @@ func TestCancelStopsThisTermsExecution(t *testing.T) {
 	end := f.startTerm()
 	defer end()
 	eventually(t, "the run's requests", func() bool { return f.target.sent("cancel") })
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "canceled by user"); err != nil {
+	if _, err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.exec.Cancel(run.ID); err != nil {
@@ -231,7 +231,7 @@ func TestACancelSeenOnTheBusStopsTheExecution(t *testing.T) {
 	end := f.startTerm()
 	defer end()
 	eventually(t, "the run's requests", func() bool { return f.target.sent("bus-cancel") })
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "canceled by user"); err != nil {
+	if _, err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, run.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the execution to leave the term", func() bool { return f.exec.currentTerm().lookup(run.ID) == nil })
@@ -259,7 +259,7 @@ func TestAQueuedRunStartsWhenItsHolderEnds(t *testing.T) {
 	if got := f.state(t, queued.ID); got.State != "queued" {
 		t.Fatalf("held back: %q", got.State)
 	}
-	if err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, holder.ID, "canceled by user"); err != nil {
+	if _, err := f.st.InTenant(store.DefaultTenantID).CancelBenchmarkRun(testAudit, holder.ID, "canceled by user"); err != nil {
 		t.Fatal(err)
 	}
 	eventually(t, "the queued run's admission and claim", func() bool {

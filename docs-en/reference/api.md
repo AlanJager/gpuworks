@@ -2007,7 +2007,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 | DELETE | `/api/v1/benchmarks/{id}` | Delete a benchmark task; a run that is queued, waiting to start or running returns 409 `BENCHMARK_ACTIVE`, cancel it first | JWT |
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | Download detailed data for a load point (a whole gzip JSONL stream); 404 when the point has no detail or its detail is not a whole gzip stream | JWT |
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | Read a point request timeline (bounded, redacted timings and request identities); `status` is `complete`, `disabled`, `unavailable`, `truncated` or `incomplete` (the evaluation ended without whole detail) | JWT |
-| POST | `/api/v1/benchmarks/{id}/cancel` | Cancel a benchmark not yet finished; a queued run becomes `canceled` at once and returns 200, with no execution to stop | JWT |
+| POST | `/api/v1/benchmarks/{id}/cancel` | Cancel a benchmark not yet finished; a queued run becomes `canceled` at once and returns 200, with no execution to stop; a run that has ended is answered as it is with 200 and no event; an unknown run returns 404; a run marked canceled whose execution could not be confirmed stopped returns 503 `BENCHMARK_CANCEL_UNCONFIRMED` (`run_id`, `detail`), the cancel itself recorded as an `ok` event | JWT |
 
 ### Benchmark conflicts and the queue
 
