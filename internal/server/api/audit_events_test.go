@@ -116,7 +116,7 @@ func TestAuditEventsListScopesByCaller(t *testing.T) {
 	if len(raw.Items) != inTenant[1]+inTenant[2] || inTenant[2] != 2 || string(raw.Next) != "null" {
 		t.Fatalf("platform list holds %d events (stored %v), next %s", len(raw.Items), inTenant, raw.Next)
 	}
-	wantKeys := "action,actor_kind,actor_name,actor_user_id,at,client_addr,code,credential_ref,object_id,object_kind,object_name,on_behalf_of,peer_addr,request_id,result,tenant_id"
+	wantKeys := "action,actor_kind,actor_name,actor_platform_administrator,actor_user_id,at,client_addr,code,credential_ref,object_id,object_kind,object_name,on_behalf_of,peer_addr,request_id,result,tenant_id"
 	if got := auditJSONKeys(raw.Items[0]); got != wantKeys {
 		t.Fatalf("platform keys %s\nwant %s", got, wantKeys)
 	}
@@ -140,7 +140,7 @@ func TestAuditEventsListScopesByCaller(t *testing.T) {
 	if len(tenantList.Items) != 2 {
 		t.Fatalf("tenant administrator reads %d events, want the tenant's 2", len(tenantList.Items))
 	}
-	wantTenantKeys := "action,actor_kind,actor_name,actor_user_id,at,client_addr,code,credential_ref,object_id,object_kind,object_name,on_behalf_of,request_id,result"
+	wantTenantKeys := "action,actor_kind,actor_name,actor_platform_administrator,actor_user_id,at,client_addr,code,credential_ref,object_id,object_kind,object_name,on_behalf_of,request_id,result"
 	if got := auditJSONKeys(tenantList.Items[0]); got != wantTenantKeys {
 		t.Fatalf("tenant keys %s\nwant %s", got, wantTenantKeys)
 	}
@@ -173,8 +173,8 @@ func TestAuditEventWireForm(t *testing.T) {
 		Action: "users.manage", ObjectKind: ptr("user"), ObjectID: ptr("8"), ObjectName: ptr("erin"), Result: "refused",
 		Code: ptr("ACTION_NOT_ALLOWED"), RequestID: ptr("r0a1b2c3d-4"), ClientAddr: ptr("203.0.113.9"), PeerAddr: ptr("192.0.2.10"),
 		CredentialRef: ptr("s:0123456789ab"), HashVersion: 1, PrevHash: make([]byte, 32), Hash: make([]byte, 32)}
-	got, _ := json.Marshal(auditEventDTO(ev))
-	want := `{"at":"2026-11-30T00:53:20.123Z","actor_kind":"session","actor_user_id":7,"actor_name":"dana","on_behalf_of":null,` +
+	got, _ := json.Marshal(auditEventDTO(ev.Record()))
+	want := `{"at":"2026-11-30T00:53:20.123Z","actor_kind":"session","actor_user_id":7,"actor_name":"dana","actor_platform_administrator":false,"on_behalf_of":null,` +
 		`"action":"users.manage","object_kind":"user","object_id":"8","object_name":"erin","result":"refused","code":"ACTION_NOT_ALLOWED",` +
 		`"request_id":"r0a1b2c3d-4","client_addr":"203.0.113.9","credential_ref":"s:0123456789ab"}`
 	if string(got) != want {

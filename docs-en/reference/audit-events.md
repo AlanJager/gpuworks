@@ -38,6 +38,7 @@ Not recorded: GET and other reads, inference on `/v1` and the console's playgrou
 ## Reading
 
 - A tenant's administrator (action `audit.read`) reads the tenant's events, without `tenant_id`, `peer_addr` or the chain columns; a platform administrator reads every tenant's and may also filter by client address and credential reference.
+- When the actor is not an account of the tenant (which only a platform administrator acting on the tenant's resources can be), a reader who is not a platform administrator sees only that a platform administrator acted: `actor_platform_administrator` is true and `actor_user_id`, `actor_name`, `client_addr` and `credential_ref` are empty, in the list, the export and an extension's read through the host alike. The table stores every fact: a platform administrator's reads and exports and the chain's verification see every column.
 - Pages go newest first by (`at`, `id`), with an opaque cursor; at most 200 events per page.
 - When a tenant has new events, the bus topic `audit_event` carries an event keyed by the tenant's id (reason `appended`); it is only a hint, and readers read the table.
 
@@ -83,7 +84,7 @@ An outside tool verifies an export by recomputing each line's `hash` with the en
 
 <!-- translation-source-sha256: 5d4dd28fca733efceb7ecf6f44997a8834218d02014947a16063859851852523 ## When it is recorded -->
 
-<!-- translation-source-sha256: 1bd74ff11056bfe85401321eb71b78c8a3ecd3026a6b200d9dcf50805040c1e5 ## Reading -->
+<!-- translation-source-sha256: 7f8044bd2f2becedf1a2336efba7b014729e945493ac33926a99eacc460a1790 ## Reading -->
 
 <!-- translation-source-sha256: 6a6b9200478951d1b9cf1607b0a3e0230dd1b4d982e0579cc885f710ab3227b3 ## Retention -->
 

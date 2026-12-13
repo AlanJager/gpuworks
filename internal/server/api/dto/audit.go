@@ -11,14 +11,20 @@ type AuditEvent struct {
 	// ActorUserID the acting user (null for system and extension events);
 	// ActorName the user's name then, or the system source's or
 	// extension's.
-	ActorKind   string  `json:"actor_kind"`
-	ActorUserID *uint   `json:"actor_user_id"`
-	ActorName   string  `json:"actor_name"`
-	OnBehalfOf  *string `json:"on_behalf_of"`
-	Action      string  `json:"action"`
-	ObjectKind  *string `json:"object_kind"`
-	ObjectID    *string `json:"object_id"`
-	ObjectName  *string `json:"object_name"`
+	ActorKind   string `json:"actor_kind"`
+	ActorUserID *uint  `json:"actor_user_id"`
+	ActorName   string `json:"actor_name"`
+	// ActorPlatformAdministrator is true when a tenant's read names the
+	// actor only as a platform administrator: the acting user is not an
+	// account of the tenant. ActorUserID and ActorName, ClientAddr and
+	// CredentialRef are then empty. Always false in a platform
+	// administrator's read, which names every actor.
+	ActorPlatformAdministrator bool    `json:"actor_platform_administrator"`
+	OnBehalfOf                 *string `json:"on_behalf_of"`
+	Action                     string  `json:"action"`
+	ObjectKind                 *string `json:"object_kind"`
+	ObjectID                   *string `json:"object_id"`
+	ObjectName                 *string `json:"object_name"`
 	// Result is ok, refused or failed; Code the product code of one that is
 	// not ok.
 	Result        string  `json:"result"`

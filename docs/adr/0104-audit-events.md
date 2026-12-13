@@ -201,3 +201,9 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 决策 3 说 `auditAfterEffect` 里的路由在开始发出效果之后答的 4xx 是效果失败，记 `failed`（界线见 2026-12-07 的修订第 4 点）。这条规则同样适用于核心路由：处理函数自己做的、不在核心库里的效果，在开始之前标出效果（`store.NoteEffect`），之后答的 4xx 记 `failed`，`code` 仍是响应里的产品码。今天这样的核心路由是删除节点：经保存的 SSH 凭据卸载 agent 之后，卸载没有得到确认（`NODE_UNINSTALL_UNCONFIRMED`），或者 agent 已经卸掉、删除却因为卸载期间有部署用上了这个节点而被拒绝（`NODE_IN_USE`），都记 `failed`；没有保存的 SSH 凭据（`NODE_DELETE_SSH_REQUIRED`）在主机上什么都没运行之前就拒绝，仍是 `refused`。核心路由在效果之前只为检查请求发给 agent 的读取（存储的探测、模型本地注册前的目录检查、基准测试的外部探测与分词器读取、Kubernetes 节点的选择）在前提上下文（`store.EffectPrecondition`）里发出，不标出效果，之后的拒绝仍是 `refused`。测试：`TestANodeDeletionAfterItsUninstallRanIsFailed` 用重现 `provision.SSHInstaller.UninstallAgent` 成功与各种失败的假 SSH 执行器。
 
 原因：卸载已经在主机上运行，之后的 4xx 不是拒绝：效果可能已经做了一部分，记成 `refused` 会让读事件的人以为主机上什么都没有发生。
+
+## 修订（2026-12-10）：租户的读取只称别的租户的操作者为平台管理员
+
+决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。测试：`TestATenantReadsAPlatformAdministratorAsSuch`（租户 2 的管理员读平台管理员造成的事件）。
+
+原因：租户需要知道改动来自平台一方，这就是问责；平台管理员的账号名、来源地址与会话引用是平台的信息，ADR 0094 不让租户看到别的租户的账号。

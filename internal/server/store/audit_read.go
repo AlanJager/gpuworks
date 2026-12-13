@@ -378,6 +378,11 @@ type AuditRecord struct {
 	ObjectKind, ObjectID, ObjectName           *string
 	Result                                     string
 	Code, RequestID, ClientAddr, CredentialRef *string
+	// ActorPlatformAdministrator is true when the record names its actor
+	// only as a platform administrator: a tenant's read of an event whose
+	// acting user is not an account of the tenant (AuditRecordsAsTenant).
+	// ActorUserID, ActorName, ClientAddr and CredentialRef are then empty.
+	ActorPlatformAdministrator bool
 }
 
 // Record is ev without its chain columns, its tenant and its socket peer.

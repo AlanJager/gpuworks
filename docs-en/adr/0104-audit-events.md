@@ -202,6 +202,12 @@ Decision 3 says that a 4xx an `auditAfterEffect` route answers after it began se
 
 Reason: the uninstall has run on the host, so a 4xx after it is not a refusal: part of the effect may be done, and recording it `refused` would tell a reader that nothing happened on the host.
 
+## Amendment (2026-12-10): a tenant's read names an actor of another tenant only as a platform administrator
+
+Decision 7 says that a tenant's read shows the username of a platform administrator's actions in the tenant, with `client_addr` and `credential_ref`. Instead: the table still stores every column, and the verification (decision 9) uses the stored rows; when the reader is not a platform administrator and the actor is not an account of the tenant (which can only be a platform administrator acting on the tenant's resources), the list, the export and the request-bounded `Host.AuditEvents` say only that the actor is a platform administrator: `actor_platform_administrator` is true, without `actor_user_id`, `actor_name`, `client_addr` and `credential_ref`; the tenant's own actors keep every column. A platform administrator's reads and export keep every column. Test: `TestATenantReadsAPlatformAdministratorAsSuch` (a tenant 2 administrator reads an event a platform administrator caused).
+
+Reason: the tenant needs to know that a change came from the platform, which is the accountability it is owed; a platform administrator's account name, source address and session reference are the platform's, and ADR 0094 does not show a tenant the accounts of another.
+
 <!-- translation-source-sha256: d151d627030ee3a4281a3c9f9741f05ce260b4ffab0735e328c184858af2c4b3 # ADR 0104: Audit Events Are Appended in the Same Transaction as the Core's Write and Linked in a Hash Chain: Who, in Which Tenant, on What, Did What, With What Result -->
 
 <!-- translation-source-sha256: b043a787c9444dbd9644d490ef261a41983a979dbc801b47c4db9671ea3890f8 ## Background -->
@@ -222,4 +228,6 @@ Reason: the uninstall has run on the host, so a 4xx after it is not a refusal: p
 
 <!-- translation-source-sha256: 604d8ae0d5017e0299ba548742d709094836f008d118538c7f9c365c50213933 ## Amendment (2026-12-10): each resource a deletion takes with it gets an event -->
 
-<!-- translation-source-sha256: 3fa02c25fc24138688f1066ed5dcd6ad42c500e6a82e685d5f9ebadcb64760c9 ## Amendment (2026-12-10): core routes draw the same line at the start of the effect -->
+<!-- translation-source-sha256: 8b2f101f2489f182c3f18ff76ce218ff010c894245921d9324fd275be70f1d08 ## Amendment (2026-12-10): core routes draw the same line at the start of the effect -->
+
+<!-- translation-source-sha256: 533872a135d97693246d6444ffc6aeecdf56cc6fcce0d53254a0d291596a9fec ## Amendment (2026-12-10): a tenant's read names an actor of another tenant only as a platform administrator -->

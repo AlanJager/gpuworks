@@ -110,9 +110,14 @@ func (a *apiHandlers) listAuditEvents(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	out := dto.AuditEventList{Items: make([]dto.AuditEvent, 0, len(page.Events)), Next: next}
-	for _, ev := range page.Events {
-		out.Items = append(out.Items, auditEventDTO(ev))
+	records, err := a.d.Store.InTenant(tenant).AuditRecordsAsTenant(r.Context(), page.Events)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	out := dto.AuditEventList{Items: make([]dto.AuditEvent, 0, len(records)), Next: next}
+	for _, rec := range records {
+		out.Items = append(out.Items, auditEventDTO(rec))
 	}
 	writeJSON(w, http.StatusOK, out)
 }
@@ -167,19 +172,23 @@ func auditFilterOf(w http.ResponseWriter, q map[string][]string) (store.AuditFil
 	return f, true
 }
 
-// auditEventDTO is ev as a tenant's read answers it.
-func auditEventDTO(ev store.AuditEvent) dto.AuditEvent {
+// auditEventDTO is rec as a read answers it: a tenant's read hands in the
+// record as the tenant sees it (store.TenantStore.AuditRecordsAsTenant), a
+// platform administrator's the event whole.
+func auditEventDTO(rec store.AuditRecord) dto.AuditEvent {
 	return dto.AuditEvent{
-		At:        time.UnixMilli(ev.At).UTC().Format(time.RFC3339Nano),
-		ActorKind: ev.ActorKind, ActorUserID: ev.ActorUserID, ActorName: ev.ActorName, OnBehalfOf: ev.OnBehalfOf,
-		Action: ev.Action, ObjectKind: ev.ObjectKind, ObjectID: ev.ObjectID, ObjectName: ev.ObjectName,
-		Result: ev.Result, Code: ev.Code, RequestID: ev.RequestID, ClientAddr: ev.ClientAddr, CredentialRef: ev.CredentialRef,
+		At:        rec.At.UTC().Format(time.RFC3339Nano),
+		ActorKind: rec.ActorKind, ActorUserID: rec.ActorUserID, ActorName: rec.ActorName,
+		ActorPlatformAdministrator: rec.ActorPlatformAdministrator, OnBehalfOf: rec.OnBehalfOf,
+		Action: rec.Action, ObjectKind: rec.ObjectKind, ObjectID: rec.ObjectID, ObjectName: rec.ObjectName,
+		Result: rec.Result, Code: rec.Code, RequestID: rec.RequestID, ClientAddr: rec.ClientAddr, CredentialRef: rec.CredentialRef,
 	}
 }
 
-// platformAuditEventDTO is ev as a platform administrator's read answers it.
+// platformAuditEventDTO is ev as a platform administrator's read answers it:
+// every column but the chain's.
 func platformAuditEventDTO(ev store.AuditEvent) dto.PlatformAuditEvent {
-	return dto.PlatformAuditEvent{AuditEvent: auditEventDTO(ev), TenantID: uint(ev.TenantID), PeerAddr: ev.PeerAddr}
+	return dto.PlatformAuditEvent{AuditEvent: auditEventDTO(ev.Record()), TenantID: uint(ev.TenantID), PeerAddr: ev.PeerAddr}
 }
 
 // verifyAuditChain answers POST /api/v1/audit-events/verify (a platform
@@ -325,7 +334,8 @@ func (a *apiHandlers) exportChain(w http.ResponseWriter, r *http.Request, from, 
 	})
 }
 
-// exportTenant writes a tenant's export.
+// exportTenant writes a tenant's export, each event as the tenant's list
+// answers it.
 func (a *apiHandlers) exportTenant(w http.ResponseWriter, r *http.Request, tenant store.TenantID, from, to time.Time) error {
 	var fromMS, toMS int64
 	if !from.IsZero() {
@@ -336,9 +346,14 @@ func (a *apiHandlers) exportTenant(w http.ResponseWriter, r *http.Request, tenan
 	}
 	w.WriteHeader(http.StatusOK)
 	enc := json.NewEncoder(w)
-	return a.d.Store.InTenant(tenant).ExportAuditEvents(r.Context(), fromMS, toMS, func(rows []store.AuditEvent) error {
-		for _, ev := range rows {
-			if err := enc.Encode(auditEventDTO(ev)); err != nil {
+	t := a.d.Store.InTenant(tenant)
+	return t.ExportAuditEvents(r.Context(), fromMS, toMS, func(rows []store.AuditEvent) error {
+		records, err := t.AuditRecordsAsTenant(r.Context(), rows)
+		if err != nil {
+			return err
+		}
+		for _, rec := range records {
+			if err := enc.Encode(auditEventDTO(rec)); err != nil {
 				return err
 			}
 		}
