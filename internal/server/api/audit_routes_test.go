@@ -328,10 +328,11 @@ var auditCases = map[string]auditCase{
 		id := rig.pullProxy(t)
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/proxies/%d", id), ""), store.AuditObject{Kind: store.AuditObjectPullProxy, ID: fmt.Sprint(id)}
 	}},
-	// A new order names no single entry.
+	// A new order names each entry it orders (auditForms has two).
 	"PUT /api/v1/pull/proxies/order": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		id := rig.pullProxy(t)
-		return rig.request(http.MethodPut, "/api/v1/pull/proxies/order", fmt.Sprintf(`{"ids":[%d]}`, id)), store.AuditObject{}
+		return rig.request(http.MethodPut, "/api/v1/pull/proxies/order", fmt.Sprintf(`{"ids":[%d]}`, id)),
+			store.AuditObject{Kind: store.AuditObjectPullProxy, ID: fmt.Sprint(id)}
 	}},
 	"POST /api/v1/pull/source-rules": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		rec := rig.request(http.MethodPost, "/api/v1/pull/source-rules", `{"match":"docker.io","endpoints":["m.example"],"allow_upstream":true}`)
@@ -349,7 +350,8 @@ var auditCases = map[string]auditCase{
 	}},
 	"PUT /api/v1/pull/source-rules/order": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		id := rig.pullRule(t)
-		return rig.request(http.MethodPut, "/api/v1/pull/source-rules/order", fmt.Sprintf(`{"ids":[%d]}`, id)), store.AuditObject{}
+		return rig.request(http.MethodPut, "/api/v1/pull/source-rules/order", fmt.Sprintf(`{"ids":[%d]}`, id)),
+			store.AuditObject{Kind: store.AuditObjectPullRule, ID: fmt.Sprint(id), Name: "docker.io"}
 	}},
 	"POST /api/v1/pull/sync-groups": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		rec := rig.request(http.MethodPost, "/api/v1/pull/sync-groups", `{"name":"rack"}`)

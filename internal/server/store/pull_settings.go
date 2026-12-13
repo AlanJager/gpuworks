@@ -360,33 +360,39 @@ func (s *Store) DeletePullSourceRule(a Audit, id uint) error {
 }
 
 // ReorderPullSourceRules sets the order rules are tried in. ids must name every
-// rule exactly once. a is who reorders them; the event names no single
-// rule.
+// rule exactly once. a is who reorders them: each rule the order names gets
+// an event, in one batch.
 func (s *Store) ReorderPullSourceRules(a Audit, ids []uint) error {
 	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
-		var existing []uint
-		if err := tx.Model(&PullSourceRule{}).Pluck("id", &existing).Error; err != nil {
+		var existing []PullSourceRule
+		if err := tx.Select("id", "match").Find(&existing).Error; err != nil {
 			return err
 		}
 		if len(existing) != len(ids) {
 			return pullSettingError("order", fmt.Errorf("the order must name each of the %d rules exactly once", len(existing)))
 		}
-		known := make(map[uint]bool, len(existing))
-		for _, id := range existing {
-			known[id] = true
+		known := make(map[uint]string, len(existing))
+		for _, rule := range existing {
+			known[rule.ID] = rule.Match
 		}
-		for _, id := range ids {
-			if !known[id] {
+		objs := make([]AuditObject, len(ids))
+		for i, id := range ids {
+			match, ok := known[id]
+			if !ok {
 				return pullSettingError("order", fmt.Errorf("the order must name each of the %d rules exactly once", len(existing)))
 			}
 			delete(known, id)
+			objs[i] = pullRuleAuditObject(id, match)
 		}
 		for i, id := range ids {
 			if err := tx.Model(&PullSourceRule{}).Where("id = ?", id).Update("position", i).Error; err != nil {
 				return err
 			}
 		}
-		return s.recordAudit(tx, a, AuditObject{})
+		if len(objs) == 0 {
+			return nil
+		}
+		return s.recordAudits(tx, a, objs)
 	}))
 	if err != nil {
 		return err

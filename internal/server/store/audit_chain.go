@@ -125,40 +125,25 @@ func readAuditChainHead(tx *gorm.DB) (auditChainHead, bool, error) {
 	return heads[0], true, nil
 }
 
-// appendAuditEvent is the one insert of audit_events: it reads the chain head
-// in tx, gives row the next id, links it to the head, hashes it and inserts it
-// through the tenant handle of the row's tenant. row's text columns are cut
-// to their limits first, so what is hashed is what is stored. The head is
-// never cached: a rolled back transaction or a new cluster leader would leave
-// a cache wrong, and reading it is one lookup by primary key.
+// appendAuditEvent appends one row to the chain in tx (appendAuditEvents).
 func appendAuditEvent(tx *gorm.DB, s *Store, row *AuditEvent) error {
-	if err := validAuditRow(row); err != nil {
-		return err
-	}
-	limitAuditText(row)
-	head, ok, err := readAuditChainHead(tx)
-	if err != nil {
-		return err
-	}
-	row.ID, row.PrevHash = 1, auditZeroHash
-	if ok {
-		row.ID, row.PrevHash = head.ID+1, head.Hash
-	}
-	row.HashVersion = AuditHashVersion
-	if row.Hash, err = auditLinkHash(row.PrevHash, row); err != nil {
-		return err
-	}
-	return s.InTenant(row.TenantID).mark(tx).Create(row).Error
+	return appendAuditEvents(tx, s, []*AuditEvent{row})
 }
 
 // auditInsertBatch is how many rows one insert of appendAuditEvents carries:
 // under SQLite's bound-parameter limit with every column of a row bound.
 const auditInsertBatch = 500
 
-// appendAuditEvents appends rows, all of one tenant, to the chain in tx in
-// their order: the head is read once and each row links to the one before
-// it, inserted a batch per statement, so a write that records an event per
-// object (a batch delete) spends a constant number of statements on them.
+// appendAuditEvents is the one insert of audit_events: it appends rows, all
+// of one tenant, to the chain in tx in their order. The chain head is read
+// once in tx, and each row gets the next id, links to the one before it and
+// is hashed; the rows are inserted a batch per statement through the tenant
+// handle of their tenant, so a write that records an event per object (a
+// batch delete) spends a constant number of statements on them. The text
+// columns are cut to their limits first, so what is hashed is what is
+// stored. The head is never cached: a rolled back transaction or a new
+// cluster leader would leave a cache wrong, and reading it is one lookup by
+// primary key.
 func appendAuditEvents(tx *gorm.DB, s *Store, rows []*AuditEvent) error {
 	if len(rows) == 0 {
 		return nil

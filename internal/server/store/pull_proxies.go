@@ -345,8 +345,8 @@ func (s *Store) DeletePullProxy(a Audit, id uint) error {
 }
 
 // ReorderPullProxies sets the order entries are matched in. ids must name
-// every entry exactly once. a is who reorders them; the event names no
-// single entry.
+// every entry exactly once. a is who reorders them: each entry the order
+// names gets an event, in one batch.
 func (s *Store) ReorderPullProxies(a Audit, ids []uint) error {
 	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var existing []uint
@@ -367,12 +367,17 @@ func (s *Store) ReorderPullProxies(a Audit, ids []uint) error {
 			}
 			delete(known, id)
 		}
+		objs := make([]AuditObject, len(ids))
 		for i, id := range ids {
 			if err := tx.Model(&PullProxy{}).Where("id = ?", id).Update("position", i).Error; err != nil {
 				return err
 			}
+			objs[i] = pullProxyAuditObject(id)
 		}
-		return s.recordAudit(tx, a, AuditObject{})
+		if len(objs) == 0 {
+			return nil
+		}
+		return s.recordAudits(tx, a, objs)
 	}))
 	if err != nil {
 		return err

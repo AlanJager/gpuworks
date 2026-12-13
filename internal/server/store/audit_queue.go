@@ -96,16 +96,17 @@ func (q *auditQueue) allow(actor string, scale float64, now time.Time) bool {
 // event keeps the time it was queued.
 func (s *Store) QueueAudit(a Audit, obj AuditObject, result, code string) {
 	row := a.rowAt(time.Now().UTC(), obj, result, code)
-	q := &s.auditQueue
-	q.mu.Lock()
-	defer q.mu.Unlock()
-	q.init()
+	invalid := validAuditRow(row) != nil
 	key, scale := auditActorKey(a), 1.0
 	if result == AuditResultOK {
 		key, scale = "ok\x00"+key, auditOKFactor
 	}
+	q := &s.auditQueue
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.init()
 	switch {
-	case validAuditRow(row) != nil:
+	case invalid:
 		q.dropped[AuditDropInvalid]++
 		return
 	case len(q.rows) >= auditQueueCapacity:
@@ -214,11 +215,18 @@ func (s *Store) flushAuditQueue(ctx context.Context) {
 		if n == 0 {
 			return
 		}
+		// Each run of rows of one tenant is one append, in queue order, so
+		// the chain keeps the order the requests were answered in.
 		err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-			for _, row := range batch {
-				if err := appendAuditEvent(tx, s, row); err != nil {
+			for start := 0; start < len(batch); {
+				end := start + 1
+				for end < len(batch) && batch[end].TenantID == batch[start].TenantID {
+					end++
+				}
+				if err := appendAuditEvents(tx, s, batch[start:end]); err != nil {
 					return err
 				}
+				start = end
 			}
 			return nil
 		})

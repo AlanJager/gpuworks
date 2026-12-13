@@ -40,6 +40,9 @@ func (s *Store) UpdateManagementRolesOff(a Audit, uuids []string, next func(curr
 		for _, n := range nodes {
 			byUUID[n.UUID] = n
 		}
+		// Every changed node's event is appended at the end, in one batch
+		// over one read of the chain's head (recordAudits).
+		var objs []AuditObject
 		for _, uuid := range ordered {
 			node, ok := byUUID[uuid]
 			if !ok {
@@ -53,12 +56,13 @@ func (s *Store) UpdateManagementRolesOff(a Audit, uuids []string, next func(curr
 			if err := tx.Model(&Node{}).Where("id = ?", node.ID).Update("management_roles_off", EncodeStringList(updated)).Error; err != nil {
 				return err
 			}
-			if err := s.recordAudit(tx, a, nodeAuditObject(&node)); err != nil {
-				return err
-			}
+			objs = append(objs, nodeAuditObject(&node))
 			changed = append(changed, uuid)
 		}
-		return nil
+		if len(objs) == 0 {
+			return nil
+		}
+		return s.recordAudits(tx, a, objs)
 	}))
 	if err != nil {
 		return 0, err
