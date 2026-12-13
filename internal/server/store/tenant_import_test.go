@@ -29,7 +29,7 @@ func TestASQLiteImportCopiesOnlyTheTenantsItFinds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := src.CreateTenant(ctx, NewTenant{Slug: "east", Name: "East"}, noLimit); err != nil {
+	if _, err := src.CreateTenant(ctx, testAudit, NewTenant{Slug: "east", Name: "East"}, noLimit); err != nil {
 		t.Fatal(err)
 	}
 	if err := src.Close(); err != nil {
@@ -63,7 +63,7 @@ func TestASQLiteImportCopiesOnlyTheTenantsItFinds(t *testing.T) {
 	if len(slugs) != 2 || slugs[1] != "east" {
 		t.Fatalf("imported tenants = %v, want the default and east", slugs)
 	}
-	if _, err := imported.CreateTenant(ctx, NewTenant{Slug: "west", Name: "West"}, limitOf(1)); !errors.Is(err, ErrTenantCapacityReached) || !errors.Is(err, errFull) || tenantCount(t, imported) != 2 {
+	if _, err := imported.CreateTenant(ctx, testAudit, NewTenant{Slug: "west", Name: "West"}, limitOf(1)); !errors.Is(err, ErrTenantCapacityReached) || !errors.Is(err, errFull) || tenantCount(t, imported) != 2 {
 		t.Fatalf("a creation past the capacity after the import = %v, %d tenants", err, tenantCount(t, imported))
 	}
 }

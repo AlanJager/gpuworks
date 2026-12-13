@@ -44,8 +44,9 @@ func (s *Store) CountTenants(ctx context.Context) (int64, error) {
 // name is the only thing that changes; its slug never does) and answers the
 // tenant as it is now. The name follows the rule CreateTenant holds it to
 // (ErrTenantNameInvalid); a missing tenant is ErrTenantNotFound. Asking for
-// the name it has writes nothing.
-func (s *Store) RenameTenant(ctx context.Context, id TenantID, name string) (TenantSummary, error) {
+// the name it has writes nothing and records no event; a rename records a's
+// event on the tenant in the same transaction (ADR 0104).
+func (s *Store) RenameTenant(ctx context.Context, a Audit, id TenantID, name string) (TenantSummary, error) {
 	clean, err := cleanTenantName(name)
 	if err != nil {
 		return TenantSummary{}, err
@@ -68,9 +69,9 @@ func (s *Store) RenameTenant(ctx context.Context, id TenantID, name string) (Ten
 			return errors.New("rename tenant: the row was not updated")
 		}
 		out.Name = clean
-		return nil
+		return s.recordAudit(tx, a, tenantAuditObject(out))
 	})
-	if err != nil {
+	if err = s.settleAudit(a, err); err != nil {
 		return TenantSummary{}, err
 	}
 	return out, nil

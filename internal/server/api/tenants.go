@@ -212,7 +212,7 @@ func (a *apiHandlers) createTenant(w http.ResponseWriter, r *http.Request) {
 		}
 		n.Admin = &store.NewTenantAdmin{Username: req.Admin.Username, DisplayName: req.Admin.DisplayName, Password: req.Admin.Password}
 	}
-	created, err := a.d.Store.CreateTenant(r.Context(), n, a.tenantCapacity)
+	created, err := a.d.Store.CreateTenant(r.Context(), a.audit(r), n, a.tenantCapacity)
 	var refusal *messages.ProductError
 	switch {
 	case errors.Is(err, store.ErrTenantSlugInvalid):
@@ -299,7 +299,7 @@ func (a *apiHandlers) renameTenant(w http.ResponseWriter, r *http.Request) {
 		writeTenantNameInvalid(w)
 		return
 	}
-	t, err := a.d.Store.RenameTenant(r.Context(), store.TenantID(id), *req.Name)
+	t, err := a.d.Store.RenameTenant(r.Context(), a.audit(r), store.TenantID(id), *req.Name)
 	switch {
 	case errors.Is(err, store.ErrTenantNameInvalid):
 		writeTenantNameInvalid(w)

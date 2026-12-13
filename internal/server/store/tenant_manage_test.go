@@ -23,7 +23,7 @@ func TestTenantPageReadsTenantsInCreationOrder(t *testing.T) {
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
 	for _, slug := range []string{"acme", "beta", "gamma"} {
-		if _, err := s.CreateTenant(ctx, NewTenant{Slug: slug, Name: strings.ToUpper(slug)}, noLimit); err != nil {
+		if _, err := s.CreateTenant(ctx, testAudit, NewTenant{Slug: slug, Name: strings.ToUpper(slug)}, noLimit); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,12 +68,12 @@ func TestRenameTenantChangesOnlyTheName(t *testing.T) {
 	s := newTestStore(t)
 	t.Cleanup(func() { _ = s.Close() })
 	ctx := context.Background()
-	created, err := s.CreateTenant(ctx, NewTenant{Slug: "acme", Name: "Acme"}, noLimit)
+	created, err := s.CreateTenant(ctx, testAudit, NewTenant{Slug: "acme", Name: "Acme"}, noLimit)
 	if err != nil {
 		t.Fatal(err)
 	}
 	id := created.Tenant.ID
-	got, err := s.RenameTenant(ctx, id, "  Acme Labs ")
+	got, err := s.RenameTenant(ctx, testAudit, id, "  Acme Labs ")
 	if err != nil || got.Name != "Acme Labs" || got.Slug != "acme" || got.ID != id {
 		t.Fatalf("rename = %+v, %v", got, err)
 	}
@@ -85,7 +85,7 @@ func TestRenameTenantChangesOnlyTheName(t *testing.T) {
 	if err := s.db.Callback().Update().Before("gorm:update").Register("count_tenant_updates", func(db *gorm.DB) { updates++ }); err != nil {
 		t.Fatal(err)
 	}
-	if got, err := s.RenameTenant(ctx, id, "Acme Labs"); err != nil || got.Name != "Acme Labs" || updates != 0 {
+	if got, err := s.RenameTenant(ctx, testAudit, id, "Acme Labs"); err != nil || got.Name != "Acme Labs" || updates != 0 {
 		t.Fatalf("the same name = %+v, %v, %d updates", got, err, updates)
 	}
 	if err := s.db.Callback().Update().Remove("count_tenant_updates"); err != nil {
@@ -93,11 +93,11 @@ func TestRenameTenantChangesOnlyTheName(t *testing.T) {
 	}
 
 	for _, name := range []string{"", "   ", "bad\x00name", strings.Repeat("x", MaxTenantName+1)} {
-		if _, err := s.RenameTenant(ctx, id, name); !errors.Is(err, ErrTenantNameInvalid) {
+		if _, err := s.RenameTenant(ctx, testAudit, id, name); !errors.Is(err, ErrTenantNameInvalid) {
 			t.Errorf("rename to %q = %v, want ErrTenantNameInvalid", name, err)
 		}
 	}
-	if _, err := s.RenameTenant(ctx, id+100, "Nobody"); !errors.Is(err, ErrTenantNotFound) {
+	if _, err := s.RenameTenant(ctx, testAudit, id+100, "Nobody"); !errors.Is(err, ErrTenantNotFound) {
 		t.Fatalf("a missing tenant = %v, want ErrTenantNotFound", err)
 	}
 
@@ -105,7 +105,7 @@ func TestRenameTenantChangesOnlyTheName(t *testing.T) {
 	if err := s.db.Callback().Update().Before("gorm:update").Register("fail_tenant_update", func(db *gorm.DB) { _ = db.AddError(injected) }); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.RenameTenant(ctx, id, "Never"); !errors.Is(err, injected) {
+	if _, err := s.RenameTenant(ctx, testAudit, id, "Never"); !errors.Is(err, injected) {
 		t.Fatalf("a failed write = %v", err)
 	}
 	if err := s.db.Callback().Update().Remove("fail_tenant_update"); err != nil {

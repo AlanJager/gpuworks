@@ -308,7 +308,7 @@ func TestATenantMissingFromTheSnapshotIsEnabled(t *testing.T) {
 	if err := st.LoadTenantStates(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	created, err := st.CreateTenant(context.Background(), NewTenant{Slug: "late", Name: "Late"}, func() *TenantLimit { return &TenantLimit{Max: 10} })
+	created, err := st.CreateTenant(context.Background(), testAudit, NewTenant{Slug: "late", Name: "Late"}, func() *TenantLimit { return &TenantLimit{Max: 10} })
 	if err != nil {
 		t.Fatal(err)
 	}

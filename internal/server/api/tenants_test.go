@@ -73,7 +73,7 @@ func newTenantsRigWith(t *testing.T, setup tenantsRigSetup) *tenantsRig {
 	rig.admin = sessionCookie(t, st, admin)
 	rig.member = sessionCookie(t, st, createAccount(t, st, store.DefaultTenantID, "member", "user"))
 	if setup.second {
-		second, err := st.CreateTenant(context.Background(), store.NewTenant{Slug: "second", Name: "Second",
+		second, err := st.CreateTenant(context.Background(), testAudit, store.NewTenant{Slug: "second", Name: "Second",
 			Admin: &store.NewTenantAdmin{Username: "boss", Password: "second-boss-password-2026"}}, func() *store.TenantLimit { return nil })
 		if err != nil {
 			t.Fatal(err)

@@ -89,6 +89,7 @@ const (
 	AuditObjectInferenceTemplate = "inference_template"
 	AuditObjectBenchmark         = "benchmark"
 	AuditObjectAgentUpgrade      = "agent_upgrade"
+	AuditObjectTenant            = "tenant"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
@@ -100,7 +101,7 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectSlurmCluster: true, AuditObjectPlugin: true, AuditObjectPluginOverride: true, AuditObjectPullCredential: true,
 	AuditObjectPullProxy: true, AuditObjectPullRule: true, AuditObjectSyncGroup: true,
 	AuditObjectAIConfig: true, AuditObjectImage: true, AuditObjectImageSeries: true, AuditObjectNetwork: true, AuditObjectInferenceTemplate: true, AuditObjectBenchmark: true, AuditObjectAgentUpgrade: true,
-	AuditObjectAuditEvent: true,
+	AuditObjectAuditEvent: true, AuditObjectTenant: true,
 }
 
 // AuditObjectID is the text of a numeric object id.
@@ -282,6 +283,13 @@ func nonEmpty(s string) *string {
 // then, in its tenant.
 func userAuditObject(u *User) AuditObject {
 	return AuditObject{Kind: AuditObjectUser, ID: AuditObjectID(u.ID), Name: u.Username, Tenant: u.TenantID}
+}
+
+// tenantAuditObject is tenant t as an audit object: its id and its slug,
+// which never changes. A tenant is platform data, so its events are in the
+// default tenant.
+func tenantAuditObject(t TenantSummary) AuditObject {
+	return AuditObject{Kind: AuditObjectTenant, ID: AuditObjectID(uint(t.ID)), Name: t.Slug}
 }
 
 // AppendAudit appends a's event on obj with result and code in its own

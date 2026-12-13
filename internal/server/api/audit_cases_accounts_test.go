@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -82,6 +83,22 @@ var auditCasesAccounts = map[string]auditCase{
 		}
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/platform-tokens/%d", row.ID), ""),
 			store.AuditObject{Kind: store.AuditObjectPlatformToken, ID: fmt.Sprint(row.ID), Name: "ci"}
+	}},
+	// Tenants: platform data, recorded in the default tenant by id and slug.
+	// The creation needs a tenant capacity in force (ADR 0136 decision
+	// 11.4); this one sets no limit.
+	"POST /api/v1/tenants": {deps: withTenantCapacity, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/tenants", `{"slug":"east","name":"East"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectTenant, ID: createdID(rec), Name: "east"}
+	}},
+	"PATCH /api/v1/tenants/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		created, err := rig.st.CreateTenant(context.Background(), testAudit, store.NewTenant{Slug: "east", Name: "East"}, func() *store.TenantLimit { return nil })
+		if err != nil {
+			t.Fatal(err)
+		}
+		id := fmt.Sprint(created.Tenant.ID)
+		return rig.request(http.MethodPatch, "/api/v1/tenants/"+id, `{"name":"East branch"}`),
+			store.AuditObject{Kind: store.AuditObjectTenant, ID: id, Name: "east"}
 	}},
 	// API keys: named by prefix and name, never the key.
 	"POST /api/v1/apikeys": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {

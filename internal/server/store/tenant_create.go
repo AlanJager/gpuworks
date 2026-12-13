@@ -98,7 +98,9 @@ type CreatedTenant struct {
 
 // CreateTenant creates a tenant and, when n names one, its first
 // administrator, in one write transaction (ADR 0136 decision 11): nothing
-// is created when any step is refused.
+// is created when any step is refused. The transaction records a's events
+// (ADR 0104): the tenant's in the default tenant, naming its id and slug,
+// and the administrator's in the new tenant.
 //
 // The rules are checked before the transaction: ErrTenantSlugInvalid,
 // ErrTenantNameInvalid, then the administrator's as CreateLocalUser checks
@@ -124,7 +126,7 @@ type CreatedTenant struct {
 //
 // The standalone data files' tenancy records are the caller's to raise
 // after the commit (decision 11.6).
-func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *TenantLimit) (CreatedTenant, error) {
+func (s *Store) CreateTenant(ctx context.Context, a Audit, n NewTenant, limit func() *TenantLimit) (CreatedTenant, error) {
 	if !validTenantSlug(n.Slug) {
 		return CreatedTenant{}, ErrTenantSlugInvalid
 	}
@@ -178,6 +180,7 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 			return err
 		}
 		out.Tenant = TenantSummary{ID: row.ID, Slug: row.Slug, Name: row.Name, CreatedAt: row.CreatedAt}
+		objs := []AuditObject{tenantAuditObject(out.Tenant)}
 		if admin != nil {
 			t, ttx := s.InTenant(row.ID), markTenant(tx, row.ID)
 			u, err := t.insertLocalUserTx(ttx, *admin)
@@ -188,10 +191,14 @@ func (s *Store) CreateTenant(ctx context.Context, n NewTenant, limit func() *Ten
 				return err
 			}
 			out.Admin = u
+			objs = append(objs, userAuditObject(u))
+		}
+		if err := s.recordAudits(tx, a, objs); err != nil {
+			return err
 		}
 		return writeCoreMarker(tx, TenancyMarker, TenancyMarkerVersion)
 	})
-	if err != nil {
+	if err = s.settleAudit(a, err); err != nil {
 		return CreatedTenant{}, err
 	}
 	return out, nil
