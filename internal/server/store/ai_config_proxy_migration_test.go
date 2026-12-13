@@ -84,22 +84,22 @@ func TestAIConfigProxyAndImageInputMigration(t *testing.T) {
 // names neither keeps them.
 func TestUpdateAIConfigProxyAndImageInput(t *testing.T) {
 	st := newTestStore(t)
-	c, err := st.CreateAIConfig(&AIConfig{Name: "a", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ProxyMode: "management"})
+	c, err := st.CreateAIConfig(testAudit, &AIConfig{Name: "a", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ProxyMode: "management"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	mode, url, image := "custom", "enc:v1:proxy", true
-	got, err := st.UpdateAIConfig(c.ID, AIConfigPatch{ProxyMode: &mode, ProxyURL: &url, ImageInput: &image})
+	got, err := st.UpdateAIConfig(testAudit, c.ID, AIConfigPatch{ProxyMode: &mode, ProxyURL: &url, ImageInput: &image})
 	if err != nil || got.ProxyMode != "custom" || got.ProxyURL != "enc:v1:proxy" || !got.ImageInput {
 		t.Fatalf("update = %+v err=%v", got, err)
 	}
 	name := "b"
-	got, err = st.UpdateAIConfig(c.ID, AIConfigPatch{Name: &name})
+	got, err = st.UpdateAIConfig(testAudit, c.ID, AIConfigPatch{Name: &name})
 	if err != nil || got.ProxyMode != "custom" || got.ProxyURL != "enc:v1:proxy" || !got.ImageInput {
 		t.Fatalf("name-only update = %+v err=%v", got, err)
 	}
 	off := false
-	got, err = st.UpdateAIConfig(c.ID, AIConfigPatch{ImageInput: &off})
+	got, err = st.UpdateAIConfig(testAudit, c.ID, AIConfigPatch{ImageInput: &off})
 	if err != nil || got.ImageInput {
 		t.Fatalf("switch off = %+v err=%v", got, err)
 	}

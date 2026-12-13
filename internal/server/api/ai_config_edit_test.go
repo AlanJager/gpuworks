@@ -208,7 +208,7 @@ func TestUpdateAIConfigKeyBlankKeepsStoredFilledReplaces(t *testing.T) {
 // it back, and re-encrypting would need the operator to retype it.
 func TestUpdateAIConfigKeepsLegacyPlaintextKey(t *testing.T) {
 	rig := newAIConfigRig(t)
-	c, err := rig.store.CreateAIConfig(&store.AIConfig{Name: "legacy", BaseURL: "https://api.deepseek.com", APIKey: "sk-plaintext", Model: "m"})
+	c, err := rig.store.CreateAIConfig(testAudit, &store.AIConfig{Name: "legacy", BaseURL: "https://api.deepseek.com", APIKey: "sk-plaintext", Model: "m"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -586,7 +586,7 @@ func TestUpdateAIConfigKeepsAPreExistingOverlongNameEditable(t *testing.T) {
 	// Written straight to the store, the way a build with the wider create
 	// bound left it behind.
 	legacy := strings.Repeat("L", 120)
-	row, err := rig.store.CreateAIConfig(&store.AIConfig{
+	row, err := rig.store.CreateAIConfig(testAudit, &store.AIConfig{
 		Name: legacy, BaseURL: "https://api.deepseek.com", Model: "m",
 	})
 	if err != nil {
@@ -627,7 +627,7 @@ func TestAIConfigTestUsesStoredKeyForARawStoredAddress(t *testing.T) {
 	rig := newAIConfigRig(t)
 	// The address as an older build stored it: verbatim, call path included.
 	raw := endpoint.URL + "/v1/chat/completions"
-	row, err := rig.store.CreateAIConfig(&store.AIConfig{
+	row, err := rig.store.CreateAIConfig(testAudit, &store.AIConfig{
 		Name: "legacy", BaseURL: raw, APIKey: "enc:v1:unused", Model: "m",
 	})
 	if err != nil {
@@ -637,7 +637,7 @@ func TestAIConfigTestUsesStoredKeyForARawStoredAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := rig.store.UpdateAIConfig(row.ID, store.AIConfigPatch{APIKey: &encrypted}); err != nil {
+	if _, err := rig.store.UpdateAIConfig(testAudit, row.ID, store.AIConfigPatch{APIKey: &encrypted}); err != nil {
 		t.Fatal(err)
 	}
 	// The dialog sends the base address it derived from the form, with no key.

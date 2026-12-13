@@ -52,7 +52,7 @@ func TestAIServiceRouteFollowsTheStoredChoice(t *testing.T) {
 		t.Fatalf("custom = %+v", r)
 	}
 
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "broken", BaseURL: "https://llm.example.com/v1", Model: "m", IsDefault: true,
+	if _, err := f.st.CreateAIConfig(testAudit, &store.AIConfig{Name: "broken", BaseURL: "https://llm.example.com/v1", Model: "m", IsDefault: true,
 		ProxyMode: string(aihelper.ProxyCustom), ProxyURL: "enc:v1:not-a-sealed-value"}); err != nil {
 		t.Fatal(err)
 	}

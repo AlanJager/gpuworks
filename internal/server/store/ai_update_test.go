@@ -32,7 +32,7 @@ func everyDefault(t *testing.T, s *Store) uint {
 func TestUpdateAIConfigAppliesOnlyNamedFields(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	created, err := s.CreateAIConfig(&AIConfig{
+	created, err := s.CreateAIConfig(testAudit, &AIConfig{
 		Name: "primary", Preset: "deepseek", BaseURL: "https://api.deepseek.com",
 		APIKey: "enc:v1:kept", Model: "deepseek-v4-flash",
 	})
@@ -40,7 +40,7 @@ func TestUpdateAIConfigAppliesOnlyNamedFields(t *testing.T) {
 		t.Fatal(err)
 	}
 	name := "renamed"
-	updated, err := s.UpdateAIConfig(created.ID, AIConfigPatch{Name: &name})
+	updated, err := s.UpdateAIConfig(testAudit, created.ID, AIConfigPatch{Name: &name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestUpdateAIConfigAppliesOnlyNamedFields(t *testing.T) {
 		t.Fatalf("returned row %+v differs from the stored one %+v", updated, stored)
 	}
 	// A patch naming nothing writes nothing and keeps the row intact.
-	if _, err := s.UpdateAIConfig(created.ID, AIConfigPatch{}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, created.ID, AIConfigPatch{}); err != nil {
 		t.Fatal(err)
 	}
 	unchanged, err := s.AIConfigByID(created.ID)
@@ -73,11 +73,11 @@ func TestUpdateAIConfigAppliesOnlyNamedFields(t *testing.T) {
 func TestUpdateAIConfigKeepsOneDefault(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	first, err := s.CreateAIConfig(&AIConfig{Name: "first"})
+	first, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "first"})
 	if err != nil || !first.IsDefault {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	second, err := s.CreateAIConfig(&AIConfig{Name: "second"})
+	second, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +85,7 @@ func TestUpdateAIConfigKeepsOneDefault(t *testing.T) {
 		t.Fatal("the first config should stay the default")
 	}
 	mark := true
-	if _, err := s.UpdateAIConfig(second.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, second.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
 		t.Fatal(err)
 	}
 	if everyDefault(t, s) != second.ID {
@@ -97,14 +97,14 @@ func TestUpdateAIConfigKeepsOneDefault(t *testing.T) {
 	// is reachable with one click on the switch, so the store answers the rule
 	// instead of storing a state its own reader has no answer for.
 	unmark := false
-	if _, err := s.UpdateAIConfig(second.ID, AIConfigPatch{IsDefault: &unmark}); !errors.Is(err, ErrAIDefaultRequired) {
+	if _, err := s.UpdateAIConfig(testAudit, second.ID, AIConfigPatch{IsDefault: &unmark}); !errors.Is(err, ErrAIDefaultRequired) {
 		t.Fatalf("clearing the only default = %v", err)
 	}
 	if everyDefault(t, s) != second.ID {
 		t.Fatal("a refused patch cleared the default")
 	}
 	// Marking a different one first is the supported way to move it.
-	if _, err := s.UpdateAIConfig(first.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, first.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
 		t.Fatal(err)
 	}
 	if everyDefault(t, s) != first.ID {
@@ -112,7 +112,7 @@ func TestUpdateAIConfigKeepsOneDefault(t *testing.T) {
 	}
 	// And the row that just lost the mark is now free to be left unmarked: the
 	// invariant is about there being exactly one, not about which row carries it.
-	if _, err := s.UpdateAIConfig(second.ID, AIConfigPatch{IsDefault: &unmark}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, second.ID, AIConfigPatch{IsDefault: &unmark}); err != nil {
 		t.Fatalf("clearing a non-default = %v", err)
 	}
 	if everyDefault(t, s) != first.ID {
@@ -125,11 +125,11 @@ func TestUpdateAIConfigKeepsOneDefault(t *testing.T) {
 func TestUpdateAIConfigRollsBack(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	first, err := s.CreateAIConfig(&AIConfig{Name: "first"})
+	first, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	second, err := s.CreateAIConfig(&AIConfig{Name: "second"})
+	second, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +137,7 @@ func TestUpdateAIConfigRollsBack(t *testing.T) {
 		t.Fatal(err)
 	}
 	mark, name := true, "rejected"
-	if _, err := s.UpdateAIConfig(second.ID, AIConfigPatch{Name: &name, IsDefault: &mark}); err == nil {
+	if _, err := s.UpdateAIConfig(testAudit, second.ID, AIConfigPatch{Name: &name, IsDefault: &mark}); err == nil {
 		t.Fatal("update failure ignored")
 	}
 	if everyDefault(t, s) != first.ID {
@@ -156,7 +156,7 @@ func TestUpdateAIConfigMissingRow(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
 	name := "gone"
-	if _, err := s.UpdateAIConfig(404, AIConfigPatch{Name: &name}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateAIConfig(testAudit, 404, AIConfigPatch{Name: &name}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update of a missing config = %v", err)
 	}
 	if _, err := s.AIConfigByID(404); !errors.Is(err, ErrNotFound) {
@@ -171,12 +171,12 @@ func TestUpdateAIConfigMissingRow(t *testing.T) {
 func TestUpdateAIConfigKeepsLegacyPlaintextKey(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	created, err := s.CreateAIConfig(&AIConfig{Name: "legacy", APIKey: "sk-plaintext"})
+	created, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "legacy", APIKey: "sk-plaintext"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	model := "m"
-	if _, err := s.UpdateAIConfig(created.ID, AIConfigPatch{Model: &model}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, created.ID, AIConfigPatch{Model: &model}); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := s.AIConfigByID(created.ID)
@@ -195,20 +195,20 @@ func TestUpdateAIConfigKeepsLegacyPlaintextKey(t *testing.T) {
 func TestDeleteAIConfigPromotesTheNewestSurvivor(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	first, err := s.CreateAIConfig(&AIConfig{Name: "first"})
+	first, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "first"})
 	if err != nil || !first.IsDefault {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	second, err := s.CreateAIConfig(&AIConfig{Name: "second"})
+	second, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "second"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	third, err := s.CreateAIConfig(&AIConfig{Name: "third"})
+	third, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "third"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Deleting the default promotes the newest survivor, not the oldest.
-	if promoted, err := s.DeleteAIConfig(first.ID); err != nil || promoted != third.ID {
+	if promoted, err := s.DeleteAIConfig(testAudit, first.ID); err != nil || promoted != third.ID {
 		t.Fatalf("delete default: promoted=%d err=%v want %d", promoted, err, third.ID)
 	}
 	if everyDefault(t, s) != third.ID {
@@ -219,7 +219,7 @@ func TestDeleteAIConfigPromotesTheNewestSurvivor(t *testing.T) {
 	}
 	// Deleting a row that is not the default leaves the default alone and
 	// reports that nothing was promoted.
-	if promoted, err := s.DeleteAIConfig(second.ID); err != nil || promoted != 0 {
+	if promoted, err := s.DeleteAIConfig(testAudit, second.ID); err != nil || promoted != 0 {
 		t.Fatalf("delete non-default: promoted=%d err=%v", promoted, err)
 	}
 	if everyDefault(t, s) != third.ID {
@@ -227,7 +227,7 @@ func TestDeleteAIConfigPromotesTheNewestSurvivor(t *testing.T) {
 	}
 	// Deleting the last stored service leaves none, which is the one legal
 	// zero-default state: nothing is configured.
-	if promoted, err := s.DeleteAIConfig(third.ID); err != nil || promoted != 0 {
+	if promoted, err := s.DeleteAIConfig(testAudit, third.ID); err != nil || promoted != 0 {
 		t.Fatalf("delete last: promoted=%d err=%v", promoted, err)
 	}
 	if _, err := s.DefaultAIConfig(); !errors.Is(err, ErrNotFound) {
@@ -243,17 +243,17 @@ func TestDeleteAIConfigPromotesTheNewestSurvivor(t *testing.T) {
 func TestDeleteAIConfigMissingRow(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	if _, err := s.DeleteAIConfig(404); !errors.Is(err, ErrNotFound) {
+	if _, err := s.DeleteAIConfig(testAudit, 404); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete of a missing config = %v", err)
 	}
-	if _, err := s.DeleteAIConfig(0); !errors.Is(err, ErrNotFound) {
+	if _, err := s.DeleteAIConfig(testAudit, 0); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete of id 0 = %v", err)
 	}
-	kept, err := s.CreateAIConfig(&AIConfig{Name: "kept"})
+	kept, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "kept"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.DeleteAIConfig(404); !errors.Is(err, ErrNotFound) {
+	if _, err := s.DeleteAIConfig(testAudit, 404); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("a failed delete disturbed the store: %v", err)
 	}
 	if everyDefault(t, s) != kept.ID {
@@ -268,11 +268,11 @@ func TestDeleteAIConfigMissingRow(t *testing.T) {
 func TestDefaultAIConfigDoesNotEmptyFallBack(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	first, err := s.CreateAIConfig(&AIConfig{Name: "first"})
+	first, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "first"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAIConfig(&AIConfig{Name: "second"}); err != nil {
+	if _, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "second"}); err != nil {
 		t.Fatal(err)
 	}
 	// Clear the mark behind the store's back, the state an older build could
@@ -284,7 +284,7 @@ func TestDefaultAIConfigDoesNotEmptyFallBack(t *testing.T) {
 		t.Fatalf("default with no mark = %+v, %v", c, err)
 	}
 	mark := true
-	if _, err := s.UpdateAIConfig(first.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
+	if _, err := s.UpdateAIConfig(testAudit, first.ID, AIConfigPatch{IsDefault: &mark}); err != nil {
 		t.Fatal(err)
 	}
 	c, err := s.DefaultAIConfig()

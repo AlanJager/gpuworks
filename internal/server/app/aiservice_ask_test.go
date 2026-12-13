@@ -71,7 +71,7 @@ func (f *aiFixture) configureLLM(t *testing.T, llm *scriptedLLM) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
+	if _, err := f.st.CreateAIConfig(testAudit, &store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
 		t.Fatal(err)
 	}
 	f.ai.box = box
@@ -335,7 +335,7 @@ func TestAskStreamStopsWhenTheReaderLeaves(t *testing.T) {
 	defer close(release)
 	box, _ := auth.NewSecretbox("ai-ask-test-master-secret")
 	key, _ := store.EncryptAIKey(box, "k")
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
+	if _, err := f.st.CreateAIConfig(testAudit, &store.AIConfig{Name: "t", BaseURL: srv.URL, APIKey: key, Model: "m", IsDefault: true}); err != nil {
 		t.Fatal(err)
 	}
 	f.ai.box = box

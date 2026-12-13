@@ -402,6 +402,21 @@ var auditCases = map[string]auditCase{
 		c := rig.slurmCluster(t)
 		return rig.request(http.MethodDelete, "/api/v1/slurm/clusters/"+c.UUID, ""), slurmObject(c)
 	}},
+	// Model services of the assistant: platform data, named by name; never
+	// the key.
+	"POST /api/v1/ai/configs": {deps: withAISecretbox, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/ai/configs", aiConfigBody)
+		return rec, store.AuditObject{Kind: store.AuditObjectAIConfig, ID: createdID(rec), Name: "svc"}
+	}},
+	"PATCH /api/v1/ai/configs/{id}": {deps: withAISecretbox, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.aiConfig(t)
+		return rig.request(http.MethodPatch, "/api/v1/ai/configs/"+id, `{"name":"svc2","api_key":"`+auditSentinel+`"}`),
+			store.AuditObject{Kind: store.AuditObjectAIConfig, ID: id, Name: "svc2"}
+	}},
+	"DELETE /api/v1/ai/configs/{id}": {deps: withAISecretbox, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.aiConfig(t)
+		return rig.request(http.MethodDelete, "/api/v1/ai/configs/"+id, ""), store.AuditObject{Kind: store.AuditObjectAIConfig, ID: id, Name: "svc"}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -725,4 +740,24 @@ func withKubeSource(t *testing.T, d *Deps) {
 		t.Fatal(err)
 	}
 	d.Providers = svc
+}
+
+// aiConfigBody creates a model service named svc whose key is the sentinel.
+const aiConfigBody = `{"name":"svc","preset":"custom","base_url":"https://llm.example.com/v1","api_key":"` + auditSentinel + `","model":"m"}`
+
+func withAISecretbox(t *testing.T, d *Deps) {
+	box, err := auth.NewSecretbox("audit-ai")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.AISecretbox = box
+}
+
+// aiConfig creates a model service through the API and returns its id.
+func (r *auditRig) aiConfig(t *testing.T) string {
+	rec := r.request(http.MethodPost, "/api/v1/ai/configs", aiConfigBody)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	return createdID(rec)
 }

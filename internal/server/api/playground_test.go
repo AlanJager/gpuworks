@@ -45,7 +45,7 @@ func TestPlaygroundCatalogIncludesDeploymentsWithoutAssistantConfigs(t *testing.
 	if _, err := st.CreateInstance(&store.Instance{UUID: "empty-instance", DeploymentID: emptyDep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30001}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateAIConfig(&store.AIConfig{Name: "Poe", BaseURL: "https://api.poe.com/v1", Model: "GPT-5"}); err != nil {
+	if _, err := st.CreateAIConfig(testAudit, &store.AIConfig{Name: "Poe", BaseURL: "https://api.poe.com/v1", Model: "GPT-5"}); err != nil {
 		t.Fatal(err)
 	}
 	signer, _ := auth.NewTokenSigner("playground-catalog-secret", time.Hour)

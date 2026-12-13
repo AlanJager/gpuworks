@@ -62,7 +62,7 @@ func configureImageLLM(t *testing.T, f *aiFixture, imageInput bool) *rawLLM {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.CreateAIConfig(&store.AIConfig{Name: "v", BaseURL: srv.URL, Model: "m", IsDefault: true, ProxyMode: "direct", ImageInput: imageInput}); err != nil {
+	if _, err := f.st.CreateAIConfig(testAudit, &store.AIConfig{Name: "v", BaseURL: srv.URL, Model: "m", IsDefault: true, ProxyMode: "direct", ImageInput: imageInput}); err != nil {
 		t.Fatal(err)
 	}
 	f.ai.box = box

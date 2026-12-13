@@ -112,7 +112,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, err := a.d.Store.CreateAIConfig(&store.AIConfig{
+	c, err := a.d.Store.CreateAIConfig(a.audit(r), &store.AIConfig{
 		Name: name, Preset: req.Preset, BaseURL: req.BaseURL, APIKey: encryptedKey,
 		Model: req.Model, IsDefault: req.IsDefault,
 		ProxyMode: proxy.mode, ProxyURL: sealedProxy, ImageInput: imageInput,
@@ -129,7 +129,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 // same transaction, and the answer names it: the console says which service the
 // assistant moved to, instead of the egress notice silently changing host.
 func (a *apiHandlers) deleteAIConfig(w http.ResponseWriter, r *http.Request) {
-	promoted, err := a.d.Store.DeleteAIConfig(parseUint(chi.URLParam(r, "id")))
+	promoted, err := a.d.Store.DeleteAIConfig(a.audit(r), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeAIStoreErr(w, err)
 		return

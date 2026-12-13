@@ -34,11 +34,11 @@ func TestAIKeyEncryption(t *testing.T) {
 func TestCreateAIConfigReplacesDefaultAtomically(t *testing.T) {
 	s := newTestStore(t)
 	defer s.Close()
-	first, err := s.CreateAIConfig(&AIConfig{Name: "first"})
+	first, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "first"})
 	if err != nil || !first.IsDefault {
 		t.Fatalf("first=%+v err=%v", first, err)
 	}
-	second, err := s.CreateAIConfig(&AIConfig{Name: "second", IsDefault: true})
+	second, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "second", IsDefault: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,14 +62,14 @@ func TestCreateAIConfigReplacesDefaultAtomically(t *testing.T) {
 		}
 	}
 	assertDefault(second.ID)
-	if _, err := s.CreateAIConfig(&AIConfig{Name: "ordinary"}); err != nil {
+	if _, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "ordinary"}); err != nil {
 		t.Fatal(err)
 	}
 	assertDefault(second.ID)
 	if err := s.DB().Exec("CREATE TRIGGER reject_ai BEFORE INSERT ON ai_configs WHEN NEW.name = 'rejected' BEGIN SELECT RAISE(ABORT, 'injected insert failure'); END").Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateAIConfig(&AIConfig{Name: "rejected", IsDefault: true}); err == nil {
+	if _, err := s.CreateAIConfig(testAudit, &AIConfig{Name: "rejected", IsDefault: true}); err == nil {
 		t.Fatal("insert failure ignored")
 	}
 	assertDefault(second.ID)

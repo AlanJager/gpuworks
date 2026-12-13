@@ -50,7 +50,7 @@ func TestAIAvailableAnswersImageInputAndLimits(t *testing.T) {
 	if rec := aiDo(t, h, token, "GET", "/api/v1/ai/available", ""); rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"available":true,"image_input":false,"permission_modes":["read_only","confirm","auto_recoverable","auto_all"],"default_permission_mode":"confirm"}` {
 		t.Fatalf("no service = %d %s", rec.Code, rec.Body)
 	}
-	if _, err := st.CreateAIConfig(&store.AIConfig{Name: "v", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ImageInput: true}); err != nil {
+	if _, err := st.CreateAIConfig(testAudit, &store.AIConfig{Name: "v", BaseURL: "https://api.deepseek.com", Model: "deepseek-flash", ImageInput: true}); err != nil {
 		t.Fatal(err)
 	}
 	want := fmt.Sprintf(`{"available":true,"image_input":true,"images":{"per_message":4,"per_request":8,"max_bytes":%d,"max_side":1568},"permission_modes":["read_only","confirm","auto_recoverable","auto_all"],"default_permission_mode":"confirm"}`, 2<<20)

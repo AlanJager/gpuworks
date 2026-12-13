@@ -101,7 +101,7 @@ func (a *apiHandlers) updateAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	patch.IsDefault = req.IsDefault
-	c, err := a.d.Store.UpdateAIConfig(id, patch)
+	c, err := a.d.Store.UpdateAIConfig(a.audit(r), id, patch)
 	if err != nil {
 		writeAIStoreErr(w, err)
 		return

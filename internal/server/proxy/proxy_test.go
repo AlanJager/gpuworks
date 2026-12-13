@@ -402,7 +402,7 @@ func TestPlaygroundExternalEndpointRewritesModelAndStreams(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	config, err := st.CreateAIConfig(&store.AIConfig{Name: "Poe", Preset: "poe", BaseURL: upstream.URL + "/v1", APIKey: encrypted, Model: "GPT-5"})
+	config, err := st.CreateAIConfig(testAudit, &store.AIConfig{Name: "Poe", Preset: "poe", BaseURL: upstream.URL + "/v1", APIKey: encrypted, Model: "GPT-5"})
 	if err != nil {
 		t.Fatal(err)
 	}

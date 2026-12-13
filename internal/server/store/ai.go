@@ -56,9 +56,9 @@ func DecryptAIKey(box *auth.Secretbox, value string) (string, error) {
 }
 
 // CreateAIConfig stores an LLM endpoint config. If it's the first or marked
-// default, it becomes the default (unsetting others).
-func (s *Store) CreateAIConfig(c *AIConfig) (*AIConfig, error) {
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+// default, it becomes the default (unsetting others). a is who adds it.
+func (s *Store) CreateAIConfig(a Audit, c *AIConfig) (*AIConfig, error) {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var count int64
 		if err := tx.Model(&AIConfig{}).Count(&count).Error; err != nil {
 			return err
@@ -71,8 +71,11 @@ func (s *Store) CreateAIConfig(c *AIConfig) (*AIConfig, error) {
 				return err
 			}
 		}
-		return tx.Create(c).Error
-	})
+		if err := tx.Create(c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, aiConfigAuditObject(c))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -150,13 +153,14 @@ type AIConfigPatch struct {
 // at most one is ever marked; clearing the mark on the one default is refused
 // with ErrAIDefaultRequired rather than leaving every stored service unused,
 // because a second default is the only way to move the assistant elsewhere and
-// removing a service is the way to stop using the assistant.
-func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) {
+// removing a service is the way to stop using the assistant. a is who
+// changes it.
+func (s *Store) UpdateAIConfig(a Audit, id uint, patch AIConfigPatch) (*AIConfig, error) {
 	var out AIConfig
 	if id == 0 {
 		return nil, ErrNotFound
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.First(&out, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		} else if err != nil {
@@ -204,8 +208,11 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 				return err
 			}
 		}
-		return tx.First(&out, id).Error
-	})
+		if err := tx.First(&out, id).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, aiConfigAuditObject(&out))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -221,13 +228,13 @@ func (s *Store) UpdateAIConfig(id uint, patch AIConfigPatch) (*AIConfig, error) 
 // same transaction, so the assistant is never left pointing at nothing while
 // services are stored; that is the row the console lists first, and the id comes
 // back so the console can say which service the assistant moved to instead of
-// letting the privacy notice change host unannounced.
-func (s *Store) DeleteAIConfig(id uint) (uint, error) {
+// letting the privacy notice change host unannounced. a is who removes it.
+func (s *Store) DeleteAIConfig(a Audit, id uint) (uint, error) {
 	var promoted uint
 	if id == 0 {
 		return 0, ErrNotFound
 	}
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var row AIConfig
 		if err := tx.First(&row, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
@@ -242,14 +249,14 @@ func (s *Store) DeleteAIConfig(id uint) (uint, error) {
 			return ErrNotFound
 		}
 		if !row.IsDefault {
-			return nil
+			return s.recordAudit(tx, a, aiConfigAuditObject(&row))
 		}
 		var survivor AIConfig
 		err := tx.Order("id desc").First(&survivor).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			// The last service is gone: nothing is configured, which is a
 			// state the product supports.
-			return nil
+			return s.recordAudit(tx, a, aiConfigAuditObject(&row))
 		}
 		if err != nil {
 			return err
@@ -258,8 +265,8 @@ func (s *Store) DeleteAIConfig(id uint) (uint, error) {
 			return err
 		}
 		promoted = survivor.ID
-		return nil
-	})
+		return s.recordAudit(tx, a, aiConfigAuditObject(&row))
+	}))
 	if err != nil {
 		return 0, err
 	}
@@ -275,4 +282,10 @@ func (s *Store) HasAIConfig() bool {
 	var count int64
 	s.db.Model(&AIConfig{}).Count(&count)
 	return count > 0
+}
+
+// aiConfigAuditObject is model service c as an audit object: platform data,
+// named by its name; never its address or key.
+func aiConfigAuditObject(c *AIConfig) AuditObject {
+	return AuditObject{Kind: AuditObjectAIConfig, ID: AuditObjectID(c.ID), Name: c.Name}
 }
