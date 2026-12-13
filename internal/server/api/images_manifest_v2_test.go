@@ -103,7 +103,7 @@ func TestPatchImageVersionAcceptsOnlyAcquisitionFields(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPatch, "/api/v1/images/versions/1", strings.NewReader(body))
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(community.ID)}))
 		rec := httptest.NewRecorder()
-		h.patchImageVersion(rec, req)
+		h.patchImageVersion(rec, asAdminOn(req, "/api/v1/images/versions/{id}"))
 		return rec
 	}
 	// A launch field the version does not carry is refused by its path.
@@ -143,7 +143,7 @@ func TestPatchCommunitySeriesCommonCandidates(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/images/1", strings.NewReader(`{"common_args":[{"flag":"--trust-remote-code"}],"common_env":[{"key":"HF_HUB_OFFLINE","value":"1"}]}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(series.ID)}))
 	rec := httptest.NewRecorder()
-	h.patchImageSeries(rec, req)
+	h.patchImageSeries(rec, asAdminOn(req, "/api/v1/images/{id}"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}
@@ -158,7 +158,7 @@ func TestPatchCommunitySeriesCommonCandidates(t *testing.T) {
 	req = httptest.NewRequest(http.MethodPatch, "/api/v1/images/2", strings.NewReader(`{"common_args":[]}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(official.ID)}))
 	rec = httptest.NewRecorder()
-	h.patchImageSeries(rec, req)
+	h.patchImageSeries(rec, asAdminOn(req, "/api/v1/images/{id}"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("official status=%d body=%s", rec.Code, rec.Body.String())
 	}

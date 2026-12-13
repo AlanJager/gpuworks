@@ -30,7 +30,7 @@ func TestPushImageRefsRefreshesCatalogAfterDelete(t *testing.T) {
 	if len(updates) != 1 || !stringSliceContains(updates[0].ImageRefs, image.ImageRef) {
 		t.Fatalf("initial image refs = %+v", updates)
 	}
-	if err := st.DeleteImage(image.ID); err != nil {
+	if err := st.DeleteImage(testAudit, image.ID); err != nil {
 		t.Fatal(err)
 	}
 	controller.pushImageRefs()

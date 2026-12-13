@@ -417,6 +417,29 @@ var auditCases = map[string]auditCase{
 		id := rig.aiConfig(t)
 		return rig.request(http.MethodDelete, "/api/v1/ai/configs/"+id, ""), store.AuditObject{Kind: store.AuditObjectAIConfig, ID: id, Name: "svc"}
 	}},
+	// Images: platform data; a version is named by its reference, a series
+	// by its name.
+	"PATCH /api/v1/images/versions/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		img := rig.image(t)
+		// Both fields in one request: one write, one event.
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/images/versions/%d", img.ID), `{"enabled":false,"registry_sources":["https://mirror.example/runner.tar"]}`),
+			store.AuditObject{Kind: store.AuditObjectImage, ID: fmt.Sprint(img.ID), Name: img.ImageRef}
+	}},
+	"DELETE /api/v1/images/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		img := rig.image(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/images/%d", img.ID), ""),
+			store.AuditObject{Kind: store.AuditObjectImage, ID: fmt.Sprint(img.ID), Name: img.ImageRef}
+	}},
+	"PATCH /api/v1/images/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		series := rig.imageSeries(t)
+		return rig.request(http.MethodPatch, fmt.Sprintf("/api/v1/images/%d", series.ID), `{"enabled":false}`),
+			store.AuditObject{Kind: store.AuditObjectImageSeries, ID: fmt.Sprint(series.ID), Name: series.Name}
+	}},
+	"DELETE /api/v1/image-series/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		series := rig.imageSeries(t)
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/image-series/%d", series.ID), ""),
+			store.AuditObject{Kind: store.AuditObjectImageSeries, ID: fmt.Sprint(series.ID), Name: series.Name}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -760,4 +783,22 @@ func (r *auditRig) aiConfig(t *testing.T) string {
 		t.Fatalf("create = %d %s", rec.Code, rec.Body)
 	}
 	return createdID(rec)
+}
+
+// image is a custom image version, which may be edited and deleted.
+func (r *auditRig) image(t *testing.T) *store.Image {
+	img, err := r.st.UpsertImage(&store.Image{Name: "runner", ImageRef: "fixture/runner:v1", Engine: "vllm", Source: "custom", Enabled: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return img
+}
+
+// imageSeries is the series of rig.image.
+func (r *auditRig) imageSeries(t *testing.T) *store.ImageSeries {
+	series, err := r.st.GetImageSeries(r.image(t).SeriesID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return series
 }

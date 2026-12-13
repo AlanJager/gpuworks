@@ -296,7 +296,7 @@ func TestPatchImageVersionAcceptsAndNormalizesArchiveURLs(t *testing.T) {
 		strings.NewReader(`{"registry_sources":["quay.io/team/runner:v1","  https://containerimages.example/runner.tar#sha  ",""]}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(image.ID)}))
 	rec := httptest.NewRecorder()
-	h.patchImageVersion(rec, req)
+	h.patchImageVersion(rec, asAdminOn(req, "/api/v1/images/versions/{id}"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}
@@ -340,7 +340,7 @@ func TestPatchImageVersionAddsAnArchiveAddressToAnOfficialImage(t *testing.T) {
 		req := httptest.NewRequest(http.MethodPatch, "/api/v1/images/versions/1", strings.NewReader(body))
 		req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(official.ID)}))
 		rec := httptest.NewRecorder()
-		h.patchImageVersion(rec, req)
+		h.patchImageVersion(rec, asAdminOn(req, "/api/v1/images/versions/{id}"))
 		return rec
 	}
 
@@ -378,7 +378,7 @@ func TestPatchImageVersionRejectsAnUnusableArchiveURL(t *testing.T) {
 		strings.NewReader(`{"registry_sources":["https://user:secret@containerimages.example/runner.tar"]}`))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(image.ID)}))
 	rec := httptest.NewRecorder()
-	h.patchImageVersion(rec, req)
+	h.patchImageVersion(rec, asAdminOn(req, "/api/v1/images/versions/{id}"))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d body = %s", rec.Code, rec.Body.String())
 	}

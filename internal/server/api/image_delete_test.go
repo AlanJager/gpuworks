@@ -41,7 +41,7 @@ func TestDeleteImageAPIRejectsRunningReference(t *testing.T) {
 	rctx.URLParams.Add("id", strconv.FormatUint(uint64(image.ID), 10))
 	req := httptest.NewRequest(http.MethodDelete, "/api/v1/images/1", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, rctx))
 	rec := httptest.NewRecorder()
-	(&apiHandlers{d: Deps{Store: st}}).deleteImage(rec, req)
+	(&apiHandlers{d: Deps{Store: st}}).deleteImage(rec, asAdminOn(req, "/api/v1/images/{id}"))
 	if rec.Code != http.StatusConflict {
 		t.Fatalf("status/body = %d %s", rec.Code, rec.Body.String())
 	}
@@ -82,7 +82,7 @@ func TestDeleteImageAPIRefusesAnOfficialImageWithItsCode(t *testing.T) {
 			}
 		})
 	}
-	if err := st.DeleteImage(image.ID); !errors.Is(fmt.Errorf("delete: %w", err), store.ErrCatalogManaged) {
+	if err := st.DeleteImage(testAudit, image.ID); !errors.Is(fmt.Errorf("delete: %w", err), store.ErrCatalogManaged) {
 		t.Fatalf("store error = %v, want ErrCatalogManaged", err)
 	}
 }

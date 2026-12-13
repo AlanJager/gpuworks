@@ -118,7 +118,7 @@ func (a *apiHandlers) patchImageSeries(w http.ResponseWriter, r *http.Request) {
 		}
 		argsJSON, _ := json.Marshal(args)
 		envJSON, _ := json.Marshal(env)
-		row, err := a.d.Store.UpdateImageSeriesCommon(id, string(argsJSON), string(envJSON))
+		row, err := a.d.Store.UpdateImageSeriesCommon(a.audit(r), id, string(argsJSON), string(envJSON))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
@@ -130,7 +130,7 @@ func (a *apiHandlers) patchImageSeries(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorImageSeriesPatchEmpty, "enabled or common candidates are required", nil)
 		return
 	}
-	row, err := a.d.Store.SetImageSeriesEnabled(id, *req.Enabled)
+	row, err := a.d.Store.SetImageSeriesEnabled(a.audit(r), id, *req.Enabled)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {
@@ -161,11 +161,10 @@ func (a *apiHandlers) patchImageVersion(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	var row *store.Image
-	var err error
 	// An acquisition address is deployment data, so it may be added to an
 	// official version (which is otherwise catalog-owned and read-only): the
 	// catalog cannot know which archive an operator can reach.
+	var sources *string
 	if req.RegistrySources != nil {
 		normalized, sourcesErr := normalizeRegistrySources(req.RegistrySources)
 		if sourcesErr != nil {
@@ -173,11 +172,11 @@ func (a *apiHandlers) patchImageVersion(w http.ResponseWriter, r *http.Request) 
 			return
 		}
 		encoded, _ := json.Marshal(normalized)
-		row, err = a.d.Store.UpdateImageRegistrySources(id, string(encoded))
+		text := string(encoded)
+		sources = &text
 	}
-	if err == nil && req.Enabled != nil {
-		row, err = a.d.Store.SetImageEnabled(id, *req.Enabled)
-	}
+	// Both fields are written in one transaction, with one event.
+	row, err := a.d.Store.UpdateImageVersion(a.audit(r), id, sources, req.Enabled)
 	if err != nil {
 		status := http.StatusInternalServerError
 		if errors.Is(err, store.ErrNotFound) {
@@ -204,7 +203,7 @@ func writeImageDeleteError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 func (a *apiHandlers) deleteImage(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeleteImage(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeleteImage(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writeImageDeleteError(w, r, err)
 		return
 	}
@@ -212,7 +211,7 @@ func (a *apiHandlers) deleteImage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteImageSeries(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeleteImageSeries(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.d.Store.DeleteImageSeries(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writeImageDeleteError(w, r, err)
 		return
 	}

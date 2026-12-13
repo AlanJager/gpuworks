@@ -20,7 +20,7 @@ func TestDeleteImageCleansNodesAndLastSeries(t *testing.T) {
 	if _, err := s.UpsertImageNode(&ImageNode{ImageVersionID: image.ID, NodeID: 1, State: ImageStatePresent}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteImage(image.ID); err != nil {
+	if err := s.DeleteImage(testAudit, image.ID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.GetImage(image.ID); !errors.Is(err, ErrNotFound) {
@@ -55,7 +55,7 @@ func TestDeleteImageRejectsOfficialAndRunningReference(t *testing.T) {
 	if _, err := s.CreateInstance(&Instance{UUID: "image-reference", DeploymentID: dep.ID, Image: image.ImageRef, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteImage(image.ID); !errors.Is(err, ErrReferenced) {
+	if err := s.DeleteImage(testAudit, image.ID); !errors.Is(err, ErrReferenced) {
 		t.Fatalf("DeleteImage error = %v", err)
 	}
 	officialSeries := &ImageSeries{Name: "official-delete", Source: "official", Enabled: true}
@@ -66,7 +66,7 @@ func TestDeleteImageRejectsOfficialAndRunningReference(t *testing.T) {
 	if err := s.DB().Create(official).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteImage(official.ID); err == nil {
+	if err := s.DeleteImage(testAudit, official.ID); err == nil {
 		t.Fatal("official image deletion unexpectedly succeeded")
 	}
 }
@@ -95,14 +95,14 @@ func TestDeleteImageUsesTheCatalogReferenceRule(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, image := range []*Image{byDeployment, byModel} {
-		if err := s.DeleteImage(image.ID); !errors.Is(err, ErrReferenced) {
+		if err := s.DeleteImage(testAudit, image.ID); !errors.Is(err, ErrReferenced) {
 			t.Fatalf("DeleteImage(%s) = %v, want ErrReferenced", image.ImageRef, err)
 		}
-		if err := s.DeleteImageSeries(image.SeriesID); !errors.Is(err, ErrReferenced) {
+		if err := s.DeleteImageSeries(testAudit, image.SeriesID); !errors.Is(err, ErrReferenced) {
 			t.Fatalf("DeleteImageSeries(%s) = %v, want ErrReferenced", image.ImageRef, err)
 		}
 	}
-	if err := s.DeleteImage(byStopped.ID); err != nil {
+	if err := s.DeleteImage(testAudit, byStopped.ID); err != nil {
 		t.Fatalf("an image only a finished instance used must be deletable: %v", err)
 	}
 }
@@ -119,10 +119,10 @@ func TestUpsertSystemRowKeepsEnabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetImageEnabled(image.ID, false); err != nil {
+	if _, err := s.SetImageEnabled(testAudit, image.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetImageSeriesEnabled(series.ID, false); err != nil {
+	if _, err := s.SetImageSeriesEnabled(testAudit, series.ID, false); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.UpsertImageSeries(&ImageSeries{Name: "sys", Engine: "vllm", Framework: "cuda", Source: "official", Notes: "new", Enabled: true}); err != nil {

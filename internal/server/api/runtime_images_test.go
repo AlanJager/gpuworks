@@ -179,7 +179,7 @@ func TestRuntimeImageCatalogChangesDuringVerification(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.SetImageSeriesEnabled(series.ID, false); err != nil {
+			if _, err := st.SetImageSeriesEnabled(testAudit, series.ID, false); err != nil {
 				t.Fatal(err)
 			}
 			create := func(tag string) *store.Image {
@@ -206,7 +206,7 @@ func TestRuntimeImageCatalogChangesDuringVerification(t *testing.T) {
 				case "concurrent registration":
 					create(ref)
 				case "deleted", "replaced":
-					if err := st.DeleteImage(before.ID); err != nil {
+					if err := st.DeleteImage(testAudit, before.ID); err != nil {
 						t.Fatal(err)
 					}
 					if scenario == "replaced" {

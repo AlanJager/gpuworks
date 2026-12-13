@@ -89,7 +89,7 @@ func TestListEnabledImagesRequiresEnabledSeries(t *testing.T) {
 	if len(rows) != 0 {
 		t.Fatalf("disabled series leaked enabled versions: %+v", rows)
 	}
-	if _, err := st.SetImageSeriesEnabled(series.ID, true); err != nil {
+	if _, err := st.SetImageSeriesEnabled(testAudit, series.ID, true); err != nil {
 		t.Fatal(err)
 	}
 	rows, err = st.ListEnabledImages()

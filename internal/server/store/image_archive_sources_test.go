@@ -54,7 +54,7 @@ func TestOfficialImageAcceptsAClusterArchiveAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	updated, err := st.UpdateImageRegistrySources(official.ID, string(encoded))
+	updated, err := st.UpdateImageRegistrySources(testAudit, official.ID, string(encoded))
 	if err != nil {
 		t.Fatalf("an official image must accept an acquisition address: %v", err)
 	}
@@ -75,7 +75,7 @@ func TestCatalogReimportKeepsAClusterArchiveAddress(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdateImageRegistrySources(official.ID, string(encoded)); err != nil {
+	if _, err := st.UpdateImageRegistrySources(testAudit, official.ID, string(encoded)); err != nil {
 		t.Fatal(err)
 	}
 	catalogEntry, err := json.Marshal([]string{"quay.io/gpustack/runner:cann8.5-910b-vllm0.18.1"})

@@ -77,7 +77,7 @@ func TestSyncSeedReplacesGPUStackCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.UpdateImageRegistrySources(deployed.ID, encodeSources(t, append(decodeSources(t, deployed.RegistrySources), archiveURL))); err != nil {
+	if _, err := st.UpdateImageRegistrySources(testAudit, deployed.ID, encodeSources(t, append(decodeSources(t, deployed.RegistrySources), archiveURL))); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "uses-old-image", State: "running", Image: byDeployment}).Error; err != nil {
@@ -216,10 +216,10 @@ func TestSyncSeedKeepsOperatorSwitches(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetImageEnabled(version.ID, false); err != nil {
+	if _, err := st.SetImageEnabled(testAudit, version.ID, false); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetImageSeriesEnabled(version.SeriesID, false); err != nil {
+	if _, err := st.SetImageSeriesEnabled(testAudit, version.SeriesID, false); err != nil {
 		t.Fatal(err)
 	}
 	result, err := SyncSeed(st)
