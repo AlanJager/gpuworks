@@ -423,7 +423,7 @@ func TestTestSavedConnection(t *testing.T) {
 	network := &testerNet{}
 	svc, _ := savedTesterService(t, drv, network)
 	stored := Credentials{Endpoint: "http://cloud.example:8080", APIKey: "stored-key", Extra: map[string]string{"zone": "a"}}
-	p, err := svc.Add(context.Background(), "tester-kind", "saved", stored)
+	p, err := svc.Add(context.Background(), testAudit, "tester-kind", "saved", stored)
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -474,7 +474,7 @@ func TestTestSavedConnection(t *testing.T) {
 func TestTestSavedConnectionErrors(t *testing.T) {
 	drv := &testerDriver{kind: "tester-kind"}
 	svc, st := savedTesterService(t, drv, &testerNet{})
-	p, err := svc.Add(context.Background(), "tester-kind", "saved", Credentials{Endpoint: "http://cloud.example:8080", APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, "tester-kind", "saved", Credentials{Endpoint: "http://cloud.example:8080", APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -18,10 +18,29 @@ import (
 
 // CreateProvider persists a provider with pre-encrypted credentials.
 func (s *Store) CreateProvider(p *Provider) (*Provider, error) {
+	return s.createProvider(nil, p)
+}
+
+// CreateProviderAudited is CreateProvider for a management write: a's event
+// on the account goes in the same transaction; never its credentials.
+func (s *Store) CreateProviderAudited(a Audit, p *Provider) (*Provider, error) {
+	return s.createProvider(&a, p)
+}
+
+func (s *Store) createProvider(a *Audit, p *Provider) (*Provider, error) {
 	if p.State == "" {
 		p.State = "valid"
 	}
-	if err := s.db.Create(p).Error; err != nil {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(p).Error; err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, providerAuditObject(p))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
+	if err != nil {
 		return nil, err
 	}
 	s.Bus.PublishChange("provider", uintKey(p.ID), "created")
@@ -29,8 +48,8 @@ func (s *Store) CreateProvider(p *Provider) (*Provider, error) {
 }
 
 // UpdateProvider updates a provider's display name, encrypted credentials, and
-// state while keeping the row identity intact.
-func (s *Store) UpdateProvider(id uint, name, credsCipher, state string) (*Provider, error) {
+// state while keeping the row identity intact. a is who changes it.
+func (s *Store) UpdateProvider(a Audit, id uint, name, credsCipher, state string) (*Provider, error) {
 	updates := map[string]any{
 		"name":         name,
 		"creds_cipher": credsCipher,
@@ -38,7 +57,17 @@ func (s *Store) UpdateProvider(id uint, name, credsCipher, state string) (*Provi
 	if state != "" {
 		updates["state"] = state
 	}
-	if err := s.db.Model(&Provider{}).Where("id = ?", id).Updates(updates).Error; err != nil {
+	err := s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		res := tx.Model(&Provider{}).Where("id = ?", id).Updates(updates)
+		if res.Error != nil {
+			return AuditObject{}, res.Error
+		}
+		if res.RowsAffected == 0 {
+			return AuditObject{}, ErrNotFound
+		}
+		return providerAuditObject(&Provider{ID: id, Name: name}), nil
+	})
+	if err != nil {
 		return nil, err
 	}
 	return s.GetProvider(id)
@@ -61,9 +90,19 @@ func (s *Store) ListProviders() ([]Provider, error) {
 	return ps, err
 }
 
-// DeleteProvider removes a provider and its instances.
-func (s *Store) DeleteProvider(id uint) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+// DeleteProvider removes a provider and its instances; a is who removes it.
+// Removing an account that is already gone succeeds and records no event
+// (its deletion was recorded when it went); rows that still name its id are
+// removed or detached as for a present account.
+func (s *Store) DeleteProvider(a Audit, id uint) error {
+	return s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var p Provider
+		gone := false
+		if err := tx.Select("id", "name").First(&p, id).Error; errors.Is(err, gorm.ErrRecordNotFound) {
+			gone = true
+		} else if err != nil {
+			return err
+		}
 		if err := tx.Where("provider_id = ?", id).Delete(&ProviderInstance{}).Error; err != nil {
 			return err
 		}
@@ -81,8 +120,17 @@ func (s *Store) DeleteProvider(id uint) error {
 		if err := tx.Model(&SlurmCluster{}).Where("provider_id = ?", id).Updates(map[string]any{"provider_id": nil, "provider_cluster_id": ""}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&Provider{}, id).Error
-	})
+		if err := tx.Delete(&Provider{}, id).Error; err != nil || gone {
+			return err
+		}
+		return s.recordAudit(tx, a, providerAuditObject(&p))
+	}))
+}
+
+// providerAuditObject is cloud account p as an audit object: platform
+// data, named by its name; never its credentials.
+func providerAuditObject(p *Provider) AuditObject {
+	return AuditObject{Kind: AuditObjectProvider, ID: AuditObjectID(p.ID), Name: p.Name}
 }
 
 // SetProviderState updates validity.

@@ -23,7 +23,7 @@ func (a *apiHandlers) deleteProvider(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, status, err)
 		return
 	}
-	if err := a.d.Store.DeleteProvider(id); err != nil {
+	if err := a.d.Store.DeleteProvider(a.audit(r), id); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

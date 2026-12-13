@@ -51,7 +51,7 @@ func newFallbackService(t *testing.T, driver *fallbackTestDriver) (*Service, uin
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(t.Context(), driver.name, driver.name, Credentials{APIKey: "key"})
+	p, err := svc.Add(t.Context(), testAudit, driver.name, driver.name, Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

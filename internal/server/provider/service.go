@@ -88,8 +88,8 @@ func (s *Service) KindCapabilities(kind string) (Capabilities, bool) {
 }
 
 // Add validates credentials against the vendor and stores the provider with the
-// credentials encrypted.
-func (s *Service) Add(ctx context.Context, kind, name string, creds Credentials) (*store.Provider, error) {
+// credentials encrypted. a is who adds it.
+func (s *Service) Add(ctx context.Context, a store.Audit, kind, name string, creds Credentials) (*store.Provider, error) {
 	drv, ok := s.driver(kind)
 	if !ok {
 		return nil, fmt.Errorf("unknown provider kind: %s", kind)
@@ -97,7 +97,7 @@ func (s *Service) Add(ctx context.Context, kind, name string, creds Credentials)
 	if err := drv.ValidateCredentials(ctx, creds); err != nil {
 		return nil, fmt.Errorf("credential validation failed: %w", err)
 	}
-	p, err := s.create(kind, name, creds)
+	p, err := s.create(&a, kind, name, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -109,8 +109,8 @@ func (s *Service) Add(ctx context.Context, kind, name string, creds Credentials)
 }
 
 // Update validates and replaces a provider's credentials while keeping its
-// provider kind fixed.
-func (s *Service) Update(ctx context.Context, providerID uint, name string, creds Credentials) (*store.Provider, error) {
+// provider kind fixed. a is who changes it.
+func (s *Service) Update(ctx context.Context, a store.Audit, providerID uint, name string, creds Credentials) (*store.Provider, error) {
 	p, err := s.store.GetProvider(providerID)
 	if err != nil {
 		return nil, err
@@ -135,7 +135,7 @@ func (s *Service) Update(ctx context.Context, providerID uint, name string, cred
 	if err != nil {
 		return nil, err
 	}
-	updated, err := s.store.UpdateProvider(providerID, name, cipher, AccountValid)
+	updated, err := s.store.UpdateProvider(a, providerID, name, cipher, AccountValid)
 	if err == nil {
 		// What was listed with the old credentials says nothing about the new ones.
 		s.ForgetAccount(providerID)

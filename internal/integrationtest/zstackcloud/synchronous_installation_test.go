@@ -46,7 +46,7 @@ func TestCloudInstallWaitsForSSHAndCleansUpFailure(t *testing.T) {
 				}
 				return provision.SSHInstallReport{Checks: []provision.CheckResult{{ID: "agent_process", Status: "pass"}}}, nil
 			}))
-			p, err := service.Add(t.Context(), "zstack", "Cloud", provider.Credentials{Endpoint: inventory.URL, PublicKey: "test-access-key", PrivateKey: "test-access-secret"})
+			p, err := service.Add(t.Context(), testAudit, "zstack", "Cloud", provider.Credentials{Endpoint: inventory.URL, PublicKey: "test-access-key", PrivateKey: "test-access-secret"})
 			if err != nil {
 				t.Fatal(err)
 			}

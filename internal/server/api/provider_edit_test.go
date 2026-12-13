@@ -166,21 +166,23 @@ func TestProviderEditReadUpdateRoundTripRetainsSecretAndOverrides(t *testing.T) 
 	defer st.Close()
 	box, _ := auth.NewSecretbox("edit-roundtrip")
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "runpod", "saved", provider.Credentials{Endpoint: upstream.URL + "/proxy-a", APIKey: "saved-api-key"})
+	p, err := svc.Add(context.Background(), testAudit, "runpod", "saved", provider.Credentials{Endpoint: upstream.URL + "/proxy-a", APIKey: "saved-api-key"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	h := apiHandlers{d: Deps{Store: st, Providers: svc}}
-	route := chi.NewRouteContext()
-	route.URLParams.Add("id", fmt.Sprint(p.ID))
 	for _, tc := range []struct{ body, endpoint string }{
 		{`{"name":"renamed","api_key":""}`, upstream.URL + "/proxy-a"},
 		{fmt.Sprintf(`{"name":"renamed","endpoint":%q}`, upstream.URL+"/proxy-b"), upstream.URL + "/proxy-b"},
 	} {
+		// A routing context of its own per request: asAdminOn adds the
+		// route's pattern to the one it is given.
+		route := chi.NewRouteContext()
+		route.URLParams.Add("id", fmt.Sprint(p.ID))
 		req := httptest.NewRequest("PUT", fmt.Sprintf("/api/v1/providers/%d", p.ID), strings.NewReader(tc.body))
 		req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, route))
 		rec := httptest.NewRecorder()
-		h.updateProvider(rec, req)
+		h.updateProvider(rec, asAdminOn(req, "/api/v1/providers/{id}"))
 		if rec.Code != 200 {
 			t.Fatalf("update=%d body=%s", rec.Code, rec.Body)
 		}

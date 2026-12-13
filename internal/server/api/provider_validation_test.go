@@ -54,10 +54,10 @@ func TestZStackProviderValidationErrorsPreserveStorageAndWireContract(t *testing
 		r := httptest.NewRequest(method, path, bytes.NewReader(body))
 		w := httptest.NewRecorder()
 		if method == http.MethodPost {
-			h.addProvider(w, r)
+			h.addProvider(w, asAdminOn(r, "/api/v1/providers"))
 		} else {
 			router := chi.NewRouter()
-			router.Put("/api/v1/providers/{id}", h.updateProvider)
+			router.With(asAdmin).Put("/api/v1/providers/{id}", h.updateProvider)
 			router.ServeHTTP(w, r)
 		}
 		return w

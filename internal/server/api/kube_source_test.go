@@ -160,7 +160,7 @@ func newKubeSourceRig(t *testing.T) *kubeSourceRig {
 	drv := &apiClusterDriver{kubeconfig: objectAPIKubeconfig(t, fake)}
 	provider.Register(drv)
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "ali", provider.Credentials{APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "ali", provider.Credentials{APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}

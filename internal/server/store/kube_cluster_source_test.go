@@ -105,7 +105,7 @@ func TestAClusterIsMadeOnceFromItsSourceAndOutlivesTheAccount(t *testing.T) {
 	if err != nil || len(from) != 2 || from["c123"].Name != "ack" || from["c456"].Name != "ack-other" {
 		t.Fatalf("KubeClustersFromProvider = %v, %v", from, err)
 	}
-	if err := st.DeleteProvider(p.ID); err != nil {
+	if err := st.DeleteProvider(testAudit, p.ID); err != nil {
 		t.Fatal(err)
 	}
 	rows, _ := st.KubeClusters()

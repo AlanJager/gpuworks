@@ -117,7 +117,7 @@ func newInventoryFixture(t *testing.T, instances ...Instance) inventoryFixture {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.name, "cloud", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, drv.name, "cloud", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

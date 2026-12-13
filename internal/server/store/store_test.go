@@ -684,7 +684,7 @@ func TestDeleteProviderCleansLinkedInstancesAndTokens(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := s.DeleteProvider(p.ID); err != nil {
+	if err := s.DeleteProvider(testAudit, p.ID); err != nil {
 		t.Fatalf("DeleteProvider: %v", err)
 	}
 	if _, err := s.GetProvider(p.ID); err != ErrNotFound {
@@ -703,6 +703,15 @@ func TestDeleteProviderCleansLinkedInstancesAndTokens(t *testing.T) {
 	}
 	if tokCount != 0 {
 		t.Fatalf("provider bootstrap tokens = %d, want 0", tokCount)
+	}
+	// A retried deletion of the account that is gone succeeds and, having
+	// changed nothing, records no event.
+	events := len(storedAudit(t, s))
+	if err := s.DeleteProvider(testAudit, p.ID); err != nil {
+		t.Fatalf("DeleteProvider of a gone account: %v", err)
+	}
+	if got := len(storedAudit(t, s)); got != events {
+		t.Fatalf("retried deletion recorded %d events, want none", got-events)
 	}
 }
 

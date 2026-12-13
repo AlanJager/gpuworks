@@ -14,7 +14,7 @@ func (s *Service) Record(kind, name string, creds Credentials, insts []Instance)
 	if _, ok := s.driver(kind); !ok {
 		return nil, fmt.Errorf("unknown provider kind: %s", kind)
 	}
-	p, err := s.create(kind, name, creds)
+	p, err := s.create(nil, kind, name, creds)
 	if err != nil {
 		return nil, err
 	}
@@ -25,8 +25,9 @@ func (s *Service) Record(kind, name string, creds Credentials, insts []Instance)
 	return p, s.store.SyncProviderInstances(p.ID, rows)
 }
 
-// create stores a provider with its credentials encrypted.
-func (s *Service) create(kind, name string, creds Credentials) (*store.Provider, error) {
+// create stores a provider with its credentials encrypted, with a's event
+// when a is not nil.
+func (s *Service) create(a *store.Audit, kind, name string, creds Credentials) (*store.Provider, error) {
 	raw, err := json.Marshal(creds)
 	if err != nil {
 		return nil, err
@@ -35,7 +36,11 @@ func (s *Service) create(kind, name string, creds Credentials) (*store.Provider,
 	if err != nil {
 		return nil, err
 	}
-	return s.store.CreateProvider(&store.Provider{Name: name, Kind: kind, CredsCipher: cipher, State: AccountValid})
+	row := &store.Provider{Name: name, Kind: kind, CredsCipher: cipher, State: AccountValid}
+	if a != nil {
+		return s.store.CreateProviderAudited(*a, row)
+	}
+	return s.store.CreateProvider(row)
 }
 
 // instanceRows are a listing's stored rows.

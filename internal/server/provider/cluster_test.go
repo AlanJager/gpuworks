@@ -61,7 +61,7 @@ func clusterService(t *testing.T, drv Driver) (*Service, *store.Provider) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "acct", Credentials{APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "acct", Credentials{APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}

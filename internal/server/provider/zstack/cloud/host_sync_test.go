@@ -99,7 +99,7 @@ func TestCloudSyncQueriesKVMHostsAndReconcilesInventory(t *testing.T) {
 	}
 	svc := provider.NewService(st, box)
 	svc.SetDriver(New())
-	p, err := svc.Add(t.Context(), "zstack", "Cloud", provider.Credentials{
+	p, err := svc.Add(t.Context(), testAudit, "zstack", "Cloud", provider.Credentials{
 		Endpoint: server.URL, PublicKey: "test-access-key", PrivateKey: "test-access-secret",
 	})
 	if err != nil {

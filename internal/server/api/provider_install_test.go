@@ -33,7 +33,7 @@ func TestInstallAgentOnInstanceContinuesAfterPrecheckError(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-precheck-error-provider", "install", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-precheck-error-provider", "install", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -111,7 +111,7 @@ func TestInstallAgentOnInstanceRejectsInvalidServerURLBeforeCreatingNode(t *test
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-install-provider", "install", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-install-provider", "install", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestInstallAgentOnInstanceFailureKeepsReasonOutOfGatewayStatus(t *testing.T
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-install-failing-provider", "install", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-install-failing-provider", "install", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -274,7 +274,7 @@ func providerInstallHandlers(t *testing.T, drv provider.Driver, dbName, kind str
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), kind, "install", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, kind, "install", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

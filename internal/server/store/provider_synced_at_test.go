@@ -99,7 +99,7 @@ func TestASyncRecordsWhenTheAccountWasListed(t *testing.T) {
 		t.Fatalf("an empty listing did not record its time: %v (was %v)", got.SyncedAt, synced)
 	}
 	synced = *got.SyncedAt
-	if _, err := st.UpdateProvider(p.ID, "renamed", "c2", ""); err != nil {
+	if _, err := st.UpdateProvider(testAudit, p.ID, "renamed", "c2", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ = st.GetProvider(p.ID); got.SyncedAt == nil || !got.SyncedAt.Equal(synced) {

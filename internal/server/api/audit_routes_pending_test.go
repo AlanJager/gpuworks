@@ -12,7 +12,6 @@ var auditRoutesPending = []string{
 	"DELETE /api/v1/models/{id}/nodes/{uuid}",
 	"DELETE /api/v1/models/{id}/storages/{storage_id}",
 	"DELETE /api/v1/nodes/{uuid}",
-	"DELETE /api/v1/providers/{id}",
 	"DELETE /api/v1/providers/{id}/instances/{externalID}",
 	"DELETE /api/v1/storages/{id}/cache",
 	"POST /api/v1/agent-upgrades",
@@ -53,7 +52,6 @@ var auditRoutesPending = []string{
 	"POST /api/v1/nodes",
 	"POST /api/v1/nodes/install",
 	"POST /api/v1/nodes/{uuid}/evict",
-	"POST /api/v1/providers",
 	"POST /api/v1/providers/{id}/instances",
 	"POST /api/v1/providers/{id}/instances/{externalID}/power",
 	"POST /api/v1/providers/{id}/instances/{externalID}/resize",
@@ -71,5 +69,4 @@ var auditRoutesPending = []string{
 	"PUT /api/v1/deployments/{id}/schedule/{sid}",
 	"PUT /api/v1/deployments/{id}/tokenize",
 	"PUT /api/v1/deployments/{id}/yield-policy",
-	"PUT /api/v1/providers/{id}",
 }

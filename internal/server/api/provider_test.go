@@ -237,7 +237,7 @@ func TestAddProviderAcceptsEndpointAndExtra(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/providers", bytes.NewReader(body))
 	rec := httptest.NewRecorder()
 
-	h.addProvider(rec, req)
+	h.addProvider(rec, asAdminOn(req, "/api/v1/providers"))
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -333,7 +333,7 @@ func TestUpdateProviderAcceptsEndpointAndExtra(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-test-provider", "api-test", provider.Credentials{
+	p, err := svc.Add(context.Background(), testAudit, "api-test-provider", "api-test", provider.Credentials{
 		Endpoint: "https://old.example.test",
 		APIKey:   "old-key",
 		Extra:    map[string]string{"ssh_password": "secret"},
@@ -354,7 +354,7 @@ func TestUpdateProviderAcceptsEndpointAndExtra(t *testing.T) {
 	rec := httptest.NewRecorder()
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"id": fmt.Sprint(p.ID)}))
 
-	h.updateProvider(rec, req)
+	h.updateProvider(rec, asAdminOn(req, "/api/v1/providers/{id}"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d body=%s", rec.Code, rec.Body.String())
 	}
@@ -403,7 +403,7 @@ func TestProviderPowerUnsupportedReturns501(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-test-provider", "api-test", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-test-provider", "api-test", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -433,7 +433,7 @@ func TestInstallAgentOnInstanceServerDialUsesProviderToken(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-install-provider", "install", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-install-provider", "install", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -607,7 +607,7 @@ func TestInstallAgentOnInstanceAsksBeforeRestartingTheInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), "api-restart-provider", "restart", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "api-restart-provider", "restart", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

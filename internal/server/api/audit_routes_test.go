@@ -591,6 +591,19 @@ var auditCases = map[string]auditCase{
 		return rig.request(http.MethodPut, "/api/v1/telemetry/export", `{"enabled":false,"endpoint":"http://collector.example:4318","headers":[{"name":"Authorization","value":"`+auditSentinel+`"}]}`),
 			settingObject(store.SettingTelemetryExport.String())
 	}},
+	// Cloud accounts: platform data, named by name; never the credentials.
+	"POST /api/v1/providers": {deps: withTestProviders, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/providers", `{"kind":"api-test-provider","name":"cloud","api_key":"`+auditSentinel+`"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectProvider, ID: createdID(rec), Name: "cloud"}
+	}},
+	"PUT /api/v1/providers/{id}": {deps: withTestProviders, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.provider(t)
+		return rig.request(http.MethodPut, "/api/v1/providers/"+id, `{"name":"cloud-2","api_key":"`+auditSentinel+`"}`), store.AuditObject{Kind: store.AuditObjectProvider, ID: id, Name: "cloud-2"}
+	}},
+	"DELETE /api/v1/providers/{id}": {deps: withTestProviders, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.provider(t)
+		return rig.request(http.MethodDelete, "/api/v1/providers/"+id, ""), store.AuditObject{Kind: store.AuditObjectProvider, ID: id, Name: "cloud"}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -916,7 +929,7 @@ func withKubeSource(t *testing.T, d *Deps) {
 	drv := &apiClusterDriver{kubeconfig: objectAPIKubeconfig(t, fake)}
 	provider.Register(drv)
 	svc := provider.NewService(d.Store, box)
-	if _, err := svc.Add(context.Background(), drv.Name(), "ali", provider.Credentials{APIKey: "k"}); err != nil {
+	if _, err := svc.Add(context.Background(), testAudit, drv.Name(), "ali", provider.Credentials{APIKey: "k"}); err != nil {
 		t.Fatal(err)
 	}
 	d.Providers = svc
@@ -1091,3 +1104,23 @@ func (s *storeTelemetry) UpdateExport(a store.Audit, u dto.TelemetryExportUpdate
 }
 
 func withStoreTelemetry(_ *testing.T, d *Deps) { d.Telemetry = &storeTelemetry{st: d.Store} }
+
+// withTestProviders serves the cloud accounts of the api-test-provider
+// driver, which accepts any credentials and lists no instances.
+func withTestProviders(t *testing.T, d *Deps) {
+	provider.Register(apiProviderTestDriver{})
+	box, err := auth.NewSecretbox("audit-providers")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.Providers = provider.NewService(d.Store, box)
+}
+
+// provider adds a cloud account named cloud and returns its id.
+func (r *auditRig) provider(t *testing.T) string {
+	p, err := r.deps.Providers.Add(context.Background(), testAudit, "api-test-provider", "cloud", provider.Credentials{APIKey: "k"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(p.ID)
+}

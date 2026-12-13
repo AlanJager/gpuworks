@@ -63,7 +63,7 @@ func TestRunPodUpstreamErrorDoesNotExposeAPIKey(t *testing.T) {
 	previous := slog.Default()
 	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
 	t.Cleanup(func() { slog.SetDefault(previous) })
-	account, err := service.Add(t.Context(), "runpod", "fixture", provider.Credentials{Endpoint: upstream.URL, APIKey: apiKey})
+	account, err := service.Add(t.Context(), testAudit, "runpod", "fixture", provider.Credentials{Endpoint: upstream.URL, APIKey: apiKey})
 	if err != nil {
 		t.Fatal(err)
 	}

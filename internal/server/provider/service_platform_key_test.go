@@ -96,7 +96,7 @@ func newKeyService(t *testing.T, d *keyTestDriver, withKey bool) (*Service, *sto
 			t.Fatal(err)
 		}
 	}
-	p, err := svc.Add(t.Context(), d.name, d.name, Credentials{APIKey: "key"})
+	p, err := svc.Add(t.Context(), testAudit, d.name, d.name, Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

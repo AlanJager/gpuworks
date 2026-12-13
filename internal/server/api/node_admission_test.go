@@ -84,7 +84,7 @@ func guardedProviderHandlers(t *testing.T, guard store.NodeEnrollmentGuard) (*ap
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "guarded", provider.Credentials{APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "guarded", provider.Credentials{APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}

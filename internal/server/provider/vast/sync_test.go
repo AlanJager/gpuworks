@@ -51,11 +51,11 @@ func TestSyncVastPreservesInventoryWhenSecondPageFails(t *testing.T) {
 	svc := provider.NewService(st, box)
 	svc.SetDriver(d)
 	creds := provider.Credentials{Endpoint: d.baseURL, APIKey: "test-key"}
-	p, err := svc.Add(t.Context(), "vast", "vast-account", creds)
+	p, err := svc.Add(t.Context(), testAudit, "vast", "vast-account", creds)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Update(t.Context(), p.ID, "vast-updated", creds); err != nil {
+	if _, err := svc.Update(t.Context(), testAudit, p.ID, "vast-updated", creds); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := svc.Sync(t.Context(), p.ID); err != nil || len(got) != 26 {

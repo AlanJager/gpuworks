@@ -29,7 +29,7 @@ func TestProviderListAggregatesClusterConflictsStalledAndReadErrors(t *testing.T
 		d.Providers = svc
 	})
 
-	p, err := svc.Add(context.Background(), drv.Name(), "aliyun-prod", provider.Credentials{APIKey: "ak"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "aliyun-prod", provider.Credentials{APIKey: "ak"})
 	if err != nil {
 		t.Fatal(err)
 	}

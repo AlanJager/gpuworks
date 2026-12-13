@@ -205,7 +205,7 @@ func TestNodesSayWhichPlatformTheyJoinedThrough(t *testing.T) {
 	}
 
 	// Deleting the account leaves its cluster's nodes with the cluster alone, and its instance's node by hand.
-	if err := w.rig.st.DeleteProvider(w.ali); err != nil {
+	if err := w.rig.st.DeleteProvider(testAudit, w.ali); err != nil {
 		t.Fatal(err)
 	}
 	raw := w.get(t, "/api/v1/nodes", http.StatusOK)

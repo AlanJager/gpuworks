@@ -132,7 +132,7 @@ func TestServiceAddStoresEndpointAndExtraCredentials(t *testing.T) {
 	}
 	svc := NewService(st, box)
 
-	p, err := svc.Add(context.Background(), "service-test-provider", "test", Credentials{
+	p, err := svc.Add(context.Background(), testAudit, "service-test-provider", "test", Credentials{
 		Endpoint: "https://provider.example.test/",
 		APIKey:   "api-key",
 		Extra:    map[string]string{"ssh_password": "secret"},
@@ -168,7 +168,7 @@ func TestServiceUpdateMergesExistingCredentials(t *testing.T) {
 	}
 	svc := NewService(st, box)
 
-	p, err := svc.Add(context.Background(), "service-test-provider", "original", Credentials{
+	p, err := svc.Add(context.Background(), testAudit, "service-test-provider", "original", Credentials{
 		Endpoint: "https://provider.example.test/",
 		APIKey:   "old-key",
 		Extra:    map[string]string{"ssh_password": "secret"},
@@ -176,7 +176,7 @@ func TestServiceUpdateMergesExistingCredentials(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
-	updated, err := svc.Update(context.Background(), p.ID, "renamed", Credentials{
+	updated, err := svc.Update(context.Background(), testAudit, p.ID, "renamed", Credentials{
 		APIKey: "new-key",
 	})
 	if err != nil {
@@ -220,7 +220,7 @@ func TestServiceInstallIssuesPerNodeToken(t *testing.T) {
 		}
 		return wantAgent, nil
 	})
-	p, err := svc.Add(context.Background(), "install-token-test-provider", "test", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "install-token-test-provider", "test", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatalf("Add: %v", err)
 	}
@@ -284,7 +284,7 @@ func TestServiceInstallFallsBackToInstancePublicIP(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "install-token-test-provider", "test", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "install-token-test-provider", "test", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestServiceInstallPrefersInstancePrivateIP(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "install-token-test-provider", "test", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "install-token-test-provider", "test", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -343,7 +343,7 @@ func TestServiceInstallRefreshesLaggingListSSHFromInstanceDetail(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "install-token-test-provider", "test", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "install-token-test-provider", "test", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -374,7 +374,7 @@ func TestServiceInstallAcceptsNgrokEndpoint(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "install-token-test-provider", "test", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "install-token-test-provider", "test", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -407,7 +407,7 @@ func TestServiceInstallRefusesServerDialOnAutoDL(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "autodl", "autodl", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "autodl", "autodl", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -451,7 +451,7 @@ func TestServiceInstallRecordsThePortAProviderChose(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := NewService(st, box)
-	p, err := svc.Add(context.Background(), "port-mapper-test-provider", "mapper", Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, "port-mapper-test-provider", "mapper", Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -516,7 +516,7 @@ func TestServiceInstallMapsPortsForCompShareContainersOnly(t *testing.T) {
 				t.Fatal(err)
 			}
 			svc := NewService(st, box)
-			p, err := svc.Add(context.Background(), "compshare", "compshare", Credentials{APIKey: "key"})
+			p, err := svc.Add(context.Background(), testAudit, "compshare", "compshare", Credentials{APIKey: "key"})
 			if err != nil {
 				t.Fatal(err)
 			}

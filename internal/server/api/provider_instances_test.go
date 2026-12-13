@@ -121,7 +121,7 @@ func TestProviderInstanceReleaseAndSyncDropReleasedRows(t *testing.T) {
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "cloud", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "cloud", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestProviderClusterNodeIsNotListedAndItsOperationsAreRefused(t *testing.T) 
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), drv.Name(), "cloud", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "cloud", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}

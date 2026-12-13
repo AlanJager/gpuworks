@@ -293,7 +293,7 @@ func TestUpdatingTheCredentialsDropsTheAccountsListing(t *testing.T) {
 	if drv.listed() != 1 {
 		t.Fatalf("listed %d times before the update", drv.listed())
 	}
-	if _, err := svc.Update(context.Background(), p.ID, "acct", Credentials{APIKey: "k2"}); err != nil {
+	if _, err := svc.Update(context.Background(), testAudit, p.ID, "acct", Credentials{APIKey: "k2"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.CachedClusters(context.Background(), p.ID, time.Minute); err != nil || drv.listed() != 2 {

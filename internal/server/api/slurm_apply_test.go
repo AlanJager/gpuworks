@@ -101,7 +101,7 @@ func newApplyRigFor(t *testing.T, drv *applyDriver, registered provider.Driver) 
 		t.Fatal(err)
 	}
 	svc := provider.NewService(st, box)
-	p, err := svc.Add(context.Background(), registered.Name(), "ali", provider.Credentials{APIKey: "key"})
+	p, err := svc.Add(context.Background(), testAudit, registered.Name(), "ali", provider.Credentials{APIKey: "key"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -280,7 +280,7 @@ func TestApplySlurmClusterNeedsADriverThatRunsCommands(t *testing.T) {
 	provider.Register(plain)
 	box, _ := auth.NewSecretbox("plain-driver")
 	svc := provider.NewService(rig.st, box)
-	p, err := svc.Add(context.Background(), plain.Name(), "plain", provider.Credentials{APIKey: "k"})
+	p, err := svc.Add(context.Background(), testAudit, plain.Name(), "plain", provider.Credentials{APIKey: "k"})
 	if err != nil {
 		t.Fatal(err)
 	}

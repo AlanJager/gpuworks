@@ -44,7 +44,7 @@ func savedTestconnProvider(t *testing.T, st *store.Store) (*provider.Service, *t
 	svc := provider.NewService(st, box)
 	svc.SetDriver(drv)
 	svc.SetConnectionTestRunner(hermeticTestconnRunner(nil, nil))
-	p, err := svc.Add(context.Background(), drv.Name(), "saved", provider.Credentials{
+	p, err := svc.Add(context.Background(), testAudit, drv.Name(), "saved", provider.Credentials{
 		Endpoint: "http://cloud.example:8080", APIKey: testconnStoredKey, Extra: map[string]string{"zone": "a"},
 	})
 	if err != nil {
