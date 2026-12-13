@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"testing"
 
@@ -14,7 +15,8 @@ import (
 // A tenant's administrator reads an event a platform administrator caused
 // in the tenant with the actor named only as a platform administrator: no
 // user id or name, no client address, no credential; the tenant's own
-// actors keep every field. The list and the export answer alike. The
+// actors keep every field, and a filter by the platform administrator's id
+// finds nothing. The list and the export answer alike. The
 // platform administrator's list and export name the actor in full, and the
 // chain verifies over the stored rows, which keep every column (ADR 0104
 // decision 7, amended 2026-12-10).
@@ -92,6 +94,20 @@ func TestATenantReadsAPlatformAdministratorAsSuch(t *testing.T) {
 	list := byRequest("tenant list", decodeList[struct{ Items []wire }](t, rec.Body.Bytes()).Items)
 	hidden("tenant list", list["rplatform-1"])
 	shown("tenant list", list["rtenant-1"], own)
+
+	// Filtering by the platform administrator's id answers what an id
+	// nobody has answers, so the filter cannot name the hidden actor; the
+	// tenant's own accounts filter as before.
+	for _, id := range []uint{platform.ActorUserID, 999} {
+		rec := rig.as(rig.tenantAdmin, http.MethodGet, fmt.Sprintf("/api/v1/audit-events?actor_user_id=%d", id), "")
+		if rec.Code != http.StatusOK || rec.Body.String() != `{"items":[],"next":null}`+"\n" {
+			t.Fatalf("tenant list by actor %d = %d %q, want no events", id, rec.Code, rec.Body)
+		}
+	}
+	rec = rig.as(rig.tenantAdmin, http.MethodGet, fmt.Sprintf("/api/v1/audit-events?actor_user_id=%d", own.ActorUserID), "")
+	if items := decodeList[struct{ Items []wire }](t, rec.Body.Bytes()).Items; rec.Code != http.StatusOK || len(items) != 1 || deref(items[0].RequestID) != "rtenant-1" {
+		t.Fatalf("tenant list by its own actor = %d %s", rec.Code, rec.Body)
+	}
 
 	tenantExport := byRequest("tenant export", export("tenant export", func() *bytes.Buffer {
 		rec := rig.as(rig.tenantAdmin, http.MethodGet, "/api/v1/audit-events/export", "")

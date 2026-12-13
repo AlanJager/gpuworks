@@ -41,3 +41,30 @@ func (t *TenantStore) AuditRecordsAsTenant(ctx context.Context, rows []AuditEven
 	}
 	return out, nil
 }
+
+// AuditEventsAsTenant is AuditEvents as a reader of the tenant who is not a
+// platform administrator reads it: the records as AuditRecordsAsTenant names
+// them, and a filter by an actor that is not an account of the tenant
+// matches nothing, so the filter cannot tell which platform administrator
+// caused an event the records name only as such (ADR 0104 decision 7,
+// amended 2026-12-10). A filter by actor costs one more read by primary key.
+func (t *TenantStore) AuditEventsAsTenant(ctx context.Context, f AuditFilter, cursor string, limit int) ([]AuditRecord, string, error) {
+	if f.ActorUserID != 0 {
+		if _, err := t.s.openAuditCursor(cursor, t.id); err != nil {
+			return nil, "", err
+		}
+		var n int64
+		if err := t.users(t.reader().WithContext(ctx)).Where("id = ?", f.ActorUserID).Count(&n).Error; err != nil {
+			return nil, "", err
+		}
+		if n == 0 {
+			return []AuditRecord{}, "", nil
+		}
+	}
+	page, err := t.AuditEvents(ctx, f, cursor, limit)
+	if err != nil {
+		return nil, "", err
+	}
+	out, err := t.AuditRecordsAsTenant(ctx, page.Events)
+	return out, page.Next, err
+}

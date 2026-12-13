@@ -33,8 +33,9 @@ func (h *Host) Audit(ctx context.Context, action string) store.Audit {
 // belongs to, newest first, without the chain's columns (ADR 0104 decision
 // 7): the read is bound to the request the core forwarded to the module,
 // whoever sent it, and a caller who is not a platform administrator sees an
-// actor from outside the tenant named only as a platform administrator
-// (store.TenantStore.AuditRecordsAsTenant). A caller without audit.read is
+// actor from outside the tenant named only as a platform administrator, and
+// a filter by such an actor matches nothing
+// (store.TenantStore.AuditEventsAsTenant). A caller without audit.read is
 // refused with
 // ACTION_NOT_ALLOWED, so a module cannot show the events to a member; a read
 // outside a request with HOST_READ_CALLER_REQUIRED. The cursor is opaque.
@@ -55,15 +56,15 @@ func (h *Host) AuditEvents(ctx context.Context, f store.AuditFilter, cursor stri
 	// filters.
 	f.ClientAddr, f.CredentialRef = "", ""
 	t := h.st.InTenant(tenant)
+	if !claims.PlatformAdministrator() {
+		// As the core's own read answers a tenant's reader: an actor from
+		// outside the tenant is named only as a platform administrator,
+		// and filtering by one matches nothing.
+		return t.AuditEventsAsTenant(ctx, f, cursor, limit)
+	}
 	page, err := t.AuditEvents(ctx, f, cursor, limit)
 	if err != nil {
 		return nil, "", err
-	}
-	if !claims.PlatformAdministrator() {
-		// As the core's own read answers a tenant's reader: an actor from
-		// outside the tenant is named only as a platform administrator.
-		out, err := t.AuditRecordsAsTenant(ctx, page.Events)
-		return out, page.Next, err
 	}
 	out := make([]store.AuditRecord, 0, len(page.Events))
 	for _, ev := range page.Events {

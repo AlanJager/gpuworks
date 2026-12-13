@@ -204,7 +204,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
 
 ## 修订（2026-12-10）：租户的读取只称别的租户的操作者为平台管理员
 
-决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。测试：`TestATenantReadsAPlatformAdministratorAsSuch`（租户 2 的管理员读平台管理员造成的事件）。
+决策 7 说租户的读取里，平台管理员在这个租户里做的动作照样显示其用户名，并带 `client_addr` 与 `credential_ref`。改为：表里照旧存全部的列，校验（决策 9）用存下的行；读取的人不是平台管理员、而操作者不是这个租户的账号时（只会是平台管理员在这个租户的资源上动作），列表、导出与以请求为界的 `Host.AuditEvents` 只说操作者是一位平台管理员：`actor_platform_administrator` 为真，不带 `actor_user_id`、`actor_name`、`client_addr` 与 `credential_ref`；按 `actor_user_id` 过滤时点名本租户以外的账号什么都读不到，与点名不存在的账号一样（`store.TenantStore.AuditEventsAsTenant`），否则逐个试用户 id 就能认出是哪位平台管理员；本租户自己的操作者照旧带全部的列。平台管理员的读取与导出照旧带全部的列。测试：`TestATenantReadsAPlatformAdministratorAsSuch`（租户 2 的管理员读平台管理员造成的事件，并按它的用户 id 过滤）。
 
 原因：租户需要知道改动来自平台一方，这就是问责；平台管理员的账号名、来源地址与会话引用是平台的信息，ADR 0094 不让租户看到别的租户的账号。
 

@@ -64,8 +64,9 @@ func (a *apiHandlers) listAuditEvents(w http.ResponseWriter, r *http.Request) {
 		limit = n
 	}
 	var (
-		page store.AuditPage
-		err  error
+		page    store.AuditPage
+		records []store.AuditRecord
+		err     error
 	)
 	if platform {
 		var only store.TenantID
@@ -85,7 +86,7 @@ func (a *apiHandlers) listAuditEvents(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 		}
-		page, err = a.d.Store.InTenant(tenant).AuditEvents(r.Context(), f, q.Get("cursor"), limit)
+		records, page.Next, err = a.d.Store.InTenant(tenant).AuditEventsAsTenant(r.Context(), f, q.Get("cursor"), limit)
 	}
 	switch {
 	case errors.Is(err, store.ErrAuditCursorInvalid):
@@ -108,11 +109,6 @@ func (a *apiHandlers) listAuditEvents(w http.ResponseWriter, r *http.Request) {
 			out.Items = append(out.Items, platformAuditEventDTO(ev))
 		}
 		writeJSON(w, http.StatusOK, out)
-		return
-	}
-	records, err := a.d.Store.InTenant(tenant).AuditRecordsAsTenant(r.Context(), page.Events)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	out := dto.AuditEventList{Items: make([]dto.AuditEvent, 0, len(records)), Next: next}

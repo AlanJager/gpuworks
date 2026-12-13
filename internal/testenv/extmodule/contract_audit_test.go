@@ -385,6 +385,16 @@ func TestAModuleReadsAuditEventsWithinTheRequest(t *testing.T) {
 		o.ClientAddr == nil || *o.ClientAddr != "203.0.113.4" || o.CredentialRef == nil || *o.CredentialRef != "s:bbbbbbbbbbbb" {
 		t.Fatalf("the tenant's own event reads %+v (found %t), want the actor in full", o, ok)
 	}
+	// Filtering by the platform administrator's id finds nothing, as an id
+	// nobody has; by the tenant's own account, its event.
+	for _, id := range []uint{1, 999} {
+		if recs, next, err := m.host.AuditEvents(tenantCtx, store.AuditFilter{ActorUserID: id}, "", 0); err != nil || len(recs) != 0 || next != "" {
+			t.Fatalf("tenant read by actor %d: %d records, next %q, %v; want none", id, len(recs), next, err)
+		}
+	}
+	if recs, _, err := m.host.AuditEvents(tenantCtx, store.AuditFilter{ActorUserID: dana.ID}, "", 0); err != nil || len(recs) != 1 || deref(recs[0].RequestID) != "rtenant-1" {
+		t.Fatalf("tenant read by its own actor: %+v %v", recs, err)
+	}
 
 	chain, err := m.host.AuditEventsAcrossTenants(context.Background(), 0, 2)
 	if err != nil || len(chain) != 2 || chain[0].ID != 1 || chain[1].ID != 2 || len(chain[1].PrevHash) != 32 {
