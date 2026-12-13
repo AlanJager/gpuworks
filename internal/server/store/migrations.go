@@ -1433,6 +1433,7 @@ var migrations = []migration{
 	{Version: 317, Name: "pushed_state_tenant_capacity", Apply: createTenantCapacityTable},
 	{Version: 318, Name: "tenant_state", Apply: addTenantState},
 	{Version: 319, Name: "mfa", Apply: addMFA},
+	{Version: 320, Name: "audit_events", Apply: addAuditEvents},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

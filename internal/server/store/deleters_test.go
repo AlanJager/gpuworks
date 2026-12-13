@@ -20,6 +20,7 @@ import (
 // from, and why: migration bookkeeping, and rows only their writer
 // replaces.
 var tablesNoDeletionOwns = map[string]string{
+	"audit_events":           "the audit trail (ADR 0104): an event names its object by kind and id as text and outlives it; only the retention trim deletes rows, oldest first (TrimAuditEvents)",
 	"schema_migrations":      "migration bookkeeping, never deleted",
 	"data_steps":             "migration bookkeeping, never deleted",
 	"debug_session_records":  "a debug session as every member reads it: it names no node, deployment or instance, and only its writer drops rows (OpenDebugSession keeps the last debugSessionRecordsKept)",

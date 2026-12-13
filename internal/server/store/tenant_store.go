@@ -89,10 +89,16 @@ func (t *TenantStore) mfaChallenges(db *gorm.DB) *gorm.DB { return tenantMFAChal
 func (t *TenantStore) mfaFactors(db *gorm.DB) *gorm.DB    { return tenantMFAFactors(db, t.id) }
 func (t *TenantStore) totpFactors(db *gorm.DB) *gorm.DB   { return tenantTOTPFactors(db, t.id) }
 
+// tenantAuditEvents is db limited to the audit events of tenant (ADR 0104).
+func tenantAuditEvents(db *gorm.DB, tenant TenantID) *gorm.DB {
+	return db.Model(&AuditEvent{}).Where("tenant_id = ?", tenant)
+}
+
 func (t *TenantStore) users(db *gorm.DB) *gorm.DB          { return tenantUsers(db, t.id) }
 func (t *TenantStore) identities(db *gorm.DB) *gorm.DB     { return tenantIdentities(db, t.id) }
 func (t *TenantStore) sessions(db *gorm.DB) *gorm.DB       { return tenantSessions(db, t.id) }
 func (t *TenantStore) platformTokens(db *gorm.DB) *gorm.DB { return tenantPlatformTokens(db, t.id) }
+func (t *TenantStore) auditEvents(db *gorm.DB) *gorm.DB    { return tenantAuditEvents(db, t.id) }
 
 // db and reader are the store's handles marked with the tenant, so the
 // dynamic check of ADR 0094 decision 5 can tell that a statement comes from

@@ -60,6 +60,7 @@
     "ANALYTICS_RANGE_TOO_LONG": "The time range is too long: {{detail}}. Shorten it, or view it by day.",
     "ANALYTICS_TOO_MANY_CARDS": "Too many cards to show one by one ({{detail}}). Filter by node or model first, or group by node or model.",
     "ANALYTICS_VALUE_INVALID": "Invalid {{field}}: {{detail}}.",
+    "AUDIT_CHAIN_BROKEN": "The audit chain is broken at event {{id}}: that event, or one before it, was changed or removed outside the server.",
     "CHECK_SSH_CONNECT_FAILED": "The server could not open an SSH session to {{target}}.",
     "CHECK_SSH_UNAVAILABLE": "The provider exposes no SSH endpoint for this instance; the provider's own install validates access.",
     "CHECK_INSTANCE_STOPPED": "Instance {{instance}} is stopped at the provider. Start it there, then install again.",

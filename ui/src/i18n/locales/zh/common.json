@@ -60,6 +60,7 @@
     "ANALYTICS_RANGE_TOO_LONG": "时间段太长：{{detail}}。请缩短时间段，或改为按天查看。",
     "ANALYTICS_TOO_MANY_CARDS": "卡太多，无法逐卡显示（{{detail}}）。请先按节点或卡型筛选，或改为按节点、按卡型分组。",
     "ANALYTICS_VALUE_INVALID": "参数 {{field}} 无效：{{detail}}。",
+    "AUDIT_CHAIN_BROKEN": "审计链在事件 {{id}} 处断开：这一条或它前面的事件在 server 之外被改动或删除。",
     "CHECK_SSH_CONNECT_FAILED": "server 无法与 {{target}} 建立 SSH 会话。",
     "CHECK_SSH_UNAVAILABLE": "云厂商未提供该实例的 SSH 入口，由厂商自身的安装流程校验访问。",
     "CHECK_INSTANCE_STOPPED": "实例 {{instance}} 在云厂商处已停止，请先启动后再安装。",

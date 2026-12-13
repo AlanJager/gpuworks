@@ -34,3 +34,8 @@ func acrossTenants(db *gorm.DB) crossTenantDB { return crossTenantDB{db: markAcr
 
 // users is the handle on users, every tenant's.
 func (c crossTenantDB) users() *gorm.DB { return c.db.Model(&User{}) }
+
+// auditEvents is the handle on audit_events, every tenant's: the chain head
+// an append reads, the verification, the export and the trim (ADR 0104
+// decisions 6, 9 and 10) read the one chain of the installation.
+func (c crossTenantDB) auditEvents() *gorm.DB { return c.db.Model(&AuditEvent{}) }
