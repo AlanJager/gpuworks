@@ -42,7 +42,7 @@ func automaticPlacementFixture(t *testing.T) (*apiHandlers, *store.Store) {
 	register("auto-small", proto.GPUInfo{Index: 0, Name: "NVIDIA A100", Vendor: "nvidia", ArchID: "sm_80", ComputeCapability: "8.0", MemoryTotalBytes: 16 << 30, Healthy: true})
 	register("auto-big", proto.GPUInfo{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true})
 	register("auto-labelled", proto.GPUInfo{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true})
-	if _, err := st.SetNodeLabels("auto-labelled", map[string]string{"pool": "inference"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, "auto-labelled", map[string]string{"pool": "inference"}); err != nil {
 		t.Fatal(err)
 	}
 	useDefaultImage(t, "vllm", "example/vllm:test")
@@ -141,7 +141,7 @@ func TestAutomaticPlacementSkipsTooSmallNodeAndExplainsItself(t *testing.T) {
 func TestAutomaticPlacementTurnsDownANodeWithNoAllowedPullSource(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	if _, err := st.SetNodeLabels("auto-big", map[string]string{"pool": "air-gapped"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, "auto-big", map[string]string{"pool": "air-gapped"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreatePullSourceRule(store.PullSourceRuleSpec{Match: "docker.io", Requirements: nodelabel.Requirements{"pool": {"air-gapped"}}}); err != nil {

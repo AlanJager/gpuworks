@@ -20,7 +20,7 @@ func TestRequestNodesAreHeldToTheRequirements(t *testing.T) {
 	if _, err := st.RegisterNode("labels", store.HashToken("token"), "labels"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeLabels("labels", map[string]string{"pool": "inference"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, "labels", map[string]string{"pool": "inference"}); err != nil {
 		t.Fatal(err)
 	}
 	s := New(Deps{Store: st})

@@ -85,7 +85,7 @@ func TestSetSettingWriteRetryConvergesAfterCommittedButUnacknowledgedWrite(t *te
 	t.Cleanup(func() { _ = st.Close() })
 	var calls atomic.Int32
 	err = setSettingWithWriteRetry(t.Context(), store.RuntimeBackend{}, func(ctx context.Context) error {
-		if err := st.SetBusinessSetting(ctx, "test.ha.committed", `"v5"`); err != nil {
+		if err := st.SetBusinessSetting(ctx, testAudit, "test.ha.committed", `"v5"`); err != nil {
 			return err
 		}
 		if calls.Add(1) == 1 {
@@ -139,7 +139,7 @@ func putSettingRequest(key, body string) *http.Request {
 	req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/"+key, strings.NewReader(body))
 	rctx := chi.NewRouteContext()
 	rctx.URLParams.Add("key", key)
-	return req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	return asAdminOn(req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx)), "/api/v1/settings/{key}")
 }
 
 func TestPutSettingRetriesBadConnectionDuringLeadershipChange(t *testing.T) {

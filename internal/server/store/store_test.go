@@ -275,7 +275,7 @@ func TestRegenerateNodeTokenInvalidatesPreviousHash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, newToken, err := s.RegenerateNodeToken(n.UUID)
+	got, newToken, err := s.RegenerateNodeToken(testAudit, n.UUID)
 	if err != nil {
 		t.Fatal(err)
 	}

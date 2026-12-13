@@ -165,7 +165,7 @@ func TestAnOperatorCordonOrDrainStopsRecovery(t *testing.T) {
 	for _, scheduling := range []store.NodeScheduling{store.NodeCordoned, store.NodeDraining} {
 		t.Run(string(scheduling), func(t *testing.T) {
 			st, hub, nodes, dep, first := pinnedOnHeldNode(t, "recover_operator_"+string(scheduling))
-			if _, err := st.SetNodeScheduling(nodes[0].UUID, scheduling); err != nil {
+			if _, err := st.SetNodeScheduling(testAudit, nodes[0].UUID, scheduling); err != nil {
 				t.Fatal(err)
 			}
 			c := New(st, hub, nil)
@@ -256,7 +256,7 @@ func TestANamedRankOnAHeldNodeStartsOnlyAsARecovery(t *testing.T) {
 	if picked, ok := c.unitNodes(ctx, dep, deployment, model, either, recovery(map[int]string{0: nodes[0].UUID, 1: held.UUID})); !ok || picked[1].UUID != held.UUID {
 		t.Fatalf("recovery picked %v ok=%v, want rank 1 on %s, where it ran", picked, ok, held.UUID)
 	}
-	cordoned, err := st.SetNodeScheduling(held.UUID, store.NodeCordoned)
+	cordoned, err := st.SetNodeScheduling(testAudit, held.UUID, store.NodeCordoned)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -177,7 +177,7 @@ func TestStorageTargetUpdatesRespectEffectiveLabelScope(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newStorageFixture(t)
 			var err error
-			f.n1, err = f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "reader", "zone": "a"})
+			f.n1, err = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "reader", "zone": "a"})
 			if err != nil {
 				t.Fatal(err)
 			}

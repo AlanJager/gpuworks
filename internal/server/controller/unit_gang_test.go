@@ -150,7 +150,7 @@ func TestAReplicasNetworkCheckCoversOnlyItsOwnNodes(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "ib"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "ib"}); err != nil {
 			t.Fatal(err)
 		}
 		if uuid == "rdma-d" {

@@ -71,7 +71,7 @@ func TestFirstStartHintIsQuietWithOpenAccessOn(t *testing.T) {
 	t.Setenv(adminPasswordEnvVar, "")
 	dir := t.TempDir()
 	st := bootstrapPolicyStoreIn(t, filepath.Join(dir, "gpuworks.db"))
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	var out strings.Builder

@@ -50,7 +50,7 @@ func TestTenantScopesHoldOnlyTheTenantsDeploymentsAndKeys(t *testing.T) {
 	}
 	for _, k := range keys {
 		if k.ID == revokedID {
-			if err := first.RevokeAPIKey(k.Prefix); err != nil {
+			if err := first.RevokeAPIKey(testAudit, k.Prefix); err != nil {
 				t.Fatal(err)
 			}
 		}

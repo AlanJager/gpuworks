@@ -195,7 +195,7 @@ func TestConfirmedUnverifiedSelectionStopsListedNodesWithoutCordoning(t *testing
 
 func TestConfirmedSelectionChangeKeepsAnOperatorsCordonAndDrain(t *testing.T) {
 	r := newStoppingRig(t)
-	if _, err := r.st.SetNodeScheduling(r.a1.UUID, store.NodeDraining); err != nil {
+	if _, err := r.st.SetNodeScheduling(testAudit, r.a1.UUID, store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	if rec := r.do(r.session, http.MethodPut, r.base, `{"node_selector":"gpuworks.ai/pool=b","confirm_drop_instances":true}`); rec.Code != http.StatusOK {

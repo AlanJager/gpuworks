@@ -126,14 +126,21 @@ func (c *platformTokenCache) dueLastUsed(id uint, now time.Time) bool {
 // records the tenant (ADR 0094 decision 4), where every request with it
 // reads the account: a token written for an account of another tenant is
 // never accepted (VerifyPlatformToken), and the dynamic check refuses
-// writing one (tenant_guard_writes.go).
-func (t *TenantStore) CreatePlatformToken(userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
+// writing one (tenant_guard_writes.go). a's event is in the token's tenant,
+// in the same transaction.
+func (t *TenantStore) CreatePlatformToken(a Audit, userID uint, name, scope string, expiresAt *time.Time) (string, *PlatformToken, error) {
 	if !ValidPlatformTokenScope(scope) {
 		return "", nil, errors.New("scope must be read, recoverable or write")
 	}
 	full, prefix := auth.NewPlatformToken()
 	row := &PlatformToken{TenantID: t.id, UserID: userID, Name: name, Prefix: prefix, Hash: auth.HashPlatformToken(full), Scope: scope, ExpiresAt: expiresAt}
-	if err := t.db().Create(row).Error; err != nil {
+	err := t.s.settleAudit(a, t.s.db.Transaction(func(tx *gorm.DB) error {
+		if err := t.mark(tx).Create(row).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, platformTokenAuditObject(row))
+	}))
+	if err != nil {
 		return "", nil, err
 	}
 	return full, row, nil
@@ -147,9 +154,10 @@ func (t *TenantStore) ListPlatformTokens(userID uint) ([]PlatformToken, error) {
 	return rows, err
 }
 
-// DeletePlatformToken revokes one of userID's tokens. Another account's
-// token, or another tenant's, reads as not found.
-func (t *TenantStore) DeletePlatformToken(userID, id uint) (*PlatformToken, error) {
+// DeletePlatformToken revokes one of userID's tokens, with a's event in the
+// token's tenant in the same transaction. Another account's token, or
+// another tenant's, reads as not found.
+func (t *TenantStore) DeletePlatformToken(a Audit, userID, id uint) (*PlatformToken, error) {
 	s := t.s
 	var row PlatformToken
 	if err := t.platformTokens(t.db()).Where("id = ? AND user_id = ?", id, userID).First(&row).Error; err != nil {
@@ -158,7 +166,12 @@ func (t *TenantStore) DeletePlatformToken(userID, id uint) (*PlatformToken, erro
 		}
 		return nil, err
 	}
-	err := t.platformTokens(t.db()).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		if err := t.platformTokens(t.mark(tx)).Where("id = ?", row.ID).Delete(&PlatformToken{}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, platformTokenAuditObject(&row))
+	}))
 	// Forget the token even when the delete errored: re-reading is always
 	// safe, trusting a possibly revoked token is not.
 	s.platformTokens.forget(row.Hash)

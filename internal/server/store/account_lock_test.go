@@ -81,7 +81,7 @@ func TestLockAndUnlock(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "jo-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(testAudit, u.ID, "jo-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -378,7 +378,7 @@ func TestRevokeUserAPIKeys(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(second)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(second)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.ResolveAPIKey(first); err != nil {
@@ -455,7 +455,7 @@ func TestAccountViewsCountKeysWithOneGroupedQuery(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := tenant.LockUser(testAudit, u.ID, LockReasonPolicy, nil); err != nil {

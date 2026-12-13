@@ -159,7 +159,7 @@ func TestPutSettingOrphanCleanupValidatesBoolAndResyncsOnlineNodes(t *testing.T)
 		req := httptest.NewRequest(http.MethodPut, "/api/v1/settings/orphan_cleanup", strings.NewReader(body))
 		ctx := chi.NewRouteContext()
 		ctx.URLParams.Add("key", "orphan_cleanup")
-		h.putSetting(rec, req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, ctx)))
+		h.putSetting(rec, asAdminOn(req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, ctx)), "/api/v1/settings/{key}"))
 		return rec
 	}
 	if rec := put(`true`); rec.Code != http.StatusOK {

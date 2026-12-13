@@ -55,7 +55,7 @@ func drainUnder(t *testing.T, name string, n int, limit int64) (c *Controller, s
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeScheduling(host.UUID, store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, host.UUID, store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	return c, st, dep, original, counter
@@ -235,7 +235,7 @@ func TestAnUnwrittenReplacementDoesNotHoldTheDrain(t *testing.T) {
 		if n != original.NodeID {
 			uuid := nodeUUIDOf(t, st, n)
 			others = append(others, uuid)
-			if _, err := st.SetNodeScheduling(uuid, store.NodeCordoned); err != nil {
+			if _, err := st.SetNodeScheduling(testAudit, uuid, store.NodeCordoned); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -248,7 +248,7 @@ func TestAnUnwrittenReplacementDoesNotHoldTheDrain(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, uuid := range others {
-		if _, err := st.SetNodeScheduling(uuid, store.NodeSchedulable); err != nil {
+		if _, err := st.SetNodeScheduling(testAudit, uuid, store.NodeSchedulable); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -446,7 +446,7 @@ func TestADrainOfTwoReplicasAtTheLimitCompletes(t *testing.T) {
 		t.Fatalf("the premise: two replicas on one node, got %s", states())
 	}
 	host := first[0].NodeID
-	if _, err := st.SetNodeScheduling(nodeUUIDOf(t, st, host), store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, nodeUUIDOf(t, st, host), store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	for range 16 {
@@ -476,7 +476,7 @@ func TestADrainOfTwoReplicasAtTheLimitCompletes(t *testing.T) {
 // count_limit_reached, and the running replica is left alone.
 func TestAScaleUpAtTheLimitStillWaits(t *testing.T) {
 	c, st, dep, original, _ := drainAtLimit(t, "count_limit_scale_while_draining", 2)
-	if _, err := st.SetNodeScheduling(nodeUUIDOf(t, st, original.NodeID), store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, nodeUUIDOf(t, st, original.NodeID), store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.ScaleDeploymentReplicas(dep.ID, 1, 2, nil); err != nil {

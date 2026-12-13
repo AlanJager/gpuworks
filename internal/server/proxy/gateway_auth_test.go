@@ -55,7 +55,7 @@ func TestRevokingTheLastKeyDoesNotOpenTheGateway(t *testing.T) {
 	if code, body := rig.chat(t, key, "alpha"); code != http.StatusOK {
 		t.Fatalf("baseline with the key = %d %s", code, body)
 	}
-	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	before := rig.upstreamHits.Load()
@@ -118,7 +118,7 @@ func TestExplicitOpenAccessAcceptsOnlyKeylessRequests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := rig.st.SetSecurityPolicy(testAudit, store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	code, body := rig.chat(t, "", "alpha")
@@ -137,13 +137,13 @@ func TestExplicitOpenAccessAcceptsOnlyKeylessRequests(t *testing.T) {
 // for a second, so the assertion allows that window to pass.
 func TestOpenAccessCanBeTurnedBackOff(t *testing.T) {
 	rig := newKeyScopeRig(t)
-	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := rig.st.SetSecurityPolicy(testAudit, store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	if code, body := rig.chat(t, "", "alpha"); code != http.StatusOK {
 		t.Fatalf("keyless request with open access on = %d %s, want 200", code, body)
 	}
-	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{}); err != nil {
+	if err := rig.st.SetSecurityPolicy(testAudit, store.SecurityPolicy{}); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * inferenceOpenAccessTTL)

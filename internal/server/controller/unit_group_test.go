@@ -153,7 +153,7 @@ func TestDistributedLabelsRejectAllRanksBeforeFirstInstance(t *testing.T) {
 		if err := st.DB().Save(node).Error; err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "inference"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "inference"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: uuid + "-gpu", Name: "GPU", Vendor: "nvidia", MemoryTotal: 24 << 30}).Error; err != nil {
@@ -170,7 +170,7 @@ func TestDistributedLabelsRejectAllRanksBeforeFirstInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The follower changes after submission but before the first reconcile.
-	if _, err := st.SetNodeLabels(nodes[1].UUID, map[string]string{"pool": "batch"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, nodes[1].UUID, map[string]string{"pool": "batch"}); err != nil {
 		t.Fatal(err)
 	}
 	hub := &distributedTestHub{online: map[string]bool{nodes[0].UUID: true, nodes[1].UUID: true}, updates: map[string][]proto.StateUpdate{}}

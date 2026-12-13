@@ -168,9 +168,21 @@ func (o *opsStats) Retention() store.DataRetention { return o.retention.Get() }
 
 // SetRetention validates, stores and applies a new setting at once.
 func (o *opsStats) SetRetention(r store.DataRetention) error {
+	return o.setRetention(nil, r)
+}
+
+// setRetention is SetRetention, recording a's event in the setting's
+// transaction when a is not nil (an administrator's write through the API).
+func (o *opsStats) setRetention(a *store.Audit, r store.DataRetention) error {
 	ctx, cancel := context.WithTimeout(context.Background(), opsStatsFlushTime)
 	defer cancel()
-	return o.retention.Save(ctx, r)
+	if a == nil {
+		return o.retention.Save(ctx, r)
+	}
+	audit := *a
+	return o.retention.SaveWith(ctx, r, func(ctx context.Context, key, raw string) error {
+		return o.store.SaveSettingRowAudited(ctx, audit, key, raw)
+	})
 }
 
 // followRetention reads the setting now and applies it when another member

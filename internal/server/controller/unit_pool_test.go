@@ -243,7 +243,7 @@ func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
 	reqs := map[string][]string{"gpuworks.ai/vendor": {"nvidia"}}
 	// A requirement on a written label nobody but the 999 carry.
 	for i := range nodes[:nodeCount-1] {
-		if _, err := st.SetNodeLabels(nodes[i].UUID, map[string]string{"rack": "busy"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, nodes[i].UUID, map[string]string{"rack": "busy"}); err != nil {
 			t.Fatal(err)
 		}
 	}

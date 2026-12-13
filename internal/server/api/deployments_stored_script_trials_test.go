@@ -44,7 +44,7 @@ func TestScaleReplicasTrialsAStoredMismatchedScriptAsItLaunches(t *testing.T) {
 // multi-node deployment.
 func TestSuggestUnitTrialsAStoredMismatchedScriptAsItLaunches(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	if _, err := st.SetNodeScheduling("s-4", store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "s-4", store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	overrides := `{"command_mode":"manual","cmd_display":"exec vllm serve /model --tensor-parallel-size 1 --port 8000"}`

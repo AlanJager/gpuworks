@@ -22,7 +22,7 @@ func TestNetworkTestRunCarriesItsLabelOnly(t *testing.T) {
 		if _, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := n.store.SetNodeLabels(uuid, map[string]string{"site": "x", "pool": pool}); err != nil {
+		if _, err := n.store.SetNodeLabels(testAudit, uuid, map[string]string{"site": "x", "pool": pool}); err != nil {
 			t.Fatal(err)
 		}
 	}

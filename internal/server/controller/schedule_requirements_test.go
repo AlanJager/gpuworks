@@ -50,7 +50,7 @@ func TestReconcileDeploymentRechecksNodeRequirements(t *testing.T) {
 			}
 			// The labels are edited after the deployment was created with
 			// requirements that used to match.
-			if _, err := st.SetNodeLabels(node.UUID, map[string]string{"pool": "other"}); err != nil {
+			if _, err := st.SetNodeLabels(testAudit, node.UUID, map[string]string{"pool": "other"}); err != nil {
 				t.Fatal(err)
 			}
 			model, err := st.UpsertModel(&store.Model{

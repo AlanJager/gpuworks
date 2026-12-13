@@ -30,7 +30,7 @@ func TestEvaluateDockerArgsRefusalsLandOnTheDockerArgsField(t *testing.T) {
 		t.Fatal(err)
 	}
 	h := evaluateFieldErrorFixture(t, st)
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	pasted := `["--shm-size 256g","--network=host ","--name Qwen3.8_INT","--privileged","--device=/dev/kfd","--device=/dev/dri","--device=/dev/mkfd","--group-add video ","--cap-add=SYS_PTRACE","--security-opt seccomp=unconfined","--pid=host","--memory 64g"]`

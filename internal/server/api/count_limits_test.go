@@ -105,7 +105,7 @@ func TestCountLimitsRouteShowsTheTenantsLimits(t *testing.T) {
 	if err := rig.st.DB().Create(&second).Error; err != nil {
 		t.Fatal(err)
 	}
-	secondToken, _, err := rig.st.InTenant(2).CreatePlatformToken(second.ID, "second-read", store.PlatformTokenRead, nil)
+	secondToken, _, err := rig.st.InTenant(2).CreatePlatformToken(testAudit, second.ID, "second-read", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

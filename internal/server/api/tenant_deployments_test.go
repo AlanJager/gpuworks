@@ -223,7 +223,7 @@ func TestEvictingANodeRecordsEachDeploymentsEventInItsTenant(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "theirs-1", DeploymentID: theirs.ID, NodeID: node.ID, State: proto.InstRunning}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	admin := auth.Claims{UserID: 1, Username: "admin", Role: auth.RoleAdmin, TenantID: uint(store.DefaultTenantID)}

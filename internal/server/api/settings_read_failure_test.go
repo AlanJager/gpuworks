@@ -87,7 +87,7 @@ func TestASettingFormWhoseReadFailsChangesNothing(t *testing.T) {
 	t.Run("branding PATCH", func(t *testing.T) {
 		rig := newSettingReadFailureRig(t, store.SettingBranding)
 		saved := store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome"}
-		if err := rig.st.SetBranding(saved); err != nil {
+		if err := rig.st.SetBranding(testAudit, saved); err != nil {
 			t.Fatal(err)
 		}
 		rig.fail.Store(true)
@@ -102,7 +102,7 @@ func TestASettingFormWhoseReadFailsChangesNothing(t *testing.T) {
 	})
 	t.Run("branding GET", func(t *testing.T) {
 		rig := newSettingReadFailureRig(t, store.SettingBranding)
-		if err := rig.st.SetBranding(store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome"}); err != nil {
+		if err := rig.st.SetBranding(testAudit, store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome"}); err != nil {
 			t.Fatal(err)
 		}
 		rig.fail.Store(true)

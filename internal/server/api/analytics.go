@@ -22,9 +22,9 @@ var ErrAnalyticsUnavailable = errors.New("usage analytics is not available")
 // setting, applied the moment it is saved, and what it keeps.
 type Analytics interface {
 	Retention() dto.DataRetentionView
-	// SetRetention validates and applies a new setting; an invalid value is
-	// a *store.DataRetentionError.
-	SetRetention(dto.DataRetention) (dto.DataRetentionView, error)
+	// SetRetention validates and applies a new setting, with the write's
+	// audit event; an invalid value is a *store.DataRetentionError.
+	SetRetention(store.Audit, dto.DataRetention) (dto.DataRetentionView, error)
 	RetentionStatus(ctx context.Context) (dto.DataRetentionStatus, error)
 
 	// The statistics over a range. A query the service refuses is a
@@ -96,7 +96,7 @@ func (a *apiHandlers) putDataRetention(w http.ResponseWriter, r *http.Request) {
 	if _, ok := stated[optionalRetentionField]; !ok {
 		req.AuditDays = a.d.Analytics.Retention().Value.AuditDays
 	}
-	view, err := a.d.Analytics.SetRetention(req)
+	view, err := a.d.Analytics.SetRetention(a.audit(r), req)
 	var invalid *store.DataRetentionError
 	switch {
 	case errors.As(err, &invalid):

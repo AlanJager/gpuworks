@@ -152,7 +152,7 @@ func TestConsoleBatchesAreReadableByTheirUsersHTTPKeys(t *testing.T) {
 	}
 	otherClient := ownershipLogin(t, admin, other.Username)
 	otherKey := ownershipHTTPKey(t, otherClient, `{"name":"other-user-key"}`)
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	for _, token := range []string{otherKey, ""} {

@@ -416,7 +416,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) || !validateNodeName(w, req.Name) {
 		return
 	}
-	n, err := a.d.Store.RenameNode(chi.URLParam(r, "uuid"), req.Name)
+	n, err := a.d.Store.RenameNode(a.audit(r), chi.URLParam(r, "uuid"), req.Name)
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
@@ -433,7 +433,7 @@ func (a *apiHandlers) renameNode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) regenerateNodeToken(w http.ResponseWriter, r *http.Request) {
-	n, token, err := a.d.Store.RegenerateNodeToken(chi.URLParam(r, "uuid"))
+	n, token, err := a.d.Store.RegenerateNodeToken(a.audit(r), chi.URLParam(r, "uuid"))
 	if err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)

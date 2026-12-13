@@ -29,7 +29,7 @@ func TestNodesForLabelsYieldTheSameSystemLabels(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, status); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "inference"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "inference"}); err != nil {
 			t.Fatal(err)
 		}
 	}

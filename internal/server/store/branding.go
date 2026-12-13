@@ -45,11 +45,11 @@ func (s *Store) ReadBranding() (Branding, error) {
 	return Branding{}, nil
 }
 
-// SetBranding replaces the branding.
-func (s *Store) SetBranding(b Branding) error {
+// SetBranding replaces the branding, with a's event on the setting.
+func (s *Store) SetBranding(a Audit, b Branding) error {
 	raw, err := json.Marshal(b)
 	if err != nil {
 		return err
 	}
-	return s.SetSetting(SettingBranding, string(raw))
+	return s.SetSettingAudited(a, SettingBranding, string(raw))
 }

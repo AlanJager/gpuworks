@@ -136,7 +136,7 @@ func validPriorityClass(c *PriorityClass) error {
 
 // CreatePriorityClass adds a class an administrator defined; it is never
 // built in and never the default until made so.
-func (s *Store) CreatePriorityClass(c *PriorityClass) error {
+func (s *Store) CreatePriorityClass(a Audit, c *PriorityClass) error {
 	c.ID, c.Builtin, c.IsDefault = 0, false, false
 	if err := validPriorityClass(c); err != nil {
 		return err
@@ -149,9 +149,12 @@ func (s *Store) CreatePriorityClass(c *PriorityClass) error {
 		if count > 0 {
 			return ErrPriorityClassExists
 		}
-		return tx.Create(c).Error
+		if err := tx.Create(c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, c.Name, "created")
 	}
@@ -166,7 +169,7 @@ type PriorityClassUpdate struct {
 }
 
 // UpdatePriorityClass edits a class. A built-in class keeps its value.
-func (s *Store) UpdatePriorityClass(name string, update PriorityClassUpdate) (PriorityClass, error) {
+func (s *Store) UpdatePriorityClass(a Audit, name string, update PriorityClassUpdate) (PriorityClass, error) {
 	var out PriorityClass
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("name = ?", name).First(&out).Error; err != nil {
@@ -190,11 +193,14 @@ func (s *Store) UpdatePriorityClass(name string, update PriorityClassUpdate) (Pr
 		if err := validPriorityClass(&out); err != nil {
 			return err
 		}
-		return tx.Model(&PriorityClass{}).Where("id = ?", out.ID).Updates(map[string]any{
+		if err := tx.Model(&PriorityClass{}).Where("id = ?", out.ID).Updates(map[string]any{
 			"display_name": out.DisplayName, "description": out.Description, "value": out.Value,
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(out.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "updated")
 	}
@@ -268,7 +274,7 @@ func activeBenchmarkClasses(db *gorm.DB) *gorm.DB {
 		Where("priority_class <> '' AND state IN ?", []string{"", "pending", "running"})
 }
 
-func (s *Store) DeletePriorityClass(name string) error {
+func (s *Store) DeletePriorityClass(a Audit, name string) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c PriorityClass
 		if err := tx.Where("name = ?", name).First(&c).Error; err != nil {
@@ -305,9 +311,12 @@ func (s *Store) DeletePriorityClass(name string) error {
 				return err
 			}
 		}
-		return tx.Delete(&PriorityClass{}, c.ID).Error
+		if err := tx.Delete(&PriorityClass{}, c.ID).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.apiKeys.changed()
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "deleted")
@@ -316,7 +325,7 @@ func (s *Store) DeletePriorityClass(name string) error {
 }
 
 // SetDefaultPriorityClass makes name the default class.
-func (s *Store) SetDefaultPriorityClass(name string) error {
+func (s *Store) SetDefaultPriorityClass(a Audit, name string) error {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var c PriorityClass
 		if err := tx.Where("name = ?", name).First(&c).Error; err != nil {
@@ -328,9 +337,12 @@ func (s *Store) SetDefaultPriorityClass(name string) error {
 		if err := tx.Model(&PriorityClass{}).Where("is_default = ? AND id <> ?", true, c.ID).Update("is_default", false).Error; err != nil {
 			return err
 		}
-		return tx.Model(&PriorityClass{}).Where("id = ?", c.ID).Update("is_default", true).Error
+		if err := tx.Model(&PriorityClass{}).Where("id = ?", c.ID).Update("is_default", true).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, priorityClassAuditObject(c.Name))
 	})
-	if err == nil {
+	if err = s.settleAudit(a, err); err == nil {
 		s.priorityChanged()
 		s.Bus.PublishChange(priorityClassEvent, name, "default")
 	}
@@ -350,7 +362,7 @@ type APIKeyPriority struct {
 // class. A key that is unknown or another tenant's is ErrNotFound; an
 // unknown class ErrPriorityClassInvalid. The gateway applies it from the
 // key's next request.
-func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) error {
+func (t *TenantStore) SetAPIKeyPriority(a Audit, prefix string, binding APIKeyPriority) error {
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		var k APIKey
 		if err := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).First(&k).Error; err != nil {
@@ -385,10 +397,14 @@ func (t *TenantStore) SetAPIKeyPriority(prefix string, binding APIKeyPriority) e
 		if policy == priority.DefaultPolicy {
 			policy = ""
 		}
-		return t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
+		if err := t.keys(tx).Where("id = ?", k.ID).Updates(map[string]any{
 			"priority_class_id": classID, "priority_ceiling_class_id": ceilingID, "priority_policy": string(policy),
-		}).Error
+		}).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, apiKeyAuditObject(&k))
 	})
+	err = t.s.settleAudit(a, err)
 	t.s.apiKeys.forget(prefix)
 	if err == nil {
 		t.s.Bus.PublishChange("apikey", prefix, "updated")

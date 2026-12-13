@@ -105,14 +105,14 @@ func TestPriorityClassLifecycle(t *testing.T) {
 	defer sub.Close()
 
 	gold := &PriorityClass{Name: "gold", DisplayName: " Gold ", Value: 30}
-	if err := st.CreatePriorityClass(gold); err != nil {
+	if err := st.CreatePriorityClass(testAudit, gold); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.CreatePriorityClass(&PriorityClass{Name: "gold", Value: 1}); !errors.Is(err, ErrPriorityClassExists) {
+	if err := st.CreatePriorityClass(testAudit, &PriorityClass{Name: "gold", Value: 1}); !errors.Is(err, ErrPriorityClassExists) {
 		t.Fatalf("duplicate = %v", err)
 	}
 	for _, bad := range []PriorityClass{{Name: "Gold", Value: 1}, {Name: "x", Value: 101}, {Name: "", Value: 0}} {
-		if err := st.CreatePriorityClass(&bad); !errors.Is(err, ErrPriorityClassInvalid) {
+		if err := st.CreatePriorityClass(testAudit, &bad); !errors.Is(err, ErrPriorityClassInvalid) {
 			t.Fatalf("%+v = %v", bad, err)
 		}
 	}
@@ -124,18 +124,18 @@ func TestPriorityClassLifecycle(t *testing.T) {
 
 	// Built-in classes keep their values; display names may change.
 	v := 5
-	if _, err := st.UpdatePriorityClass(priority.High, PriorityClassUpdate{Value: &v}); !errors.Is(err, ErrPriorityClassBuiltin) {
+	if _, err := st.UpdatePriorityClass(testAudit, priority.High, PriorityClassUpdate{Value: &v}); !errors.Is(err, ErrPriorityClassBuiltin) {
 		t.Fatalf("builtin value = %v", err)
 	}
 	name := "高"
-	if got, err := st.UpdatePriorityClass(priority.High, PriorityClassUpdate{DisplayName: &name}); err != nil || got.DisplayName != "高" || got.Value != 20 {
+	if got, err := st.UpdatePriorityClass(testAudit, priority.High, PriorityClassUpdate{DisplayName: &name}); err != nil || got.DisplayName != "高" || got.Value != 20 {
 		t.Fatalf("builtin rename = %+v %v", got, err)
 	}
 	v = 35
-	if got, err := st.UpdatePriorityClass("gold", PriorityClassUpdate{Value: &v}); err != nil || got.Value != 35 || got.DisplayName != "Gold" {
+	if got, err := st.UpdatePriorityClass(testAudit, "gold", PriorityClassUpdate{Value: &v}); err != nil || got.Value != 35 || got.DisplayName != "Gold" {
 		t.Fatalf("custom edit = %+v %v", got, err)
 	}
-	if _, err := st.UpdatePriorityClass("nope", PriorityClassUpdate{}); !errors.Is(err, ErrNotFound) {
+	if _, err := st.UpdatePriorityClass(testAudit, "nope", PriorityClassUpdate{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown = %v", err)
 	}
 
@@ -151,7 +151,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 	}
 	keys, _ := st.InTenant(DefaultTenantID).ListAPIKeys()
 	prefix := keys[0].Prefix
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
 	identity, _ = st.ResolveAPIKey(full)
@@ -165,55 +165,55 @@ func TestPriorityClassLifecycle(t *testing.T) {
 		t.Fatalf("bound identity = %+v", identity.Priority)
 	}
 	// Only the within-ceiling policy keeps a ceiling.
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
 	if identity, _ = st.ResolveAPIKey(full); identity.Priority.CeilingID != 0 || identity.Priority.Policy != priority.PolicyFixed {
 		t.Fatalf("fixed binding = %+v", identity.Priority)
 	}
 	// A ceiling below the key's own class (or the default's) is refused.
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.High, Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Class: priority.High, Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("low ceiling = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Ceiling: priority.Low}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("ceiling below the default = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Class: priority.Normal, Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{Class: "platinum"}); !errors.Is(err, ErrPriorityClassInvalid) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{Class: "platinum"}); !errors.Is(err, ErrPriorityClassInvalid) {
 		t.Fatalf("unknown class = %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority("gw-none", APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, "gw-none", APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown key = %v", err)
 	}
 
 	// A class a live key is bound to, the default and built-ins stay.
-	if err := st.DeletePriorityClass("gold"); !errors.Is(err, ErrPriorityClassInUse) {
+	if err := st.DeletePriorityClass(testAudit, "gold"); !errors.Is(err, ErrPriorityClassInUse) {
 		t.Fatalf("bound class delete = %v", err)
 	}
-	if err := st.DeletePriorityClass(priority.Low); !errors.Is(err, ErrPriorityClassBuiltin) {
+	if err := st.DeletePriorityClass(testAudit, priority.Low); !errors.Is(err, ErrPriorityClassBuiltin) {
 		t.Fatalf("builtin delete = %v", err)
 	}
-	if err := st.SetDefaultPriorityClass("gold"); err != nil {
+	if err := st.SetDefaultPriorityClass(testAudit, "gold"); err != nil {
 		t.Fatal(err)
 	}
 	if table, _ = st.PriorityClassTable(); table.Default.Name != "gold" {
 		t.Fatalf("default = %+v", table.Default)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(prefix, APIKeyPriority{}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, prefix, APIKeyPriority{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeletePriorityClass("gold"); !errors.Is(err, ErrPriorityClassInUse) {
+	if err := st.DeletePriorityClass(testAudit, "gold"); !errors.Is(err, ErrPriorityClassInUse) {
 		t.Fatalf("default class delete = %v", err)
 	}
-	if err := st.SetDefaultPriorityClass(priority.Normal); err != nil {
+	if err := st.SetDefaultPriorityClass(testAudit, priority.Normal); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeletePriorityClass("gold"); err != nil {
+	if err := st.DeletePriorityClass(testAudit, "gold"); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDefaultPriorityClass("gold"); !errors.Is(err, ErrNotFound) {
+	if err := st.SetDefaultPriorityClass(testAudit, "gold"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("default to a deleted class = %v", err)
 	}
 	rows, _ := st.PriorityClasses()
@@ -233,7 +233,7 @@ func TestPriorityClassLifecycle(t *testing.T) {
 func TestPriorityClassesBound(t *testing.T) {
 	st := newTestStore(t)
 	for _, c := range []*PriorityClass{{Name: "gold", Value: 30}, {Name: "silver", Value: 10}, {Name: "bronze", Value: 5}} {
-		if err := st.CreatePriorityClass(c); err != nil {
+		if err := st.CreatePriorityClass(testAudit, c); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -255,16 +255,16 @@ func TestPriorityClassesBound(t *testing.T) {
 		return ""
 	}
 	classed, ceilinged, revoked := prefixOf("classed"), prefixOf("ceilinged"), prefixOf("revoked")
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(classed, APIKeyPriority{Class: "silver", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, classed, APIKeyPriority{Class: "silver", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(ceilinged, APIKeyPriority{Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, ceilinged, APIKeyPriority{Ceiling: "gold", Policy: priority.PolicyWithinCeiling}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(revoked, APIKeyPriority{Class: "bronze", Policy: priority.PolicyFixed}); err != nil {
+	if err := st.InTenant(DefaultTenantID).SetAPIKeyPriority(testAudit, revoked, APIKeyPriority{Class: "bronze", Policy: priority.PolicyFixed}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(revoked); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, revoked); err != nil {
 		t.Fatal(err)
 	}
 	bound, err := st.PriorityClassesBound()
@@ -292,7 +292,7 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 	st := newTestStore(t)
 	second := secondTenant(t, st)
 	for _, name := range []string{"copper", "tin", "iron", "zinc", "nickel"} {
-		if err := st.CreatePriorityClass(&PriorityClass{Name: name, Value: 5}); err != nil {
+		if err := st.CreatePriorityClass(testAudit, &PriorityClass{Name: name, Value: 5}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -326,7 +326,7 @@ func TestPriorityClassesHeldByBatchesAndRuns(t *testing.T) {
 		if bound[c.ID] != held {
 			t.Fatalf("%s bound = %v, want %v", name, bound[c.ID], held)
 		}
-		err := st.DeletePriorityClass(name)
+		err := st.DeletePriorityClass(testAudit, name)
 		if held && !errors.Is(err, ErrPriorityClassInUse) {
 			t.Fatalf("delete %s = %v, want in use", name, err)
 		}

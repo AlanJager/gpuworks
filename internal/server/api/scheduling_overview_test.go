@@ -68,7 +68,7 @@ func newOverviewRig(t *testing.T) *overviewRig {
 			t.Fatal(err)
 		}
 		if labels != "" {
-			if _, err := base.st.SetNodeLabels(uuid, map[string]string{"zone": labels}); err != nil {
+			if _, err := base.st.SetNodeLabels(testAudit, uuid, map[string]string{"zone": labels}); err != nil {
 				t.Fatal(err)
 			}
 		}

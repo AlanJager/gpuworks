@@ -41,14 +41,23 @@ func (t *TenantStore) grantsUnder(db *gorm.DB) *gorm.DB {
 
 // CreateAPIKey makes a key of account userID, an account of the tenant,
 // that reaches every deployment of the tenant, returning the full key once.
+//
+// It records no audit event: no management route calls it (the API creates
+// keys with CreateScopedAPIKey); fixtures and tools do.
 func (t *TenantStore) CreateAPIKey(name string, userID uint) (fullKey string, err error) {
-	return t.CreateScopedAPIKey(name, userID, APIKeyScope{})
+	return t.createScopedAPIKey(nil, name, userID, APIKeyScope{})
 }
 
 // CreateScopedAPIKey is CreateAPIKey limited to scope, whose deployments
 // must be the tenant's: an id of another tenant's deployment is unknown here
-// (UnknownDeploymentsError), as one that does not exist is.
-func (t *TenantStore) CreateScopedAPIKey(name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
+// (UnknownDeploymentsError), as one that does not exist is. a's event on the
+// key is appended in the same transaction.
+func (t *TenantStore) CreateScopedAPIKey(a Audit, name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
+	return t.createScopedAPIKey(&a, name, userID, scope)
+}
+
+// createScopedAPIKey creates the key, with a's event when a is not nil.
+func (t *TenantStore) createScopedAPIKey(a *Audit, name string, userID uint, scope APIKeyScope) (fullKey string, err error) {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return "", err
@@ -63,8 +72,14 @@ func (t *TenantStore) CreateScopedAPIKey(name string, userID uint, scope APIKeyS
 		if err := t.mark(tx).Create(k).Error; err != nil {
 			return err
 		}
-		return t.grantAPIKeyDeployments(tx, k.ID, ids)
+		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil || a == nil {
+			return err
+		}
+		return t.s.recordAudit(tx, *a, apiKeyAuditObject(k))
 	})
+	if a != nil {
+		err = t.s.settleAudit(*a, err)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -104,7 +119,7 @@ func (t *TenantStore) APIKeyOwner(prefix string) (uint, error) {
 // RevokeAPIKey stops the tenant's key prefix authenticating, keeping its row
 // (and so its name in the usage it has). A prefix that is not a key of the
 // tenant is ErrNotFound; an already revoked key remains a no-op.
-func (t *TenantStore) RevokeAPIKey(prefix string) error {
+func (t *TenantStore) RevokeAPIKey(a Audit, prefix string) error {
 	changed := false
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		result := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).
@@ -114,18 +129,28 @@ func (t *TenantStore) RevokeAPIKey(prefix string) error {
 		}
 		changed = result.RowsAffected > 0
 		if changed {
-			return nil
+			var k APIKey
+			if err := t.keys(tx).Select("id", "prefix", "name", "user_id").Where("prefix = ?", prefix).First(&k).Error; err != nil {
+				return err
+			}
+			return t.s.recordAudit(tx, a, apiKeyAuditObject(&k))
 		}
 		// The UPDATE acquires SQLite's writer before this existence check, so
 		// a concurrent create cannot turn an unmatched target into a live key
 		// that we acknowledge without revoking.
 		var existing APIKey
-		err := t.keys(tx).Select("id").Where("prefix = ?", prefix).First(&existing).Error
+		err := t.keys(tx).Select("id", "prefix", "name", "user_id").Where("prefix = ?", prefix).First(&existing).Error
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return ErrNotFound
 		}
-		return err
+		if err != nil {
+			return err
+		}
+		// Revoking a revoked key changes nothing, and the request acted on
+		// it all the same.
+		return t.s.recordAudit(tx, a, apiKeyAuditObject(&existing))
 	})
+	err = t.s.settleAudit(a, err)
 	// Forget the key even when the write errored: re-verifying against the
 	// database is always safe, trusting a possibly revoked key is not.
 	t.s.apiKeys.forget(prefix)
@@ -138,7 +163,7 @@ func (t *TenantStore) RevokeAPIKey(prefix string) error {
 // SetAPIKeyScope replaces the scope of the tenant's live key prefix. A key
 // that is unknown, revoked or another tenant's is ErrNotFound. The gateway
 // sees the new scope on the key's next request.
-func (t *TenantStore) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
+func (t *TenantStore) SetAPIKeyScope(a Audit, prefix string, scope APIKeyScope) error {
 	ids, err := normalizeAPIKeyScope(scope)
 	if err != nil {
 		return err
@@ -157,8 +182,12 @@ func (t *TenantStore) SetAPIKeyScope(prefix string, scope APIKeyScope) error {
 		if err := grantsOf(t.mark(tx), k.ID).Delete(&APIKeyDeployment{}).Error; err != nil {
 			return err
 		}
-		return t.grantAPIKeyDeployments(tx, k.ID, ids)
+		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, apiKeyAuditObject(&k))
 	})
+	err = t.s.settleAudit(a, err)
 	// Forget the cached scope even when the write failed: re-reading it is
 	// always safe, trusting a possibly widened one is not.
 	t.s.apiKeys.forget(prefix)

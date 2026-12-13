@@ -19,7 +19,7 @@ func TestBrandingDefaultsAndRoundTrip(t *testing.T) {
 		t.Fatalf("fresh branding = %+v, want zero", got)
 	}
 	want := Branding{ProductName: "Acme AI", Logo: "data:image/png;base64,AA=="}
-	if err := st.SetBranding(want); err != nil {
+	if err := st.SetBranding(testAudit, want); err != nil {
 		t.Fatal(err)
 	}
 	if raw := st.GetSetting(SettingBranding); raw != `{"product_name":"Acme AI","logo":"data:image/png;base64,AA=="}` {

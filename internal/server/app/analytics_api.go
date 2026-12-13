@@ -89,8 +89,8 @@ func (a *analyticsAPI) Retention() dto.DataRetentionView {
 	return dto.DataRetentionView{Value: retentionDTO(a.ops.Retention()), Limits: limits, ServerTimeZone: a.ops.fallback.TimeZone}
 }
 
-func (a *analyticsAPI) SetRetention(in dto.DataRetention) (dto.DataRetentionView, error) {
-	err := a.ops.SetRetention(store.DataRetention{
+func (a *analyticsAPI) SetRetention(audit store.Audit, in dto.DataRetention) (dto.DataRetentionView, error) {
+	err := a.ops.setRetention(&audit, store.DataRetention{
 		MetricsHours: in.MetricsHours, LogsHours: in.LogsHours,
 		RequestLogDays: in.RequestLogDays, RequestLogMaxMB: in.RequestLogMaxMB,
 		UsageHourlyDays: in.UsageHourlyDays, UsageDailyDays: in.UsageDailyDays,

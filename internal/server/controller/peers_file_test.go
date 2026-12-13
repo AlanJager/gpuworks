@@ -56,7 +56,7 @@ func TestMultiNodeRanksLaunchWithTheGroupsPeersFile(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "roce"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "roce"}); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.DB().Create(&store.GPU{NodeID: node.ID, Index: 0, UUID: uuid + "-gpu", Name: "GB10", Vendor: "nvidia", MemoryTotal: 96 << 30}).Error; err != nil {

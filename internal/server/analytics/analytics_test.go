@@ -115,7 +115,7 @@ func TestUsageAcrossRolledAndUnrolledDays(t *testing.T) {
 	}
 	// Revoked keys keep their name and say so.
 	keys, _ := f.st.InTenant(store.DefaultTenantID).ListAPIKeys()
-	if err := f.st.InTenant(store.DefaultTenantID).RevokeAPIKey(keys[0].Prefix); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).RevokeAPIKey(testAudit, keys[0].Prefix); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := f.svc.Usage(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0)}, UsageFilter{APIKeyID: f.key})

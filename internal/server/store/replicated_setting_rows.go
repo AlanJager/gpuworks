@@ -33,9 +33,16 @@ func (s *Store) LookupSettingRow(key string) (string, bool, error) {
 	return st.Value, true, nil
 }
 
-// SaveSettingRow is SetBusinessSetting by a plain key.
+// SaveSettingRow is SetBusinessSetting by a plain key, for a write no
+// management caller made.
 func (s *Store) SaveSettingRow(ctx context.Context, key, value string) error {
-	return s.SetBusinessSetting(ctx, SettingKey(key), value)
+	return s.setBusinessSetting(ctx, nil, SettingKey(key), value)
+}
+
+// SaveSettingRowAudited is SaveSettingRow for a management write, with a's
+// event on the setting in the same transaction.
+func (s *Store) SaveSettingRowAudited(ctx context.Context, a Audit, key, value string) error {
+	return s.SetBusinessSetting(ctx, a, SettingKey(key), value)
 }
 
 // SeedSettingRow writes value when the row does not exist, under the member

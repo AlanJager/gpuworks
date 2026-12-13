@@ -19,14 +19,14 @@ func TestStorageOverridesDoNotSelectNodes(t *testing.T) {
 	if _, ok, _ := f.st.EffectiveStorageForNode(row, f.n1); ok {
 		t.Fatal("override selected unmatched node")
 	}
-	f.n1, err = f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "a"})
+	f.n1, err = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if eff, ok, _ := f.st.EffectiveStorageForNode(row, f.n1); !ok || eff.CacheMaxBytes != 0 {
 		t.Fatalf("matched zero override: %+v %v", eff, ok)
 	}
-	f.n1, err = f.st.SetNodeLabels(f.n1.UUID, map[string]string{})
+	f.n1, err = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +88,7 @@ func TestStorageNodeOverridePatchIsAtomicAndProtectsReaders(t *testing.T) {
 
 func TestAutoadoptedPathDoesNotPinLabelMembership(t *testing.T) {
 	f := newStorageFixture(t)
-	f.n1, _ = f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "a"})
+	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"})
 	all := false
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}}
 	row, err := f.st.UpdateStorage(f.local.ID, StoragePatch{AllNodes: &all, Targets: &targets})
@@ -98,7 +98,7 @@ func TestAutoadoptedPathDoesNotPinLabelMembership(t *testing.T) {
 	if err = f.st.EnsureNodeOwnModelsDir(f.n1, "/home/user/models"); err != nil {
 		t.Fatal(err)
 	}
-	f.n1, _ = f.st.SetNodeLabels(f.n1.UUID, map[string]string{})
+	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{})
 	if _, ok, _ := f.st.EffectiveStorageForNode(row, f.n1); ok {
 		t.Fatal("auto path pinned node")
 	}
@@ -106,7 +106,7 @@ func TestAutoadoptedPathDoesNotPinLabelMembership(t *testing.T) {
 
 func TestReadyStorageNodesDiscardStaleOutOfScopeReports(t *testing.T) {
 	f := newStorageFixture(t)
-	f.n1, _ = f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "a"})
+	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "a"})
 	all := false
 	targets := []StorageNode{{LabelKey: "pool", LabelValue: "a"}}
 	row, err := f.st.UpdateStorage(f.cache.ID, StoragePatch{AllNodes: &all, Targets: &targets})
@@ -121,7 +121,7 @@ func TestReadyStorageNodesDiscardStaleOutOfScopeReports(t *testing.T) {
 	if err != nil || len(ids) != 1 {
 		t.Fatalf("ready: %v %v", ids, err)
 	}
-	f.n1, _ = f.st.SetNodeLabels(f.n1.UUID, map[string]string{})
+	f.n1, _ = f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{})
 	ids, err = f.st.ReadyStorageNodes(row.ID, true)
 	if err != nil || len(ids) != 0 {
 		t.Fatalf("stale ready: %v %v", ids, err)

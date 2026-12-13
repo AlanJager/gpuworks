@@ -59,7 +59,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 			}
 		}
 	}
-	if _, err := st.SetNodeScheduling("s-4", store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "s-4", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	useDefaultImage(t, "vllm", "example/vllm:test")
@@ -118,7 +118,7 @@ func TestSuggestUnitSaysWhyNothingFits(t *testing.T) {
 // listed replica the deployment does not have yet claims its nodes' cards.
 func TestSuggestUnitProposesAGroupOnOneNetwork(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	if _, err := st.SetNodeScheduling("s-4", store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "s-4", store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	status, body, got := postSuggest(t, h, dep.ID, listedReplica)
@@ -146,7 +146,7 @@ func TestSuggestUnitProposesAGroupOnOneNetwork(t *testing.T) {
 // the ledger and is not counted twice.
 func TestSuggestUnitLeavesTheCardsOfAStoppedReplica(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	if _, err := st.SetNodeScheduling("s-4", store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "s-4", store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Instance{}).Where("deployment_id = ?", dep.ID).Update("state", proto.InstStopped).Error; err != nil {
@@ -198,7 +198,7 @@ func TestSuggestUnitRefusals(t *testing.T) {
 // cards - is not suggested; the first refusal is what the operator reads.
 func TestSuggestUnitReportsTheTrialRefusal(t *testing.T) {
 	h, st, dep := suggestFixture(t)
-	if _, err := st.SetNodeScheduling("s-4", store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "s-4", store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Model{}).Where("id = ?", dep.ModelID).Update("weight_bytes", int64(400)<<30).Error; err != nil {

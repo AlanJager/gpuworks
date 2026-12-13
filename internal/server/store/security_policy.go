@@ -76,11 +76,11 @@ func decodeSecurityPolicy(raw string) (SecurityPolicy, error) {
 	return policy, nil
 }
 
-// SetSecurityPolicy replaces the policy.
-func (s *Store) SetSecurityPolicy(policy SecurityPolicy) error {
+// SetSecurityPolicy replaces the policy, with a's event on the setting.
+func (s *Store) SetSecurityPolicy(a Audit, policy SecurityPolicy) error {
 	b, err := json.Marshal(policy)
 	if err != nil {
 		return err
 	}
-	return s.SetSetting(SettingSecurityPolicy, string(b))
+	return s.SetSettingAudited(a, SettingSecurityPolicy, string(b))
 }

@@ -134,7 +134,7 @@ func TestListsSeeEveryAnnouncedChangeAtOnce(t *testing.T) {
 		{"model file state", func() error {
 			return f.st.UpdateModelFileStatus(f.node.ID, proto.ModelFileStatus{Key: store.ModelFileKey(f.file.ID), State: proto.MFPresent, BytesTotal: 100, BytesDone: 100})
 		}, func(r *ListRows) bool { return r.ModelFile(f.modelID, f.node.ID).State == proto.MFPresent }},
-		{"node renamed", func() error { _, err := f.st.RenameNode(f.node.UUID, "renamed"); return err },
+		{"node renamed", func() error { _, err := f.st.RenameNode(testAudit, f.node.UUID, "renamed"); return err },
 			func(r *ListRows) bool { return r.Node(f.node.ID).Name == "renamed" }},
 		{"node offline", func() error { return f.st.SetNodeState(f.node.UUID, store.NodeStateOffline) },
 			func(r *ListRows) bool { return r.Node(f.node.ID).State == store.NodeStateOffline }},
@@ -243,7 +243,7 @@ func TestListsConcurrentReadersShareTheRows(t *testing.T) {
 				deps := rows.Deployments()
 				deps[0].Name = "mine"
 				if i == 0 && j%5 == 0 {
-					if _, err := f.st.RenameNode(f.node.UUID, fmt.Sprintf("round-%d", j)); err != nil {
+					if _, err := f.st.RenameNode(testAudit, f.node.UUID, fmt.Sprintf("round-%d", j)); err != nil {
 						t.Error(err)
 					}
 				}

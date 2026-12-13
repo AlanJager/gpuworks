@@ -96,7 +96,7 @@ func TestSetNodeScheduling(t *testing.T) {
 	sub := st.Bus.Subscribe(8, "node")
 	defer sub.Close()
 	for _, want := range []NodeScheduling{NodeCordoned, NodeDraining, NodeSchedulable} {
-		node, err := st.SetNodeScheduling("cordon-node", want)
+		node, err := st.SetNodeScheduling(testAudit, "cordon-node", want)
 		if err != nil || node.Scheduling != want {
 			t.Fatalf("set %q = %+v err=%v", want, node, err)
 		}
@@ -107,10 +107,10 @@ func TestSetNodeScheduling(t *testing.T) {
 			t.Fatalf("stored %q, want %q", again.Scheduling, want)
 		}
 	}
-	if _, err := st.SetNodeScheduling("cordon-node", "paused"); err == nil {
+	if _, err := st.SetNodeScheduling(testAudit, "cordon-node", "paused"); err == nil {
 		t.Fatal("an unknown scheduling state was stored")
 	}
-	if _, err := st.SetNodeScheduling("missing", NodeCordoned); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SetNodeScheduling(testAudit, "missing", NodeCordoned); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown node = %v", err)
 	}
 }

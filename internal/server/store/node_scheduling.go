@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 
 	"gorm.io/gorm"
 )
@@ -66,7 +67,7 @@ func (s *Store) DrainingNodeIDs() (map[uint]bool, error) {
 // that answers ErrNodeHeld wrapped with the hold's product error and
 // changes nothing. Cordoning or draining a held node is the operator's to
 // do, as on any other.
-func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node, error) {
+func (s *Store) SetNodeScheduling(a Audit, uuid string, scheduling NodeScheduling) (*Node, error) {
 	if !scheduling.Valid() {
 		return nil, fmt.Errorf("node scheduling %q is not one of schedulable, cordoned, draining", scheduling)
 	}
@@ -76,7 +77,7 @@ func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node
 	}
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
-		if err := tx.Select(holdFactColumns).
+		if err := tx.Select(slices.Concat(holdFactColumns, []string{"name", "hostname"})).
 			Where("uuid = ?", uuid).Take(&n).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
@@ -88,10 +89,13 @@ func (s *Store) SetNodeScheduling(uuid string, scheduling NodeScheduling) (*Node
 				return fmt.Errorf("%w: %w", ErrNodeHeld, hold.ProductError())
 			}
 		}
-		return tx.Model(&Node{}).Where("id = ?", n.ID).
-			Updates(map[string]any{"scheduling": scheduling, "scheduling_by": by}).Error
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).
+			Updates(map[string]any{"scheduling": scheduling, "scheduling_by": by}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, nodeAuditObject(&n))
 	})
-	if err != nil {
+	if err = s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	s.publishNode(uuid, NodeChangeScheduling)

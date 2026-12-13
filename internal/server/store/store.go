@@ -435,17 +435,24 @@ func (s *Store) SetNodeReject(uuid, reason string) error {
 
 // RenameNode changes only the user-managed display name; hostname remains an
 // independent observation from the agent.
-func (s *Store) RenameNode(uuid, name string) (*Node, error) {
+func (s *Store) RenameNode(a Audit, uuid, name string) (*Node, error) {
 	name = strings.TrimSpace(name)
 	if len(name) > 255 {
 		return nil, errors.New("node name is too long")
 	}
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("name", name)
-	if res.Error != nil {
-		return nil, res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, ErrNotFound
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var n Node
+		if err := tx.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Update("name", name).Error; err != nil {
+			return err
+		}
+		n.Name = name
+		return s.recordAudit(tx, a, nodeAuditObject(&n))
+	}))
+	if err != nil {
+		return nil, err
 	}
 	s.publishNode(uuid, "name")
 	return s.NodeWithGPUs(uuid)
@@ -470,19 +477,25 @@ func (s *Store) SetNodeNameIfEmpty(uuid, name string) error {
 
 // RegenerateNodeToken replaces the authentication token and returns the
 // plaintext value for display/copying by an administrator.
-func (s *Store) RegenerateNodeToken(uuid string) (*Node, string, error) {
+func (s *Store) RegenerateNodeToken(a Audit, uuid string) (*Node, string, error) {
 	token := auth.NewToken(24)
 	if token == "" {
 		return nil, "", errors.New("generate node token")
 	}
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Updates(map[string]any{
-		"token": token, "token_hash": HashToken(token),
-	})
-	if res.Error != nil {
-		return nil, "", res.Error
-	}
-	if res.RowsAffected == 0 {
-		return nil, "", ErrNotFound
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var n Node
+		if err := tx.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Updates(map[string]any{
+			"token": token, "token_hash": HashToken(token),
+		}).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, nodeAuditObject(&n))
+	}))
+	if err != nil {
+		return nil, "", err
 	}
 	s.publishNode(uuid, "token")
 	n, err := s.NodeWithGPUs(uuid)

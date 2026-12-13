@@ -352,6 +352,29 @@ func (s *Store) LookupSetting(key SettingKey) (string, error) {
 
 // SetSetting upserts a setting.
 func (s *Store) SetSetting(key SettingKey, value string) error {
+	return s.setSetting(nil, key, value)
+}
+
+// SetSettingAudited is SetSetting for a management write: a's event on the
+// setting is appended in the same transaction (ADR 0104 decision 2).
+func (s *Store) SetSettingAudited(a Audit, key SettingKey, value string) error {
+	return s.setSetting(&a, key, value)
+}
+
+// setSetting saves the setting, with a's event when a is not nil.
+func (s *Store) setSetting(a *Audit, key SettingKey, value string) error {
+	if a != nil {
+		err := s.settleAudit(*a, s.db.Transaction(func(tx *gorm.DB) error {
+			if err := tx.Save(&Setting{Key: string(key), Value: value, UpdatedAt: time.Now().UTC()}).Error; err != nil {
+				return err
+			}
+			return s.recordAudit(tx, *a, settingAuditObject(key))
+		}))
+		if err == nil {
+			s.Bus.PublishChange("setting", string(key), "updated")
+		}
+		return err
+	}
 	st := Setting{Key: string(key), Value: value, UpdatedAt: time.Now().UTC()}
 	err := s.db.Save(&st).Error
 	if err == nil {
@@ -367,7 +390,13 @@ func (s *Store) SetSetting(key SettingKey, value string) error {
 // The owed notification is saved in the same transaction and stays unpublished
 // for the leader's scanner: the bus hint after the commit is process-local and
 // is not delivery, and a failure there never changes the committed result.
-func (s *Store) SetBusinessSetting(ctx context.Context, key SettingKey, value string) error {
+func (s *Store) SetBusinessSetting(ctx context.Context, a Audit, key SettingKey, value string) error {
+	return s.setBusinessSetting(ctx, &a, key, value)
+}
+
+// setBusinessSetting is SetBusinessSetting, with a's event in the setting's
+// transaction when a is not nil.
+func (s *Store) setBusinessSetting(ctx context.Context, a *Audit, key SettingKey, value string) error {
 	if key == "" {
 		return errors.New("setting key is required")
 	}
@@ -375,7 +404,18 @@ func (s *Store) SetBusinessSetting(ctx context.Context, key SettingKey, value st
 		return ErrInternalSchedulingSetting
 	}
 	started := time.Now().UTC()
-	err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error { return saveBusinessSetting(tx, key, value) })
+	err := s.withBusinessWriteTx(ctx, func(tx *gorm.DB) error {
+		if err := saveBusinessSetting(tx, key, value); err != nil {
+			return err
+		}
+		if a == nil {
+			return nil
+		}
+		return s.recordAudit(tx, *a, settingAuditObject(key))
+	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
 	s.logSettingWriteDiagnostic(ctx, "transaction_returned", started, err)
 	if err != nil || s.Bus == nil {
 		return err

@@ -33,7 +33,7 @@ func TestModuleRoutesRefuseCallersOutsideTheDefaultTenant(t *testing.T) {
 		if err := st.DB().Create(&account).Error; err != nil {
 			t.Fatal(err)
 		}
-		token, row, err := st.InTenant(2).CreatePlatformToken(account.ID, u.name+"-ci", store.PlatformTokenWrite, nil)
+		token, row, err := st.InTenant(2).CreatePlatformToken(testAudit, account.ID, u.name+"-ci", store.PlatformTokenWrite, nil)
 		if err != nil || row.TenantID != 2 {
 			t.Fatalf("token for %s = %+v, %v", u.name, row, err)
 		}

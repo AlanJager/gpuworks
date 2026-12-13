@@ -524,7 +524,7 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	// This is the one boundary where an untyped key legitimately enters the
 	// store; every in-process caller names a store.Setting* constant instead.
 	if err := setSettingWithWriteRetry(r.Context(), a.d.Store.RuntimeBackend(), func(ctx context.Context) error {
-		return a.d.Store.SetBusinessSetting(ctx, store.SettingKey(key), string(body))
+		return a.d.Store.SetBusinessSetting(ctx, a.audit(r), store.SettingKey(key), string(body))
 	}, settingsWriteRetryBudget); err != nil {
 		a.logSettingWriteError(r, err)
 		writeErr(w, settingsStoreErrorStatus(a.d.Store.RuntimeBackend(), err), err)

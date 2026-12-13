@@ -59,7 +59,7 @@ func secondTenantTokens(t *testing.T, st *store.Store) map[string]string {
 		if err := st.DB().Create(&account).Error; err != nil {
 			t.Fatal(err)
 		}
-		token, _, err := st.InTenant(2).CreatePlatformToken(account.ID, u.name+"-ci", store.PlatformTokenWrite, nil)
+		token, _, err := st.InTenant(2).CreatePlatformToken(testAudit, account.ID, u.name+"-ci", store.PlatformTokenWrite, nil)
 		if err != nil {
 			t.Fatal(err)
 		}

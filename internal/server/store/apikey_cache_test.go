@@ -103,7 +103,7 @@ func TestRevokeAPIKeyInvalidatesTheCacheImmediately(t *testing.T) {
 	}
 	sub := st.Bus.Subscribe(4, "apikey")
 	defer sub.Close()
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	if st.VerifyAPIKey(key) {
@@ -124,7 +124,7 @@ func TestRevokeAPIKeyInvalidatesTheCacheImmediately(t *testing.T) {
 		t.Fatalf("keys after revoke = %+v err=%v", keys, err)
 	}
 	revokedAt := *keys[0].RevokedAt
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	keys, _ = st.InTenant(DefaultTenantID).ListAPIKeys()
@@ -136,7 +136,7 @@ func TestRevokeAPIKeyInvalidatesTheCacheImmediately(t *testing.T) {
 		t.Fatalf("a no-op revoke published %+v", e)
 	default:
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey("gw-unknown000"); !errors.Is(err, ErrNotFound) {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, "gw-unknown000"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoking an unknown prefix: %v, want ErrNotFound", err)
 	}
 	// A new key works beside the revoked one.

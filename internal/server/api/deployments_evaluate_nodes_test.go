@@ -54,7 +54,7 @@ func eligibleNodeFixture(t *testing.T) (*apiHandlers, uint) {
 	}
 	online("unlabeled-node", proto.GPUInfo{Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0", MemoryTotalBytes: 80 << 30, Healthy: true})
 	for _, uuid := range []string{"eligible-node", "vendor-node", "chip-old-node", "offline-node"} {
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "inference"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "inference"}); err != nil {
 			t.Fatal(err)
 		}
 	}

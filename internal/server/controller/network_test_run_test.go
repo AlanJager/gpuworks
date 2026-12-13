@@ -61,7 +61,7 @@ func networkTestStore(t *testing.T, name string) (*store.Store, *store.Network) 
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"rack": "r1"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"rack": "r1"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -250,7 +250,7 @@ func TestNetworkTestEndpointsReportMissingNodesAndAddresses(t *testing.T) {
 	st, lan := networkTestStore(t, "controller_network_test_endpoints")
 	c := New(st, &distributedTestHub{online: map[string]bool{"n1": true, "n2": true, "n3": true}, updates: map[string][]proto.StateUpdate{}}, nil)
 	// n2 leaves the network, a deleted node stays in the run's list.
-	if _, err := st.SetNodeLabels("n2", map[string]string{"rack": "other"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, "n2", map[string]string{"rack": "other"}); err != nil {
 		t.Fatal(err)
 	}
 	eps, err := c.networkTestEndpoints(&store.NetworkTestRun{NetworkID: lan.ID, Nodes: `["n1","n2","gone"]`})
@@ -285,7 +285,7 @@ func TestRDMAToolEndpointsCarryRailsAndGaps(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "ib"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "ib"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -373,10 +373,10 @@ func TestRingEndpointsRunInNameOrder(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"pool": "roce"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "roce"}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.RenameNode(uuid, name); err != nil {
+		if _, err := st.RenameNode(testAudit, uuid, name); err != nil {
 			t.Fatal(err)
 		}
 	}

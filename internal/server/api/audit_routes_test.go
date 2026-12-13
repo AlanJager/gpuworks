@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -8,7 +9,9 @@ import (
 	"sort"
 	"strings"
 	"testing"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -30,6 +33,8 @@ const auditSentinel = "sentinel-7f3a9c"
 // auditCase makes one write route succeed on rig and says which object its
 // event names.
 type auditCase struct {
+	// deps adds what the route needs to the rig's dependencies.
+	deps func(*Deps)
 	// do runs the request (through rig.request, which adds the sentinel)
 	// after preparing what it needs, and returns the response and the
 	// object the event must name.
@@ -141,6 +146,94 @@ var auditCases = map[string]auditCase{
 	"POST /api/v1/audit-events/verify": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		return rig.request(http.MethodPost, "/api/v1/audit-events/verify", `{}`), store.AuditObject{Kind: store.AuditObjectAuditEvent, ID: "1"}
 	}},
+	// Platform tokens: named by id and name, never the token.
+	"POST /api/v1/platform-tokens": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/platform-tokens", `{"name":"ci","scope":"read"}`)
+		var out struct {
+			Item struct {
+				ID uint `json:"id"`
+			} `json:"item"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec, store.AuditObject{Kind: store.AuditObjectPlatformToken, ID: fmt.Sprint(out.Item.ID), Name: "ci"}
+	}},
+	"DELETE /api/v1/platform-tokens/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		_, row, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(testAudit, rig.adminID, "ci", store.PlatformTokenRead, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/platform-tokens/%d", row.ID), ""),
+			store.AuditObject{Kind: store.AuditObjectPlatformToken, ID: fmt.Sprint(row.ID), Name: "ci"}
+	}},
+	// API keys: named by prefix and name, never the key.
+	"POST /api/v1/apikeys": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/apikeys", `{"name":"client"}`)
+		var out struct {
+			Key string `json:"key"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &out)
+		return rec, store.AuditObject{Kind: store.AuditObjectAPIKey, ID: auth.PrefixOf(out.Key), Name: "client"}
+	}},
+	"DELETE /api/v1/apikeys/{prefix}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		prefix := rig.apiKey(t, "client")
+		return rig.request(http.MethodDelete, "/api/v1/apikeys/"+prefix, ""), store.AuditObject{Kind: store.AuditObjectAPIKey, ID: prefix, Name: "client"}
+	}},
+	"PUT /api/v1/apikeys/{prefix}/scope": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		prefix := rig.apiKey(t, "client")
+		return rig.request(http.MethodPut, "/api/v1/apikeys/"+prefix+"/scope", `{"all_deployments":true}`),
+			store.AuditObject{Kind: store.AuditObjectAPIKey, ID: prefix, Name: "client"}
+	}},
+	"PUT /api/v1/apikeys/{prefix}/priority": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		prefix := rig.apiKey(t, "client")
+		return rig.request(http.MethodPut, "/api/v1/apikeys/"+prefix+"/priority", `{"class":"","policy":""}`),
+			store.AuditObject{Kind: store.AuditObjectAPIKey, ID: prefix, Name: "client"}
+	}},
+	// Priority classes: platform data, named by class name.
+	"POST /api/v1/priority-classes": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPost, "/api/v1/priority-classes", `{"name":"gold","value":50}`), priorityObject("gold")
+	}},
+	"PUT /api/v1/priority-classes/{name}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rig.priorityClass(t, "gold")
+		return rig.request(http.MethodPut, "/api/v1/priority-classes/gold", `{"display_name":"Gold"}`), priorityObject("gold")
+	}},
+	"DELETE /api/v1/priority-classes/{name}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rig.priorityClass(t, "gold")
+		return rig.request(http.MethodDelete, "/api/v1/priority-classes/gold", ""), priorityObject("gold")
+	}},
+	"PUT /api/v1/priority-classes/{name}/default": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rig.priorityClass(t, "gold")
+		return rig.request(http.MethodPut, "/api/v1/priority-classes/gold/default", ""), priorityObject("gold")
+	}},
+	// Settings: platform data, named by key.
+	"PUT /api/v1/settings/{key}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPut, "/api/v1/settings/mcp.enabled", `true`), settingObject("mcp.enabled")
+	}},
+	"PATCH /api/v1/security/settings": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPatch, "/api/v1/security/settings", `{"playground_preview_network":true}`), settingObject(store.SettingSecurityPolicy.String())
+	}},
+	"PATCH /api/v1/branding": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPatch, "/api/v1/branding", `{"product_name":"Acme GPU"}`), settingObject(store.SettingBranding.String())
+	}},
+	"PUT /api/v1/data-retention": {deps: withStoreRetention, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPut, "/api/v1/data-retention", retentionBodyBeforeAudit), settingObject(store.SettingDataRetention.String())
+	}},
+	// Nodes: platform data, named by UUID and display name.
+	"PATCH /api/v1/nodes/{uuid}/name": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodPatch, "/api/v1/nodes/"+n.UUID+"/name", `{"name":"gpu-a"}`), store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: "gpu-a"}
+	}},
+	"PUT /api/v1/nodes/{uuid}/labels": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/labels", `{"labels":{"zone":"a"}}`), nodeObject(n)
+	}},
+	"PUT /api/v1/nodes/{uuid}/scheduling": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/scheduling", `{"scheduling":"cordoned"}`), nodeObject(n)
+	}},
+	"POST /api/v1/nodes/{uuid}/token/regenerate": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.node(t)
+		return rig.request(http.MethodPost, "/api/v1/nodes/"+n.UUID+"/token/regenerate", ""), nodeObject(n)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -216,7 +309,11 @@ func TestEveryWriteRouteAppendsAuditEvent(t *testing.T) {
 	for _, route := range auditSortedKeys(auditCases) {
 		c := auditCases[route]
 		t.Run(route, func(t *testing.T) {
-			rig := newAuditRig(t)
+			var with []func(*Deps)
+			if c.deps != nil {
+				with = append(with, c.deps)
+			}
+			rig := newAuditRig(t, with...)
 			rec, want := c.do(t, rig)
 			before := rig.before
 			if rec.Code < 200 || rec.Code > 299 {
@@ -294,4 +391,62 @@ func auditSortedKeys[V any](m map[string]V) []string {
 	out := auditKeys(m)
 	sort.Strings(out)
 	return out
+}
+
+// apiKey creates a key of the administrator and returns its prefix.
+func (r *auditRig) apiKey(t *testing.T, name string) string {
+	t.Helper()
+	full, err := r.st.InTenant(store.DefaultTenantID).CreateAPIKey(name, r.adminID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return auth.PrefixOf(full)
+}
+
+// priorityClass creates an administrator's class name.
+func (r *auditRig) priorityClass(t *testing.T, name string) {
+	t.Helper()
+	if err := r.st.CreatePriorityClass(testAudit, &store.PriorityClass{Name: name, Value: 50}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func priorityObject(name string) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectPriorityClass, ID: name, Name: name}
+}
+
+func settingObject(key string) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectSetting, ID: key, Name: key}
+}
+
+// storeRetention is the data retention service over the store alone: what
+// the API's write reaches, without the statistics it applies to.
+type storeRetention struct {
+	fakeAnalytics
+	st *store.Store
+}
+
+func (s *storeRetention) SetRetention(a store.Audit, in dto.DataRetention) (dto.DataRetentionView, error) {
+	r := store.DefaultDataRetention(72*time.Hour, "UTC")
+	r.MetricsHours, r.LogsHours, r.AuditDays = in.MetricsHours, in.LogsHours, in.AuditDays
+	if r.AuditDays == 0 {
+		r.AuditDays = store.DefaultAuditDays
+	}
+	return dto.DataRetentionView{Value: in}, s.st.SetDataRetentionAudited(a, r)
+}
+
+func withStoreRetention(d *Deps) { d.Analytics = &storeRetention{st: d.Store} }
+
+// node registers a node named "gpu-node".
+func (r *auditRig) node(t *testing.T) *store.Node {
+	t.Helper()
+	n, _, err := r.st.CreateNodePending("gpu-node")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return n
+}
+
+func nodeObject(n *store.Node) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: n.Name}
 }

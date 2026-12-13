@@ -242,7 +242,7 @@ func TestNoSharedSyncGroupMeansNoCopy(t *testing.T) {
 	if err := st.DeleteSyncGroup(groups[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeLabels(holder.UUID, map[string]string{"site": "idc-b"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, holder.UUID, map[string]string{"site": "idc-b"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.CreateSyncGroup(store.SyncGroupSpec{Name: "B", Requirements: nodelabel.Requirements{"site": {"idc-b"}}}); err != nil {
@@ -464,7 +464,7 @@ func TestHolderOnASharedStorageNetworkIsTriedWhileManagementCools(t *testing.T) 
 		if err := st.DB().Model(&store.Node{}).Where("uuid = ?", uuid).Update("network_inventory", inv).Error; err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(uuid, map[string]string{"rack": "r1"}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, uuid, map[string]string{"rack": "r1"}); err != nil {
 			t.Fatal(err)
 		}
 	}

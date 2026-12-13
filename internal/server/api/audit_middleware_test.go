@@ -120,26 +120,20 @@ func (w *paramRecorder) NoteProductError(code string, params map[string]any) {
 func TestAuditMiddlewareRecordsAWriteWithoutItsOwnEvent(t *testing.T) {
 	rig := newAuditRig(t)
 	before := len(rig.flushed())
-	rec := rig.request(http.MethodPost, "/api/v1/platform-tokens", `{"name":"ci","scope":"read"}`)
-	if rec.Code != http.StatusCreated {
-		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	// A route still on auditRoutesPending.
+	rec := rig.request(http.MethodPut, "/api/v1/mcp/settings", `{"enabled":true}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("mcp settings = %d %s", rec.Code, rec.Body)
 	}
 	all := rig.flushed()[before:]
 	if len(all) != 1 {
 		t.Fatalf("%d events, want the route-level one", len(all))
 	}
 	ev := all[0]
-	if ev.Action != auth.ActionPlatformTokensManage.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || ev.Code != nil {
+	if ev.Action != auth.ActionMCPConfigure.Name() || ev.Result != store.AuditResultOK || ev.ObjectKind != nil || ev.Code != nil {
 		t.Fatalf("event %+v", ev)
 	}
-	var created struct {
-		Token string `json:"token"`
-	}
-	_ = json.Unmarshal(rec.Body.Bytes(), &created)
 	assertNoSentinel(t, all)
-	if created.Token != "" && strings.Contains(fmt.Sprintf("%+v", ev), created.Token) {
-		t.Fatal("the event holds the token the response carried")
-	}
 	// A write that recorded its own event gets nothing more.
 	u := rig.member("carol")
 	if rec := rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/disable", u.ID), ""); rec.Code != http.StatusOK {

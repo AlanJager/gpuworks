@@ -57,7 +57,7 @@ func (r *forecastRig) node(uuid string, online bool, labels map[string]string) *
 		r.t.Fatal(err)
 	}
 	if len(labels) > 0 {
-		if _, err := r.st.SetNodeLabels(uuid, labels); err != nil {
+		if _, err := r.st.SetNodeLabels(testAudit, uuid, labels); err != nil {
 			r.t.Fatal(err)
 		}
 	}

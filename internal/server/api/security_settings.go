@@ -44,7 +44,7 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	if req.ContainerHostAccess != nil {
 		policy.ContainerHostAccess = *req.ContainerHostAccess
 	}
-	if err := a.d.Store.SetSecurityPolicy(policy); err != nil {
+	if err := a.d.Store.SetSecurityPolicy(a.audit(r), policy); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

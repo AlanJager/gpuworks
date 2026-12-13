@@ -148,7 +148,7 @@ func TestAHoldSurvivesThePlatformLiftAndAnOperatorUncordon(t *testing.T) {
 	wantScheduling(t, n.report(blocked), NodeCordoned, "maint")
 	wantScheduling(t, n.report(dockerOK), NodeCordoned, "maint")
 
-	_, err := s.SetNodeScheduling("veto", NodeSchedulable)
+	_, err := s.SetNodeScheduling(testAudit, "veto", NodeSchedulable)
 	var pe *messages.ProductError
 	if !errors.Is(err, ErrNodeHeld) || !errors.As(err, &pe) || pe.Code() != "MAINT_WINDOW" || pe.Params()["node"] != "veto" {
 		t.Fatalf("uncordon of a held node: err = %v", err)
@@ -156,18 +156,18 @@ func TestAHoldSurvivesThePlatformLiftAndAnOperatorUncordon(t *testing.T) {
 	wantScheduling(t, n.row(), NodeCordoned, "maint")
 
 	for _, to := range []NodeScheduling{NodeDraining, NodeCordoned} {
-		if _, err := s.SetNodeScheduling("veto", to); err != nil {
+		if _, err := s.SetNodeScheduling(testAudit, "veto", to); err != nil {
 			t.Fatalf("operator %s of a held node: %v", to, err)
 		}
 		wantScheduling(t, n.row(), to, SchedulingByOperator)
 	}
 	wantScheduling(t, n.report(dockerOK), NodeCordoned, SchedulingByOperator)
-	if _, err := s.SetNodeScheduling("veto", NodeSchedulable); !errors.Is(err, ErrNodeHeld) {
+	if _, err := s.SetNodeScheduling(testAudit, "veto", NodeSchedulable); !errors.Is(err, ErrNodeHeld) {
 		t.Fatalf("uncordon of an operator-cordoned held node: err = %v", err)
 	}
 
 	h.set("veto", false)
-	if _, err := s.SetNodeScheduling("veto", NodeSchedulable); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "veto", NodeSchedulable); err != nil {
 		t.Fatalf("uncordon once the hold ended: %v", err)
 	}
 	wantScheduling(t, n.report(dockerOK), NodeSchedulable, SchedulingBySelf)
@@ -183,7 +183,7 @@ func TestAnUncodedHoldIsShownAsNodeSchedulingHeld(t *testing.T) {
 	n := newHoldNode(t, s, "uncoded")
 	h.set("uncoded", true)
 	n.report(dockerOK)
-	_, err := s.SetNodeScheduling("uncoded", NodeSchedulable)
+	_, err := s.SetNodeScheduling(testAudit, "uncoded", NodeSchedulable)
 	var pe *messages.ProductError
 	if !errors.As(err, &pe) || pe.Code() != messages.ErrorNodeSchedulingHeld {
 		t.Fatalf("err = %v", err)
@@ -246,7 +246,7 @@ func TestTheFirstRegisteredHolderOwnsTheNode(t *testing.T) {
 	wantScheduling(t, n.report(dockerOK), NodeCordoned, "maint")
 	first.set("both", false)
 	wantScheduling(t, n.report(dockerOK), NodeCordoned, "freeze")
-	if _, err := s.SetNodeScheduling("both", NodeSchedulable); !errors.Is(err, ErrNodeHeld) {
+	if _, err := s.SetNodeScheduling(testAudit, "both", NodeSchedulable); !errors.Is(err, ErrNodeHeld) {
 		t.Fatalf("err = %v", err)
 	}
 }
@@ -265,10 +265,10 @@ func TestApplySchedulingHoldsHoldsAndReleases(t *testing.T) {
 		h.set(n.uuid, true)
 	}
 	h.set("b", false)
-	if _, err := s.SetNodeScheduling("op", NodeCordoned); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "op", NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.SetNodeScheduling("drain", NodeDraining); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "drain", NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	sub := s.Bus.Subscribe(16, "node")
@@ -347,7 +347,7 @@ func TestReleaseUnownedHoldsReleasesOrphans(t *testing.T) {
 	setBy("orphan", "gone")
 	setBy("kept", "maint")
 	setBy("reboot", "gone")
-	if _, err := s.SetNodeScheduling("op", NodeCordoned); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "op", NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	released, err := s.ReleaseUnownedHolds("maint")

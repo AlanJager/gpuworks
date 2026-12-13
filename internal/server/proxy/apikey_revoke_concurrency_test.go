@@ -79,7 +79,7 @@ func TestRevokedKeyRejectsNewGatewayRequestWhileEarlierVerificationIsBlocked(t *
 	case <-ctx.Done():
 		t.Fatal("earlier request did not read the live key")
 	}
-	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(prefix); err != nil {
+	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(testAudit, prefix); err != nil {
 		t.Fatal(err)
 	}
 	if status := request(other); status != http.StatusOK {

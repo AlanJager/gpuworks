@@ -101,7 +101,7 @@ func TestScaleAutoMultiNodeGrowsByCount(t *testing.T) {
 func TestScaleAutoMultiNodeRefusals(t *testing.T) {
 	r := newAutoRig(t, 4)
 	dep := r.mustCreate(t, r.multiBody("scaled", ""))
-	if _, err := r.st.SetNodeScheduling("au-3", store.NodeCordoned); err != nil {
+	if _, err := r.st.SetNodeScheduling(testAudit, "au-3", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.st.SetNodeState("au-4", store.NodeStateOffline); err != nil {

@@ -108,10 +108,10 @@ func TestAClusterMemberKeepsTheServerYAMLSettingsInTheReplicatedDatabase(t *test
 	}
 
 	// Another member saves; this one enforces it after its next read.
-	if err := st.SetBusinessSetting(t.Context(), store.SettingOutboundPolicy, `{"restrict_private_hosts":false,"allow_private_hosts":[]}`); err != nil {
+	if err := st.SetBusinessSetting(t.Context(), testAudit, store.SettingOutboundPolicy, `{"restrict_private_hosts":false,"allow_private_hosts":[]}`); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetBusinessSetting(t.Context(), store.SettingUpdateChannel, `"nightly"`); err != nil {
+	if err := st.SetBusinessSetting(t.Context(), testAudit, store.SettingUpdateChannel, `"nightly"`); err != nil {
 		t.Fatal(err)
 	}
 	if err := a.replicated.Refresh(); err != nil {

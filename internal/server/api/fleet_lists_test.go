@@ -38,7 +38,7 @@ func fleetFixture(t *testing.T) *networkAPI {
 			t.Fatal(err)
 		}
 		if labels != nil {
-			if _, err := n.store.SetNodeLabels(name, labels); err != nil {
+			if _, err := n.store.SetNodeLabels(testAudit, name, labels); err != nil {
 				t.Fatal(err)
 			}
 		}

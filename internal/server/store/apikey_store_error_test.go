@@ -64,7 +64,7 @@ func TestResolveAPIKeyRefusedCredentialsAreErrInvalidAPIKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := st.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
 	for name, presented := range map[string]string{
@@ -97,7 +97,7 @@ func TestResolveAPIKeyStoreFailureIsNotARefusedKey(t *testing.T) {
 			st := openAPIKeyOwnerStore(t)
 			owner := insertUser(t, st, "erin", "user", false)
 			dep := scopeTestDeployment(t, st, "a")
-			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey("erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}})
+			key, err := st.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "erin-key", owner.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}})
 			if err != nil {
 				t.Fatal(err)
 			}

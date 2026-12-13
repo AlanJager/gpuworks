@@ -97,7 +97,7 @@ func (a *apiHandlers) createPriorityClass(w http.ResponseWriter, r *http.Request
 		return
 	}
 	row := store.PriorityClass{Name: req.Name, DisplayName: req.DisplayName, Description: req.Description, Value: *req.Value}
-	if err := a.d.Store.CreatePriorityClass(&row); err != nil {
+	if err := a.d.Store.CreatePriorityClass(a.audit(r), &row); err != nil {
 		writePriorityClassError(w, r, err)
 		return
 	}
@@ -116,7 +116,7 @@ func (a *apiHandlers) updatePriorityClass(w http.ResponseWriter, r *http.Request
 	if !validatePriorityClassFields(w, nil, req.Value) {
 		return
 	}
-	row, err := a.d.Store.UpdatePriorityClass(chi.URLParam(r, "name"), store.PriorityClassUpdate{DisplayName: req.DisplayName, Description: req.Description, Value: req.Value})
+	row, err := a.d.Store.UpdatePriorityClass(a.audit(r), chi.URLParam(r, "name"), store.PriorityClassUpdate{DisplayName: req.DisplayName, Description: req.Description, Value: req.Value})
 	if err != nil {
 		writePriorityClassError(w, r, err)
 		return
@@ -130,7 +130,7 @@ func (a *apiHandlers) updatePriorityClass(w http.ResponseWriter, r *http.Request
 }
 
 func (a *apiHandlers) deletePriorityClass(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.DeletePriorityClass(chi.URLParam(r, "name")); err != nil {
+	if err := a.d.Store.DeletePriorityClass(a.audit(r), chi.URLParam(r, "name")); err != nil {
 		writePriorityClassError(w, r, err)
 		return
 	}
@@ -140,7 +140,7 @@ func (a *apiHandlers) deletePriorityClass(w http.ResponseWriter, r *http.Request
 // setDefaultPriorityClass makes the class the default; the answer is the
 // whole list, since another class stopped being the default.
 func (a *apiHandlers) setDefaultPriorityClass(w http.ResponseWriter, r *http.Request) {
-	if err := a.d.Store.SetDefaultPriorityClass(chi.URLParam(r, "name")); err != nil {
+	if err := a.d.Store.SetDefaultPriorityClass(a.audit(r), chi.URLParam(r, "name")); err != nil {
 		writePriorityClassError(w, r, err)
 		return
 	}
@@ -182,7 +182,7 @@ func (a *apiHandlers) setAPIKeyPriority(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	prefix := chi.URLParam(r, "prefix")
-	if err := a.inTenant(r).SetAPIKeyPriority(prefix, binding); err != nil {
+	if err := a.inTenant(r).SetAPIKeyPriority(a.audit(r), prefix, binding); err != nil {
 		writeAPIKeyPriorityError(w, err)
 		return
 	}

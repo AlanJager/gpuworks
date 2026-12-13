@@ -56,10 +56,10 @@ func TestDeploymentAndPresenceCarryNodeNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	// An operator-given name must win over the reported hostname.
-	if _, err := st.RenameNode(target.UUID, "gpu3-turing"); err != nil {
+	if _, err := st.RenameNode(testAudit, target.UUID, "gpu3-turing"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RenameNode(source.UUID, "gpu4-5090"); err != nil {
+	if _, err := st.RenameNode(testAudit, source.UUID, "gpu4-5090"); err != nil {
 		t.Fatal(err)
 	}
 	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", Name: "m"})

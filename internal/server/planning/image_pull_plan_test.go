@@ -31,7 +31,7 @@ func registerLabelled(t *testing.T, st *store.Store, uuid string, labels map[str
 		t.Fatal(err)
 	}
 	if labels != nil {
-		if node, err = st.SetNodeLabels(uuid, labels); err != nil {
+		if node, err = st.SetNodeLabels(testAudit, uuid, labels); err != nil {
 			t.Fatal(err)
 		}
 	}

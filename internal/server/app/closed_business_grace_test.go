@@ -105,7 +105,7 @@ func (m *graceMember) renew(t *testing.T, answer proofAnswer) {
 
 func (m *graceMember) write(t *testing.T) error {
 	t.Helper()
-	return m.app.store.SetBusinessSetting(t.Context(), m.key, `"x"`)
+	return m.app.store.SetBusinessSetting(t.Context(), testAudit, m.key, `"x"`)
 }
 
 // leads is what the controller supervisor of the member's generation sees:

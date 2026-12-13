@@ -181,6 +181,16 @@ func (s *Store) SetDataRetention(r DataRetention) error {
 	return s.SetSetting(SettingDataRetention, raw)
 }
 
+// SetDataRetentionAudited is SetDataRetention for a management write, with
+// a's event on the setting in the same transaction.
+func (s *Store) SetDataRetentionAudited(a Audit, r DataRetention) error {
+	raw, err := EncodeDataRetention(r)
+	if err != nil {
+		return err
+	}
+	return s.SetSettingAudited(a, SettingDataRetention, raw)
+}
+
 // EnsureDataRetention stores initial, the configured defaults, unless the
 // setting exists; it returns what is in effect. A setting a newer edit made
 // wins over the configuration from then on. A read that fails is returned and

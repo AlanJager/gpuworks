@@ -207,7 +207,7 @@ func TestCreateAutoMultiNodeWithNoRoomSaysWhy(t *testing.T) {
 	for _, uuid := range []string{"au-1", "au-2", "au-3"} {
 		r.occupy(t, uuid, 0, 1)
 	}
-	if _, err := r.st.SetNodeScheduling("au-4", store.NodeCordoned); err != nil {
+	if _, err := r.st.SetNodeScheduling(testAudit, "au-4", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]any{"nodes": float64(4), "busy": float64(3), "cordoned": float64(1), "offline": float64(0), "unmet": float64(0), "no_network": float64(0), "no_peer_memory": float64(0), "largest": float64(0)}

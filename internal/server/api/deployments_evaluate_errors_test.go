@@ -107,7 +107,7 @@ func TestEvaluateCollectsFieldErrorsInsteadOfRejecting(t *testing.T) {
 	h := evaluateFieldErrorFixture(t, st)
 	// Host IPC is container host access (ADR 0129); allowed here, so the
 	// cases about it reach the rule they are about.
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	for name, tc := range map[string]struct {
@@ -311,7 +311,7 @@ func TestEvaluatePreviewCarriesTheResolvedShmSize(t *testing.T) {
 	h := evaluateFieldErrorFixture(t, st)
 	// Host IPC is container host access (ADR 0129); allowed here, so the
 	// cases about it reach the rule they are about.
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	for body, want := range map[string]string{

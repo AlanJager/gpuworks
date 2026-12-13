@@ -42,7 +42,7 @@ func TestNodeLabelsAPIContract(t *testing.T) {
 			req := httptest.NewRequest(http.MethodPut, "/api/v1/nodes/"+tc.uuid+"/labels", bytes.NewBufferString(tc.body))
 			req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": tc.uuid}))
 			rec := httptest.NewRecorder()
-			h.updateNodeLabels(rec, req)
+			h.updateNodeLabels(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/labels"))
 			if rec.Code != tc.status {
 				t.Fatalf("status=%d body=%s", rec.Code, rec.Body)
 			}

@@ -18,7 +18,7 @@ func TestDeletingANodeKeepsItsName(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.RenameNode(named.UUID, "gpu-a"); err != nil {
+	if _, err := st.RenameNode(testAudit, named.UUID, "gpu-a"); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.RegisterNode("uuid-host", HashToken("y"), "host-only"); err != nil {

@@ -150,10 +150,10 @@ func TestNetworksAPILifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.RenameNode(h1.UUID, "h20-01"); err != nil {
+	if _, err := n.store.RenameNode(testAudit, h1.UUID, "h20-01"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.SetNodeLabels(h1.UUID, map[string]string{"pool": "h20-a"}); err != nil {
+	if _, err := n.store.SetNodeLabels(testAudit, h1.UUID, map[string]string{"pool": "h20-a"}); err != nil {
 		t.Fatal(err)
 	}
 	inv := proto.NetInventory{
@@ -383,7 +383,7 @@ func TestNetworkTestRequests(t *testing.T) {
 		if i >= 2 {
 			labels["rack"] = "r2"
 		}
-		if _, err := n.store.SetNodeLabels(uuid, labels); err != nil {
+		if _, err := n.store.SetNodeLabels(testAudit, uuid, labels); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -583,7 +583,7 @@ func TestRDMAToolTestRequests(t *testing.T) {
 		if err := n.store.UpdateNodeStatus(node.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := n.store.SetNodeLabels(uuid, map[string]string{"pool": "ib"}); err != nil {
+		if _, err := n.store.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "ib"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -658,7 +658,7 @@ func TestNodeListCarriesTheGeneratedSystemLabels(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.SetNodeLabels(node.UUID, map[string]string{"pool": "inference"}); err != nil {
+	if _, err := n.store.SetNodeLabels(testAudit, node.UUID, map[string]string{"pool": "inference"}); err != nil {
 		t.Fatal(err)
 	}
 	fabric, _ := n.store.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})

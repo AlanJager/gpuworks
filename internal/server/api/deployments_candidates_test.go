@@ -57,7 +57,7 @@ func candidatesFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deploym
 			t.Fatal(err)
 		}
 		if n.labels != nil {
-			if _, err := st.SetNodeLabels(n.uuid, n.labels); err != nil {
+			if _, err := st.SetNodeLabels(testAudit, n.uuid, n.labels); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -190,7 +190,7 @@ func TestDeploymentPlacementStatus(t *testing.T) {
 // otherwise be the deployment's best candidate.
 func TestDeploymentCandidatesCountCordonedNodes(t *testing.T) {
 	h, st, dep := candidatesFixture(t)
-	if _, err := st.SetNodeScheduling("n-room", store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "n-room", store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	status, body := getCandidates(t, h, dep.ID, "?status=cordoned")
@@ -215,7 +215,7 @@ func TestDeploymentCandidatesRequiresGlobalModelOnlyForEligibleTargets(t *testin
 			setMissingModel(t, st, dep)
 			if blocked == "cordoned" {
 				for _, uuid := range []string{"n-room", "n-busy"} {
-					if _, err := st.SetNodeScheduling(uuid, store.NodeDraining); err != nil {
+					if _, err := st.SetNodeScheduling(testAudit, uuid, store.NodeDraining); err != nil {
 						t.Fatal(err)
 					}
 				}

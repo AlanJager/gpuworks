@@ -119,11 +119,14 @@ func TestFleetNodesSeesEveryAnnouncedChangeAtOnce(t *testing.T) {
 		change func() error
 		seen   func([]Node) bool
 	}{
-		{"rename", func() error { _, err := f.st.RenameNode("fleet-1", "renamed"); return err },
+		{"rename", func() error { _, err := f.st.RenameNode(testAudit, "fleet-1", "renamed"); return err },
 			func(n []Node) bool { return nodeByUUID(n, "fleet-1").Name == "renamed" }},
-		{"labels", func() error { _, err := f.st.SetNodeLabels("fleet-1", map[string]string{"zone": "a"}); return err },
+		{"labels", func() error {
+			_, err := f.st.SetNodeLabels(testAudit, "fleet-1", map[string]string{"zone": "a"})
+			return err
+		},
 			func(n []Node) bool { return strings.Contains(nodeByUUID(n, "fleet-1").Labels, `"zone":"a"`) }},
-		{"cordon", func() error { _, err := f.st.SetNodeScheduling("fleet-2", NodeCordoned); return err },
+		{"cordon", func() error { _, err := f.st.SetNodeScheduling(testAudit, "fleet-2", NodeCordoned); return err },
 			func(n []Node) bool { return nodeByUUID(n, "fleet-2").Scheduling == NodeCordoned }},
 		{"state", func() error { return f.st.SetNodeState("fleet-2", NodeStateOffline) },
 			func(n []Node) bool { return nodeByUUID(n, "fleet-2").State == NodeStateOffline }},
@@ -246,7 +249,7 @@ func TestFleetNodesConcurrentReadersShareTheSnapshot(t *testing.T) {
 				slices.SortFunc(nodes, func(a, b Node) int { return strings.Compare(a.UUID, b.UUID) })
 				nodes[0].GPUs[0].Name = "mine"
 				if i == 0 && j%5 == 0 {
-					if _, err := f.st.SetNodeLabels("fleet-1", map[string]string{"round": fmt.Sprint(j)}); err != nil {
+					if _, err := f.st.SetNodeLabels(testAudit, "fleet-1", map[string]string{"round": fmt.Sprint(j)}); err != nil {
 						t.Error(err)
 					}
 				}

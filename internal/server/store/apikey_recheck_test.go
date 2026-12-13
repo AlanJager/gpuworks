@@ -48,7 +48,7 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey("scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}})
+	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +63,10 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	}
 	slow := calls.Load()
 
-	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.InTenant(DefaultTenantID).SetAPIKeyScope(auth.PrefixOf(scoped), APIKeyScope{Restricted: true, DeploymentIDs: []uint{first}}); err != nil {
+	if err := a.InTenant(DefaultTenantID).SetAPIKeyScope(testAudit, auth.PrefixOf(scoped), APIKeyScope{Restricted: true, DeploymentIDs: []uint{first}}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := a.DisableUser(testAudit, owner.ID); err != nil {
@@ -148,7 +148,7 @@ func TestAKeyThatCannotBeReReadIsRefusedAsUnavailablePastTheLimit(t *testing.T) 
 
 	armed, failed := failReadsOf(t, b, "api_keys", 0)
 	armed.Store(true)
-	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
 	for elapsed := apiKeyRecheckEvery; elapsed < apiKeyUnconfirmedLimit; elapsed += apiKeyRecheckEvery {

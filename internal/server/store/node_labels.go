@@ -11,14 +11,16 @@ import (
 
 // SetNodeLabels replaces the user-managed map. Node telemetry never writes
 // these labels.
-func (s *Store) SetNodeLabels(uuid string, labels map[string]string) (*Node, error) {
+func (s *Store) SetNodeLabels(a Audit, uuid string, labels map[string]string) (*Node, error) {
 	if err := nodelabel.ValidateWritten(labels); err != nil {
 		return nil, err
 	}
-	return s.updateNodeLabels(uuid, "labels", func(map[string]string) map[string]string { return labels })
+	return s.updateNodeLabels(&a, uuid, "labels", func(map[string]string) map[string]string { return labels })
 }
 
-func (s *Store) updateNodeLabels(uuid, reason string, update func(map[string]string) map[string]string) (*Node, error) {
+// updateNodeLabels applies update to the node's labels, with a's event on
+// the node when a is not nil.
+func (s *Store) updateNodeLabels(a *Audit, uuid, reason string, update func(map[string]string) map[string]string) (*Node, error) {
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var n Node
 		if err := tx.Where("uuid = ?", uuid).First(&n).Error; err != nil {
@@ -45,8 +47,14 @@ func (s *Store) updateNodeLabels(uuid, reason string, update func(map[string]str
 		if err != nil {
 			return err
 		}
-		return tx.Model(&Node{}).Where("id = ?", n.ID).Update("labels", string(raw)).Error
+		if err := tx.Model(&Node{}).Where("id = ?", n.ID).Update("labels", string(raw)).Error; err != nil || a == nil {
+			return err
+		}
+		return s.recordAudit(tx, *a, nodeAuditObject(&n))
 	})
+	if a != nil {
+		err = s.settleAudit(*a, err)
+	}
 	if err != nil {
 		return nil, err
 	}

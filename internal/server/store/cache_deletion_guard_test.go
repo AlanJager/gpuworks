@@ -108,7 +108,7 @@ func TestPendingCacheDeletionAllowsBudgetAndUnrelatedChanges(t *testing.T) {
 	if _, err := f.st.PatchStorageNodeOverrides(f.cache.ID, []uint{f.n2.ID}, StorageNodeOverridePatch{CachePath: &dir}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.SetNodeLabels(f.n1.UUID, map[string]string{"unrelated": "label"}); err != nil {
+	if _, err := f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"unrelated": "label"}); err != nil {
 		t.Fatal(err)
 	}
 	after, err := f.st.ModelFileByID(file.ID)
@@ -119,7 +119,7 @@ func TestPendingCacheDeletionAllowsBudgetAndUnrelatedChanges(t *testing.T) {
 
 func TestPendingCacheDeletionProtectsLabelMembership(t *testing.T) {
 	f := newStorageFixture(t)
-	if _, err := f.st.SetNodeLabels(f.n1.UUID, map[string]string{"pool": "cache"}); err != nil {
+	if _, err := f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{"pool": "cache"}); err != nil {
 		t.Fatal(err)
 	}
 	no := false
@@ -131,13 +131,13 @@ func TestPendingCacheDeletionProtectsLabelMembership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.SetNodeLabels(f.n1.UUID, map[string]string{}); !errors.Is(err, ErrCacheDeletionPending) {
+	if _, err := f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{}); !errors.Is(err, ErrCacheDeletionPending) {
 		t.Fatalf("label edit removed pending deletion's storage: %v", err)
 	}
 	if err := f.st.CompleteCacheDeletion(file); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.st.SetNodeLabels(f.n1.UUID, map[string]string{}); err != nil {
+	if _, err := f.st.SetNodeLabels(testAudit, f.n1.UUID, map[string]string{}); err != nil {
 		t.Fatal(err)
 	}
 }

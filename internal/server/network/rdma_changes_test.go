@@ -167,7 +167,7 @@ func TestEditHCAsOnLabelAttachedNodeCreatesNodeAttachment(t *testing.T) {
 		t.Fatal(err)
 	}
 	reportInventory(t, st, "node-l", roceInventory("9"))
-	if _, err := st.SetNodeLabels("node-l", map[string]string{"pool": "a"}); err != nil {
+	if _, err := st.SetNodeLabels(testAudit, "node-l", map[string]string{"pool": "a"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := svc.Attach(n.ID, AttachmentSpec{LabelKey: "pool", LabelValue: "a"}); err != nil {

@@ -68,13 +68,15 @@ const (
 	AuditObjectNode          = "node"
 	AuditObjectDeployment    = "deployment"
 	AuditObjectSetting       = "setting"
+	AuditObjectPriorityClass = "priority_class"
 )
 
 // auditObjectKinds is the closed set recordAudit accepts.
 var auditObjectKinds = map[string]bool{
 	AuditObjectUser: true, AuditObjectIdentity: true, AuditObjectPlatformToken: true, AuditObjectAPIKey: true,
 	AuditObjectSession: true, AuditObjectNode: true, AuditObjectDeployment: true, AuditObjectSetting: true,
-	AuditObjectAuditEvent: true,
+	AuditObjectPriorityClass: true,
+	AuditObjectAuditEvent:    true,
 }
 
 // AuditObjectID is the text of a numeric object id.
@@ -223,4 +225,36 @@ func (s *Store) AppendAudit(ctx context.Context, a Audit, obj AuditObject, resul
 		a.Mark.appended(row.TenantID)
 		return nil
 	}))
+}
+
+// settingAuditObject is setting key as an audit object: platform data.
+func settingAuditObject(key SettingKey) AuditObject {
+	return AuditObject{Kind: AuditObjectSetting, ID: string(key), Name: string(key)}
+}
+
+// platformTokenAuditObject is token t as an audit object in the token's
+// tenant, named by its name; never the token or its hash.
+func platformTokenAuditObject(t *PlatformToken) AuditObject {
+	return AuditObject{Kind: AuditObjectPlatformToken, ID: AuditObjectID(t.ID), Name: t.Name, Tenant: t.TenantID}
+}
+
+// apiKeyAuditObject is key k as an audit object: its prefix, which the
+// console shows, and its name; never the key or its hash.
+func apiKeyAuditObject(k *APIKey) AuditObject {
+	return AuditObject{Kind: AuditObjectAPIKey, ID: k.Prefix, Name: k.Name}
+}
+
+// priorityClassAuditObject is class name as an audit object.
+func priorityClassAuditObject(name string) AuditObject {
+	return AuditObject{Kind: AuditObjectPriorityClass, ID: name, Name: name}
+}
+
+// nodeAuditObject is node n as an audit object: platform data, named by its
+// UUID and its display name (its hostname until it has one).
+func nodeAuditObject(n *Node) AuditObject {
+	name := n.Name
+	if name == "" {
+		name = n.Hostname
+	}
+	return AuditObject{Kind: AuditObjectNode, ID: n.UUID, Name: name}
 }

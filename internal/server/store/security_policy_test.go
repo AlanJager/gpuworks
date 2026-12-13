@@ -18,7 +18,7 @@ func TestSecurityPolicyDefaultsAndRoundTrip(t *testing.T) {
 	if got := st.SecurityPolicy(); got != (SecurityPolicy{}) {
 		t.Fatalf("fresh policy = %+v, want zero", got)
 	}
-	if err := st.SetSecurityPolicy(SecurityPolicy{PlaygroundPreviewNetwork: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, SecurityPolicy{PlaygroundPreviewNetwork: true}); err != nil {
 		t.Fatal(err)
 	}
 	if raw := st.GetSetting(SettingSecurityPolicy); raw != `{"playground_preview_network":true,"inference_open_access":false,"container_host_access":false}` {
@@ -27,7 +27,7 @@ func TestSecurityPolicyDefaultsAndRoundTrip(t *testing.T) {
 	if got := st.SecurityPolicy(); !got.PlaygroundPreviewNetwork || got.InferenceOpenAccess {
 		t.Fatalf("round trip = %+v", got)
 	}
-	if err := st.SetSecurityPolicy(SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	if got := st.SecurityPolicy(); got.PlaygroundPreviewNetwork || !got.InferenceOpenAccess {
@@ -53,7 +53,7 @@ func TestInferenceOpenAccessFailsClosedAndReportsReadErrors(t *testing.T) {
 	if open, err := st.InferenceOpenAccess(); open || err != nil {
 		t.Fatalf("missing row = %v, %v; want false, nil", open, err)
 	}
-	if err := st.SetSecurityPolicy(SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 		t.Fatal(err)
 	}
 	if open, err := st.InferenceOpenAccess(); !open || err != nil {
@@ -84,7 +84,7 @@ func TestSecurityPolicyContainerHostAccessReadsOldValuesAsOff(t *testing.T) {
 		t.Fatalf("old value = %+v err=%v, want both old switches on and host access off", policy, err)
 	}
 	policy.ContainerHostAccess = true
-	if err := st.SetSecurityPolicy(policy); err != nil {
+	if err := st.SetSecurityPolicy(testAudit, policy); err != nil {
 		t.Fatal(err)
 	}
 	if raw := st.GetSetting(SettingSecurityPolicy); raw != `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true}` {

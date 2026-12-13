@@ -208,6 +208,17 @@ func (s *Setting[T]) Save(ctx context.Context, v T) error {
 	return s.commit(v, raw, func() error { return s.rows.SaveSettingRow(ctx, s.spec.Key, raw) })
 }
 
+// SaveWith is Save with the row written by save rather than
+// Rows.SaveSettingRow: a caller that owes more in the row's transaction (the
+// write's audit event) writes the row and that together.
+func (s *Setting[T]) SaveWith(ctx context.Context, v T, save func(ctx context.Context, key, raw string) error) error {
+	raw, err := s.spec.Codec.Encode(v)
+	if err != nil {
+		return err
+	}
+	return s.commit(v, raw, func() error { return save(ctx, s.spec.Key, raw) })
+}
+
 // Replace writes v when unchanged accepts the stored value (Fallback when the
 // row does not exist), checked in the same transaction, and returns
 // ErrChanged otherwise; a stored value that does not decode is

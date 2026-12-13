@@ -38,7 +38,7 @@ func TestGPUListUsesNodeDisplayNames(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.RenameNode(node.UUID, tc.name); err != nil {
+		if _, err := st.RenameNode(testAudit, node.UUID, tc.name); err != nil {
 			t.Fatal(err)
 		}
 		if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
@@ -113,7 +113,7 @@ func TestGPUListUsesNodeDisplayNames(t *testing.T) {
 		}
 	})
 	t.Run("rename_after_inventory_refresh", func(t *testing.T) {
-		if _, err := st.RenameNode("node-named", "renamed-display"); err != nil {
+		if _, err := st.RenameNode(testAudit, "node-named", "renamed-display"); err != nil {
 			t.Fatal(err)
 		}
 		h.gpuCacheAt = time.Now().Add(-gpuInventoryCacheTTL)

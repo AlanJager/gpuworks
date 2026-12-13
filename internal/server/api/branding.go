@@ -96,7 +96,7 @@ func (a *apiHandlers) patchBranding(w http.ResponseWriter, r *http.Request) {
 		}
 		b.Logo = logo
 	}
-	if err := a.d.Store.SetBranding(b); err != nil {
+	if err := a.d.Store.SetBranding(a.audit(r), b); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

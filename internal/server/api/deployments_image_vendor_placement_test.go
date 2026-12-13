@@ -136,7 +136,7 @@ func TestAutomaticPlacementTakesTheExplicitImageVendor(t *testing.T) {
 func TestAutomaticPlacementOfAnImageVendorHasNoFallback(t *testing.T) {
 	r := newHygonPPURig(t)
 	for _, uuid := range []string{"ppu-1", "ppu-2"} {
-		if _, err := r.st.SetNodeLabels(uuid, map[string]string{"pool": "ppu"}); err != nil {
+		if _, err := r.st.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "ppu"}); err != nil {
 			t.Fatal(err)
 		}
 	}

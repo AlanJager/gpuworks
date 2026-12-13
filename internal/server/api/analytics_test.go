@@ -31,7 +31,7 @@ type fakeAnalytics struct {
 
 func (f *fakeAnalytics) Retention() dto.DataRetentionView { return f.view }
 
-func (f *fakeAnalytics) SetRetention(r dto.DataRetention) (dto.DataRetentionView, error) {
+func (f *fakeAnalytics) SetRetention(_ store.Audit, r dto.DataRetention) (dto.DataRetentionView, error) {
 	f.set = append(f.set, r)
 	if f.setErr != nil {
 		return dto.DataRetentionView{}, f.setErr
@@ -262,7 +262,7 @@ func TestAnalyticsRoutes(t *testing.T) {
 		if _, err := st.RegisterNode(n.uuid, store.HashToken("token"), n.uuid); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.SetNodeLabels(n.uuid, map[string]string{"pool": n.pool}); err != nil {
+		if _, err := st.SetNodeLabels(testAudit, n.uuid, map[string]string{"pool": n.pool}); err != nil {
 			t.Fatal(err)
 		}
 	}

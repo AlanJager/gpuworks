@@ -108,7 +108,7 @@ func TestALockRefusesEveryCheckButTheAPIKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(u.ID, "lena-token", PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(testAudit, u.ID, "lena-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

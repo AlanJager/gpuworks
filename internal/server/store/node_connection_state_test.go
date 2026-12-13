@@ -172,7 +172,7 @@ func TestANodeWhoseRuntimeCannotUseItsCardsIsCordoned(t *testing.T) {
 
 	// The operator may know better and turn scheduling back on; the next
 	// report cordons it again while the cause remains.
-	if _, err := s.SetNodeScheduling("uuid-blocked", NodeSchedulable); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-blocked", NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if node := report(reason); node.Scheduling != NodeCordoned {
@@ -181,7 +181,7 @@ func TestANodeWhoseRuntimeCannotUseItsCardsIsCordoned(t *testing.T) {
 
 	// Once the plugin is installed the platform stops interfering, and the
 	// operator's own setting stands.
-	if _, err := s.SetNodeScheduling("uuid-blocked", NodeSchedulable); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-blocked", NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	node = report("")
@@ -190,7 +190,7 @@ func TestANodeWhoseRuntimeCannotUseItsCardsIsCordoned(t *testing.T) {
 	}
 
 	// An operator's own cordon is never undone by a report either.
-	if _, err := s.SetNodeScheduling("uuid-blocked", NodeCordoned); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-blocked", NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	if node := report(""); node.Scheduling != NodeCordoned {

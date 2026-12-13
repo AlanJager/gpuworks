@@ -55,7 +55,7 @@ func TestDrainReplacesAPoolReplicaBeforeRetiringIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetNodeScheduling(host.UUID, store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, host.UUID, store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 
@@ -126,7 +126,7 @@ func TestDrainWithNowhereToGoKeepsTheReplicaServing(t *testing.T) {
 				t.Fatalf("placed %+v", insts)
 			}
 			setRunning(t, st, insts[0].UUID)
-			if _, err := st.SetNodeScheduling(nodes[0].UUID, store.NodeDraining); err != nil {
+			if _, err := st.SetNodeScheduling(testAudit, nodes[0].UUID, store.NodeDraining); err != nil {
 				t.Fatal(err)
 			}
 			for pass := 0; pass < 2; pass++ {
@@ -163,7 +163,7 @@ func TestCordonKeepsNewReplicasOffTheNode(t *testing.T) {
 	}
 	setRunning(t, st, first[0].UUID)
 	host, _ := st.NodeByID(first[0].NodeID)
-	if _, err := st.SetNodeScheduling(host.UUID, store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, host.UUID, store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("replicas", 2).Error; err != nil {
@@ -186,7 +186,7 @@ func TestCordonKeepsNewReplicasOffTheNode(t *testing.T) {
 func TestNamedRankWaitsOnACordonedNode(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "cordon_named", 2, 1)
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)
-	cordoned, err := st.SetNodeScheduling(nodes[1].UUID, store.NodeCordoned)
+	cordoned, err := st.SetNodeScheduling(testAudit, nodes[1].UUID, store.NodeCordoned)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestNamedRankWaitsOnACordonedNode(t *testing.T) {
 // every deployment it could unblock.
 func TestUncordonStartsWaitingReplicas(t *testing.T) {
 	st, hub, nodes, model := poolFixture(t, "uncordon", 1, 1)
-	if _, err := st.SetNodeScheduling(nodes[0].UUID, store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, nodes[0].UUID, store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	dep := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)
@@ -219,7 +219,7 @@ func TestUncordonStartsWaitingReplicas(t *testing.T) {
 	if got := replicaNodes(t, st, dep.ID); len(got) != 0 {
 		t.Fatalf("placed %v on a cordoned node", got)
 	}
-	if _, err := st.SetNodeScheduling(nodes[0].UUID, store.NodeSchedulable); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, nodes[0].UUID, store.NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	drainQueue(c)

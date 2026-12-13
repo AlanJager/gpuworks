@@ -126,7 +126,7 @@ func TestACardNeedingAHostRebootCordonsTheNode(t *testing.T) {
 	if node := report(accelerator.HealthRebootRequired); node.Scheduling != NodeCordoned || node.SchedulingBy != SchedulingByPlatform {
 		t.Fatalf("scheduling = %q by %q, want cordoned by the platform", node.Scheduling, node.SchedulingBy)
 	}
-	if _, err := s.SetNodeScheduling("uuid-reboot", NodeSchedulable); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-reboot", NodeSchedulable); err != nil {
 		t.Fatal(err)
 	}
 	if node, _ := s.NodeByUUID("uuid-reboot"); node.Scheduling != NodeSchedulable || node.SchedulingBy != SchedulingBySelf {
@@ -165,7 +165,7 @@ func TestTheOperatorsCordonOutlivesThePlatformsReason(t *testing.T) {
 		t.Fatalf("by = %q", node.SchedulingBy)
 	}
 	// The operator cordons it too, for maintenance of their own.
-	if _, err := s.SetNodeScheduling("uuid-both", NodeCordoned); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-both", NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	if node := report(""); node.Scheduling != NodeCordoned || node.SchedulingBy != SchedulingByOperator {
@@ -250,7 +250,7 @@ func TestASlurmNodeSlurmWillNotRunJobsOnIsCordoned(t *testing.T) {
 	}
 
 	// An operator's own cordon is neither replaced nor lifted.
-	if _, err := s.SetNodeScheduling("uuid-slurm", NodeCordoned); err != nil {
+	if _, err := s.SetNodeScheduling(testAudit, "uuid-slurm", NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	if n := report(proto.SlurmNodeDown, "Not responding"); n.Scheduling != NodeCordoned || n.SchedulingBy != SchedulingByOperator || n.CordonReason() != "" {

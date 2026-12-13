@@ -164,16 +164,16 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		binding = &parsed
 	}
 	claims, _ := a.claimsFromRequest(r)
-	full, err := a.inTenant(r).CreateScopedAPIKey(req.Name, claims.UserID, scope)
+	full, err := a.inTenant(r).CreateScopedAPIKey(a.audit(r), req.Name, claims.UserID, scope)
 	if err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
 	if binding != nil {
-		if err := a.inTenant(r).SetAPIKeyPriority(auth.PrefixOf(full), *binding); err != nil {
+		if err := a.inTenant(r).SetAPIKeyPriority(a.auditAs(r, auth.ActionPriorityClassesAssign.Name()), auth.PrefixOf(full), *binding); err != nil {
 			// The key exists but runs unbound: revoke it rather than hand
 			// out a key with a priority other than the one asked for.
-			_ = a.inTenant(r).RevokeAPIKey(auth.PrefixOf(full))
+			_ = a.inTenant(r).RevokeAPIKey(a.audit(r), auth.PrefixOf(full))
 			writeAPIKeyPriorityError(w, err)
 			return
 		}
@@ -201,7 +201,7 @@ func (a *apiHandlers) setAPIKeyScope(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAPIKeyOwner(w, r, prefix) {
 		return
 	}
-	if err := a.inTenant(r).SetAPIKeyScope(prefix, scope); err != nil {
+	if err := a.inTenant(r).SetAPIKeyScope(a.audit(r), prefix, scope); err != nil {
 		writeAPIKeyScopeError(w, err)
 		return
 	}
@@ -224,7 +224,7 @@ func (a *apiHandlers) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
 	if !a.requireAPIKeyOwner(w, r, prefix) {
 		return
 	}
-	if err := a.inTenant(r).RevokeAPIKey(prefix); err != nil {
+	if err := a.inTenant(r).RevokeAPIKey(a.audit(r), prefix); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeProductError(w, http.StatusNotFound, ErrorAPIKeyNotFound, "no API key has this prefix", nil)
 			return

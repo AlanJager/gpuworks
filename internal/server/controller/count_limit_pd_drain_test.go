@@ -47,7 +47,7 @@ func TestANewTermCreditsAPDUnitOnce(t *testing.T) {
 		t.Fatalf("the premise: two prefills and a decode on 3 cards, got %+v", view)
 	}
 	decode := f.nodes["n2"]
-	if _, err := f.st.SetNodeScheduling(decode.UUID, store.NodeDraining); err != nil {
+	if _, err := f.st.SetNodeScheduling(testAudit, decode.UUID, store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	onSpares := func() []store.Instance {

@@ -49,7 +49,7 @@ func (a *apiHandlers) setNodeScheduling(w http.ResponseWriter, r *http.Request) 
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "scheduling must be schedulable, cordoned or draining", map[string]any{"field": "scheduling", "detail": req.Scheduling})
 		return
 	}
-	node, err := a.d.Store.SetNodeScheduling(chi.URLParam(r, "uuid"), scheduling)
+	node, err := a.d.Store.SetNodeScheduling(a.audit(r), chi.URLParam(r, "uuid"), scheduling)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return

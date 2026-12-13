@@ -32,6 +32,7 @@ func TestSettingErrorDiagnosticsKeepStatusAndPrivateValues(t *testing.T) {
 	h := &apiHandlers{d: Deps{Store: st, Log: slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug}))}}
 	router := chi.NewRouter()
 	router.Use(middleware.RequestID)
+	router.Use(asAdmin)
 	router.Put("/api/v1/settings/{key}", h.putSetting)
 	call := func(ctx context.Context) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(http.MethodPut, "/api/v1/settings/DO-NOT-LOG-key", strings.NewReader(`"DO-NOT-LOG-value"`)).WithContext(ctx)

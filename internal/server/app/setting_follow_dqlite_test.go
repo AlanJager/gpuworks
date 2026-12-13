@@ -163,7 +163,7 @@ func TestSettingsSavedThroughOneMemberAreFollowedByTheOthers(t *testing.T) {
 			t.Fatalf("member %d does not take the new key: %v", i, err)
 		}
 	}
-	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(auth.PrefixOf(key)); err != nil {
+	if err := f.stores[target].InTenant(store.DefaultTenantID).RevokeAPIKey(testAudit, auth.PrefixOf(key)); err != nil {
 		t.Fatal(err)
 	}
 	revoked := time.Now()

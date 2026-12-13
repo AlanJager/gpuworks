@@ -48,7 +48,7 @@ func TestPoolStrategyByEligibilityAndReplicaShape(t *testing.T) {
 						req.VRAMLimitGiB = 16
 					}
 					if gate.name == "cordoned" {
-						if _, err := w.Store.SetNodeScheduling(preferred.UUID, store.NodeCordoned); err != nil {
+						if _, err := w.Store.SetNodeScheduling(testAudit, preferred.UUID, store.NodeCordoned); err != nil {
 							t.Fatal(err)
 						}
 					}

@@ -80,6 +80,7 @@ func callNode(t *testing.T, handler http.HandlerFunc, method, uuid, path, body s
 	rctx.URLParams.Add("uuid", uuid)
 	req := httptest.NewRequest(method, "/api/v1/nodes/"+uuid+path, strings.NewReader(body))
 	req = req.WithContext(context.WithValue(req.Context(), chi.RouteCtxKey, rctx))
+	req = asAdminOn(req, "/api/v1/nodes/{uuid}"+path)
 	rec := httptest.NewRecorder()
 	handler(rec, req)
 	return rec.Code, rec.Body.String()
@@ -150,7 +151,7 @@ func TestEvictNodeDrainsEveryGenerationOnIt(t *testing.T) {
 	if status, body := callNode(t, h.evictNode, http.MethodPost, "drain-a", "/evict", ""); status != http.StatusConflict || !strings.Contains(body, ErrorNodeSchedulable) {
 		t.Fatalf("evicting a schedulable node = %d %s", status, body)
 	}
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	status, body := callNode(t, h.evictNode, http.MethodPost, "drain-a", "/evict", "")
@@ -181,7 +182,7 @@ func TestEvictNodeDrainsEveryGenerationOnIt(t *testing.T) {
 func TestEvaluateSkipsACordonedNode(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	if _, err := st.SetNodeScheduling("auto-big", store.NodeCordoned); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "auto-big", store.NodeCordoned); err != nil {
 		t.Fatal(err)
 	}
 	rec := httptest.NewRecorder()

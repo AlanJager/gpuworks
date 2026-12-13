@@ -86,7 +86,7 @@ func TestKeyInfoWireShape(t *testing.T) {
 // like a built-in one.
 func TestKeyInfoFollowsTheBinding(t *testing.T) {
 	rig := newKeyRig(t)
-	if err := rig.st.CreatePriorityClass(&store.PriorityClass{Name: "gold", Value: 30}); err != nil {
+	if err := rig.st.CreatePriorityClass(testAudit, &store.PriorityClass{Name: "gold", Value: 30}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -124,7 +124,7 @@ func TestKeyInfoFollowsTheBinding(t *testing.T) {
 // under open access has no binding to report.
 func TestKeyInfoScopeAndAnonymousAccess(t *testing.T) {
 	rig := newKeyRig(t)
-	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey("scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.deployments["s"], rig.deployments["off"]}})
+	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(testAudit, "scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.deployments["s"], rig.deployments["off"]}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestKeyInfoScopeAndAnonymousAccess(t *testing.T) {
 	// A fresh server: the closed switch this one just read is cached a while.
 	t.Run("open access", func(t *testing.T) {
 		open := newKeyRig(t)
-		if err := open.st.SetSecurityPolicy(store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
+		if err := open.st.SetSecurityPolicy(testAudit, store.SecurityPolicy{InferenceOpenAccess: true}); err != nil {
 			t.Fatal(err)
 		}
 		prio, got := models(t, getKey(t, open.p, http.MethodGet, ""))

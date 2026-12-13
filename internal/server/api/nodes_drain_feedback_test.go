@@ -14,7 +14,7 @@ import (
 
 func TestNodeReplicasExposeDrainSchedulingRefusal(t *testing.T) {
 	h, st, deps := schedulingFixture(t)
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	st.AddDeploymentEventCode(deps["pool"].TenantID, deps["pool"].ID, store.EventKindSchedule, store.EventDeploymentUnschedulable, map[string]any{"scheduler": map[string]any{"code": "no_free_gpu", "params": map[string]any{"node": "drain-b"}}})
@@ -41,7 +41,7 @@ func TestNodeReplicasExposeDrainSchedulingRefusal(t *testing.T) {
 
 func TestNodeDrainFeedbackTracksFailedAttemptAndClearsAfterNewAttempt(t *testing.T) {
 	h, st, deps := schedulingFixture(t)
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	source, err := st.InstanceByUUID("pool-1")
@@ -83,7 +83,7 @@ func TestNodeDrainFeedbackTracksFailedAttemptAndClearsAfterNewAttempt(t *testing
 
 func TestNodeDrainFeedbackIncludesFailedReplacementFollower(t *testing.T) {
 	h, st, deps := schedulingFixture(t)
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	other, _ := st.NodeByUUID("drain-b")
@@ -111,7 +111,7 @@ func TestNodeDrainFeedbackIncludesFailedReplacementFollower(t *testing.T) {
 
 func TestNodeReplicasRefreshOfflineCauseWhileRetiring(t *testing.T) {
 	h, st, deps := schedulingFixture(t)
-	if _, err := st.SetNodeScheduling("drain-a", store.NodeDraining); err != nil {
+	if _, err := st.SetNodeScheduling(testAudit, "drain-a", store.NodeDraining); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.TransitionInstances(deps["pool"].ID, []string{"pool-1"}, []string{proto.InstRunning}, proto.InstDraining, ""); err != nil {

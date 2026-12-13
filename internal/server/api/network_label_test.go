@@ -42,7 +42,7 @@ func TestNetworkDetachDirectFallsBackToMatchingLabel(t *testing.T) {
 	if _, err := n.store.RegisterNode(uuid, store.HashToken("local"), uuid); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := n.store.SetNodeLabels(uuid, map[string]string{"pool": "training"}); err != nil {
+	if _, err := n.store.SetNodeLabels(testAudit, uuid, map[string]string{"pool": "training"}); err != nil {
 		t.Fatal(err)
 	}
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"fabric","roles":["compute"],"type":"host_rdma"}`, http.StatusCreated)

@@ -339,7 +339,7 @@ func TestRenameNodeEndpointDoesNotExposeToken(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPatch, "/api/v1/nodes/node-rename/name", bytes.NewReader([]byte(`{"name":"renamed"}`)))
 	req = req.WithContext(chiRouteContext(req.Context(), map[string]string{"uuid": "node-rename"}))
 	rec := httptest.NewRecorder()
-	h.renameNode(rec, req)
+	h.renameNode(rec, asAdminOn(req, "/api/v1/nodes/{uuid}/name"))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 	}

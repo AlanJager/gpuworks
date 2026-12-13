@@ -20,7 +20,7 @@ func (a *apiHandlers) updateNodeLabels(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorNodeLabelsInvalid, "labels must be an object; use {} to clear labels", map[string]any{"detail": "labels must be an object; use {} to clear labels"})
 		return
 	}
-	node, err := a.d.Store.SetNodeLabels(chi.URLParam(r, "uuid"), req.Labels)
+	node, err := a.d.Store.SetNodeLabels(a.audit(r), chi.URLParam(r, "uuid"), req.Labels)
 	if err != nil {
 		if errors.Is(err, store.ErrCacheDeletionPending) {
 			writeStoreErr(w, r, err)

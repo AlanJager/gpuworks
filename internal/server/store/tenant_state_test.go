@@ -43,7 +43,7 @@ func newTenantCredentials(t *testing.T) *tenantCredentials {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := tenant.CreatePlatformToken(u.ID, "tess-token", PlatformTokenWrite, nil)
+	token, _, err := tenant.CreatePlatformToken(testAudit, u.ID, "tess-token", PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

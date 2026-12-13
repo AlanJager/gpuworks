@@ -31,7 +31,7 @@ func TestDeploymentCDIAnnotation(t *testing.T) {
 	}
 	allow := func(t *testing.T, on bool) {
 		t.Helper()
-		if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: on}); err != nil {
+		if err := st.SetSecurityPolicy(testAudit, store.SecurityPolicy{ContainerHostAccess: on}); err != nil {
 			t.Fatal(err)
 		}
 	}

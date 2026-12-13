@@ -25,7 +25,7 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	doraKey, err := first.CreateScopedAPIKey("dora-ci", dora.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}})
+	doraKey, err := first.CreateScopedAPIKey(testAudit, "dora-ci", dora.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -35,13 +35,13 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 	}
 	// A grant of the other tenant's deployment is an unknown deployment.
 	var unknown *UnknownDeploymentsError
-	if _, err := second.CreateScopedAPIKey("carol-reach", carol.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) || len(unknown.IDs) != 1 || unknown.IDs[0] != mine.ID {
+	if _, err := second.CreateScopedAPIKey(testAudit, "carol-reach", carol.ID, APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) || len(unknown.IDs) != 1 || unknown.IDs[0] != mine.ID {
 		t.Fatalf("a key of tenant 2 granted tenant 1's deployment = %v, want UnknownDeploymentsError naming it", err)
 	}
-	if err := second.SetAPIKeyScope(auth.PrefixOf(carolKey), APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) {
+	if err := second.SetAPIKeyScope(testAudit, auth.PrefixOf(carolKey), APIKeyScope{Restricted: true, DeploymentIDs: []uint{mine.ID}}); !errors.As(err, &unknown) {
 		t.Fatalf("scoping tenant 2's key to tenant 1's deployment = %v, want UnknownDeploymentsError", err)
 	}
-	if err := second.SetAPIKeyScope(auth.PrefixOf(carolKey), APIKeyScope{Restricted: true, DeploymentIDs: []uint{theirs.ID}}); err != nil {
+	if err := second.SetAPIKeyScope(testAudit, auth.PrefixOf(carolKey), APIKeyScope{Restricted: true, DeploymentIDs: []uint{theirs.ID}}); err != nil {
 		t.Fatal(err)
 	}
 	for _, c := range []struct {
@@ -61,13 +61,13 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 		if _, err := c.h.APIKeyOwner(other); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d reads the other tenant's key's owner: %v", c.h.Tenant(), err)
 		}
-		if err := c.h.SetAPIKeyScope(other, APIKeyScope{}); !errors.Is(err, ErrNotFound) {
+		if err := c.h.SetAPIKeyScope(testAudit, other, APIKeyScope{}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d scopes the other tenant's key: %v", c.h.Tenant(), err)
 		}
-		if err := c.h.SetAPIKeyPriority(other, APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
+		if err := c.h.SetAPIKeyPriority(testAudit, other, APIKeyPriority{}); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d binds the other tenant's key: %v", c.h.Tenant(), err)
 		}
-		if err := c.h.RevokeAPIKey(other); !errors.Is(err, ErrNotFound) {
+		if err := c.h.RevokeAPIKey(testAudit, other); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d revokes the other tenant's key: %v", c.h.Tenant(), err)
 		}
 	}

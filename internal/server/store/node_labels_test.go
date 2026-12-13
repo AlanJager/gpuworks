@@ -14,7 +14,7 @@ func TestNodeLabelsReplace(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"pool": "inference", "resource_group": "gpu", "empty": ""}
-	n, err := st.SetNodeLabels("labels", want)
+	n, err := st.SetNodeLabels(testAudit, "labels", want)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -22,7 +22,7 @@ func TestNodeLabelsReplace(t *testing.T) {
 	if err != nil || !reflect.DeepEqual(labels, want) {
 		t.Fatalf("labels=%v err=%v", labels, err)
 	}
-	if _, err = st.SetNodeLabels("labels", map[string]string{"bad key": "value"}); err == nil {
+	if _, err = st.SetNodeLabels(testAudit, "labels", map[string]string{"bad key": "value"}); err == nil {
 		t.Fatal("invalid key accepted")
 	}
 	n, _ = st.NodeByUUID("labels")
@@ -30,10 +30,10 @@ func TestNodeLabelsReplace(t *testing.T) {
 	if labels["pool"] != "inference" {
 		t.Fatal("invalid update mutated labels")
 	}
-	if _, err = st.SetNodeLabels("missing", want); !errors.Is(err, ErrNotFound) {
+	if _, err = st.SetNodeLabels(testAudit, "missing", want); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("missing err=%v", err)
 	}
-	n, err = st.SetNodeLabels("labels", map[string]string{})
+	n, err = st.SetNodeLabels(testAudit, "labels", map[string]string{})
 	if err != nil || n.Labels != "{}" {
 		t.Fatalf("clear: %v %v", n, err)
 	}
@@ -57,7 +57,7 @@ func TestNodeLabelsRefuseTheReservedNamespace(t *testing.T) {
 		if err := nodelabel.ValidateWritten(map[string]string{key: "v"}); err == nil {
 			t.Errorf("%q accepted", key)
 		}
-		if _, err := st.SetNodeLabels("reserved", map[string]string{key: "v"}); err == nil {
+		if _, err := st.SetNodeLabels(testAudit, "reserved", map[string]string{key: "v"}); err == nil {
 			t.Errorf("%q written to a node", key)
 		}
 	}
@@ -73,7 +73,7 @@ func TestNodeLabelsRefuseTheReservedNamespace(t *testing.T) {
 			t.Errorf("%q refused: %v", key, err)
 		}
 	}
-	n, err := st.SetNodeLabels("reserved", map[string]string{"pool": "a"})
+	n, err := st.SetNodeLabels(testAudit, "reserved", map[string]string{"pool": "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
