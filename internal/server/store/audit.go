@@ -84,10 +84,13 @@ func AuditObjectID(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 // transaction that appended an event committed. After a write route answered
 // 2xx, a mark without an event means the write path appended none; the
 // middleware then appends a route-level event so the write is not without
-// one (ADR 0104 decision 3).
+// one (ADR 0104 decision 3). It also keeps the tenants of the events not yet
+// committed, so the store announces each on the bus once they are
+// (AuditEventTopic).
 type AuditMark struct {
-	mu                 sync.Mutex
-	pending, committed int
+	mu        sync.Mutex
+	pending   []TenantID
+	committed int
 }
 
 // NewAuditMark is the mark of a new request.
@@ -103,34 +106,39 @@ func (m *AuditMark) Committed() int {
 	return m.committed
 }
 
-func (m *AuditMark) appended() {
+func (m *AuditMark) appended(tenant TenantID) {
 	if m == nil {
 		return
 	}
 	m.mu.Lock()
-	m.pending++
+	m.pending = append(m.pending, tenant)
 	m.mu.Unlock()
 }
 
 // settled moves the events appended since the last call to committed when
-// the transaction committed (err nil), and forgets them when it did not.
-func (m *AuditMark) settled(err error) {
+// the transaction committed (err nil) and returns their tenants, and forgets
+// them when it did not.
+func (m *AuditMark) settled(err error) []TenantID {
 	if m == nil {
-		return
+		return nil
 	}
 	m.mu.Lock()
-	if err == nil {
-		m.committed += m.pending
+	defer m.mu.Unlock()
+	pending := m.pending
+	m.pending = nil
+	if err != nil {
+		return nil
 	}
-	m.pending = 0
-	m.mu.Unlock()
+	m.committed += len(pending)
+	return pending
 }
 
-// Settle ends a transaction that recorded a's events: with err nil it
-// committed and the events count for the request. Every Store method that
-// calls recordAudit returns through it.
-func (a Audit) Settle(err error) error {
-	a.Mark.settled(err)
+// settleAudit ends a transaction that recorded a's events: with err nil it
+// committed, so the events count for the request and their tenants are
+// announced (AuditEventTopic). Every Store method that calls recordAudit
+// returns through it.
+func (s *Store) settleAudit(a Audit, err error) error {
+	s.publishAuditEvents(a.Mark.settled(err)...)
 	return err
 }
 
@@ -138,7 +146,7 @@ func (a Audit) Settle(err error) error {
 // 0104 decision 4: automation, reset_password, seed, plugin_maintenance,
 // held_actions, retention) in the default tenant, with no request.
 func SystemAudit(source, action string) Audit {
-	return Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSystem, ActorName: source, Action: action}
+	return Audit{Tenant: DefaultTenantID, ActorKind: AuditActorSystem, ActorName: source, Action: action, Mark: NewAuditMark()}
 }
 
 // recordAudit appends the ok event of a's write on obj in tx, the write's own
@@ -152,7 +160,7 @@ func (s *Store) recordAudit(tx *gorm.DB, a Audit, obj AuditObject) error {
 	if err := appendAuditEvent(tx, s, row); err != nil {
 		return err
 	}
-	a.Mark.appended()
+	a.Mark.appended(row.TenantID)
 	return nil
 }
 
@@ -208,12 +216,11 @@ func (s *Store) AppendAudit(ctx context.Context, a Audit, obj AuditObject, resul
 		return errAuditRowInvalid
 	}
 	row := a.row(obj, result, code)
-	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return s.settleAudit(a, s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := appendAuditEvent(tx, s, row); err != nil {
 			return err
 		}
-		a.Mark.appended()
+		a.Mark.appended(row.TenantID)
 		return nil
-	})
-	return a.Settle(err)
+	}))
 }

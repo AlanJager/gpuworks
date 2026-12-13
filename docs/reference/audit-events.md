@@ -1,0 +1,75 @@
+# 审计事件
+
+审计事件回答「谁、在哪个租户、对什么、做了什么、结果怎样」（[ADR 0104](../adr/0104-audit-events.md)）。本页是它们的参考：表里记什么、什么时候记、怎样读、哈希链的规范编码与导出格式。读取与校验的路由见 [REST API](api.md#audit审计事件)。
+
+## 记录什么
+
+一行是一次已经发生的管理写入，或一次被拒绝、失败的写入请求：
+
+| 列 | 说明 |
+|---|---|
+| `id` | 链上的位置：链头的 `id` 加一，由插入时显式写入 |
+| `at` | 追加的时刻，UTC 的 Unix 毫秒；队列写入的拒绝记录取请求被拒绝的时刻 |
+| `tenant_id` | 动作所在的租户：对象是租户数据时是对象的租户，平台数据（节点、存储、设置等）记在默认租户，还没有对象就被拒绝时是调用方的租户 |
+| `actor_kind` | `session`（控制台登录会话）、`platform_token`（平台令牌）、`api_key`（`/v1` 上的写入）、`system`（平台按封闭的来源动作）、`extension`（扩展自己的动作） |
+| `actor_user_id`、`actor_name` | 操作者的用户 id（`system` 与 `extension` 为空）与当时的名字，或系统来源、扩展的名字 |
+| `on_behalf_of` | 替用户发起请求的代理：扩展 id、`assistant`、`mcp`；用户自己发起时为空 |
+| `action` | 路由的动作（如 `deployments.delete`，见 [REST API 的路由的动作](api.md#路由的动作)）、只用于审计的 `auth.sign_in`、`auth.sign_out`、`auth.password`、`audit.trim`，或扩展的 `<扩展>.<动词>` |
+| `object_kind`、`object_id`、`object_name` | 对象的类型（`user`、`node`、`deployment`、`audit_event` 等）、稳定 id 的文本与当时的名字；路由级的事件与被拒绝的请求只带路径里给出的 id |
+| `result`、`code` | `ok`、`refused` 或 `failed`；不是 `ok` 时为产品码（不存参数） |
+| `request_id` | 请求 id，与访问日志的 `request_id` 相同（`r<8 位十六进制>-<序号>`，跨重启与集群成员唯一） |
+| `client_addr`、`peer_addr` | 客户端地址，按 `trusted_proxies` 解析，与访问日志和登录限流相同；经可信代理转发时 `peer_addr` 是代理，否则为空 |
+| `credential_ref` | 所用凭证的引用：会话为 `s:` 加 12 个十六进制字符（与这次会话的 `auth.sign_in` 事件相同），平台令牌与 API key 为各自的前缀；从不记令牌或令牌的哈希 |
+| `hash_version`、`prev_hash`、`hash`、`anchor_hash` | 哈希链（见下文）；`anchor_hash` 只在修剪留下的锚点上有值 |
+
+永远不记：请求体与查询串、请求头与 Cookie、令牌、密钥、密码、登录票据，以及外部身份源的 subject。
+
+## 什么时候记
+
+- **成功的写入**：在写入的同一个事务里追加，与写入一起提交、一起回滚。
+- **被拒绝与失败的写入请求**：写路由回 4xx 记 `refused`、回 5xx 记 `failed`，码取响应的产品码。它们放进进程内有上限的队列，每秒至多一次批量写入，按操作者限速；队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`（`queue_full`、`rate_limited`、`write_failed`）。未认证（401）与跨源拒绝不记。
+- **登录与登出**：密码登录与经身份源登录成功记 `auth.sign_in`，登出记 `auth.sign_out`，修改自己的密码记 `auth.password`。密码登录失败只在用户名对应一个账号时记 `refused`（`INVALID_CREDENTIALS`、`USER_DISABLED`、`ACCOUNT_LOCKED`、`LOGIN_THROTTLED`）。
+- **系统事件**：启动时建第一个管理员（`seed`）、`gpuworks reset-password` 与体验环境的改密（`reset_password`）、修剪的锚点（`retention`）。
+- **审计的读取**：导出与链的校验在结束之后各记一条（`audit.read`、`audit.verify`）。
+
+不记：GET 等读取、`/v1` 推理与控制台的推理试用、AI 助手的提问与 MCP、部署表单的评估这类只在 server 里计算的请求。
+
+## 读取
+
+- 租户管理员（动作 `audit.read`）读本租户的事件，不带 `tenant_id`、`peer_addr` 与链的列；平台管理员读全部租户，另可按客户端地址与凭证引用过滤。
+- 分页按 (`at`, `id`) 新的在前，游标不透明；每页至多 200 条。
+- 每个租户有新事件时，总线主题 `audit_event` 发一个以租户 id 为键的事件（原因 `appended`），只是提示，读者去翻表。
+
+## 保留期
+
+数据保留设置的 `audit_days`（默认 180，30 到 1825）。主节点按 `id` 从最旧的一行删起，每批至多 200 行一个事务，遇到第一行未过期就停；每批在同一个事务里追加一条锚点：动作 `audit.trim`、对象是被删的最后一行（`audit_event`）、`anchor_hash` 是那一行的 `hash`。链头不删。保留状态（`GET /api/v1/data-retention/status` 的 `audit`）报行数与估算大小。
+
+## 哈希链
+
+`hash = SHA-256(prev_hash ‖ enc(行))`。第一行的 `prev_hash` 是 32 个零字节，之后每行的 `prev_hash` 是上一行的 `hash`；修剪之后剩下的第一行接在最新锚点的 `anchor_hash` 上。整台安装只有一条链。
+
+规范编码第 1 版 `enc`，依次：
+
+1. 一个版本字节：该行的 `hash_version`（1）；
+2. `id`、`at`、`tenant_id`：各 8 字节大端补码；
+3. `actor_kind`：文本；
+4. `actor_user_id`：存在字节，有值时再跟 8 字节大端；
+5. `actor_name`：文本；
+6. `on_behalf_of`：可空文本；
+7. `action`：文本；
+8. `object_kind`、`object_id`、`object_name`：可空文本；
+9. `result`：文本；
+10. `code`、`request_id`、`client_addr`、`peer_addr`、`credential_ref`：可空文本；
+11. `anchor_hash`：存在字节，有值时再跟 32 个原始字节。
+
+文本是 4 字节大端长度加库里存的 UTF-8 字节（不做规范化）；可空的列前加一个存在字节（0 为 NULL，1 为有值），所以空串与 NULL 编码不同。第 1 版一经发布不再改；加列时升版本，同时提高核心标记 `audit` 的版本。
+
+链发现的是不重算链的改动：改动、删除或调换中间的一行，从那一行起对不上。它发现不了删掉最新的几行、整段重算，以及删掉最旧的若干行再伪造锚点；这些要靠存在库外的链头（校验打印的链头、导出，或扩展的签名与外送）与副本。
+
+## 导出格式
+
+`GET /api/v1/audit-events/export` 回 NDJSON，每行一个 JSON 对象。平台管理员的导出按 `id` 升序，是一段连续的 `id`，每行的键：
+
+`id`、`hash_version`、`prev_hash`、`hash`（十六进制）、`at_ms`（库里存的 `at`）、`tenant_id`、`actor_kind`、`actor_user_id`、`actor_name`、`on_behalf_of`、`action`、`object_kind`、`object_id`、`object_name`、`result`、`code`、`request_id`、`client_addr`、`peer_addr`、`credential_ref`、`anchor_hash`（十六进制）；NULL 写成 `null`。
+
+外部工具按上面的编码重算每行的 `hash`，并检查每行的 `prev_hash` 等于上一行的 `hash`，就能校验一段导出；前一段的 `to` 作后一段的 `from` 时，后一段第一行的 `prev_hash` 是前一段最后一行的 `hash`。租户管理员的导出只含本租户的行，形状同列表的每项，不带链的列，不能校验。

@@ -407,6 +407,13 @@ var coreRouteActions = map[string]auth.Action{
 	"PUT /api/v1/data-retention":         auth.ActionSettingsManage,
 	"GET /api/v1/data-retention/status":  auth.ActionSettingsRead,
 
+	// Audit events (ADR 0104): a tenant's administrator reads the tenant's,
+	// a platform administrator every tenant's; only a platform
+	// administrator verifies the chain, which spans the tenants.
+	"GET /api/v1/audit-events":         auth.ActionAuditRead,
+	"GET /api/v1/audit-events/export":  auth.ActionAuditRead,
+	"POST /api/v1/audit-events/verify": auth.ActionAuditVerify,
+
 	// Usage. The key usage lists other accounts' keys, so it is an action of
 	// its own (ADR 0101 decision 10).
 	"GET /api/v1/analytics/usage":     auth.ActionUsageRead,

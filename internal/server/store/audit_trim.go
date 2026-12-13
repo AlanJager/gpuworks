@@ -110,6 +110,9 @@ func (s *Store) trimAuditBatch(ctx context.Context, first uint64, last auditTrim
 	if err != nil {
 		return 0, err
 	}
+	if deleted > 0 {
+		s.publishAuditEvents(DefaultTenantID)
+	}
 	return deleted, nil
 }
 

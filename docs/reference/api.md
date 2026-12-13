@@ -2552,9 +2552,9 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/data-retention` | 数据保留设置：`{value, limits, server_time_zone}`。`value` 的字段：`metrics_hours`、`logs_hours`（指标原始样本、容器日志）、`request_log_days`、`request_log_max_mb`（逐请求记录 ux.db，天数与容量哪个先到按哪个清理，当天不清）、`usage_hourly_days`、`usage_daily_days`（Token 用量，主库）、`stats_hourly_days`、`stats_daily_days`（服务质量、GPU 利用、卡时与调度活动，stats.db）、开关 `quality`、`gpu`、`gpu_time`（调度活动始终统计，没有开关）、统计时区 `time_zone`（IANA 名）。`limits` 是每个数值字段的 `{min, max}` | JWT |
-| PUT | `/api/v1/data-retention` | 整体替换设置并立即生效（ux.db 的上限立即改，清理与按天汇总立即跑一轮）。body 必须给全 `value` 的每个字段，缺字段 400 `FIELD_INVALID`，多余字段 400 `REQUEST_FIELD_UNKNOWN`（`field`）；超出 `limits`、按天保留短于按小时、时区不存在时 400 `FIELD_INVALID`（`field`、`detail`）且不写入。改短的部分在后台分批删除。返回同 GET。`PUT /settings/data_retention` 回 400 `SETTING_HAS_OWN_ROUTE`，`GET /settings` 不含它 | admin |
-| GET | `/api/v1/data-retention/status` | 各类数据现在的情况：`stores[]`（`kind` ∈ `metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`，`file` 所在文件（`main` 是主库），`file_bytes` 文件大小（主库为 `null`；`quality`/`gpu`/`gpu_time`/`scheduling` 同在 stats.db，报同一个数），`hourly_rows`/`daily_rows`（长期统计的行数，原始数据为 `null`），`earliest_ms` 最早还能查到的时间）、`live_since_ms`（开始实时累加的时间，之前的数据来自升级时的一次性补算）、`backfill`（`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms`：补算进行到哪）、`retain`/`rollup`（最近一次清理、按天汇总的 `at_ms` 与 `error`）、`usage_flush`（最近一次 Token 用量写入的 `at_ms`、`rows`、`ms`、`error`） | JWT |
+| GET | `/api/v1/data-retention` | 数据保留设置：`{value, limits, server_time_zone}`。`value` 的字段：`metrics_hours`、`logs_hours`（指标原始样本、容器日志）、`request_log_days`、`request_log_max_mb`（逐请求记录 ux.db，天数与容量哪个先到按哪个清理，当天不清）、`usage_hourly_days`、`usage_daily_days`（Token 用量，主库）、`stats_hourly_days`、`stats_daily_days`（服务质量、GPU 利用、卡时与调度活动，stats.db）、开关 `quality`、`gpu`、`gpu_time`（调度活动始终统计，没有开关）、统计时区 `time_zone`（IANA 名）、审计事件的保留天数 `audit_days`（默认 180，30 到 1825，[审计事件](#audit审计事件)）。`limits` 是每个数值字段的 `{min, max}` | JWT |
+| PUT | `/api/v1/data-retention` | 整体替换设置并立即生效（ux.db 的上限立即改，清理与按天汇总立即跑一轮）。body 必须给全 `value` 的每个字段（`audit_days` 除外：不带时保留当前值，新安装为 180，所以它出现之前的客户端照常保存），缺字段 400 `FIELD_INVALID`，多余字段 400 `REQUEST_FIELD_UNKNOWN`（`field`）；超出 `limits`、按天保留短于按小时、时区不存在时 400 `FIELD_INVALID`（`field`、`detail`）且不写入。改短的部分在后台分批删除。返回同 GET。`PUT /settings/data_retention` 回 400 `SETTING_HAS_OWN_ROUTE`，`GET /settings` 不含它 | admin |
+| GET | `/api/v1/data-retention/status` | 各类数据现在的情况：`stores[]`（`kind` ∈ `metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`，`file` 所在文件（`main` 是主库），`file_bytes` 文件大小（主库为 `null`；`quality`/`gpu`/`gpu_time`/`scheduling` 同在 stats.db，报同一个数），`hourly_rows`/`daily_rows`（长期统计的行数，原始数据为 `null`），`earliest_ms` 最早还能查到的时间）、`live_since_ms`（开始实时累加的时间，之前的数据来自升级时的一次性补算）、`backfill`（`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms`：补算进行到哪）、`retain`/`rollup`（最近一次清理、按天汇总的 `at_ms` 与 `error`）、`usage_flush`（最近一次 Token 用量写入的 `at_ms`、`rows`、`ms`、`error`）、`audit`（审计事件在主库里的 `rows` 行数、`estimated_bytes` 估算字节数（不含索引）与 `oldest_ms` 最旧一条的时间，没有事件为 `null`；修剪的错误并入 `retain.error`） | JWT |
 
 统计查询（JWT）。以下时间范围参数与响应中的 `range` 字段适用于 `usage`、`quality`、`gpus`、`gpu-time`。`key-usage` 固定统计今天与近 7 天，无需 `from`、`to`，也不返回 `range`。上述四个按时间范围查询的接口使用以下公共参数：`from`、`to`（Unix 毫秒，必填）、`granularity`（`hour` / `day`，不填时跨度不超过 2 天按小时、否则按天；按小时最多 7 天，按天最多 1825 天）。按天时范围扩展到统计时区的整天；已汇总的天读按天数据，没汇总的天（今天，或 server 停机时跨过的天）由它的小时数据现算。这四个接口的响应都带 `range`：`from_ms`、`to_ms`、`granularity`、`time_zone`、`earliest_ms`（这一粒度最早还有数据的桶）、`live_since_ms`（之前的桶来自升级时的一次性补算：抽样行按权重计，当时网关不识别 usage 的 `/v1/messages`、`/v1/responses` 请求没有 token）、`buckets`（各桶起点，`series` 与它一一对应）。参数不合法 400 `ANALYTICS_RANGE_INVALID` / `ANALYTICS_RANGE_TOO_LONG` / `ANALYTICS_VALUE_INVALID`（`field`、`detail`）。
 
@@ -2567,6 +2567,16 @@ trace id 为 32 位十六进制、不区分大小写，查询该 trace 的全部
 | GET | `/api/v1/analytics/key-usage` | 每个有用量的 API key 今天与近 7 天（含今天）的计数：`{items:[{prefix, today, last_7_days}], time_zone}`，供 API 令牌页 | JWT |
 
 `key-usage` 只列调用方租户的 API key，只计这个租户的用量；别的租户的 key 与用量不出现，即使 key id 相同。`usage` 与 `gpu-time` 的 token 是整台安装的视图，计所有租户的用量。
+
+## Audit（审计事件）
+
+谁、在哪个租户、对什么、做了什么、结果怎样（[ADR 0104](../adr/0104-audit-events.md)）。每个核心管理写入在写入的同一个事务里追加一条事件，被拒绝与失败的写入请求、登录与登出另经有上限的队列每秒批量写入；事件按 `id` 连成一条哈希链。格式、链的规范编码与导出格式见[审计事件](audit-events.md)。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/audit-events` | 审计事件，新的在前，按页：`{items, next}`。参数：`from`、`to`（RFC 3339，`at` 的范围，含起不含止）、`actor_user_id`、`action`、`object_kind` 与 `object_id`（`object_id` 要与 `object_kind` 一起）、`result`（`ok`/`refused`/`failed`）、`limit`（1 到 200，默认 50）、`cursor`（上一页的 `next`，不透明，只在同一范围里有效）。租户管理员读本租户的事件；平台管理员读全部租户，或带 `tenant_id` 只读一个，另可按 `client_addr`、`credential_ref` 过滤，跨租户按 `action` 或对象过滤时必须带 `tenant_id`。每项：`at`、`actor_kind`、`actor_user_id`、`actor_name`、`on_behalf_of`、`action`、`object_kind`、`object_id`、`object_name`、`result`、`code`、`request_id`、`client_addr`、`credential_ref`；平台管理员的每项另带 `tenant_id` 与 `peer_addr`。不带链的列。参数不合法、租户管理员带 `tenant_id`/`client_addr`/`credential_ref`、游标不属于这个范围时 400 `FIELD_INVALID`（`field`、`detail`）；成员 403 | admin |
+| GET | `/api/v1/audit-events/export` | 按时间段导出 NDJSON（`application/x-ndjson`），每行一个事件；`from`、`to` 可选（RFC 3339）。平台管理员的导出是一段连续的 `id`（从 `from` 起第一行到 `to` 起第一行的前一行，按 (`at`, `id`) 排序定界），每行带全部列与链的列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`，十六进制）与 `at_ms`，可以单独校验，前一段的 `to` 作后一段的 `from` 时首尾相接；租户管理员的导出只含本租户的事件，形状同列表的每项，不能校验。每次导出结束后记一条 `audit.read` 事件 | admin |
+| POST | `/api/v1/audit-events/verify` | 校验链的一段：body `{cursor?, limit?}`（`cursor` 是上一次返回的 `last`，`{id, hash}`；`limit` 0 到 100000，0 为 100000）。返回 `checked`、`start`、`last`（下一次的游标；`done` 为真时就是链头，可以记到库外）、`done`、`broken`（断裂时 `{code: "AUDIT_CHAIN_BROKEN", params: {id}}`，`id` 是第一行对不上的事件；断裂是校验的结论，仍回 200）、`oldest_at` 与 `latest_anchor_at`（最旧的剩余行与最新修剪锚点的时间，与 `audit_days` 对照）。游标那一行在两次调用之间被修剪时，从最新的锚点接上。每次调用记一条 `audit.verify` 事件。只给平台管理员 | admin |
 
 ## AI Helper（AI 助手）
 
@@ -2867,6 +2877,9 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | DELETE | `/api/v1/apikeys/{prefix}` | `apikeys.manage` | 租户 | 成员 |
 | PUT | `/api/v1/apikeys/{prefix}/priority` | `priority_classes.assign` | 平台 | 管理员 |
 | PUT | `/api/v1/apikeys/{prefix}/scope` | `apikeys.manage` | 租户 | 成员 |
+| GET | `/api/v1/audit-events` | `audit.read` | 租户 | 管理员 |
+| GET | `/api/v1/audit-events/export` | `audit.read` | 租户 | 管理员 |
+| POST | `/api/v1/audit-events/verify` | `audit.verify` | 平台 | 管理员 |
 | GET | `/api/v1/batches` | `batches.read` | 租户 | 成员 |
 | POST | `/api/v1/batches` | `batches.create` | 租户 | 管理员 |
 | GET | `/api/v1/batches/dictionary` | `batches.read` | 租户 | 成员 |

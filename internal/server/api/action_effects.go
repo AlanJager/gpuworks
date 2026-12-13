@@ -54,7 +54,7 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionUsersRead:             {effectRead, ""},
 	auth.ActionUsersManage:           {effectIrreversible, ""},
 	auth.ActionPlatformTokensManage:  {effectIrreversible, ""},
-	auth.ActionAuditRead:             {effectRead, "its routes are not added yet (ADR 0104): it reads audit events"},
+	auth.ActionAuditRead:             {effectRead, ""},
 	auth.ActionHeldActionsRead:       {effectRead, "its routes are not added yet (ADR 0105): it reads held actions"},
 	auth.ActionHeldActionsCancel:     {effectIrreversible, "its route is not added yet (ADR 0105): a cancelled held action is not put back"},
 	auth.ActionHeldActionsCollect:    {effectIrreversible, "its route is not added yet (ADR 0105): collecting runs the approved write, whatever it is"},
@@ -107,7 +107,7 @@ var actionEffectTable = map[auth.Action]actionEffectRow{
 	auth.ActionDiagnosticsManage:     {effectIrreversible, ""},
 	auth.ActionPluginsRead:           {effectRead, ""},
 	auth.ActionPluginsManage:         {effectIrreversible, ""},
-	auth.ActionAuditVerify:           {effectRead, "its route is not added yet (ADR 0104): verifying the chain changes nothing"},
+	auth.ActionAuditVerify:           {effectRead, ""},
 }
 
 // actionEffect is what act does at most: its row in actionEffectTable. An

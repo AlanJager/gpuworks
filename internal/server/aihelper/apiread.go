@@ -53,6 +53,8 @@ var deniedRoutes = map[string]string{
 	"/api/v1/slurm/clusters/{uuid}/setup":         "the setup, remove and uninstall commands and script URLs carry the entry's enrollment token",
 	"/api/v1/slurm/clusters/{uuid}/script":        "a 40 KB shell script, which the assistant has no use for (its enrollment token is redacted)",
 	"/api/v1/terminal/sessions":                   "terminal audit records, with client addresses",
+	"/api/v1/audit-events":                        "audit events, with client addresses and credential references",
+	"/api/v1/audit-events/export":                 "a bulk export of the audit events",
 	"/api/v1/plugins":                             "plugin administration, for administrators in the console only",
 	"/api/v1/metrics/plugins":                     "plugin metrics for a Prometheus scrape by administrators",
 	"/api/v1/plugins/overrides":                   "restriction overrides, for administrators in the console only",

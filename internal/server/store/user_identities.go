@@ -168,7 +168,7 @@ func (t *TenantStore) LinkIdentity(a Audit, userID uint, source, subject string)
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&u))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	return &out, nil
@@ -213,7 +213,7 @@ func (t *TenantStore) UnlinkIdentity(a Audit, userID, identityID uint) (*UserIde
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&u))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	return &removed, nil
@@ -260,7 +260,7 @@ func (t *TenantStore) changeUser(a Audit, id uint, write func(*gorm.DB, *User) (
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&out))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	t.s.accountChanged(t.id, out.ID, change)

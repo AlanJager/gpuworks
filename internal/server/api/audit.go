@@ -20,9 +20,13 @@ func withAuditMark(r *http.Request) (*http.Request, *store.AuditMark) {
 	return r.WithContext(context.WithValue(r.Context(), auditMarkKey{}, m)), m
 }
 
+// auditMarkOf is r's mark, or a new one for a request managementAuth did not
+// see (a sign-in): the store needs one to announce the events it commits.
 func auditMarkOf(r *http.Request) *store.AuditMark {
-	m, _ := r.Context().Value(auditMarkKey{}).(*store.AuditMark)
-	return m
+	if m, ok := r.Context().Value(auditMarkKey{}).(*store.AuditMark); ok && m != nil {
+		return m
+	}
+	return store.NewAuditMark()
 }
 
 // routeActionName is the action of the core route r was routed to (ADR
@@ -94,7 +98,7 @@ func (a *apiHandlers) clientAndPeer(r *http.Request) (client, peer string) {
 func (a *apiHandlers) signInAudit(r *http.Request, u *store.User) store.Audit {
 	out := store.Audit{
 		Tenant: u.TenantID, ActorKind: store.AuditActorSession, ActorUserID: u.ID, ActorName: u.Username,
-		Action: auth.AuditSignIn, RequestID: middleware.GetReqID(r.Context()),
+		Action: auth.AuditSignIn, RequestID: middleware.GetReqID(r.Context()), Mark: auditMarkOf(r),
 	}
 	out.ClientAddr, out.PeerAddr = a.clientAndPeer(r)
 	return out
@@ -116,7 +120,7 @@ func (a *apiHandlers) signInRefused(r *http.Request, u *store.User, code string)
 // signOutAudit is the audit of a sign-out from r; the store names the
 // session's account and the session.
 func (a *apiHandlers) signOutAudit(r *http.Request) store.Audit {
-	out := store.Audit{Action: auth.AuditSignOut, RequestID: middleware.GetReqID(r.Context())}
+	out := store.Audit{Action: auth.AuditSignOut, RequestID: middleware.GetReqID(r.Context()), Mark: auditMarkOf(r)}
 	out.ClientAddr, out.PeerAddr = a.clientAndPeer(r)
 	return out
 }

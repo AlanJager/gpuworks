@@ -478,6 +478,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/data-retention", a.getDataRetention)
 			r.Put("/data-retention", a.putDataRetention)
 			r.Get("/data-retention/status", a.getDataRetentionStatus)
+			a.auditEventRoutes(r)
 			r.Get("/analytics/usage", analyticsRoute(a, Analytics.Usage))
 			r.Get("/analytics/quality", analyticsRoute(a, Analytics.Quality))
 			r.Get("/analytics/gpus", analyticsRoute(a, Analytics.GPUs))

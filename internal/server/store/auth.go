@@ -47,12 +47,12 @@ func (s *Store) EnsureAdmin(username, password string) (string, string, bool, er
 	// The first administrator is the platform's own doing at its first
 	// start: a system event of the seed source (ADR 0104 decision 4).
 	a := SystemAudit(AuditSourceSeed, auth.ActionUsersManage.Name())
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = s.settleAudit(a, t.db().Transaction(func(tx *gorm.DB) error {
 		if err := t.mark(tx).Create(u).Error; err != nil {
 			return err
 		}
 		return s.recordAudit(tx, a, userAuditObject(u))
-	})
+	}))
 	if err != nil {
 		return "", "", false, err
 	}
@@ -233,7 +233,7 @@ func (t *TenantStore) setUserPassword(a Audit, username, password string, restor
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&user))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return err
 	}
 	t.s.publishManagementSession(strconv.FormatUint(uint64(user.ID), 10), "password-changed")

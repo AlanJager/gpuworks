@@ -59,7 +59,7 @@ func (t *TenantStore) RevokeUserAPIKeys(a Audit, id uint) (*User, int, error) {
 		}
 		return t.s.recordAudit(tx, a, userAuditObject(&out))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, 0, err
 	}
 	for _, prefix := range prefixes {

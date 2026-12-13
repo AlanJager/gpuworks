@@ -38,6 +38,8 @@ read GET /api/v1/analytics/key-usage
 read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
+read GET /api/v1/audit-events
+read GET /api/v1/audit-events/export
 read GET /api/v1/auth/mfa
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary

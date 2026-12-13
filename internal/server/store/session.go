@@ -59,7 +59,7 @@ func (s *Store) CreateManagementSession(a Audit, user *User, idleTTL, maxTTL tim
 		a.CredentialRef = auth.SessionRef(session.TokenHash)
 		return s.recordAudit(tx, a, userAuditObject(&current))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := s.settleAudit(a, err); err != nil {
 		return "", nil, err
 	}
 	return raw, &session, nil
@@ -161,7 +161,7 @@ func (s *Store) SignOut(a Audit, hash string) error {
 		a.CredentialRef = auth.SessionRef(hash)
 		return s.recordAudit(tx, a, userAuditObject(user))
 	})
-	if err := a.Settle(err); err != nil {
+	if err := s.settleAudit(a, err); err != nil {
 		return err
 	}
 	s.publishManagementSession(hash, "deleted")

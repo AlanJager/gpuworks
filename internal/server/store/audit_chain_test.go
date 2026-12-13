@@ -431,7 +431,7 @@ func TestAuditMarkCountsCommittedEvents(t *testing.T) {
 		t.Fatal("an invalid lock was accepted")
 	}
 	boom := errors.New("injected")
-	if err := a.Settle(s.db.Transaction(func(tx *gorm.DB) error {
+	if err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.recordAudit(tx, a, userAuditObject(u)); err != nil {
 			return err
 		}

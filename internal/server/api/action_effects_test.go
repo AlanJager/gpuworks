@@ -111,7 +111,7 @@ func TestActionsBeyondTheirRoutesAreIrreversible(t *testing.T) {
 			t.Errorf("%s = %s, want irreversible", a, e)
 		}
 	}
-	for _, a := range []auth.Action{auth.ActionBatchesReadAll, auth.ActionAuditRead, auth.ActionAuditVerify, auth.ActionHeldActionsRead} {
+	for _, a := range []auth.Action{auth.ActionBatchesReadAll, auth.ActionHeldActionsRead} {
 		if e := actionEffect(a); e != effectRead {
 			t.Errorf("%s = %s, want read", a, e)
 		}

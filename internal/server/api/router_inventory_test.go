@@ -139,6 +139,8 @@ GET /api/v1/analytics/key-usage [action=usage.read_keys]
 GET /api/v1/analytics/quality [action=usage.read]
 GET /api/v1/analytics/usage [action=usage.read]
 GET /api/v1/apikeys [action=apikeys.read]
+GET /api/v1/audit-events [action=audit.read]
+GET /api/v1/audit-events/export [action=audit.read]
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
 GET /api/v1/auth/mfa
@@ -352,6 +354,7 @@ POST /api/v1/ai/ask [action=ai.ask]
 POST /api/v1/ai/configs [action=ai.configure]
 POST /api/v1/ai/configs/test [action=ai.configure]
 POST /api/v1/apikeys [action=apikeys.manage]
+POST /api/v1/audit-events/verify [action=audit.verify]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/login/mfa

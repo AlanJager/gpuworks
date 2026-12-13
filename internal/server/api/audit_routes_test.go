@@ -136,6 +136,11 @@ var auditCases = map[string]auditCase{
 		// recorded (ADR 0104 decision 1).
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/identities", u.ID), `{"source":"acme","subject":"`+auditSentinel+`"}`), userObject(u)
 	}},
+	// An audited read (ADR 0104 decision 4): its event, appended after the
+	// verification, names the row it started at.
+	"POST /api/v1/audit-events/verify": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		return rig.request(http.MethodPost, "/api/v1/audit-events/verify", `{}`), store.AuditObject{Kind: store.AuditObjectAuditEvent, ID: "1"}
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)

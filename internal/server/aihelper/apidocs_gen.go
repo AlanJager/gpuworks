@@ -41,6 +41,10 @@ var routeDocs = map[string]string{
 
 	"/api/v1/apikeys": "API key 列表（管理员可见全部，普通用户仅自己拥有的 key），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md)",
 
+	"/api/v1/audit-events": "审计事件，新的在前，按页：`{items, next}`。参数：`from`、`to`（RFC 3339，`at` 的范围，含起不含止）、`actor_user_id`、`action`、`object_kind` 与 `object_id`（`object_id` 要与 `object_kind` 一起）、`result`（`ok`/`refused`/`failed`）、`limit`（1 到 200，默认 50）、`cursor`（上一页的 `next`，不透明，只在同一范围里有效）。租户管理员读本租户的事件；平台管理员读全部租户，或带 `tenant_id` 只读一个，另可按 `client_addr`、`credential_ref` 过滤，跨租户按 `action` 或对象过滤时必须带 `tenant_id`。每项：`at`、`actor_kind`、`actor_user_id`、`actor_name`、`on_behalf_of`、`action`、`object_kind`、`object_id`、`object_name`、`result`、`code`、`request_id`、`client_addr`、`credential_ref`；平台管理员的每项另带 `tenant_id` 与 `peer_addr`。不带链的列。参数不合法、租户管理员带 `tenant_id`/`client_addr`/`credential_ref`、游标不属于这个范围时 400 `FIELD_INVALID`（`field`、`detail`）；成员 403",
+
+	"/api/v1/audit-events/export": "按时间段导出 NDJSON（`application/x-ndjson`），每行一个事件；`from`、`to` 可选（RFC 3339）。平台管理员的导出是一段连续的 `id`（从 `from` 起第一行到 `to` 起第一行的前一行，按 (`at`, `id`) 排序定界），每行带全部列与链的列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`，十六进制）与 `at_ms`，可以单独校验，前一段的 `to` 作后一段的 `from` 时首尾相接；租户管理员的导出只含本租户的事件，形状同列表的每项，不能校验。每次导出结束后记一条 `audit.read` 事件",
+
 	"/api/v1/auth/complete": "在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台",
 
 	"/api/v1/auth/me": "返回当前用户与实时权限；不延长空闲期限",
@@ -81,9 +85,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/dashboard/summary": "仪表盘汇总：节点按状态计数与硬件合计、部署按状态计数、按厂商与按标签（`label_key`，缺省或无节点带该 key 时取最常用的 key）分组的容量；另含当前 GPU 指标、卡占用、在途任务，字段见[仪表盘汇总](#仪表盘汇总的返回字段)",
 
-	"/api/v1/data-retention": "数据保留设置：`{value, limits, server_time_zone}`。`value` 的字段：`metrics_hours`、`logs_hours`（指标原始样本、容器日志）、`request_log_days`、`request_log_max_mb`（逐请求记录 ux.db，天数与容量哪个先到按哪个清理，当天不清）、`usage_hourly_days`、`usage_daily_days`（Token 用量，主库）、`stats_hourly_days`、`stats_daily_days`（服务质量、GPU 利用、卡时与调度活动，stats.db）、开关 `quality`、`gpu`、`gpu_time`（调度活动始终统计，没有开关）、统计时区 `time_zone`（IANA 名）。`limits` 是每个数值字段的 `{min, max}`",
+	"/api/v1/data-retention": "数据保留设置：`{value, limits, server_time_zone}`。`value` 的字段：`metrics_hours`、`logs_hours`（指标原始样本、容器日志）、`request_log_days`、`request_log_max_mb`（逐请求记录 ux.db，天数与容量哪个先到按哪个清理，当天不清）、`usage_hourly_days`、`usage_daily_days`（Token 用量，主库）、`stats_hourly_days`、`stats_daily_days`（服务质量、GPU 利用、卡时与调度活动，stats.db）、开关 `quality`、`gpu`、`gpu_time`（调度活动始终统计，没有开关）、统计时区 `time_zone`（IANA 名）、审计事件的保留天数 `audit_days`（默认 180，30 到 1825，[审计事件](#audit审计事件)）。`limits` 是每个数值字段的 `{min, max}`",
 
-	"/api/v1/data-retention/status": "各类数据现在的情况：`stores[]`（`kind` ∈ `metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`，`file` 所在文件（`main` 是主库），`file_bytes` 文件大小（主库为 `null`；`quality`/`gpu`/`gpu_time`/`scheduling` 同在 stats.db，报同一个数），`hourly_rows`/`daily_rows`（长期统计的行数，原始数据为 `null`），`earliest_ms` 最早还能查到的时间）、`live_since_ms`（开始实时累加的时间，之前的数据来自升级时的一次性补算）、`backfill`（`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms`：补算进行到哪）、`retain`/`rollup`（最近一次清理、按天汇总的 `at_ms` 与 `error`）、`usage_flush`（最近一次 Token 用量写入的 `at_ms`、`rows`、`ms`、`error`）",
+	"/api/v1/data-retention/status": "各类数据现在的情况：`stores[]`（`kind` ∈ `metrics`/`logs`/`requests`/`usage`/`quality`/`gpu`/`gpu_time`/`scheduling`，`file` 所在文件（`main` 是主库），`file_bytes` 文件大小（主库为 `null`；`quality`/`gpu`/`gpu_time`/`scheduling` 同在 stats.db，报同一个数），`hourly_rows`/`daily_rows`（长期统计的行数，原始数据为 `null`），`earliest_ms` 最早还能查到的时间）、`live_since_ms`（开始实时累加的时间，之前的数据来自升级时的一次性补算）、`backfill`（`usage_done`/`usage_through_ms`/`quality_done`/`quality_through_ms`：补算进行到哪）、`retain`/`rollup`（最近一次清理、按天汇总的 `at_ms` 与 `error`）、`usage_flush`（最近一次 Token 用量写入的 `at_ms`、`rows`、`ms`、`error`）、`audit`（审计事件在主库里的 `rows` 行数、`estimated_bytes` 估算字节数（不含索引）与 `oldest_ms` 最旧一条的时间，没有事件为 `null`；修剪的错误并入 `retain.error`）",
 
 	"/api/v1/deployments": "部署列表；带 `page`/`page_size` 时分页返回列表列，不带时返回全部命中的部署对象；分页与否都按 `q`/`state` 筛选，未知 `state` 400 `LIST_FILTER_INVALID`（见“错误与响应约定”）。`state` 取值含 `sleeping`/`asleep`，行上另有 `asleep_replicas`、`sleep_level`，见[部署的睡眠状态](#部署的睡眠状态stateasleep_replicassleep_level)",
 

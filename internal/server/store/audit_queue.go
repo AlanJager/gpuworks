@@ -206,6 +206,13 @@ func (s *Store) flushAuditQueue(ctx context.Context) {
 			}
 			return nil
 		})
+		if err == nil {
+			tenants := make([]TenantID, 0, len(batch))
+			for _, row := range batch {
+				tenants = append(tenants, row.TenantID)
+			}
+			s.publishAuditEvents(tenants...)
+		}
 		if err != nil {
 			q.mu.Lock()
 			q.dropped[AuditDropWriteFailed] += uint64(n)

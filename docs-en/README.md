@@ -102,6 +102,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 - [Executable Inference Catalog Package](reference/inference-catalog-package.md)
 - [Inference Catalog model.yaml Syntax Reference](reference/inference-catalog-spec.md)
 - [Plugin Protocol and Wire Formats (gwx/1)](reference/plugin-protocol.md)
+- [Audit Events: Records, Hash Chain and Export Format](reference/audit-events.md)
 - [Security Defaults Checklist](reference/security.md)
 - [User Glossary](reference/glossary.md)
 
@@ -166,7 +167,7 @@ see the index in [`artifacts/README.md`](../artifacts/README.md)). Chinese origi
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 
-<!-- translation-source-sha256: 37a93fcc0763f871e216200ec1fd2f2ee2302d961fd043c647b750848c105844 ### Reference -->
+<!-- translation-source-sha256: 7bda8ce83f60c663778c9a9ccb75160d0905daa6bc624c2a8bfe8c6c824026d7 ### Reference -->
 
 <!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
 

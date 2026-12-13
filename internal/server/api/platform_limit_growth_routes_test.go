@@ -119,6 +119,7 @@ served POST /api/v1/ai/ask
 served POST /api/v1/ai/configs
 served POST /api/v1/ai/configs/test
 served POST /api/v1/apikeys
+served POST /api/v1/audit-events/verify
 served POST /api/v1/auth/activity
 served POST /api/v1/auth/login
 served POST /api/v1/auth/login/mfa
