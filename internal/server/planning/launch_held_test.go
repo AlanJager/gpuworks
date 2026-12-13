@@ -176,7 +176,7 @@ func TestAHeldRefusalNamesOnlyTheLaunchTenantsHolders(t *testing.T) {
 	if err := c.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := c.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := c.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

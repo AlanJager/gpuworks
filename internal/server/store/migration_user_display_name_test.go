@@ -167,7 +167,7 @@ func TestUpgradedAndNewDatabasesHaveTheSameDisplayName(t *testing.T) {
 	if !strings.Contains(want["users"], userDisplayNameColumn) {
 		t.Fatalf("users has no display name:\n%s", want["users"])
 	}
-	u, _, err := fresh.InTenant(DefaultTenantID).CreateNamedExternalUser("erin", "Erin", "acme", "corp:1")
+	u, _, err := fresh.InTenant(DefaultTenantID).CreateNamedExternalUser(testAudit, "erin", "Erin", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}

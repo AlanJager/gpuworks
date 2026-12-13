@@ -187,7 +187,7 @@ func TestAConnectorSignsInWhileThePlatformIsLimited(t *testing.T) {
 // test switches.
 type platformOwner struct{ limiter *fakeLimiter }
 
-func (*platformOwner) Name() string { return "limits" }
+func (*platformOwner) Name() string { return "limiter" }
 
 func (o *platformOwner) Init(_ context.Context, h *app.Host) error {
 	return h.LimitPlatform(o.limiter)

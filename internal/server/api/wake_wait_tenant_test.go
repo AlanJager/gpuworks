@@ -25,7 +25,7 @@ func newTenantWakeWaitFixture(t *testing.T, coTenantSleepable bool) wakeWaitFixt
 	if err := f.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := f.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := f.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,7 +118,7 @@ func wakeYieldCountsOtherTenantsByDeployment(t *testing.T, sleepable bool) {
 	if err := f.st.DB().Create(&store.Tenant{ID: 3, Slug: "third", Name: "Third"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	dora, _, err := f.st.InTenant(3).CreateExternalUser("dora", "acme", "corp:3")
+	dora, _, err := f.st.InTenant(3).CreateExternalUser(testAudit, "dora", "acme", "corp:3")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,7 +186,7 @@ func TestWakeRefusalCountsAnotherTenantsSleeper(t *testing.T) {
 	if err := f.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := f.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := f.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

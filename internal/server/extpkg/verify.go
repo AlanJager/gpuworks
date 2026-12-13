@@ -15,6 +15,7 @@ import (
 	"slices"
 	"sort"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/archive"
 	"gpuworks.ai/gpuworks/internal/server/extpkg/trust"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -351,11 +352,16 @@ func checkFeatureOwners(m *extapi.Manifest, owners FeatureOwners) error {
 }
 
 // CheckIDFree refuses package id when it is one of reserved, the names of
-// the modules compiled into the server (ErrorPluginIDTaken): the two would
-// share the route namespace /api/v1/x/<id>/.
+// the modules compiled into the server, whose routes share the namespace
+// /api/v1/x/<id>/, or a name the core reserves (auth.ReservedExtensionIDs):
+// a resource of the core's actions, whose names an extension's audit events
+// would take (ADR 0104 decision 5). Both are ErrorPluginIDTaken.
 func CheckIDFree(id string, reserved []string) error {
-	if !slices.Contains(reserved, id) {
-		return nil
+	switch {
+	case slices.Contains(reserved, id):
+		return refuse(messages.ErrorPluginIDTaken, "plugin id "+id+" is already used by a built-in module", map[string]any{"id": id})
+	case auth.IsReservedExtensionID(id):
+		return refuse(messages.ErrorPluginIDTaken, "plugin id "+id+" is a name the core reserves for its own actions", map[string]any{"id": id})
 	}
-	return refuse(messages.ErrorPluginIDTaken, "plugin id "+id+" is already used by a built-in module", map[string]any{"id": id})
+	return nil
 }

@@ -29,7 +29,7 @@ func TestBatchAPIStaysInTheKeysTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "users.manage"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

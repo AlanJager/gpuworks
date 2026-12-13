@@ -75,7 +75,7 @@ func newNoticeRig(t *testing.T) *noticeRig {
 	// Accounts 1 and 2 of the default tenant: a read mark is an account's
 	// (ADR 0099 decision 1).
 	for _, name := range []string{"ann", "bob"} {
-		if _, _, err := rig.store.CreateExternalUser(name, "acme", "corp:"+name); err != nil {
+		if _, _, err := rig.store.CreateExternalUser(testAudit, name, "acme", "corp:"+name); err != nil {
 			t.Fatal(err)
 		}
 	}

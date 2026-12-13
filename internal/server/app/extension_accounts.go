@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/accounts"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -150,18 +151,27 @@ func (s accountStore) LinkedAccount(source, subject string) (accounts.User, uint
 	return accountUser(u), link.ID, nil
 }
 
-func (s accountStore) CreateExternalUser(username, displayName, source, subject string) (accounts.User, uint, error) {
+// hostAudit is the audit of an account write extension by asks for through
+// Host.Accounts (ADR 0104 decision 2): the extension acting, under the
+// account administration's action; the store records it in the account's
+// tenant.
+func hostAudit(by string) store.Audit {
+	return store.Audit{Tenant: store.DefaultTenantID, ActorKind: store.AuditActorExtension, ActorName: by,
+		Action: auth.ActionUsersManage.Name(), Mark: store.NewAuditMark()}
+}
+
+func (s accountStore) CreateExternalUser(by, username, displayName, source, subject string) (accounts.User, uint, error) {
 	// A connector creates in the default tenant until ADR 0094's step 3
 	// gives Host.Accounts a tenant.
-	u, link, err := s.st.InTenant(store.DefaultTenantID).CreateNamedExternalUser(username, displayName, source, subject)
+	u, link, err := s.st.InTenant(store.DefaultTenantID).CreateNamedExternalUser(hostAudit(by), username, displayName, source, subject)
 	if err != nil {
 		return accounts.User{}, 0, accountError(err, username)
 	}
 	return accountUser(u), link.ID, nil
 }
 
-func (s accountStore) RenameLinkedAccount(source, subject, username string) (accounts.User, error) {
-	u, err := s.st.RenameLinkedAccount(source, subject, username)
+func (s accountStore) RenameLinkedAccount(by, source, subject, username string) (accounts.User, error) {
+	u, err := s.st.RenameLinkedAccount(hostAudit(by), source, subject, username)
 	if err != nil {
 		return accounts.User{}, accountError(err, username)
 	}
@@ -176,34 +186,34 @@ func (s accountStore) SetLinkedAccountDisplayName(source, subject, displayName s
 	return accountUser(u), nil
 }
 
-func (s accountStore) DisableLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.DisableLinkedAccount(source, subject)
+func (s accountStore) DisableLinkedAccount(by, source, subject string) (accounts.User, error) {
+	u, err := s.st.DisableLinkedAccount(hostAudit(by), source, subject)
 	if err != nil {
 		return accounts.User{}, accountError(err, "")
 	}
 	return accountUser(u), nil
 }
 
-func (s accountStore) EnableLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.EnableLinkedAccount(source, subject)
+func (s accountStore) EnableLinkedAccount(by, source, subject string) (accounts.User, error) {
+	u, err := s.st.EnableLinkedAccount(hostAudit(by), source, subject)
 	if err != nil {
 		return accounts.User{}, accountError(err, "")
 	}
 	return accountUser(u), nil
 }
 
-func (s accountStore) LockLinkedAccount(source, subject, reason string, until *time.Time) (accounts.User, error) {
+func (s accountStore) LockLinkedAccount(by, source, subject, reason string, until *time.Time) (accounts.User, error) {
 	// A connector's lock is in the default tenant until ADR 0094's step 3
 	// gives Host.Accounts a tenant.
-	u, err := s.st.InTenant(store.DefaultTenantID).LockLinkedAccount(source, subject, reason, until)
+	u, err := s.st.InTenant(store.DefaultTenantID).LockLinkedAccount(hostAudit(by), source, subject, reason, until)
 	if err != nil {
 		return accounts.User{}, accountLockError(err, reason, until)
 	}
 	return accountUser(u), nil
 }
 
-func (s accountStore) UnlockLinkedAccount(source, subject string) (accounts.User, error) {
-	u, err := s.st.InTenant(store.DefaultTenantID).UnlockLinkedAccount(source, subject)
+func (s accountStore) UnlockLinkedAccount(by, source, subject string) (accounts.User, error) {
+	u, err := s.st.InTenant(store.DefaultTenantID).UnlockLinkedAccount(hostAudit(by), source, subject)
 	if err != nil {
 		return accounts.User{}, accountLockError(err, "", nil)
 	}
@@ -228,8 +238,8 @@ func accountLockError(err error, reason string, until *time.Time) error {
 	return accountError(err, "")
 }
 
-func (s accountStore) RevokeLinkedAccountSessions(source, subject string) (accounts.User, int, error) {
-	u, n, err := s.st.RevokeLinkedAccountSessions(source, subject)
+func (s accountStore) RevokeLinkedAccountSessions(by, source, subject string) (accounts.User, int, error) {
+	u, n, err := s.st.RevokeLinkedAccountSessions(hostAudit(by), source, subject)
 	if err != nil {
 		return accounts.User{}, 0, accountError(err, "")
 	}

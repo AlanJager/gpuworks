@@ -82,29 +82,31 @@ var ErrNotLinked = errors.New("no account is linked to the external identity")
 // IDENTITY_USERNAME_TAKEN). A disabled or locked account is refused by
 // SignIn with the User's SignInRefusal, not by the Store. The writes through a source refuse an administrator in the
 // transaction that writes, so an account promoted a moment earlier is never
-// written as an ordinary one.
+// written as an ordinary one. Every write names by, the extension that asks,
+// for the audit event the store appends with it (ADR 0104 decision 2).
 type Store interface {
 	LinkedAccount(source, subject string) (u User, linkID uint, err error)
 	// CreateExternalUser creates the account with the display name, already
-	// through displayname.Clean.
-	CreateExternalUser(username, displayName, source, subject string) (u User, linkID uint, err error)
-	RenameLinkedAccount(source, subject, username string) (User, error)
+	// through displayname.Clean. by is the extension acting, for the audit
+	// events of the account writes (ADR 0104 decision 2).
+	CreateExternalUser(by, username, displayName, source, subject string) (u User, linkID uint, err error)
+	RenameLinkedAccount(by, source, subject, username string) (User, error)
 	// SetLinkedAccountDisplayName writes the linked account's display name,
 	// already through displayname.Clean; an administrator is
 	// IDENTITY_PROTECTED_USER, as for a rename.
 	SetLinkedAccountDisplayName(source, subject, displayName string) (User, error)
-	DisableLinkedAccount(source, subject string) (User, error)
-	EnableLinkedAccount(source, subject string) (User, error)
+	DisableLinkedAccount(by, source, subject string) (User, error)
+	EnableLinkedAccount(by, source, subject string) (User, error)
 	// LockLinkedAccount locks the linked account for reason (policy or
 	// security) until until, or until it is unlocked when nil;
 	// UnlockLinkedAccount unlocks it (ADR 0100 decision 6). A reason the
 	// connector may not write, and a lock an administrator wrote, are
 	// STATE_REASON_INVALID; an end not after now ACCOUNT_LOCK_UNTIL_INVALID.
-	LockLinkedAccount(source, subject, reason string, until *time.Time) (User, error)
-	UnlockLinkedAccount(source, subject string) (User, error)
+	LockLinkedAccount(by, source, subject, reason string, until *time.Time) (User, error)
+	UnlockLinkedAccount(by, source, subject string) (User, error)
 	// RevokeLinkedAccountSessions answers the account and how many of its
 	// sessions ended.
-	RevokeLinkedAccountSessions(source, subject string) (u User, ended int, err error)
+	RevokeLinkedAccountSessions(by, source, subject string) (u User, ended int, err error)
 	// AccountsBySource pages through the accounts linked through source in
 	// link order: those after the link id after, at most limit; next is the
 	// after of the next page, 0 after the last.
@@ -328,7 +330,7 @@ func (a *Accounts) signIn(source, subject string, p Profile, handle string, prov
 			return "", messages.NewProductError(messages.ErrorIdentityNotProvisioned,
 				"no account is linked to this identity, and none is created for it now", map[string]any{"source": source})
 		}
-		if u, link, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err == nil {
+		if u, link, err = a.r.st.CreateExternalUser(a.owner, p.Username, p.DisplayName, source, subject); err == nil {
 			a.changed(actionCreate, source, u.ID)
 		} else if raced(err) {
 			// A sign-in of the same person that arrived at the same time
@@ -372,7 +374,7 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 	u, _, err := a.r.st.LinkedAccount(source, subject)
 	switch {
 	case errors.Is(err, ErrNotLinked):
-		if u, _, err = a.r.st.CreateExternalUser(p.Username, p.DisplayName, source, subject); err != nil {
+		if u, _, err = a.r.st.CreateExternalUser(a.owner, p.Username, p.DisplayName, source, subject); err != nil {
 			return Account{}, err
 		}
 		a.changed(actionCreate, source, u.ID)
@@ -380,7 +382,7 @@ func (a *Accounts) Upsert(source, subject string, p Profile) (Account, error) {
 		return Account{}, err
 	default:
 		if u.Username != p.Username {
-			if u, err = a.r.st.RenameLinkedAccount(source, subject, p.Username); err != nil {
+			if u, err = a.r.st.RenameLinkedAccount(a.owner, source, subject, p.Username); err != nil {
 				return Account{}, err
 			}
 			a.changed(actionRename, source, u.ID)
@@ -400,7 +402,7 @@ func (a *Accounts) Disable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.DisableLinkedAccount(source, subject)
+	u, err := a.r.st.DisableLinkedAccount(a.owner, source, subject)
 	if err != nil {
 		return err
 	}
@@ -413,7 +415,7 @@ func (a *Accounts) Enable(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.EnableLinkedAccount(source, subject)
+	u, err := a.r.st.EnableLinkedAccount(a.owner, source, subject)
 	if err != nil {
 		return err
 	}
@@ -432,7 +434,7 @@ func (a *Accounts) Lock(source, subject string, until *time.Time, reason string)
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.LockLinkedAccount(source, subject, reason, until)
+	u, err := a.r.st.LockLinkedAccount(a.owner, source, subject, reason, until)
 	if err != nil {
 		return err
 	}
@@ -447,7 +449,7 @@ func (a *Accounts) Unlock(source, subject string) error {
 	if err := a.owns(source); err != nil {
 		return err
 	}
-	u, err := a.r.st.UnlockLinkedAccount(source, subject)
+	u, err := a.r.st.UnlockLinkedAccount(a.owner, source, subject)
 	if err != nil {
 		return err
 	}
@@ -462,7 +464,7 @@ func (a *Accounts) RevokeSessions(source, subject string) (int, error) {
 	if err := a.owns(source); err != nil {
 		return 0, err
 	}
-	u, n, err := a.r.st.RevokeLinkedAccountSessions(source, subject)
+	u, n, err := a.r.st.RevokeLinkedAccountSessions(a.owner, source, subject)
 	if err != nil {
 		return 0, err
 	}

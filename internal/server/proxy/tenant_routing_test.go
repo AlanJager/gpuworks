@@ -35,7 +35,7 @@ func newTenantRoutingRig(t *testing.T) *tenantRoutingRig {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

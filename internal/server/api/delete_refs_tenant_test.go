@@ -41,7 +41,7 @@ func referencedByTwoTenants(t *testing.T, st *store.Store, place func(*store.Dep
 	if err := st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

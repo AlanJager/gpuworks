@@ -23,7 +23,7 @@ import (
 // tenant table through an argument) if the rule that refuses it is removed.
 func TestTenantGuardReadsWhatAConditionWrites(t *testing.T) {
 	_, first, second := openChildFixture(t)
-	if _, _, err := second.CreateExternalUser("carol", "acme", "corp:9"); err != nil {
+	if _, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	h := probeTenantGuard(first.db())

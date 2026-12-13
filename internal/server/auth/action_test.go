@@ -99,3 +99,23 @@ func TestTheZeroActionIsNoAction(t *testing.T) {
 		t.Fatal(`ParseAction("") found an action`)
 	}
 }
+
+// The reserved extension ids are the resources of the vocabulary, with auth
+// and audit, the resources of the audit-only names (ADR 0104 decision 5).
+func TestReservedExtensionIDs(t *testing.T) {
+	ids := ReservedExtensionIDs()
+	for _, want := range []string{"audit", "auth", "deployments", "users", "nodes", "plugins"} {
+		if !IsReservedExtensionID(want) {
+			t.Errorf("%s is not reserved: %v", want, ids)
+		}
+	}
+	for _, a := range AllActions() {
+		resource, _, _ := strings.Cut(a.Name(), ".")
+		if !IsReservedExtensionID(resource) {
+			t.Errorf("the resource of %s is not reserved", a.Name())
+		}
+	}
+	if IsReservedExtensionID("acme") || IsReservedExtensionID("") {
+		t.Fatal("an ordinary id is reserved")
+	}
+}

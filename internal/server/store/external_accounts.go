@@ -28,22 +28,22 @@ type SourceAccount struct {
 // linked to (source, subject), in one transaction (ADR 0085 decision 5). A
 // taken username is ErrUsernameTaken and the account is not created; a pair
 // already linked is ErrIdentityTaken.
-func (s *Store) CreateExternalUser(username, source, subject string) (*User, *UserIdentity, error) {
-	return s.defaultTenant().CreateExternalUser(username, source, subject)
+func (s *Store) CreateExternalUser(a Audit, username, source, subject string) (*User, *UserIdentity, error) {
+	return s.defaultTenant().CreateExternalUser(a, username, source, subject)
 }
 
 // CreateExternalUser is Store.CreateExternalUser within the tenant: the
 // username and the pair need only be free in the tenant (ADR 0094). The
 // account has no display name.
-func (t *TenantStore) CreateExternalUser(username, source, subject string) (*User, *UserIdentity, error) {
-	return t.CreateNamedExternalUser(username, "", source, subject)
+func (t *TenantStore) CreateExternalUser(a Audit, username, source, subject string) (*User, *UserIdentity, error) {
+	return t.CreateNamedExternalUser(a, username, "", source, subject)
 }
 
 // CreateNamedExternalUser is CreateExternalUser with the display name an
 // identity connector gave (ADR 0135 decision 3): it goes through
 // displayname.Clean, and a value outside the rule is ErrDisplayNameInvalid
 // with nothing created.
-func (t *TenantStore) CreateNamedExternalUser(username, displayName, source, subject string) (*User, *UserIdentity, error) {
+func (t *TenantStore) CreateNamedExternalUser(a Audit, username, displayName, source, subject string) (*User, *UserIdentity, error) {
 	if !identitySourcePattern.MatchString(source) || subject == "" || len(subject) > maxIdentitySubject {
 		return nil, nil, ErrInvalidIdentity
 	}
@@ -73,9 +73,12 @@ func (t *TenantStore) CreateNamedExternalUser(username, displayName, source, sub
 		}
 		// The link copies its tenant from the user row (ADR 0094 decision 4).
 		link = UserIdentity{UserID: u.ID, TenantID: u.TenantID, Source: source, Subject: subject, CreatedAt: time.Now().UTC()}
-		return identityWriteError(tx.Create(&link).Error)
+		if err := identityWriteError(tx.Create(&link).Error); err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, userAuditObject(&u))
 	})
-	if err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, nil, err
 	}
 	return &u, &link, nil
@@ -147,12 +150,12 @@ func (t *TenantStore) linkedAccountTx(tx *gorm.DB, source, subject string) (*Use
 // RenameLinkedAccount gives the account linked to (source, subject) another
 // username, as a directory sync asks; a taken one is ErrUsernameTaken.
 // Sessions and keys are unaffected: they name the account by id.
-func (s *Store) RenameLinkedAccount(source, subject, username string) (*User, error) {
-	return s.defaultTenant().RenameLinkedAccount(source, subject, username)
+func (s *Store) RenameLinkedAccount(a Audit, source, subject, username string) (*User, error) {
+	return s.defaultTenant().RenameLinkedAccount(a, source, subject, username)
 }
 
 // RenameLinkedAccount is Store.RenameLinkedAccount within the tenant.
-func (t *TenantStore) RenameLinkedAccount(source, subject, username string) (*User, error) {
+func (t *TenantStore) RenameLinkedAccount(a Audit, source, subject, username string) (*User, error) {
 	var out *User
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		u, err := t.linkedAccountTx(tx, source, subject)
@@ -174,30 +177,30 @@ func (t *TenantStore) RenameLinkedAccount(source, subject, username string) (*Us
 		}
 		u.Username = username
 		out = u
-		return nil
+		return t.s.recordAudit(tx, a, userAuditObject(u))
 	})
-	return out, err
+	return out, t.s.settleAudit(a, err)
 }
 
 // DisableLinkedAccount disables the account linked to (source, subject), as
 // DisableUser does.
-func (s *Store) DisableLinkedAccount(source, subject string) (*User, error) {
-	return s.defaultTenant().DisableLinkedAccount(source, subject)
+func (s *Store) DisableLinkedAccount(a Audit, source, subject string) (*User, error) {
+	return s.defaultTenant().DisableLinkedAccount(a, source, subject)
 }
 
 // DisableLinkedAccount is Store.DisableLinkedAccount within the tenant.
-func (t *TenantStore) DisableLinkedAccount(source, subject string) (*User, error) {
-	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
+func (t *TenantStore) DisableLinkedAccount(a Audit, source, subject string) (*User, error) {
+	return t.changeLinkedAccount(a, source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.disableUserTx(tx, u) })
 }
 
 // EnableLinkedAccount enables the account linked to (source, subject) again.
-func (s *Store) EnableLinkedAccount(source, subject string) (*User, error) {
-	return s.defaultTenant().EnableLinkedAccount(source, subject)
+func (s *Store) EnableLinkedAccount(a Audit, source, subject string) (*User, error) {
+	return s.defaultTenant().EnableLinkedAccount(a, source, subject)
 }
 
 // EnableLinkedAccount is Store.EnableLinkedAccount within the tenant.
-func (t *TenantStore) EnableLinkedAccount(source, subject string) (*User, error) {
-	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
+func (t *TenantStore) EnableLinkedAccount(a Audit, source, subject string) (*User, error) {
+	return t.changeLinkedAccount(a, source, subject, func(tx *gorm.DB, u *User) (accountChange, error) { return t.enableUserTx(tx, u) })
 }
 
 // LockLinkedAccount locks the account linked to (source, subject) for
@@ -207,7 +210,7 @@ func (t *TenantStore) EnableLinkedAccount(source, subject string) (*User, error)
 // here, as is any reason outside the set, and so is relocking an account an
 // administrator locked (connectorMayChangeLock). An administrator is
 // ErrProtectedAccount, as for every connector write.
-func (t *TenantStore) LockLinkedAccount(source, subject, reason string, until *time.Time) (*User, error) {
+func (t *TenantStore) LockLinkedAccount(a Audit, source, subject, reason string, until *time.Time) (*User, error) {
 	if reason == LockReasonAdmin {
 		return nil, ErrStateReasonInvalid
 	}
@@ -215,7 +218,7 @@ func (t *TenantStore) LockLinkedAccount(source, subject, reason string, until *t
 	if err := checkLock(reason, until, time.Now().UTC()); err != nil {
 		return nil, err
 	}
-	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
+	return t.changeLinkedAccount(a, source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
 		now := time.Now().UTC()
 		if err := connectorMayChangeLock(u, now); err != nil {
 			return accountChange{}, err
@@ -227,8 +230,8 @@ func (t *TenantStore) LockLinkedAccount(source, subject, reason string, until *t
 // UnlockLinkedAccount unlocks the account linked to (source, subject), as
 // a connector asks: a lock it or another extension wrote (policy or
 // security), never one an administrator wrote (connectorMayChangeLock).
-func (t *TenantStore) UnlockLinkedAccount(source, subject string) (*User, error) {
-	return t.changeLinkedAccount(source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
+func (t *TenantStore) UnlockLinkedAccount(a Audit, source, subject string) (*User, error) {
+	return t.changeLinkedAccount(a, source, subject, func(tx *gorm.DB, u *User) (accountChange, error) {
 		now := time.Now().UTC()
 		if err := connectorMayChangeLock(u, now); err != nil {
 			return accountChange{}, err
@@ -240,7 +243,7 @@ func (t *TenantStore) UnlockLinkedAccount(source, subject string) (*User, error)
 // changeLinkedAccount reads the account linked to (source, subject) for a
 // connector's write (linkedAccountTx) and applies a state write to it in
 // one transaction, then runs what follows its commit.
-func (t *TenantStore) changeLinkedAccount(source, subject string, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
+func (t *TenantStore) changeLinkedAccount(a Audit, source, subject string, write func(*gorm.DB, *User) (accountChange, error)) (*User, error) {
 	var out *User
 	var change accountChange
 	err := t.db().Transaction(func(tx *gorm.DB) error {
@@ -249,10 +252,12 @@ func (t *TenantStore) changeLinkedAccount(source, subject string, write func(*go
 			return err
 		}
 		out = u
-		change, err = write(tx, u)
-		return err
+		if change, err = write(tx, u); err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, userAuditObject(u))
 	})
-	if err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	t.s.accountChanged(t.id, out.ID, change)
@@ -263,13 +268,13 @@ func (t *TenantStore) changeLinkedAccount(source, subject string, write func(*go
 // linked to (source, subject) at once, as a sign-out from the identity source
 // asks; its platform tokens and API keys are unaffected. It answers the
 // account and how many of its sessions ended.
-func (s *Store) RevokeLinkedAccountSessions(source, subject string) (*User, int, error) {
-	return s.defaultTenant().RevokeLinkedAccountSessions(source, subject)
+func (s *Store) RevokeLinkedAccountSessions(a Audit, source, subject string) (*User, int, error) {
+	return s.defaultTenant().RevokeLinkedAccountSessions(a, source, subject)
 }
 
 // RevokeLinkedAccountSessions is Store.RevokeLinkedAccountSessions within the
 // tenant.
-func (t *TenantStore) RevokeLinkedAccountSessions(source, subject string) (*User, int, error) {
+func (t *TenantStore) RevokeLinkedAccountSessions(a Audit, source, subject string) (*User, int, error) {
 	var out *User
 	var sessions []ManagementSession
 	err := t.db().Transaction(func(tx *gorm.DB) error {
@@ -281,9 +286,12 @@ func (t *TenantStore) RevokeLinkedAccountSessions(source, subject string) (*User
 		if err := t.sessions(tx).Where("user_id = ?", u.ID).Find(&sessions).Error; err != nil {
 			return err
 		}
-		return t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, userAuditObject(u))
 	})
-	if err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, 0, err
 	}
 	for _, session := range sessions {

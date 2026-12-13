@@ -9,6 +9,11 @@ package auth
 // them, so a name is never removed or renamed. An action split later keeps
 // its old name covering the new ones.
 
+import (
+	"slices"
+	"strings"
+)
+
 // ActionScope is what an action acts on.
 type ActionScope uint8
 
@@ -130,4 +135,33 @@ const (
 // AuditOnlyActions lists the audit-only names.
 func AuditOnlyActions() []string {
 	return []string{AuditSignIn, AuditSignOut, AuditPassword, AuditTrim}
+}
+
+// ReservedExtensionIDs are the ids no extension may take (ADR 0104 decision
+// 5): every resource of the action vocabulary, and auth and audit, the
+// resources of the audit-only names. An extension's audit events name its
+// own actions, <id>.<verb>, so an extension with one of these ids could write
+// an event under a core action's name (audit.verify, users.manage). The list
+// grows with the vocabulary.
+func ReservedExtensionIDs() []string {
+	seen := map[string]bool{}
+	var out []string
+	names := AuditOnlyActions()
+	for _, a := range AllActions() {
+		names = append(names, a.Name())
+	}
+	for _, n := range names {
+		resource, _, _ := strings.Cut(n, ".")
+		if !seen[resource] {
+			seen[resource] = true
+			out = append(out, resource)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// IsReservedExtensionID reports whether id is one of ReservedExtensionIDs.
+func IsReservedExtensionID(id string) bool {
+	return slices.Contains(ReservedExtensionIDs(), id)
 }

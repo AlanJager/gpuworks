@@ -457,7 +457,7 @@ func TestTenantChildTablesAreCheckedWhenTheCheckStarts(t *testing.T) {
 func TestTenantGuardRefusesUpsertsThatCouldOverwriteAnotherTenant(t *testing.T) {
 	st, first, second := openChildFixture(t)
 	h := probeTenantGuard(first.db())
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

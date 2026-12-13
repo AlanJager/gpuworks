@@ -60,7 +60,7 @@ func TestADeploymentCapCountsTheTenantsDeploymentsInTheInsert(t *testing.T) {
 func TestConcurrentCreatesNeverPassTheCapTogether(t *testing.T) {
 	st := newTestStore(t)
 	first := st.InTenant(DefaultTenantID)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -133,11 +133,11 @@ func TestDeploymentCountsAcrossTenants(t *testing.T) {
 // made for (ADR 0099 decision 3).
 func capOwners(t *testing.T, first, second *TenantStore) (dora, carol uint) {
 	t.Helper()
-	d, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	d, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	c, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

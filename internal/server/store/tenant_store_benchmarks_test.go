@@ -24,11 +24,11 @@ import (
 func TestTenantBenchmarkRunsStayInTheirTenant(t *testing.T) {
 	st := newTestStore(t)
 	first, second := st.InTenant(DefaultTenantID), secondTenant(t, st)
-	alice, _, err := first.CreateExternalUser("alice", "acme", "corp:1")
+	alice, _, err := first.CreateExternalUser(testAudit, "alice", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

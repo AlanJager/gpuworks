@@ -21,11 +21,11 @@ func twoTenantDeployments(t *testing.T) (st *Store, first, second *TenantStore, 
 	st = newTestStore(t)
 	first = st.InTenant(DefaultTenantID)
 	second = secondTenant(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

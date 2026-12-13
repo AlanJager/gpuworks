@@ -51,7 +51,7 @@ func windowTimeline(t *testing.T) (*Store, *TenantStore, uint, func(time.Duratio
 // is created with its owner.
 func timelineOwner(t *testing.T, tenant *TenantStore) uint {
 	t.Helper()
-	owner, _, err := tenant.CreateExternalUser("dora", "acme", "corp:1")
+	owner, _, err := tenant.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}

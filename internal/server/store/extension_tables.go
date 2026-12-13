@@ -3,8 +3,11 @@ package store
 import (
 	"errors"
 	"fmt"
+	"strings"
 
 	"gorm.io/gorm"
+
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // ErrUnknownNamespace is returned for a namespace the Store was not opened
@@ -25,6 +28,10 @@ type ExtensionTables struct {
 	set    MigrationSet
 	writer *gorm.DB
 	reader *gorm.DB
+	// store and owner are set on a module's handle (ExtensionTablesOf), for
+	// its audited writes.
+	store *Store
+	owner string
 }
 
 // ExtensionTables is the handle to the tables of namespace, which must be
@@ -55,4 +62,42 @@ func (t *ExtensionTables) Write(fn func(tx *gorm.DB) error) error {
 // has no read pool and reads on the writer.
 func (t *ExtensionTables) Read(fn func(db *gorm.DB) error) error {
 	return t.reader.Transaction(fn)
+}
+
+// ownedBy is t for the module owner: its audited writes may name only the
+// owner's actions (WriteAudited).
+func (t *ExtensionTables) ownedBy(s *Store, owner string) *ExtensionTables {
+	out := *t
+	out.store, out.owner = s, owner
+	return &out
+}
+
+// ExtensionTablesOf is the handle to the tables of namespace for the module
+// owner, whose audited writes name only owner's actions.
+func (s *Store) ExtensionTablesOf(namespace, owner string) (*ExtensionTables, error) {
+	t, err := s.ExtensionTables(namespace)
+	if err != nil {
+		return nil, err
+	}
+	return t.ownedBy(s, owner), nil
+}
+
+// WriteAudited is Write with a's event on obj appended in the same
+// transaction (ADR 0104 decision 5): the module's write and its event commit
+// or roll back together. a comes from the module's Host (Host.Audit), and
+// its action must be the module's own, <owner>.<verb>; any other is refused
+// with AUDIT_ACTION_NOT_OWNED before anything is written.
+func (t *ExtensionTables) WriteAudited(a Audit, obj AuditObject, fn func(tx *gorm.DB) error) error {
+	if t.store == nil || t.owner == "" {
+		return errors.New("extension tables: this handle has no owner to record audit events for")
+	}
+	if !strings.HasPrefix(a.Action, t.owner+".") || len(a.Action) == len(t.owner)+1 {
+		return messages.AuditActionNotOwned(t.owner, a.Action)
+	}
+	return t.store.settleAudit(a, t.writer.Transaction(func(tx *gorm.DB) error {
+		if err := fn(tx); err != nil {
+			return err
+		}
+		return t.store.recordAudit(tx, a, obj)
+	}))
 }

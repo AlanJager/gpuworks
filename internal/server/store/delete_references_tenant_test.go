@@ -16,11 +16,11 @@ import (
 // and one in tenant 2 of st, which place points at the thing being deleted.
 func referencedByTwoTenants(t *testing.T, st *Store, place func(*Deployment)) (mine, theirs *Deployment) {
 	t.Helper()
-	dora, _, err := st.InTenant(DefaultTenantID).CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := st.InTenant(DefaultTenantID).CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := secondTenant(t, st).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := secondTenant(t, st).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +163,7 @@ func TestDeletingPlatformDataWithIdleDeploymentsOfAnotherTenantNeedsAPlatformAdm
 func TestDeletingPlatformDataTakesTheCallersOwnTenantsIdleDeployments(t *testing.T) {
 	st := newTestStore(t)
 	second := secondTenant(t, st)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

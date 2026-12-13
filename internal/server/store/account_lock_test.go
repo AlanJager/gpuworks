@@ -292,36 +292,39 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 	if _, err := st.LinkIdentity(testAudit, admin.ID, "acme", "boss"); err != nil {
 		t.Fatal(err)
 	}
-	u, _, err := st.CreateExternalUser("lou", "acme", "corp:1")
+	u, _, err := st.CreateExternalUser(testAudit, "lou", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.LockLinkedAccount("acme", "corp:1", LockReasonAdmin, nil); !errors.Is(err, ErrStateReasonInvalid) {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", LockReasonAdmin, nil); !errors.Is(err, ErrStateReasonInvalid) {
 		t.Fatalf("connector lock with admin = %v", err)
 	}
-	if _, err := tenant.LockLinkedAccount("acme", "corp:1", "vacation", nil); !errors.Is(err, ErrStateReasonInvalid) {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", "vacation", nil); !errors.Is(err, ErrStateReasonInvalid) {
 		t.Fatalf("connector lock with another reason = %v", err)
 	}
 	past := time.Now().Add(-time.Second)
-	if _, err := tenant.LockLinkedAccount("acme", "corp:1", LockReasonPolicy, &past); !errors.Is(err, ErrLockUntilInvalid) {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", LockReasonPolicy, &past); !errors.Is(err, ErrLockUntilInvalid) {
 		t.Fatalf("connector lock ending in the past = %v", err)
 	}
 	for _, write := range []func() error{
-		func() error { _, err := tenant.LockLinkedAccount("acme", "boss", LockReasonSecurity, nil); return err },
-		func() error { _, err := tenant.UnlockLinkedAccount("acme", "boss"); return err },
+		func() error {
+			_, err := tenant.LockLinkedAccount(testAudit, "acme", "boss", LockReasonSecurity, nil)
+			return err
+		},
+		func() error { _, err := tenant.UnlockLinkedAccount(testAudit, "acme", "boss"); return err },
 	} {
 		if err := write(); !errors.Is(err, ErrProtectedAccount) {
 			t.Fatalf("connector write on an administrator = %v", err)
 		}
 	}
-	if _, err := tenant.LockLinkedAccount("acme", "nobody", LockReasonPolicy, nil); !errors.Is(err, ErrNotFound) {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "nobody", LockReasonPolicy, nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("connector lock of an unlinked identity = %v", err)
 	}
-	locked, err := tenant.LockLinkedAccount("acme", "corp:1", LockReasonSecurity, nil)
+	locked, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", LockReasonSecurity, nil)
 	if err != nil || locked.ID != u.ID || AccountStateOf(locked, time.Now().UTC()).State != AccountLocked {
 		t.Fatalf("connector lock = %+v %v", locked, err)
 	}
-	if _, err := tenant.UnlockLinkedAccount("acme", "corp:1"); err != nil {
+	if _, err := tenant.UnlockLinkedAccount(testAudit, "acme", "corp:1"); err != nil {
 		t.Fatal(err)
 	}
 	if got, err := st.UserByID(u.ID); err != nil || AccountStateOf(got, time.Now().UTC()).State != AccountEnabled {
@@ -334,11 +337,11 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 	if _, err := tenant.LockUser(testAudit, u.ID, LockReasonAdmin, &adminUntil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := tenant.UnlockLinkedAccount("acme", "corp:1"); !errors.Is(err, ErrAdminLockInForce) || !errors.Is(err, ErrStateReasonInvalid) {
+	if _, err := tenant.UnlockLinkedAccount(testAudit, "acme", "corp:1"); !errors.Is(err, ErrAdminLockInForce) || !errors.Is(err, ErrStateReasonInvalid) {
 		t.Fatalf("connector unlock of an administrator's lock = %v", err)
 	}
 	soon := time.Now().Add(2 * time.Second)
-	if _, err := tenant.LockLinkedAccount("acme", "corp:1", LockReasonPolicy, &soon); !errors.Is(err, ErrAdminLockInForce) {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", LockReasonPolicy, &soon); !errors.Is(err, ErrAdminLockInForce) {
 		t.Fatalf("connector relock of an administrator's lock = %v", err)
 	}
 	got, err := st.UserByID(u.ID)
@@ -348,7 +351,7 @@ func TestAConnectorLocksOnlyOrdinaryAccountsWithItsReasons(t *testing.T) {
 	// Once the administrator's lock has ended, it is no lock: the connector
 	// may lock again.
 	lockRow(t, st, u.ID, time.Now().UTC().Add(-2*time.Hour), &past, LockReasonAdmin)
-	if _, err := tenant.LockLinkedAccount("acme", "corp:1", LockReasonPolicy, nil); err != nil {
+	if _, err := tenant.LockLinkedAccount(testAudit, "acme", "corp:1", LockReasonPolicy, nil); err != nil {
 		t.Fatalf("connector lock after an administrator's lock ended = %v", err)
 	}
 }

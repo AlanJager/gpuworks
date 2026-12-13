@@ -98,7 +98,7 @@ func (r *priorityRig) secondTenantServesS(t *testing.T, ours *store.Deployment) 
 	if err := r.st.DB().Create(&store.Tenant{ID: 2, Slug: "second", Name: "Second"}).Error; err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := r.st.InTenant(2).CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := r.st.InTenant(2).CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -124,6 +124,8 @@ type fakeStore struct {
 	calls   []string
 	// created is the display name of the last account created.
 	created string
+	// by is the extension each write named, in call order.
+	by []string
 }
 
 func (f *fakeStore) find(subject string) (User, error) {
@@ -152,8 +154,8 @@ func (f *fakeStore) LinkedAccount(_, subject string) (User, uint, error) {
 	return u, u.ID + 100, nil
 }
 
-func (f *fakeStore) CreateExternalUser(username, displayName, _, subject string) (User, uint, error) {
-	f.calls = append(f.calls, "create")
+func (f *fakeStore) CreateExternalUser(by, username, displayName, _, subject string) (User, uint, error) {
+	f.calls, f.by = append(f.calls, "create"), append(f.by, by)
 	if f.err != nil {
 		if u, ok := f.raced[subject]; ok {
 			f.linked[subject] = u
@@ -182,8 +184,8 @@ func (f *fakeStore) SetLinkedAccountDisplayName(_, subject, displayName string) 
 
 // RenameLinkedAccount refuses an administrator, as the core does
 // (IDENTITY_PROTECTED_USER), and otherwise answers the account renamed.
-func (f *fakeStore) RenameLinkedAccount(_, subject, username string) (User, error) {
-	f.calls = append(f.calls, "rename")
+func (f *fakeStore) RenameLinkedAccount(by, _, subject, username string) (User, error) {
+	f.calls, f.by = append(f.calls, "rename"), append(f.by, by)
 	u, err := f.find(subject)
 	if err != nil {
 		return User{}, err
@@ -196,33 +198,33 @@ func (f *fakeStore) RenameLinkedAccount(_, subject, username string) (User, erro
 	return u, nil
 }
 
-func (f *fakeStore) DisableLinkedAccount(_, subject string) (User, error) {
-	f.calls = append(f.calls, "disable")
+func (f *fakeStore) DisableLinkedAccount(by, _, subject string) (User, error) {
+	f.calls, f.by = append(f.calls, "disable"), append(f.by, by)
 	return f.find(subject)
 }
 
-func (f *fakeStore) EnableLinkedAccount(_, subject string) (User, error) {
-	f.calls = append(f.calls, "enable")
+func (f *fakeStore) EnableLinkedAccount(by, _, subject string) (User, error) {
+	f.calls, f.by = append(f.calls, "enable"), append(f.by, by)
 	return f.find(subject)
 }
 
 // LockLinkedAccount refuses, as the core does, a reason a connector may
 // not write (admin, or one outside the set) before it reads the link.
-func (f *fakeStore) LockLinkedAccount(_, subject, reason string, _ *time.Time) (User, error) {
-	f.calls = append(f.calls, "lock:"+reason)
+func (f *fakeStore) LockLinkedAccount(by, _, subject, reason string, _ *time.Time) (User, error) {
+	f.calls, f.by = append(f.calls, "lock:"+reason), append(f.by, by)
 	if reason != "policy" && reason != "security" {
 		return User{}, messages.NewProductError(messages.ErrorStateReasonInvalid, "an extension locks with policy or security", map[string]any{"reason": reason})
 	}
 	return f.find(subject)
 }
 
-func (f *fakeStore) UnlockLinkedAccount(_, subject string) (User, error) {
-	f.calls = append(f.calls, "unlock")
+func (f *fakeStore) UnlockLinkedAccount(by, _, subject string) (User, error) {
+	f.calls, f.by = append(f.calls, "unlock"), append(f.by, by)
 	return f.find(subject)
 }
 
-func (f *fakeStore) RevokeLinkedAccountSessions(_, subject string) (User, int, error) {
-	f.calls = append(f.calls, "revoke")
+func (f *fakeStore) RevokeLinkedAccountSessions(by, _, subject string) (User, int, error) {
+	f.calls, f.by = append(f.calls, "revoke"), append(f.by, by)
 	u, err := f.find(subject)
 	if err != nil {
 		return User{}, 0, err

@@ -24,7 +24,7 @@ func TestKeyUsageIsTheCallersTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := f.st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

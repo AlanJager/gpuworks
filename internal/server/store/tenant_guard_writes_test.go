@@ -22,7 +22,7 @@ import (
 // that refuses it is removed.
 func TestTenantGuardChecksWhatAWriteCopies(t *testing.T) {
 	st, first, second := openChildFixture(t)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,7 +75,7 @@ func TestTenantGuardChecksWhatAWriteCopies(t *testing.T) {
 // statement does not name, if the rule that refuses it is removed.
 func TestTenantGuardChecksWhatAWriteClauseTargets(t *testing.T) {
 	st, first, second := openChildFixture(t)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestTenantGuardChecksWhatAWriteMovesRowsTo(t *testing.T) {
 // rule that refuses it is removed.
 func TestTenantGuardChecksWhatAWriteWritesBeforeItsWhere(t *testing.T) {
 	st, first, second := openChildFixture(t)
-	if _, _, err := second.CreateExternalUser("carol", "acme", "corp:9"); err != nil {
+	if _, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9"); err != nil {
 		t.Fatal(err)
 	}
 	h := probeTenantGuard(first.db())

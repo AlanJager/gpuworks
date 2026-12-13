@@ -80,6 +80,9 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		return
 	}
 	aw := &auditWriter{ResponseWriter: w}
+	// The compiled extension serving r builds its events from it
+	// (RequestAudit, Host.Audit).
+	r = r.WithContext(context.WithValue(r.Context(), requestAuditKey{}, a.auditAs(r, action)))
 	next.ServeHTTP(aw, r)
 	audit := a.auditAs(r, action)
 	if audit.Mark.Committed() > 0 {
@@ -173,4 +176,17 @@ func (w *auditWriter) codeOr(status int) string {
 		return w.code
 	}
 	return messages.GenericErrorCode(status)
+}
+
+// requestAuditKey carries the store.Audit of an audited write request.
+type requestAuditKey struct{}
+
+// RequestAudit is the audit of the write request ctx belongs to (ADR 0104
+// decision 5): who sent it, from where, with which credential, in which
+// tenant, under the route's action and the request's mark. A compiled
+// extension's Host builds its events from it; false outside an audited
+// write request.
+func RequestAudit(ctx context.Context) (store.Audit, bool) {
+	a, ok := ctx.Value(requestAuditKey{}).(store.Audit)
+	return a, ok
 }

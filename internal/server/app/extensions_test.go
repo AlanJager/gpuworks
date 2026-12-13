@@ -103,6 +103,8 @@ func TestNewRefusesModulesThatCannotCompose(t *testing.T) {
 		"one-letter name":        {[]Module{namedModule("a")}, `"a" does not match`},
 		"duplicate":              {[]Module{namedModule("dup"), namedModule("dup")}, `"dup" is registered twice`},
 		"the plugin host's name": {[]Module{namedModule("plugins")}, `"plugins" is the built-in plugin host's`},
+		"a core resource's name": {[]Module{namedModule("deployments")}, `"deployments" is a name the core reserves`},
+		"the audit's name":       {[]Module{namedModule("audit")}, `"audit" is a name the core reserves`},
 		"foreign namespace":      {[]Module{migratingModule{name: "mine", namespace: "theirs"}}, `use namespace "theirs"`},
 		"migrator with no steps": {[]Module{migratingModule{name: "x1", namespace: "x1"}}, ""},
 	}

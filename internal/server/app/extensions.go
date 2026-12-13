@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"regexp"
 
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webui"
@@ -120,6 +121,10 @@ func (e Extensions) validate() error {
 			return fmt.Errorf("extension module %q is registered twice", name)
 		case name == pluginsModuleName:
 			return fmt.Errorf("extension module name %q is the built-in plugin host's", name)
+		case auth.IsReservedExtensionID(name):
+			// Its audit events would take a core action's name (ADR 0104
+			// decision 5).
+			return fmt.Errorf("extension module name %q is a name the core reserves for its own actions", name)
 		}
 		seen[name] = true
 		if mig, ok := m.(Migrator); ok {

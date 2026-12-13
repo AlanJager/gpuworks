@@ -14,7 +14,7 @@ import (
 func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
-	carol, _, err := st.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestAnAdministratorSetsADisplayName(t *testing.T) {
 	}
 
 	second := secondTenant(t, st)
-	dave, _, err := second.CreateExternalUser("dave", "acme", "corp:10")
+	dave, _, err := second.CreateExternalUser(testAudit, "dave", "acme", "corp:10")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,7 +80,7 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
 	local := insertUser(t, st, "local", "user", false)
-	carol, _, err := st.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := st.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,11 +122,11 @@ func TestAnAccountNamesItselfOnlyWhileUnlinked(t *testing.T) {
 func TestAConnectorNamesItsLinkedAccounts(t *testing.T) {
 	st := openUserIdentitiesStore(t)
 	first := st.InTenant(DefaultTenantID)
-	carol, _, err := first.CreateNamedExternalUser("carol", " Carol Zhang ", "acme", "corp:9")
+	carol, _, err := first.CreateNamedExternalUser(testAudit, "carol", " Carol Zhang ", "acme", "corp:9")
 	if err != nil || carol.DisplayName != "Carol Zhang" {
 		t.Fatalf("create = %+v, %v", carol, err)
 	}
-	if _, _, err := first.CreateNamedExternalUser("dave", "D\x1b", "acme", "corp:10"); !errors.Is(err, ErrDisplayNameInvalid) {
+	if _, _, err := first.CreateNamedExternalUser(testAudit, "dave", "D\x1b", "acme", "corp:10"); !errors.Is(err, ErrDisplayNameInvalid) {
 		t.Fatalf("create with an invalid display name = %v, want ErrDisplayNameInvalid", err)
 	}
 	if _, _, err := first.LinkedAccount("acme", "corp:10"); !errors.Is(err, ErrNotFound) {

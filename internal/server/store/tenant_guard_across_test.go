@@ -123,11 +123,11 @@ func TestTenantGuardCrossTenantHandleReadsEveryTenantButNeverInserts(t *testing.
 func TestTenantGuardChecksDeploymentOwnersAndInstanceTenants(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -162,11 +162,11 @@ func TestTenantGuardChecksDeploymentOwnersAndInstanceTenants(t *testing.T) {
 func TestTenantGuardChecksAPIKeyOwnersAndGrants(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,11 +194,11 @@ func TestTenantGuardChecksAPIKeyOwnersAndGrants(t *testing.T) {
 func TestTenantGuardChecksBenchmarkCreatorsAndPoints(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -221,11 +221,11 @@ func TestTenantGuardChecksBenchmarkCreatorsAndPoints(t *testing.T) {
 func TestTenantGuardChecksBatchAccountsAndKeys(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -284,11 +284,11 @@ func TestTenantGuardChecksUsageUpserts(t *testing.T) {
 func TestTenantGuardChecksNoticeReadAccounts(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, _, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, _, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,11 +310,11 @@ func TestTenantGuardChecksNoticeReadAccounts(t *testing.T) {
 func TestTenantGuardKeepsCredentialsInTheirAccountsTenant(t *testing.T) {
 	st := newTestStore(t)
 	first, second := probe(t, st)
-	dora, doraLink, err := first.CreateExternalUser("dora", "acme", "corp:1")
+	dora, doraLink, err := first.CreateExternalUser(testAudit, "dora", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, carolLink, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, carolLink, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -17,7 +17,7 @@ import (
 func noticeAccounts(t *testing.T, s *Store, n int) {
 	t.Helper()
 	for i := 1; i <= n; i++ {
-		if _, _, err := s.CreateExternalUser(fmt.Sprintf("user%d", i), "acme", fmt.Sprintf("corp:%d", i)); err != nil {
+		if _, _, err := s.CreateExternalUser(testAudit, fmt.Sprintf("user%d", i), "acme", fmt.Sprintf("corp:%d", i)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,11 +78,11 @@ func TestNoticeReadsMarkListAndPrune(t *testing.T) {
 func TestNoticeReadsStayInTheirAccountsTenant(t *testing.T) {
 	s := newTestStore(t)
 	first, second := s.InTenant(DefaultTenantID), secondTenant(t, s)
-	ann, _, err := first.CreateExternalUser("ann", "acme", "corp:1")
+	ann, _, err := first.CreateExternalUser(testAudit, "ann", "acme", "corp:1")
 	if err != nil {
 		t.Fatal(err)
 	}
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(testAudit, "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}

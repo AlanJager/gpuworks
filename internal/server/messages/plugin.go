@@ -78,9 +78,10 @@ const (
 	// owner; nothing was installed.
 	ErrorPluginFeatureTaken = "PLUGIN_FEATURE_TAKEN"
 	// ErrorPluginIDTaken: package id {id} is the name of a module compiled
-	// into this server, whose routes live under the same /api/v1/x/{id}/;
-	// the install is refused, and an installed package with that id does
-	// not run.
+	// into this server, whose routes live under the same /api/v1/x/{id}/,
+	// or a name the core reserves for its own actions (a resource of the
+	// action vocabulary, auth or audit); the install is refused, and an
+	// installed package with that id does not run.
 	ErrorPluginIDTaken = "PLUGIN_ID_TAKEN"
 	// ErrorPluginNeedsNewerCore: an index offers {id} {version}, which needs
 	// a newer server ({min_core_hint}) because it requires {capability}.
