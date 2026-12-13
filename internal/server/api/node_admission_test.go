@@ -172,7 +172,7 @@ func TestNodeCreationWithoutAGuardIsUnchanged(t *testing.T) {
 // params; a node that enrolled before re-enrolls regardless.
 func TestKubeEnrollAnswersAGuardRefusal(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "k", Namespace: "gw-k"})
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "k", Namespace: "gw-k"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -20,9 +20,9 @@ var kubeClusterEditable = []string{
 }
 
 // UpdateKubeCluster writes c's editable settings onto the entry with c's
-// UUID and returns the entry as stored.
-func (s *Store) UpdateKubeCluster(c KubeCluster) (*KubeCluster, error) {
-	out, _, err := s.UpdateKubeClusterLeaving(c, KubeLeave{})
+// UUID and returns the entry as stored; a is who changes it.
+func (s *Store) UpdateKubeCluster(a Audit, c KubeCluster) (*KubeCluster, error) {
+	out, _, err := s.UpdateKubeClusterLeaving(a, c, KubeLeave{})
 	return out, err
 }
 
@@ -31,11 +31,12 @@ func (s *Store) UpdateKubeCluster(c KubeCluster) (*KubeCluster, error) {
 // that fails (ErrNotFound, ErrKubeClusterNameTaken, any store error) stops and
 // cordons nothing. Events are published after the commit. It returns the
 // instances asked to stop.
-func (s *Store) UpdateKubeClusterLeaving(c KubeCluster, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+// a is who changes it.
+func (s *Store) UpdateKubeClusterLeaving(a Audit, c KubeCluster, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
 	var out KubeCluster
 	var rows []Instance
 	var stopped []StoppedInstance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("uuid = ?", c.UUID).First(&out).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
@@ -62,8 +63,11 @@ func (s *Store) UpdateKubeClusterLeaving(c KubeCluster, leave KubeLeave) (*KubeC
 		}
 		var err error
 		rows, stopped, err = applyKubeLeaveTx(tx, leave)
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, kubeClusterAuditObject(out))
+	}))
 	if err != nil {
 		return nil, nil, err
 	}

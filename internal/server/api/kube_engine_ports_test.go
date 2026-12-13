@@ -40,7 +40,7 @@ func TestEnginePortsEditWarnsAboutInstancesOutsideTheNewRange(t *testing.T) {
 	// Finished instances hold nothing; another entry's instances are not this entry's.
 	putPortInstance(t, rig.st, n1, "old", "stopped", proto.InstStopped, 40001)
 	putPortInstance(t, rig.st, n1, "old", "failed", proto.InstFailed, 40002)
-	other, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "other", EnginePorts: "40000-40099"})
+	other, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "other", EnginePorts: "40000-40099"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -45,7 +45,7 @@ func (w *world) rowClusters() row {
 	return row{cell: "B5",
 		before: func(t *testing.T) {
 			var err error
-			entry, err = w.env.Store().CreateSlurmCluster(store.SlurmCluster{Name: "lab", ServerURL: w.env.URL(), RunAs: store.SlurmDefaultRunAs,
+			entry, err = w.env.Store().CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "lab", ServerURL: w.env.URL(), RunAs: store.SlurmDefaultRunAs,
 				InstallDir: store.SlurmDefaultInstallDir, ScriptDir: store.SlurmDefaultScriptDir})
 			if err != nil {
 				t.Fatal(err)

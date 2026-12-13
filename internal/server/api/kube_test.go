@@ -223,7 +223,7 @@ func TestKubeClusterAccess(t *testing.T) {
 
 func TestKubeNodeDeleteNeedsNoSSH(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -241,7 +241,7 @@ func TestKubeNodeDeleteNeedsNoSSH(t *testing.T) {
 // like any agent: the DaemonSet is left alone.
 func TestKubeNodeOnTheStateDirectoryIsUpgradedInPlace(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -307,7 +307,7 @@ func TestAssistantReadOfKubeClustersOmitsTheEnrollmentToken(t *testing.T) {
 // driver.
 func TestKubeNodeOffersNoRuntimeChoiceAndRefusesTheSwitch(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -367,11 +367,11 @@ func TestKubeNodeOffersNoRuntimeChoiceAndRefusesTheSwitch(t *testing.T) {
 // identity.
 func TestKubeEnrollRefusesANodeAnotherEntryHolds(t *testing.T) {
 	rig := newTokenRig(t)
-	a, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "a", Namespace: "gw-a"})
+	a, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "a", Namespace: "gw-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "b", Namespace: "gw-b"})
+	b, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "b", Namespace: "gw-b"})
 	if err != nil {
 		t.Fatal(err)
 	}

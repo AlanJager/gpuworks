@@ -20,7 +20,7 @@ func TestPickPortUsesTheKubeEntrysRange(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	entry, err := st.CreateKubeCluster(store.KubeCluster{Name: "a", Namespace: "a", ServerURL: "https://gw", EnginePorts: "40000-40002"})
+	entry, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "a", Namespace: "a", ServerURL: "https://gw", EnginePorts: "40000-40002"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ func TestPickPortUsesTheKubeEntrysRange(t *testing.T) {
 	// Editing the entry applies to the next pick.
 	edited := *entry
 	edited.EnginePorts = "41000-41000"
-	if _, err := st.UpdateKubeCluster(edited); err != nil {
+	if _, err := st.UpdateKubeCluster(testAudit, edited); err != nil {
 		t.Fatal(err)
 	}
 	kubeNode.NetworkInventory = ``

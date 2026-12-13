@@ -237,7 +237,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 			}
 		}
 	}
-	created, err := a.d.Store.CreateKubeCluster(c, pools...)
+	created, err := a.d.Store.CreateKubeCluster(a.audit(r), c, pools...)
 	if errors.Is(err, store.ErrKubeClusterSourceTaken) {
 		writeProductError(w, http.StatusConflict, ErrorKubeClusterSourceTaken, err.Error(), map[string]any{"cluster": c.ProviderClusterID})
 		return
@@ -259,7 +259,7 @@ func (a *apiHandlers) createKubeCluster(w http.ResponseWriter, r *http.Request) 
 
 func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeKubeCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeKubeCluster(a.audit(r), uuid); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -284,7 +284,7 @@ func (a *apiHandlers) revokeKubeCluster(w http.ResponseWriter, r *http.Request) 
 func (a *apiHandlers) deleteKubeCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
 	existing, _ := a.d.Store.KubeClusterByUUID(uuid)
-	switch err := a.d.Store.DeleteKubeCluster(uuid); {
+	switch err := a.d.Store.DeleteKubeCluster(a.audit(r), uuid); {
 	case err == nil:
 		if existing != nil {
 			a.kubeConflicts.ClearCluster(existing.ID)

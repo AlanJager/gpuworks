@@ -169,11 +169,11 @@ func TestNodeCountsByProviderCountWhatTheSourceFilterLists(t *testing.T) {
 	st := openKubeStore(t)
 	a, _ := st.CreateProvider(&Provider{Name: "a", Kind: "aliyun", CredsCipher: "c", State: "valid"})
 	b, _ := st.CreateProvider(&Provider{Name: "b", Kind: "runpod", CredsCipher: "c", State: "valid"})
-	cloud, err := st.CreateKubeCluster(KubeCluster{Name: "ack", Namespace: "gpuworks-system", ProviderID: &a.ID, ProviderClusterID: "c-1"})
+	cloud, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "ack", Namespace: "gpuworks-system", ProviderID: &a.ID, ProviderClusterID: "c-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lab, err := st.CreateKubeCluster(KubeCluster{Name: "lab", Namespace: "gpuworks-lab"})
+	lab, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "lab", Namespace: "gpuworks-lab"})
 	if err != nil {
 		t.Fatal(err)
 	}

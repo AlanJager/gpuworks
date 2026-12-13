@@ -237,7 +237,7 @@ func TestAnEntrysPoolsOutliveItsAccount(t *testing.T) {
 func TestEditingThePoolsOfAnEntryWithALegacySelectorReplacesIt(t *testing.T) {
 	rig := newKubeSourceRig(t)
 	provider := rig.provider
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "legacy", Namespace: "gpuworks-system", ServerURL: "https://gw.example", AgentImage: "a:1",
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "legacy", Namespace: "gpuworks-system", ServerURL: "https://gw.example", AgentImage: "a:1",
 		NodeSelector: "alibabacloud.com/nodepool-id=np-1,gpu=l20", EnginePorts: "40000-42767", ProviderID: &provider, ProviderClusterID: "c-gpu"})
 	if err != nil {
 		t.Fatal(err)

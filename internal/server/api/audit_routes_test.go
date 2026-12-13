@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -38,7 +40,7 @@ const auditSentinel = "sentinel-7f3a9c"
 // event names.
 type auditCase struct {
 	// deps adds what the route needs to the rig's dependencies.
-	deps func(*Deps)
+	deps func(*testing.T, *Deps)
 	// do runs the request (through rig.request, which adds the sentinel)
 	// after preparing what it needs, and returns the response and the
 	// object the event must name.
@@ -358,6 +360,48 @@ var auditCases = map[string]auditCase{
 		return rig.request(http.MethodDelete, fmt.Sprintf("/api/v1/pull/sync-groups/%d", id), ""),
 			store.AuditObject{Kind: store.AuditObjectSyncGroup, ID: fmt.Sprint(id), Name: "rack"}
 	}},
+	// Cluster entries: platform data, named by UUID and name; never the
+	// enrollment token.
+	"POST /api/v1/kube/clusters": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/kube/clusters", `{"name":"k1","server_url":"https://gw.example"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectKubeCluster, ID: createdField(rec, "uuid"), Name: "k1"}
+	}},
+	"PUT /api/v1/kube/clusters/{uuid}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.kubeCluster(t, `{"name":"k1","server_url":"https://gw.example"}`)
+		return rig.request(http.MethodPut, "/api/v1/kube/clusters/"+c.UUID, `{"name":"k2"}`), store.AuditObject{Kind: store.AuditObjectKubeCluster, ID: c.UUID, Name: "k2"}
+	}},
+	"PUT /api/v1/kube/clusters/{uuid}/pools": {deps: withKubeSource, do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		providers, err := rig.st.ListProviders()
+		if err != nil || len(providers) != 1 {
+			t.Fatalf("providers: %v %v", providers, err)
+		}
+		c := rig.kubeCluster(t, fmt.Sprintf(`{"name":"k1","server_url":"https://gw.example","provider_id":%d,"provider_cluster_id":"c-gpu","provider_pool_ids":["np-1"]}`, providers[0].ID))
+		return rig.request(http.MethodPut, "/api/v1/kube/clusters/"+c.UUID+"/pools", `{"provider_pool_ids":["np-ppu"]}`), kubeObject(c)
+	}},
+	"POST /api/v1/kube/clusters/{uuid}/revoke": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.kubeCluster(t, `{"name":"k1","server_url":"https://gw.example"}`)
+		return rig.request(http.MethodPost, "/api/v1/kube/clusters/"+c.UUID+"/revoke", ""), kubeObject(c)
+	}},
+	"DELETE /api/v1/kube/clusters/{uuid}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.kubeCluster(t, `{"name":"k1","server_url":"https://gw.example"}`)
+		return rig.request(http.MethodDelete, "/api/v1/kube/clusters/"+c.UUID, ""), kubeObject(c)
+	}},
+	"POST /api/v1/slurm/clusters": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/slurm/clusters", `{"name":"s1","server_url":"https://gw.example:8800"}`)
+		return rec, store.AuditObject{Kind: store.AuditObjectSlurmCluster, ID: createdField(rec, "uuid"), Name: "s1"}
+	}},
+	"PUT /api/v1/slurm/clusters/{uuid}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.slurmCluster(t)
+		return rig.request(http.MethodPut, "/api/v1/slurm/clusters/"+c.UUID, `{"name":"s2"}`), store.AuditObject{Kind: store.AuditObjectSlurmCluster, ID: c.UUID, Name: "s2"}
+	}},
+	"POST /api/v1/slurm/clusters/{uuid}/revoke": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.slurmCluster(t)
+		return rig.request(http.MethodPost, "/api/v1/slurm/clusters/"+c.UUID+"/revoke", ""), slurmObject(c)
+	}},
+	"DELETE /api/v1/slurm/clusters/{uuid}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		c := rig.slurmCluster(t)
+		return rig.request(http.MethodDelete, "/api/v1/slurm/clusters/"+c.UUID, ""), slurmObject(c)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -436,7 +480,7 @@ func TestEveryWriteRouteAppendsAuditEvent(t *testing.T) {
 		t.Run(route, func(t *testing.T) {
 			var with []func(*Deps)
 			if c.deps != nil {
-				with = append(with, c.deps)
+				with = append(with, func(d *Deps) { c.deps(t, d) })
 			}
 			rig := newAuditRig(t, with...)
 			rec, want := c.do(t, rig)
@@ -560,7 +604,7 @@ func (s *storeRetention) SetRetention(a store.Audit, in dto.DataRetention) (dto.
 	return dto.DataRetentionView{Value: in}, s.st.SetDataRetentionAudited(a, r)
 }
 
-func withStoreRetention(d *Deps) { d.Analytics = &storeRetention{st: d.Store} }
+func withStoreRetention(_ *testing.T, d *Deps) { d.Analytics = &storeRetention{st: d.Store} }
 
 // node registers a node named "gpu-node".
 func (r *auditRig) node(t *testing.T) *store.Node {
@@ -622,4 +666,63 @@ func (r *auditRig) syncGroup(t *testing.T) uint {
 		t.Fatal(err)
 	}
 	return g.ID
+}
+
+// createdField is the text field key of the object a create answered.
+func createdField(rec *httptest.ResponseRecorder, key string) string {
+	var out map[string]any
+	_ = json.Unmarshal(rec.Body.Bytes(), &out)
+	v, _ := out[key].(string)
+	return v
+}
+
+// kubeCluster creates a cluster entry through the API, with its defaults.
+func (r *auditRig) kubeCluster(t *testing.T, body string) *store.KubeCluster {
+	rec := r.request(http.MethodPost, "/api/v1/kube/clusters", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	out, err := r.st.KubeClusterByUUID(createdField(rec, "uuid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func kubeObject(c *store.KubeCluster) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectKubeCluster, ID: c.UUID, Name: c.Name}
+}
+
+// slurmCluster creates a cluster entry through the API, with its defaults.
+func (r *auditRig) slurmCluster(t *testing.T) *store.SlurmCluster {
+	rec := r.request(http.MethodPost, "/api/v1/slurm/clusters", `{"name":"s1","server_url":"https://gw.example:8800"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	out, err := r.st.SlurmClusterByUUID(createdField(rec, "uuid"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func slurmObject(c *store.SlurmCluster) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectSlurmCluster, ID: c.UUID, Name: c.Name}
+}
+
+// withKubeSource adds a cloud account whose cluster c-gpu has the node
+// pools np-1 and np-ppu, as the kube source tests' fake API serves them.
+func withKubeSource(t *testing.T, d *Deps) {
+	box, err := auth.NewSecretbox("audit-kube-source")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fake := &objectAPI{objects: map[string]bool{}}
+	drv := &apiClusterDriver{kubeconfig: objectAPIKubeconfig(t, fake)}
+	provider.Register(drv)
+	svc := provider.NewService(d.Store, box)
+	if _, err := svc.Add(context.Background(), drv.Name(), "ali", provider.Credentials{APIKey: "k"}); err != nil {
+		t.Fatal(err)
+	}
+	d.Providers = svc
 }

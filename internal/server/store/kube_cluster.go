@@ -201,7 +201,8 @@ func dropKubeClusterVendor(db *gorm.DB) error {
 
 // CreateKubeCluster stores a cluster with a fresh enrollment token, and the
 // node pools it selects (only an entry made from a cloud cluster has any).
-func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*KubeCluster, error) {
+// a is who adds it.
+func (s *Store) CreateKubeCluster(a Audit, c KubeCluster, pools ...KubeClusterPool) (*KubeCluster, error) {
 	if err := checkPoolLabels(pools); err != nil {
 		return nil, err
 	}
@@ -214,7 +215,7 @@ func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*Kub
 	c.TokenHash = HashToken(c.Token)
 	c.ClusterUID = ""
 	c.RevokedAt = nil
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if c.ProviderID != nil {
 			var n int64
 			if err := tx.Model(&KubeCluster{}).Where("provider_id = ? AND provider_cluster_id = ?", *c.ProviderID, c.ProviderClusterID).Count(&n).Error; err != nil {
@@ -227,8 +228,11 @@ func (s *Store) CreateKubeCluster(c KubeCluster, pools ...KubeClusterPool) (*Kub
 		if err := tx.Create(&c).Error; err != nil {
 			return err
 		}
-		return insertKubeClusterPools(tx, c.ID, pools)
-	})
+		if err := insertKubeClusterPools(tx, c.ID, pools); err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, kubeClusterAuditObject(c))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -305,22 +309,32 @@ func (s *Store) KubeClusterNodeVendors() (map[uint]map[string]int, error) {
 }
 
 // RevokeKubeCluster stops new nodes joining with the cluster's token. Nodes
-// that already joined keep their own tokens.
-func (s *Store) RevokeKubeCluster(uuid string) error {
+// that already joined keep their own tokens. a is who revokes it.
+func (s *Store) RevokeKubeCluster(a Audit, uuid string) error {
 	now := time.Now().UTC()
-	res := s.db.Model(&KubeCluster{}).Where("uuid = ? AND revoked_at IS NULL", uuid).Update("revoked_at", &now)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		if _, err := s.KubeClusterByUUID(uuid); err != nil {
-			return err
+	var id uint
+	err := s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		var c KubeCluster
+		if err := tx.Select("id", "uuid", "name").Where("uuid = ?", uuid).First(&c).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return AuditObject{}, ErrNotFound
+			}
+			return AuditObject{}, err
 		}
+		id = c.ID
+		err := tx.Model(&KubeCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now).Error
+		return kubeClusterAuditObject(c), err
+	})
+	if err == nil && id != 0 {
+		s.clearCrossSourceConflictCluster(id)
 	}
-	if c, err := s.KubeClusterByUUID(uuid); err == nil && c != nil {
-		s.clearCrossSourceConflictCluster(c.ID)
-	}
-	return nil
+	return err
+}
+
+// kubeClusterAuditObject is cluster entry c as an audit object: platform
+// data, named by its UUID and name.
+func kubeClusterAuditObject(c KubeCluster) AuditObject {
+	return AuditObject{Kind: AuditObjectKubeCluster, ID: c.UUID, Name: c.Name}
 }
 
 // ErrKubeClusterHasNodes refuses deleting a cluster whose nodes are still
@@ -328,9 +342,10 @@ func (s *Store) RevokeKubeCluster(uuid string) error {
 var ErrKubeClusterHasNodes = errors.New("the cluster still has nodes")
 
 // DeleteKubeCluster removes a cluster none of whose nodes remain.
-func (s *Store) DeleteKubeCluster(uuid string) error {
+// a is who removes it.
+func (s *Store) DeleteKubeCluster(a Audit, uuid string) error {
 	var deletedID uint
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var c KubeCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -349,9 +364,12 @@ func (s *Store) DeleteKubeCluster(uuid string) error {
 		if err := tx.Where("kube_cluster_id = ?", c.ID).Delete(&KubeClusterPool{}).Error; err != nil {
 			return err
 		}
+		if err := tx.Delete(&c).Error; err != nil {
+			return err
+		}
 		deletedID = c.ID
-		return tx.Delete(&c).Error
-	})
+		return s.recordAudit(tx, a, kubeClusterAuditObject(c))
+	}))
 	if err == nil && deletedID != 0 {
 		s.clearCrossSourceConflictCluster(deletedID)
 	}

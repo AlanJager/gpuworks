@@ -272,7 +272,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if !slurmValid(w, c) {
 		return
 	}
-	created, err := a.d.Store.CreateSlurmCluster(c)
+	created, err := a.d.Store.CreateSlurmCluster(a.audit(r), c)
 	switch {
 	case errors.Is(err, store.ErrSlurmClusterNameTaken):
 		writeProductError(w, http.StatusConflict, ErrorSlurmClusterNameTaken, "another Slurm cluster is named "+c.Name, map[string]any{"name": c.Name})
@@ -297,7 +297,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 
 func (a *apiHandlers) revokeSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeSlurmCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeSlurmCluster(a.audit(r), uuid); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return

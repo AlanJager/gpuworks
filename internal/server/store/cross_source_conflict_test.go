@@ -54,7 +54,7 @@ func TestCrossSourceGPUSerialConflictAndRecoveryAfterDelete(t *testing.T) {
 
 	// 3. A Kubernetes cluster DaemonSet node (bypassing /opt/gpuworks with a custom StateDir)
 	//    reports the same physical GPU serial -> conflict detected, GPUs NOT adopted.
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "k8s-custom-dir"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "k8s-custom-dir"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -130,7 +130,7 @@ func TestCrossSourceHostSystemUUIDAuxiliaryConflictForSlotIDs(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "k8s-ascend"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "k8s-ascend"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestCrossSourcePendingEarlierNodeCannotEvictActiveHolder(t *testing.T) {
 		t.Fatal(err)
 	}
 	// Later K8s node (ID=2) enrolls and actively claims GPU-active.
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "k8s-active"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "k8s-active"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestCrossSourcePartialCardConflictKeepsNonConflictingCard(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-partial", ServerURL: "https://gw.example:8800"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "ack-partial", ServerURL: "https://gw.example:8800"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestCrossSourceLegacyDualClaimUpgradePreservesBusyCard(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-legacy", ServerURL: "https://gw.example:8800"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "ack-legacy", ServerURL: "https://gw.example:8800"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestCrossSourcePersistentConflictDoesNotInvalidateCleanNodeFastPath(t *test
 	if err != nil {
 		t.Fatal(err)
 	}
-	cluster, err := s.CreateKubeCluster(KubeCluster{Name: "ack-persistent"})
+	cluster, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "ack-persistent"})
 	if err != nil {
 		t.Fatal(err)
 	}

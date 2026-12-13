@@ -53,7 +53,7 @@ func TestIngestScaleThousandAgentsOfABusyCluster(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	entry, err := st.CreateSlurmCluster(store.SlurmCluster{Name: "busy", ServerURL: "https://gw", RunAs: "root",
+	entry, err := st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "busy", ServerURL: "https://gw", RunAs: "root",
 		InstallDir: store.SlurmDefaultInstallDir, ScriptDir: store.SlurmDefaultScriptDir,
 		IdleReturnSeconds: store.SlurmDefaultIdleReturnSeconds, PendingTimeoutSeconds: store.SlurmDefaultPendingTimeoutSeconds})
 	if err != nil {

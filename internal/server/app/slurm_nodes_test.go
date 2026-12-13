@@ -21,7 +21,7 @@ func TestSlurmSweepRemovesOnlyNodesTheirClusterNoLongerLists(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	c, err := st.CreateSlurmCluster(store.SlurmCluster{Name: "hpc"})
+	c, err := st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "hpc"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +119,7 @@ func TestSweepRemovesTheLastNodeOfACloudEntryTheCloudNoLongerHas(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Now().UTC()
 	enrollIn := func(name string) (store.SlurmCluster, store.Node) {
-		c, err := st.CreateSlurmCluster(store.SlurmCluster{Name: name})
+		c, err := st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -168,7 +168,7 @@ func TestSlurmSweepStoreKeepsANodeADeploymentNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	c, err := st.CreateSlurmCluster(store.SlurmCluster{Name: "hpc"})
+	c, err := st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "hpc"})
 	if err != nil {
 		t.Fatal(err)
 	}

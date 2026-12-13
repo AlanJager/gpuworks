@@ -78,7 +78,7 @@ func TestNodeInsertsWithoutAGuardAreNeverRefused(t *testing.T) {
 	if _, err := st.RegisterNode("legacy", HashToken("t"), "h"); err != nil {
 		t.Fatal(err)
 	}
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -94,7 +94,7 @@ func TestNodeInsertsWithoutAGuardAreNeverRefused(t *testing.T) {
 // creates nothing when refused; the refusal carries the guard's code.
 func TestEveryNodeInsertPathAsksTheGuard(t *testing.T) {
 	st := openKubeStore(t)
-	kube, err := st.CreateKubeCluster(KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
+	kube, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestEveryNodeInsertPathAsksTheGuard(t *testing.T) {
 // returns its row before any insert is attempted.
 func TestReEnrollingAKubeNodeIsNeverRefused(t *testing.T) {
 	st := openKubeStore(t)
-	kube, err := st.CreateKubeCluster(KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
+	kube, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -310,7 +310,7 @@ func TestConcurrentNodeInsertsCannotOvershootTheGuard(t *testing.T) {
 	for _, path := range []string{"pending", "register", "kube"} {
 		t.Run(path, func(t *testing.T) {
 			st := openDiskStore(t)
-			kube, err := st.CreateKubeCluster(KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
+			kube, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "k", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
 			if err != nil {
 				t.Fatal(err)
 			}

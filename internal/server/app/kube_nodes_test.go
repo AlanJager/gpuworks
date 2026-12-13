@@ -23,7 +23,7 @@ func TestSweepRemovesOnlyNodesTheirClusterNoLongerHas(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	c, err := st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +114,7 @@ func TestSweepNeedsTwoAnswersInARow(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	c, err := st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -156,7 +156,7 @@ func TestSweepKeepsANodeADeploymentNames(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	c, err := st.CreateKubeCluster(store.KubeCluster{Name: "c"})
+	c, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -74,12 +74,12 @@ func attentionFixture(t *testing.T) *networkAPI {
 		}
 	}
 	old := time.Now().UTC().Add(-20 * time.Minute)
-	kube, err := n.store.CreateKubeCluster(store.KubeCluster{Name: "ack-stalled", Namespace: "gpuworks", ProviderID: &private, ProviderClusterID: "c-1"})
+	kube, err := n.store.CreateKubeCluster(testAudit, store.KubeCluster{Name: "ack-stalled", Namespace: "gpuworks", ProviderID: &private, ProviderClusterID: "c-1"})
 	must(err)
 	must(n.store.DB().Model(&store.KubeCluster{}).Where("id = ?", kube.ID).Updates(map[string]any{"uuid": "kube-stalled", "created_at": old}).Error)
-	_, err = n.store.CreateKubeCluster(store.KubeCluster{Name: "kube-new", Namespace: "other"})
+	_, err = n.store.CreateKubeCluster(testAudit, store.KubeCluster{Name: "kube-new", Namespace: "other"})
 	must(err)
-	slurm, err := n.store.CreateSlurmCluster(store.SlurmCluster{Name: "slurm-stalled"})
+	slurm, err := n.store.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "slurm-stalled"})
 	must(err)
 	must(n.store.DB().Model(&store.SlurmCluster{}).Where("id = ?", slurm.ID).Updates(map[string]any{"uuid": "slurm-stalled", "created_at": old}).Error)
 	return n
@@ -191,7 +191,7 @@ func TestDashboardAttentionWireNamesFewThings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	kube, err := n.store.CreateKubeCluster(store.KubeCluster{Name: "ack", Namespace: "gpuworks", ProviderID: &account.ID, ProviderClusterID: "c-1"})
+	kube, err := n.store.CreateKubeCluster(testAudit, store.KubeCluster{Name: "ack", Namespace: "gpuworks", ProviderID: &account.ID, ProviderClusterID: "c-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -291,7 +291,7 @@ func TestStalledClustersCountPlatformRows(t *testing.T) {
 	}
 	old := time.Now().UTC().Add(-time.Hour)
 	for _, name := range []string{"ack-a", "ack-b"} {
-		c, err := n.store.CreateKubeCluster(store.KubeCluster{Name: name, Namespace: "gpuworks", ProviderID: &account.ID, ProviderClusterID: name})
+		c, err := n.store.CreateKubeCluster(testAudit, store.KubeCluster{Name: name, Namespace: "gpuworks", ProviderID: &account.ID, ProviderClusterID: name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -299,7 +299,7 @@ func TestStalledClustersCountPlatformRows(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	standalone, err := n.store.CreateKubeCluster(store.KubeCluster{Name: "lab", Namespace: "lab"})
+	standalone, err := n.store.CreateKubeCluster(testAudit, store.KubeCluster{Name: "lab", Namespace: "lab"})
 	if err != nil {
 		t.Fatal(err)
 	}

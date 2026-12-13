@@ -229,7 +229,7 @@ func (a *apiHandlers) setKubeClusterPools(w http.ResponseWriter, r *http.Request
 	if !ok {
 		return
 	}
-	updated, stoppedRows, err := a.d.Store.SetKubeClusterPoolsLeaving(c.UUID, pools, leave)
+	updated, stoppedRows, err := a.d.Store.SetKubeClusterPoolsLeaving(a.audit(r), c.UUID, pools, leave)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

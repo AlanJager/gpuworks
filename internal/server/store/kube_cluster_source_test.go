@@ -82,23 +82,23 @@ func TestAClusterIsMadeOnceFromItsSourceAndOutlivesTheAccount(t *testing.T) {
 		t.Fatal(err)
 	}
 	src := KubeCluster{Name: "ack", Namespace: "gpuworks-system", ProviderID: &p.ID, ProviderClusterID: "c123"}
-	if _, err := st.CreateKubeCluster(src); err != nil {
+	if _, err := st.CreateKubeCluster(testAudit, src); err != nil {
 		t.Fatal(err)
 	}
 	again := src
 	again.Name = "ack-2"
-	if _, err := st.CreateKubeCluster(again); !errors.Is(err, ErrKubeClusterSourceTaken) {
+	if _, err := st.CreateKubeCluster(testAudit, again); !errors.Is(err, ErrKubeClusterSourceTaken) {
 		t.Fatalf("second entry from the same cluster: %v", err)
 	}
 	other := src
 	other.Name, other.ProviderClusterID = "ack-other", "c456"
-	if _, err := st.CreateKubeCluster(other); err != nil {
+	if _, err := st.CreateKubeCluster(testAudit, other); err != nil {
 		t.Fatalf("another cluster of the account: %v", err)
 	}
-	if _, err := st.CreateKubeCluster(KubeCluster{Name: "by-hand", Namespace: "gpuworks-system"}); err != nil {
+	if _, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "by-hand", Namespace: "gpuworks-system"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateKubeCluster(KubeCluster{Name: "by-hand-2", Namespace: "gpuworks-system"}); err != nil {
+	if _, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "by-hand-2", Namespace: "gpuworks-system"}); err != nil {
 		t.Fatalf("entries without a source never collide: %v", err)
 	}
 	from, err := st.KubeClustersFromProvider(p.ID)

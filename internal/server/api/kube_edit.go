@@ -83,7 +83,7 @@ func (a *apiHandlers) updateKubeCluster(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	updated, stoppedRows, err := a.d.Store.UpdateKubeClusterLeaving(c, leave)
+	updated, stoppedRows, err := a.d.Store.UpdateKubeClusterLeaving(a.audit(r), c, leave)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

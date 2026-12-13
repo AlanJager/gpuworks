@@ -333,7 +333,7 @@ func TestSlurmClusterSetupCommands(t *testing.T) {
 
 func TestSlurmNodeDeleteNeedsNoSSH(t *testing.T) {
 	rig := newTokenRig(t)
-	c, err := rig.st.CreateSlurmCluster(store.SlurmCluster{Name: "c"})
+	c, err := rig.st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "c"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -537,10 +537,10 @@ func TestDeleteSlurmClusterWithItsOfflineNodes(t *testing.T) {
 	}
 }
 
-// The entry is revoked before its nodes are deleted: while a node is being
-// deleted the health check on its machine must not be able to enroll it again
-// with the entry's token. And a deletion that is refused revokes nothing.
-func TestDeleteSlurmClusterWithNodesRevokesTheEntryBeforeDeletingNodes(t *testing.T) {
+// The entry, its token and its nodes go in one write: once a node is gone the
+// health check on its machine cannot enroll it again with the entry's token.
+// And a deletion that is refused revokes nothing.
+func TestDeleteSlurmClusterWithNodesLeavesNoTokenToEnrollThem(t *testing.T) {
 	rig := newTokenRig(t)
 	uuid, tokens := enrolledSlurmNode(t, rig, "gpu-1", "gpu-2")
 	_ = tokens
@@ -550,19 +550,14 @@ func TestDeleteSlurmClusterWithNodesRevokesTheEntryBeforeDeletingNodes(t *testin
 	}
 	// A node with an instance refuses the deletion, and the entry stays usable.
 	holdInstance(t, rig.st, "gpu-2", "running")
-	// A node row deleted while its entry is not revoked fails the deletion.
-	if err := rig.st.DB().Exec(`CREATE TRIGGER nodes_go_after_their_entry_is_revoked BEFORE DELETE ON nodes
-		WHEN (SELECT revoked_at FROM slurm_clusters WHERE id = OLD.slurm_cluster_id) IS NULL
-		BEGIN SELECT RAISE(ABORT, 'a node of an entry not revoked was deleted'); END`).Error; err != nil {
-		t.Fatal(err)
-	}
 	deleted := announcedNodeDeletions(t, rig.st)
 	a := &apiHandlers{slurm: slurmcluster.New(), d: Deps{Store: rig.st}}
 	r := chi.NewRouter()
-	r.Delete("/slurm/clusters/{uuid}", a.deleteSlurmCluster)
+	r.Use(asAdmin)
+	r.Delete("/api/v1/slurm/clusters/{uuid}", a.deleteSlurmCluster)
 	del := func() *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/slurm/clusters/"+uuid+"?with_offline_nodes=true", nil))
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodDelete, "/api/v1/slurm/clusters/"+uuid+"?with_offline_nodes=true", nil))
 		return rec
 	}
 	if rec := del(); rec.Code != http.StatusConflict {

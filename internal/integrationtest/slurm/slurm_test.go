@@ -81,7 +81,7 @@ func sinfo(out *string, mu *sync.Mutex) agentslurm.Runner {
 // waits; enrolling again is the same node; another Slurm cluster is refused.
 func TestASlurmNodeEnrollsAndReportsThroughTheRealServer(t *testing.T) {
 	env := testenv.New(t)
-	entry, err := env.Store().CreateSlurmCluster(store.SlurmCluster{
+	entry, err := env.Store().CreateSlurmCluster(testAudit, store.SlurmCluster{
 		Name: "lab", ServerURL: env.URL(), RunAs: store.SlurmDefaultRunAs,
 		InstallDir: store.SlurmDefaultInstallDir, ScriptDir: store.SlurmDefaultScriptDir,
 		SbatchArgs: "-A ai", IdleReturnSeconds: 120, PendingTimeoutSeconds: 900, AccountUser: "svc",
@@ -145,7 +145,7 @@ func TestASlurmNodeEnrollsAndReportsThroughTheRealServer(t *testing.T) {
 	cluster = strings.Replace(cluster, "gpu1|mixed|gpu:a100:1(S:0)|\n", "", 1)
 	mu.Unlock()
 	entry.SbatchArgs, entry.IdleReturnSeconds, entry.PendingTimeoutSeconds = "-p gpu", 30, 60
-	if _, err := env.Store().UpdateSlurmCluster(*entry); err != nil {
+	if _, err := env.Store().UpdateSlurmCluster(testAudit, *entry); err != nil {
 		t.Fatal(err)
 	}
 	if err := r.Once(ctx); err != nil {

@@ -1,6 +1,10 @@
 package store
 
 import (
+	"errors"
+
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -120,4 +124,64 @@ func (s *Store) SlurmClusterNodes(clusterID uint) ([]Node, error) {
 	var nodes []Node
 	err := s.reader().Where("slurm_cluster_id > 0 AND slurm_cluster_id = ?", clusterID).Order("id").Find(&nodes).Error
 	return nodes, err
+}
+
+// DeleteSlurmClusterWithNodes removes the entry with uuid together with its
+// nodes and the GPU node list it last reported, in one transaction with a's
+// one event on the entry: the request names the entry, not its nodes (ADR
+// 0104 decision 2). The nodes go as by deletes them, by deleteNodesTx, which
+// takes no deployment with them. The entry's token goes with the entry in
+// that transaction, so no health check run can enroll a node again while its
+// nodes are deleted. A deployment that names one of the nodes refuses the
+// whole deletion with SlurmClusterNodesInUse; any other refusal of a node
+// (NodeHasInstances for an instance that is not only leaving, which the
+// handler refuses earlier, so this guards a race; ErrCacheDeletionPending)
+// refuses it with that node's refusal. Nothing is deleted then. It returns
+// the nodes deleted.
+func (s *Store) DeleteSlurmClusterWithNodes(a Audit, uuid string, by Deleter) ([]Node, error) {
+	var gone nodeDeletion
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
+		var c SlurmCluster
+		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		var nodes []Node
+		if err := tx.Where("slurm_cluster_id > 0 AND slurm_cluster_id = ?", c.ID).Order("id").Find(&nodes).Error; err != nil {
+			return err
+		}
+		ids, uuids := make([]uint, len(nodes)), make([]string, len(nodes))
+		for i, n := range nodes {
+			ids[i], uuids[i] = n.ID, n.UUID
+		}
+		refs, err := nodeReferences(tx, ids)
+		if err != nil {
+			return err
+		}
+		if len(refs) > 0 {
+			return SlurmClusterNodesInUse(refs)
+		}
+		if gone, err = deleteNodesTx(tx, uuids, nodeDeleteOptions{by: by}); err != nil {
+			return err
+		}
+		for _, r := range gone.results {
+			if r.Err != nil {
+				return r.Err
+			}
+		}
+		if err := tx.Where("cluster_id = ?", c.ID).Delete(&SlurmGPUNode{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Delete(&c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, slurmClusterAuditObject(c))
+	}))
+	if err != nil {
+		return nil, err
+	}
+	s.publishNodeDeletion(gone)
+	return gone.nodes, nil
 }

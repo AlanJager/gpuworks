@@ -137,7 +137,8 @@ var slurmClusterEditable = []string{
 }
 
 // CreateSlurmCluster stores a cluster with a fresh enrollment token.
-func (s *Store) CreateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
+// a is who adds it.
+func (s *Store) CreateSlurmCluster(a Audit, c SlurmCluster) (*SlurmCluster, error) {
 	c.ID = 0
 	c.UUID = auth.NewUUID()
 	c.Token = auth.NewToken(24)
@@ -147,7 +148,7 @@ func (s *Store) CreateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 	c.TokenHash = HashToken(c.Token)
 	c.SlurmClusterName = ""
 	c.RevokedAt = nil
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var n int64
 		if err := tx.Model(&SlurmCluster{}).Where("name = ?", c.Name).Count(&n).Error; err != nil {
 			return err
@@ -163,8 +164,11 @@ func (s *Store) CreateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 				return ErrSlurmClusterSourceTaken
 			}
 		}
-		return tx.Create(&c).Error
-	})
+		if err := tx.Create(&c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, slurmClusterAuditObject(c))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -319,9 +323,10 @@ func (s *Store) SlurmUnlistedNodeCounts(since time.Time) (map[uint]int, error) {
 
 // UpdateSlurmCluster writes c's editable settings onto the entry with c's
 // UUID and returns the entry as stored.
-func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
+// a is who changes it.
+func (s *Store) UpdateSlurmCluster(a Audit, c SlurmCluster) (*SlurmCluster, error) {
 	var out SlurmCluster
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("uuid = ?", c.UUID).First(&out).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
@@ -341,8 +346,11 @@ func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 		}).Error; err != nil {
 			return err
 		}
-		return tx.Where("id = ?", out.ID).First(&out).Error
-	})
+		if err := tx.Where("id = ?", out.ID).First(&out).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, slurmClusterAuditObject(out))
+	}))
 	if err != nil {
 		return nil, err
 	}
@@ -350,25 +358,33 @@ func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 }
 
 // RevokeSlurmCluster stops new nodes joining with the cluster's token. Nodes
-// that already joined keep their own tokens.
-func (s *Store) RevokeSlurmCluster(uuid string) error {
+// that already joined keep their own tokens. a is who revokes it.
+func (s *Store) RevokeSlurmCluster(a Audit, uuid string) error {
 	now := time.Now().UTC()
-	res := s.db.Model(&SlurmCluster{}).Where("uuid = ? AND revoked_at IS NULL", uuid).Update("revoked_at", &now)
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		if _, err := s.SlurmClusterByUUID(uuid); err != nil {
-			return err
+	return s.auditedWrite(a, func(tx *gorm.DB) (AuditObject, error) {
+		var c SlurmCluster
+		if err := tx.Select("id", "uuid", "name").Where("uuid = ?", uuid).First(&c).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return AuditObject{}, ErrNotFound
+			}
+			return AuditObject{}, err
 		}
-	}
-	return nil
+		err := tx.Model(&SlurmCluster{}).Where("id = ? AND revoked_at IS NULL", c.ID).Update("revoked_at", &now).Error
+		return slurmClusterAuditObject(c), err
+	})
+}
+
+// slurmClusterAuditObject is cluster entry c as an audit object: platform
+// data, named by its UUID and name.
+func slurmClusterAuditObject(c SlurmCluster) AuditObject {
+	return AuditObject{Kind: AuditObjectSlurmCluster, ID: c.UUID, Name: c.Name}
 }
 
 // DeleteSlurmCluster removes a cluster none of whose nodes remain, with the
 // GPU node list it last reported.
-func (s *Store) DeleteSlurmCluster(uuid string) error {
-	return s.db.Transaction(func(tx *gorm.DB) error {
+// a is who removes it.
+func (s *Store) DeleteSlurmCluster(a Audit, uuid string) error {
+	return s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		var c SlurmCluster
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -387,8 +403,11 @@ func (s *Store) DeleteSlurmCluster(uuid string) error {
 		if err := tx.Where("cluster_id = ?", c.ID).Delete(&SlurmGPUNode{}).Error; err != nil {
 			return err
 		}
-		return tx.Delete(&c).Error
-	})
+		if err := tx.Delete(&c).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, slurmClusterAuditObject(c))
+	}))
 }
 
 // EnrollSlurmNode trades a cluster's enrollment token for the node token of

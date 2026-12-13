@@ -304,7 +304,7 @@ func TestSlurmDefaultsSayTheQuickTunnelAddress(t *testing.T) {
 func oldSlurmEntry(t *testing.T, watchedFrom time.Duration) (*apiHandlers, *store.SlurmCluster, *time.Time) {
 	t.Helper()
 	rig := newTokenRig(t)
-	created, err := rig.st.CreateSlurmCluster(store.SlurmCluster{Name: "old", ServerURL: "https://gw", RunAs: "root",
+	created, err := rig.st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "old", ServerURL: "https://gw", RunAs: "root",
 		InstallDir: store.SlurmDefaultInstallDir, ScriptDir: store.SlurmDefaultScriptDir,
 		IdleReturnSeconds: store.SlurmDefaultIdleReturnSeconds, PendingTimeoutSeconds: store.SlurmDefaultPendingTimeoutSeconds})
 	if err != nil {

@@ -68,7 +68,7 @@ func openKubeStore(t *testing.T) *Store {
 
 func TestEnrollKubeNodeIsIdempotentAndBindsTheCluster(t *testing.T) {
 	st := openKubeStore(t)
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "prod", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "prod", Namespace: "gpuworks-system", IdleReturnSeconds: KubeDefaultIdleReturnSeconds})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,33 +106,33 @@ func TestEnrollKubeNodeIsIdempotentAndBindsTheCluster(t *testing.T) {
 	if err != nil || byVendor[c.ID]["nvidia"] != 1 || byVendor[c.ID][""] != 1 || len(byVendor[c.ID]) != 2 {
 		t.Fatalf("nodes by vendor = %v, %v", byVendor, err)
 	}
-	if err := st.DeleteKubeCluster(c.UUID); !errors.Is(err, ErrKubeClusterHasNodes) {
+	if err := st.DeleteKubeCluster(testAudit, c.UUID); !errors.Is(err, ErrKubeClusterHasNodes) {
 		t.Fatalf("delete with nodes: %v", err)
 	}
-	if err := st.RevokeKubeCluster(c.UUID); err != nil {
+	if err := st.RevokeKubeCluster(testAudit, c.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := st.EnrollKubeNode(c.Token, "uid-a", "gpu-1"); !errors.Is(err, ErrKubeTokenUnknown) {
 		t.Fatalf("revoked token: err=%v", err)
 	}
-	if err := st.RevokeKubeCluster("missing"); !errors.Is(err, ErrNotFound) {
+	if err := st.RevokeKubeCluster(testAudit, "missing"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("revoke missing: %v", err)
 	}
 }
 
 func TestDeleteKubeClusterWithoutNodes(t *testing.T) {
 	st := openKubeStore(t)
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "empty"})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "empty"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DeleteKubeCluster(c.UUID); err != nil {
+	if err := st.DeleteKubeCluster(testAudit, c.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := st.KubeClusterByUUID(c.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("after delete: %v", err)
 	}
-	if err := st.DeleteKubeCluster(c.UUID); !errors.Is(err, ErrNotFound) {
+	if err := st.DeleteKubeCluster(testAudit, c.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice: %v", err)
 	}
 }
@@ -243,11 +243,11 @@ func TestKubeClusterImagePullSecretMigrationRollsBack(t *testing.T) {
 
 func TestKubeClusterRefsReadsOnlyTheRequestedIdentities(t *testing.T) {
 	st := openKubeStore(t)
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b"})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -272,11 +272,11 @@ func TestKubeClusterRefsReadsOnlyTheRequestedIdentities(t *testing.T) {
 // cluster's node of the same name is a different node.
 func TestAKubeNodeHeldByAnotherEntryIsRefused(t *testing.T) {
 	st := openKubeStore(t)
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a", Namespace: "gw-a"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a", Namespace: "gw-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b", Namespace: "gw-b"})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b", Namespace: "gw-b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -306,7 +306,7 @@ func TestAKubeNodeHeldByAnotherEntryIsRefused(t *testing.T) {
 		t.Fatalf("the former holder re-enrolling a node another entry holds: %v", err)
 	}
 	// Recently seen though offline still holds.
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "c", Namespace: "gw-c"})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "c", Namespace: "gw-c"})
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -222,11 +222,11 @@ func TestAJoinedClusterNodeEnrollsAgainOnALimitedServer(t *testing.T) {
 	}
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{&fakeModule{name: "fake", limiter: limiter, guard: guard}}}, nil)
 	client := e.API(t)
-	kube, err := e.Store().CreateKubeCluster(store.KubeCluster{Name: "joined-kube"})
+	kube, err := e.Store().CreateKubeCluster(testAudit, store.KubeCluster{Name: "joined-kube"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	slurm, err := e.Store().CreateSlurmCluster(store.SlurmCluster{Name: "joined-slurm"})
+	slurm, err := e.Store().CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "joined-slurm"})
 	if err != nil {
 		t.Fatal(err)
 	}

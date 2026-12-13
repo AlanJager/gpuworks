@@ -15,11 +15,11 @@ func TestKubeClusterLiveSettingsAndNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a", Namespace: "a", ServerURL: "https://gw", EnginePorts: "40000-42767", IdleReturnSeconds: -1, RuntimeClass: "nvidia"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a", Namespace: "a", ServerURL: "https://gw", EnginePorts: "40000-42767", IdleReturnSeconds: -1, RuntimeClass: "nvidia"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b", Namespace: "b", ServerURL: "https://gw", EnginePorts: "45000-45999", IdleReturnSeconds: 60})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b", Namespace: "b", ServerURL: "https://gw", EnginePorts: "45000-45999", IdleReturnSeconds: 60})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestKubeClusterLiveSettingsAndNodes(t *testing.T) {
 	}
 	edited := *a
 	edited.IdleReturnSeconds, edited.RuntimeClass, edited.EnginePorts = 300, "", "41000-41999"
-	if _, err := st.UpdateKubeCluster(edited); err != nil {
+	if _, err := st.UpdateKubeCluster(testAudit, edited); err != nil {
 		t.Fatal(err)
 	}
 	if live, err = st.KubeClusterLiveSettings(a.ID); err != nil || live != (KubeLiveSettings{IdleReturnSeconds: 300, EnginePorts: "41000-41999"}) {

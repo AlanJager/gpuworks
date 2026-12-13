@@ -22,11 +22,11 @@ type leaveRig struct {
 func newLeaveRig(t *testing.T) *leaveRig {
 	t.Helper()
 	st := openKubeStore(t)
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a", NodeSelector: "gpu=a"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a", NodeSelector: "gpu=a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b"})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -62,7 +62,7 @@ func TestUpdateKubeClusterLeavingStopsAndCordonsWithTheSave(t *testing.T) {
 	r := newLeaveRig(t)
 	edit := *r.a
 	edit.NodeSelector = "gpu=b"
-	got, stopped, err := r.st.UpdateKubeClusterLeaving(edit, r.leave)
+	got, stopped, err := r.st.UpdateKubeClusterLeaving(testAudit, edit, r.leave)
 	if err != nil || got.NodeSelector != "gpu=b" || len(stopped) != 1 || stopped[0].InstanceUUID != "run" || stopped[0].Deployment != "chat" || stopped[0].NodeUUID != r.node.UUID {
 		t.Fatalf("= %+v, %+v, %v", got, stopped, err)
 	}
@@ -82,13 +82,13 @@ func TestUpdateKubeClusterLeavingThatFailsStopsNothing(t *testing.T) {
 	r := newLeaveRig(t)
 	taken := *r.a
 	taken.Name = "b"
-	if _, stopped, err := r.st.UpdateKubeClusterLeaving(taken, r.leave); !errors.Is(err, ErrKubeClusterNameTaken) || len(stopped) != 0 {
+	if _, stopped, err := r.st.UpdateKubeClusterLeaving(testAudit, taken, r.leave); !errors.Is(err, ErrKubeClusterNameTaken) || len(stopped) != 0 {
 		t.Fatalf("name taken: %v, %+v", err, stopped)
 	}
 	r.nothingHappened(t)
 	gone := *r.a
 	gone.UUID = "nope"
-	if _, _, err := r.st.UpdateKubeClusterLeaving(gone, r.leave); !errors.Is(err, ErrNotFound) {
+	if _, _, err := r.st.UpdateKubeClusterLeaving(testAudit, gone, r.leave); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown entry: %v", err)
 	}
 	r.nothingHappened(t)
@@ -109,7 +109,7 @@ func TestLeavingFailureRollsTheSaveBack(t *testing.T) {
 
 	edit := *r.a
 	edit.NodeSelector = "gpu=b"
-	if _, _, err := r.st.UpdateKubeClusterLeaving(edit, r.leave); !errors.Is(err, boom) {
+	if _, _, err := r.st.UpdateKubeClusterLeaving(testAudit, edit, r.leave); !errors.Is(err, boom) {
 		t.Fatalf("edit: %v", err)
 	}
 	if got, _ := r.st.KubeClusterByUUID(r.a.UUID); got.NodeSelector != "gpu=a" {
@@ -118,7 +118,7 @@ func TestLeavingFailureRollsTheSaveBack(t *testing.T) {
 	r.nothingHappened(t)
 
 	label := "alibabacloud.com/nodepool-id"
-	if _, _, err := r.st.SetKubeClusterPoolsLeaving(r.a.UUID, []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave); !errors.Is(err, boom) {
+	if _, _, err := r.st.SetKubeClusterPoolsLeaving(testAudit, r.a.UUID, []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave); !errors.Is(err, boom) {
 		t.Fatalf("pools: %v", err)
 	}
 	if got, _ := r.st.KubeClusterPools(r.a.ID); len(got[r.a.ID]) != 0 {
@@ -134,15 +134,15 @@ func TestSetKubeClusterPoolsLeavingStopsWithTheSaveAndNothingOtherwise(t *testin
 	r := newLeaveRig(t)
 	label := "alibabacloud.com/nodepool-id"
 	// Refused before anything is written: unknown entry, mixed labels.
-	if _, _, err := r.st.SetKubeClusterPoolsLeaving("nope", []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave); !errors.Is(err, ErrNotFound) {
+	if _, _, err := r.st.SetKubeClusterPoolsLeaving(testAudit, "nope", []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown entry: %v", err)
 	}
-	if _, _, err := r.st.SetKubeClusterPoolsLeaving(r.a.UUID, []KubeClusterPool{{PoolID: "x", LabelKey: label}, {PoolID: "y", LabelKey: "other"}}, r.leave); !errors.Is(err, ErrKubeClusterPoolLabels) {
+	if _, _, err := r.st.SetKubeClusterPoolsLeaving(testAudit, r.a.UUID, []KubeClusterPool{{PoolID: "x", LabelKey: label}, {PoolID: "y", LabelKey: "other"}}, r.leave); !errors.Is(err, ErrKubeClusterPoolLabels) {
 		t.Fatalf("mixed labels: %v", err)
 	}
 	r.nothingHappened(t)
 
-	got, stopped, err := r.st.SetKubeClusterPoolsLeaving(r.a.UUID, []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave)
+	got, stopped, err := r.st.SetKubeClusterPoolsLeaving(testAudit, r.a.UUID, []KubeClusterPool{{PoolID: "np-1", LabelKey: label}}, r.leave)
 	if err != nil || got.NodeSelector != "" || len(stopped) != 1 || stopped[0].InstanceUUID != "run" {
 		t.Fatalf("= %+v, %+v, %v", got, stopped, err)
 	}

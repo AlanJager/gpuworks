@@ -21,7 +21,7 @@ func seedOpsInstance(t *testing.T, st *Store, d *Deployment, n *Node, uuid, stat
 // elsewhere.
 func TestStopInstancesOnNodes(t *testing.T) {
 	st := openKubeStore(t)
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "a"})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,11 +92,11 @@ func TestStopInstancesOnNodes(t *testing.T) {
 // instances only, the API port included once, ascending.
 func TestKubeClusterInstancePorts(t *testing.T) {
 	st := openKubeStore(t)
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b"})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}

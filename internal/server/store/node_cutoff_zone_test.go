@@ -36,7 +36,7 @@ func TestNodeCutoffsMeanTheSameInstantInAnyZone(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	k, err := s.CreateKubeCluster(KubeCluster{Name: "k", Namespace: "k", ServerURL: "https://gw", EnginePorts: "40000-42767", IdleReturnSeconds: 60})
+	k, err := s.CreateKubeCluster(testAudit, KubeCluster{Name: "k", Namespace: "k", ServerURL: "https://gw", EnginePorts: "40000-42767", IdleReturnSeconds: 60})
 	if err != nil {
 		t.Fatal(err)
 	}

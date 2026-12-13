@@ -50,7 +50,7 @@ func (a *apiHandlers) updateSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if !slurmValid(w, c) {
 		return
 	}
-	updated, err := a.d.Store.UpdateSlurmCluster(c)
+	updated, err := a.d.Store.UpdateSlurmCluster(a.audit(r), c)
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		writeErr(w, http.StatusNotFound, err)

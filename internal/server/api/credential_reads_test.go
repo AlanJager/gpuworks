@@ -52,12 +52,12 @@ func newCredentialWorld(t *testing.T) *credentialWorld {
 	if err := rig.st.SetNodeServerURL(node.UUID, "https://gpuworks.example"); err != nil {
 		t.Fatal(err)
 	}
-	kube, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "credential-kube", Namespace: "gpuworks-system", ServerURL: "https://gpuworks.example"})
+	kube, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "credential-kube", Namespace: "gpuworks-system", ServerURL: "https://gpuworks.example"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w.kube, w.kubeToken = kube.UUID, kube.Token
-	slurm, err := rig.st.CreateSlurmCluster(store.SlurmCluster{Name: "credential-slurm", ServerURL: "https://gpuworks.example",
+	slurm, err := rig.st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: "credential-slurm", ServerURL: "https://gpuworks.example",
 		RunAs: store.SlurmDefaultRunAs, InstallDir: store.SlurmDefaultInstallDir})
 	if err != nil {
 		t.Fatal(err)

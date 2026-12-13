@@ -76,7 +76,7 @@ func TestAgentImageSourceMigrationRollsBack(t *testing.T) {
 
 func TestAnEntryKeepsItsAgentImageSource(t *testing.T) {
 	st := openKubeStore(t)
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "ack", AgentImageSource: "swr"})
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "ack", AgentImageSource: "swr"})
 	if err != nil {
 		t.Fatal(err)
 	}

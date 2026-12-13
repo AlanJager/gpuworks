@@ -326,7 +326,7 @@ var deleteCases = map[string]deleteCase{
 func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 	t.Helper()
 	i := node.ID
-	entry, err := s.CreateSlurmCluster(SlurmCluster{Name: fmt.Sprintf("rule-entry-%d", i)})
+	entry, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: fmt.Sprintf("rule-entry-%d", i)})
 	if err != nil {
 		t.Fatal(err)
 	}

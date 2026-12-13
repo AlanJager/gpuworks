@@ -164,16 +164,16 @@ func TestKubeClusterPoolsMigrationFailingMidwayLeavesTheDataAsItWas(t *testing.T
 func TestKubeClusterPoolsAreOwnedByTheirEntry(t *testing.T) {
 	st := openKubeStore(t)
 	const label = "alibabacloud.com/nodepool-id"
-	c, err := st.CreateKubeCluster(KubeCluster{Name: "ack", Namespace: "gpuworks-system"},
+	c, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "ack", Namespace: "gpuworks-system"},
 		KubeClusterPool{PoolID: "np-b", LabelKey: label}, KubeClusterPool{PoolID: "np-a", LabelKey: label}, KubeClusterPool{PoolID: "np-a", LabelKey: label})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateKubeCluster(KubeCluster{Name: "other", Namespace: "gpuworks-system"}, KubeClusterPool{PoolID: "np-a", LabelKey: label})
+	other, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "other", Namespace: "gpuworks-system"}, KubeClusterPool{PoolID: "np-a", LabelKey: label})
 	if err != nil {
 		t.Fatalf("the same pool id in another entry: %v", err)
 	}
-	bare, err := st.CreateKubeCluster(KubeCluster{Name: "by-hand", Namespace: "gpuworks-system", NodeSelector: "gpu=a"})
+	bare, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "by-hand", Namespace: "gpuworks-system", NodeSelector: "gpu=a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -195,7 +195,7 @@ func TestKubeClusterPoolsAreOwnedByTheirEntry(t *testing.T) {
 	if err := st.db.Model(&KubeCluster{}).Where("id = ?", c.ID).Update("node_selector", "gpu=legacy").Error; err != nil {
 		t.Fatal(err)
 	}
-	updated, err := st.SetKubeClusterPools(c.UUID, []KubeClusterPool{{PoolID: "np-c", LabelKey: label}, {PoolID: "np-a", LabelKey: label}})
+	updated, err := st.SetKubeClusterPools(testAudit, c.UUID, []KubeClusterPool{{PoolID: "np-c", LabelKey: label}, {PoolID: "np-a", LabelKey: label}})
 	if err != nil || updated.NodeSelector != "" {
 		t.Fatalf("SetKubeClusterPools = %+v, %v", updated, err)
 	}
@@ -207,15 +207,15 @@ func TestKubeClusterPoolsAreOwnedByTheirEntry(t *testing.T) {
 	if reloaded.NodeSelector != "" {
 		t.Fatalf("the legacy selector survived: %q", reloaded.NodeSelector)
 	}
-	if _, err := st.SetKubeClusterPools("nope", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := st.SetKubeClusterPools(testAudit, "nope", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown entry: %v", err)
 	}
 
 	// Pools of different clouds never share an entry; nothing is written.
-	if _, err := st.SetKubeClusterPools(c.UUID, []KubeClusterPool{{PoolID: "x", LabelKey: label}, {PoolID: "y", LabelKey: "doks.digitalocean.com/node-pool-id"}}); !errors.Is(err, ErrKubeClusterPoolLabels) {
+	if _, err := st.SetKubeClusterPools(testAudit, c.UUID, []KubeClusterPool{{PoolID: "x", LabelKey: label}, {PoolID: "y", LabelKey: "doks.digitalocean.com/node-pool-id"}}); !errors.Is(err, ErrKubeClusterPoolLabels) {
 		t.Fatalf("mixed label keys: %v", err)
 	}
-	if _, err := st.CreateKubeCluster(KubeCluster{Name: "mixed"}, KubeClusterPool{PoolID: "x", LabelKey: "a/b"}, KubeClusterPool{PoolID: "y", LabelKey: "c/d"}); !errors.Is(err, ErrKubeClusterPoolLabels) {
+	if _, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "mixed"}, KubeClusterPool{PoolID: "x", LabelKey: "a/b"}, KubeClusterPool{PoolID: "y", LabelKey: "c/d"}); !errors.Is(err, ErrKubeClusterPoolLabels) {
 		t.Fatalf("mixed label keys on create: %v", err)
 	}
 	if rows, _ := st.KubeClusters(); len(rows) != 3 {
@@ -227,7 +227,7 @@ func TestKubeClusterPoolsAreOwnedByTheirEntry(t *testing.T) {
 	}
 
 	// Deleting the entry takes its pools; the other entry's stay.
-	if err := st.DeleteKubeCluster(c.UUID); err != nil {
+	if err := st.DeleteKubeCluster(testAudit, c.UUID); err != nil {
 		t.Fatal(err)
 	}
 	var left int64

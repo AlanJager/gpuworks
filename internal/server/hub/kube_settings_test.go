@@ -81,7 +81,7 @@ func (k *kubeSessions) connect(t *testing.T, h *Hub, uuid string, initialDone bo
 
 func kubeEntryWithNodes(t *testing.T, st *store.Store, name, ports string, idle int, class string, nodes ...string) (*store.KubeCluster, []string) {
 	t.Helper()
-	entry, err := st.CreateKubeCluster(store.KubeCluster{Name: name, Namespace: name, ServerURL: "https://gw", EnginePorts: ports, IdleReturnSeconds: idle, RuntimeClass: class})
+	entry, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: name, Namespace: name, ServerURL: "https://gw", EnginePorts: ports, IdleReturnSeconds: idle, RuntimeClass: class})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -110,7 +110,7 @@ func TestPushKubeSettingsReachesOnlyTheEntrysOnlineNodes(t *testing.T) {
 	// Editing the entry in the store, then the push the API makes.
 	edited := *a
 	edited.IdleReturnSeconds, edited.RuntimeClass, edited.EnginePorts = -1, "nvidia-legacy", "41000-41999"
-	if _, err := h.store.UpdateKubeCluster(edited); err != nil {
+	if _, err := h.store.UpdateKubeCluster(testAudit, edited); err != nil {
 		t.Fatal(err)
 	}
 	h.PushKubeSettings(a.ID)

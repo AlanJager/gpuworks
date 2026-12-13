@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"regexp"
 	"testing"
 
@@ -186,7 +187,7 @@ func TestSlurmNodeAndCloudInstanceAreLinkedBothWays(t *testing.T) {
 	if err := s.DB().Create(acct).Error; err != nil {
 		t.Fatal(err)
 	}
-	entry, err := s.CreateSlurmCluster(SlurmCluster{Name: "ehpc", ServerURL: "https://gw", RunAs: "root", InstallDir: "/i", ScriptDir: "/s",
+	entry, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "ehpc", ServerURL: "https://gw", RunAs: "root", InstallDir: "/i", ScriptDir: "/s",
 		IdleReturnSeconds: 60, PendingTimeoutSeconds: 600, ProviderID: &acct.ID, ProviderClusterID: "ehpc-1"})
 	if err != nil {
 		t.Fatal(err)
@@ -235,5 +236,62 @@ func TestSlurmNodeAndCloudInstanceAreLinkedBothWays(t *testing.T) {
 	}
 	if link("i-0") != n0.ID || link("i-late") != n1.ID || link("i-1") != 0 {
 		t.Fatalf("after the sync: i-0 %d, i-late %d (node %d), i-1 %d", link("i-0"), link("i-late"), n1.ID, link("i-1"))
+	}
+}
+
+// Deleting an entry with its nodes is one write with one event on the
+// entry: when a node cannot go (an instance on it that is not only
+// leaving), nothing goes, the entry keeps taking nodes and no event is
+// committed; when they all can, the nodes, the entry and its token go
+// together.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestDeletingASlurmEntryWithItsNodesIsOneWrite
+func TestDeletingASlurmEntryWithItsNodesIsOneWrite(t *testing.T) {
+	s := newTestStore(t)
+	c := newSlurmCluster(t, s, "hpc")
+	var ids []uint
+	for _, name := range []string{"gpu-1", "gpu-2"} {
+		n, _, err := s.EnrollSlurmNode(c.Token, "demo", name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, n.ID)
+	}
+	if err := s.DB().Create(&Instance{TenantID: DefaultTenantID, UUID: "held", NodeID: ids[1], State: proto.InstRunning}).Error; err != nil {
+		t.Fatal(err)
+	}
+	before := len(storedAudit(t, s))
+	if _, err := s.DeleteSlurmClusterWithNodes(testAudit, c.UUID, PlatformProcess); err == nil {
+		t.Fatal("a node with a running instance was deleted with its entry")
+	}
+	if got := countNodes(t, s); got != 2 {
+		t.Fatalf("nodes after the refused deletion = %d, want both", got)
+	}
+	if again, err := s.SlurmClusterByUUID(c.UUID); err != nil || again.RevokedAt != nil {
+		t.Fatalf("entry after the refused deletion = %+v (%v), want it unrevoked", again, err)
+	}
+	if got := storedAudit(t, s)[before:]; len(got) != 0 {
+		t.Fatalf("the refused deletion committed %d events", len(got))
+	}
+
+	if err := s.DB().Model(&Instance{}).Where("uuid = ?", "held").Update("state", proto.InstRemoving).Error; err != nil {
+		t.Fatal(err)
+	}
+	gone, err := s.DeleteSlurmClusterWithNodes(testAudit, c.UUID, PlatformProcess)
+	if err != nil || len(gone) != 2 {
+		t.Fatalf("delete = %d nodes, %v; want both", len(gone), err)
+	}
+	if got := countNodes(t, s); got != 0 {
+		t.Fatalf("nodes left = %d", got)
+	}
+	if _, err := s.SlurmClusterByUUID(c.UUID); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("entry after the deletion: %v, want ErrNotFound", err)
+	}
+	if _, _, err := s.EnrollSlurmNode(c.Token, "demo", "gpu-1"); !errors.Is(err, ErrSlurmTokenUnknown) {
+		t.Fatalf("the entry's token enrolls a node after the deletion: %v", err)
+	}
+	got := storedAudit(t, s)[before:]
+	if len(got) != 1 || got[0].Action != testAudit.Action || deref(got[0].ObjectKind) != AuditObjectSlurmCluster || deref(got[0].ObjectID) != c.UUID {
+		t.Fatalf("events = %+v, want one on the entry", got)
 	}
 }

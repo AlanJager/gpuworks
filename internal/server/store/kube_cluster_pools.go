@@ -114,8 +114,8 @@ func (s *Store) KubeClusterPools(clusterIDs ...uint) (map[uint][]KubeClusterPool
 // SetKubeClusterPools replaces the pools an entry selects. The entry then
 // selects by its pools alone: the free-form node selector an earlier entry may
 // still carry is cleared.
-func (s *Store) SetKubeClusterPools(uuid string, pools []KubeClusterPool) (*KubeCluster, error) {
-	c, _, err := s.SetKubeClusterPoolsLeaving(uuid, pools, KubeLeave{})
+func (s *Store) SetKubeClusterPools(a Audit, uuid string, pools []KubeClusterPool) (*KubeCluster, error) {
+	c, _, err := s.SetKubeClusterPoolsLeaving(a, uuid, pools, KubeLeave{})
 	return c, err
 }
 
@@ -123,14 +123,15 @@ func (s *Store) SetKubeClusterPools(uuid string, pools []KubeClusterPool) (*Kube
 // (the instances to stop and the nodes to cordon) in the same transaction, so
 // a change that fails stops and cordons nothing; events are published after
 // the commit. It returns the instances asked to stop.
-func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
+// a is who changes them.
+func (s *Store) SetKubeClusterPoolsLeaving(a Audit, uuid string, pools []KubeClusterPool, leave KubeLeave) (*KubeCluster, []StoppedInstance, error) {
 	if err := checkPoolLabels(pools); err != nil {
 		return nil, nil, err
 	}
 	var c KubeCluster
 	var rows []Instance
 	var stopped []StoppedInstance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("uuid = ?", uuid).First(&c).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
@@ -149,8 +150,11 @@ func (s *Store) SetKubeClusterPoolsLeaving(uuid string, pools []KubeClusterPool,
 		}
 		var err error
 		rows, stopped, err = applyKubeLeaveTx(tx, leave)
-		return err
-	})
+		if err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, kubeClusterAuditObject(c))
+	}))
 	if err != nil {
 		return nil, nil, err
 	}

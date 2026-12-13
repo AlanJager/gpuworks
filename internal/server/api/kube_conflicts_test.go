@@ -77,7 +77,7 @@ func TestKubeConflictEndpointAndClusterDTOOverTheWire(t *testing.T) {
 	}
 
 	// Create a cluster and backdate it so enrollment state is stalled.
-	c, err := rig.st.CreateKubeCluster(store.KubeCluster{
+	c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{
 		Name: "ack-prod", Namespace: "gpuworks-system", ServerURL: "https://gw.example:8800",
 		AgentImage: "reg.example/gpuworks-agent:v1", StateDir: "/opt/gpuworks",
 		EnginePorts: "40000-42767", IdleReturnSeconds: 60, Priority: 10000,

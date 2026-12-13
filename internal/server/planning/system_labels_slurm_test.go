@@ -18,7 +18,7 @@ func slurmStoreWithTwoEntries(t *testing.T) (st *store.Store, prod, lab *store.S
 	}
 	t.Cleanup(func() { _ = st.Close() })
 	mk := func(name string) *store.SlurmCluster {
-		c, err := st.CreateSlurmCluster(store.SlurmCluster{Name: name, ServerURL: "https://gw.example:8800", RunAs: "root",
+		c, err := st.CreateSlurmCluster(testAudit, store.SlurmCluster{Name: name, ServerURL: "https://gw.example:8800", RunAs: "root",
 			InstallDir: "/var/lib/gpuworks", ScriptDir: "/opt/gpuworks-slurm", IdleReturnSeconds: 60, PendingTimeoutSeconds: 600})
 		if err != nil {
 			t.Fatal(err)

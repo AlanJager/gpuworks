@@ -34,7 +34,7 @@ func TestProviderListAggregatesClusterConflictsStalledAndReadErrors(t *testing.T
 		t.Fatal(err)
 	}
 	pid := p.ID
-	cluster, err := rig.st.CreateKubeCluster(store.KubeCluster{
+	cluster, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{
 		Name: "ack-gpu", Namespace: "gpuworks-system", ServerURL: "https://gw.example:8800",
 		AgentImage: "reg.example/gpuworks-agent:v1", StateDir: "/opt/gpuworks",
 		EnginePorts: "40000-42767", IdleReturnSeconds: 60, Priority: 10000,

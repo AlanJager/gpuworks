@@ -138,7 +138,7 @@ func TestNewKubeImagePreferencePreservesExplicitAndHistoricalChoices(t *testing.
 func TestKubeClusterStalledIsComputedByTheServer(t *testing.T) {
 	rig := newTokenRig(t)
 	make := func(name string) store.KubeCluster {
-		c, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: name})
+		c, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: name})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -161,7 +161,7 @@ func TestKubeClusterStalledIsComputedByTheServer(t *testing.T) {
 	}
 	revoked := make("revoked")
 	age(revoked, time.Hour)
-	if err := rig.st.RevokeKubeCluster(revoked.UUID); err != nil {
+	if err := rig.st.RevokeKubeCluster(testAudit, revoked.UUID); err != nil {
 		t.Fatal(err)
 	}
 
@@ -270,7 +270,7 @@ func TestKubeClusterOperationsWhenTheCloudCannotBeAsked(t *testing.T) {
 	rig := newKubeSourceRig(t)
 	// An entry made while the cloud answered, read while it does not.
 	provider := rig.provider
-	if _, err := rig.st.CreateKubeCluster(store.KubeCluster{Name: "unsure", Namespace: "gpuworks-system", ProviderID: &provider, ProviderClusterID: "c-private"},
+	if _, err := rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "unsure", Namespace: "gpuworks-system", ProviderID: &provider, ProviderClusterID: "c-private"},
 		store.KubeClusterPool{PoolID: "np-p", LabelKey: "alibabacloud.com/nodepool-id"}); err != nil {
 		t.Fatal(err)
 	}

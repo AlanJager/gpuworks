@@ -31,10 +31,10 @@ func kubeLabelFixture(t *testing.T) kubeLabelWorld {
 	rig := newTokenRig(t)
 	world := kubeLabelWorld{rig: rig, enrolled: map[string]string{}}
 	var err error
-	if world.prod, err = rig.st.CreateKubeCluster(store.KubeCluster{Name: "prod-gpu"}); err != nil {
+	if world.prod, err = rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "prod-gpu"}); err != nil {
 		t.Fatal(err)
 	}
-	if world.lab, err = rig.st.CreateKubeCluster(store.KubeCluster{Name: "lab"}); err != nil {
+	if world.lab, err = rig.st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "lab"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []struct {
@@ -162,11 +162,11 @@ func TestKubeNodesCarryTheirPlacementAsSystemLabels(t *testing.T) {
 func TestEvaluateEligibleNodesMatchTheKubernetesCluster(t *testing.T) {
 	h, templateID := eligibleNodeFixture(t)
 	st := h.d.Store
-	prod, err := st.CreateKubeCluster(store.KubeCluster{Name: "prod-gpu"})
+	prod, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "prod-gpu"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	lab, err := st.CreateKubeCluster(store.KubeCluster{Name: "lab"})
+	lab, err := st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "lab"})
 	if err != nil {
 		t.Fatal(err)
 	}

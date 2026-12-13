@@ -11,7 +11,7 @@ import (
 
 func newSlurmCluster(t *testing.T, s *Store, name string) *SlurmCluster {
 	t.Helper()
-	c, err := s.CreateSlurmCluster(SlurmCluster{Name: name, ServerURL: "http://gw:8800", RunAs: SlurmDefaultRunAs,
+	c, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: name, ServerURL: "http://gw:8800", RunAs: SlurmDefaultRunAs,
 		InstallDir: SlurmDefaultInstallDir, ScriptDir: SlurmDefaultScriptDir,
 		IdleReturnSeconds: SlurmDefaultIdleReturnSeconds, PendingTimeoutSeconds: SlurmDefaultPendingTimeoutSeconds})
 	if err != nil {
@@ -56,7 +56,7 @@ func TestEnrollSlurmNodeIsIdempotentAndBindsTheSlurmCluster(t *testing.T) {
 	if err != nil || counts[c.ID] != (SlurmNodeCounts{Enrolled: 2}) {
 		t.Fatalf("node counts = %v, %v", counts, err)
 	}
-	if err := s.RevokeSlurmCluster(c.UUID); err != nil {
+	if err := s.RevokeSlurmCluster(testAudit, c.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, err := s.EnrollSlurmNode(c.Token, "demo", "gpu-4"); !errors.Is(err, ErrSlurmTokenUnknown) {
@@ -136,11 +136,11 @@ func TestStatusReportKeepsAnEnrolledNodesSlurmName(t *testing.T) {
 func TestSlurmClusterCreateUpdateAndDelete(t *testing.T) {
 	s := newTestStore(t)
 	c := newSlurmCluster(t, s, "hpc")
-	if _, err := s.CreateSlurmCluster(SlurmCluster{Name: "hpc"}); !errors.Is(err, ErrSlurmClusterNameTaken) {
+	if _, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "hpc"}); !errors.Is(err, ErrSlurmClusterNameTaken) {
 		t.Fatalf("duplicate name = %v", err)
 	}
 	other := newSlurmCluster(t, s, "other")
-	got, err := s.UpdateSlurmCluster(SlurmCluster{UUID: c.UUID, Name: "renamed", AccountUser: "svc", SbatchArgs: "-A ai",
+	got, err := s.UpdateSlurmCluster(testAudit, SlurmCluster{UUID: c.UUID, Name: "renamed", AccountUser: "svc", SbatchArgs: "-A ai",
 		IdleReturnSeconds: 120, PendingTimeoutSeconds: 900, ServerURL: "http://ignored", RunAs: "ignored", InstallDir: "/ignored"})
 	if err != nil {
 		t.Fatal(err)
@@ -151,10 +151,10 @@ func TestSlurmClusterCreateUpdateAndDelete(t *testing.T) {
 	if got.ServerURL != "http://gw:8800" || got.RunAs != "root" || got.InstallDir != SlurmDefaultInstallDir || got.Token != c.Token {
 		t.Fatalf("the fixed settings changed: %+v", got)
 	}
-	if _, err := s.UpdateSlurmCluster(SlurmCluster{UUID: c.UUID, Name: other.Name}); !errors.Is(err, ErrSlurmClusterNameTaken) {
+	if _, err := s.UpdateSlurmCluster(testAudit, SlurmCluster{UUID: c.UUID, Name: other.Name}); !errors.Is(err, ErrSlurmClusterNameTaken) {
 		t.Fatalf("rename onto another entry = %v", err)
 	}
-	if _, err := s.UpdateSlurmCluster(SlurmCluster{UUID: "nope", Name: "x"}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateSlurmCluster(testAudit, SlurmCluster{UUID: "nope", Name: "x"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update of a missing entry = %v", err)
 	}
 
@@ -165,13 +165,13 @@ func TestSlurmClusterCreateUpdateAndDelete(t *testing.T) {
 	if _, err := s.ReplaceSlurmGPUNodes(c.ID, []SlurmGPUNode{{Name: "gpu-1", State: "idle", GPUs: 1}}); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteSlurmCluster(c.UUID); !errors.Is(err, ErrSlurmClusterHasNodes) {
+	if err := s.DeleteSlurmCluster(testAudit, c.UUID); !errors.Is(err, ErrSlurmClusterHasNodes) {
 		t.Fatalf("delete with nodes = %v", err)
 	}
 	if err := s.DeleteNode(node.UUID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteSlurmCluster(c.UUID); err != nil {
+	if err := s.DeleteSlurmCluster(testAudit, c.UUID); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.SlurmClusterByUUID(c.UUID); !errors.Is(err, ErrNotFound) {
@@ -180,7 +180,7 @@ func TestSlurmClusterCreateUpdateAndDelete(t *testing.T) {
 	if counts, _ := s.SlurmGPUNodeCounts(); counts[c.ID] != 0 {
 		t.Fatalf("the deleted entry's node list stayed: %v", counts)
 	}
-	if err := s.DeleteSlurmCluster(c.UUID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteSlurmCluster(testAudit, c.UUID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete = %v", err)
 	}
 }
@@ -188,13 +188,13 @@ func TestSlurmClusterCreateUpdateAndDelete(t *testing.T) {
 func TestSlurmClusterFromACloudClusterIsMadeOnce(t *testing.T) {
 	s := newTestStore(t)
 	id := uint(7)
-	if _, err := s.CreateSlurmCluster(SlurmCluster{Name: "ehpc", ProviderID: &id, ProviderClusterID: "ehpc-1"}); err != nil {
+	if _, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "ehpc", ProviderID: &id, ProviderClusterID: "ehpc-1"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateSlurmCluster(SlurmCluster{Name: "again", ProviderID: &id, ProviderClusterID: "ehpc-1"}); !errors.Is(err, ErrSlurmClusterSourceTaken) {
+	if _, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "again", ProviderID: &id, ProviderClusterID: "ehpc-1"}); !errors.Is(err, ErrSlurmClusterSourceTaken) {
 		t.Fatalf("second entry for one cloud cluster = %v", err)
 	}
-	if _, err := s.CreateSlurmCluster(SlurmCluster{Name: "other", ProviderID: &id, ProviderClusterID: "ehpc-2"}); err != nil {
+	if _, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "other", ProviderID: &id, ProviderClusterID: "ehpc-2"}); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -336,7 +336,7 @@ func TestNodeSourceNamesTheSlurmClusterAndItsAccount(t *testing.T) {
 	if err := s.DB().Create(acct).Error; err != nil {
 		t.Fatal(err)
 	}
-	cloud, err := s.CreateSlurmCluster(SlurmCluster{Name: "ehpc", ProviderID: &acct.ID, ProviderClusterID: "ehpc-1"})
+	cloud, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "ehpc", ProviderID: &acct.ID, ProviderClusterID: "ehpc-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -543,11 +543,11 @@ func TestReplaceSlurmGPUNodesUpdatesOnlyTheRowsWhoseStateChanged(t *testing.T) {
 func TestSlurmClustersFromProviderReadsTheEntriesOfOneAccountWithoutTheirToken(t *testing.T) {
 	s := newTestStore(t)
 	mine, other := uint(7), uint(8)
-	a, err := s.CreateSlurmCluster(SlurmCluster{Name: "ehpc-a", ProviderID: &mine, ProviderClusterID: "ehpc-1"})
+	a, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "ehpc-a", ProviderID: &mine, ProviderClusterID: "ehpc-1"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateSlurmCluster(SlurmCluster{Name: "ehpc-b", ProviderID: &other, ProviderClusterID: "ehpc-1"}); err != nil {
+	if _, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "ehpc-b", ProviderID: &other, ProviderClusterID: "ehpc-1"}); err != nil {
 		t.Fatal(err)
 	}
 	newSlurmCluster(t, s, "by-hand")
@@ -610,7 +610,7 @@ func TestSlurmUnlistedNodeCountsAreTheRecentNodesNoListNames(t *testing.T) {
 // list no agent online can update.
 func TestSlurmClusterOnlineCountsAndLastSeen(t *testing.T) {
 	s := newTestStore(t)
-	c, err := s.CreateSlurmCluster(SlurmCluster{Name: "hpc"})
+	c, err := s.CreateSlurmCluster(testAudit, SlurmCluster{Name: "hpc"})
 	if err != nil {
 		t.Fatal(err)
 	}

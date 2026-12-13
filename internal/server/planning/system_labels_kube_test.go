@@ -17,10 +17,10 @@ func kubeStoreWithTwoClusters(t *testing.T) (st *store.Store, prod, lab *store.K
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if prod, err = st.CreateKubeCluster(store.KubeCluster{Name: "prod-gpu", Namespace: "gpuworks-system"}); err != nil {
+	if prod, err = st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "prod-gpu", Namespace: "gpuworks-system"}); err != nil {
 		t.Fatal(err)
 	}
-	if lab, err = st.CreateKubeCluster(store.KubeCluster{Name: "lab", Namespace: "gpuworks-system"}); err != nil {
+	if lab, err = st.CreateKubeCluster(testAudit, store.KubeCluster{Name: "lab", Namespace: "gpuworks-system"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, e := range []struct {

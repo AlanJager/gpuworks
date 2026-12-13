@@ -12,11 +12,11 @@ import (
 // instances, nodes of other entries and nodes of none are not.
 func TestKubeNodesWithInstances(t *testing.T) {
 	st := openKubeStore(t)
-	a, err := st.CreateKubeCluster(KubeCluster{Name: "a"})
+	a, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := st.CreateKubeCluster(KubeCluster{Name: "b"})
+	b, err := st.CreateKubeCluster(testAudit, KubeCluster{Name: "b"})
 	if err != nil {
 		t.Fatal(err)
 	}

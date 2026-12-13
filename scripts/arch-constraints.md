@@ -648,6 +648,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 收紧：节点的 SSH 凭据（设置、删除）、server 拨号地址与 server 地址、平台 SSH 密钥（导入、轮换）与 MCP 开关 7 条加上用例，209 → 202。
 收紧：效果不在核心库里的 70 条进 `auditAfterEffect`（对 agent 的 RPC、云厂商与集群、插件宿主、`server.yaml` 与 server 进程、数据目录里的文件），已移除、只回 410 的 5 条进 `auditNoEffect`，202 → 127。
 收紧：拉取设置（登录、代理、源规则与同步组的增删改与排序）14 条加上用例，127 → 113。
+收紧：Kubernetes 与 Slurm 集群条目的建、改、改节点池、吊销与删除 9 条加上用例，113 → 104。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 
