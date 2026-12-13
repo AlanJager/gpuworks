@@ -84,30 +84,30 @@ type AttachmentSpec struct {
 }
 
 // CreateNetwork validates and stores a new network.
-func (s *Service) CreateNetwork(spec NetworkSpec) (*store.Network, error) {
+func (s *Service) CreateNetwork(a store.Audit, spec NetworkSpec) (*store.Network, error) {
 	n, err := s.validNetwork(spec)
 	if err != nil {
 		return nil, err
 	}
-	return s.store.CreateNetwork(n)
+	return s.store.CreateNetwork(a, n)
 }
 
 // UpdateNetwork validates and replaces a network's fields.
-func (s *Service) UpdateNetwork(id uint, spec NetworkSpec) (*store.Network, error) {
+func (s *Service) UpdateNetwork(a store.Audit, id uint, spec NetworkSpec) (*store.Network, error) {
 	n, err := s.validNetwork(spec)
 	if err != nil {
 		return nil, err
 	}
 	n.ID = id
-	return s.store.UpdateNetwork(n)
+	return s.store.UpdateNetwork(a, n)
 }
 
 // DeleteNetwork removes a network with its attachments and test runs.
-func (s *Service) DeleteNetwork(id uint) error {
+func (s *Service) DeleteNetwork(a store.Audit, id uint) error {
 	if !s.Dedicated() {
 		return ErrDedicatedUnavailable
 	}
-	return s.store.DeleteNetwork(id)
+	return s.store.DeleteNetwork(a, id)
 }
 
 func (s *Service) validNetwork(spec NetworkSpec) (*store.Network, error) {
@@ -165,7 +165,7 @@ func validGlob(pattern string) bool {
 }
 
 // Attach attaches a network to a node or a label.
-func (s *Service) Attach(networkID uint, spec AttachmentSpec) (*store.NetworkAttachment, error) {
+func (s *Service) Attach(a store.Audit, networkID uint, spec AttachmentSpec) (*store.NetworkAttachment, error) {
 	if !s.Dedicated() {
 		return nil, ErrDedicatedUnavailable
 	}
@@ -198,7 +198,7 @@ func (s *Service) Attach(networkID uint, spec AttachmentSpec) (*store.NetworkAtt
 	default:
 		return nil, &InvalidError{Kind: InvalidTarget, Detail: "attach to exactly one of node_uuid or label_key"}
 	}
-	return s.store.CreateNetworkAttachment(att)
+	return s.store.CreateNetworkAttachment(a, att)
 }
 
 func validateAttachmentLabel(key, value string) error {
@@ -209,7 +209,7 @@ func validateAttachmentLabel(key, value string) error {
 }
 
 // UpdateLabel changes a label selector in place so resolution keeps its precedence.
-func (s *Service) UpdateLabel(networkID, attachmentID uint, key, value string) error {
+func (s *Service) UpdateLabel(a store.Audit, networkID, attachmentID uint, key, value string) error {
 	if !s.Dedicated() {
 		return ErrDedicatedUnavailable
 	}
@@ -217,7 +217,7 @@ func (s *Service) UpdateLabel(networkID, attachmentID uint, key, value string) e
 	if err := validateAttachmentLabel(key, value); err != nil {
 		return err
 	}
-	err := s.store.UpdateNetworkAttachmentLabel(networkID, attachmentID, key, value)
+	err := s.store.UpdateNetworkAttachmentLabel(a, networkID, attachmentID, key, value)
 	if errors.Is(err, store.ErrNotFound) {
 		return ErrAttachmentNotFound
 	}
@@ -228,7 +228,7 @@ func (s *Service) UpdateLabel(networkID, attachmentID uint, key, value string) e
 }
 
 // UpdateOverrides replaces a node attachment's overrides.
-func (s *Service) UpdateOverrides(networkID, attachmentID uint, o Overrides) (*store.NetworkAttachment, error) {
+func (s *Service) UpdateOverrides(a store.Audit, networkID, attachmentID uint, o Overrides) (*store.NetworkAttachment, error) {
 	if !s.Dedicated() {
 		return nil, ErrDedicatedUnavailable
 	}
@@ -255,15 +255,15 @@ func (s *Service) UpdateOverrides(networkID, attachmentID uint, o Overrides) (*s
 	if err := applyOverrides(network.Type, current, o); err != nil {
 		return nil, err
 	}
-	return s.store.UpdateNetworkAttachmentOverrides(network.ID, attachmentID, current.Interface, current.IP, store.DecodeStringList(current.HCAs))
+	return s.store.UpdateNetworkAttachmentOverrides(a, network.ID, attachmentID, current.Interface, current.IP, store.DecodeStringList(current.HCAs))
 }
 
 // Detach removes one attachment of a network.
-func (s *Service) Detach(networkID, attachmentID uint) error {
+func (s *Service) Detach(a store.Audit, networkID, attachmentID uint) error {
 	if !s.Dedicated() {
 		return ErrDedicatedUnavailable
 	}
-	if err := s.store.DeleteNetworkAttachment(networkID, attachmentID); err != nil {
+	if err := s.store.DeleteNetworkAttachment(a, networkID, attachmentID); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			return ErrAttachmentNotFound
 		}
@@ -308,19 +308,19 @@ func applyOverrides(networkType string, att *store.NetworkAttachment, o Override
 // SetManagementRolesOff replaces the roles one node's management network may
 // not carry. netplan.ErrUnknownRole rejects an unknown role; store.ErrNotFound
 // an unknown node.
-func (s *Service) SetManagementRolesOff(uuid string, off []string) error {
+func (s *Service) SetManagementRolesOff(a store.Audit, uuid string, off []string) error {
 	clean, err := netplan.CanonicalRoles(off)
 	if err != nil {
 		return err
 	}
-	return s.store.SetNodeManagementRolesOff(uuid, clean)
+	return s.store.SetNodeManagementRolesOff(a, uuid, clean)
 }
 
 // UpdateManagementRoles lets the management network of every listed node carry
 // the allowed roles and stops it carrying the denied ones, leaving each node's
 // other roles as they are; all nodes change or none does. It returns how many
 // nodes changed. A missing node is a *store.ManagementRolesNotFoundError.
-func (s *Service) UpdateManagementRoles(uuids, allow, deny []string) (int, error) {
+func (s *Service) UpdateManagementRoles(a store.Audit, uuids, allow, deny []string) (int, error) {
 	allowed, err := netplan.CanonicalRoles(allow)
 	if err != nil {
 		return 0, err
@@ -336,7 +336,7 @@ func (s *Service) UpdateManagementRoles(uuids, allow, deny []string) (int, error
 			}
 		}
 	}
-	return s.store.UpdateManagementRolesOff(uuids, func(current []string) []string {
+	return s.store.UpdateManagementRolesOff(a, uuids, func(current []string) []string {
 		off := map[string]bool{}
 		for _, role := range current {
 			off[role] = true

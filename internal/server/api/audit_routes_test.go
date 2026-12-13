@@ -469,6 +469,74 @@ var auditCases = map[string]auditCase{
 	"PATCH /api/v1/storages/settings": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		return rig.request(http.MethodPatch, "/api/v1/storages/settings", `{"reserve_free_bytes":1073741824}`), settingObject(store.SettingStoragePolicy.String())
 	}},
+	// Networks: platform data, named by name. An attachment's writes name
+	// its network; the management roles of a node name the node.
+	"POST /api/v1/networks": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		rec := rig.request(http.MethodPost, "/api/v1/networks", auditNetworkBody("store"))
+		return rec, store.AuditObject{Kind: store.AuditObjectNetwork, ID: createdID(rec), Name: "store"}
+	}},
+	"PUT /api/v1/networks/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.network(t, auditNetworkBody("store"))
+		return rig.request(http.MethodPut, "/api/v1/networks/"+id, auditNetworkBody("store-2")), store.AuditObject{Kind: store.AuditObjectNetwork, ID: id, Name: "store-2"}
+	}},
+	"DELETE /api/v1/networks/{id}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.network(t, auditNetworkBody("store"))
+		return rig.request(http.MethodDelete, "/api/v1/networks/"+id, ""), networkObject(id, "store")
+	}},
+	"POST /api/v1/networks/{id}/attachments": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		id := rig.network(t, auditNetworkBody("store"))
+		return rig.request(http.MethodPost, "/api/v1/networks/"+id+"/attachments", `{"node_uuid":"`+n.UUID+`"}`), networkObject(id, "store")
+	}},
+	"PUT /api/v1/networks/{id}/attachments/{attachmentID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		id := rig.network(t, auditNetworkBody("store"))
+		att := rig.attachment(t, id, &store.NetworkAttachment{NodeID: n.ID})
+		return rig.request(http.MethodPut, "/api/v1/networks/"+id+"/attachments/"+att, `{"interface":"eth1"}`), networkObject(id, "store")
+	}},
+	"PUT /api/v1/networks/{id}/attachments/{attachmentID}/label": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.network(t, auditNetworkBody("store"))
+		att := rig.attachment(t, id, &store.NetworkAttachment{LabelKey: "pool", LabelValue: "a"})
+		return rig.request(http.MethodPut, "/api/v1/networks/"+id+"/attachments/"+att+"/label", `{"label_key":"pool","label_value":"b"}`), networkObject(id, "store")
+	}},
+	"DELETE /api/v1/networks/{id}/attachments/{attachmentID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		id := rig.network(t, auditNetworkBody("store"))
+		att := rig.attachment(t, id, &store.NetworkAttachment{LabelKey: "pool", LabelValue: "a"})
+		return rig.request(http.MethodDelete, "/api/v1/networks/"+id+"/attachments/"+att, ""), networkObject(id, "store")
+	}},
+	"POST /api/v1/networks/{id}/attachments/batch": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		acceleratorNodes(t, &networkAPI{t: t, store: rig.st})
+		id := rig.network(t, `{"name":"npu","roles":["compute"],"type":"accelerator_rdma"}`)
+		return rig.request(http.MethodPost, "/api/v1/networks/"+id+"/attachments/batch", `{"node_uuids":["npu-1"]}`), networkObject(id, "npu")
+	}},
+	"POST /api/v1/networks/{id}/hcas": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		acceleratorNodes(t, &networkAPI{t: t, store: rig.st})
+		id := rig.network(t, `{"name":"npu","roles":["compute"],"type":"accelerator_rdma"}`)
+		if rec := rig.request(http.MethodPost, "/api/v1/networks/"+id+"/attachments/batch", `{"node_uuids":["npu-2"]}`); rec.Code != http.StatusOK {
+			t.Fatalf("attach = %d %s", rec.Code, rec.Body)
+		}
+		return rig.request(http.MethodPost, "/api/v1/networks/"+id+"/hcas", `{"op":"add","node_uuid":"npu-2","hca":"npu6"}`), networkObject(id, "npu")
+	}},
+	// The management network has no row: id 0, without a name.
+	"POST /api/v1/networks/{id}/tests": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		for uuid, ip := range map[string]string{"mgmt-a": "172.25.0.11", "mgmt-b": "172.25.0.12"} {
+			if _, err := rig.st.RegisterNode(uuid, store.HashToken(uuid), uuid); err != nil {
+				t.Fatal(err)
+			}
+			if err := rig.st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: testManagement(ip)}); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return rig.request(http.MethodPost, "/api/v1/networks/0/tests", `{"scope":"all"}`), store.AuditObject{Kind: store.AuditObjectNetwork, ID: "0"}
+	}},
+	"PUT /api/v1/nodes/{uuid}/management-roles": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		return rig.request(http.MethodPut, "/api/v1/nodes/"+n.UUID+"/management-roles", `{"roles_off":["compute"]}`), nodeObject(n)
+	}},
+	"PATCH /api/v1/nodes/management-roles": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		n := rig.registeredNode(t)
+		return rig.request(http.MethodPatch, "/api/v1/nodes/management-roles", `{"node_uuids":["`+n.UUID+`"],"deny":["compute"]}`), nodeObject(n)
+	}},
 	"DELETE /api/v1/users/{id}/identities/{identityID}": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
 		u := rig.member("carol")
 		link, err := rig.st.LinkIdentity(testAudit, u.ID, "acme", auditSentinel)
@@ -683,8 +751,14 @@ func (r *auditRig) node(t *testing.T) *store.Node {
 	return n
 }
 
+// nodeObject is n as its events name it: its display name, or its hostname
+// until it has one.
 func nodeObject(n *store.Node) store.AuditObject {
-	return store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: n.Name}
+	name := n.Name
+	if name == "" {
+		name = n.Hostname
+	}
+	return store.AuditObject{Kind: store.AuditObjectNode, ID: n.UUID, Name: name}
 }
 
 // createdID is the id of the item a create answered, as text: top-level
@@ -851,4 +925,38 @@ func (r *auditRig) registeredNode(t *testing.T) *store.Node {
 		t.Fatal(err)
 	}
 	return n
+}
+
+func auditNetworkBody(name string) string {
+	return `{"name":"` + name + `","roles":["storage_sync"],"type":"host_ethernet","cidr":"172.25.0.0/24"}`
+}
+
+// network creates a network through the API and returns its id.
+func (r *auditRig) network(t *testing.T, body string) string {
+	rec := r.request(http.MethodPost, "/api/v1/networks", body)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create = %d %s", rec.Code, rec.Body)
+	}
+	return createdID(rec)
+}
+
+// attachment attaches network id as att says and returns the attachment's id.
+func (r *auditRig) attachment(t *testing.T, id string, att *store.NetworkAttachment) string {
+	n, err := strconv.ParseUint(id, 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	att.NetworkID = uint(n)
+	if att.HCAs == "" {
+		att.HCAs = "[]"
+	}
+	out, err := r.st.CreateNetworkAttachment(testAudit, att)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprint(out.ID)
+}
+
+func networkObject(id, name string) store.AuditObject {
+	return store.AuditObject{Kind: store.AuditObjectNetwork, ID: id, Name: name}
 }

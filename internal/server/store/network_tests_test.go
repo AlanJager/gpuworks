@@ -17,7 +17,7 @@ func TestRecentNetworkCardTestRuns(t *testing.T) {
 	since := time.Now().UTC().Add(-time.Hour)
 	var first, second uint
 	for i, kind := range []string{"card_matrix", "card_ping", "tcp", "rdma_tool", "card_matrix"} {
-		run, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: 0, Kind: kind})
+		run, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: 0, Kind: kind})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -35,7 +35,7 @@ func TestRecentNetworkCardTestRuns(t *testing.T) {
 			second = run.ID
 		}
 	}
-	if _, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: 0, Kind: "card_ping"}); err != nil {
+	if _, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: 0, Kind: "card_ping"}); err != nil {
 		t.Fatal(err)
 	}
 	got, err := s.RecentNetworkCardTestRuns(0, since)
@@ -51,7 +51,7 @@ func TestNetworkTestRunKeepsRecentCardRunsSeparately(t *testing.T) {
 	s := newTestStore(t)
 	finish := func(kind string) uint {
 		t.Helper()
-		run, err := s.StartNetworkTestRun(&NetworkTestRun{Kind: kind})
+		run, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{Kind: kind})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -85,21 +85,21 @@ func TestNetworkTestRunKeepsRecentCardRunsSeparately(t *testing.T) {
 
 func TestNetworkTestRunLifecycle(t *testing.T) {
 	s := newTestStore(t)
-	n, err := s.CreateNetwork(&Network{Name: "lan", Type: "ethernet", Roles: `["storage_sync"]`})
+	n, err := s.CreateNetwork(testAudit, &Network{Name: "lan", Type: "ethernet", Roles: `["storage_sync"]`})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if _, err := s.LatestNetworkTestRun(n.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("latest without runs err = %v", err)
 	}
-	if _, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: 999}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: 999}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("start on missing network err = %v", err)
 	}
-	run, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: n.ID, Scope: "all", NodeCount: 3, Bandwidth: true})
+	run, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: n.ID, Scope: "all", NodeCount: 3, Bandwidth: true})
 	if err != nil || run.Status != NetworkTestRunning || run.StartedAt.IsZero() {
 		t.Fatalf("start = %+v, %v", run, err)
 	}
-	if _, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: n.ID}); !errors.Is(err, ErrNetworkTestRunning) {
+	if _, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: n.ID}); !errors.Is(err, ErrNetworkTestRunning) {
 		t.Fatalf("concurrent start err = %v", err)
 	}
 	if err := s.FinishNetworkTestRun(run.ID, `[{"source_uuid":"a"}]`, 6, 5); err != nil {
@@ -112,7 +112,7 @@ func TestNetworkTestRunLifecycle(t *testing.T) {
 
 	// Only the newest runs are kept.
 	for i := 0; i < networkTestKeep+3; i++ {
-		r, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: n.ID})
+		r, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: n.ID})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -127,7 +127,7 @@ func TestNetworkTestRunLifecycle(t *testing.T) {
 	}
 
 	// A run the server lost by restarting stops blocking new runs.
-	lost, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: n.ID})
+	lost, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: n.ID})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -135,7 +135,7 @@ func TestNetworkTestRunLifecycle(t *testing.T) {
 	if latest, _ := s.LatestNetworkTestRun(n.ID); latest.Status != NetworkTestInterrupted {
 		t.Fatalf("stale run status = %s", latest.Status)
 	}
-	if _, err := s.StartNetworkTestRun(&NetworkTestRun{NetworkID: n.ID}); err != nil {
+	if _, err := s.StartNetworkTestRun(testAudit, &NetworkTestRun{NetworkID: n.ID}); err != nil {
 		t.Fatalf("start after stale run: %v", err)
 	}
 	var stale NetworkTestRun
@@ -144,7 +144,7 @@ func TestNetworkTestRunLifecycle(t *testing.T) {
 		t.Fatalf("stale row = %+v", stale)
 	}
 
-	if err := s.DeleteNetwork(n.ID); err != nil {
+	if err := s.DeleteNetwork(testAudit, n.ID); err != nil {
 		t.Fatal(err)
 	}
 	s.db.Model(&NetworkTestRun{}).Count(&count)

@@ -65,11 +65,11 @@ func networkTestStore(t *testing.T, name string) (*store.Store, *store.Network) 
 			t.Fatal(err)
 		}
 	}
-	lan, err := st.CreateNetwork(&store.Network{Name: "lan", Type: netplan.TypeHostEthernet, CIDR: "10.30.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
+	lan, err := st.CreateNetwork(testAudit, &store.Network{Name: "lan", Type: netplan.TypeHostEthernet, CIDR: "10.30.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: lan.ID, LabelKey: "rack", LabelValue: "r1"}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: lan.ID, LabelKey: "rack", LabelValue: "r1"}); err != nil {
 		t.Fatal(err)
 	}
 	return st, lan
@@ -101,7 +101,7 @@ func TestControllerRunsRequestedNetworkTests(t *testing.T) {
 	go c.Run(ctx)
 	time.Sleep(50 * time.Millisecond) // let Run subscribe before the request is published
 
-	if _, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: lan.ID, Scope: "all", Bandwidth: true, Seconds: 1, Nodes: `["n1","n2","n3"]`, NodeCount: 3}); err != nil {
+	if _, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: lan.ID, Scope: "all", Bandwidth: true, Seconds: 1, Nodes: `["n1","n2","n3"]`, NodeCount: 3}); err != nil {
 		t.Fatal(err)
 	}
 	run := waitNetworkTest(t, st, lan.ID)
@@ -174,7 +174,7 @@ func TestStoppingTheControllerCancelsARunningNetworkTestAndWaitsForIt(t *testing
 	go func() { defer close(stopped); c.Run(ctx) }()
 	time.Sleep(50 * time.Millisecond) // let Run subscribe before the request is published
 
-	started, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: lan.ID, Scope: "all", Seconds: 1, Nodes: `["n1","n2"]`, NodeCount: 2})
+	started, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: lan.ID, Scope: "all", Seconds: 1, Nodes: `["n1","n2"]`, NodeCount: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -219,7 +219,7 @@ func TestStoppingTheControllerCancelsARunningNetworkTestAndWaitsForIt(t *testing
 func TestControllerAbandonsNetworkTestsWithoutNodeRPC(t *testing.T) {
 	st, lan := networkTestStore(t, "controller_network_test_no_rpc")
 	// A run left over from a previous process is closed when Run starts.
-	stale, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: lan.ID, Nodes: `["n1","n2"]`})
+	stale, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: lan.ID, Nodes: `["n1","n2"]`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,7 +238,7 @@ func TestControllerAbandonsNetworkTestsWithoutNodeRPC(t *testing.T) {
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
-	if _, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: lan.ID, Nodes: `["n1","n2"]`}); err != nil {
+	if _, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: lan.ID, Nodes: `["n1","n2"]`}); err != nil {
 		t.Fatal(err)
 	}
 	if run := waitNetworkTest(t, st, lan.ID); run.Status != store.NetworkTestInterrupted || run.FinishedAt == nil {
@@ -289,8 +289,8 @@ func TestRDMAToolEndpointsCarryRailsAndGaps(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ib, _ := st.CreateNetwork(&store.Network{Name: "ib", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "ib"}); err != nil {
+	ib, _ := st.CreateNetwork(testAudit, &store.Network{Name: "ib", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "ib"}); err != nil {
 		t.Fatal(err)
 	}
 	c := New(st, &distributedTestHub{online: map[string]bool{"with-tool": true, "no-tool": true, "no-ports": true}, updates: map[string][]proto.StateUpdate{}}, nil)
@@ -337,9 +337,9 @@ func TestManagementNetworkTestEndpoints(t *testing.T) {
 		}
 	}
 	// A dedicated network takes every role from m1's management network.
-	all, _ := st.CreateNetwork(&store.Network{Name: "all", Type: netplan.TypeHostEthernet, CIDR: "172.25.0.0/24", Roles: store.EncodeStringList(netplan.Roles)})
+	all, _ := st.CreateNetwork(testAudit, &store.Network{Name: "all", Type: netplan.TypeHostEthernet, CIDR: "172.25.0.0/24", Roles: store.EncodeStringList(netplan.Roles)})
 	m1, _ := st.NodeByUUID("m1")
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: all.ID, NodeID: m1.ID}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: all.ID, NodeID: m1.ID}); err != nil {
 		t.Fatal(err)
 	}
 	c := New(st, &distributedTestHub{online: map[string]bool{"m1": true, "m2": true, "old": true}, updates: map[string][]proto.StateUpdate{}}, nil)
@@ -380,8 +380,8 @@ func TestRingEndpointsRunInNameOrder(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	roce, _ := st.CreateNetwork(&store.Network{Name: "roce", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: roce.ID, LabelKey: "pool", LabelValue: "roce"}); err != nil {
+	roce, _ := st.CreateNetwork(testAudit, &store.Network{Name: "roce", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: roce.ID, LabelKey: "pool", LabelValue: "roce"}); err != nil {
 		t.Fatal(err)
 	}
 	c := New(st, &distributedTestHub{online: map[string]bool{"u0": true, "u1": true, "u2": true}, updates: map[string][]proto.StateUpdate{}}, nil)
@@ -440,7 +440,7 @@ func TestControllerRunsACardMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	network, err := st.CreateNetwork(&store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	network, err := st.CreateNetwork(testAudit, &store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -465,7 +465,7 @@ func TestControllerRunsACardMatrix(t *testing.T) {
 		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -475,7 +475,7 @@ func TestControllerRunsACardMatrix(t *testing.T) {
 	go c.Run(ctx)
 	time.Sleep(50 * time.Millisecond) // let Run subscribe before the request is published
 
-	if _, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: network.ID, Kind: nettest.ModeCardMatrix, Pattern: nettest.PatternMesh, Scope: "all", Nodes: `["h31","h32"]`, NodeCount: 2}); err != nil {
+	if _, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: network.ID, Kind: nettest.ModeCardMatrix, Pattern: nettest.PatternMesh, Scope: "all", Nodes: `["h31","h32"]`, NodeCount: 2}); err != nil {
 		t.Fatal(err)
 	}
 	run := waitNetworkTest(t, st, network.ID)

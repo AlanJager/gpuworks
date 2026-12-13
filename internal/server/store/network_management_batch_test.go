@@ -36,14 +36,14 @@ func TestUpdateManagementRolesOffWritesOnlyChangedNodes(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := s.SetNodeManagementRolesOff("b", []string{"compute"}); err != nil {
+	if err := s.SetNodeManagementRolesOff(testAudit, "b", []string{"compute"}); err != nil {
 		t.Fatal(err)
 	}
 	sub := s.Bus.Subscribe(16, "node")
 	defer sub.Close()
 
 	// b already has the role off; a gains it; c is not named. a is named twice.
-	n, err := s.UpdateManagementRolesOff([]string{"a", "b", "a"}, addRole("compute"))
+	n, err := s.UpdateManagementRolesOff(testAudit, []string{"a", "b", "a"}, addRole("compute"))
 	if err != nil || n != 1 {
 		t.Fatalf("updated %d, %v", n, err)
 	}
@@ -71,11 +71,11 @@ func TestUpdateManagementRolesOffWritesOnlyChangedNodes(t *testing.T) {
 	}
 
 	// The same set in another order is not a change.
-	if err := s.SetNodeManagementRolesOff("a", []string{"serving", "compute"}); err != nil {
+	if err := s.SetNodeManagementRolesOff(testAudit, "a", []string{"serving", "compute"}); err != nil {
 		t.Fatal(err)
 	}
 	reorder := func([]string) []string { return []string{"compute", "serving"} }
-	if n, err := s.UpdateManagementRolesOff([]string{"a"}, reorder); err != nil || n != 0 {
+	if n, err := s.UpdateManagementRolesOff(testAudit, []string{"a"}, reorder); err != nil || n != 0 {
 		t.Fatalf("reorder updated %d, %v", n, err)
 	}
 }
@@ -85,7 +85,7 @@ func TestUpdateManagementRolesOffIsAllOrNothing(t *testing.T) {
 	if _, err := s.RegisterNode("a", HashToken("a"), "a"); err != nil {
 		t.Fatal(err)
 	}
-	_, err := s.UpdateManagementRolesOff([]string{"a", "gone"}, addRole("serving"))
+	_, err := s.UpdateManagementRolesOff(testAudit, []string{"a", "gone"}, addRole("serving"))
 	var missing *ManagementRolesNotFoundError
 	if !errors.As(err, &missing) || missing.UUID != "gone" || !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v", err)
@@ -93,7 +93,7 @@ func TestUpdateManagementRolesOffIsAllOrNothing(t *testing.T) {
 	if got := managementRolesOf(t, s, "a"); len(got) != 0 {
 		t.Fatalf("a changed although the batch failed: %v", got)
 	}
-	if err := s.SetNodeManagementRolesOff("gone", nil); !errors.Is(err, ErrNotFound) {
+	if err := s.SetNodeManagementRolesOff(testAudit, "gone", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("single missing node err = %v", err)
 	}
 }

@@ -199,7 +199,7 @@ func (a *apiHandlers) createNetwork(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	created, err := a.networks().CreateNetwork(spec)
+	created, err := a.networks().CreateNetwork(a.audit(r), spec)
 	if err != nil {
 		writeNetworkErr(w, err)
 		return
@@ -213,7 +213,7 @@ func (a *apiHandlers) updateNetwork(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	id := parseUint(chi.URLParam(r, "id"))
-	if _, err := a.networks().UpdateNetwork(id, spec); err != nil {
+	if _, err := a.networks().UpdateNetwork(a.audit(r), id, spec); err != nil {
 		writeNetworkErr(w, err)
 		return
 	}
@@ -221,7 +221,7 @@ func (a *apiHandlers) updateNetwork(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteNetwork(w http.ResponseWriter, r *http.Request) {
-	if err := a.networks().DeleteNetwork(parseUint(chi.URLParam(r, "id"))); err != nil {
+	if err := a.networks().DeleteNetwork(a.audit(r), parseUint(chi.URLParam(r, "id"))); err != nil {
 		writeNetworkErr(w, err)
 		return
 	}

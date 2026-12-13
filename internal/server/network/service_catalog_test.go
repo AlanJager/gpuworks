@@ -14,7 +14,7 @@ func TestManagementOnlyCatalogIgnoresDeclaredNetworks(t *testing.T) {
 	// A dedicated network row exists in the store, but ManagementOnly must
 	// never surface it.
 	setup := New(st, StoreCatalog{Store: st})
-	dedicated, err := setup.CreateNetwork(NetworkSpec{
+	dedicated, err := setup.CreateNetwork(testAudit, NetworkSpec{
 		Name: "dedicated", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, CIDR: "10.50.0.0/24",
 	})
 	if err != nil {
@@ -24,7 +24,7 @@ func TestManagementOnlyCatalogIgnoresDeclaredNetworks(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if _, err := setup.Attach(dedicated.ID, AttachmentSpec{NodeUUID: n.UUID}); err != nil {
+	if _, err := setup.Attach(testAudit, dedicated.ID, AttachmentSpec{NodeUUID: n.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 	reportInventory(t, st, n.UUID, proto.NetInventory{
@@ -78,30 +78,30 @@ func TestManagementOnlyCatalogIgnoresDeclaredNetworks(t *testing.T) {
 	}
 
 	// Every write to declared networks is rejected.
-	if _, err := svc.CreateNetwork(NetworkSpec{Name: "x", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet}); !errors.Is(err, ErrDedicatedUnavailable) {
+	if _, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "x", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet}); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("create err = %+v", err)
 	}
-	if _, err := svc.UpdateNetwork(dedicated.ID, NetworkSpec{Name: "x", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet}); !errors.Is(err, ErrDedicatedUnavailable) {
+	if _, err := svc.UpdateNetwork(testAudit, dedicated.ID, NetworkSpec{Name: "x", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet}); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("update err = %+v", err)
 	}
-	if err := svc.DeleteNetwork(dedicated.ID); !errors.Is(err, ErrDedicatedUnavailable) {
+	if err := svc.DeleteNetwork(testAudit, dedicated.ID); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("delete err = %+v", err)
 	}
-	if _, err := svc.Attach(dedicated.ID, AttachmentSpec{NodeUUID: second.UUID}); !errors.Is(err, ErrDedicatedUnavailable) {
+	if _, err := svc.Attach(testAudit, dedicated.ID, AttachmentSpec{NodeUUID: second.UUID}); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("attach err = %+v", err)
 	}
-	if _, err := svc.UpdateOverrides(dedicated.ID, 1, Overrides{}); !errors.Is(err, ErrDedicatedUnavailable) {
+	if _, err := svc.UpdateOverrides(testAudit, dedicated.ID, 1, Overrides{}); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("update overrides err = %+v", err)
 	}
-	if err := svc.Detach(dedicated.ID, 1); !errors.Is(err, ErrDedicatedUnavailable) {
+	if err := svc.Detach(testAudit, dedicated.ID, 1); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("detach err = %+v", err)
 	}
 
 	// Management roles still work: they are node-side state, not catalog rows.
-	if err := svc.SetManagementRolesOff(n.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(testAudit, n.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
-	if changed, err := svc.UpdateManagementRoles([]string{n.UUID}, nil, []string{netplan.RoleCompute}); err != nil || changed != 1 {
+	if changed, err := svc.UpdateManagementRoles(testAudit, []string{n.UUID}, nil, []string{netplan.RoleCompute}); err != nil || changed != 1 {
 		t.Fatalf("update roles = %d, %+v", changed, err)
 	}
 }

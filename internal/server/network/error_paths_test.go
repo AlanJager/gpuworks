@@ -40,14 +40,14 @@ func TestValidGlobRejectsAPatternPathMatchCannotParse(t *testing.T) {
 	}
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	_, err := svc.CreateNetwork(NetworkSpec{Name: "n", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, Interface: badPattern})
+	_, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "n", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, Interface: badPattern})
 	assertInvalid(t, err, InvalidSelector, "interface", badPattern)
 }
 
 func TestApplyOverridesSkipsBlankHCAs(t *testing.T) {
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	rdma, err := svc.CreateNetwork(NetworkSpec{Name: "rdma-blank", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
+	rdma, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "rdma-blank", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
 	if err != nil {
 		t.Fatalf("create network: %+v", err)
 	}
@@ -55,7 +55,7 @@ func TestApplyOverridesSkipsBlankHCAs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	att, err := svc.Attach(rdma.ID, AttachmentSpec{NodeUUID: node.UUID, Overrides: Overrides{HCAs: []string{"  ", "mlx5_0", ""}}})
+	att, err := svc.Attach(testAudit, rdma.ID, AttachmentSpec{NodeUUID: node.UUID, Overrides: Overrides{HCAs: []string{"  ", "mlx5_0", ""}}})
 	if err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
@@ -67,7 +67,7 @@ func TestApplyOverridesSkipsBlankHCAs(t *testing.T) {
 func TestUpdateOverridesUnknownNetwork(t *testing.T) {
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	if _, err := svc.UpdateOverrides(999999, 1, Overrides{}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := svc.UpdateOverrides(testAudit, 999999, 1, Overrides{}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("err = %+v, want ErrNotFound", err)
 	}
 }

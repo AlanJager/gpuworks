@@ -37,7 +37,7 @@ func TestStoragePathViaService(t *testing.T) {
 		t.Fatalf("management path = %+v, %v", p, err)
 	}
 
-	storageNet, err := svc.CreateNetwork(NetworkSpec{
+	storageNet, err := svc.CreateNetwork(testAudit, NetworkSpec{
 		Name: "storage", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet, CIDR: "10.30.0.0/16",
 	})
 	if err != nil {
@@ -45,7 +45,7 @@ func TestStoragePathViaService(t *testing.T) {
 	}
 	var attA *store.NetworkAttachment
 	for _, uuid := range []string{"uuid-a", "uuid-b"} {
-		att, err := svc.Attach(storageNet.ID, AttachmentSpec{NodeUUID: uuid})
+		att, err := svc.Attach(testAudit, storageNet.ID, AttachmentSpec{NodeUUID: uuid})
 		if err != nil {
 			t.Fatalf("attach %s: %+v", uuid, err)
 		}
@@ -57,7 +57,7 @@ func TestStoragePathViaService(t *testing.T) {
 		t.Fatalf("storage path = %+v, %v", p, err)
 	}
 
-	if _, err := svc.UpdateOverrides(storageNet.ID, attA.ID, Overrides{Interface: "ens3f0", IP: "fd00::15"}); err != nil {
+	if _, err := svc.UpdateOverrides(testAudit, storageNet.ID, attA.ID, Overrides{Interface: "ens3f0", IP: "fd00::15"}); err != nil {
 		t.Fatalf("override: %+v", err)
 	}
 	if p, err = svc.StoragePath(a.ID, b.ID); err != nil || p.SourceIP != "fd00::15" || p.TargetIP != "10.30.1.16" {
@@ -78,7 +78,7 @@ func TestStoragePathViaService(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register d: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff("uuid-c", []string{netplan.RoleStorageSync}); err != nil {
+	if err := svc.SetManagementRolesOff(testAudit, "uuid-c", []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	if _, err := svc.StoragePath(c.ID, d.ID); !errors.Is(err, netplan.ErrNoStoragePath) {
@@ -100,13 +100,13 @@ func TestServingEndpointsAndServingIP(t *testing.T) {
 	reportInventory(t, st, withToken.UUID, proto.NetInventory{
 		Interfaces: []proto.NetInterface{{Name: "eth1", Addrs: []string{"10.40.0.5/24"}}},
 	})
-	svcNet, err := svc.CreateNetwork(NetworkSpec{
+	svcNet, err := svc.CreateNetwork(testAudit, NetworkSpec{
 		Name: "svc", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, CIDR: "10.40.0.0/24",
 	})
 	if err != nil {
 		t.Fatalf("create serving network: %+v", err)
 	}
-	if _, err := svc.Attach(svcNet.ID, AttachmentSpec{NodeUUID: withToken.UUID}); err != nil {
+	if _, err := svc.Attach(testAudit, svcNet.ID, AttachmentSpec{NodeUUID: withToken.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 
@@ -156,7 +156,7 @@ func TestServingEndpointsAndServingIP(t *testing.T) {
 	reportInventory(t, st, noToken.UUID, proto.NetInventory{
 		Interfaces: []proto.NetInterface{{Name: "eth2", Addrs: []string{"10.40.0.9/24"}}},
 	})
-	if _, err := svc.Attach(svcNet.ID, AttachmentSpec{NodeUUID: noToken.UUID}); err != nil {
+	if _, err := svc.Attach(testAudit, svcNet.ID, AttachmentSpec{NodeUUID: noToken.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 	eps, err = svc.ServingEndpoints()
@@ -185,7 +185,7 @@ func TestCanServe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(n1.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(testAudit, n1.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	reloaded, err := st.NodeByUUID(n1.UUID)
@@ -200,14 +200,14 @@ func TestCanServe(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(n2.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(testAudit, n2.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
-	svcNet, err := svc.CreateNetwork(NetworkSpec{Name: "own-serving", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet})
+	svcNet, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "own-serving", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatalf("create network: %+v", err)
 	}
-	if _, err := svc.Attach(svcNet.ID, AttachmentSpec{NodeUUID: n2.UUID}); err != nil {
+	if _, err := svc.Attach(testAudit, svcNet.ID, AttachmentSpec{NodeUUID: n2.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 	reloaded2, err := st.NodeByUUID(n2.UUID)
@@ -241,12 +241,12 @@ func TestComputeGroupSharedRDMANetwork(t *testing.T) {
 			RDMAPorts: []proto.RDMAPort{{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "InfiniBand"}},
 		})
 	}
-	rdmaNet, err := svc.CreateNetwork(NetworkSpec{Name: "ib-a", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
+	rdmaNet, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "ib-a", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
 	if err != nil {
 		t.Fatalf("create network: %+v", err)
 	}
 	for _, uuid := range []string{p.UUID, q.UUID} {
-		if _, err := svc.Attach(rdmaNet.ID, AttachmentSpec{NodeUUID: uuid}); err != nil {
+		if _, err := svc.Attach(testAudit, rdmaNet.ID, AttachmentSpec{NodeUUID: uuid}); err != nil {
 			t.Fatalf("attach %s: %+v", uuid, err)
 		}
 	}
@@ -303,7 +303,7 @@ func TestComputeGroupErrorWhenRoleOffAndNoNetwork(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	if err := svc.SetManagementRolesOff(r.UUID, []string{netplan.RoleCompute}); err != nil {
+	if err := svc.SetManagementRolesOff(testAudit, r.UUID, []string{netplan.RoleCompute}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
 	reportInventory(t, st, s2.UUID, proto.NetInventory{
@@ -347,11 +347,11 @@ func TestEndpoints(t *testing.T) {
 		t.Fatalf("management endpoints = %+v", mgmtEndpoints)
 	}
 
-	computeNet, err := svc.CreateNetwork(NetworkSpec{Name: "compute", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet})
+	computeNet, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "compute", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatalf("create network: %+v", err)
 	}
-	if _, err := svc.Attach(computeNet.ID, AttachmentSpec{NodeUUID: withMgmt.UUID}); err != nil {
+	if _, err := svc.Attach(testAudit, computeNet.ID, AttachmentSpec{NodeUUID: withMgmt.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 	withMgmtReloaded, _ = st.NodeByUUID(withMgmt.UUID)
@@ -372,11 +372,11 @@ func TestStateResolveNodeNetworksHappyPath(t *testing.T) {
 	if err != nil {
 		t.Fatalf("register: %+v", err)
 	}
-	net, err := svc.CreateNetwork(NetworkSpec{Name: "happy", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet})
+	net, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "happy", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatalf("create network: %+v", err)
 	}
-	if _, err := svc.Attach(net.ID, AttachmentSpec{NodeUUID: n.UUID}); err != nil {
+	if _, err := svc.Attach(testAudit, net.ID, AttachmentSpec{NodeUUID: n.UUID}); err != nil {
 		t.Fatalf("attach: %+v", err)
 	}
 

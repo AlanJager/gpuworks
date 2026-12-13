@@ -31,16 +31,16 @@ func TestAcceleratorNetworkCarriesComputeTrafficOnly(t *testing.T) {
 		{netplan.RoleStorageSync},
 		{netplan.RoleCompute, netplan.RoleServing},
 	} {
-		_, err := svc.CreateNetwork(NetworkSpec{Name: "npu", Roles: roles, Type: netplan.TypeAcceleratorRDMA})
+		_, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "npu", Roles: roles, Type: netplan.TypeAcceleratorRDMA})
 		want := roles[len(roles)-1]
 		assertInvalid(t, err, InvalidTypeRole, netplan.TypeAcceleratorRDMA, want)
 	}
 	// Like a host RDMA network it takes no interface glob, only a CIDR for
 	// the bootstrap.
-	_, err := svc.CreateNetwork(NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA, Interface: "eth*"})
+	_, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA, Interface: "eth*"})
 	assertInvalid(t, err, InvalidSelector, "interface", "eth*")
 
-	n, err := svc.CreateNetwork(NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA, CIDR: "10.0.0.9/24"})
+	n, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA, CIDR: "10.0.0.9/24"})
 	if err != nil {
 		t.Fatalf("create: %+v", err)
 	}
@@ -48,18 +48,18 @@ func TestAcceleratorNetworkCarriesComputeTrafficOnly(t *testing.T) {
 		t.Fatalf("stored network = %+v", n)
 	}
 	// Changing an existing network to the type is held to the same rule.
-	eth, err := svc.CreateNetwork(NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
+	eth, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.UpdateNetwork(eth.ID, NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeAcceleratorRDMA})
+	_, err = svc.UpdateNetwork(testAudit, eth.ID, NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeAcceleratorRDMA})
 	assertInvalid(t, err, InvalidTypeRole, netplan.TypeAcceleratorRDMA, netplan.RoleStorageSync)
 }
 
 func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	n, err := svc.CreateNetwork(NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA})
+	n, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "npu", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeAcceleratorRDMA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 			t.Fatal(err)
 		}
 		reportInventory(t, st, uuid, acceleratorInventory(mgmt, 3, 4, 5))
-		if _, err := svc.Attach(n.ID, AttachmentSpec{NodeUUID: uuid}); err != nil {
+		if _, err := svc.Attach(testAudit, n.ID, AttachmentSpec{NodeUUID: uuid}); err != nil {
 			t.Fatalf("attach %s: %+v", uuid, err)
 		}
 	}
@@ -92,7 +92,7 @@ func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 	}
 
 	// Removing a card without naming a node removes it everywhere.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCARemove, HCA: "npu5"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCARemove, HCA: "npu5"}); err != nil {
 		t.Fatalf("remove: %+v", err)
 	}
 	for _, uuid := range []string{"node-a", "node-b"} {
@@ -100,7 +100,7 @@ func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 			t.Fatalf("%s rails after remove = %v pinned=%v", uuid, got, pinned)
 		}
 	}
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: "npu5"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: "npu5"}); err != nil {
 		t.Fatalf("add: %+v", err)
 	}
 	if got, _ := rails("node-a"); !reflect.DeepEqual(got, []string{"npu3", "npu4", "npu5"}) {
@@ -109,11 +109,11 @@ func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 	// A card the node does not have, a host RDMA device, and a prefix of a
 	// card name are all refused.
 	for _, hca := range []string{"npu9", "rocep61s0f0", "rocep61s0f0:1", "npu"} {
-		if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: hca}); !errors.Is(err, ErrHCANotOnNode) {
+		if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: hca}); !errors.Is(err, ErrHCANotOnNode) {
 			t.Errorf("add %q: err = %v, want ErrHCANotOnNode", hca, err)
 		}
 	}
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-b"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-b"}); err != nil {
 		t.Fatalf("reset: %+v", err)
 	}
 	if got, pinned := rails("node-b"); !reflect.DeepEqual(got, []string{"npu3", "npu4", "npu5"}) || pinned {
@@ -121,10 +121,10 @@ func TestAcceleratorNetworkRailsArePinnedByCard(t *testing.T) {
 	}
 	// An attachment may pin cards from the start; a card name on a host
 	// Ethernet network is still refused.
-	eth, err := svc.CreateNetwork(NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
+	eth, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = svc.Attach(eth.ID, AttachmentSpec{NodeUUID: "node-a", Overrides: Overrides{HCAs: []string{"npu3"}}})
+	_, err = svc.Attach(testAudit, eth.ID, AttachmentSpec{NodeUUID: "node-a", Overrides: Overrides{HCAs: []string{"npu3"}}})
 	assertInvalid(t, err, InvalidOverride, "hcas", "npu3")
 }

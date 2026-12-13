@@ -20,62 +20,62 @@ func TestNetworkCRUDAndAttachments(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ib, err := s.CreateNetwork(&Network{Name: "ib-a", Type: "rdma", Roles: EncodeStringList([]string{"compute"}), CIDR: "10.20.0.0/16"})
+	ib, err := s.CreateNetwork(testAudit, &Network{Name: "ib-a", Type: "rdma", Roles: EncodeStringList([]string{"compute"}), CIDR: "10.20.0.0/16"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateNetwork(&Network{Name: "IB-A", Type: "ethernet"}); !errors.Is(err, ErrNetworkNameTaken) {
+	if _, err := s.CreateNetwork(testAudit, &Network{Name: "IB-A", Type: "ethernet"}); !errors.Is(err, ErrNetworkNameTaken) {
 		t.Fatalf("duplicate name (case-insensitive) err = %v", err)
 	}
-	other, err := s.CreateNetwork(&Network{Name: "storage", Type: "ethernet", Roles: "[]"})
+	other, err := s.CreateNetwork(testAudit, &Network{Name: "storage", Type: "ethernet", Roles: "[]"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	other.Name = "ib-a"
-	if _, err := s.UpdateNetwork(other); !errors.Is(err, ErrNetworkNameTaken) {
+	if _, err := s.UpdateNetwork(testAudit, other); !errors.Is(err, ErrNetworkNameTaken) {
 		t.Fatalf("rename onto existing err = %v", err)
 	}
 	ib.Description, ib.CIDR = "fabric A", "10.20.0.0/16"
-	updated, err := s.UpdateNetwork(ib)
+	updated, err := s.UpdateNetwork(testAudit, ib)
 	if err != nil || updated.Description != "fabric A" || updated.CIDR != "10.20.0.0/16" || updated.Name != "ib-a" {
 		t.Fatalf("update = %#v, %v", updated, err)
 	}
-	if _, err := s.UpdateNetwork(&Network{ID: 999, Name: "x"}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateNetwork(testAudit, &Network{ID: 999, Name: "x"}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("update missing err = %v", err)
 	}
 
-	byLabel, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "h20-a"})
+	byLabel, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "h20-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "h20-a"}); !errors.Is(err, ErrNetworkAttachmentExists) {
+	if _, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "h20-a"}); !errors.Is(err, ErrNetworkAttachmentExists) {
 		t.Fatalf("duplicate label attachment err = %v", err)
 	}
-	byNode, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID, HCAs: "[]"})
+	byNode, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID, HCAs: "[]"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); !errors.Is(err, ErrNetworkAttachmentExists) {
+	if _, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); !errors.Is(err, ErrNetworkAttachmentExists) {
 		t.Fatalf("duplicate node attachment err = %v", err)
 	}
-	if _, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: 999, NodeID: node.ID}); !errors.Is(err, ErrNotFound) {
+	if _, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: 999, NodeID: node.ID}); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("attach to missing network err = %v", err)
 	}
-	if _, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: other.ID, NodeID: node.ID}); err != nil {
+	if _, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: other.ID, NodeID: node.ID}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := s.UpdateNetworkAttachmentOverrides(ib.ID, byNode.ID, "bond0", "10.20.1.11", []string{"mlx5_0", "mlx5_1"})
+	got, err := s.UpdateNetworkAttachmentOverrides(testAudit, ib.ID, byNode.ID, "bond0", "10.20.1.11", []string{"mlx5_0", "mlx5_1"})
 	if err != nil || got.Interface != "bond0" || got.IP != "10.20.1.11" || got.HCAs != `["mlx5_0","mlx5_1"]` {
 		t.Fatalf("override = %#v, %v", got, err)
 	}
-	if _, err := s.UpdateNetworkAttachmentOverrides(other.ID, byNode.ID, "", "", nil); !errors.Is(err, ErrNotFound) {
+	if _, err := s.UpdateNetworkAttachmentOverrides(testAudit, other.ID, byNode.ID, "", "", nil); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("override through the wrong network err = %v", err)
 	}
-	if err := s.DeleteNetworkAttachment(other.ID, byLabel.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteNetworkAttachment(testAudit, other.ID, byLabel.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("detach through the wrong network err = %v", err)
 	}
-	if err := s.DeleteNetworkAttachment(ib.ID, byLabel.ID); err != nil {
+	if err := s.DeleteNetworkAttachment(testAudit, ib.ID, byLabel.ID); err != nil {
 		t.Fatal(err)
 	}
 	all, err := s.ListNetworkAttachments()
@@ -83,10 +83,10 @@ func TestNetworkCRUDAndAttachments(t *testing.T) {
 		t.Fatalf("attachments = %#v, %v", all, err)
 	}
 
-	if err := s.DeleteNetwork(ib.ID); err != nil {
+	if err := s.DeleteNetwork(testAudit, ib.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.DeleteNetwork(ib.ID); !errors.Is(err, ErrNotFound) {
+	if err := s.DeleteNetwork(testAudit, ib.ID); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("second delete err = %v", err)
 	}
 	all, _ = s.ListNetworkAttachments()
@@ -331,20 +331,20 @@ func TestPlaintextTokenIgnoresThePlaceholder(t *testing.T) {
 
 func TestConcurrentNetworkLabelEditsClaimSelectorOnce(t *testing.T) {
 	s := newTestStore(t)
-	network, err := s.CreateNetwork(&Network{Name: "training", Type: "ethernet"})
+	network, err := s.CreateNetwork(testAudit, &Network{Name: "training", Type: "ethernet"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	start := make(chan struct{})
 	results := make(chan error, 2)
 	for _, key := range []string{"pool", "site"} {
-		a, err := s.CreateNetworkAttachment(&NetworkAttachment{NetworkID: network.ID, LabelKey: key})
+		a, err := s.CreateNetworkAttachment(testAudit, &NetworkAttachment{NetworkID: network.ID, LabelKey: key})
 		if err != nil {
 			t.Fatal(err)
 		}
 		go func() {
 			<-start
-			results <- s.UpdateNetworkAttachmentLabel(network.ID, a.ID, "location", "west")
+			results <- s.UpdateNetworkAttachmentLabel(testAudit, network.ID, a.ID, "location", "west")
 		}()
 	}
 	close(start)

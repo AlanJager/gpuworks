@@ -31,8 +31,8 @@ func TestServingPathIsCheckedBeforeAnInstanceStarts(t *testing.T) {
 	if err := st.UpdateNodeStatus(svcNode.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
 	}
-	svc, _ := st.CreateNetwork(&store.Network{Name: "svc", Type: netplan.TypeHostEthernet, CIDR: "10.40.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleServing})})
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: svc.ID, NodeID: svcNode.ID}); err != nil {
+	svc, _ := st.CreateNetwork(testAudit, &store.Network{Name: "svc", Type: netplan.TypeHostEthernet, CIDR: "10.40.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleServing})})
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: svc.ID, NodeID: svcNode.ID}); err != nil {
 		t.Fatal(err)
 	}
 	// The node's forwarder: TLS with the key its token derives.
@@ -79,7 +79,7 @@ func TestServingPathIsCheckedBeforeAnInstanceStarts(t *testing.T) {
 	if err := c.checkServingPath(context.Background(), plain); err != nil {
 		t.Fatalf("tunnel node err = %v", err)
 	}
-	if err := st.SetNodeManagementRolesOff("plain", []string{netplan.RoleServing}); err != nil {
+	if err := st.SetNodeManagementRolesOff(testAudit, "plain", []string{netplan.RoleServing}); err != nil {
 		t.Fatal(err)
 	}
 	plain, _ = st.NodeByUUID("plain")

@@ -1,17 +1,28 @@
 package store
 
-import "strings"
+import (
+	"strings"
+
+	"gorm.io/gorm"
+)
 
 // SetNodeManagementRolesOff records the roles a node's management network may
 // not carry; the caller passes them validated. Only newly started instances
-// and later syncs see the change.
-func (s *Store) SetNodeManagementRolesOff(uuid string, off []string) error {
-	res := s.db.Model(&Node{}).Where("uuid = ?", uuid).Update("management_roles_off", EncodeStringList(off))
-	if res.Error != nil {
-		return res.Error
+// and later syncs see the change. a is who changes them.
+func (s *Store) SetNodeManagementRolesOff(a Audit, uuid string, off []string) error {
+	var n Node
+	if err := s.db.Select("id", "uuid", "name", "hostname").Where("uuid = ?", uuid).Take(&n).Error; err != nil {
+		return sessionLookupError(err)
 	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
+	err := s.auditedNodeWrite(&a, &n, func(tx *gorm.DB) error {
+		res := tx.Model(&Node{}).Where("id = ?", n.ID).Update("management_roles_off", EncodeStringList(off))
+		if res.Error == nil && res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		return res.Error
+	})
+	if err != nil {
+		return err
 	}
 	s.publishNode(uuid, "management_roles")
 	return nil

@@ -311,7 +311,7 @@ func TestBatchManagementRoles(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := n.store.SetNodeManagementRolesOff("b-2", []string{netplan.RoleServing}); err != nil {
+	if err := n.store.SetNodeManagementRolesOff(testAudit, "b-2", []string{netplan.RoleServing}); err != nil {
 		t.Fatal(err)
 	}
 	const path = "/api/v1/nodes/management-roles"

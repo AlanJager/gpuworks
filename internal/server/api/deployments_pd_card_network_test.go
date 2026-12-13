@@ -19,7 +19,7 @@ import (
 func pdCardAdmissionFixture(t *testing.T) (*apiHandlers, uint, *store.Store, uint) {
 	t.Helper()
 	h, modelID, st := pdAPIFixture(t)
-	network, err := st.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeAcceleratorRDMA, Roles: `["compute"]`})
+	network, err := st.CreateNetwork(testAudit, &store.Network{Name: "fabric", Type: netplan.TypeAcceleratorRDMA, Roles: `["compute"]`})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -40,7 +40,7 @@ func pdCardAdmissionFixture(t *testing.T) (*apiHandlers, uint, *store.Store, uin
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -78,7 +78,7 @@ func TestPDAdmissionUsesMeasuredCardConnectivity(t *testing.T) {
 	}
 	startProbe := func(kind string) uint {
 		t.Helper()
-		run, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: networkID, Kind: kind})
+		run, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: networkID, Kind: kind})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -139,7 +139,7 @@ func TestPDAdmissionUsesMeasuredCardConnectivity(t *testing.T) {
 
 func TestPDAdmissionWarnsForMultipleCards(t *testing.T) {
 	h, modelID, st, networkID := pdCardAdmissionFixture(t)
-	run, err := st.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: networkID, Kind: "card_matrix"})
+	run, err := st.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: networkID, Kind: "card_matrix"})
 	if err != nil {
 		t.Fatal(err)
 	}

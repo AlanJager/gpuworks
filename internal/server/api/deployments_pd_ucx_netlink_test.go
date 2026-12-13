@@ -49,7 +49,7 @@ func evaluatePD(t *testing.T, h *apiHandlers, body string) dto.EvaluateResponse 
 
 func attachHostRDMA(t *testing.T, st *store.Store) {
 	t.Helper()
-	network, err := st.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	network, err := st.CreateNetwork(testAudit, &store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func attachHostRDMA(t *testing.T, st *store.Store) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID, IP: fmt.Sprintf("10.20.0.%d", i+1), HCAs: store.EncodeStringList([]string{"mlx5_0"})}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID, IP: fmt.Sprintf("10.20.0.%d", i+1), HCAs: store.EncodeStringList([]string{"mlx5_0"})}); err != nil {
 			t.Fatal(err)
 		}
 	}

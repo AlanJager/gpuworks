@@ -18,16 +18,16 @@ const networkTestKeep = 10
 const networkTestStale = 2 * time.Hour
 
 // StartNetworkTestRun records a new running test, refusing while another
-// test of the same network is running.
-func (s *Store) StartNetworkTestRun(run *NetworkTestRun) (*NetworkTestRun, error) {
+// test of the same network is running. a is who starts it; the event names
+// the network (id 0, without a name, for the management network).
+func (s *Store) StartNetworkTestRun(a Audit, run *NetworkTestRun) (*NetworkTestRun, error) {
 	now := time.Now().UTC()
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	err := s.settleAudit(a, s.db.Transaction(func(tx *gorm.DB) error {
 		// Network 0 is the management network, which has no row.
+		obj := AuditObject{Kind: AuditObjectNetwork, ID: "0"}
 		if run.NetworkID != 0 {
-			if err := tx.First(&Network{}, run.NetworkID).Error; err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					return ErrNotFound
-				}
+			var err error
+			if obj, err = networkAuditObjectTx(tx, run.NetworkID); err != nil {
 				return err
 			}
 		}
@@ -44,8 +44,11 @@ func (s *Store) StartNetworkTestRun(run *NetworkTestRun) (*NetworkTestRun, error
 			return ErrNetworkTestRunning
 		}
 		run.Status, run.StartedAt, run.FinishedAt = NetworkTestRunning, now, nil
-		return tx.Create(run).Error
-	})
+		if err := tx.Create(run).Error; err != nil {
+			return err
+		}
+		return s.recordAudit(tx, a, obj)
+	}))
 	if err != nil {
 		return nil, err
 	}

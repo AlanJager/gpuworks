@@ -325,8 +325,8 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	ib, _ := n.store.CreateNetwork(&store.Network{Name: "ib-a", Type: netplan.TypeHostRDMA, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
-	eth, _ := n.store.CreateNetwork(&store.Network{Name: "eth-b", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	ib, _ := n.store.CreateNetwork(testAudit, &store.Network{Name: "ib-a", Type: netplan.TypeHostRDMA, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	eth, _ := n.store.CreateNetwork(testAudit, &store.Network{Name: "eth-b", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	h := apiHandlers{d: Deps{Store: n.store}}
 	prepare := func(uuids ...string) (dto.DeployRequest, error) {
 		req := dto.DeployRequest{NodeUUIDs: uuids, NNodes: len(uuids), Placement: &placement.Document{TP: intp(len(uuids))}}
@@ -343,7 +343,7 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	attach := func(network *store.Network, uuid string) {
 		t.Helper()
 		node, _ := n.store.NodeByUUID(uuid)
-		if _, err := n.store.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
+		if _, err := n.store.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -360,7 +360,7 @@ func TestPrepareDistributedDeployRequestUsesComputeNetworks(t *testing.T) {
 	if _, err := prepare("h1", "h3"); code(err) != messages.ErrorComputeNetworkRuntime {
 		t.Fatalf("udocker err = %v", err)
 	}
-	if err := n.store.DeleteNetwork(eth.ID); err != nil {
+	if err := n.store.DeleteNetwork(testAudit, eth.ID); err != nil {
 		t.Fatal(err)
 	}
 	attach(ib, "h2")
@@ -458,7 +458,7 @@ func TestNetworkTestRunReportsRails(t *testing.T) {
 		}
 	}
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"f","roles":["compute"],"type":"host_rdma"}`, http.StatusCreated)
-	run, err := n.store.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: 1, Kind: "rdma_tool", Pattern: "ring", Scope: "all", Bandwidth: true, Nodes: `["a","b"]`, NodeCount: 2})
+	run, err := n.store.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: 1, Kind: "rdma_tool", Pattern: "ring", Scope: "all", Bandwidth: true, Nodes: `["a","b"]`, NodeCount: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -525,8 +525,8 @@ func TestNodeListCarriesTheComputeNetworkAndInstancesKeepRankZero(t *testing.T) 
 	if err := n.store.UpdateNodeStatus(node.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
 	}
-	ib, _ := n.store.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
-	if _, err := n.store.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); err != nil {
+	ib, _ := n.store.CreateNetwork(testAudit, &store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	if _, err := n.store.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes", nil)
@@ -661,8 +661,8 @@ func TestNodeListCarriesTheGeneratedSystemLabels(t *testing.T) {
 	if _, err := n.store.SetNodeLabels(testAudit, node.UUID, map[string]string{"pool": "inference"}); err != nil {
 		t.Fatal(err)
 	}
-	fabric, _ := n.store.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
-	if _, err := n.store.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: fabric.ID, NodeID: node.ID}); err != nil {
+	fabric, _ := n.store.CreateNetwork(testAudit, &store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	if _, err := n.store.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: fabric.ID, NodeID: node.ID}); err != nil {
 		t.Fatal(err)
 	}
 

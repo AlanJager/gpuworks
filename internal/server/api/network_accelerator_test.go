@@ -155,7 +155,7 @@ func fillAcceleratorNetwork(t *testing.T, n *networkAPI, count, cards int) strin
 		if err := n.store.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
 			t.Fatal(err)
 		}
-		if _, err := n.store.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: id, NodeID: node.ID}); err != nil {
+		if _, err := n.store.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: id, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}

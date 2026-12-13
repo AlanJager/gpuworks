@@ -113,12 +113,12 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 		}
 	}
 	// Only node-1 is on the compute network.
-	ib, err := st.CreateNetwork(&store.Network{Name: "ib", Type: netplan.TypeHostEthernet, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	ib, err := st.CreateNetwork(testAudit, &store.Network{Name: "ib", Type: netplan.TypeHostEthernet, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	node1, _ := st.NodeByUUID("node-1")
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, NodeID: node1.ID}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: ib.ID, NodeID: node1.ID}); err != nil {
 		t.Fatal(err)
 	}
 	h := New(Deps{Store: st})
@@ -136,7 +136,7 @@ func TestPrepareDistributedDeployRequestFallsBackToTheManagementNetwork(t *testi
 
 	// node-1 does not let the management network carry compute traffic, so
 	// the two nodes share nothing.
-	if err := st.SetNodeManagementRolesOff("node-1", []string{netplan.RoleCompute}); err != nil {
+	if err := st.SetNodeManagementRolesOff(testAudit, "node-1", []string{netplan.RoleCompute}); err != nil {
 		t.Fatal(err)
 	}
 	req = dto.DeployRequest{NodeUUIDs: []string{"node-1", "node-2"}, NNodes: 2, Placement: &placement.Document{TP: degree(2)}}

@@ -60,11 +60,11 @@ func TestNetworkRequestPreservesDerivedPolicyAndLegacyReplay(t *testing.T) {
 			}
 			networkService := network.New(h.store, network.StoreCatalog{Store: h.store})
 			h.SetNetworks(networkService)
-			serving, err := networkService.CreateNetwork(network.NetworkSpec{Name: "serving", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, CIDR: "192.0.2.0/24"})
+			serving, err := networkService.CreateNetwork(testAudit, network.NetworkSpec{Name: "serving", Roles: []string{netplan.RoleServing}, Type: netplan.TypeHostEthernet, CIDR: "192.0.2.0/24"})
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := networkService.Attach(serving.ID, network.AttachmentSpec{NodeUUID: s.NodeUUID}); err != nil {
+			if _, err := networkService.Attach(testAudit, serving.ID, network.AttachmentSpec{NodeUUID: s.NodeUUID}); err != nil {
 				t.Fatal(err)
 			}
 			h.RequestNetworkSync(s.NodeUUID)

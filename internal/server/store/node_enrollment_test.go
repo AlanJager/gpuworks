@@ -235,8 +235,8 @@ func TestNoNodeIsCreatedBesideTheGuardedInsert(t *testing.T) {
 	}
 	// What the pattern finds that is not a node row, and the guarded insert.
 	allowed := map[string]bool{
-		"node_enrollment.go: return tx.Create(n).Error":                    true, // insertNodeTx itself
-		"network_objects.go: if err := s.db.Create(n).Error; err != nil {": true, // a Network named n
+		"node_enrollment.go: return tx.Create(n).Error":                  true, // insertNodeTx itself
+		"network_objects.go: if err := tx.Create(n).Error; err != nil {": true, // a Network named n
 	}
 	for _, hit := range found {
 		file, rest, _ := strings.Cut(hit, ":")

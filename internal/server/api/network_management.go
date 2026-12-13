@@ -124,7 +124,7 @@ func (a *apiHandlers) patchManagementRoles(w http.ResponseWriter, r *http.Reques
 		writeProductError(w, http.StatusBadRequest, ErrorManagementRolesNodesRequired, "select at least one node", nil)
 		return
 	}
-	updated, err := a.networks().UpdateManagementRoles(req.NodeUUIDs, req.Allow, req.Deny)
+	updated, err := a.networks().UpdateManagementRoles(a.audit(r), req.NodeUUIDs, req.Allow, req.Deny)
 	var missing *store.ManagementRolesNotFoundError
 	switch {
 	case err == nil:
@@ -149,7 +149,7 @@ func (a *apiHandlers) putNodeManagementRoles(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := a.networks().SetManagementRolesOff(uuid, req.RolesOff); err != nil {
+	if err := a.networks().SetManagementRolesOff(a.audit(r), uuid, req.RolesOff); err != nil {
 		switch {
 		case errors.Is(err, netplan.ErrUnknownRole):
 			writeProductError(w, http.StatusBadRequest, ErrorNetworkRoleInvalid, "unknown network role", nil)

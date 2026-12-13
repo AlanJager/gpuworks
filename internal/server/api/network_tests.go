@@ -168,7 +168,7 @@ func (a *apiHandlers) startNetworkTest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	nodesJSON, _ := json.Marshal(plan.uuids)
-	run, err := a.d.Store.StartNetworkTestRun(&store.NetworkTestRun{
+	run, err := a.d.Store.StartNetworkTestRun(a.audit(r), &store.NetworkTestRun{
 		NetworkID: plan.networkID, Kind: plan.kind, Pattern: plan.pattern, Scope: plan.scope, LabelKey: plan.labelKey, LabelValue: plan.labelValue, Bandwidth: plan.bandwidth, Seconds: plan.seconds,
 		Nodes: string(nodesJSON), NodeCount: len(plan.uuids),
 	})

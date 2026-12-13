@@ -108,7 +108,7 @@ func TestNetworkTestRunCarriesItsLabelOnly(t *testing.T) {
 	}
 
 	// A run whose stored node list cannot be read still answers, with none.
-	if _, err := n.store.StartNetworkTestRun(&store.NetworkTestRun{NetworkID: 1, Kind: "tcp", Scope: "nodes", Nodes: "not json", NodeCount: 2}); err != nil {
+	if _, err := n.store.StartNetworkTestRun(testAudit, &store.NetworkTestRun{NetworkID: 1, Kind: "tcp", Scope: "nodes", Nodes: "not json", NodeCount: 2}); err != nil {
 		t.Fatal(err)
 	}
 	finish()

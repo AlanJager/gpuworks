@@ -21,7 +21,7 @@ func (a *apiHandlers) createNetworkAttachment(w http.ResponseWriter, r *http.Req
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
-	_, err := a.networks().Attach(networkID, network.AttachmentSpec{
+	_, err := a.networks().Attach(a.audit(r), networkID, network.AttachmentSpec{
 		NodeUUID: req.NodeUUID, LabelKey: req.LabelKey, LabelValue: req.LabelValue,
 		Overrides: network.Overrides{Interface: req.Interface, IP: req.IP, HCAs: req.HCAs},
 	})
@@ -39,7 +39,7 @@ func (a *apiHandlers) updateNetworkAttachment(w http.ResponseWriter, r *http.Req
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
 	overrides := network.Overrides{Interface: req.Interface, IP: req.IP, HCAs: req.HCAs}
-	if _, err := a.networks().UpdateOverrides(networkID, parseUint(chi.URLParam(r, "attachmentID")), overrides); err != nil {
+	if _, err := a.networks().UpdateOverrides(a.audit(r), networkID, parseUint(chi.URLParam(r, "attachmentID")), overrides); err != nil {
 		writeNetworkErr(w, err)
 		return
 	}
@@ -52,7 +52,7 @@ func (a *apiHandlers) updateNetworkLabel(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
-	if err := a.networks().UpdateLabel(networkID, parseUint(chi.URLParam(r, "attachmentID")), req.LabelKey, req.LabelValue); err != nil {
+	if err := a.networks().UpdateLabel(a.audit(r), networkID, parseUint(chi.URLParam(r, "attachmentID")), req.LabelKey, req.LabelValue); err != nil {
 		writeNetworkErr(w, err)
 		return
 	}
@@ -61,7 +61,7 @@ func (a *apiHandlers) updateNetworkLabel(w http.ResponseWriter, r *http.Request)
 
 func (a *apiHandlers) deleteNetworkAttachment(w http.ResponseWriter, r *http.Request) {
 	networkID := parseUint(chi.URLParam(r, "id"))
-	if err := a.networks().Detach(networkID, parseUint(chi.URLParam(r, "attachmentID"))); err != nil {
+	if err := a.networks().Detach(a.audit(r), networkID, parseUint(chi.URLParam(r, "attachmentID"))); err != nil {
 		writeNetworkErr(w, err)
 		return
 	}

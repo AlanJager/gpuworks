@@ -30,7 +30,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	ib, err := st.CreateNetwork(&store.Network{Name: "ib", Type: netplan.TypeHostEthernet, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	ib, err := st.CreateNetwork(testAudit, &store.Network{Name: "ib", Type: netplan.TypeHostEthernet, CIDR: "10.96.0.0/13", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -54,7 +54,7 @@ func suggestFixture(t *testing.T) (*apiHandlers, *store.Store, *store.Deployment
 		node, _ := st.NodeByUUID(uuid)
 		nodes[uuid] = node
 		if i <= 4 {
-			if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); err != nil {
+			if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: ib.ID, NodeID: node.ID}); err != nil {
 				t.Fatal(err)
 			}
 		}

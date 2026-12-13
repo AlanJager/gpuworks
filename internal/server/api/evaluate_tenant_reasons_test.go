@@ -83,7 +83,7 @@ func TestEvaluateTellsAnotherTenantANetworkMismatchWithoutTheNetworks(t *testing
 		"fabric-a": {Name: "rdma-east", Type: netplan.TypeHostRDMA, CIDR: "10.20.0.0/16", Roles: compute},
 		"fabric-b": {Name: "eth-west", Type: netplan.TypeHostEthernet, CIDR: "10.20.0.0/16", Roles: compute},
 	} {
-		created, err := st.CreateNetwork(network)
+		created, err := st.CreateNetwork(testAudit, network)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -91,7 +91,7 @@ func TestEvaluateTellsAnotherTenantANetworkMismatchWithoutTheNetworks(t *testing
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: created.ID, NodeID: node.ID}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: created.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}

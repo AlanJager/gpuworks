@@ -34,7 +34,7 @@ func rdmaFixture(t *testing.T) (*Service, *store.Store, *store.Network) {
 	t.Helper()
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	n, err := svc.CreateNetwork(NetworkSpec{Name: "fabric", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
+	n, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "fabric", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func rdmaFixture(t *testing.T) (*Service, *store.Store, *store.Network) {
 		}
 		reportInventory(t, st, uuid, roceInventory([]string{"1", "2"}[i]))
 	}
-	results, err := svc.AttachNodes(n.ID, []string{"node-a", "node-b"})
+	results, err := svc.AttachNodes(testAudit, n.ID, []string{"node-a", "node-b"})
 	if err != nil || len(results) != 2 {
 		t.Fatalf("attach = %+v, %v", results, err)
 	}
@@ -75,7 +75,7 @@ func railsOf(t *testing.T, svc *Service, networkID uint, uuid string) ([]string,
 
 func TestAttachNodesIsPerNode(t *testing.T) {
 	svc, _, n := rdmaFixture(t)
-	results, err := svc.AttachNodes(n.ID, []string{"node-a", " ", "missing", "node-a"})
+	results, err := svc.AttachNodes(testAudit, n.ID, []string{"node-a", " ", "missing", "node-a"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,10 +87,10 @@ func TestAttachNodesIsPerNode(t *testing.T) {
 	if missing.NodeUUID != "missing" || missing.Status != AttachFailed || !errors.As(missing.Err, &invalid) || invalid.Kind != InvalidTarget {
 		t.Fatalf("missing node = %+v", missing)
 	}
-	if _, err := svc.AttachNodes(999, []string{"node-a"}); !errors.Is(err, store.ErrNotFound) {
+	if _, err := svc.AttachNodes(testAudit, 999, []string{"node-a"}); !errors.Is(err, store.ErrNotFound) {
 		t.Fatalf("unknown network err = %v", err)
 	}
-	if _, err := New(newStore(t), ManagementOnly{}).AttachNodes(n.ID, nil); !errors.Is(err, ErrDedicatedUnavailable) {
+	if _, err := New(newStore(t), ManagementOnly{}).AttachNodes(testAudit, n.ID, nil); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("management-only err = %v", err)
 	}
 }
@@ -103,7 +103,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 	}
 
 	// Adding pins node a's current rails plus the new one; node b stays inferred.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: "rocep189s0f0"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: "rocep189s0f0"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, pinned := railsOf(t, svc, n.ID, "node-a"); !reflect.DeepEqual(got, append(auto, "rocep189s0f0:1")) || !pinned {
@@ -113,7 +113,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 		t.Fatal("add pinned another node")
 	}
 	// Adding a rail already there changes nothing.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-b", HCA: "rocep61s0f0:1"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-b", HCA: "rocep61s0f0:1"}); err != nil {
 		t.Fatal(err)
 	}
 	if _, pinned := railsOf(t, svc, n.ID, "node-b"); pinned {
@@ -121,7 +121,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 	}
 
 	// Removing without a node takes the port off every node using it.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f2:1"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f2:1"}); err != nil {
 		t.Fatal(err)
 	}
 	a, _ := railsOf(t, svc, n.ID, "node-a")
@@ -131,7 +131,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 	}
 
 	// Removing from one node leaves the other alone.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCARemove, HCA: "rocep189s0f0", NodeUUID: "node-a"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCARemove, HCA: "rocep189s0f0", NodeUUID: "node-a"}); err != nil {
 		t.Fatal(err)
 	}
 	if a, _ := railsOf(t, svc, n.ID, "node-a"); !reflect.DeepEqual(a, []string{"rocep61s0f0:1"}) {
@@ -140,7 +140,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 
 	// The last rail of a node cannot go, and nothing changes on any node.
 	var last *LastRailError
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f0:1"}); !errors.As(err, &last) {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f0:1"}); !errors.As(err, &last) {
 		t.Fatalf("last rail err = %v", err)
 	}
 	if b, _ := railsOf(t, svc, n.ID, "node-b"); !reflect.DeepEqual(b, []string{"rocep61s0f0:1"}) {
@@ -148,7 +148,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 	}
 
 	// Reset lets the node's rails be inferred again.
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-a"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-a"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, pinned := railsOf(t, svc, n.ID, "node-a"); !reflect.DeepEqual(got, auto) || pinned {
@@ -159,7 +159,7 @@ func TestEditHCAsPinsAndRemovesAcrossNodes(t *testing.T) {
 func TestEditHCAsOnLabelAttachedNodeCreatesNodeAttachment(t *testing.T) {
 	st := newStore(t)
 	svc := New(st, StoreCatalog{Store: st})
-	n, err := svc.CreateNetwork(NetworkSpec{Name: "fabric", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
+	n, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "fabric", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostRDMA})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -170,10 +170,10 @@ func TestEditHCAsOnLabelAttachedNodeCreatesNodeAttachment(t *testing.T) {
 	if _, err := st.SetNodeLabels(testAudit, "node-l", map[string]string{"pool": "a"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := svc.Attach(n.ID, AttachmentSpec{LabelKey: "pool", LabelValue: "a"}); err != nil {
+	if _, err := svc.Attach(testAudit, n.ID, AttachmentSpec{LabelKey: "pool", LabelValue: "a"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f2:1"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCARemove, HCA: "rocep61s0f2:1"}); err != nil {
 		t.Fatal(err)
 	}
 	if got, pinned := railsOf(t, svc, n.ID, "node-l"); !reflect.DeepEqual(got, []string{"rocep61s0f0:1"}) || !pinned {
@@ -184,10 +184,10 @@ func TestEditHCAsOnLabelAttachedNodeCreatesNodeAttachment(t *testing.T) {
 		t.Fatalf("attachments = %+v", atts)
 	}
 	// Reset on a node that only has its label attachment is a no-op.
-	if err := st.DeleteNetworkAttachment(n.ID, atts[1].ID); err != nil {
+	if err := st.DeleteNetworkAttachment(testAudit, n.ID, atts[1].ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := svc.EditHCAs(n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-l"}); err != nil {
+	if err := svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAReset, NodeUUID: "node-l"}); err != nil {
 		t.Fatal(err)
 	}
 	if atts, _ := st.ListNetworkAttachments(); len(atts) != 1 {
@@ -197,7 +197,7 @@ func TestEditHCAsOnLabelAttachedNodeCreatesNodeAttachment(t *testing.T) {
 
 func TestEditHCAsRefusals(t *testing.T) {
 	svc, st, n := rdmaFixture(t)
-	eth, err := svc.CreateNetwork(NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
+	eth, err := svc.CreateNetwork(testAudit, NetworkSpec{Name: "lan", Roles: []string{netplan.RoleStorageSync}, Type: netplan.TypeHostEthernet})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -218,12 +218,12 @@ func TestEditHCAsRefusals(t *testing.T) {
 		"bad port name":   {n.ID, HCAEdit{Op: HCAAdd, NodeUUID: "node-a", HCA: "a b"}, ErrHCANotOnNode},
 		"unused port":     {n.ID, HCAEdit{Op: HCARemove, HCA: "rocep189s0f0:1"}, ErrHCANotUsed},
 	} {
-		if err := svc.EditHCAs(c.network, c.edit); !errors.Is(err, c.want) {
+		if err := svc.EditHCAs(testAudit, c.network, c.edit); !errors.Is(err, c.want) {
 			t.Errorf("%s: err = %v, want %v", name, err, c.want)
 		}
 	}
-	assertInvalid(t, svc.EditHCAs(n.ID, HCAEdit{Op: "swap"}), InvalidOverride, "op", "swap")
-	if err := New(st, ManagementOnly{}).EditHCAs(n.ID, HCAEdit{Op: HCAReset}); !errors.Is(err, ErrDedicatedUnavailable) {
+	assertInvalid(t, svc.EditHCAs(testAudit, n.ID, HCAEdit{Op: "swap"}), InvalidOverride, "op", "swap")
+	if err := New(st, ManagementOnly{}).EditHCAs(testAudit, n.ID, HCAEdit{Op: HCAReset}); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("management-only err = %v", err)
 	}
 }

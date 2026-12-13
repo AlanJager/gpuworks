@@ -26,7 +26,7 @@ type AttachResult struct {
 // AttachNodes attaches a network to each listed node. Nodes are independent:
 // one that fails (an unknown node) does not stop the others, and a node
 // already attached counts as done so a retry is harmless.
-func (s *Service) AttachNodes(networkID uint, uuids []string) ([]AttachResult, error) {
+func (s *Service) AttachNodes(a store.Audit, networkID uint, uuids []string) ([]AttachResult, error) {
 	if !s.Dedicated() {
 		return nil, ErrDedicatedUnavailable
 	}
@@ -35,6 +35,8 @@ func (s *Service) AttachNodes(networkID uint, uuids []string) ([]AttachResult, e
 	}
 	seen := map[string]bool{}
 	var out []AttachResult
+	var atts []*store.NetworkAttachment
+	var pending []int
 	for _, uuid := range uuids {
 		uuid = strings.TrimSpace(uuid)
 		if uuid == "" || seen[uuid] {
@@ -42,14 +44,29 @@ func (s *Service) AttachNodes(networkID uint, uuids []string) ([]AttachResult, e
 		}
 		seen[uuid] = true
 		res := AttachResult{NodeUUID: uuid, Status: AttachAttached}
-		_, err := s.Attach(networkID, AttachmentSpec{NodeUUID: uuid})
-		switch {
-		case errors.Is(err, store.ErrNetworkAttachmentExists):
-			res.Status = AttachAlready
-		case err != nil:
-			res.Status, res.Err = AttachFailed, err
+		node, err := s.store.NodeByUUID(uuid)
+		if err != nil {
+			res.Status, res.Err = AttachFailed, &InvalidError{Kind: InvalidTarget, Value: uuid, Detail: "attachment node not found"}
+			out = append(out, res)
+			continue
 		}
+		atts = append(atts, &store.NetworkAttachment{NetworkID: networkID, NodeID: node.ID, HCAs: store.EncodeStringList(nil)})
+		pending = append(pending, len(out))
 		out = append(out, res)
+	}
+	if len(atts) == 0 {
+		return out, nil
+	}
+	// The nodes found are attached in one write, with one event on the
+	// network (ADR 0104 decision 2).
+	already, err := s.store.CreateNetworkNodeAttachments(a, networkID, atts)
+	if err != nil {
+		return nil, err
+	}
+	for i, at := range atts {
+		if already[at.NodeID] {
+			out[pending[i]].Status = AttachAlready
+		}
 	}
 	return out, nil
 }
@@ -91,7 +108,7 @@ func (e *LastRailError) Error() string {
 }
 
 // EditHCAs applies one HCA edit. Every affected node changes or none does.
-func (s *Service) EditHCAs(networkID uint, edit HCAEdit) error {
+func (s *Service) EditHCAs(a store.Audit, networkID uint, edit HCAEdit) error {
 	if !s.Dedicated() {
 		return ErrDedicatedUnavailable
 	}
@@ -186,7 +203,7 @@ func (s *Service) EditHCAs(networkID uint, edit HCAEdit) error {
 	default:
 		return &InvalidError{Kind: InvalidOverride, Field: "op", Value: edit.Op}
 	}
-	return s.store.PinNetworkRails(networkID, pins)
+	return s.store.PinNetworkRails(a, networkID, pins)
 }
 
 // portOf names a rail the node reported for a network of the given type: on

@@ -167,11 +167,11 @@ func TestAReplicasNetworkCheckCoversOnlyItsOwnNodes(t *testing.T) {
 		nodes[uuid], online[uuid] = node, true
 		ids = append(ids, node.ID)
 	}
-	ib, err := st.CreateNetwork(&store.Network{Name: "ib", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	ib, err := st.CreateNetwork(testAudit, &store.Network{Name: "ib", Type: netplan.TypeHostRDMA, CIDR: "10.96.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "ib"}); err != nil {
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: ib.ID, LabelKey: "pool", LabelValue: "ib"}); err != nil {
 		t.Fatal(err)
 	}
 	nodeIDs, _ := json.Marshal(ids)

@@ -275,7 +275,7 @@ func TestWithStoragePathsKeepsReachablePeersOwnNetworkFirst(t *testing.T) {
 			}
 		}
 		if len(rolesOff) > 0 {
-			if err := st.SetNodeManagementRolesOff(uuid, rolesOff); err != nil {
+			if err := st.SetNodeManagementRolesOff(testAudit, uuid, rolesOff); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -311,7 +311,7 @@ func TestWithStoragePathsKeepsReachablePeersOwnNetworkFirst(t *testing.T) {
 
 	// A target that turned storage sync off on the management network keeps
 	// only the peer on its storage network.
-	if err := st.SetNodeManagementRolesOff("target", []string{netplan.RoleStorageSync}); err != nil {
+	if err := st.SetNodeManagementRolesOff(testAudit, "target", []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	target, _ = st.NodeByUUID("target")

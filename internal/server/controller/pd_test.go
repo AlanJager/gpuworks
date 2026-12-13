@@ -569,12 +569,12 @@ func TestPDRebuildIsNotHeldByADifferentImage(t *testing.T) {
 // would hand a card's name to UCX.
 func TestPDIsHeldOnANetworkItsTransportCannotUse(t *testing.T) {
 	f := newPDFixture(t, "pd_network_transport", twoPrefillOneDecode)
-	network, err := f.st.CreateNetwork(&store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	network, err := f.st.CreateNetwork(testAudit, &store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
 	for _, node := range f.nodes {
-		if _, err := f.st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
+		if _, err := f.st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -587,7 +587,7 @@ func TestPDIsHeldOnANetworkItsTransportCannotUse(t *testing.T) {
 		t.Fatalf("schedule event = %+v found=%v err=%v", latest, found, err)
 	}
 	// Off that network the same deployment starts.
-	if err := f.st.DeleteNetwork(network.ID); err != nil {
+	if err := f.st.DeleteNetwork(testAudit, network.ID); err != nil {
 		t.Fatal(err)
 	}
 	f.ctrl.now = func() time.Time { return time.Now().Add(time.Hour) }

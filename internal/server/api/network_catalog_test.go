@@ -17,7 +17,7 @@ func TestNetworkChangesWithoutDedicatedNetworks(t *testing.T) {
 	n := newNetworkAPI(t)
 	n.router = Router(Deps{Store: n.store, AuthSigner: n.signer, Networks: network.New(n.store, network.ManagementOnly{})})
 	// A row left from before, for instance: it must neither show nor apply.
-	existing, err := n.store.CreateNetwork(&store.Network{Name: "old", Type: netplan.TypeHostEthernet, Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
+	existing, err := n.store.CreateNetwork(testAudit, &store.Network{Name: "old", Type: netplan.TypeHostEthernet, Roles: store.EncodeStringList([]string{netplan.RoleStorageSync})})
 	if err != nil {
 		t.Fatal(err)
 	}

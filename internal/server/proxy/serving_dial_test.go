@@ -200,8 +200,8 @@ func TestProxyReachesInstancesOverTheServingNetwork(t *testing.T) {
 	if err := st.UpdateNodeStatus(node.UUID, proto.NodeStatus{Network: &inv}); err != nil {
 		t.Fatal(err)
 	}
-	svc, _ := st.CreateNetwork(&store.Network{Name: "svc", Type: netplan.TypeHostEthernet, CIDR: "10.40.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleServing})})
-	if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: svc.ID, NodeID: node.ID}); err != nil {
+	svc, _ := st.CreateNetwork(testAudit, &store.Network{Name: "svc", Type: netplan.TypeHostEthernet, CIDR: "10.40.0.0/24", Roles: store.EncodeStringList([]string{netplan.RoleServing})})
+	if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: svc.ID, NodeID: node.ID}); err != nil {
 		t.Fatal(err)
 	}
 	dep, _ := createDeployment(st, &store.Deployment{ModelID: model.ID, NodeID: node.ID, ServedName: "m", Engine: "vllm", State: "active"})

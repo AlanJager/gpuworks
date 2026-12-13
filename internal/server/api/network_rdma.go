@@ -53,7 +53,7 @@ func (a *apiHandlers) attachNetworkBatch(w http.ResponseWriter, r *http.Request)
 		writeProductError(w, http.StatusBadRequest, ErrorNetworkAttachmentTargetInvalid, "node_uuids is required", nil)
 		return
 	}
-	results, err := a.networks().AttachNodes(networkID, req.NodeUUIDs)
+	results, err := a.networks().AttachNodes(a.audit(r), networkID, req.NodeUUIDs)
 	if err != nil {
 		writeNetworkErr(w, err)
 		return
@@ -88,7 +88,7 @@ func (a *apiHandlers) editNetworkHCAs(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	networkID := parseUint(chi.URLParam(r, "id"))
-	err := a.networks().EditHCAs(networkID, network.HCAEdit{Op: req.Op, HCA: req.HCA, NodeUUID: req.NodeUUID})
+	err := a.networks().EditHCAs(a.audit(r), networkID, network.HCAEdit{Op: req.Op, HCA: req.HCA, NodeUUID: req.NodeUUID})
 	var last *network.LastRailError
 	switch {
 	case err == nil:

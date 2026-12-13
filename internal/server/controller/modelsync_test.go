@@ -657,7 +657,7 @@ func waitForHubSync(t *testing.T, hub *modelSyncHub) {
 // that could never connect.
 func TestPeerSyncSkipsAHolderWithoutAStoragePath(t *testing.T) {
 	st, model, _, dst, dstMF := setupModelSyncController(t)
-	if err := st.SetNodeManagementRolesOff("dst", []string{netplan.RoleStorageSync}); err != nil {
+	if err := st.SetNodeManagementRolesOff(testAudit, "dst", []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	hub := &modelSyncHub{online: map[string]bool{"src": true, "dst": true}}

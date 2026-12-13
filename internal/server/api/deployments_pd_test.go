@@ -211,7 +211,7 @@ func TestCreatePDDeploymentRejects(t *testing.T) {
 // request without sleep is accepted.
 func TestCreateSleepablePDDeploymentOnRDMAIsRefused(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
-	network, err := st.CreateNetwork(&store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	network, err := st.CreateNetwork(testAudit, &store.Network{Name: "fabric", Type: netplan.TypeHostRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -220,7 +220,7 @@ func TestCreateSleepablePDDeploymentOnRDMAIsRefused(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID, IP: fmt.Sprintf("10.20.0.%d", i+1), HCAs: store.EncodeStringList([]string{"mlx5_0"})}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID, IP: fmt.Sprintf("10.20.0.%d", i+1), HCAs: store.EncodeStringList([]string{"mlx5_0"})}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -249,7 +249,7 @@ func TestCreateSleepablePDDeploymentOnRDMAIsRefused(t *testing.T) {
 // it is created, not only held by the controller afterwards.
 func TestCreatePDDeploymentChecksItsNetwork(t *testing.T) {
 	h, modelID, st := pdAPIFixture(t)
-	network, err := st.CreateNetwork(&store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
+	network, err := st.CreateNetwork(testAudit, &store.Network{Name: "npu", Type: netplan.TypeAcceleratorRDMA, Roles: store.EncodeStringList([]string{netplan.RoleCompute})})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -258,7 +258,7 @@ func TestCreatePDDeploymentChecksItsNetwork(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := st.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
+		if _, err := st.CreateNetworkAttachment(testAudit, &store.NetworkAttachment{NetworkID: network.ID, NodeID: node.ID}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -270,7 +270,7 @@ func TestCreatePDDeploymentChecksItsNetwork(t *testing.T) {
 	if deps, _ := st.ListDeployments(); len(deps) != 0 {
 		t.Fatalf("a refused request left %d deployments", len(deps))
 	}
-	if err := st.DeleteNetwork(network.ID); err != nil {
+	if err := st.DeleteNetwork(testAudit, network.ID); err != nil {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()

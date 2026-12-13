@@ -161,13 +161,13 @@ func TestForecastImagePlans(t *testing.T) {
 
 	// A holder the node shares no storage-sync path with is no source: the
 	// launch would not copy from it either.
-	if err := rig.st.SetNodeManagementRolesOff("same-rack", []string{netplan.RoleStorageSync}); err != nil {
+	if err := rig.st.SetNodeManagementRolesOff(testAudit, "same-rack", []string{netplan.RoleStorageSync}); err != nil {
 		t.Fatal(err)
 	}
 	if f := rig.forecast("same-rack"); f.ImagePlan != "pull" || f.ImageCopyFrom != "" {
 		t.Fatalf("no storage-sync path to the holder: %+v", f)
 	}
-	if err := rig.st.SetNodeManagementRolesOff("same-rack", nil); err != nil {
+	if err := rig.st.SetNodeManagementRolesOff(testAudit, "same-rack", nil); err != nil {
 		t.Fatal(err)
 	}
 
