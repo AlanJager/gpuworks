@@ -284,5 +284,5 @@ func tenantLimit(c *pushstate.TenantCapacity) *store.TenantLimit {
 	if c == nil {
 		return nil
 	}
-	return &store.TenantLimit{Max: c.Max, Refuse: c.Refuse}
+	return &store.TenantLimit{Max: c.Max, Refuse: c.Refuse, NotRead: c.NotRead}
 }

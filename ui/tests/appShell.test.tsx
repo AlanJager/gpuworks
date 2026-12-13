@@ -131,14 +131,23 @@ const tenantAdminActions = [...allowlistBlock.matchAll(/^\t(Action\w+):\s+true,/
 // on its line: the count is the block's own, not a floor that a line the
 // parse misses could slip under.
 const allowlistEntries = allowlistBlock.split("\n").filter((line) => /:\s+true,/.test(line)).length;
-const manifestOf = (actions: string[]) => () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions });
+// The manifest as the server writes it: tenants_available only when true
+// (omitempty), and only to a viewer whose actions include tenants.manage.
+const manifestOf = (actions: string[], tenantsAvailable = false) => {
+  // Checked where the fixture is built: inside the fetch stub a failed
+  // assertion would only read as a manifest that could not be read.
+  assert.ok(!tenantsAvailable || actions.includes("tenants.manage"), "the server offers the tenants page only with tenants.manage");
+  return () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions, ...(tenantsAvailable ? { tenants_available: true } : {}) });
+};
 // The frame's own reads, answered the way the server does for a signed-in administrator.
 const frameRoutes: Record<string, Route> = {
   "/api/v1/auth/me": () => Response.json({ id: 1, username: "admin", role: "admin" }),
   "/api/v1/branding": () => Response.json({ product_name: "", console_title: "", login_description: "", logo: "" }),
   "/api/v1/notices": () => Response.json({ notices: [], unread: 0 }),
-  // A platform administrator may take every action, tenants.manage included.
-  "/api/v1/console/manifest": manifestOf(adminActions),
+  // A platform administrator may take every action, tenants.manage included,
+  // on an installation where a tenant can be created, so the server offers
+  // the tenants page.
+  "/api/v1/console/manifest": manifestOf(adminActions, true),
   // No update check result: the server could not reach the channel.
   "/api/v1/updates": () => Response.json({ code: "UPDATE_CHECK_FAILED", message: "channel unreachable" }, { status: 502 }),
 };
@@ -505,7 +514,11 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
   const label = (key: string) => i18n.t(navGroups.flatMap((group) => group.items).find((item) => item.key === key)!.labelKey);
   const everyEntry = navGroups.flatMap((group) => group.items).map((item) => item.key);
   for (const viewer of [
-    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, entries: everyEntry, opens: "/dashboard" },
+    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: true, entries: everyEntry, opens: "/dashboard" },
+    // tenants.manage alone does not show the entry: the server offers the
+    // page only while a tenant can be created or one besides the default
+    // exists, and says so with tenants_available.
+    { name: "an administrator not offered the tenants page", role: "admin", tenant: 1, actions: adminActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
     { name: "a member", role: "user", tenant: 1, actions: memberActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
     { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions,
       entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"], opens: "/models" },
@@ -514,7 +527,7 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
     serve({
       "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: viewer.role,
         tenant: viewer.tenant === 1 ? { id: 1, slug: "default", name: "Default", sign_in_path: "/login" } : { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-      "/api/v1/console/manifest": manifestOf(viewer.actions),
+      "/api/v1/console/manifest": manifestOf(viewer.actions, viewer.tenantsAvailable),
     });
     const router = await mountAt("/");
     await waitFor(() => assert.equal(router.state.location.pathname, viewer.opens, `${viewer.name} opens on ${viewer.opens}`));

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -51,10 +52,15 @@ func tenantDTOs(rows []store.TenantSummary, changes bool) []dto.Tenant {
 	return out
 }
 
+// tenantCapacityNotSet is the capacity without pushed state: only the
+// default tenant (ADR 0136 decision 11.4, amended 2026-12-13).
+var tenantCapacityNotSet = &store.TenantLimit{Max: 1,
+	Refuse: messages.NewProductError(messages.ErrorTenantCapacityNotSet, messages.TenantCapacityNotSetFallback, nil)}
+
 // tenantCapacity is the tenant capacity in force, nil for none.
 func (a *apiHandlers) tenantCapacity() *store.TenantLimit {
 	if a.d.Extensions.TenantCapacity == nil {
-		return nil
+		return tenantCapacityNotSet
 	}
 	return a.d.Extensions.TenantCapacity()
 }
@@ -67,10 +73,36 @@ func (a *apiHandlers) tenantCreateRefusal(tenants int64) *messages.ProductError 
 	if refusal := a.platformChangeRefusal(); refusal != nil {
 		return refusal
 	}
-	if c := a.tenantCapacity(); c != nil && tenants >= c.Max {
+	if c := a.tenantCapacity(); c != nil && (c.NotRead || tenants >= c.Max) {
 		return c.Refuse
 	}
 	return nil
+}
+
+// tenantsOffered reports whether the console offers the tenants page to
+// claims (ADR 0136 decision 11.7, amended 2026-12-13): the caller may take
+// tenants.manage, and a tenant can be created now or one besides the
+// default tenant exists. An installation that cannot create tenants and
+// never did shows no tenants page; one that has tenants keeps it to see and
+// rename them. The existence is one read along the primary key, made only
+// for a caller that may manage tenants and only when no tenant can be
+// created. A failed read offers nothing and is logged: the rest of the
+// manifest still answers, and the next read asks again.
+func (a *apiHandlers) tenantsOffered(ctx context.Context, claims auth.Claims) bool {
+	if a.d.Store == nil || !claims.May(auth.ActionTenantsManage) {
+		return false
+	}
+	if a.tenantCreateRefusal(1) == nil {
+		return true
+	}
+	page, err := a.d.Store.TenantDirectory(ctx, store.DefaultTenantID, 1)
+	if err != nil {
+		if a.d.Log != nil {
+			a.d.Log.Warn("console manifest: reading whether a tenant besides the default exists failed", "error", err)
+		}
+		return false
+	}
+	return len(page.Tenants) > 0
 }
 
 // platformChangeRefusal is the refusal the server's limit gives every
@@ -184,6 +216,10 @@ func (a *apiHandlers) createTenant(w http.ResponseWriter, r *http.Request) {
 		return
 	case errors.Is(err, store.ErrTenantCapacityReached) && errors.As(err, &refusal):
 		writeErr(w, http.StatusConflict, refusal)
+		return
+	case errors.Is(err, store.ErrTenantCapacityNotRead) && errors.As(err, &refusal):
+		w.Header().Set("Retry-After", "1")
+		writeErr(w, http.StatusServiceUnavailable, refusal)
 		return
 	case errors.Is(err, store.ErrTenantSlugTaken):
 		writeProductError(w, http.StatusConflict, ErrorTenantSlugTaken, "another tenant has this slug", map[string]any{"slug": req.Slug})
