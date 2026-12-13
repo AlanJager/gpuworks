@@ -214,6 +214,12 @@ Decision 3 says a write records `ok` in its own transaction. When `POST /api/v1/
 
 Reason: the `ok` alone would tell a reader the node is there; the taking back and its event are one transaction, so both are there or neither is.
 
+## Amendment (2026-12-13): the passages on tenants apply where other tenants exist
+
+This ADR's passages on tenants (the tenant an event is in, decision 7's tenant read, the 2026-12-10 amendment on the tenant read, `audit.read` on the tenant allowlist, and the events of creating and renaming a tenant) apply only where tenants other than the default exist. In an installation with only the default tenant, every event is in the default tenant, and the only readers of audit events are the default tenant's administrators, that is the platform administrators, who read every column. The rules of the tenant read (an actor of another tenant hidden, a filter by another tenant's account finding nothing) stay implemented and tested as the protection for when tenants exist, with nothing to turn on. In the console's future audit page, a filter by tenant and a tenant column show only when the server says tenants are available.
+
+Reason: an installation can have only the default tenant; the rules are written as what holds where tenants exist, so such an installation does not look as if it had tenants to manage.
+
 <!-- translation-source-sha256: d151d627030ee3a4281a3c9f9741f05ce260b4ffab0735e328c184858af2c4b3 # ADR 0104: Audit Events Are Appended in the Same Transaction as the Core's Write and Linked in a Hash Chain: Who, in Which Tenant, on What, Did What, With What Result -->
 
 <!-- translation-source-sha256: b043a787c9444dbd9644d490ef261a41983a979dbc801b47c4db9671ea3890f8 ## Background -->
@@ -224,7 +230,7 @@ Reason: the `ok` alone would tell a reader the node is there; the taking back an
 
 <!-- translation-source-sha256: 688deaba7fc14bdbe76d48150cefe8d989787d5035ab6824eea7e0d7c2dfeaf6 ## Trade-offs -->
 
-<!-- translation-source-sha256: 10719b0d0d046625cc9a3d48187a9f892ad1782b6f648c15e093c1def46e1f0d ## Implementation status -->
+<!-- translation-source-sha256: ad17cdeb9330180b69ae430b775f95e150084fbfb3186808d22c59acbd7648ae ## Implementation status -->
 
 <!-- translation-source-sha256: 37696b24a9e32af80cb6b59eb0bd8f88b66ae404a751e20b0160cc55c33dfb1c ## Amendment (2026-12-07): points made precise during implementation -->
 
@@ -238,4 +244,6 @@ Reason: the `ok` alone would tell a reader the node is there; the taking back an
 
 <!-- translation-source-sha256: b49e4df360c4672b4b9f6cd88d27ca2bd7a17d411448f715cd805c2b6ee03263 ## Amendment (2026-12-10): a tenant's read names an actor of another tenant only as a platform administrator -->
 
-<!-- translation-source-sha256: 6c10ad3597b834cd29f3d0fea8d7e2c5dfee9f6c98c59dffb009b1955955f588 ## Amendment (2026-12-10): a node create taken back records one `failed` -->
+<!-- translation-source-sha256: 4baee362180043a2e70b9be443746133e90df4270c348f148963e0e198efe4e1 ## Amendment (2026-12-10): a node create taken back records one `failed` -->
+
+<!-- translation-source-sha256: cd38b830f7695555bd0537c515c00de2b145a6e845294ea26f75144872f134ef ## Amendment (2026-12-13): the passages on tenants apply where other tenants exist -->
