@@ -27,8 +27,8 @@
 ## 什么时候记
 
 - **成功的写入**：在写入的同一个事务里追加，与写入一起提交、一起回滚。
-- **效果不在核心库里的写入**：对 agent 的 RPC、云厂商与集群的接口、节点或存储上的文件、插件宿主、`server.yaml` 与 server 进程本身。效果返回之后、请求结束之前，用自己的事务追加 `ok`（2xx）或 `failed`（5xx）；效果完成而进程在追加之前退出，这条事件会丢。对象是路径里给出的那一个（如节点、存储、插件）。
-- **被拒绝与失败的写入请求**：写路由回 4xx 记 `refused`、回 5xx 记 `failed`，码取响应的产品码。它们放进进程内有上限的队列，每秒至多一次批量写入，按操作者限速（尚未覆盖的写路由成功后补记的路由级事件另有十倍的额度）；队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`（`queue_full`、`rate_limited`、`write_failed`，缺操作者或动作的事件为 `invalid`）。未认证（401）与跨源拒绝不记。
+- **效果不在核心库里的写入**：对 agent 的 RPC、云厂商与集群的接口、节点或存储上的文件、插件宿主、`server.yaml` 与 server 进程本身。效果返回之后、请求结束之前，用自己的事务追加 `ok`（2xx）或 `failed`（5xx，或者效果发出之后的 4xx：server 已经向 agent 发出了这个请求的 RPC 或流，或者效果的一部分已经做完）；效果完成而进程在追加之前退出，这条事件会丢。效果发出之前的拒绝，包括只为检查请求而发给 agent 的读取之后的拒绝，按下一条记为 `refused`。对象是路径里给出的那一个（如节点、存储、插件）。
+- **被拒绝与失败的写入请求**：写路由回 4xx 记 `refused`、回 5xx 记 `failed`，码取响应的产品码；客户端在 server 答复之前断开的写请求记 `failed`，码为 `REQUEST_ABANDONED`。它们放进进程内有上限的队列，每秒至多一次批量写入，按操作者限速（尚未覆盖的写路由成功后补记的路由级事件另有十倍的额度）；队列满或超过限速时丢弃，计入指标 `gpuworks_audit_dropped_total{reason}`（`queue_full`、`rate_limited`、`write_failed`，缺操作者或动作的事件为 `invalid`）。未认证（401）与跨源拒绝不记。
 - **登录与登出**：密码登录与经身份源登录成功记 `auth.sign_in`，登出记 `auth.sign_out`，修改自己的密码记 `auth.password`。密码登录失败只在用户名对应一个账号时记 `refused`（`INVALID_CREDENTIALS`、`USER_DISABLED`、`ACCOUNT_LOCKED`、`LOGIN_THROTTLED`）。
 - **系统事件**：启动时建第一个管理员（`seed`）、`gpuworks reset-password` 与体验环境的改密（`reset_password`）、修剪的锚点（`retention`）。
 - **审计的读取**：导出与链的校验在结束之后各记一条（`audit.read`、`audit.verify`）。

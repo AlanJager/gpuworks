@@ -47,9 +47,14 @@ type auditEffect struct {
 // server's own process. There is no transaction to share, so the audit
 // middleware appends the ok or failed event in its own transaction once
 // the handler returned, before the request ends; an effect that completes
-// while the process stops before that append is not recorded. A refusal
-// goes through the queue, as for every route. Each entry says where the
-// effect is; the object id is the one the path gives.
+// while the process stops before that append is not recorded. A 4xx after
+// the effect was attempted is a failed effect, appended the same way
+// (audit_effect.go); a refusal before it goes through the queue, as for
+// every route. Each entry says where the effect is, and which part of it,
+// if any, is a row of the core database that the effect's own write keeps
+// (what the agent or the plugin host reported or did): that row follows the
+// effect, so it is recorded with it. The object id is the one the path
+// gives.
 var auditAfterEffect = map[string]auditEffect{
 	// Agents: RPCs and streams to a node's agent.
 	"POST /api/v1/nodes/install":                              {"", "installs an agent on a host over SSH with the platform key, and enrolls the host as a node"},
@@ -80,10 +85,10 @@ var auditAfterEffect = map[string]auditEffect{
 	"POST /api/v1/diagnostics/bundles":                        {"", "collects a diagnostics bundle from the server and the agents into files"},
 	"POST /api/v1/diagnostics/debug-session":                  {"", "starts debug logging on the server and the agents"},
 	"DELETE /api/v1/diagnostics/debug-session":                {"", "stops debug logging on the server and the agents"},
-	"POST /api/v1/storages/{id}/scan":                         {store.AuditObjectStorage, "lists the storage's directories through a node's agent and marks the model files it no longer finds"},
-	"DELETE /api/v1/storages/{id}/cache":                      {store.AuditObjectStorage, "deletes the storage's cached files on its nodes through their agents"},
-	"DELETE /api/v1/models/{id}/nodes/{uuid}":                 {store.AuditObjectNode, "removes the model's files from the node through its agent"},
-	"DELETE /api/v1/models/{id}/storages/{storage_id}":        {store.AuditObjectStorage, "deletes the model's files on the storage through a node's agent"},
+	"POST /api/v1/storages/{id}/scan":                         {store.AuditObjectStorage, "lists the storage's directories through a node's agent; the core database then marks the model files it no longer finds"},
+	"DELETE /api/v1/storages/{id}/cache":                      {store.AuditObjectStorage, "deletes the storage's cached files on its nodes through their agents; the cache rows follow what each agent reports (invalidated, deleting, deleted)"},
+	"DELETE /api/v1/models/{id}/nodes/{uuid}":                 {store.AuditObjectNode, "removes the model's files from the node through its agent; the core database then drops their row"},
+	"DELETE /api/v1/models/{id}/storages/{storage_id}":        {store.AuditObjectStorage, "deletes the model's files on the storage through a node's agent, and its nodes' caches of them; the core database then drops their rows"},
 	"POST /api/v1/models/{id}/download/cancel":                {store.AuditObjectModel, "cancels the download the node's agent runs and removes what it wrote"},
 	"POST /api/v1/storages/probe":                             {"", "probes a storage path from nodes, through their agents"},
 	"POST /api/v1/storages/{id}/remount":                      {store.AuditObjectStorage, "remounts the storage on its nodes, through their agents"},
@@ -95,7 +100,7 @@ var auditAfterEffect = map[string]auditEffect{
 	"POST /api/v1/providers/test":               {"", "calls the cloud provider's API with the credentials given"},
 	"POST /api/v1/providers/{id}/test":          {store.AuditObjectProvider, "calls the cloud provider's API with the account's credentials"},
 	"POST /api/v1/providers/{id}/install":       {store.AuditObjectProvider, "installs an agent on a cloud instance through the provider's API"},
-	"POST /api/v1/providers/{id}/sync":          {store.AuditObjectProvider, "reads the account's instances from the provider's API"},
+	"POST /api/v1/providers/{id}/sync":          {store.AuditObjectProvider, "reads the account's instances from the provider's API; the account's instance rows and state follow what the API answered"},
 	"POST /api/v1/kube/precheck":                {"", "checks a Kubernetes cluster through its API"},
 	"POST /api/v1/kube/clusters/{uuid}/apply":   {store.AuditObjectKubeCluster, "applies the agent manifest to the cluster through the provider"},
 	"POST /api/v1/kube/clusters/{uuid}/remove":  {store.AuditObjectKubeCluster, "removes the agent manifest from the cluster through the provider"},
@@ -115,8 +120,8 @@ var auditAfterEffect = map[string]auditEffect{
 	"POST /api/v1/plugins/{id}/disable":      {store.AuditObjectPlugin, "stops the plugin's process"},
 	"POST /api/v1/plugins/{id}/restart":      {store.AuditObjectPlugin, "restarts the plugin's process"},
 	"DELETE /api/v1/plugins/{id}":            {store.AuditObjectPlugin, "stops the plugin and removes its package files and, with purge, its data"},
-	"POST /api/v1/plugins/overrides":         {"", "overrides a plugin's pushed state, which the plugin host keeps"},
-	"DELETE /api/v1/plugins/overrides/{oid}": {store.AuditObjectPluginOverride, "removes an override of a plugin's pushed state"},
+	"POST /api/v1/plugins/overrides":         {"", "overrides a plugin's pushed state in the plugin host, which keeps the override in the core database with its pushed state"},
+	"DELETE /api/v1/plugins/overrides/{oid}": {store.AuditObjectPluginOverride, "removes an override of a plugin's pushed state in the plugin host, which drops it from the core database with its pushed state"},
 	// Files under the data directory and the server's own process.
 	"POST /api/v1/benchmarks/datasets/import":   {"", "saves a benchmark dataset file under the data directory"},
 	"POST /api/v1/benchmarks/tokenizers/import": {"", "saves a tokenizer file under the data directory"},

@@ -19,6 +19,8 @@ import (
 // recorded as refused and a 5xx as failed, with the product code the
 // response carried (the handlers hand it to the writer through
 // noteProductError, as to the access log) or the status's generic code; a
+// request whose client went before any answer is recorded as failed
+// (REQUEST_ABANDONED), not as the 200 nothing written would mean; a
 // 2xx whose request committed no event of its own (an extension route that
 // appended none, or a core route that forgot, which the contract test
 // catches) gets a route-level ok event. All of them go through the store's
@@ -26,7 +28,9 @@ import (
 // on auditAfterEffect are the exception: their ok or failed event is
 // appended in its own transaction before the request ends
 // (appendAfterEffect), since their effect has no transaction of ours to
-// share and an ok outcome must not be dropped by a full queue. A request
+// share and an ok outcome must not be dropped by a full queue; on them a
+// 4xx after the effect was attempted is failed too (audit_effect.go). A
+// request
 // that committed an event of its own (a write, or an effect's ok or failed
 // event) gets nothing more.
 
@@ -89,6 +93,7 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 	r, _ = withAuditMark(r)
 	audit := a.auditAs(r, action)
 	r = r.WithContext(context.WithValue(r.Context(), requestAuditKey{}, audit))
+	r, effect := withAuditEffect(r)
 	obj := store.AuditObject{ID: routeObjectID(r)}
 	// A handler that panics answers 500 through the recoverer above; it is
 	// recorded as failed before the panic goes on.
@@ -104,20 +109,33 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 	if audit.Mark.Committed() > 0 {
 		return
 	}
+	eff, afterEffect := afterEffectOf(r)
 	status := aw.statusCode()
-	if eff, ok := afterEffectOf(r); ok && (status < 400 || status >= 500) {
-		obj.Kind = eff.kind
-		a.appendAfterEffect(r, audit, obj, status, aw)
+	var result, code string
+	switch {
+	case !aw.answered() && r.Context().Err() != nil:
+		// The client went before any answer: what the handler did is not
+		// known to have completed, so it is not ok.
+		result, code = store.AuditResultFailed, messages.ErrorRequestAbandoned
+	case status >= 500:
+		result, code = store.AuditResultFailed, aw.codeOr(status)
+	case status >= 400 && afterEffect && effect.Attempted():
+		// A 4xx after the effect was attempted is an effect that failed,
+		// not a refusal (audit_effect.go).
+		result, code = store.AuditResultFailed, aw.codeOr(status)
+	case status >= 400:
+		result, code = store.AuditResultRefused, aw.codeOr(status)
+	case afterEffect || (status >= 200 && status < 300):
+		result = store.AuditResultOK
+	default:
 		return
 	}
-	switch {
-	case status >= 200 && status < 300:
-		a.d.Store.QueueAudit(audit, obj, store.AuditResultOK, "")
-	case status >= 400 && status < 500:
-		a.d.Store.QueueAudit(audit, obj, store.AuditResultRefused, aw.codeOr(status))
-	case status >= 500:
-		a.d.Store.QueueAudit(audit, obj, store.AuditResultFailed, aw.codeOr(status))
+	if afterEffect && result != store.AuditResultRefused {
+		obj.Kind = eff.kind
+		a.appendAfterEffect(r, audit, obj, result, code)
+		return
 	}
+	a.d.Store.QueueAudit(audit, obj, result, code)
 }
 
 // afterEffectOf is r's entry on auditAfterEffect, if it has one.
@@ -130,16 +148,12 @@ func afterEffectOf(r *http.Request) (auditEffect, bool) {
 	return eff, ok
 }
 
-// appendAfterEffect records the outcome of an auditAfterEffect route once
-// its effect returned: ok for a 2xx, failed with the response's code for a
-// 5xx, in a transaction of its own and before the request ends (ADR 0104
-// decision 3), on a context the client's going cannot cancel. When that
-// append fails the event goes through the queue rather than nowhere.
-func (a *apiHandlers) appendAfterEffect(r *http.Request, audit store.Audit, obj store.AuditObject, status int, aw *auditWriter) {
-	result, code := store.AuditResultOK, ""
-	if status >= 500 {
-		result, code = store.AuditResultFailed, aw.codeOr(status)
-	}
+// appendAfterEffect records the ok or failed outcome of an auditAfterEffect
+// route once its effect returned, in a transaction of its own and before
+// the request ends (ADR 0104 decision 3), on a context the client's going
+// cannot cancel. When that append fails the event goes through the queue
+// rather than nowhere.
+func (a *apiHandlers) appendAfterEffect(r *http.Request, audit store.Audit, obj store.AuditObject, result, code string) {
 	ctx, cancel := auditAppendContext(r)
 	defer cancel()
 	if err := a.d.Store.AppendAudit(ctx, audit, obj, result, code); err != nil {
@@ -173,8 +187,9 @@ func routeObjectID(r *http.Request) string {
 // takes them.
 type auditWriter struct {
 	http.ResponseWriter
-	status int
-	code   string
+	status   int
+	code     string
+	hijacked bool
 }
 
 func (w *auditWriter) WriteHeader(status int) {
@@ -208,8 +223,16 @@ func (w *auditWriter) Flush() {
 }
 
 func (w *auditWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	return http.NewResponseController(w.ResponseWriter).Hijack()
+	conn, rw, err := http.NewResponseController(w.ResponseWriter).Hijack()
+	if err == nil {
+		w.hijacked = true
+	}
+	return conn, rw, err
 }
+
+// answered reports whether the handler wrote a status, a body or a flush,
+// or took the connection.
+func (w *auditWriter) answered() bool { return w.status != 0 || w.hijacked }
 
 // statusCode is the status written, 200 when the handler wrote nothing.
 func (w *auditWriter) statusCode() int {

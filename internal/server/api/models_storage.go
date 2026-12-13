@@ -330,8 +330,10 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	removal := removeDir
+	// The inspection only checks the request: a refusal after it is not a
+	// failed effect.
 	if mf != nil && a.d.CallNode != nil && operatorDirectory(mf) {
-		if removal, err = a.operatorDirRemoval(r.Context(), node.UUID, mf.Path, 0); err != nil {
+		if removal, err = a.operatorDirRemoval(store.EffectPrecondition(r.Context()), node.UUID, mf.Path, 0); err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
 		}
@@ -393,7 +395,7 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	force := r.URL.Query().Get("force") == "1" || strings.EqualFold(r.URL.Query().Get("force"), "true")
-	peers, err := a.storagePeers(r.Context(), storage, false)
+	peers, err := a.storagePeers(store.EffectPrecondition(r.Context()), storage, false)
 	if err != nil {
 		a.writeStoragePeersErr(w, err)
 		return
@@ -411,11 +413,13 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	// An operator's directory is removed only through a writer that
-	// inspected it; any other directory through the first writer.
+	// inspected it; any other directory through the first writer. The
+	// inspection only checks the request: a refusal after it is not a
+	// failed effect.
 	removal := removeDir
 	var node *store.Node
 	if operatorDirectory(row) {
-		node, removal, err = a.storageOperatorDirRemoval(r.Context(), storage, row)
+		node, removal, err = a.storageOperatorDirRemoval(store.EffectPrecondition(r.Context()), storage, row)
 	} else {
 		node, err = a.storageWriteNode(storage)
 	}
@@ -434,6 +438,8 @@ func (a *apiHandlers) deleteModelInStorage(w http.ResponseWriter, r *http.Reques
 				if node, err := a.d.Store.NodeByID(file.NodeID); err == nil && a.d.CallNode != nil && file.Path != "" {
 					_, _ = a.d.CallNode(r.Context(), node.UUID, proto.RPCModelEvict, map[string]string{"path": file.Path})
 				}
+				// Part of the effect is done: a later error is a failure.
+				store.NoteEffect(r.Context())
 				_ = a.d.Store.DeleteModelFileRow(file.ID)
 			}
 		}

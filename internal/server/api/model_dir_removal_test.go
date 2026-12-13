@@ -76,7 +76,8 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 					t.Fatal(err)
 				}
 				var calls []string
-				router, token := modelEvictionRouter(t, r.st, func(_ context.Context, uuid, method string, params any) (json.RawMessage, error) {
+				router, token := modelEvictionRouter(t, r.st, func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
+					store.NoteEffect(ctx) // the hub notes every RPC it sends
 					calls = append(calls, method)
 					if uuid != r.node.UUID {
 						t.Fatalf("RPC %s sent to %s", method, uuid)
@@ -109,9 +110,25 @@ func TestDirectoryRemovalRechecksOperatorFilesBeforeDeleting(t *testing.T) {
 						return nil, proto.UnknownRPCMethod(method)
 					}
 				})
+				var before int64
+				r.st.DB().Model(&store.AuditEvent{}).Count(&before)
 				w := modelEvictionRequest(t, router, token, url)
 				if !reflect.DeepEqual(calls, wantCalls) {
 					t.Fatalf("RPCs = %v, want %v (response %d %s)", calls, wantCalls, w.Code, w.Body)
+				}
+				// The inspection only checks the request: a refusal after
+				// it removed nothing and is recorded refused, not failed.
+				r.st.FlushAuditQueue(context.Background())
+				var events []store.AuditEvent
+				if err := r.st.DB().Order("id").Offset(int(before)).Find(&events).Error; err != nil {
+					t.Fatal(err)
+				}
+				wantResult := store.AuditResultOK
+				if tc.inspectErr != nil && !tc.gone {
+					wantResult = store.AuditResultRefused
+				}
+				if len(events) != 1 || events[0].Result != wantResult || tc.code != "" && deref(events[0].Code) != tc.code {
+					t.Fatalf("events %+v, want one %s", events, wantResult)
 				}
 				got, err := r.st.ModelFileAt(store.FileRef{ModelID: row.ModelID, NodeID: row.NodeID, StorageID: row.StorageID})
 				if tc.inspectErr != nil && !tc.gone {

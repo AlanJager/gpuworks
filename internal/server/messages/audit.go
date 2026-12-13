@@ -12,6 +12,10 @@ const (
 	// ErrorAuditActionNotOwned: an extension ({extension}) appended an audit
 	// event whose action ({action}) is not one of its own, <extension>.<verb>.
 	ErrorAuditActionNotOwned = "AUDIT_ACTION_NOT_OWNED"
+	// ErrorRequestAbandoned: the code of a failed audit event of a write
+	// whose client closed the connection before the server answered; what
+	// the write did is not known to have completed.
+	ErrorRequestAbandoned = "REQUEST_ABANDONED"
 )
 
 // AuditChainBroken is the ErrorAuditChainBroken finding at event id.

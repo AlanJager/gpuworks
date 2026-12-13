@@ -402,6 +402,9 @@ func (s *Session) send(t string, id uint64, d any) error {
 // silently replaced by ctrl: see dataLaneRoute and docs/adr for why the two
 // planes must not share a connection.
 func (s *Session) openStream(ctx context.Context, hdr proto.StreamHeader) (net.Conn, error) {
+	// A stream opened for a request is its effect attempted (ADR 0104
+	// decision 3).
+	store.NoteEffect(ctx)
 	ysess, usedData, err := s.dataLaneRoute(ctx, hdr.Kind)
 	if err != nil {
 		return nil, err

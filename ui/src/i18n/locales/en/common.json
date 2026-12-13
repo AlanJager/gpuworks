@@ -1066,6 +1066,7 @@
     "FORBIDDEN": "Not allowed",
     "NOT_FOUND": "Not found",
     "METHOD_NOT_ALLOWED": "Method not allowed",
+    "REQUEST_ABANDONED": "The client closed the connection before the server answered; the write is not known to have completed.",
     "REQUEST_TIMEOUT": "Request timed out",
     "CONFLICT": "Conflict",
     "GONE": "No longer available",

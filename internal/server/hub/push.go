@@ -280,6 +280,8 @@ func (s *Session) CallLong(ctx context.Context, method string, params any) (json
 }
 
 func (s *Session) call(ctx context.Context, method string, params any) (json.RawMessage, error) {
+	// An RPC sent for a request is its effect attempted (ADR 0104 decision 3).
+	store.NoteEffect(ctx)
 	id := s.rpcSeq.Add(1)
 	ch := make(chan proto.Envelope, 1)
 	s.pendMu.Lock()
