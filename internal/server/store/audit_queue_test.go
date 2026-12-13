@@ -6,6 +6,8 @@ import (
 	"testing"
 	"time"
 	"unicode/utf8"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 func refusal(name, client string) Audit {
@@ -175,23 +177,51 @@ func TestAPIKeyWithARefusedBindingIsNotCreated(t *testing.T) {
 	}
 }
 
-// The writes of credentials (an API key, a platform token) record their
-// events in the caller's tenant, not in the default tenant.
-func TestAuditEventsOfCredentialsAreInTheCallersTenant(t *testing.T) {
+// A credential's events (a platform token, an API key, a management
+// session) are in the credential's own tenant, whoever acts on it: here a
+// platform administrator of the default tenant acts on tenant 2's.
+//
+//	go test -tags tenantguard ./internal/server/store -run TestAuditEventsOfCredentialsAreInTheirOwnTenant
+func TestAuditEventsOfCredentialsAreInTheirOwnTenant(t *testing.T) {
 	s := newTestStore(t)
 	ensureTestTenant(t, s, 2)
-	a := testAudit
-	a.Tenant = 2
-	if _, _, err := s.InTenant(2).CreatePlatformToken(a, 7, "ci", PlatformTokenRead, nil); err != nil {
+	dora := &User{TenantID: 2, Username: "dora", PasswordHash: "hash-of-dora", Role: "user"}
+	if err := s.DB().Create(dora).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.InTenant(2).CreateScopedAPIKey(a, "client", 7, APIKeyScope{}, nil); err != nil {
+	platform := testAudit
+	platform.Tenant = DefaultTenantID
+	second := s.InTenant(2)
+	_, token, err := second.CreatePlatformToken(platform, dora.ID, "ci", PlatformTokenRead, nil)
+	if err != nil {
 		t.Fatal(err)
 	}
-	for _, ev := range storedAudit(t, s) {
+	if _, err := second.DeletePlatformToken(platform, dora.ID, token.ID); err != nil {
+		t.Fatal(err)
+	}
+	key, err := second.CreateScopedAPIKey(platform, "client", dora.ID, APIKeyScope{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := second.RevokeAPIKey(platform, auth.PrefixOf(key)); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := s.CreateManagementSession(platform, dora, time.Hour, 24*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	events := storedAudit(t, s)
+	kinds := map[string]int{}
+	for _, ev := range events {
+		kinds[deref(ev.ObjectKind)]++
 		if ev.TenantID != 2 {
 			t.Fatalf("%s event in tenant %d, want 2", deref(ev.ObjectKind), ev.TenantID)
 		}
+	}
+	if len(events) != 5 || kinds[AuditObjectPlatformToken] != 2 || kinds[AuditObjectAPIKey] != 2 || kinds[AuditObjectUser] != 1 {
+		t.Fatalf("events by kind = %v, want 2 token, 2 key and the session's 1 on the account", kinds)
+	}
+	if v := verifyAll(t, s); v.Broken != nil {
+		t.Fatalf("verify %+v", v)
 	}
 }
 

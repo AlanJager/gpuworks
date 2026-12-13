@@ -103,12 +103,6 @@ var auditObjectKinds = map[string]bool{
 	AuditObjectAuditEvent: true,
 }
 
-// callerTenantObjects are the object kinds that are tenant data whose rows
-// do not store a tenant yet (ADR 0094 decision 9: platform tokens): their
-// events go to the caller's tenant, whose own credentials they are, rather
-// than to the default tenant as platform data does.
-var callerTenantObjects = map[string]bool{AuditObjectPlatformToken: true}
-
 // AuditObjectID is the text of a numeric object id.
 func AuditObjectID(id uint) string { return strconv.FormatUint(uint64(id), 10) }
 
@@ -256,7 +250,7 @@ func (a Audit) rowAt(at time.Time, obj AuditObject, result, code string) *AuditE
 	tenant := obj.Tenant
 	if tenant == 0 {
 		tenant = DefaultTenantID
-		if (obj.Kind == "" || callerTenantObjects[obj.Kind]) && a.Tenant != 0 {
+		if obj.Kind == "" && a.Tenant != 0 {
 			tenant = a.Tenant
 		}
 	}
