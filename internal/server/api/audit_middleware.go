@@ -30,10 +30,14 @@ import (
 // request path. The routes on auditAfterEffect are the exception: their ok
 // or failed event is appended in its own transaction before the request ends
 // (appendAfterEffect), since their effect has no transaction of ours to
-// share and an ok outcome must not be dropped by a full queue; on them a
-// 4xx after the effect was attempted is failed too (audit_effect.go). A
-// request that committed an event of its own (a write, or an effect's ok or
-// failed event) gets nothing more.
+// share and an ok outcome must not be dropped by a full queue. On every
+// route a 4xx after the effect was attempted is failed, not refused
+// (audit_effect.go): on an auditAfterEffect route the hub notes each RPC or
+// stream it sends for the request, and a core route whose handler acts
+// outside the database before its write (the SSH uninstall of a node
+// deletion) notes it itself, while the checks it sends an agent first are
+// on store.EffectPrecondition. A request that committed an event of its
+// own (a write, or an effect's ok or failed event) gets nothing more.
 
 // auditActionKey carries the action of a compiled extension's route, which
 // the core's table does not know, with the extension's name.
@@ -130,9 +134,10 @@ func (a *apiHandlers) auditRequest(w http.ResponseWriter, r *http.Request, next 
 		result, code = store.AuditResultFailed, messages.ErrorRequestAbandoned
 	case status >= 500:
 		result, code = store.AuditResultFailed, aw.codeOr(status)
-	case status >= 400 && afterEffect && effect.Attempted():
+	case status >= 400 && effect.Attempted():
 		// A 4xx after the effect was attempted is an effect that failed,
-		// not a refusal (audit_effect.go).
+		// not a refusal (audit_effect.go), on a core route as on an
+		// auditAfterEffect one.
 		result, code = store.AuditResultFailed, aw.codeOr(status)
 	case status >= 400:
 		result, code = store.AuditResultRefused, aw.codeOr(status)

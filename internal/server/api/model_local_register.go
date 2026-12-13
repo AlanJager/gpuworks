@@ -201,7 +201,7 @@ func (a *apiHandlers) registerLocalModel(w http.ResponseWriter, r *http.Request)
 	if !validateName(w, req.Name) {
 		return
 	}
-	preview, findings, err := a.buildLocalModelPreview(r.Context(), req.NodeUUID, req.Path, admissionModeFor(req.Force))
+	preview, findings, err := a.buildLocalModelPreview(store.EffectPrecondition(r.Context()), req.NodeUUID, req.Path, admissionModeFor(req.Force))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
@@ -279,7 +279,7 @@ func (a *apiHandlers) registerModelPath(w http.ResponseWriter, r *http.Request) 
 	// source has no metadata yet: the directory being registered can fill it
 	// in the same call. Always inspect it to validate the selected directory,
 	// even when the model already has metadata.
-	inspection, err := a.inspectModelDir(r.Context(), node.UUID, req.Path, 0)
+	inspection, err := a.inspectModelDir(store.EffectPrecondition(r.Context()), node.UUID, req.Path, 0)
 	if err != nil {
 		writeErr(w, http.StatusConflict, err)
 		return

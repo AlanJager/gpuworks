@@ -79,7 +79,12 @@ func (a *apiHandlers) deleteNode(w http.ResponseWriter, r *http.Request) {
 				"normal deletion requires saved SSH credentials to uninstall the agent; node retained. Configure SSH and retry, or uninstall the agent manually and use force=true to remove only its management record", nil)
 			return
 		}
-		if err := a.uninstallNode(r.Context(), node); err != nil {
+		err := a.uninstallNode(r.Context(), node)
+		// The uninstall was attempted on the host whatever it answered: a
+		// refusal from here on is the effect failing, not the request refused
+		// (ADR 0104 decision 3).
+		store.NoteEffect(r.Context())
+		if err != nil {
 			writeProductError(w, http.StatusConflict, ErrorNodeUninstallUnconfirmed,
 				"agent uninstall over SSH was not confirmed; node and SSH credentials retained. Fix SSH and retry, or uninstall the agent manually and use force=true to remove only its management record: "+err.Error(), map[string]any{"detail": err.Error()})
 			return

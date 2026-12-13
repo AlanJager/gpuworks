@@ -8,12 +8,16 @@ import (
 // The effect of a write whose effect is outside the core database (ADR 0104
 // decision 3, the routes the API lists as after-effect) is attempted when
 // the server begins sending the agent its first RPC or stream for the
-// request. A 4xx after that is an effect that failed, not a refusal. The
-// flag below says whether that happened. The agent hub notes it before every
-// RPC and stream it sends with the request's context (NoteEffect). A service
-// that refuses before it sends anything leaves the flag unset, and so does a read the
-// handler makes on a precondition context (EffectPrecondition) to check the
-// request first.
+// request. A 4xx after that is an effect that failed, not a refusal, on any
+// route. The flag below says whether that happened. The agent hub notes it
+// before every RPC and stream it sends with the request's context
+// (NoteEffect), and a handler notes an effect it runs itself (a node
+// deletion's SSH uninstall). A service that refuses before it sends
+// anything leaves the flag unset, and so does a read the handler makes on a
+// precondition context (EffectPrecondition) to check the request first. A
+// core route makes its checks on such a context too (a storage's probe, a
+// directory's inspection), while an agent call that is itself the change
+// (switching a node's accelerator) notes the effect like any other.
 
 type effectFlagKey struct{}
 

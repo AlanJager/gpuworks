@@ -80,7 +80,7 @@ func (a *apiHandlers) settleKubeSelection(w http.ResponseWriter, r *http.Request
 	if before.same(after) {
 		return store.KubeLeave{}, true
 	}
-	drops, verified, err := a.kubeSelectionDrops(r.Context(), entry, after)
+	drops, verified, err := a.kubeSelectionDrops(store.EffectPrecondition(r.Context()), entry, after)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return store.KubeLeave{}, false

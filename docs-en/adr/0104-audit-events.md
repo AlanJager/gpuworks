@@ -196,6 +196,12 @@ The events go in one append: one read of the chain's head and one insert for eve
 
 Why: when a platform administrator deletes a node together with another tenant's stopped deployment, recording only the node the request named leaves that tenant unable to read that its deployment is gone.
 
+## Amendment (2026-12-10): core routes draw the same line at the start of the effect
+
+Decision 3 says that a 4xx an `auditAfterEffect` route answers after it began sending its effect is an effect that failed and is recorded `failed` (the line is in the 2026-12-07 amendment, point 4). The rule holds for core routes too: a handler notes an effect it makes itself outside the core database before it starts (`store.NoteEffect`), and a 4xx after that is recorded `failed`, its `code` still the response's product code. The core route that does so today is the node deletion: once the agent has been uninstalled over the saved SSH credentials, an uninstall that is not confirmed (`NODE_UNINSTALL_UNCONFIRMED`), or a deletion refused with the agent gone because a deployment took the node during the uninstall (`NODE_IN_USE`), is recorded `failed`; no saved SSH credentials (`NODE_DELETE_SSH_REQUIRED`) is refused before anything runs on the host and stays `refused`. The reads a core route sends an agent only to check the request before its effect (a storage's probe, the directory check before a local model registration, a benchmark's external probe and tokenizer read, the selection of Kubernetes nodes) go on a precondition context (`store.EffectPrecondition`), note no effect, and a refusal after them stays `refused`. Test: `TestANodeDeletionAfterItsUninstallRanIsFailed`, with a fake SSH runner reproducing the success and the failures of `provision.SSHInstaller.UninstallAgent`.
+
+Reason: the uninstall has run on the host, so a 4xx after it is not a refusal: part of the effect may be done, and recording it `refused` would tell a reader that nothing happened on the host.
+
 <!-- translation-source-sha256: d151d627030ee3a4281a3c9f9741f05ce260b4ffab0735e328c184858af2c4b3 # ADR 0104: Audit Events Are Appended in the Same Transaction as the Core's Write and Linked in a Hash Chain: Who, in Which Tenant, on What, Did What, With What Result -->
 
 <!-- translation-source-sha256: b043a787c9444dbd9644d490ef261a41983a979dbc801b47c4db9671ea3890f8 ## Background -->
@@ -214,4 +220,6 @@ Why: when a platform administrator deletes a node together with another tenant's
 
 <!-- translation-source-sha256: f547261a8f8934cf3cf8bd770d29bb37789cff732fb0617373be20c4e9e4e647 ## Amendment (2026-12-10): the audit-only `auth.display_name` -->
 
-<!-- translation-source-sha256: e79f03334d8a98a8ed9442cf86dd31ead34891702a4975eb4ab434aa80e585b5 ## Amendment (2026-12-10): each resource a deletion takes with it gets an event -->
+<!-- translation-source-sha256: 604d8ae0d5017e0299ba548742d709094836f008d118538c7f9c365c50213933 ## Amendment (2026-12-10): each resource a deletion takes with it gets an event -->
+
+<!-- translation-source-sha256: 3fa02c25fc24138688f1066ed5dcd6ad42c500e6a82e685d5f9ebadcb64760c9 ## Amendment (2026-12-10): core routes draw the same line at the start of the effect -->

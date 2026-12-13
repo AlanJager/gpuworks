@@ -226,7 +226,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		req.BaseURL, _ = loadgen.NormalizeBaseURL(req.BaseURL)
-		if err := a.probeExternalBenchmark(r.Context(), req.LoadOrigin, req.BaseURL, req.APIKey); err != nil {
+		if err := a.probeExternalBenchmark(store.EffectPrecondition(r.Context()), req.LoadOrigin, req.BaseURL, req.APIKey); err != nil {
 			writeBenchmarkProbeError(w, fmt.Errorf("external endpoint probe failed: %w", err), req.BaseURL)
 			return
 		}
@@ -249,7 +249,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		resolved, err := a.resolveBenchmarkTokenizer(r.Context(), benchmarkTokenizerRequest{
+		resolved, err := a.resolveBenchmarkTokenizer(store.EffectPrecondition(r.Context()), benchmarkTokenizerRequest{
 			Source:     strings.TrimSpace(req.TokenizerSource),
 			Reference:  req.TokenizerRef,
 			TargetKind: req.TargetKind,

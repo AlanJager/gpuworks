@@ -260,7 +260,7 @@ func (a *apiHandlers) createStorage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if row.Type != proto.StorageLocal {
-		probe, err := a.probeOnNode(r.Context(), req.ProbeNode, row, targets)
+		probe, err := a.probeOnNode(store.EffectPrecondition(r.Context()), req.ProbeNode, row, targets)
 		if err != nil {
 			writeErr(w, http.StatusConflict, err)
 			return
