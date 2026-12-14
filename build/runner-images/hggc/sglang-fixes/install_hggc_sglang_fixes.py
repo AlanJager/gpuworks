@@ -258,18 +258,27 @@ def _patch_deepseek_v4(sgl, allow_missing=False):
             hidden_states = self.hc_head(
                 hidden_states, self.hc_head_fn, self.hc_head_scale, self.hc_head_base
             )
-        # [GPUWORKS-HGGC-FIX2A] Patch P1: FP32 final RMSNorm + CUDA-Graph-safe Rank-0 TP broadcast
+        # [GPUWORKS-HGGC-FIX2A] Patch P1 (CP/DP-safe): FP32 final RMSNorm + opt-in decode-only Rank-0 TP broadcast
+        # Guarded so prefill CP (attn_cp_metadata != None) and DP-Attn (attn_dp_size > 1) are NEVER overwritten.
         import os as _os_057
-        if _os_057.environ.get("SGLANG_DSV4_SAFE_FINAL_NORM", "1") != "0":
+        if _os_057.environ.get("SGLANG_DSV4_SAFE_FINAL_NORM", "0") == "1":
             _x32 = hidden_states.float()
             _eps = getattr(self.norm, "variance_epsilon", getattr(self.norm, "eps", 1e-6))
             _inv = torch.rsqrt(_x32.pow(2).mean(dim=-1, keepdim=True) + _eps)
-            hidden_states = (_x32 * _inv * self.norm.weight.float()).to(hidden_states.dtype)
-            _tp_g = get_tensor_model_parallel_group()
-            if _tp_g.world_size > 1:
-                torch.distributed.broadcast(
-                    hidden_states, src=_tp_g.ranks[0], group=_tp_g.device_group
-                )
+            hidden_states = (_x32 * _inv * self.norm.weight.float()).to(hidden_states.dtype).contiguous()
+            if _os_057.environ.get("SGLANG_DSV4_SAFE_NORM_BCAST", "0") == "1":
+                _par057 = get_parallel()
+                _tp_g = _par057.tp_group
+                if (
+                    _tp_g.world_size > 1
+                    and forward_batch.forward_mode.is_decode_or_idle()
+                    and getattr(forward_batch, "attn_cp_metadata", None) is None
+                    and getattr(_par057, "attn_dp_size", 1) == 1
+                    and not getattr(_par057, "enable_dp_lm_head", False)
+                ):
+                    torch.distributed.broadcast(
+                        hidden_states, src=_tp_g.ranks[0], group=_tp_g.device_group
+                    )
         else:
             hidden_states = self.norm(hidden_states)'''
 
@@ -289,24 +298,25 @@ def _patch_logits_processor(sgl, allow_missing=False):
         raise FileNotFoundError(str(path))
     _backup_once(path)
     src = path.read_text(encoding="utf-8")
-    marker = "# [GPUWORKS-HGGC-FIX2B] Patch P2"
-    if marker in src:
-        print(f"[SKIP] {path} already patched (Fix 2B / Patch P2)")
+    marker = "# [GPUWORKS-HGGC-FULL-LOGITS]"
+    if marker in src or "# [GPUWORKS-HGGC-FIX2B] Patch P2" in src:
+        print(f"[SKIP] {path} already patched (Full-Vocab Logits Guard)")
         return
 
     init_anchor = '''        self.final_logit_softcapping = getattr(
             self.config, "final_logit_softcapping", None
         )'''
 
-    init_repl = '''        # [GPUWORKS-HGGC-FIX2B] Patch P2: DSPARK & CUDA-Graph safe token ban (auto-scoped to DeepSeek 129280)
+    init_repl = '''        # [GPUWORKS-HGGC-FULL-LOGITS] L2a (disable multimem AG) + L2b (FP32 lm_head) — 100% lossless, 0 hardcoded IDs.
+        # NOTE: Heuristic cross-shard std rescaling was removed after live ppu-sglang testing proved BPE Rank-0
+        # (high-frequency ASCII/digits) naturally has higher logit std than rare-token shards 4..7.
         import os as _os_057
-        _ban_env = _os_057.environ.get("SGLANG_BANNED_TOKEN_IDS", None)
-        if _ban_env is None:
-            _mt = str(getattr(self.config, "model_type", "") or "").lower()
-            _vs = int(getattr(self.config, "vocab_size", 0) or 0)
-            _ban_raw = "69086,23951,32223,123,124,125" if ("deepseek" in _mt and _vs == 129280) else ""
-        else:
-            _ban_raw = _ban_env.strip()
+        if _os_057.environ.get("SGLANG_DISABLE_MULTIMEM_LOGITS_AG", "0") == "1":
+            enable_multimem_all_gather = False
+        if _os_057.environ.get("SGLANG_FORCE_FP32_LM_HEAD", "0") == "1":
+            self.use_fp32_lm_head = True
+        # Optional emergency opt-in token ban (empty by default; excludes raw UTF-8 continuation bytes 123/124/125)
+        _ban_raw = (_os_057.environ.get("SGLANG_BANNED_TOKEN_IDS", "") or "").strip()
         self._ban_token_ids_057 = [int(x) for x in _ban_raw.split(",") if x.strip()] if _ban_raw else []
         self._ban_bias_cache_057 = {}
         self.final_logit_softcapping = getattr(

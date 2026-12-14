@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent
 FIX_DIR = ROOT / "hggc" / "sglang-fixes"
 INSTALLER = FIX_DIR / "install_hggc_sglang_fixes.py"
 REPRO = FIX_DIR / "repro_057.py"
+BENCH_2K = FIX_DIR / "bench_2k_c8_regression.py"
 
 ENGRAM_R1 = """\
 import mmap
@@ -139,9 +140,15 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertIn("_hggc_available_host_mem_bytes", engram)
             self.assertIn("_hggc_register_host_table", engram)
             self.assertIn("[GPUWORKS-HGGC-FIX2A]", dsv4)
+            self.assertIn("is_decode_or_idle", dsv4)
+            self.assertIn("get_parallel()", dsv4)
+            self.assertNotIn("get_tensor_model_parallel_group", dsv4)
             self.assertIn("torch.distributed.broadcast", dsv4)
-            self.assertIn("[GPUWORKS-HGGC-FIX2B]", lp)
-            self.assertIn("69086,23951,32223,123,124,125", lp)
+            self.assertIn("[GPUWORKS-HGGC-FULL-LOGITS]", lp)
+            self.assertIn("SGLANG_DISABLE_MULTIMEM_LOGITS_AG", lp)
+            self.assertIn("SGLANG_FORCE_FP32_LM_HEAD", lp)
+            self.assertNotIn("_shard_std_guard_057", lp)
+            self.assertNotIn("69086,23951,32223,123,124,125", lp)
             # Re-run to verify idempotency
             res2 = self._run_installer(root)
             self.assertIn("[SKIP]", res2.stdout)
@@ -163,7 +170,7 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertIn("[SKIP]", res.stdout)
 
     def test_python36_compatibility(self):
-        for script in (INSTALLER, REPRO):
+        for script in (INSTALLER, REPRO, BENCH_2K):
             src = script.read_text(encoding="utf-8")
             tree = ast.parse(src, filename=str(script), feature_version=(3, 6))
             for node in ast.walk(tree):
