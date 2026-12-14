@@ -93,7 +93,9 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     component: paramText(event, "component"),
     model: paramText(event, "model"),
     fields: paramText(event, "fields"),
-    count: numberParam(event, "count") ?? "",
+    // An entry's own count, else its failed attempts: what a text that names
+    // them takes its number form by (one failed attempt, three failed attempts).
+    count: numberParam(event, "count") ?? numberParam(event, "attempts") ?? "",
     apply: paramText(event, "apply") ? t(`instance.editApply.${paramText(event, "apply")}`, { defaultValue: paramText(event, "apply") }) : "",
     state: storageStateLabel(t as unknown as TFunction, paramText(event, "state")),
     priorityReason: priorityReasonText(tCommon, event),
