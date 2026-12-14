@@ -172,6 +172,9 @@ func (t *TenantStore) setUserPassword(username, password string, restoreFloor bo
 				return err
 			}
 		}
+		if err := t.endMFAChallengesTx(tx, user.ID); err != nil {
+			return err
+		}
 		return t.sessions(tx).Where("user_id = ?", user.ID).Delete(&ManagementSession{}).Error
 	})
 	if err != nil {

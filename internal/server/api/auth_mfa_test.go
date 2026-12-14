@@ -24,6 +24,9 @@ type mfaRig struct {
 	signer *auth.TokenSigner
 	router http.Handler
 	now    time.Time
+	// remote, when set, gives each request a client address of its own,
+	// so the throttle counts only the account's failures.
+	remote func() string
 }
 
 func newMFARig(t *testing.T) *mfaRig {
@@ -58,6 +61,9 @@ func (rig *mfaRig) restart() {
 
 func (rig *mfaRig) do(method, path string, cookie *http.Cookie, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	if rig.remote != nil {
+		req.RemoteAddr = rig.remote()
+	}
 	if cookie != nil {
 		req.AddCookie(cookie)
 	}
@@ -255,6 +261,54 @@ func TestMFACodeGuessesAreThrottled(t *testing.T) {
 	rec := rig.login(`{"username":"admin","password":"` + testPassword + `"}`)
 	if rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("after %d wrong codes the password = %d %s, want throttled", loginFailureAllowance, rec.Code, rec.Body)
+	}
+}
+
+// Removing a factor takes the password and a code: a right password with a
+// wrong code is a failed sign-in of the account, so a session holder who
+// knows the password cannot guess the code at will. The failures then hold
+// back the password sign-in too, and a right password on a refused change
+// (a password change to the same password) does not clear them on the way.
+//
+//	go test ./internal/server/api -run 'TestRemovingAFactorCountsWrongCodes'
+func TestRemovingAFactorCountsWrongCodes(t *testing.T) {
+	rig := newMFARig(t)
+	cookie := mfaSessionCookie(t, rig.login(`{"username":"admin","password":"`+testPassword+`"}`))
+	e, err := rig.st.InTenant(store.DefaultTenantID).BeginTOTPEnrollment(1, rig.now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.st.InTenant(store.DefaultTenantID).EnableTOTP(1, e.Token, rig.code(t, e.Secret, -1), rig.now); err != nil {
+		t.Fatal(err)
+	}
+	rig.restart()
+	// Every request from another address: what holds the guesses back is
+	// the account's count, which a right password must not clear.
+	client := 0
+	rig.remote = func() string { client++; return fmt.Sprintf("198.51.100.%d:1234", client) }
+	remove := func(code string) *httptest.ResponseRecorder {
+		raw, _ := json.Marshal(map[string]string{"code": code, "current_password": testPassword})
+		return rig.do(http.MethodPost, "/api/v1/auth/mfa/totp/remove", cookie, string(raw))
+	}
+	const wrongCode = `{"code":"MFA_CODE_INVALID","error":"the second factor code is wrong","params":{"method":"totp"}}`
+	for i := 0; i < loginFailureAllowance-1; i++ {
+		wantAnswer(t, fmt.Sprintf("guess %d", i), remove("000000"), http.StatusBadRequest, wrongCode)
+	}
+	// A password change to the same password is refused with the password
+	// right: it clears nothing on the way.
+	raw, _ := json.Marshal(map[string]string{"current_password": testPassword, "new_password": testPassword})
+	if rec := rig.do(http.MethodPost, "/api/v1/auth/password", cookie, string(raw)); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"PASSWORD_UNCHANGED"`) {
+		t.Fatalf("unchanged password = %d %s", rec.Code, rec.Body)
+	}
+	wantAnswer(t, fmt.Sprintf("guess %d", loginFailureAllowance-1), remove("000000"), http.StatusBadRequest, wrongCode)
+	if rec := remove(rig.code(t, e.Secret, 0)); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("remove after %d wrong codes = %d %s, want throttled", loginFailureAllowance, rec.Code, rec.Body)
+	}
+	if rec := rig.login(`{"username":"admin","password":"` + testPassword + `"}`); rec.Code != http.StatusTooManyRequests {
+		t.Fatalf("password sign-in after %d wrong codes = %d %s, want throttled", loginFailureAllowance, rec.Code, rec.Body)
+	}
+	if got, err := rig.st.InTenant(store.DefaultTenantID).MFAMethods(1); err != nil || fmt.Sprint(got) != "[totp]" {
+		t.Fatalf("factors after the guesses = %v, %v", got, err)
 	}
 }
 
