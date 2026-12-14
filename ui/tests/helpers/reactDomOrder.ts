@@ -8,7 +8,6 @@
 // exit, naming the import that loaded react-dom first; import that module
 // dynamically after the globals are installed.
 import { createRequire } from "node:module";
-import { after } from "node:test";
 
 // Zeron's popups (Base UI, framer-motion) call the bare requestAnimationFrame;
 // jsdom has none. Files that build their own JSDOM never pass through
@@ -47,14 +46,6 @@ Module._load = function (request, parent, isMain) {
   }
   return result;
 };
-
-// The manifest watcher outlives the mounted page. Release it once per file,
-// including tests that install their own JSDOM instead of using helpers/dom.ts.
-after(async () => {
-  if (typeof document === "undefined") return;
-  const { resetConsoleManifestForTest } = await import("../../src/extensions/featureAccess.ts");
-  resetConsoleManifestForTest();
-});
 
 process.on("exit", () => {
   if (loadedWithoutDom === undefined || typeof globalThis.document === "undefined") return;

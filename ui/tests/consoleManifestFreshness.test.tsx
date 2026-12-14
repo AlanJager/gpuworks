@@ -148,12 +148,14 @@ test("a console that has not read the manifest watches nothing", async () => {
   assert.equal(server.reads, 0);
 });
 
-test("a test file that reads the manifest exits without --test-force-exit", async () => {
-  // Run the reader directly so the suite's forced exit cannot hide a live timer or channel.
-  const env = { ...process.env };
-  delete env.NODE_TEST_CONTEXT;
-  const { stdout } = await promisify(execFile)(process.execPath, [
-    "--import", "tsx", "--import", "./tests/helpers/reactDomOrder.ts", "./tests/fixtures/consoleManifestReader.ts",
-  ], { cwd: new URL("../", import.meta.url), env, timeout: 30_000 });
-  assert.match(stdout, /manifest loaded/);
-});
+for (const setup of ["shared", "standalone"]) {
+  test(`a manifest reader with a ${setup} DOM exits without --test-force-exit`, async () => {
+    // Run the reader directly so the suite's forced exit cannot hide a live timer or channel.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "--import", "tsx", "./tests/fixtures/consoleManifestReader.ts", setup,
+    ], { cwd: new URL("../", import.meta.url), env, timeout: 30_000 });
+    assert.match(stdout, /manifest loaded/);
+  });
+}
