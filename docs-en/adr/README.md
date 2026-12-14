@@ -840,7 +840,7 @@ Commands that open the main database outside serve (`migrate`, `reset-password`,
 
 [Decision record](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653)
 
 ## ADR 0108
 
@@ -1328,7 +1328,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 2b126ce8d86453cc8fa75012b392a4a8a622e5c288a4b66a303ac4090cc95c0e ## ADR 0106 -->
 
-<!-- translation-source-sha256: de0063f3a598c9789a4e061e5afc45b5ad9b94eb3790e098c7fa8106205405d6 ## ADR 0107 -->
+<!-- translation-source-sha256: 8121de19d05b29d05c8682deafdcef3dbbba0bc8363a2490406b90572877b1f5 ## ADR 0107 -->
 
 <!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
 

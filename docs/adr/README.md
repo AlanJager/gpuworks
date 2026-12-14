@@ -840,7 +840,7 @@ serve 之外打开主库的命令（`migrate`、`reset-password`、`plugin` 各�
 
 [决策原文](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**状态** 提议中
+**状态** 提议中，2026-12-02 已实施；2026-12-03 `support-bundle` 同样按服务后端打开（GWKS-653）
 
 ## ADR 0108
 
