@@ -68,6 +68,11 @@ COPY overlays/ /opt/gpuworks/overlays/
 COPY hggc/ppu-pd/ /opt/gpuworks/ppu-pd/
 RUN python3 /opt/gpuworks/ppu-pd/install_ppu_pd_ipc.py
 
+## HGGC/PPU SGLang 0.5.23 稳定性修复（Engram shmem OOM 防护 + DeepSeek-V4.1 P1/P2）
+## 与 Python 3.6+ 复现套件；0.5.13 等无对应文件的旧版通过 --allow-missing 安全跳过。
+COPY hggc/sglang-fixes/ /opt/gpuworks/sglang-fixes/
+RUN python3 /opt/gpuworks/sglang-fixes/install_hggc_sglang_fixes.py --allow-missing
+
 COPY shared/assert_requires.sh /opt/gpuworks/shared/assert_requires.sh
 RUN <<EOF
     set -eux
