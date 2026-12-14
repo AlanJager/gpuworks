@@ -104,7 +104,24 @@ func replaceThroughRoute(t *testing.T, via, old *servedMember, name string, port
 		t.Fatalf("replace %s with %s: %d %s", old.name, name, status, answer)
 	}
 	t.Logf("replaced %s with %s in %s: steps %v, revocation undelivered %v, members %+v", old.name, name, time.Since(asked).Round(time.Millisecond), result.Steps, result.RevocationUndelivered, result.Members.Members)
-	if slices.ContainsFunc(result.Members.Members, func(m dto.ClusterMember) bool { return m.Address == old.database }) || result.Members.Voters != 3 {
+	// The database adjusts roles on its own: when a voter stops answering
+	// it may already have promoted the replacement in that voter's place and
+	// demoted the stopped one before the route ran. Either way the old
+	// member is gone, the replacement votes, and every member that answers
+	// votes; only a member that does not answer may be listed as a spare
+	// until it starts again.
+	voters := 0
+	for _, m := range result.Members.Members {
+		switch {
+		case m.Role == "voter":
+			voters++
+		case m.Answers:
+			t.Fatalf("after replacing %s, %s answers but is %s: %+v", old.name, m.Address, m.Role, result.Members)
+		}
+	}
+	if slices.ContainsFunc(result.Members.Members, func(m dto.ClusterMember) bool { return m.Address == old.database }) ||
+		!slices.ContainsFunc(result.Members.Members, func(m dto.ClusterMember) bool { return m.Address == replacement.database && m.Role == "voter" }) ||
+		len(result.Members.Members) != 3 || result.Members.Voters != voters || voters < 2 {
 		t.Fatalf("after replacing %s the membership is %+v", old.name, result.Members)
 	}
 	// The same request again finds every step taken.
@@ -223,7 +240,10 @@ func TestAnOnlineMemberIsReplacedThroughTheRoute(t *testing.T) {
 	fourth, result := replaceThroughRoute(t, first, third, "fourth", ports)
 	answered := time.Now()
 	unready := watch.end()
-	if !slices.Equal(result.Steps, []string{clustermembers.StepReplacementPromoted, clustermembers.StepLeftMembership, clustermembers.StepAdmissionRevoked}) {
+	// The route promotes the replacement unless the database already did,
+	// in place of the stopped second member (see replaceThroughRoute).
+	if !slices.Equal(result.Steps, []string{clustermembers.StepReplacementPromoted, clustermembers.StepLeftMembership, clustermembers.StepAdmissionRevoked}) &&
+		!slices.Equal(result.Steps, []string{clustermembers.StepLeftMembership, clustermembers.StepAdmissionRevoked}) {
 		t.Fatalf("online replacement took steps %v", result.Steps)
 	}
 	secondID := ""
