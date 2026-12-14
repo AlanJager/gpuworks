@@ -728,7 +728,7 @@ A separately built server adds install steps that run with the service stopped t
 
 [Decision record](0093-install-steps-with-the-service-stopped.md) · 2026-12-01
 
-**Status** Accepted; 2026-12-03 amendment proposed
+**Status** Accepted, implemented 2026-12-01; 2026-12-03 amendment proposed, core part implemented 2026-12-04
 
 ## ADR 0094
 
@@ -1300,7 +1300,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 8b763859d073bdf9c06bb76af4770f419ea9220440e474c21df6b65285c67c6d ## ADR 0092 -->
 
-<!-- translation-source-sha256: a602f79d335872be6d3daa5643a7dc2abd3e4dd0f44a1a2ab09a74cbe5ea060e ## ADR 0093 -->
+<!-- translation-source-sha256: 482511793ca9ac9bb3d78847e1cddd3e4f57d4007ba9a5004d349fe2795386d0 ## ADR 0093 -->
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
