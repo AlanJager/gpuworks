@@ -154,6 +154,8 @@ With a **new server + old agent**, each feature uses the following conditions. I
 
 With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first. New agents have removed `model.register_path`, so a server that still calls that RPC cannot register node model directories or import shared-storage models. During a rolling control-plane upgrade, finish upgrading all control-plane members before upgrading agents; pause these registration and import operations while versions are mixed, and pause deleting the files of registered or imported models too: an older server does not check again before deleting, and would remove a parent directory registered with force as a whole.
 
+**Stop every member of a control-plane cluster before upgrading it to this release from an earlier one**: the manifest format members use to replicate key files changes in this release ([ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md) decision 2), and members of the two versions cannot run together, so a rolling upgrade is not possible; stop them all, then start each on the new release. If a member does not come back, the manifest of the earlier format it left behind neither closes the other members nor gives their readiness proofs a negative result, and they keep and serve the trust-root files it lists; once that member is upgraded and publishes again, or is removed, the manifest is no longer used.
+
 **A server or agent older than v26.11.0** is outside the support window ([ADR 0122](../adr/0122-compat-code-support-window.md)), and mixing it with the current release is not supported. The current server sends model file tasks with `path` or `rel_path` only, no longer with `target_path`, which only agents older than v26.11.0 read. The current agent checks the model name on an engine's port only against the `served_model_name` the server sends, and no longer parses `--served-model-name` out of the launch command; when the server gives no name (for example a `$variable` in the arguments, or a launch script the server cannot parse) it skips the check. Upgrade both sides to v26.11.0 or later first.
 
 The node list shows **Agent version** by default. Users with a saved layout can enable it in column settings. An offline Agent shows its stored version with a **Last known version** badge. If it has never reported a version, it shows only a **Not reported** badge. Reconnecting updates the classification.
@@ -227,7 +229,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
 
-<!-- translation-source-sha256: c92f66aeb5a340231aa955e99de5c10fb84cbe6572e428b86c17ab7a8b27864c ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: c96116d86d4bb06dfb21ba1d951701463f0ac4274cded03960e2361b45367f03 ## What Happens When Versions Differ -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 
