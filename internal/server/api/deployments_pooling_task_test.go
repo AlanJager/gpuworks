@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -120,6 +121,8 @@ func TestPoolingDefaultsStayOutOfCustomArgsOnImageChange(t *testing.T) {
 		t.Errorf("explicit runner lost or duplicated: %v, fields = %v", explicit.Argv, explicit.FormValues)
 	}
 
+	// On an engine change the form keeps the user's choices, including
+	// dtype moved from extra_args, and drops the old engine's defaults.
 	fields := map[string]any{
 		"engine": "sglang", "image": "lmsysorg/sglang:v0.5.21", "extra_args": extra,
 		"quick_params": map[string]any{"dtype": first.FormValues["dtype"]},
@@ -129,14 +132,24 @@ func TestPoolingDefaultsStayOutOfCustomArgsOnImageChange(t *testing.T) {
 	if value, _ := flagValue(cmd, "--revision"); value != "main" || countFlag(cmd, "--runner") != 0 {
 		t.Errorf("SGLang inherited the wrong arguments: %v", cmd)
 	}
+	if got := next.FormValues["gpu_memory_utilization"]; got != 0.88 {
+		t.Fatalf("SGLang memory utilization = %v, want 0.88", got)
+	}
+
+	// Creation confirms all the parameters displayed by the SGLang preview.
+	quick := make(map[string]any, len(next.EffectiveParams))
+	for key := range next.EffectiveParams {
+		quick[key] = next.FormValues[key]
+	}
+	fields["quick_params"] = quick
 	fields["extra_args"] = next.FormValues["extra_args"]
 	created := engineArgsRequest(t, h, id, true, fields)
 	var dep dto.Deployment
 	if created.Code != http.StatusCreated || json.Unmarshal(created.Body.Bytes(), &dep) != nil {
 		t.Fatalf("create after switching to SGLang = %d %s", created.Code, created.Body)
 	}
-	if dep.ExtraArgs != "--revision main" || dep.QuickParams["dtype"] != "float16" {
-		t.Errorf("created with extra_args = %q, dtype = %v", dep.ExtraArgs, dep.QuickParams["dtype"])
+	if dep.ExtraArgs != "--revision main" || dep.QuickParams["dtype"] != "float16" || !reflect.DeepEqual(dep.QuickParams, quick) {
+		t.Errorf("created with extra_args = %q, quick_params = %v, displayed = %v", dep.ExtraArgs, dep.QuickParams, quick)
 	}
 }
 
