@@ -728,7 +728,7 @@ A separately built server adds install steps that run with the service stopped t
 
 [Decision record](0093-install-steps-with-the-service-stopped.md) · 2026-12-01
 
-**Status** Accepted; 2026-12-03 amendment proposed
+**Status** Accepted, implemented 2026-12-01; 2026-12-03 amendment proposed, core part implemented 2026-12-04
 
 ## ADR 0094
 
@@ -800,7 +800,7 @@ The pushed table `count_limits` gives per-tenant and per-account limits on a clo
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
-**Status** Proposed; revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope, not implemented yet
+**Status** Proposed, partly implemented 2026-12-09 (per-tenant count limits on `cards`, `gpu_memory_mib` and `deployments`, pushed only by compiled modules); revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope; neither revision is implemented yet
 
 ## ADR 0103
 
@@ -832,7 +832,7 @@ In a control-plane cluster a member that does not lead, observes a leader, and h
 
 [Decision record](0106-follower-readiness-follows-the-forward-path.md) · 2026-12-02
 
-**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented; 2026-12-08 correction (decision 6, while this member still admits business an old list does not make admission wait for a grant, one admission grant at a time, GWKS-913) accepted by the product owner on 2026-12-08, implemented (#668); 2026-12-09 revision of decision 3 (the verdict outlives a rebuild of the business stack, GWKS-959) proposed, implemented (#703); 2026-12-09 revision of decision 3 (a carried verdict does not count for 0109 decision 13 rule 3, GWKS-969) proposed, implemented (#708)
+**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented; 2026-12-08 correction (decision 6, while this member still admits business an old list does not make admission wait for a grant, one admission grant at a time, GWKS-913) accepted by the product owner on 2026-12-08, implemented (#668); 2026-12-09 revision of decision 3 (the verdict outlives a rebuild of the business stack, GWKS-959) proposed, implemented 2026-12-09 (#703); 2026-12-09 revision of decision 3 (a carried verdict does not count for 0109 decision 13 rule 3, GWKS-969) proposed, implemented 2026-12-09 (#708)
 
 ## ADR 0107
 
@@ -840,7 +840,7 @@ Commands that open the main database outside serve (`migrate`, `reset-password`,
 
 [Decision record](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**Status** Proposed
+**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653)
 
 ## ADR 0108
 
@@ -848,7 +848,7 @@ Upgrade snapshots take the single-member replicated database directory, copied o
 
 [Decision record](0108-upgrade-snapshots-hold-the-replica.md) · 2026-12-02
 
-**Status** Accepted
+**Status** Accepted, implemented 2026-12-03; 2026-12-04 amendment (the helper goes into the snapshot, GWKS-698) implemented 2026-12-04; 2026-12-08 amendment (the console refuses the shared root as `shared_root`, GWKS-919) proposed, implemented 2026-12-09
 
 ## ADR 0109
 
@@ -928,7 +928,7 @@ Every member certificate lasts 365 days; once less than a third (about 122 days)
 
 [Decision record](0119-member-certificate-renewal.md) · 2026-12-04
 
-**Status** Proposed
+**Status** Proposed, implemented 2026-12-04; 2026-12-07 addition to decision 7 (what a running member whose certificate expires answers), proposed, implemented 2026-12-05
 
 ## ADR 0120
 
@@ -992,7 +992,7 @@ A peer transfer (image or model) is held by the process or term that coordinates
 
 [Decision record](0127-peer-copy-ownership.md) · 2026-12-05
 
-**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented with the fix
+**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented 2026-12-11
 
 ## ADR 0128
 
@@ -1300,7 +1300,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 8b763859d073bdf9c06bb76af4770f419ea9220440e474c21df6b65285c67c6d ## ADR 0092 -->
 
-<!-- translation-source-sha256: a602f79d335872be6d3daa5643a7dc2abd3e4dd0f44a1a2ab09a74cbe5ea060e ## ADR 0093 -->
+<!-- translation-source-sha256: 482511793ca9ac9bb3d78847e1cddd3e4f57d4007ba9a5004d349fe2795386d0 ## ADR 0093 -->
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
@@ -1318,7 +1318,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 15ebcfe16a0c0317f834d82dd9a94cf08daf1602d97bc51b058e4926275b6151 ## ADR 0101 -->
 
-<!-- translation-source-sha256: e263f6bc370836752a3ee8e6e2f2be849f79a865d79fbadbbe2bf4c85ae70573 ## ADR 0102 -->
+<!-- translation-source-sha256: a759b027bc2a684c9362f55ce6fb54656eda43bc0dd62ab9205e8351af3dee74 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
@@ -1326,11 +1326,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
 
-<!-- translation-source-sha256: af5f2d2012a56f306f3b7b45809d7e3f7867fa59dec1fc6aa2120c8d69ba606d ## ADR 0106 -->
+<!-- translation-source-sha256: 2b126ce8d86453cc8fa75012b392a4a8a622e5c288a4b66a303ac4090cc95c0e ## ADR 0106 -->
 
-<!-- translation-source-sha256: de0063f3a598c9789a4e061e5afc45b5ad9b94eb3790e098c7fa8106205405d6 ## ADR 0107 -->
+<!-- translation-source-sha256: 8121de19d05b29d05c8682deafdcef3dbbba0bc8363a2490406b90572877b1f5 ## ADR 0107 -->
 
-<!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
+<!-- translation-source-sha256: adfbb851eaaaceecce6fff5b2bd9172d88d92fc9648214749755684482fd4417 ## ADR 0108 -->
 
 <!-- translation-source-sha256: 48bb044e1896b22ace8fb48ea956f0896a3cc01f2a875d790ffd09ab741b8ab3 ## ADR 0109 -->
 
@@ -1350,7 +1350,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f946d713cc39468296f10ecb146d5cfd7732c5f398a1a2ab0a3d0d9cdf9b9898 ## ADR 0118 -->
 
-<!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
+<!-- translation-source-sha256: f861305cc93078d504ef1c474d3199da13177b40226605560d69c77f6b4b25d9 ## ADR 0119 -->
 
 <!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
 
@@ -1366,7 +1366,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 
-<!-- translation-source-sha256: 1ba67f1f58547052c66b32dfaf40f5897878010b253395172f393ec74cb233fa ## ADR 0127 -->
+<!-- translation-source-sha256: fd79985e79de1ba5fbd331e2ec82cf7032e4aa6a152a6952b8baa7174f65d1d1 ## ADR 0127 -->
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 

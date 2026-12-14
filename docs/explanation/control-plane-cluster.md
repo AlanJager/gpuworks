@@ -118,9 +118,10 @@
 - **续期**：剩余不足 122 天（三分之一个有效期）时，成员用当前证书向数据库 leader 申请续期，换来的新证书用同一个密钥，覆盖同样的地址，有效期重新算满 365 天。新证书写进 `<数据目录>/cluster-enrollment/server.pem` 以及数据库自己的两份副本。server 自己的连接不重启就换上新证书，之后建立的连接出示它，已经建立的连接不受影响。
 - **续期之后要重启一次成员**：这一版的数据库辅助程序只在启动时读取证书，续期之后它在复制连接上仍出示旧证书，直到这个成员重启。所以每个成员续期之后，要在旧证书到期之前重启它一次，一次只重启一个，等集群恢复三个投票成员、该成员就绪后再重启下一个；不重启的话，旧证书到期时这个成员的复制连接就断开。日志 `database process presents an earlier member certificate` 和 `certificate_expires_at` 都会提示这件事。辅助程序支持重新读取证书之后，这一步就不再需要。
 - **续期之后重做一次备份**：备份里存的是备份那一刻的证书。续期之前取的备份带着旧证书，旧证书到期之后不能再用它恢复。
-- **日志**：续期成功记 `member certificate renewed`。失败记 `member certificate renewal failed`，被拒绝记 `member certificate renewal refused`（`code=CLUSTER_CERTIFICATE_RENEWAL_REFUSED`：成员已被吊销，或接纳记录与证书不符），都带 `expires_in_days`，按 1 分钟起、最长 1 小时的间隔重试。数据库辅助程序还在出示旧证书时，记 `database process presents an earlier member certificate`，要在 `database_not_after` 之前重启这个成员。
+- **日志**：续期成功记 `member certificate renewed`。失败记 `member certificate renewal failed`，被拒绝记 `member certificate renewal refused`（`code=CLUSTER_CERTIFICATE_RENEWAL_REFUSED`：成员已被吊销，或接纳记录与证书不符），都带 `expires_in_days`，按 1 分钟起、最长 1 小时的间隔重试。数据库辅助程序还在出示旧证书时，记 `database process presents an earlier member certificate`，要在 `database_not_after` 之前重启这个成员。续期之后仍落在集群根证书最后 122 天里时记 `WARN` 的 `member certificate renewal is limited by the cluster authority's expiry`（带 `not_after`），不每分钟重试，12 小时后再看；已安装的证书文件读不出或校验不过时记 `WARN` 的 `installed member certificate is not taken; this member keeps presenting its current one`（带 `not_after` 与 `err`），成员继续出示内存里的证书。
 - **看到期时间**：带令牌的 `GET /api/v1/healthz` 里的 `certificate_expires_at` 是这个成员出示的证书中最早的到期时间。离现在不足 122 天说明续期一直没有成功。`cluster-status` 的 `Member certificates` 一节（诊断包里的状态报告同样有）每个成员一行：这次握手读到的、它在注册监听器和数据库端口上出示的证书中最早的到期时间与剩余天数；进入最后三分之一的有效期（续期本该已经发生）标 `warn`，已经过期的标 `critical`。两处都没读到这个成员的证书时写 `unknown` 并写明每处的原因：端口不通、`not a member certificate of this cluster`（不是本集群根证书签发的）、`another member's key`（出示的是别的成员的密钥）、`a certificate for another host`（没有 leader 报的成员密钥可比时，证书不是签给连上的这个地址的）、`no certificate read`（握手没完成）。
 - **过期之后**：证书已经过期的成员（例如停机超过了到期时间）不能再续期，日志记 `member certificate expired`。其余两个成员照常服务。把它从集群里移除，清掉这台主机的集群状态，再用新邀请让它重新加入；它会得到新的密钥和证书。两个成员同时过期时集群已经失去多数，只能从备份恢复。
+- **降级到不能续期的版本**：首节点第一次续期时，把副本库目录里的传输标记 `gpuworks.db.dqlite/.transport-required` 改写成不含证书的新形式。此后换回不能续期的版本，旧版本按含证书的旧形式核对标记，对不上就拒绝打开数据库。要降级，先在这个成员停机时把标记改回旧形式：把 `gpuworks.db.dqlite/.transport/` 里的 `config.json`、`ca.pem`、`member.pem`、`member.key` 依次写成「字节数:内容」，对整串算 SHA-256，十六进制加一个换行写进 `.transport-required`，属主不变、权限 0600。加入的成员没有传输标记，不受影响。
 - **集群根证书**有效期 10 年，这一版不能轮换。
 
 ## 存储档位
@@ -209,13 +210,18 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 
 ## 存储停顿告警
 
-成员用自己的 `health` 角色记录判断本成员的存储是否跟得上档位（[ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)）。数据库辅助程序在日志写达到选举超时、主循环晚到达到选举超时的四分之一、或 `ack_gap`/`leader_gap` 达到选举超时的一半时写出那一分钟的 `health`（本成员卸任 leader 或发起、重试选举时也写一条，带此前测得的值）；server 读每一条（包括超过每分钟 240 条上限、没写进日志的），取本成员自己的两项：日志写 `log_write_max_ms` 与主循环晚到 `loop_late_max_ms`，较大的一项超过选举超时 ÷ 1.25（`slow-storage` 是 600 毫秒）时，这一分钟算作超过。`ack_gap` 与 `leader_gap` 量的是别的成员，不计入。一分钟里最长的日志写落在门槛与选举超时之间（`slow-storage` 上 600 到 750 毫秒）、那一分钟又没有别的原因写出 `health` 时，server 看不到这一分钟，告警会少算；ADR 0125 决策 2 要求辅助程序把日志写的写出门槛降到选举超时的五分之四，这一改动还没有进入辅助程序。
+成员用自己的 `health` 角色记录判断本成员的存储是否跟得上档位（[ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)）。数据库辅助程序在日志写达到选举超时的五分之四、主循环晚到达到选举超时的四分之一、或 `ack_gap`/`leader_gap` 达到选举超时的一半时写出那一分钟的 `health`（本成员卸任 leader 或发起、重试选举时也写一条，带此前测得的值）；server 读每一条（包括超过每分钟 240 条上限、没写进日志的），取本成员自己的两项：日志写 `log_write_max_ms` 与主循环晚到 `loop_late_max_ms`，较大的一项超过选举超时 ÷ 1.25（`slow-storage` 是 600 毫秒）时，这一分钟算作超过。`ack_gap` 与 `leader_gap` 量的是别的成员，不计入。日志写的写出门槛与 server 的门槛相同，所以日志写超过门槛的每一分钟 server 都能看到。
 
 - 最近 15 分钟里有 3 分钟超过，告警成立，server 日志写一行 `WARN` 的 `cluster database storage stalls past the storage tier`；之后连续 15 分钟没有超过才解除，写一行 `INFO` 的 `cluster database storage stalls cleared`。窗口在 server 内存里，server 重启后清空；数据库进程被原地重启时保留。
 - 重启与升级中的停顿不计入：数据库进程启动后 90 秒内的记录，以及本成员等待集群升级期间与之后 75 秒内的记录，都直接丢弃。启动时重放日志、加入集群、选举带来的停顿不说明存储慢；数据库进程每分钟读一次测量值，90 秒盖住带着这些停顿、在启动后约 60 秒到达的第一条记录，之后的停顿照常计入。所以重启本身不会带来换档建议，一次启动之后告警最快约 4 分钟成立；重启几分钟后仍有的停顿是存储本身的。
 - 告警给出三种码之一：`CLUSTER_STALLS_EXCEED_TIER` 给出能盖住这些停顿的档位与逐个成员重启时依次换到的档位（`cluster-storage-tier --set`，或停止全部成员后加 `--offline` 一次到位）；`CLUSTER_STALLS_TIER_RECORDED` 说本成员记录的档位已经够用，重启即生效；`CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER` 说停顿超过了任何档位能容忍的 2.4 秒，要换更快的存储或负载更低的主机。建议的档位与安装检查用同一条规则：选举超时不短于最长停顿的 1.25 倍。
-- 在哪里看：带令牌的 `/api/v1/healthz` 的 `storage_stalls`；`cluster-status` 的 `Storage stalls` 一节（提供集群的发行版带上含这一节的 server 之后才有；逐个成员向注册监听问一次，数据库端口不通的成员不问；有成员告警或答不上来时每个成员一行，没有告警的写 `none`，答不上来的与旧版本的成员写 `unknown`），末尾给出整个集群需要的档位（能盖住各成员最长停顿的档位，成员已记录、待重启的更慢档位不被退回）。企业版控制台的集群页还不显示这条告警。
+- 按建议换档位：按给出的档位依次执行 `gpuworks cluster-storage-tier --set <档位>`，每一步都逐个成员重启（每一步只换到与当前档位能并存的最慢档位，见上面的「存储档位」；跨度过大的一步命令会拒绝），或停止全部成员后加 `--offline` 一次换到最终档位。换完重启后窗口清空，新档位下有新的停顿才会再告警。
+- 在哪里看：带令牌的 `/api/v1/healthz` 的 `storage_stalls`；`cluster-status` 的 `Storage stalls` 一节（逐个成员向注册监听问一次，数据库端口不通的成员不问；有成员告警或答不上来时每个成员一行，没有告警的写 `none`，答不上来的与旧版本的成员写 `unknown`），末尾给出整个集群需要的档位（能盖住各成员最长停顿的档位，成员已记录、待重启的更慢档位不被退回）。企业版控制台的集群页同样显示这条告警与建议的档位。
 - 告警只是提示：不影响 readyz、业务准入和入口候选，也不自动更换档位。
+- leader 自己的停顿超过选举超时时交出领导（[ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md) 决策 9）：本成员是 leader、窗口计入的一条记录的停顿超过这条记录的选举超时时，它问其他投票成员 5 分钟内有没有这样的停顿，把领导交给记录干净、id 最小的那个；每个成员两次交接之间至少 5 分钟。每次记一行带码的日志，都带 `member`、`stall_ms`、`log_write_max_ms`、`loop_late_max_ms`、`election_timeout_ms`：
+  - 交出去了：`WARN` 的 `database leadership handed over after a stall`，码 `CLUSTER_LEADERSHIP_HANDED_OVER_AFTER_STALL`，另带接手的 `leader` 与各成员的答复 `members`；
+  - 数据库拒绝或请求失败：`WARN` 的 `database leadership handover after a stall refused`，码 `CLUSTER_LEADERSHIP_STALL_HANDOVER_REFUSED`，带选中的 `target`、`members` 与 `err`，下一条记录再试；
+  - 没有交：`database leadership kept after a stall`，码 `CLUSTER_LEADERSHIP_KEPT_AFTER_STALL`，`reason` 是 `no_clean_member`（`WARN`，`members` 里每个成员的答复是 `clean`、`stalled`、`no_answer`、`question_unknown` 或 `not_asked`）、`node_unreachable`（`WARN`，带 `err`）、`handed_over_recently`（`INFO`，带 `retry_after_ms`）或 `not_leader`（`INFO`，带此刻的 `leader`）。
 
 ## 成员追上了没有：Raft 进度
 
