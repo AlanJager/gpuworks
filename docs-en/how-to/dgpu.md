@@ -45,7 +45,7 @@ to let automatic placement use such a card too, expand it in the node detail's G
 scheduling uses cards without such processes first. Sharing a card isolates memory only; compute and bandwidth are shared, and the instance panel shows a shared-card note. See
 [Card Is in Use by Processes Outside the Platform](troubleshooting.md#卡被平台外进程占用).
 
-When Ascend vCANN rejects an allocation, the instance failure cause `DGPU_MEMORY_LIMIT_EXCEEDED` reports the allocation size in `params.requested_bytes`, the sum of memory already accounted for and the requested allocation in `needed_bytes`, and the slice quota in `limit_bytes`. Older agents may report only the last two fields. For example, if 4082 MiB of a 4096 MiB quota is already in use, a 20 MiB request has 14 MiB available and falls short by 6 MiB. This shortfall applies to that allocation. Later model loading and inference may require more memory.
+When vcann-rt on Ascend rejects an allocation, GPUWorks checks the byte counts in the log. It reports `DGPU_MEMORY_LIMIT_EXCEEDED` when the memory already in use plus the requested allocation exceeds the quota. The cause includes the requested allocation in `params.requested_bytes`, the sum in `params.needed_bytes`, and the slice quota in `params.limit_bytes`. Older agents may report only the last two fields. For example, if 4082 MiB of a 4096 MiB quota is already in use, a 20 MiB request has 14 MiB available and falls short by 6 MiB. This shortfall applies to that allocation. Later model loading and inference may require more memory.
 
 ## Adjust dGPU Quotas
 
@@ -87,6 +87,6 @@ The deployment timeline records “dGPU memory limit A → B” with the counts 
 
 <!-- translation-source-sha256: 0e22cc20e3de958312968368f2eaf8a7fa31c5cd0400e049731d93766c0e0457 # Enable and Troubleshoot dGPU -->
 
-<!-- translation-source-sha256: c64dc92698502310c00640be5e2c3ff107df70091d9aae4e87cb75a9066e3d56 ## Check Capabilities and Deploy -->
+<!-- translation-source-sha256: 24a4564c66e27fc50e9090e3093ae8c5f27d475dc6891822823d05da7f3ae2c5 ## Check Capabilities and Deploy -->
 
 <!-- translation-source-sha256: 77459e6997e30868907847181b3df78abdd93a92b646a9c8612ce91b0a9cb076 ## Adjust dGPU Quotas -->

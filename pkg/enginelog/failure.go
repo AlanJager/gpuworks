@@ -1,6 +1,7 @@
 package enginelog
 
 import (
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -104,9 +105,11 @@ func (c Cause) Fallback() string {
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
 	case CodeDGPUMemoryLimit:
 		if c.LimitBytes > 0 && c.NeededBytes > c.LimitBytes && c.RequestedBytes > 0 && c.NeededBytes >= c.RequestedBytes {
-			short := c.NeededBytes - c.LimitBytes
+			shortfall := c.NeededBytes - c.LimitBytes
+			available := max(0, c.RequestedBytes-shortfall)
 			return "dGPU memory limit reached: requested " + allocationSize(c.RequestedBytes) +
-				" with " + allocationSize(max(0, c.RequestedBytes-short)) + " available under the " + allocationSize(c.LimitBytes) + " quota (short by " + allocationSize(short) + ")"
+				" with " + allocationSize(available) + " available under the " + allocationSize(c.LimitBytes) +
+				" quota (short by " + allocationSize(shortfall) + ")"
 		}
 		// One decimal, two when one would print a need above the limit as
 		// equal to it.
@@ -124,6 +127,9 @@ func (c Cause) Fallback() string {
 		if c.NeededBytes <= 0 {
 			return text + ": the engine could not get the memory it needs within its " + gib(c.LimitBytes) + " limit"
 		}
+		if c.NeededBytes > c.LimitBytes && gib(c.NeededBytes) == gib(c.LimitBytes) {
+			return text + ": the " + gib(c.LimitBytes) + " limit was exceeded by " + allocationSize(c.NeededBytes-c.LimitBytes)
+		}
 		return text + ": the engine needed " + gib(c.NeededBytes) + ", its limit is " + gib(c.LimitBytes)
 	}
 	return strings.ToLower(strings.ReplaceAll(c.Code, "_", " "))
@@ -134,8 +140,9 @@ type signature struct {
 	// match fires on any line it matches unless exclude also matches it.
 	match   *regexp.Regexp
 	exclude *regexp.Regexp
-	// params reads the cause's parameters from the newest matching line.
-	params func(match []string, c *Cause)
+	// params returns false when a line matches the pattern but its values
+	// do not support the diagnosis.
+	params func(match []string, c *Cause) bool
 	// hypothesis is what an LLM is asked to verify, in English: it is a
 	// prompt, not interface text, and the model answers in the user's
 	// language whatever the prompt's.
@@ -157,8 +164,9 @@ var signatures = []signature{
 	{
 		code:  CodeGLIBCTooOld,
 		match: regexp.MustCompile("(?i)(?:version [`']?)?(GLIBC_[0-9]+(?:\\.[0-9]+)+)(?:[`']? not found|[^\\n]*required)"),
-		params: func(m []string, c *Cause) {
+		params: func(m []string, c *Cause) bool {
 			c.GLIBC = strings.ToUpper(m[1])
+			return true
 		},
 		hypothesis: "The container's glibc is older than a library injected into it needs (the dynamic loader names the missing GLIBC_x.y). Ascend dGPU images require glibc 2.33 or newer; fixes are a newer base image or running without the dGPU limit.",
 	},
@@ -173,17 +181,24 @@ var signatures = []signature{
 		// not the limit.
 		code:  CodeDGPUMemoryLimit,
 		match: regexp.MustCompile(`HAMI-core ERROR[^\n]*?Device (\d+) OOM (\d+) / (\d+)|\[vCANN_RT\][^\n]*?Out of memory! Request:(\d+) B, accounted:(\d+) B, quota:(\d+) B`),
-		params: func(m []string, c *Cause) {
-			if m[1] == "" {
-				request, _ := strconv.ParseInt(m[4], 10, 64)
-				accounted, _ := strconv.ParseInt(m[5], 10, 64)
-				c.Device, c.NeededBytes, c.RequestedBytes = DeviceUnknown, accounted+request, request
-				c.LimitBytes, _ = strconv.ParseInt(m[6], 10, 64)
-				return
+		params: func(m []string, c *Cause) bool {
+			if m[1] != "" {
+				c.Device, _ = strconv.Atoi(m[1])
+				c.NeededBytes, _ = strconv.ParseInt(m[2], 10, 64)
+				c.LimitBytes, _ = strconv.ParseInt(m[3], 10, 64)
+				return true
 			}
-			c.Device, _ = strconv.Atoi(m[1])
-			c.NeededBytes, _ = strconv.ParseInt(m[2], 10, 64)
-			c.LimitBytes, _ = strconv.ParseInt(m[3], 10, 64)
+			request, requestErr := strconv.ParseInt(m[4], 10, 64)
+			accounted, accountedErr := strconv.ParseInt(m[5], 10, 64)
+			quota, quotaErr := strconv.ParseInt(m[6], 10, 64)
+			if requestErr != nil || accountedErr != nil || quotaErr != nil || request == 0 || quota == 0 || accounted > math.MaxInt64-request {
+				return false
+			}
+			c.Device = DeviceUnknown
+			c.RequestedBytes = request
+			c.NeededBytes = accounted + request
+			c.LimitBytes = quota
+			return c.NeededBytes > c.LimitBytes
 		},
 		hypothesis: "The engine ran into the instance's dGPU memory limit: the interposer refused an allocation past it, or the engine found less memory than it needs on a device the limit sizes. Compare the limit with the weights per GPU plus KV cache; fixes are a larger dGPU memory limit, a lower gpu_memory_utilization or max_model_len, or a whole GPU.",
 	},
@@ -322,9 +337,17 @@ func Match(lines []string) []Cause {
 	var out []Cause
 	for _, s := range signatures {
 		var ev []Evidence
+		c := Cause{Code: s.code}
 		for i, line := range lines {
 			if !s.match.MatchString(line) || (s.exclude != nil && s.exclude.MatchString(line)) {
 				continue
+			}
+			if s.params != nil {
+				candidate := Cause{Code: s.code}
+				if !s.params(s.match.FindStringSubmatch(line), &candidate) {
+					continue
+				}
+				c = candidate
 			}
 			ev = append(ev, Evidence{Index: i, Line: line})
 		}
@@ -334,10 +357,7 @@ func Match(lines []string) []Cause {
 		if len(ev) > MaxEvidence {
 			ev = ev[len(ev)-MaxEvidence:]
 		}
-		c := Cause{Code: s.code, Evidence: ev}
-		if s.params != nil {
-			s.params(s.match.FindStringSubmatch(ev[len(ev)-1].Line), &c)
-		}
+		c.Evidence = ev
 		out = append(out, c)
 	}
 	return out

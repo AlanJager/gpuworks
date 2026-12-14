@@ -201,6 +201,32 @@ func TestAscendQuotaShortfall(t *testing.T) {
 	}
 }
 
+func TestAscendQuotaNeedsEvidenceOfAnOverrun(t *testing.T) {
+	const refusal = "[vCANN_RT] Out of memory! Request:20971520 B, accounted:4280287232 B, quota:4294967296 B."
+	for _, line := range []string{
+		"[vCANN_RT] Out of memory! Request:14680064 B, accounted:4280287232 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:1048576 B, accounted:4280287232 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:9223372036854775808 B, accounted:0 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:9223372036854775807 B, accounted:1 B, quota:4294967296 B.",
+	} {
+		if got := MatchWithLimit([]string{line, ascendMallocLine}, 4*testGiB); len(got) != 0 {
+			t.Errorf("unproven dGPU shortfall for %q: %+v", line, got)
+		}
+		got := Match([]string{refusal, line})
+		if len(got) != 1 || got[0].RequestedBytes != 20971520 || !reflect.DeepEqual(got[0].Lines(), []string{refusal}) {
+			t.Errorf("invalid ledger entry hid a valid refusal: %+v", got)
+		}
+	}
+}
+
+func TestLegacyQuotaShortfallBelowGiBPrecision(t *testing.T) {
+	const limit = 15 * testGiB
+	c := Cause{Code: CodeDGPUMemoryLimit, Device: DeviceUnknown, LimitBytes: limit, NeededBytes: limit + 1}
+	if msg := c.Fallback(); msg != "dGPU memory limit reached: the 15.00 GiB limit was exceeded by 1 byte" {
+		t.Fatalf("legacy report without the requested allocation: %q", msg)
+	}
+}
+
 // An Ascend device that would not set up (507033) is not the limit, even on
 // an instance that has one: the output of the 1 GiB instance that showed it
 // says the die had run out of streams, and a process without a limit met the
