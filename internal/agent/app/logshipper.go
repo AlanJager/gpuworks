@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -35,8 +36,18 @@ type instanceLogs struct {
 	byID map[string]*instanceLog
 	// quiet and max override logDrainQuiet and logDrainMax in tests;
 	// readerWait overrides logFollow's wait between readers, brokenWait
-	// brokenFollowWait.
-	quiet, max, readerWait, brokenWait time.Duration
+	// brokenFollowWait, quickEnd logFollow's quick-end time.
+	quiet, max, readerWait, brokenWait, quickEnd time.Duration
+	// report tells the server how an instance's shipped log follow ended,
+	// for the instance's timeline; false when it could not be sent (no
+	// connection). Set once by the composition root, before any follower
+	// runs.
+	report func(proto.InstanceLogFollow) bool
+}
+
+// reportEnd is report, false when none is set.
+func (l *instanceLogs) reportEnd(r proto.InstanceLogFollow) bool {
+	return l.report != nil && l.report(r)
 }
 
 type instanceLog struct {
@@ -393,7 +404,7 @@ func (n *NodeRuntime) followOne(ctx context.Context, uuid string, f *logFollower
 		// produced the runtime log file. Keep trying so startup failures are
 		// still shipped after the file appears.
 		waitForLog: true,
-		state:      state, wait: n.instanceLogs.readerWait, wake: wake,
+		state:      state, wait: n.instanceLogs.readerWait, wake: wake, quickEnd: n.instanceLogs.quickEnd,
 		deliver: func(line string) error {
 			select {
 			case lineCh <- line:
@@ -472,6 +483,11 @@ func (n *NodeRuntime) followOne(ctx context.Context, uuid string, f *logFollower
 					if f != nil {
 						f.broken = true
 					}
+					// The instance's timeline says so once per break: every
+					// retry of the same break ends here again.
+					if !state.brokenReported {
+						state.brokenReported = n.instanceLogs.reportEnd(proto.InstanceLogFollow{UUID: uuid, End: *end})
+					}
 				}
 				if drained != nil {
 					finishDrain()
@@ -496,5 +512,22 @@ func (n *NodeRuntime) followOne(ctx context.Context, uuid string, f *logFollower
 		case <-flush.C:
 			send()
 		}
+	}
+}
+
+// logFollowReporter is instanceLogs.report over the node's connection: bound
+// returns the connection's send, nil while there is none. A report that
+// cannot be sent now is tried again at the follow's next end.
+func logFollowReporter(log *slog.Logger, bound func() func(string, any) error) func(proto.InstanceLogFollow) bool {
+	return func(report proto.InstanceLogFollow) bool {
+		send := bound()
+		if send == nil {
+			return false
+		}
+		if err := send(proto.TInstanceLogFollow, report); err != nil {
+			log.Warn("instance log follow report not sent", "instance", report.UUID, "err", err)
+			return false
+		}
+		return true
 	}
 }
