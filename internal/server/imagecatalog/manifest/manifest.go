@@ -24,9 +24,11 @@ const (
 	// OmniSchema carries the optional vLLM-Omni declaration on each image version.
 	OmniSchema = 6
 	// RunnerSchema is the schema the runner catalog generator writes.
-	RunnerSchema = CapabilitiesSchema
+	RunnerSchema = MooncakeSchema
 	// CapabilitiesSchema adds per-image capabilities, starting with dGPU.
 	CapabilitiesSchema = 7
+	// MooncakeSchema carries the image's Mooncake transfer engine declaration.
+	MooncakeSchema = 8
 )
 
 type Manifest struct {
@@ -85,7 +87,8 @@ type ManifestVersion struct {
 // ImageCapabilities declares optional capabilities of one image version.
 type ImageCapabilities struct {
 	// DGPU is nil when admission should rely on the node's capabilities.
-	DGPU *bool `json:"dgpu,omitempty" yaml:"dgpu,omitempty"`
+	DGPU     *bool `json:"dgpu,omitempty" yaml:"dgpu,omitempty"`
+	Mooncake *bool `json:"mooncake,omitempty" yaml:"mooncake,omitempty"`
 }
 
 // KVOffload is one image version's KV offload declaration (ADR 0098). Each
@@ -148,6 +151,9 @@ func (m Manifest) Validate() error {
 		for _, v := range s.Versions {
 			if m.SchemaVersion < SelectionSchema && (v.AutoSelect != "" || v.RegistryDigest != "") {
 				return fmt.Errorf("%s: selection policy and registry digest require schema %d", v.ImageRef, SelectionSchema)
+			}
+			if v.Capabilities.Mooncake != nil && m.SchemaVersion < MooncakeSchema {
+				return fmt.Errorf("%s: capabilities.mooncake requires schema %d", v.ImageRef, MooncakeSchema)
 			}
 			if v.Capabilities.DGPU != nil && m.SchemaVersion < CapabilitiesSchema {
 				return fmt.Errorf("%s: capabilities.dgpu requires schema %d", v.ImageRef, CapabilitiesSchema)
