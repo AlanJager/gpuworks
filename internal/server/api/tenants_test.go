@@ -500,8 +500,10 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 	}
 
 	// A failed read of whether another tenant exists offers nothing and
-	// leaves the rest of the manifest answering; a caller outside the
-	// default tenant is named its tenant without that read.
+	// leaves the rest of the manifest answering. A caller outside the
+	// default tenant is named its tenant without that read (the cases
+	// above); with the tenants unreadable its request fails earlier, on the
+	// read of its tenant's state, and the refusal names no tenant.
 	rig := newTenantsRigWith(t, tenantsRigSetup{second: true})
 	if err := rig.st.DB().Exec("ALTER TABLE tenants RENAME TO tenants_away").Error; err != nil {
 		t.Fatal(err)
@@ -511,8 +513,23 @@ func TestTheManifestOffersTheTenantsPage(t *testing.T) {
 		t.Fatalf("the manifest when the tenants cannot be read = %d %s", code, got)
 	}
 	code, got = rig.do(http.MethodGet, "/api/v1/console/manifest", rig.other, "")
-	if code != http.StatusOK || strings.Contains(got, "tenants_available") || !strings.Contains(got, `"tenant_shown":true`) {
-		t.Fatalf("another tenant's manifest when the tenants cannot be read = %d %s", code, got)
+	if code != http.StatusServiceUnavailable || !strings.HasPrefix(got, `{"code":"SERVICE_UNAVAILABLE",`) ||
+		strings.Contains(got, "tenant_shown") || strings.Contains(got, `"second"`) || strings.Contains(got, "Second") {
+		t.Fatalf("another tenant's manifest when the tenants cannot be read = %d %s, want 503 SERVICE_UNAVAILABLE naming no tenant", code, got)
+	}
+
+	// Another tenant's caller is named its tenant without reading whether a
+	// tenant besides the default exists: that read has not run (and
+	// latched) when a later manifest finds the tenants unreadable.
+	rig = newTenantsRigWith(t, tenantsRigSetup{second: true})
+	if code, got := rig.do(http.MethodGet, "/api/v1/console/manifest", rig.other, ""); code != http.StatusOK || !strings.Contains(got, `"tenant_shown":true`) {
+		t.Fatalf("another tenant's manifest = %d %s", code, got)
+	}
+	if err := rig.st.DB().Exec("ALTER TABLE tenants RENAME TO tenants_away").Error; err != nil {
+		t.Fatal(err)
+	}
+	if code, got := rig.do(http.MethodGet, "/api/v1/console/manifest", rig.admin, ""); code != http.StatusOK || strings.Contains(got, "tenant_shown") {
+		t.Fatalf("the manifest after another tenant's = %d %s, want no tenant_shown", code, got)
 	}
 
 	// Tenants are never deleted: once a manifest has found one besides the
