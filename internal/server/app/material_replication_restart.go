@@ -275,7 +275,7 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	// The authorization revision is the membership snapshot's revision: a
 	// member claiming its admission advances it before the list shows the
 	// member. Either is the next check's work (decision 16).
-	if finalRevision != revision || !slices.Equal(finalMembers, members) {
+	if finalRevision != revision || !sameMembersAsideFromRoles(finalMembers, members) {
 		return result, materialMembershipChangedDuring("restart check", sourceID, bundle.info.PublicURL, finalMembers)
 	}
 	if finalPhase != phase || !sameBootstrapMaterialPointers([]store.MaterialManifestRecord{pointer}, []store.MaterialManifestRecord{latest}) {

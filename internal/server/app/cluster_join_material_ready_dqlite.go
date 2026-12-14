@@ -311,7 +311,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		recordCandidateProofStage(ctx, proofStageClosingGrant, err)
 		return false, err
 	}
-	if interrupted, interruptErr := materialMembershipInterrupted(ctx, err, members, current); interrupted || err != nil || !slices.Equal(members, current) {
+	if interrupted, interruptErr := materialMembershipInterrupted(ctx, err, members, current); interrupted || err != nil || !sameMembersAsideFromRoles(members, current) {
 		if interrupted {
 			if ctx.Err() == nil {
 				// A lost leader or a shrinking membership, not the caller.
@@ -450,10 +450,12 @@ func everyNonVoterUnanswered(unanswered []*materialPeerUnanswered, voted []bool)
 // materialMembershipInterrupted reports a lost leader, a grant that only
 // dropped members already observed, or one that only added members that
 // joined meanwhile: no verdict, the next proof reads the new list (ADR 0095
-// decision 16; GWKS-453). A changed key or any other definitive mismatch
-// stays a negative proof.
+// decision 16; GWKS-453). A change of roles alone is no change: the
+// database promotes and demotes members by itself, and the material majority
+// is counted over members (decision 16, GWKS-1137). A changed key or any
+// other definitive mismatch stays a negative proof.
 func materialMembershipInterrupted(ctx context.Context, err error, previous, current []store.ClusterTransportMember) (bool, error) {
-	if err == nil && slices.Equal(previous, current) {
+	if err == nil && sameMembersAsideFromRoles(previous, current) {
 		return false, nil
 	}
 	if cerr := ctx.Err(); cerr != nil {
