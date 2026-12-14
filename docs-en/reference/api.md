@@ -206,7 +206,7 @@ Success returns the same answer as a one-step sign-in (`token`, `user` and the C
 
 Throttling: a right password that still needs its second step does not clear the account's failures, and a wrong code in the second step counts as a failed sign-in like a wrong password (the same `429 LOGIN_THROTTLED`).
 
-**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change: a right password with a wrong code also counts as a failed sign-in, and only a successful enrollment or removal clears the failures.
+**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change: a right password with a wrong code also counts as a failed sign-in, and only a successful enrollment or removal clears the failures; a password change likewise clears them only when the password is changed.
 
 - `GET /api/v1/auth/mfa` returns `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`: one item per method the server supports; `can_enroll` and `can_remove` are the actions open now.
 - `POST /api/v1/auth/mfa/totp/enrollment` (no body) returns `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`. Show `otpauth_uri` as a QR code for the authenticator app to scan, or type in `secret`. Nothing is stored yet; `token` is valid for 10 minutes. An account that already has one gets `409 MFA_ALREADY_ENROLLED`.
@@ -285,7 +285,7 @@ Both passwords are checked in the same request, and every error returns 400:
 | The new password has control characters or is not valid UTF-8 | `PASSWORD_CHARACTERS` | |
 | The new password is the current one | `PASSWORD_UNCHANGED` | Judged only when the current password is right |
 
-Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
+Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`. A right current password clears the account's failures only when the password is changed, not when the new password breaks the policy or equals the current one.
 
 ### When Sessions Expire
 
@@ -3311,11 +3311,11 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 6edba67acf091a868226292f6c03198836a8644b36d2d8aca9c4cb08cf031b5e ### Login Request and Response -->
 
-<!-- translation-source-sha256: f08f01b7eb22eff029722708445dea517e7a4fd66b76e0d34f5fbfcf4bbd4769 ### Two-Factor Authentication -->
+<!-- translation-source-sha256: 9a398464a9b58a281881d490bfc01b23d8761ad2389a7fda4cfa922c7c399852 ### Two-Factor Authentication -->
 
 <!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 
-<!-- translation-source-sha256: b26548164d91b2d41c179b5ef6fedb60752e9e7d8fec52834d2501a918c40e0a ### Change Password -->
+<!-- translation-source-sha256: 4e3252e6085229aa8f38caf4f754984454c58e9a3031aefdebd412893990155f ### Change Password -->
 
 <!-- translation-source-sha256: 4f24046394287003a95a81b5d7b605a18db5d078df0730acf40fa6c3b5e4a56a ### When Sessions Expire -->
 
