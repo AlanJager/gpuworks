@@ -109,6 +109,10 @@ The node `reapChunk` (`store.NodeReapChunk`) is 16. It is really a budget of row
 
 Differences from decision 6: the Slurm entry's list memory does not subscribe to `NodeDeleted`, and `slurm.ListChanged` is removed. `Ingest` already compares the stored row count with the one it remembers, so a deleted node's missing row brings the whole list back on the next report, and no subscriber is needed. Nodes that never registered (pending nodes deleted by a creation rollback) leaving no tombstone is not implemented yet: every deleted node still writes a `deleted_nodes` row. The handler's check before uninstalling the agent reads deployment references on the read pool and reads instances and model copies on the writer connection, as before the change; the write transaction's decision is the one that counts.
 
+## Amendments
+
+- (2026-12-10) Decision 8: in the immediate form, each resource with an audit object kind that a deletion takes with it gets an event, per the 2026-12-10 amendment to [ADR 0104](0104-audit-events.md) decision 2.
+
 <!-- translation-source-sha256: f850d927ef649f9a63382f6fcfb3e95afc045fd2f92f49e890eda85c3608988e # ADR 0138: Each resource has one delete function written over a set; deletion takes two forms, immediate and marked, chosen by the route and not by the amount of data; each transaction holds the write lock for no more than 100 ms -->
 
 <!-- translation-source-sha256: 1e8a280e2c2e57cc4e72f1f7ba38c9cb669aa50b50c6776eacc5745768350b86 ## Background -->
@@ -119,4 +123,6 @@ Differences from decision 6: the Slurm entry's list memory does not subscribe to
 
 <!-- translation-source-sha256: 7f219aef340f61b6d90076a929bae7977797870d853f622e98a5a83c1d376101 ## Rejected alternatives -->
 
-<!-- translation-source-sha256: ecc0925d8e78dfbedc7d94a6888de089738b0900c2d31201b091e3d1becef86b ## Implementation status -->
+<!-- translation-source-sha256: 62994281958b514efe59f01daf8ace5063631f0dde427792f1fe63461e9764e3 ## Implementation status -->
+
+<!-- translation-source-sha256: 14bc8d69d7e78a7e0321cc74ab8a69fdc184c5343fb11e4f72a392f5643fb8cf ## Amendments -->
