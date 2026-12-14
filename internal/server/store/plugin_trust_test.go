@@ -231,7 +231,8 @@ func TestPluginMarkers(t *testing.T) {
 	if err := s.DeletePluginMarker("plugin.acme_x.data"); err != nil {
 		t.Fatal(err)
 	}
-	left := append(want[:1:1], want[2:]...)
+	// Everything but the plugin's marker, which follows the core ones.
+	left := append(want[:2:2], want[3:]...)
 	if got, err := s.PluginMarkers(); err != nil || !reflect.DeepEqual(got, left) {
 		t.Fatalf("after delete: %v %v, want %v", got, err, left)
 	}
