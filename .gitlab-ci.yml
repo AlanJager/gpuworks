@@ -643,7 +643,13 @@ core-lint:
     # run) from exposing a half-written tar.
     - |
       dind="ci-gpuworks-docker-core-dind-$CI_JOB_ID"
-      for image in "$GPUWORKS_L3_SHELL_BASE_IMAGE" "$GPUWORKS_L3_RUNTIME_BASE_IMAGE" "$GPUWORKS_L3_NO_PYTHON_IMAGE" "$GPUWORKS_L3_REGISTRY_IMAGE"; do
+      haproxy_image=""
+      if [ -n "${GPUWORKS_L3_HAPROXY_REPOSITORY:-}" ]; then
+        # Keep the digest in the fixture so the test and the cache change together.
+        pinned=$(cat test/l3/testdata/haproxy.image)
+        haproxy_image="$GPUWORKS_L3_HAPROXY_REPOSITORY@${pinned#*@}"
+      fi
+      for image in "$GPUWORKS_L3_SHELL_BASE_IMAGE" "$GPUWORKS_L3_RUNTIME_BASE_IMAGE" "$GPUWORKS_L3_NO_PYTHON_IMAGE" "$GPUWORKS_L3_REGISTRY_IMAGE" "$haproxy_image"; do
         [ -n "$image" ] || continue
         cache_file="$DOCKER_HOST_CACHE/images/$(echo "$image" | tr -c 'A-Za-z0-9._-' '_').tar"
         if [ -f "$cache_file" ]; then
@@ -710,6 +716,7 @@ core-lint:
       -e GPUWORKS_L3_RUNTIME_BASE_IMAGE="$GPUWORKS_L3_RUNTIME_BASE_IMAGE"
       -e GPUWORKS_L3_SHELL_BASE_IMAGE="$GPUWORKS_L3_SHELL_BASE_IMAGE"
       -e GPUWORKS_L3_NO_PYTHON_IMAGE="$GPUWORKS_L3_NO_PYTHON_IMAGE"
+      -e GPUWORKS_L3_HAPROXY_REPOSITORY
       "$DOCKER_GO_IMAGE"
       sh -c "$DOCKER_TEST_COMMAND"
   after_script:
@@ -806,6 +813,7 @@ core-l3:
   # Same rationale as core-l2: single retry for container-timing flakes.
   retry: 1
   variables:
+    GPUWORKS_L3_HAPROXY_REPOSITORY: "docker.m.daocloud.io/library/haproxy"
     DOCKER_TEST_COMMAND: "make test-l3 GO_TEST_FLAGS=-v COVERPROFILE=coverage-l3.out"
     # In-process server and agent logs of each failed case (see .docker-core).
     GPUWORKS_TESTENV_FAILURE_LOG_DIR: "$CI_PROJECT_DIR/failure-evidence/cases"
