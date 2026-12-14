@@ -12,8 +12,9 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`: the upstream Blackwell low-latency command, EP4, DSpark speculative decoding (block 5), 1M context |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
+| `w4a8-sglang-hygon-bw-dp8-dspark` | Hygon BW1000 (64 GiB) × 8, single node | SGLang 0.5.23 (`dtk26.04-sglang0.5.23-r4`): W4A8 weights (`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`), 189 GiB Engram host offload, DP8+EP8 DeepEP/DeepGEMM + DSPARK block 5, 4 zero-extra-VRAM fused Triton kernels + pure single-stream graph folding, Radix prefix cache; see measurements below |
 
-The three recipes that keep Engram in host memory need about 200 GiB of free host memory. The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
+The recipes that keep Engram in host memory need at least ~200 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
 
 ## Measurements (2026-12-14, platform benchmarks)
 
@@ -51,6 +52,23 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 
 ## Notes
 
-- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, Ascend and Hygon recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
+- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, and Ascend recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
 - On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so H200 uses the 4-GPU recipe; standard Docker nodes are not affected.
 - vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
+
+## Hygon BW1000 (8 cards · W4A8 · Engram offload · DSPARK)
+
+`w4a8-sglang-hygon-bw-dp8-dspark` targets a single 8 × 64 GiB Hygon BW1000 (`gfx936`, full-mesh HSW, ≥ 384 GiB host RAM recommended) node using the published ModelScope W4A8 checkpoint `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8` (492.60 GB / 458.77 GiB total; 189.13 GiB Engram tables offloaded to host RAM, 48.34 GiB target + 1.68 GiB DSPARK draft weights per GPU). Runner image `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4` adds four zero-extra-VRAM fused Triton kernels (BF16 extra-KV fold, `wo_a`/`lm_head`/`markov_head` INT8 projections, inverse RoPE + INT8 quant, and SwiGLU-clamp + INT8 quant) on top of `r3`, paired with pure single-stream DSPARK graph folding and balanced KV allocation (`--mem-fraction-static 0.87 --max-total-tokens 458752`, preserving 2.0–2.2 GiB free VRAM/card and 3.67M total KV tokens).
+
+Measured on 2026-12-14 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 503 GiB host RAM):
+
+| Workload | Metric | Measured | vs `r3` Baseline |
+| --- | --- | ---: | ---: |
+| Single-stream chat / code / math / long math (256 out, thinking on) | Decode speed | **79.7 / 103.3 / 107.0 / 111.9 tok/s** | +19.7% – +41.7% |
+| 16 / 32 / 64 concurrent (256 out) | Aggregate output | **1,132.4 / 1,695.5 / 2,570.2 tok/s** | +49.1% – +70.2% |
+| 64 concurrent sustained (512 out) | Aggregate / per-user P50 / TTFT P99 | **2,750.5 tok/s** / 47.5 tok/s / 800.8 ms | **+31.5%** |
+| Cold single-stream prefill (4K / 8K / 16K / 32K / 64K) | Prefill rate | **3,323 / 3,689 / 3,751 / 3,783 / 3,765 tok/s** | **+31.5% – +32.6%** |
+| Cold concurrent prefill (8K×16 / 16K×8) | Aggregate prefill | **21,909 / 21,886 tok/s** (0 errors) | **+24.6% – +28.8%** |
+
+- Full accuracy & feature suite passed: GSM8K-100 (conc=32, thinking on, greedy) **99/100 (99.0%)** manually verified; NIAH 4K–30K cold **5/5 exact**, 30K hot prefix cache hit **99.52%** (TTFT 7,651 ms → **335.3 ms**, **22.8×**); 1214 parallel tool calling 3/3, executable Python 3/3, and reasoning 3/3 all passed.
+- Runtime recommendation: standard Docker/containerd gives the fastest cold startup when 8 ranks load 458.8 GiB of shards + 189.1 GiB Engram tables; unprivileged `runveil` also works with slightly longer PRoot weight-loading overhead.

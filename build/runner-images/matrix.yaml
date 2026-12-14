@@ -1201,6 +1201,24 @@ items:
       --reasoning-parser / --tool-call-parser 同开修复。
       DCU 的 fa3/kpool 注意力后端要求 --page-size 64，容器启动前需 source /opt/hyhal/env.sh。
 
+  # DeepSeek-V4.1-Flash-1214 Hygon BW1000 optimized layer appended onto r3
+  # (zero-extra-VRAM fused Triton kernels for BF16 extra-KV fold, wo_a/lm_head/
+  # markov_head INT8 projections, inverse RoPE + INT8 quant, and SwiGLU-clamp +
+  # INT8 quant). Pinned by the 1214 Hygon BW template while r3 remains the
+  # manual catalog entry for general DTK SGLang 0.5.23 workloads.
+  - id: dtk26.04-sglang0.5.23
+    revision: r4
+    backend: dtk
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:bce0658025129a72eb7ce501bfaee6f402217e928c9d8dda4870e3c2168be2a3
+    args:
+      SGLANG_VERSION: "0.5.23"
+    note: >-
+      海光 BW（gfx936）SGLang 0.5.23 r4，在 r3 基础上叠加 DeepSeek-V4.1-Flash-1214 四个零额外显存融合 Triton 算子，由 1214 海光 BW 模板固定引用，不进通用镜像目录。
+
   # =======================================================================
   # T-Head PPU（HGGC）
   # =======================================================================
