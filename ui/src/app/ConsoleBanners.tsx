@@ -81,6 +81,18 @@ export function ConsoleTopBanners() {
   const { pathname, hash } = useLocation();
   const ack = useBannerAck();
   const banners = useConsoleBanners().filter((banner) => slim(banner) && !(banner.ack_key && (!ack.ready || ack.acknowledged(banner.ack_key))));
+  // Closing removes the button that had focus; as for the page's banners,
+  // focus moves on to what follows the closed line, never to the body.
+  const focusNext = useRef<HTMLElement | null>(null);
+  useEffect(() => {
+    if (!focusNext.current) return;
+    focusNext.current.focus();
+    focusNext.current = null;
+  });
+  const close = (ackKey: string, control: HTMLElement) => {
+    focusNext.current = neighbourOutside(control.closest<HTMLElement>(".console-top-banner") ?? control);
+    ack.acknowledge(ackKey);
+  };
   // The strip stays above the top bar, so the chrome over the page is both:
   // its height is --app-banner-height, which --app-header-height adds in
   // (styles.css), so the side menu and fitted pages keep to the window.
@@ -103,7 +115,7 @@ export function ConsoleTopBanners() {
           <span className="console-top-banner-text">{productMessageText(t, banner.message)}</span>
           {banner.link && !opensPage(banner.link, pathname, hash) && <BannerLink to={banner.link} label={t("consoleBanners.details")} />}
           {banner.ack_key && <button type="button" className="console-top-banner-close" aria-label={t("consoleBanners:acknowledge")} title={t("consoleBanners:acknowledge")}
-            onClick={() => ack.acknowledge(banner.ack_key!)}><CloseIcon size={14} strokeWidth={1.5} aria-hidden /></button>}
+            onClick={(event) => close(banner.ack_key!, event.currentTarget)}><CloseIcon size={14} strokeWidth={1.5} aria-hidden /></button>}
         </div>
       ))}
     </section>

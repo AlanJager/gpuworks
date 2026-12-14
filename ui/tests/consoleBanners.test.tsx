@@ -191,6 +191,28 @@ test("a strip with an ack_key closes for this user and stays closed", async () =
   assert.equal(screen.queryByRole("region", { name: reminders }) === null, true);
 });
 
+test("closing a strip with the keyboard moves focus on to the page, never to the body", async () => {
+  stub(manifest([{ id: "soon", severity: "info", message: { code: "NO_SUCH_CODE", message: "Renew soon" }, ack_key: "soon:30" }]));
+  const user = userEvent.setup();
+  render(
+    <I18nextProvider i18n={i18n}>
+      <SessionUserContext.Provider value={{ id: 7, username: "ops", role: "admin" }}>
+        <MemoryRouter initialEntries={["/dashboard"]}>
+          <ConsoleTopBanners />
+          <button type="button">page control</button>
+        </MemoryRouter>
+      </SessionUserContext.Provider>
+    </I18nextProvider>,
+  );
+  const strip = await screen.findByRole("region", { name: reminders });
+  const close = within(strip).getByRole("button", { name: ack });
+  await user.tab();
+  assert.equal(document.activeElement, close);
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(screen.queryByRole("region", { name: reminders }) === null, true));
+  assert.equal(document.activeElement, screen.getByRole("button", { name: "page control" }));
+});
+
 test("banners render in Chinese", async () => {
   stub(manifest([{ id: "ro", severity: "warning", message: { code: "FEATURE_READ_ONLY", params: { feature: "audit" }, message: "x" }, link: "/settings" }]));
   renderBanners(zh.i18n);

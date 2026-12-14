@@ -126,7 +126,7 @@ Web 控制台是一个单页应用，随 server 二进制一起提供。本页�
 
 路径：`/settings`。页面左侧是第二层菜单：顶部是「设置」标题和搜索框，下面先是不带组名的常用类目，再是「镜像与模型来源」「系统」两组；右侧显示所选类目的卡片，两栏各自滚动。搜索按卡片标题、所在位置和卡片上的字段匹配，选中结果会打开对应类目并滚动到那张卡片。窄屏时左侧菜单换成下拉框。
 
-URL 片段选中类目或页签：`#general`、`#access`、`#inference`、`#integrations`、`#pull`（页签 `#pull-rules`、`#pull-proxies`、`#pull-credentials`）、`#sync`、`#updates`、`#data`、`#diagnostics`。卡片自己的片段（如 `#security`、`#telemetry`、`#ssh-key`、`#sync-groups`、`#data-retention`）会打开卡片所在的类目和页签并滚动到卡片。移动过的旧片段仍然可用：`#nodes`、`#pull-settings` 打开「在线拉取」，`#node-access` 打开「网络与安全」里的 SSH 密钥。
+URL 片段选中类目或页签：`#general`、`#access`、`#inference`、`#integrations`、`#pull`（页签 `#pull-rules`、`#pull-proxies`、`#pull-credentials`）、`#sync`、`#updates`、`#data`、`#diagnostics`。卡片自己的片段（如 `#security`、`#telemetry`、`#ssh-key`、`#sync-groups`、`#data-retention`）会打开卡片所在的类目和页签并滚动到卡片。移动过的旧片段仍然可用：`#pull-settings` 打开「在线拉取」，`#nodes` 打开「推理服务」（原「节点与部署」的四张卡片里有三张在这里，SSH 密钥在「网络与安全」）。
 
 #### 常用类目
 

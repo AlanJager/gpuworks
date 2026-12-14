@@ -195,7 +195,7 @@ export default function SettingsPage() {
     const extensions = consoleExtensions();
     const placed = mergeSettingsCards(cardTargets(SETTINGS_CATEGORIES), extensions, availabilityOf, isAdmin, SETTINGS_CATEGORIES.flatMap((item) => [item.key, ...item.anchors]));
     return {
-      categories: mergeSettingsTabs(withExtensionCards(SETTINGS_CATEGORIES, placed), SETTINGS_GROUPS, extensions, availabilityOf, isAdmin),
+      categories: mergeSettingsTabs(withExtensionCards(SETTINGS_CATEGORIES, placed), extensions, availabilityOf, isAdmin, SETTINGS_GROUPS),
       placed,
     };
   }, [availabilityOf, isAdmin]);

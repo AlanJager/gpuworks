@@ -128,7 +128,7 @@ Access credentials, log search, and server-level settings.
 
 Path: `/settings`. A second-level menu runs down the left side of the page: the “Settings” title and a search box at the top, then the most used categories without a group name, then two groups, “Image & model sources” and “System”. The right side shows the cards of the selected category; the two columns scroll independently. Search matches card titles, their location, and the fields on a card; picking a result opens that category and scrolls to the card. On narrow screens the menu becomes a drop-down.
 
-URL fragments select a category or tab: `#general`, `#access`, `#inference`, `#integrations`, `#pull` (tabs `#pull-rules`, `#pull-proxies` and `#pull-credentials`), `#sync`, `#updates`, `#data`, and `#diagnostics`. A card's own fragment (such as `#security`, `#telemetry`, `#ssh-key`, `#sync-groups`, or `#data-retention`) opens the category and tab containing the card and scrolls to it. Fragments of places that moved still work: `#nodes` and `#pull-settings` open “Online pulls”, and `#node-access` opens the SSH key under “Network & security”.
+URL fragments select a category or tab: `#general`, `#access`, `#inference`, `#integrations`, `#pull` (tabs `#pull-rules`, `#pull-proxies` and `#pull-credentials`), `#sync`, `#updates`, `#data`, and `#diagnostics`. A card's own fragment (such as `#security`, `#telemetry`, `#ssh-key`, `#sync-groups`, or `#data-retention`) opens the category and tab containing the card and scrolls to it. Fragments of places that moved still work: `#pull-settings` opens “Online pulls”, and `#nodes` opens “Inference services” (three of the four cards that were under “Nodes & deployments” are there; the SSH key is under “Network & security”).
 
 #### Most used
 
@@ -214,6 +214,6 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: e1d644ef4967138cd723db488ad87374ad5f0670649da36c2099526de83495a4 ## Administration -->
 
-<!-- translation-source-sha256: 7dd30c7147e9a699f03efa6649315c0ca83670c4b4abad4450ddb0780d87f0f5 ### Settings -->
+<!-- translation-source-sha256: 1d4dd4c8d388acbda052bdbaeaea316108a5c0c0485c8f427bff65fa6ff32fcf ### Settings -->
 
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->

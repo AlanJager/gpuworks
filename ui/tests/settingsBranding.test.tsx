@@ -221,8 +221,7 @@ test("a fragment selects a settings category and tab: its own key or a card it h
   assert.equal(settingsTabFor("#orphan-cleanup"), "inference");
   // Fragments of places that moved open where they are now.
   assert.equal(settingsTabFor("#pull-settings"), "pull");
-  assert.equal(settingsTabFor("#nodes"), "pull");
-  assert.equal(settingsTabFor("#node-access"), "access");
+  assert.equal(settingsTabFor("#nodes"), "inference");
   assert.equal(settingsTabFor("#deployment"), "inference");
   assert.equal(settingsTabFor("#data-retention"), "data");
   const categories = [

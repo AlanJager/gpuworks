@@ -46,9 +46,10 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
  * now, so links saved before the move keep working.
  */
 export const LEGACY_FRAGMENTS: Readonly<Record<string, string>> = {
-  nodes: "pull",
+  // Nodes held the SSH key, deployment policy, request priority and orphan
+  // cleanup; three of the four are under Inference services now.
+  nodes: "inference",
   "pull-settings": "pull",
-  "node-access": "ssh-key",
 };
 
 /** anchorsOf lists the card fragments a category (without tab) or one of its tabs holds. */

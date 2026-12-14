@@ -181,29 +181,32 @@ export interface ResolvedSettingsTab {
 export interface SettingsShape {
   key: string;
   anchors: string[];
-  group: string;
+  /** Its menu group; categories without one form a single unnamed group. */
+  group?: string;
   tabs?: readonly { key: string; anchors: string[] }[];
 }
 
 /** MergedSettingsCategory is a built-in category with the extensions' tabs added, or an extension's own category. */
 export type MergedSettingsCategory<C extends SettingsShape> =
   | (Omit<C, "tabs"> & { tabs?: (NonNullable<C["tabs"]>[number] | ResolvedSettingsTab)[] })
-  | (ResolvedSettingsTab & { group: string });
+  | (ResolvedSettingsTab & { group?: string });
 
 /**
  * mergeSettingsTabs places the extensions' settings entries among the
  * built-in categories (see ExtensionSettingsTab for group, before, after and parent),
  * leaving out the ones the server hides or has not answered for yet, and
- * admin-only ones when isAdmin is false. The result is in group order. An
- * entry that reuses a built-in fragment, or names a parent that is not a
- * built-in category with tabs, is a programming error and throws.
+ * admin-only ones when isAdmin is false. The result is in the order of
+ * groups (by default the order the built-in categories first name them); an
+ * entry without a known group goes to the last one. An entry that reuses a
+ * built-in fragment, or names a parent that is not a built-in category with
+ * tabs, is a programming error and throws.
  */
 export function mergeSettingsTabs<C extends SettingsShape>(
   base: readonly C[],
-  groups: readonly string[],
   extensions: readonly ConsoleExtension[],
   availabilityOf: (feature?: string) => Availability,
   isAdmin = false,
+  groups: readonly (string | undefined)[] = [...new Set(base.map((category) => category.group))],
 ): MergedSettingsCategory<C>[] {
   // With nothing to place (the community build) the categories are the built-in list itself.
   if (!extensions.some((extension) => extension.settingsTabs?.length)) return base as readonly MergedSettingsCategory<C>[] as MergedSettingsCategory<C>[];
