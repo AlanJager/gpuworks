@@ -868,19 +868,19 @@ Session migration: a session has one idempotent `End(reason)` whose synchronous 
 
 ## ADR 0112
 
-The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGTERM to the server only, which drains requests, withdraws the member and stops its database helper itself, last; systemd SIGKILLs what is left once the server has exited. Fixes every graceful stop of a cluster member or single-member replica ending in `exit 1` with the graceful close skipped; the rule that an unexpected helper exit takes the server down stays; `TimeoutStopSec` stays 30 s, the business generation's stop bound becomes 10 s, and a stop that cannot finish within the bounds still exits non-zero; upgrades handle existing installations automatically: `cluster upgrade` writes a `kill-mode.conf` drop-in before each member stops, members without a unit stop the server first, single servers get it from the unit that `install` and `upgrade` rewrite, and the first release defaulting to the replica must contain this ADR; stopping the helper logs `database node stopped`; the unit test pins `KillMode=mixed` instead of the absence of `KillMode`
+The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGTERM to the server only, which drains requests, withdraws the member and stops its database helper itself, last; systemd SIGKILLs what is left once the server has exited. Fixes every graceful stop of a cluster member or single-member replica ending in `exit 1` with the graceful close skipped; the rule that an unexpected helper exit takes the server down stays; `TimeoutStopSec` stays 30 s, the business generation's stop bound becomes 10 s (on tiers slower than `slow-storage`, the stop bounds that depend on storage scale with the tier under decision 10), and a stop that cannot finish within the bounds still exits non-zero; upgrades handle existing installations automatically: `cluster upgrade` writes a `kill-mode.conf` drop-in before each member stops, members without a unit stop the server first, single servers get it from the unit that `install` and `upgrade` rewrite, and the first release defaulting to the replica must contain this ADR; stopping the helper logs `database node stopped`; the unit test pins `KillMode=mixed` instead of the absence of `KillMode`
 
 [Decision record](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
-**Status** Proposed
+**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 proposed (GWKS-455)
 
 ## ADR 0113
 
-Uninstall recognizes the product's own drop-ins: writers declare every drop-in name they have written through `selfinstall.DropInOwner`, one set for single servers (`host-identity`, enterprise `license-host-identity`) and one for members (`kill-mode`, `license-host-identity`), checked by `WriteDropIn` at write time, with no separate record; content uses only a closed allowlist (`[Service]`, `ExecStartPre=`, `KillMode=`, `Environment=` without the three legacy environment settings); uninstall accepts only files in the unit's own `gpuworks.service.d/` whose name is in the set and whose content is on the list, removes them after `RemoveUnit` succeeds and removes the emptied directory after the hooks (even when edited, with no comparison against expected content), while every other `.conf` still refuses and is listed by name; an interrupted retry cleans up only when the unit file is absent and systemd answers `not-found`; existing installations need no migration; `uninstall` refuses a cluster member after `adoptLayout` and gives the manual steps; fixes systemd installations of both editions being impossible to uninstall (GWKS-610)
+Uninstall recognizes the product's own drop-ins: writers declare every drop-in name they have written through `selfinstall.DropInOwner`, one set for single servers (`host-identity`, enterprise `license-host-identity`) and one for members (`kill-mode`, `license-host-identity`), checked by `WriteDropIn` at write time, with no separate record; content uses only a closed allowlist (`[Service]`, `ExecStartPre=`, `KillMode=`, `TimeoutStopSec=` taking only `<positive integer>s` of up to four digits, `Environment=` without the three legacy environment settings); uninstall accepts only files in the unit's own `gpuworks.service.d/` whose name is in the set and whose content is on the list, removes them after `RemoveUnit` succeeds and removes the emptied directory after the hooks (even when edited, with no comparison against expected content), while every other `.conf` still refuses and is listed by name; an interrupted retry cleans up only when the unit file is absent and systemd answers `not-found`; existing installations need no migration; `uninstall` refuses a cluster member after `adoptLayout` and gives the manual steps; fixes systemd installations of both editions being impossible to uninstall (GWKS-610)
 
 [Decision record](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**Status** Accepted, implemented; supplements 0070 and 0092
+**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), proposed
 
 ## ADR 0114
 
@@ -1328,9 +1328,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 4244e5eab3c217c74ae8fee29ef36aaf103b40632c9ff885b05a6cd6d71cad4c ## ADR 0110 -->
 
-<!-- translation-source-sha256: 4bc19b3e6d28e1a737b5040804f4e0be57fc2d79ff035594bd04b629401f547c ## ADR 0112 -->
+<!-- translation-source-sha256: 7334dcda7547d1840a558a67c7225757a9a67c2eb8803272d35ef340148cc928 ## ADR 0112 -->
 
-<!-- translation-source-sha256: e31e476283d4a313ba9b611bc87f2aaa093f903c69bba966286af57baff4850a ## ADR 0113 -->
+<!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
 
 <!-- translation-source-sha256: 2ab6761042e26ae0349da50df8206c7353a7c959b0721ec2d60d7cc3789103a5 ## ADR 0114 -->
 
