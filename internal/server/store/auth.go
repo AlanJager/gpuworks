@@ -139,7 +139,9 @@ func (t *TenantStore) SetUserPassword(username, password string) error {
 // command: it also restores the break-glass floor (User.LocalAdmin) of an
 // administrator, so whoever can run the server's binary on its host can
 // always manage plugins again. A user who is not an administrator keeps the
-// flag as it was; it counts only for administrators.
+// flag as it was; it counts only for administrators. It removes the
+// account's second factors too (ADR 0143 decision 6): whoever lost them
+// signs in with the new password alone and adds them again.
 func (s *Store) RecoverUserPassword(username, password string) error {
 	return s.defaultTenant().setUserPassword(username, password, true)
 }
@@ -162,6 +164,11 @@ func (t *TenantStore) setUserPassword(username, password string, restoreFloor bo
 		}
 		if restoreFloor && user.IsAdmin() {
 			if err := t.users(tx).Where("id = ?", user.ID).Update("local_admin", true).Error; err != nil {
+				return err
+			}
+		}
+		if restoreFloor {
+			if _, err := t.deleteFactorsOfTx(tx, user.ID); err != nil {
 				return err
 			}
 		}

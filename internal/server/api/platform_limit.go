@@ -96,11 +96,13 @@ const (
 // platformRecoveryRoutes are served under any limit, by method and route
 // pattern.
 var platformRecoveryRoutes = map[string]bool{
-	"GET /healthz":             true,
-	"GET /api/v1/readyz":       true,
-	"GET /api/v1/healthz":      true,
-	"POST /api/v1/auth/login":  true,
-	"POST /api/v1/auth/logout": true,
+	"GET /healthz":            true,
+	"GET /api/v1/readyz":      true,
+	"GET /api/v1/healthz":     true,
+	"POST /api/v1/auth/login": true,
+	// The second step of a password sign-in is signing in.
+	"POST /api/v1/auth/login/mfa": true,
+	"POST /api/v1/auth/logout":    true,
 	// Signing in through an identity connector (ADR 0085) is signing in.
 	"GET /api/v1/auth/sign-in-options": true,
 	"GET /api/v1/auth/sign-in/start":   true,

@@ -9,6 +9,8 @@ import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
 import { BrandMark, useBranding, useDocumentBranding } from "../branding";
 import { Button as ZButton } from "../components/ui/button";
+import LoginMFAStep, { type MFAChallenge } from "./LoginMFAStep";
+import { throttledText } from "./loginErrors";
 
 const { Title } = Typography;
 
@@ -136,11 +138,50 @@ function SignInMethods({ onLogin, tenant }: { onLogin: () => void; tenant?: stri
   );
 }
 
-/** The password form; tenant is the slug of the account's tenant, sent with the sign-in, none for the default tenant. */
+/**
+ * The sign-in form; tenant is the slug of the account's tenant, sent with the
+ * sign-in, none for the default tenant. An account with second factors does not
+ * get a session from its password: the server answers with a ticket and the
+ * form asks for a code (LoginMFAStep). Only the ticket is kept, not the password.
+ */
 export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: string }) {
+  const [challenge, setChallenge] = useState<MFAChallenge | null>(null);
+  // The username the password step starts with, and why the person is back on it.
+  const [username, setUsername] = useState("");
+  const [notice, setNotice] = useState("");
+
+  if (challenge) {
+    return (
+      <LoginMFAStep
+        challenge={challenge}
+        tenant={tenant}
+        onLogin={onLogin}
+        onBack={() => { setChallenge(null); setNotice(""); }}
+        onExpired={(message) => { setChallenge(null); setNotice(message); }}
+      />
+    );
+  }
+  return (
+    <PasswordStep
+      tenant={tenant}
+      username={username}
+      notice={notice}
+      onLogin={onLogin}
+      onChallenge={(next) => { setUsername(next.username); setNotice(""); setChallenge(next); }}
+    />
+  );
+}
+
+function PasswordStep({ tenant, username, notice, onLogin, onChallenge }: {
+  tenant?: string;
+  username: string;
+  notice: string;
+  onLogin: () => void;
+  onChallenge: (challenge: MFAChallenge) => void;
+}) {
   const { t } = useTranslation("auth");
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(notice);
   const [form] = Form.useForm<{ username: string; password: string }>();
 
   async function submit(values: { username: string; password: string }) {
@@ -154,18 +195,16 @@ export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: s
         body: JSON.stringify(tenant === undefined ? values : { ...values, tenant }),
       });
       if (res.status === 429) {
-        const retryAfter = res.headers.get("Retry-After") ?? "";
-        const seconds = /^\d+$/.test(retryAfter) ? Number(retryAfter) : 0;
-        setError(Number.isSafeInteger(seconds) && seconds > 0
-          ? t("throttledRetry", { seconds })
-          : t("apiError.LOGIN_THROTTLED", { ns: "common" }));
+        setError(throttledText(t, res));
         return;
       }
       if (!res.ok) {
         setError(t(res.status === 401 ? "invalidCredentials" : "failed"));
         return;
       }
-      onLogin();
+      const next = await mfaChallenge(res, values.username);
+      if (next) onChallenge(next);
+      else onLogin();
     } catch {
       setError(t("failed"));
     } finally {
@@ -174,7 +213,7 @@ export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: s
   }
 
   return (
-    <Form form={form} layout="vertical" onFinish={submit} requiredMark={false}>
+    <Form form={form} layout="vertical" onFinish={submit} requiredMark={false} initialValues={{ username }}>
       <Form.Item label={t("username")} name="username" rules={[{ required: true, whitespace: true, message: t("usernameRequired") }]}>
         <Input size="large" prefix={<UserOutlined />} placeholder={t("username")} autoComplete="username" onChange={() => error && setError("")} />
       </Form.Item>
@@ -190,4 +229,17 @@ export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: s
       <ForgotPasswordHint />
     </Form>
   );
+}
+
+/** The ticket of a 200 sign-in answer that asks for a second factor (next_step "mfa"); null for a signed-in answer. */
+async function mfaChallenge(res: Response, username: string): Promise<MFAChallenge | null> {
+  let body: { next_step?: unknown; ticket?: unknown; methods?: unknown };
+  try {
+    body = await res.json();
+  } catch {
+    return null;
+  }
+  if (body?.next_step !== "mfa" || typeof body.ticket !== "string") return null;
+  const methods = Array.isArray(body.methods) ? body.methods.filter((m): m is string => typeof m === "string") : [];
+  return { ticket: body.ticket, methods, username };
 }

@@ -37,6 +37,8 @@ type Me = Awaited<ReturnType<typeof apiModule.api.me>>;
 
 const common = locale("common");
 const auth = locale("auth").displayName;
+// The two-step verification entry every account has, after the password one.
+const mfaEntry: string = locale("auth").mfa.menuItem;
 const originalFetch = globalThis.fetch;
 afterEach(() => {
   cleanup();
@@ -96,7 +98,7 @@ test("a local account sees the entry; a named account is called by its name with
   const user = userEvent.setup({ delay: null });
   await user.click(menuButton("member"));
   const menu = await screen.findByRole("menu");
-  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [auth.menuItem, common.header.changePassword, common.header.logout]);
+  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [auth.menuItem, common.header.changePassword, mfaEntry, common.header.logout]);
   assert.equal(within(menu).queryByText("Username: member"), null, "without a display name the header already shows the username");
 });
 
@@ -106,7 +108,7 @@ test("an account the server does not let name itself gets no entry, and is still
   await user.click(menuButton("Mia Member"));
   const menu = await screen.findByRole("menu");
   assert.ok(within(menu).getByText("Username: member"));
-  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, common.header.logout]);
+  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, mfaEntry, common.header.logout]);
 });
 
 test("saving sends the value, shows the server's answer in the header and closes", async () => {
@@ -176,7 +178,7 @@ test("a refusal because the account was linked meanwhile is shown above the form
   await user.click(screen.getByRole("button", { name: common.actions.cancel }));
   await user.click(menuButton("member"));
   const menu = await screen.findByRole("menu");
-  await waitFor(() => assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, common.header.logout]));
+  await waitFor(() => assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, mfaEntry, common.header.logout]));
 });
 
 test("another refusal is shown above the form without reading the account again", async () => {
@@ -233,7 +235,7 @@ test("the menu names the tenant the session is in, as /auth/me gives it, and not
   await user.click(menuButton("Mia Member"));
   const menu = await screen.findByRole("menu");
   assert.ok(within(menu).getByText("Tenant: Acme Labs"));
-  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, common.header.logout]);
+  assert.deepEqual(within(menu).getAllByRole("menuitem").map((item) => item.textContent), [common.header.changePassword, mfaEntry, common.header.logout]);
   await user.keyboard("{Escape}");
   cleanup();
   render(<Shell initial={linked} />);

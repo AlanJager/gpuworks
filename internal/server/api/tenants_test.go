@@ -144,7 +144,7 @@ func TestTenantRoutesWireJSON(t *testing.T) {
 		t.Fatal(err)
 	}
 	if withAdmin.ID != 4 || withAdmin.Admin["username"] != "chief" || withAdmin.Admin["role"] != auth.RoleAdmin ||
-		withAdmin.Admin["display_name"] != "Chief" || len(withAdmin.Admin) != 14 {
+		withAdmin.Admin["display_name"] != "Chief" || len(withAdmin.Admin) != 15 {
 		t.Fatalf("beta and its administrator = %s", body)
 	}
 	assertNoSecret(t, body)

@@ -117,9 +117,17 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/auth/activity": "报告真实操作并延长空闲期限；无请求体，成功返回 204",
 
-	"POST /api/v1/auth/login": "用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie",
+	"POST /api/v1/auth/login": "用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)时不建会话，返回下一步与登录票据",
+
+	"POST /api/v1/auth/login/mfa": "两步验证的第二步：`{ticket, method?, code, tenant?}`，成功时与一步登录的成功响应相同",
 
 	"POST /api/v1/auth/logout": "撤销所提交凭证对应的会话并清除 Cookie；重复退出幂等",
+
+	"POST /api/v1/auth/mfa/totp": "完成 TOTP 绑定：`{token, code, current_password}`",
+
+	"POST /api/v1/auth/mfa/totp/enrollment": "开始绑定身份验证器应用（TOTP）：返回新密钥、`otpauth://` URI 与绑定票据；此时什么都不保存",
+
+	"POST /api/v1/auth/mfa/{}/remove": "解绑当前账号某种方法：`{code, current_password}`",
 
 	"POST /api/v1/auth/password": "修改当前登录用户自己的密码；成功后该用户的全部管理会话失效",
 
@@ -388,6 +396,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/users/{}/identities": "新增链接：`{source, subject}`，返回 201 与这条链接",
 
 	"POST /api/v1/users/{}/lock": "锁定账号：`{reason, until?}`，`reason` 为 `admin`、`policy` 或 `security`，`until`（RFC 3339，可省略）是自动解锁的时刻。删除其全部会话，登录与平台令牌以 `ACCOUNT_LOCKED` 拒绝，推理 API key 照常可用。已锁定的账号再锁定时换成新的原因与结束时间，锁定开始的时刻不变。返回更新后的账号",
+
+	"POST /api/v1/users/{}/mfa/reset": "清除别的账号的全部[两步验证](#两步验证)方法（账号丢了设备时），不带请求体；删除该账号的全部会话，下次只用密码登录。没有绑定的账号原样返回。不能清自己的（`409 OWN_MFA_RESET`，自己用 `POST /api/v1/auth/mfa/{method}/remove`），也不能清本地管理员的（`409 LOCAL_ADMIN_MFA_RESET{id}`，由运维在服务端用 `gpuworks reset-password`）。返回更新后的账号",
 
 	"POST /api/v1/users/{}/password": "管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号",
 

@@ -358,11 +358,12 @@ type apiHandlers struct {
 	extensionEffects map[string]aihelper.Effect
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
-	// (extension_public.go), read at publicNow (time.Now; a fixed clock in
-	// tests, so a burst refills nothing while it is spent).
+	// (extension_public.go), read at clock (time.Now; a fixed clock in
+	// tests, so a burst refills nothing while it is spent). The second
+	// factors' codes are judged at clock too (auth_mfa.go).
 	publicRoutes map[string]RouteSpec
 	publicLimits *publicLimiter
-	publicNow    func() time.Time
+	clock        func() time.Time
 	// aiAsks and mcpCalls count each user's questions and MCP tool calls
 	// in flight (ai.go, mcp.go).
 	aiAsks, mcpCalls inFlightLimiter
