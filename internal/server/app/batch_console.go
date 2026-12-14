@@ -216,6 +216,8 @@ func consoleBatchError(err error) error {
 		out.Params = map[string]any{"model": be.Model, "endpoint": be.Endpoint}
 	case be.Code == batch.CodePriorityClass:
 		out.Code = messages.ErrorPriorityClassNotFound
+	case be.Code == batch.CodeTenantDisabled:
+		out.Code = messages.ErrorTenantDisabled
 	case be.Code == batch.CodeBatchNotCancellable:
 		out.Code = api.ErrorBatchNotCancellable
 	case be.Status == http.StatusRequestEntityTooLarge:

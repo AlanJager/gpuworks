@@ -240,9 +240,7 @@ function DeployForm({ opened }: { opened?: OpenedDeployment }) {
   // in (see useDeployDraftSetup); nothing is evaluated before.
   const draftReady = useDeployDraftSetup({
     form,
-    request: opened?.draft.deployment ?? {},
-    templateKeys: opened?.draft.template_param_keys,
-    revision: opened?.draft.revision ?? "",
+    draft: opened?.draft,
     profile: engineProfile,
     modalities: selectedModel?.input_modalities ?? [],
     settled: Boolean(opened) && !engines.loading && !selectedModelRead.loading,

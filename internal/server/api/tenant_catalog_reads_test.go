@@ -85,6 +85,7 @@ func TestTenantCatalogTemplatesAreReadWithoutANodeScope(t *testing.T) {
 		for _, path := range []string{
 			"/api/v1/inference-templates/summary",
 			"/api/v1/inference-templates/chips",
+			"/api/v1/inference-templates/chips/resolve",
 			"/api/v1/inference-templates/my-chips",
 			"/api/v1/inference-templates/organizations",
 			"/api/v1/inference-templates/model/acme/hardware-support",
