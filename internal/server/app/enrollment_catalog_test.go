@@ -124,6 +124,17 @@ func checkEnrollmentCatalogTransfer(t *testing.T, st *store.Store, catalog *pack
 	if err := st.DB().Delete(&other).Error; err != nil {
 		t.Fatal(err)
 	}
+	// With the malformed row the only reference left, the index is empty, not
+	// null.
+	if err := st.DB().Model(&row).Update("package_digest", "private-invalid").Error; err != nil {
+		t.Fatal(err)
+	}
+	if index, err := client.FetchCatalogIndex(t.Context(), cert, key); err != nil || index.Digests == nil || len(index.Digests) != 0 {
+		t.Fatal("the index with only a malformed reference", index, err)
+	}
+	if err := st.DB().Model(&row).Update("package_digest", digest).Error; err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestCatalogTransferBufferIsBounded(t *testing.T) {
