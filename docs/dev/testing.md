@@ -41,7 +41,7 @@ harness 自己的传输（`testenv.Outside`，经 `app.Config.OutsideTransport` 
 `internal/server/api` 的测试直接构造 `Deps`：没有设置 `Outside` 时回落到的默认通道和默认社区浏览器，在该包的 `TestMain` 里换成
 拒绝并记录的传输，任何用例碰到它们，整个包失败并列出地址（经 `newTokenRig` 的用例还带上用例名）；要读通道的用例用 `newTestChannel` 提供本机通道。
 `internal/server/app` 的测试自己用 `Config` 起 server，走的是真实传输：该包的 `TestMain` 把测试进程的代理环境变量指向一个本机的记录型代理（一律回 502），
-并把默认解析器换成拒绝并记录的解析器，任何用例向本机以外发请求或查 DNS，整个包失败并列出请求；带集群运行时（`dqlite` 标签）的构建不加这道守门。
+并把默认解析器换成拒绝并记录的解析器。它拦的是经代理环境变量出去的 HTTP 请求和 DNS 查询：任何用例发出其中一种，整个包失败并列出请求；不理会代理环境变量、直接拨 IP 字面地址的传输不在其内。带集群运行时（`dqlite` 标签）的构建不加这道守门，但同样没有默认的上报端点（`usage_endpoints_test.go`）。
 
 `internal/testenv` 起的 server/agent 日志默认丢弃。`GPUWORKS_TESTENV_LOG=<path>` 全量写入文件；
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` 只保留失败用例的日志：每个用例在内存里留最后 1 MiB，失败时写成
@@ -73,7 +73,7 @@ CI 引用的用例有 Make target；其余直接用 `go test` 跑，完整命令
 | `go test`（见测试注释） | `internal/server/store` 的 `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` | 200 条模型的批量删除在并发心跳下：每一轮事务占用写连接的时间（BEGIN 到 COMMIT）不超过批量操作规约的 100 ms，心跳耗时不超过 100 ms 加上无批量时的心跳耗时；数据库写入磁盘 |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | 同一日志中心负载，server 与 fleet 分进程 |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` 数据面：server 进程 + 多卡 fleet（流式 fake 引擎）+ 流式客户端群，报告 req/s、TTFT/E2E、server 核数与内存、每请求 server CPU、副本分布；make 目标默认 1000 路客户端跑 30 s，`GPUWORKS_GATEWAY_*` 调形态，基线见 `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
-| `make test-residency-overlap-scale` | `internal/server/app` 的 `TestTheOverlapLookOfASharingFleetAtScale` | 驻留仲裁每个 tick 对「占用超过容量的卡」的检查，进程内：1000 节点、3000 个共卡部署、3000 个实例，120 个 tick。断言每个 tick 读进 Go 的行数（没有写入时为 0），以及这些检查的 CPU（20 s）、无写入 tick 的分配（8 MiB）和进程峰值 RSS（200 MiB）预算 |
+| `make test-residency-overlap-scale` | `internal/server/app` 的 `TestTheOverlapLookOfASharingFleetAtScale` | 驻留仲裁每个 tick 对「占用超过容量的卡」的检查，进程内：1000 节点、3000 个共卡部署、3000 个实例，120 个 tick。断言每个 tick 读进 Go 的行数（没有写入时为 0），以及这些检查的 CPU（20 s）、无写入 tick 的分配（8 MiB）和进程峰值 RSS（200 MiB）预算；每五分钟一次的全量重读没有在用例里触发，按第一次检查（同样读全部行）给它的开销设上限（2 s CPU、70 MiB） |
 
 fleet 用例默认 1000 个 agent，其中一半循环执行 部署→拉镜像→running→删除。数据库写入磁盘，
 以测量真实写入代价；`:memory:` 不执行 fsync（把数据同步到磁盘），测不出这部分开销。用例断言：

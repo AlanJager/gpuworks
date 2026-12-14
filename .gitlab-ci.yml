@@ -877,6 +877,7 @@ l2-fleet-redeploy-churn:
       - fleet-log-scale.log.gz
       - fleet-benchmark.log.gz
       - fleet-gateway-load.log.gz
+      - residency-overlap-scale.log.gz
       - fleet-process-logs.tar.gz
     expire_in: 14 days
   rules:

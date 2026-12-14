@@ -203,6 +203,11 @@ func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 		cpuBudget    = 20 * time.Second
 		allocBudget  = 8 << 20
 		memoryBudget = 200 << 20
+		// A look that reads every row (the first, and one every five
+		// minutes): 0.74 to 0.78 s of CPU measured at load 20, and
+		// 51.5 MiB, which does not vary.
+		fullCPUBudget   = 2 * time.Second
+		fullAllocBudget = 70 << 20
 	)
 	f := newSharingFleet(t, nodes)
 	if f.instances != 3*nodes || f.deployments != 3*nodes {
@@ -226,11 +231,29 @@ func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 		}
 		return overlaps
 	}
+	var mem runtime.MemStats
+	runtime.ReadMemStats(&mem)
+	firstBefore := mem.TotalAlloc
 	if got := look(); len(got) != 0 {
 		t.Fatalf("a fleet with one deployment awake per card has %d cards charged more than they hold", len(got))
 	}
+	runtime.ReadMemStats(&mem)
 	if read.deployments.Load() != int64(f.deployments) || read.instances.Load() != int64(f.instances) {
 		t.Fatalf("the first look read %d deployments and %d instances, want all %d and %d", read.deployments.Load(), read.instances.Load(), f.deployments, f.instances)
+	}
+	// The first look reads and decodes every row, which is also what the
+	// look does once every five minutes, when the kept rows reach their
+	// maximum age (planning.OverlapLook, store.SharingDeployments). That
+	// re-read is not crossed below (the ages have no seam outside their
+	// packages; store's own tests cross them), so its cost is bounded here:
+	// one such look in thirty, beside the quiet ticks' budget.
+	firstCPU, firstAlloc := spent, mem.TotalAlloc-firstBefore
+	t.Logf("a look that reads every row: %s of CPU (budget %s), %.1f MiB allocated (budget %d MiB)", firstCPU.Round(10*time.Millisecond), fullCPUBudget, float64(firstAlloc)/(1<<20), fullAllocBudget>>20)
+	if firstCPU > fullCPUBudget {
+		t.Errorf("a look that reads every row cost %s of CPU, over the budget of %s", firstCPU, fullCPUBudget)
+	}
+	if firstAlloc > fullAllocBudget {
+		t.Errorf("a look that reads every row allocates %d bytes, over the budget of %d", firstAlloc, fullAllocBudget)
 	}
 
 	rng := rand.New(rand.NewPCG(20261212, 1067))
@@ -240,7 +263,6 @@ func TestTheOverlapLookOfASharingFleetAtScale(t *testing.T) {
 		level[n] = 2
 	}
 	var quietAlloc, quietTicks uint64
-	var mem runtime.MemStats
 	spent = 0
 	for tick := 0; tick < ticks; tick++ {
 		written := 0

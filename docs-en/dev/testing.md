@@ -44,7 +44,7 @@ Tests in `internal/server/api` build `Deps` themselves: the default channel and 
 are replaced in that package's `TestMain` by a transport that refuses and records, so any case that reaches them fails the whole package with the
 addresses listed (with the case's name for cases built on `newTokenRig`); a case that reads the channel serves a local one with `newTestChannel`.
 Tests in `internal/server/app` start servers from a `Config` of their own, on the real transports: that package's `TestMain` points the test process's proxy environment at a recording proxy on the machine (which answers 502)
-and replaces the default resolver with one that refuses and records, so any case that sends a request off the machine or queries DNS fails the whole package with the requests listed; the build with the cluster runtime (the `dqlite` tag) does not get this guard.
+and replaces the default resolver with one that refuses and records. What it catches is HTTP requests that go out through the proxy environment and DNS lookups: a case that makes either fails the whole package with the requests listed; a transport that ignores the proxy environment and dials an IP literal is not caught. The build with the cluster runtime (the `dqlite` tag) does not get this guard, but it too has no default usage-report endpoint (`usage_endpoints_test.go`).
 
 Server and agent logs from `internal/testenv` are discarded by default. `GPUWORKS_TESTENV_LOG=<path>` writes all of them to a file;
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` keeps only those of failed cases: each case keeps its last 1 MiB in memory, written as
@@ -77,7 +77,7 @@ The tests referenced by CI have Make targets. Run the others directly with `go t
 | `go test` (see the test comments) | `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` in `internal/server/store` | A 200-model batch deletion beside concurrent heartbeats: in every round the transaction holds the writer connection (BEGIN to COMMIT) for no more than the batch-operation rules' 100 ms, and heartbeats take no more than 100 ms plus a heartbeat's time with no batch; the database is on disk |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | The same log center load, with the server and fleet in separate processes |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` data plane: server process + multi-GPU fleet (streaming fake engines) + streaming clients. Reports req/s, TTFT/E2E, server CPU core usage and memory, server CPU per request, and replica distribution. The make target runs 1000 clients for 30 s by default. Use `GPUWORKS_GATEWAY_*` to adjust the workload configuration; see the baseline in `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
-| `make test-residency-overlap-scale` | `TestTheOverlapLookOfASharingFleetAtScale` in `internal/server/app` | The residency arbiter's look, every tick, at the cards charged more than they hold, in process: 1000 nodes, 3000 deployments that share cards, 3000 instances, 120 ticks. Asserts the rows each tick reads into Go (none when nothing was written) and the budgets for the looks' CPU (20 s), the allocation of a tick with nothing written (8 MiB) and the process's peak RSS (200 MiB) |
+| `make test-residency-overlap-scale` | `TestTheOverlapLookOfASharingFleetAtScale` in `internal/server/app` | The residency arbiter's look, every tick, at the cards charged more than they hold, in process: 1000 nodes, 3000 deployments that share cards, 3000 instances, 120 ticks. Asserts the rows each tick reads into Go (none when nothing was written) and the budgets for the looks' CPU (20 s), the allocation of a tick with nothing written (8 MiB) and the process's peak RSS (200 MiB); the full re-read that comes every five minutes is not triggered in the case, and its cost is bounded by the first look, which reads every row too (2 s of CPU, 70 MiB) |
 
 Fleet tests use 1000 agents by default, half of which repeatedly cycle through deployment → image pulling → running → deletion. The database writes to disk
 to measure the real cost of writes; `:memory:` does not perform fsync (synchronizing data to disk), so it cannot measure this overhead. The tests assert that:
@@ -567,11 +567,11 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
 
-<!-- translation-source-sha256: 767e4ddd7d9afc3b5d366e3a6815b1ea1a27671b9a26ed946f38b67f56d78a54 ## L1–L4 -->
+<!-- translation-source-sha256: 645b708a2a61f7abb5d75613d90d9f832bfe2aee8e360d6e324f8dc7e2ceafe4 ## L1–L4 -->
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 
-<!-- translation-source-sha256: 5353c275508d90341d0036ca359bbbd598d12e391aeafd2988dd1006952eb891 ## Load Tests (Outside the Default Suite) -->
+<!-- translation-source-sha256: 660fcc5eea2219605093a75785b07f5d659a0c53ef355812b6ecfbdd022a4f91 ## Load Tests (Outside the Default Suite) -->
 
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
 

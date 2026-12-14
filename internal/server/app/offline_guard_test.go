@@ -16,8 +16,6 @@ import (
 	"sync"
 	"testing"
 	"time"
-
-	"gpuworks.ai/gpuworks/internal/server/usagereport"
 )
 
 // offlineGuard keeps a test binary's requests on the machine without a
@@ -156,15 +154,6 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv(name, strings.Join(own, ","))
 	}
 	net.DefaultResolver = guard.resolver()
-	// A server that runs reports to the user experience improvement program
-	// on its first tick unless its Config turns that off, and some sixty
-	// servers of this package's tests run with it on (the first whole run
-	// behind the guard recorded 112 lookups of the two public endpoints).
-	// None of them is about the report, so for this test binary the program
-	// has no endpoint: the report is built and its delivery fails at once
-	// with "no usage report endpoint", asking nobody. The tests of the
-	// report itself give their sender endpoints of their own.
-	usagereport.DefaultEndpoints = []usagereport.Endpoint{}
 	code := m.Run()
 	if asked := guard.requested(); len(asked) > 0 {
 		fmt.Fprintf(os.Stderr, "FAIL: tests of this package asked outside the machine %d time(s):\n  %s\n", len(asked), strings.Join(asked, "\n  "))
@@ -190,12 +179,6 @@ func TestThePackageRunsBehindTheOfflineGuard(t *testing.T) {
 	}
 	if net.DefaultResolver.Dial == nil || !net.DefaultResolver.PreferGo {
 		t.Fatal("the default resolver is not the guard's")
-	}
-	if usagereport.DefaultEndpoints == nil || len(usagereport.DefaultEndpoints) != 0 {
-		t.Fatalf("the usage report's default endpoints are %v, want none for this test binary", usagereport.DefaultEndpoints)
-	}
-	if _, _, err := (&usagereport.Sender{}).Send(t.Context(), &usagereport.Report{}); err == nil || !strings.Contains(err.Error(), "no usage report endpoint") {
-		t.Fatalf("a report with no endpoint = %v, want it refused without asking anybody", err)
 	}
 
 	guard, err := newOfflineGuard()
