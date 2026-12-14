@@ -1,6 +1,6 @@
 # ADR 0148: Key files come in two tiers: trust roots still close a member, data classes only degrade, and missing bytes fail only the request that uses them, with a retryable code
 
-Date: 2026-12-10 · Status: Proposed
+Date: 2026-12-10 · Status: Proposed; decisions 1–4 partly implemented (2026-12-14), the parts not implemented have their own tickets
 
 ## Background
 
@@ -241,7 +241,7 @@ Adding a data-tier file takes only: registering its path and class in the regist
 6. GWKS-941, GWKS-1094, GWKS-741, GWKS-1070, GWKS-966; GWKS-1093 checked against measurements.
 7. Docs: the control-plane cluster explanation, the benchmark and API references; when this ADR is accepted, the status lines of ADR 0095, 0109, 0115, 0120 and 0137 note the decisions it narrows.
 
-<!-- translation-source-sha256: fd55c09040a9cad2bde86ef0f29374efb215216a708277b130383571480956c1 # ADR 0148: Key files come in two tiers: trust roots still close a member, data classes only degrade, and missing bytes fail only the request that uses them, with a retryable code -->
+<!-- translation-source-sha256: febe2eb0c96853d20bdb1e7558e0802367d4c78353f7cfdefb8c575355ff42a2 # ADR 0148: Key files come in two tiers: trust roots still close a member, data classes only degrade, and missing bytes fail only the request that uses them, with a retryable code -->
 
 <!-- translation-source-sha256: 81da763041ebf11a72ef20c332797866a57026930d9c3bad6a3bf9b9dfc112aa ## Background -->
 

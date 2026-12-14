@@ -1120,7 +1120,7 @@ Key files come in two tiers: trust roots (the master key, member identity and tr
 
 [Decision record](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
 
-**Status** Proposed
+**Status** Proposed; decisions 1–4 partly implemented (2026-12-14), the parts not implemented have their own tickets
 
 ## Numbering history
 
@@ -1406,6 +1406,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
 
-<!-- translation-source-sha256: 8ec41f8b8f48429b8f6ec11d8c5ed64f45b552c3b6a9f2932ba0162151af27c9 ## ADR 0148 -->
+<!-- translation-source-sha256: 15b5a9bc7b6f81639dcf29597c81b407ad3c231e57c20d37ae3f9cd272178c23 ## ADR 0148 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

@@ -1120,7 +1120,7 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 [决策原文](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
 
-**状态** 提议中
+**状态** 提议中；决策 1–4 部分实施（2026-12-14），未实施部分另有工单
 
 ## 编号沿革
 
