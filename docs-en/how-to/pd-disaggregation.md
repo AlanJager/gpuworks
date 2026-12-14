@@ -170,10 +170,10 @@ When the cards a manual placement pins are held by other deployments, the instan
 
 `vllm-mooncake` uses vLLM's built-in MooncakeConnector, and the KV is moved by the Mooncake transfer engine that Hygon builds for DTK.
 
-- **Image**: It must be the built-in Hygon vLLM 0.21 image `gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4`, which the built-in templates' K100 / BW launch specs use.
+- **Image**: Select the built-in Hygon vLLM 0.21 image `gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4` for PD. Some K100 / BW specs default to vLLM 0.18.1 for ordinary deployments.
   In `-r1`, the connector did not report failed KV pulls: decode still returned 200 with wrong content, `kv_load_failure` did not take effect, and the failed blocks stayed in the prefix cache; r2 fixes this, so do not use r1 for PD deployments.
   `-r2` does not support the hybrid models below; `-r3` runs them but can occasionally zero blocks that are receiving remote KV, so decode answers wrongly; use r4 for hybrid models.
-  The Hygon vLLM 0.18.1 image does not include Mooncake and cannot be used for PD.
+  The Hygon vLLM 0.18.1 r2 image lacks Mooncake. If evaluation or creation returns `PD_MOONCAKE_IMAGE_UNSUPPORTED`, switch to the image above or disable PD disaggregation.
 - **Transfer protocol**: The platform chooses it from the compute network shared by P and D: `rdma` on a host RDMA network, and `tcp` on Ethernet, the management network, or a single host.
 - **TP**: The platform does not compare them. Only equal TPs have been verified on real hardware; whether unequal TPs pair depends on the vLLM and Mooncake versions in the image, and a pairing that fails shows up at the instance's start or its first handoff.
 - **GDN hybrid models** (models with linear attention or Mamba layers, such as Qwen3.5, Qwen3.6 and Qwen3.8): They need the r4 image.
@@ -327,7 +327,7 @@ By default, evaluations measure end-to-end performance through the gateway. If y
 
 <!-- translation-source-sha256: 422aa0f347d24edd694f1830166bb1ccab0dfc5f7bbab82f36a1c47c22637537 ### Cards Pinned by Manual Placement Are Held -->
 
-<!-- translation-source-sha256: db05ad4774342f25c46c9529701fe41d9403d56e621768c9ebb1c09792074c5b ## Hygon DCU -->
+<!-- translation-source-sha256: 08d5d01e0fb53922cb7006d114ce91721e754239ef96a5071775782c5cffbd66 ## Hygon DCU -->
 
 <!-- translation-source-sha256: 1d224b7be02be9b0d6ea7aee4b90c09989fa5269be90f76d234afb9c824f761a ### Hygon SGLang over Mooncake RDMA -->
 

@@ -97,6 +97,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerShm
 	case messages.ErrorGPUUtilizationTooLow:
 		return "gpu_memory_utilization"
+	case messages.ErrorPDMooncakeImageUnsupported:
+		return "image"
 	case messages.ErrorDGPUQuotaImageUnsupported:
 		return fieldVRAMLimit
 	case deploy.ErrorAscendSleepWeightNZConflict:
