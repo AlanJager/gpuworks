@@ -74,7 +74,7 @@ func uninstallSnapshotUnknown(err error, limits uninstallSnapshotLimits, allowed
 		keep = " Or inspect nodes and cloud accounts and explicitly retain resources with --keep-resources."
 	)
 	item := func(code string, params map[string]any, summary, action string) []uninstallcheck.Item {
-		items := UninstallDatabaseUnknown(code, summary, action+keep, err.Error())
+		items := UninstallDatabaseUnknown(code, summary, action, err.Error())
 		items[0].Params = params
 		return items
 	}
@@ -84,31 +84,34 @@ func uninstallSnapshotUnknown(err error, limits uninstallSnapshotLimits, allowed
 	case errors.Is(err, errUninstallSnapshotChanging):
 		return item(messages.ErrorUninstallDatabaseChanging, map[string]any{"attempts": limits.attempts},
 			fmt.Sprintf("The database changed during each of %d attempts to copy it, so its resources could not be listed", limits.attempts),
-			"A running server keeps writing to it. "+stop)
+			"A running server keeps writing to it. "+stop+keep)
 	case errors.Is(err, errUninstallSnapshotJournal):
 		return item(messages.ErrorUninstallDatabaseRollbackJournal, nil,
 			"A rollback journal lies beside the database: a write was not finished, and a copy without it is not consistent",
-			"Let the process that is writing finish, or start and stop the server once so the database recovers, then run uninstall again.")
+			"Let the process that is writing finish, or start and stop the server once so the database recovers, then run uninstall again."+keep)
 	case errors.As(err, &tooLarge):
 		params := map[string]any{"size_mib": mib(tooLarge.size), "limit_mib": mib(tooLarge.limit)}
 		if tooLarge.wal {
 			return item(messages.ErrorUninstallDatabaseWALTooLarge, params,
 				fmt.Sprintf("The database's write-ahead log holds %d MiB, over the %d MiB a read-only snapshot copies", mib(tooLarge.size), mib(tooLarge.limit)),
-				"A server that stops writes its log back into the database. "+stop)
+				"A server that stops writes its log back into the database. "+stop+keep)
 		}
-		// Stopping the server does not make the database file smaller.
+		// Stopping the server does not make the database file smaller:
+		// retaining the resources is the only way on, not an alternative.
 		return item(messages.ErrorUninstallDatabaseTooLarge, params,
 			fmt.Sprintf("The database holds %d MiB, over the %d MiB a read-only snapshot copies, so its resources could not be listed", mib(tooLarge.size), mib(tooLarge.limit)),
-			"Uninstall cannot list the resources of a database this large: list the deployments, nodes and cloud accounts in the console or the API before uninstalling.")
+			"Uninstall cannot list the resources of a database this large: list the deployments, nodes and cloud accounts in the console or through the API first, then run uninstall with --keep-resources.")
 	case errors.Is(err, errUninstallSnapshotTimeout):
-		seconds := int64(allowed / time.Second)
+		// Whole seconds, rounded up: a deadline of exactly N seconds reads
+		// N, and one under a second reads 1, not 0.
+		seconds := int64((allowed + time.Second - 1) / time.Second)
 		return item(messages.ErrorUninstallDatabaseSnapshotTimeout, map[string]any{"seconds": seconds},
 			fmt.Sprintf("The database was not copied and read in the %d seconds allowed", seconds),
-			"Run uninstall again when the host and its disk are less busy; a stopped server leaves less to copy. "+stop)
+			"Run uninstall again when the host and its disk are less busy; a stopped server leaves less to copy. "+stop+keep)
 	}
 	return item(messages.ErrorUninstallDatabaseNotRead, nil,
 		"Persisted resource inventory could not be read from the database",
-		"Check the details: the database file, read permissions and temporary disk space.")
+		"Check the details: the database file, read permissions and temporary disk space."+keep)
 }
 
 // uninstallQuerier is the read transaction the inventory queries run in.

@@ -140,7 +140,8 @@ func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseTooLarge)
 		// Stopping the server does not shrink the database: the advice is
 		// to list the resources another way.
-		if *copied != 0 || item.Params["limit_mib"] != int64(3) || item.Params["size_mib"].(int64) < 5 || strings.Contains(item.Action, "gpuworks stop") {
+		if *copied != 0 || item.Params["limit_mib"] != int64(3) || item.Params["size_mib"].(int64) < 5 || strings.Contains(item.Action, "gpuworks stop") ||
+			!strings.Contains(item.Action, "then run uninstall with --keep-resources") || strings.Contains(item.Action, " Or ") {
 			t.Fatalf("copied %d times, item %+v", *copied, item)
 		}
 	})
@@ -170,7 +171,8 @@ func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 		limits := quickLimits()
 		limits.timeout = time.Nanosecond
 		item := onlyDatabaseUnknown(t, readUninstallInventory(context.Background(), path, limits), messages.ErrorUninstallDatabaseSnapshotTimeout)
-		if item.Params["seconds"] != int64(0) {
+		// Under a second is 1, not 0: the seconds are rounded up.
+		if item.Params["seconds"] != int64(1) {
 			t.Fatalf("params = %v", item.Params)
 		}
 		// Uninstall's own limit is what its item names.
@@ -209,8 +211,8 @@ func TestUninstallInventoryRefusalsNameTheirReason(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 1500*time.Millisecond)
 		defer cancel()
 		item := onlyDatabaseUnknown(t, readUninstallInventory(ctx, path, limits), messages.ErrorUninstallDatabaseSnapshotTimeout)
-		if item.Params["seconds"] != int64(1) {
-			t.Fatalf("params = %v, want the caller's shorter deadline, in whole seconds", item.Params)
+		if item.Params["seconds"] != int64(2) {
+			t.Fatalf("params = %v, want the caller's shorter deadline, in whole seconds rounded up", item.Params)
 		}
 	})
 	t.Run("a caller that gave up", func(t *testing.T) {

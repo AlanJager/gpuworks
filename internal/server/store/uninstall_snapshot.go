@@ -9,7 +9,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 )
 
@@ -114,8 +113,9 @@ func uninstallSnapshotOnce(ctx context.Context, source string, fileBytes int64) 
 	cleanup = func() { _ = os.RemoveAll(dir) }
 	path = filepath.Join(dir, "inventory.db")
 	var fingerprints [2]string
+	// The database, then its write-ahead log beside it; idx 1 is the log.
 	for idx, suffix := range []string{"", "-wal"} {
-		fingerprints[idx], err = copyUninstallInventoryFile(ctx, source+suffix, path+suffix, fileBytes)
+		fingerprints[idx], err = copyUninstallInventoryFile(ctx, source+suffix, path+suffix, idx == 1, fileBytes)
 		if err != nil {
 			cleanup()
 			return "", nil, err
@@ -125,7 +125,7 @@ func uninstallSnapshotOnce(ctx context.Context, source string, fileBytes int64) 
 		uninstallSnapshotCopied()
 	}
 	for idx, suffix := range []string{"", "-wal"} {
-		current, readErr := copyUninstallInventoryFile(ctx, source+suffix, "", fileBytes)
+		current, readErr := copyUninstallInventoryFile(ctx, source+suffix, "", idx == 1, fileBytes)
 		if readErr != nil {
 			cleanup()
 			return "", nil, readErr
@@ -142,12 +142,14 @@ func uninstallSnapshotOnce(ctx context.Context, source string, fileBytes int64) 
 	return path, cleanup, nil
 }
 
-func copyUninstallInventoryFile(ctx context.Context, source, destination string, fileBytes int64) (string, error) {
+// copyUninstallInventoryFile copies source, the database or (wal) its
+// write-ahead log, which a database that is not in WAL mode does not have.
+func copyUninstallInventoryFile(ctx context.Context, source, destination string, wal bool, fileBytes int64) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 	input, err := os.Open(source)
-	if errors.Is(err, os.ErrNotExist) && strings.HasSuffix(source, "-wal") {
+	if errors.Is(err, os.ErrNotExist) && wal {
 		return "absent", nil
 	}
 	if err != nil {
@@ -158,7 +160,7 @@ func copyUninstallInventoryFile(ctx context.Context, source, destination string,
 	if err != nil {
 		return "", err
 	}
-	tooLarge := &uninstallFileTooLarge{name: filepath.Base(source), wal: strings.HasSuffix(source, "-wal"), limit: fileBytes}
+	tooLarge := &uninstallFileTooLarge{name: filepath.Base(source), wal: wal, limit: fileBytes}
 	if info.Size() > fileBytes {
 		tooLarge.size = info.Size()
 		return "", tooLarge

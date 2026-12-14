@@ -3,6 +3,7 @@
 Date: 2026-12-02 · Status: Proposed, implemented 2026-12-02 (GWKS-603, GWKS-604; carries out item 1 of the Consequences of [ADR 0093](0093-install-steps-with-the-service-stopped.md); in the direction of [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md)).
 
 - 2026-12-03 (GWKS-653): `support-bundle` also opens the main database with the backend the build serves.
+- 2026-12-12 (GWKS-1056): the SQLite checklist snapshot is retried within its limit when it meets a write, and every `unknown` of `server.database` carries a code and params; see the 2026-12-12 amendment after the decisions.
 
 ## Background
 
@@ -102,7 +103,7 @@ No new extension point. `Env.OpenMaintenanceStore` is an existing L1 interface (
 - `support-bundle` is not in this ADR (handled by GWKS-653, see the status line). In a build with the cluster runtime, the experience environment first creates a SQLite database and is then refused by `serve`; this ADR does not change that (a separate ticket).
 - This ADR closes the gap in item 1 of the Consequences of ADR 0093 (the maintenance commands opening the database as SQLite only); items 2 and 3 (the two upgrade snapshots) are handled by [ADR 0108](0108-upgrade-snapshots-hold-the-replica.md).
 
-<!-- translation-source-sha256: 6cdbfc75cf57c71efbf92801f26e9790d98849b0524216b0a68fb91de72eb648 # ADR 0107: Commands That Open the Main Database Outside Serve Open It With the Backend the Build Serves; a Replicated Database Belongs to One Process at a Time, and Its Database Process Runs Only as Its Owner -->
+<!-- translation-source-sha256: 47094fcafbbcb212d72a537717e9f07abbaffb97fd6f757532066d0df261169d # ADR 0107: Commands That Open the Main Database Outside Serve Open It With the Backend the Build Serves; a Replicated Database Belongs to One Process at a Time, and Its Database Process Runs Only as Its Owner -->
 
 <!-- translation-source-sha256: a2fda4ef7f7007c865fed5679f096ea80045a9ab0c46e7aba2fdb4d53668c30f ## Background -->
 

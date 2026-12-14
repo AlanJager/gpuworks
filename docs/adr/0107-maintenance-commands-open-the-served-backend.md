@@ -3,6 +3,7 @@
 日期：2026-12-02 · 状态：提议中，2026-12-02 已实施（GWKS-603、GWKS-604；落实 [ADR 0093](0093-install-steps-with-the-service-stopped.md)「后果」第 1 条；与 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 的方向一致）。
 
 - 2026-12-03（GWKS-653）：`support-bundle` 也按服务后端打开主库。
+- 2026-12-12（GWKS-1056）：SQLite 主库的清单快照碰上写入时在上限内重试，`server.database` 的每种 `unknown` 都带码和参数，见决策之后的 2026-12-12 修订。
 
 ## 背景
 
