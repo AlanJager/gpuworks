@@ -367,7 +367,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings.dataFileTenancy = a.dataFileTenancy
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
-	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)
+	outside := outsideSources(st, readPrivateHosts, cfg.Distribution, cfg.OutsideTransport)
 	a.usage, a.notices = newImprovementProgram(a.termStore, obs.fan, a.settings, outside.Channel, log, h.SessionCount)
 	h.SetUsageCounters(a.usage.Counters())
 	if a.cards, err = newCardHealth(log, a.termStore, h); err != nil {

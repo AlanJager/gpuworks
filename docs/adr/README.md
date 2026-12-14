@@ -836,11 +836,11 @@ vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定�
 
 ## ADR 0107
 
-serve 之外打开主库的命令（`migrate`、`reset-password`、`plugin` 各子命令、追加子命令、卸载清单）按本构建的服务后端（`app.ServingBackend`）打开：副本库只开已有的单成员库、从不新建，服务运行时拒绝，root 执行时只给数据库进程降权到副本库属主；`store.OpenWith` 不在副本库旁新建 SQLite 文件；卸载清单的三个原因码
+serve 之外打开主库的命令（`migrate`、`reset-password`、`plugin` 各子命令、追加子命令、卸载清单）按本构建的服务后端（`app.ServingBackend`）打开：副本库只开已有的单成员库、从不新建，服务运行时拒绝，root 执行时只给数据库进程降权到副本库属主；`store.OpenWith` 不在副本库旁新建 SQLite 文件；卸载清单的 `server.database` 读不出来时都带原因码
 
 [决策原文](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**状态** 提议中，2026-12-02 已实施；2026-12-03 `support-bundle` 同样按服务后端打开（GWKS-653）
+**状态** 提议中，2026-12-02 已实施；2026-12-03 `support-bundle` 同样按服务后端打开（GWKS-653）；修订（2026-12-12）：SQLite 主库的清单快照碰上写入时在 10 秒上限内重试（最多 5 次），`server.database` 的每种 `unknown` 都带码，数值放进检查项的 `params`（GWKS-1056）
 
 ## ADR 0108
 
