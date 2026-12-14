@@ -202,11 +202,11 @@ This is the next step of the sign-in, not a failure, so it carries no error code
 | `method` | string, optional | One of `methods`; absent or `""` is the account's first method |
 | `tenant` | string, optional | The tenant slug the first step used; absent for the default tenant |
 
-Success returns the same answer as a one-step sign-in (`token`, `user` and the Cookie). A ticket is valid for 5 minutes and used once, and the server keeps only its hash; each ticket takes at most 5 wrong codes and is void after the fifth. An unknown, expired, used or void ticket returns `401 MFA_CHALLENGE_INVALID`, and the sign-in starts again with the password; a wrong code returns `401 MFA_CODE_INVALID{method}`. Each code is accepted once: the same code cannot finish two sign-ins.
+Success returns the same answer as a one-step sign-in (`token`, `user` and the Cookie). A ticket is valid for 5 minutes and used once, and the server keeps only its hash; each ticket takes at most 5 wrong codes and is void after the fifth, and a change or reset of the account's password voids its pending tickets. An unknown, expired, used or void ticket returns `401 MFA_CHALLENGE_INVALID`, and the sign-in starts again with the password; a wrong code returns `401 MFA_CODE_INVALID{method}`. Each code is accepted once: the same code cannot finish two sign-ins.
 
 Throttling: a right password that still needs its second step does not clear the account's failures, and a wrong code in the second step counts as a failed sign-in like a wrong password (the same `429 LOGIN_THROTTLED`).
 
-**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change.
+**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change: a right password with a wrong code also counts as a failed sign-in, and only a successful enrollment or removal clears the failures; a password change likewise clears them only when the password is changed.
 
 - `GET /api/v1/auth/mfa` returns `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`: one item per method the server supports; `can_enroll` and `can_remove` are the actions open now.
 - `POST /api/v1/auth/mfa/totp/enrollment` (no body) returns `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`. Show `otpauth_uri` as a QR code for the authenticator app to scan, or type in `secret`. Nothing is stored yet; `token` is valid for 10 minutes. An account that already has one gets `409 MFA_ALREADY_ENROLLED`.
@@ -286,7 +286,7 @@ Both passwords are checked in the same request, and every error returns 400:
 | The new password has control characters or is not valid UTF-8 | `PASSWORD_CHARACTERS` | |
 | The new password is the current one | `PASSWORD_UNCHANGED` | Judged only when the current password is right |
 
-Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`.
+Checking the current password shares the login throttle (counted per source address and the username in the account's tenant); too many attempts return `429 LOGIN_THROTTLED` with `Retry-After`. A right current password clears the account's failures only when the password is changed, not when the new password breaks the policy or equals the current one.
 
 ### When Sessions Expire
 
@@ -3348,11 +3348,11 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 2bf51db6b2996b7e126cf0bb09e84dc8bc229e1e478a807ad57a79a329d00dd6 ### Login Request and Response -->
 
-<!-- translation-source-sha256: cb77f0cfafbde59aef75065b339a2e9fd8b06f5fd366b18182279b71126f52c0 ### Two-Factor Authentication -->
+<!-- translation-source-sha256: 9a398464a9b58a281881d490bfc01b23d8761ad2389a7fda4cfa922c7c399852 ### Two-Factor Authentication -->
 
 <!-- translation-source-sha256: de61f66f67627b104f91d982c5f49a808696b2c4dba7168d0e1b1e8853da89f8 ### Signing In Through an Identity Connector -->
 
-<!-- translation-source-sha256: b26548164d91b2d41c179b5ef6fedb60752e9e7d8fec52834d2501a918c40e0a ### Change Password -->
+<!-- translation-source-sha256: 4e3252e6085229aa8f38caf4f754984454c58e9a3031aefdebd412893990155f ### Change Password -->
 
 <!-- translation-source-sha256: 7ac9191ab303cb106b46a14bd985a4e774a68c74b26fdc33d7807f7e653a21fe ### When Sessions Expire -->
 
