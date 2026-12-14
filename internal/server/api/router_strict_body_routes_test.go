@@ -32,6 +32,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/agent-upgrades/{id}/stop":                     {503, "AGENT_UPGRADE_REFUSED", reasonRefusedFirst},
 	"POST /api/v1/ai/ask":                                       {503, "AI_ENDPOINT_NOT_CONFIGURED", reasonRefusedFirst},
 	"POST /api/v1/auth/activity":                                {204, "", reasonNoBody},
+	"POST /api/v1/auth/mfa/totp/enrollment":                     {503, "MFA_UNAVAILABLE", reasonNoBody},
 	"POST /api/v1/batches":                                      {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/batches/{id}/cancel":                          {404, "NOT_FOUND", reasonRefusedFirst},
 	"POST /api/v1/benchmarks/datasets/import":                   {400, "BAD_REQUEST", "not a JSON body: a JSONL dataset, read line by line"},

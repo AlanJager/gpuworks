@@ -131,12 +131,17 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | 用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie | 无 |
+| POST | `/api/v1/auth/login` | 用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)时不建会话，返回下一步与登录票据 | 无 |
+| POST | `/api/v1/auth/login/mfa` | 两步验证的第二步：`{ticket, method?, code, tenant?}`，成功时与一步登录的成功响应相同 | 无 |
 | POST | `/api/v1/auth/logout` | 撤销所提交凭证对应的会话并清除 Cookie；重复退出幂等 | 无 |
 | GET | `/api/v1/auth/me` | 返回当前用户与实时权限；不延长空闲期限 | 管理会话或平台 API Token |
 | POST | `/api/v1/auth/activity` | 报告真实操作并延长空闲期限；无请求体，成功返回 204 | 管理会话 |
 | POST | `/api/v1/auth/password` | 修改当前登录用户自己的密码；成功后该用户的全部管理会话失效 | 管理会话 |
 | PUT | `/api/v1/auth/display-name` | 设置当前账号自己的显示名：`{display_name}`，返回与 `auth/me` 相同的结构；只对没有链接外部身份的账号开放 | 管理会话 |
+| GET | `/api/v1/auth/mfa` | 当前账号的两步验证：server 支持的每种方法，各带是否已绑定、绑定与最近使用时刻和可做的动作 | 管理会话 |
+| POST | `/api/v1/auth/mfa/totp/enrollment` | 开始绑定身份验证器应用（TOTP）：返回新密钥、`otpauth://` URI 与绑定票据；此时什么都不保存 | 管理会话 |
+| POST | `/api/v1/auth/mfa/totp` | 完成 TOTP 绑定：`{token, code, current_password}` | 管理会话 |
+| POST | `/api/v1/auth/mfa/{method}/remove` | 解绑当前账号某种方法：`{code, current_password}` | 管理会话 |
 | GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式 | 无 |
 | GET | `/api/v1/auth/sign-in/start?source=<来源>` | 通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由 | 无 |
 | GET | `/api/v1/auth/complete?ticket=<票据>` | 在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台 | 无（浏览器绑定 Cookie） |
@@ -165,7 +170,8 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 `token` 是后续请求使用的 JWT；`user` 包含用户 ID、用户名和角色（`admin` 或 `user`）。
 完整请求示例见[设置地址并登录](api-conventions.md#1-设置地址并登录)。
 
-`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`。
+`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`。
+`mfa_methods` 是账号已绑定的[两步验证](#两步验证)方法，没有时为 `[]`；平台 API Token 访问时总是 `[]`。
 `tenant` 是账号所在的租户，也就是会话所在的租户，不论从哪个登录页开始；控制台据此显示登录后实际所在的租户。`tenant.sign_in_path` 是这个租户的登录页（默认租户是 `/login`，别的租户是 `/t/<slug>/login`），控制台退出登录后回到这里。
 `display_name` 是账号的[显示名](#显示名)，没有时为 `""`。`can_set_display_name` 表示当前请求能否用 `PUT /api/v1/auth/display-name` 改自己的显示名：用登录会话访问、且账号没有链接任何外部身份时为 `true`；平台 API Token 总是 `false`。控制台只按它决定是否给出入口。
 `local_admin` 表示当前请求是否享有插件宿主的本地管理员兜底（见[可安装扩展](../dev/extensions.md#本地管理员兜底)）：只有角色为 `admin`、库里标记为本地管理员、且用登录会话访问时才为 `true`；平台 API Token 总是 `false`。它只用于显示。
@@ -176,6 +182,38 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 按响应头 `Retry-After` 指定的秒数等待后重试。失败按账号所在租户里的账号计数：猜一个租户的账号不会让另一个租户的同名账号变慢，同一账号的改密码（`POST /api/v1/auth/password`）与登录共用这个计数。账号已停用返回 `403 USER_DISABLED`；账号已锁定返回 `403 ACCOUNT_LOCKED`（`params.reason`，有结束时间时另带 `params.until`）；`server.yaml` 的
 `auth.local_password` 为 `local_admin` 而该用户不是本地管理员时返回 `403 LOCAL_PASSWORD_DISABLED`
 （这几种都在密码校验通过之后才判断，不向其他人透露账号状态）。其他错误见[常见 HTTP 状态与错误码](api-conventions.md#常见-http-状态与错误码)。
+
+### 两步验证
+
+账号可以绑定第二因素（[ADR 0143](../adr/0143-multi-factor-sign-in.md)）。server 支持的方法是一份清单，今天只有 `totp`（身份验证器应用，RFC 6238：SHA-1、6 位、30 秒，前后各容一个步长）；控制台按 server 下发的方法渲染，不自己判断。两步验证只作用于用户名密码登录，经身份连接器登录的二次验证由身份源负责。
+
+**登录。** 绑定了第二因素的账号，`POST /api/v1/auth/login` 密码正确后不建会话、不写 Cookie，返回 HTTP 200：
+
+```json
+{"next_step": "mfa", "methods": ["totp"], "ticket": "<ticket>", "expires_at": "2026-12-13T08:05:00Z"}
+```
+
+这是登录的下一步，不是失败，所以不带错误码。客户端在 `expires_at` 之前调 `POST /api/v1/auth/login/mfa`：
+
+| 请求字段 | 类型与要求 | 含义 |
+|---|---|---|
+| `ticket` | 字符串，必填 | 第一步返回的登录票据 |
+| `code` | 字符串，必填 | 所选方法的当前验证码；空格与连字符忽略 |
+| `method` | 字符串，可选 | `methods` 之一；不给或为 `""` 时是账号的第一种方法 |
+| `tenant` | 字符串，可选 | 第一步所用的租户 slug，默认租户不给 |
+
+成功返回与一步登录相同的响应（`token`、`user` 与 Cookie）。票据 5 分钟有效、只能用一次，server 只存它的哈希；每张票据最多试 5 次错误的验证码，第 5 次之后作废。票据未知、过期、已用或已作废返回 `401 MFA_CHALLENGE_INVALID`，需从密码重新登录；验证码错误返回 `401 MFA_CODE_INVALID{method}`。每个验证码只接受一次，同一个码不能用于两次登录。
+
+限流：第一步密码正确但还差第二步时不清零该账号的失败计数，第二步的错误验证码与错误密码一样计入登录失败（同一个 `429 LOGIN_THROTTLED`）。
+
+**绑定与解绑。** 以下路由只接受登录会话（平台 API 令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`），做与登录相同的来源检查，需要当前密码的请求与修改密码共用登录限流。
+
+- `GET /api/v1/auth/mfa` 返回 `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`：server 支持的每种方法一项，`can_enroll`、`can_remove` 是此刻可做的动作。
+- `POST /api/v1/auth/mfa/totp/enrollment`（无请求体）返回 `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`。把 `otpauth_uri` 显示为二维码给身份验证器应用扫描，或手动输入 `secret`。此时什么都不保存；`token` 10 分钟内有效。已绑定时返回 `409 MFA_ALREADY_ENROLLED`。
+- `POST /api/v1/auth/mfa/totp` 带 `{token, code, current_password}` 完成绑定，返回与 `GET /api/v1/auth/mfa` 相同的结构。当前密码错误返回 `400 CURRENT_PASSWORD_INVALID`，验证码错误返回 `400 MFA_CODE_INVALID`，`token` 过期或不是本账号的返回 `400 MFA_ENROLLMENT_INVALID`（重新开始绑定）。已有的会话不受影响。
+- `POST /api/v1/auth/mfa/{method}/remove` 带 `{code, current_password}` 解绑，返回与 `GET /api/v1/auth/mfa` 相同的结构。未知方法返回 `400 MFA_METHOD_UNKNOWN`，没绑定返回 `409 MFA_NOT_ENROLLED`。
+
+server 没有主密钥、无法加密第二因素时，这些路由返回 `503 MFA_UNAVAILABLE`。丢失设备的恢复见下文[账号](#accounts账号与外部身份)的 `POST /api/v1/users/{id}/mfa/reset`，本地管理员用 `gpuworks reset-password`（它同时清除该账号的全部第二因素）。
 
 ### 通过身份连接器登录
 
@@ -281,7 +319,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时按 id 顺序只返回那一页：`{items, page, page_size, total}`，`total` 是租户的账号数；不带这两个参数时返回租户的全部账号（为脚本保留），控制台应分页读取；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| GET | `/api/v1/users` | 本租户（平台管理员可用 `?tenant_id=` 指定租户）的全部账号，含已停用、已锁定的：`{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,mfa_methods,actions,created_at,updated_at}], total}`，字段见下文[账号的状态字段](#账号的状态字段)。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时按 id 顺序只返回那一页：`{items, page, page_size, total}`，`total` 是租户的账号数；不带这两个参数时返回租户的全部账号（为脚本保留），控制台应分页读取；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
 | POST | `/api/v1/users` | 在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/password` | 管理员为别的账号设置密码：`{password}`，按密码规则校验，删除该账号的全部会话，平台令牌与 API key 不变。不能用它改自己的密码（`409 OWN_PASSWORD_RESET`，改自己的密码用 `POST /api/v1/auth/password`），也不能改本地管理员的密码（`409 LOCAL_ADMIN_PASSWORD_RESET{id}`，本地管理员自己改，或由运维在服务端用 `gpuworks reset-password` 重置）。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/grant-admin` | 让账号成为它所在租户的管理员，不带请求体；已是管理员原样返回。返回更新后的账号 | 管理员登录会话 |
@@ -291,6 +329,7 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | POST | `/api/v1/users/{id}/enable` | 恢复账号；数据与 key 照常可用，锁定不受影响。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/lock` | 锁定账号：`{reason, until?}`，`reason` 为 `admin`、`policy` 或 `security`，`until`（RFC 3339，可省略）是自动解锁的时刻。删除其全部会话，登录与平台令牌以 `ACCOUNT_LOCKED` 拒绝，推理 API key 照常可用。已锁定的账号再锁定时换成新的原因与结束时间，锁定开始的时刻不变。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/unlock` | 解锁账号；没有锁定的账号原样返回，停用不受影响。返回更新后的账号 | 管理员登录会话 |
+| POST | `/api/v1/users/{id}/mfa/reset` | 清除别的账号的全部[两步验证](#两步验证)方法（账号丢了设备时），不带请求体；删除该账号的全部会话，下次只用密码登录。没有绑定的账号原样返回。不能清自己的（`409 OWN_MFA_RESET`，自己用 `POST /api/v1/auth/mfa/{method}/remove`），也不能清本地管理员的（`409 LOCAL_ADMIN_MFA_RESET{id}`，由运维在服务端用 `gpuworks reset-password`）。返回更新后的账号 | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | 在一个事务里吊销该账号全部未吊销的 API key：`{revoked, user}`，`revoked` 是吊销的个数，`user` 是更新后的账号 | 管理员登录会话 |
 | GET | `/api/v1/users/{id}/identities` | 该账号的外部身份链接：`{items:[{id,source,subject,created_at,last_sign_in_at}], total}` | 管理员登录会话 |
 | POST | `/api/v1/users/{id}/identities` | 新增链接：`{source, subject}`，返回 201 与这条链接 | 管理员登录会话 |
@@ -325,12 +364,13 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 | `lock` | 此刻生效的锁 `{reason, locked_at, until}`（停用的账号上也给出），没有锁或锁已到期时为 `null`；`until` 为 `null` 表示直到手动解锁 |
 | `api_keys_active` | 该账号未吊销的 API key 数 |
 | `api_keys_usable` | 这些 key 此刻能否调用网关：锁定的账号为 `true`（锁定不切断 key），停用的账号为 `false` |
-| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin}`：`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真；`can_grant_admin` 在成员上、`can_revoke_admin` 在管理员上为真，默认租户里两者都是 `false`。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
+| `mfa_methods` | 该账号已绑定的[两步验证](#两步验证)方法，没有时为 `[]` |
+| `actions` | 此刻可做的动作 `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin, can_reset_mfa}`：`can_reset_mfa` 在账号绑定了两步验证且不是本地管理员时为真；`can_lock` 与 `can_disable` 已算进最后一个本地管理员的底线，锁定的账号仍可再锁定（换原因或结束时间）；`can_unlock` 在有锁生效时为真；`can_revoke_api_keys` 在 `api_keys_active` 大于 0 时为真；`can_grant_admin` 在成员上、`can_revoke_admin` 在管理员上为真，默认租户里两者都是 `false`。它们只看账号本身，不看整台服务端是否被限制（限制下解锁与启用按改动拒绝，见上文） |
 
 凭据疑似泄露时，锁定挡不住拿着 API key 的人：要停用账号，或吊销它的 key。
 
 ```json
-{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"mfa_methods":[],"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false,"can_reset_mfa":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
 
 ### 显示名
@@ -2758,7 +2798,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 
 编译进 server 的扩展可以推动作收紧（推送表 `actions.restrictions`），按租户与账号在角色上限之内再收紧：一个账号的有效动作是上限 ∩ 它所在租户的行 ∩ 它自己的行，没有行就是上限，多个扩展对同一行取交集。被收紧的动作回 `403 ACTION_NOT_ALLOWED`（扩展路由另带 `params.extension`）；缺级别仍先回 `ADMINISTRATOR_REQUIRED`。平台管理员与本地管理员不受收紧约束。收紧对会话、平台令牌、助手与 MCP 的读、`/v1` 批处理路由的 API key 一样生效；控制台清单的 `actions` 是调用方此刻能做的核心动作。
 
-不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`auth/display-name`、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
+不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`auth/display-name`、`auth/mfa` 及其绑定与解绑、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
 
 <!-- route-actions:begin (make api-docs) -->
 
@@ -3180,6 +3220,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | 租户 | 管理员 |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/lock` | `users.manage` | 租户 | 管理员 |
+| POST | `/api/v1/users/{id}/mfa/reset` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/password` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/revoke-admin` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | 租户 | 管理员 |

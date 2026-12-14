@@ -8,7 +8,7 @@
 //	install         install the server as a system service
 //	upgrade         replace the installed server with the published release
 //	restart         restart the installed server so server.yaml takes effect
-//	reset-password  change an admin password
+//	reset-password  change an admin password and remove its second factors
 //	support-bundle  collect diagnostics without the server running
 //	migrate         apply database migrations and exit
 //	plugin          install, verify, enable and uninstall plugin packages; import trust

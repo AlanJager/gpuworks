@@ -131,12 +131,17 @@ Changes to pull credentials, networks and their attachments, node labels, storag
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | Log in with a username and password and create a persistent session; returns a session-bound JWT and sets an opaque Cookie | None |
+| POST | `/api/v1/auth/login` | Log in with a username and password and create a persistent session; returns a session-bound JWT and sets an opaque Cookie. For an account with [two-factor authentication](#两步验证) it creates no session and returns the next step and a sign-in ticket | None |
+| POST | `/api/v1/auth/login/mfa` | The second step of two-factor sign-in: `{ticket, method?, code, tenant?}`; on success the same answer as a one-step sign-in | None |
 | POST | `/api/v1/auth/logout` | Revoke the session associated with the submitted credential and clear the Cookie; repeated logout is idempotent | None |
 | GET | `/api/v1/auth/me` | Return the current user and live permissions; does not extend the idle timeout | Management session or platform API token |
 | POST | `/api/v1/auth/activity` | Report real activity and extend the idle timeout; no request body; returns 204 on success | Management session |
 | POST | `/api/v1/auth/password` | Change the signed-in user's own password; on success all of that user's management sessions end | Management session |
 | PUT | `/api/v1/auth/display-name` | Set the current account's own display name: `{display_name}`; returns the same shape as `auth/me`. Open only to an account linked to no external identity | Management session |
+| GET | `/api/v1/auth/mfa` | The current account's two-factor authentication: every method the server supports, each with whether it is enrolled, when it was enrolled and last used, and the actions open | Management session |
+| POST | `/api/v1/auth/mfa/totp/enrollment` | Start enrolling an authenticator app (TOTP): returns a new secret, the `otpauth://` URI and an enrollment token; nothing is stored yet | Management session |
+| POST | `/api/v1/auth/mfa/totp` | Finish the TOTP enrollment: `{token, code, current_password}` | Management session |
+| POST | `/api/v1/auth/mfa/{method}/remove` | Remove one method from the current account: `{code, current_password}` | Management session |
 | GET | `/api/v1/auth/sign-in-options` | The sign-in page's ways to sign in: `{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`; `?tenant=<slug>` gives those of the tenant sign-in page `/t/<slug>/login` | None |
 | GET | `/api/v1/auth/sign-in/start?source=<source>` | Start of a sign-in through an identity connector: sets the browser-binding cookie and redirects (302) to the connector's start route | None |
 | GET | `/api/v1/auth/complete?ticket=<ticket>` | Redeems the sign-in ticket in the browser that started the sign-in, creates the session and redirects (302) to the console | None (browser-binding cookie) |
@@ -165,7 +170,8 @@ Success returns HTTP 200 and sets `gpuworks_session` through `Set-Cookie`. Examp
 `token` is the JWT for subsequent requests; `user` contains the user ID, username, and role (`admin` or `user`).
 For a complete request example, see [Set the Address and Log In](api-conventions.md#1-设置地址并登录).
 
-`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`.
+`auth/me` returns current user information and the length a new password must have, in the form `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`.
+`mfa_methods` are the [two-factor](#两步验证) methods the account has enrolled, `[]` for none; always `[]` for a platform API token.
 `tenant` is the tenant the account is in, which is the tenant of the session whatever sign-in page it started from; the console shows from it which tenant the caller is signed in to. `tenant.sign_in_path` is that tenant's sign-in page (`/login` for the default tenant, `/t/<slug>/login` for any other), where the console returns after signing out.
 `display_name` is the account's [display name](#显示名), `""` when it has none. `can_set_display_name` says whether the current request can change its own display name with `PUT /api/v1/auth/display-name`: `true` for a login session of an account linked to no external identity; always `false` for a platform API token. The console offers the entry by it alone.
 `local_admin` says whether this request has the plugin host's local administrator floor (see [Installable extensions](../dev/extensions.md#本地管理员兜底)): it is `true` only for a user whose role is `admin`, who is marked a local administrator in the database, and who calls with a login session; a platform API token always reads `false`. It is for display only.
@@ -176,6 +182,38 @@ An incorrect username or password returns `401 INVALID_CREDENTIALS`; overly freq
 Wait for the number of seconds specified by the `Retry-After` response header before retrying. Failures count against the account in its tenant: guesses at one tenant's account do not slow another tenant's account of the same name, and the same account's password change (`POST /api/v1/auth/password`) shares the count with its sign-in. A disabled account returns `403 USER_DISABLED`; a locked account returns `403 ACCOUNT_LOCKED` (`params.reason`, plus `params.until` when the lock has an end); when
 `auth.local_password` in `server.yaml` is `local_admin` and the user is not a local administrator, it returns `403 LOCAL_PASSWORD_DISABLED`
 (all of these are judged only after the password checks out, so none tells anyone else about the account's state). For other errors, see [Common HTTP Statuses and Error Codes](api-conventions.md#常见-http-状态与错误码).
+
+### Two-Factor Authentication
+
+An account can enroll second factors ([ADR 0143](../adr/0143-multi-factor-sign-in.md)). The methods the server supports are one list, today only `totp` (an authenticator app, RFC 6238: SHA-1, 6 digits, 30 seconds, one step of tolerance either side); the console renders the methods the server sends and decides nothing itself. Two-factor authentication applies to username and password sign-in only; for sign-in through an identity connector the identity source does the second check.
+
+**Sign-in.** For an account with second factors, `POST /api/v1/auth/login` creates no session and sets no Cookie once the password is right, and returns HTTP 200:
+
+```json
+{"next_step": "mfa", "methods": ["totp"], "ticket": "<ticket>", "expires_at": "2026-12-13T08:05:00Z"}
+```
+
+This is the next step of the sign-in, not a failure, so it carries no error code. Before `expires_at` the client calls `POST /api/v1/auth/login/mfa`:
+
+| Request field | Type and requirement | Meaning |
+|---|---|---|
+| `ticket` | string, required | The sign-in ticket the first step returned |
+| `code` | string, required | The current code of the chosen method; spaces and hyphens are ignored |
+| `method` | string, optional | One of `methods`; absent or `""` is the account's first method |
+| `tenant` | string, optional | The tenant slug the first step used; absent for the default tenant |
+
+Success returns the same answer as a one-step sign-in (`token`, `user` and the Cookie). A ticket is valid for 5 minutes and used once, and the server keeps only its hash; each ticket takes at most 5 wrong codes and is void after the fifth. An unknown, expired, used or void ticket returns `401 MFA_CHALLENGE_INVALID`, and the sign-in starts again with the password; a wrong code returns `401 MFA_CODE_INVALID{method}`. Each code is accepted once: the same code cannot finish two sign-ins.
+
+Throttling: a right password that still needs its second step does not clear the account's failures, and a wrong code in the second step counts as a failed sign-in like a wrong password (the same `429 LOGIN_THROTTLED`).
+
+**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change.
+
+- `GET /api/v1/auth/mfa` returns `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`: one item per method the server supports; `can_enroll` and `can_remove` are the actions open now.
+- `POST /api/v1/auth/mfa/totp/enrollment` (no body) returns `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`. Show `otpauth_uri` as a QR code for the authenticator app to scan, or type in `secret`. Nothing is stored yet; `token` is valid for 10 minutes. An account that already has one gets `409 MFA_ALREADY_ENROLLED`.
+- `POST /api/v1/auth/mfa/totp` with `{token, code, current_password}` finishes the enrollment and returns the same shape as `GET /api/v1/auth/mfa`. A wrong current password returns `400 CURRENT_PASSWORD_INVALID`, a wrong code `400 MFA_CODE_INVALID`, and a `token` that expired or is not this account's `400 MFA_ENROLLMENT_INVALID` (start the enrollment again). Existing sessions are not affected.
+- `POST /api/v1/auth/mfa/{method}/remove` with `{code, current_password}` removes the method and returns the same shape as `GET /api/v1/auth/mfa`. An unknown method returns `400 MFA_METHOD_UNKNOWN`; one not enrolled `409 MFA_NOT_ENROLLED`.
+
+When the server has no master secret to seal second factors with, these routes return `503 MFA_UNAVAILABLE`. Recovering from a lost device: `POST /api/v1/users/{id}/mfa/reset` under [Accounts](#accounts账号与外部身份) below; for a local administrator, `gpuworks reset-password` (which also removes all of the account's second factors).
 
 ### Signing In Through an Identity Connector
 
@@ -279,7 +317,7 @@ The only account is the administrator created at installation by default. Admini
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/users` | Every account of the tenant (a platform administrator may name one with `?tenant_id=`), disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below. With `page` or `page_size` (1 to 200 per page, 50 by default) it returns only that page in id order: `{items, page, page_size, total}`, where `total` is the tenant's number of accounts; without either it returns every account of the tenant (kept for scripts), and a console should read it page by page; `q` and `state` are not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
+| GET | `/api/v1/users` | Every account of the tenant (a platform administrator may name one with `?tenant_id=`), disabled and locked ones included: `{items:[{id,username,display_name,role,local_admin,disabled,disabled_at,state,lock,api_keys_active,api_keys_usable,mfa_methods,actions,created_at,updated_at}], total}`; the fields are described in [the account's state fields](#账号的状态字段) below. With `page` or `page_size` (1 to 200 per page, 50 by default) it returns only that page in id order: `{items, page, page_size, total}`, where `total` is the tenant's number of accounts; without either it returns every account of the tenant (kept for scripts), and a console should read it page by page; `q` and `state` are not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
 | POST | `/api/v1/users` | Create a member account in the tenant: `{username, password?, display_name?}`. `username` is unique within the tenant; a `password`, when given, is its local password, and without one the account has none and signs in only through an external identity linked to it later. It is always a member: the administrator role is given only by `grant-admin`. Returns 201 with the account | Administrator login session |
 | POST | `/api/v1/users/{id}/password` | An administrator sets another account's password: `{password}`, checked against the password rules; the account's sessions are deleted, its platform tokens and API keys are kept. It cannot change one's own password (`409 OWN_PASSWORD_RESET`; change your own with `POST /api/v1/auth/password`) or a local administrator's (`409 LOCAL_ADMIN_PASSWORD_RESET{id}`; the local administrator changes its own, or an operator resets it on the server with `gpuworks reset-password`). Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/grant-admin` | Make the account an administrator of its tenant, without a body; an administrator is returned as it is. Returns the updated account | Administrator login session |
@@ -289,6 +327,7 @@ The only account is the administrator created at installation by default. Admini
 | POST | `/api/v1/users/{id}/enable` | Enables the account; its data and keys work again, and a lock stays. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/lock` | Locks the account: `{reason, until?}`, where `reason` is `admin`, `policy` or `security` and `until` (RFC 3339, optional) is when it unlocks by itself. Deletes all of its sessions; sign-in and platform tokens are refused with `ACCOUNT_LOCKED`, while inference API keys keep working. Locking a locked account replaces the reason and the end and keeps the time the lock started. Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/unlock` | Unlocks the account; an account that is not locked is returned as it is, and a disable stays. Returns the updated account | Administrator login session |
+| POST | `/api/v1/users/{id}/mfa/reset` | Removes every [two-factor](#两步验证) method of another account (when it lost its device), no request body; deletes all of the account's sessions, and its next sign-in uses the password alone. An account without one is returned as it is. Not for your own (`409 OWN_MFA_RESET`; use `POST /api/v1/auth/mfa/{method}/remove`) nor a local administrator's (`409 LOCAL_ADMIN_MFA_RESET{id}`; an operator uses `gpuworks reset-password` on the server). Returns the updated account | Administrator login session |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | Revokes every unrevoked API key of the account in one transaction: `{revoked, user}`, where `revoked` is how many were revoked and `user` the updated account | Administrator login session |
 | GET | `/api/v1/users/{id}/identities` | The account's links to outside identity sources: `{items:[{id,source,subject,created_at,last_sign_in_at}], total}` | Administrator login session |
 | POST | `/api/v1/users/{id}/identities` | Adds a link: `{source, subject}`; returns 201 and the link | Administrator login session |
@@ -323,12 +362,13 @@ The server computes an account's state; the console shows it as it is:
 | `lock` | The lock in force `{reason, locked_at, until}` (also given on a disabled account); `null` when there is none or it has ended; an `until` of `null` means until it is unlocked |
 | `api_keys_active` | The number of the account's unrevoked API keys |
 | `api_keys_usable` | Whether those keys can call the gateway now: `true` for a locked account (a lock does not cut off keys), `false` for a disabled one |
-| `actions` | The actions open now `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin}`: `can_lock` and `can_disable` already count the last local administrator's floor, and a locked account can be locked again (with another reason or end); `can_unlock` is true while a lock is in force; `can_revoke_api_keys` is true while `api_keys_active` is above 0; `can_grant_admin` is true on a member and `can_revoke_admin` on an administrator, and both are `false` in the default tenant. They look at the account only, not at whether the whole server is limited (while it is, unlocking and enabling are refused as changes, see above) |
+| `mfa_methods` | The [two-factor](#两步验证) methods the account has enrolled, `[]` for none |
+| `actions` | The actions open now `{can_lock, can_unlock, can_disable, can_enable, can_revoke_api_keys, can_grant_admin, can_revoke_admin, can_reset_mfa}`: `can_reset_mfa` is true when the account has two-factor methods and is not a local administrator; `can_lock` and `can_disable` already count the last local administrator's floor, and a locked account can be locked again (with another reason or end); `can_unlock` is true while a lock is in force; `can_revoke_api_keys` is true while `api_keys_active` is above 0; `can_grant_admin` is true on a member and `can_revoke_admin` on an administrator, and both are `false` in the default tenant. They look at the account only, not at whether the whole server is limited (while it is, unlocking and enabling are refused as changes, see above) |
 
 When credentials may have leaked, a lock does not stop whoever holds an API key: disable the account, or revoke its keys.
 
 ```json
-{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
+{"id":2,"username":"member","display_name":"","role":"user","local_admin":false,"disabled":false,"disabled_at":null,"state":"locked","lock":{"reason":"security","locked_at":"2026-11-05T12:00:00Z","until":"2099-01-01T19:04:05Z"},"api_keys_active":2,"api_keys_usable":true,"mfa_methods":[],"actions":{"can_lock":true,"can_unlock":true,"can_disable":true,"can_enable":false,"can_revoke_api_keys":true,"can_grant_admin":false,"can_revoke_admin":false,"can_reset_mfa":false},"created_at":"2026-11-01T08:00:00Z","updated_at":"2026-11-02T09:00:00Z"}
 ```
 
 ### Display names
@@ -2746,7 +2786,7 @@ The role ceiling decides which actions a caller may perform: an administrator in
 
 An extension compiled into the server can push action restrictions (the pushed table `actions.restrictions`), narrowing the role ceiling per tenant and per account: an account's effective actions are the ceiling ∩ its tenant's row ∩ its own row, no row leaves the ceiling, and several extensions' rows for the same key intersect. A restricted action is answered `403 ACTION_NOT_ALLOWED` (with `params.extension` on an extension route); a missing level is still answered `ADMINISTRATOR_REQUIRED` first. Platform administrators and the local administrator are not bound by restrictions. Restrictions apply alike to sessions, platform tokens, the assistant's and MCP's reads, and the API key on the `/v1` batch routes; the console manifest's `actions` are the core actions the caller may perform now.
 
-The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, `auth/display-name`, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
+The routes without an action are a closed list: routes outside management authentication (sign-in and its options, `readyz`, `GET /api/v1/branding`, the kube and slurm routes reached with an enrollment token, the agent connection, the install script, the `/v1/*` inference endpoints and the console files), the account's own routes (`auth/me`, `auth/activity`, `auth/password`, `auth/display-name`, `auth/mfa` with its enrollment and removal, reading notices and marking them read, `console/manifest`, `healthz`, `events`) and static dictionaries (`engines`, `accelerator-vendors`). A route with method `*` is mounted for every method. The `/v1` batch routes apply the same actions to the account that owns the API key. A few actions have no route of their own; a handler checks them on part of a request: `batches.read_all` (seeing everyone's batches), `apikeys.manage_all` (seeing and managing everyone's keys), `priority_classes.assign` for binding a priority class when creating a key or choosing one for a benchmark, and `images.manage` for a local image import.
 
 <!-- route-actions:begin (make api-docs) -->
 
@@ -3168,6 +3208,7 @@ The routes without an action are a closed list: routes outside management authen
 | POST | `/api/v1/users/{id}/identities` | `users.manage` | tenant | administrator |
 | DELETE | `/api/v1/users/{id}/identities/{identityID}` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/lock` | `users.manage` | tenant | administrator |
+| POST | `/api/v1/users/{id}/mfa/reset` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/password` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/revoke-admin` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/revoke-api-keys` | `users.manage` | tenant | administrator |
@@ -3260,9 +3301,11 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: e84017100ea5bd395dd6f4ddc000ef7b85d4ce62c29e008d613c0bf11ff9495b ### How Setting Changes Reach Nodes -->
 
-<!-- translation-source-sha256: 7ae8acca216279098a34525c80901b74f6492b544cc6d558c193896ba98ec6c6 ## Auth -->
+<!-- translation-source-sha256: 7b9046a274f57676154abbd7d72c63cc0dfdc966ab07a96b858b6f663cd7978f ## Auth -->
 
-<!-- translation-source-sha256: 357f09270528a96d870430f97ebb9b2534147971a7d8016a837b752615dc1817 ### Login Request and Response -->
+<!-- translation-source-sha256: 6edba67acf091a868226292f6c03198836a8644b36d2d8aca9c4cb08cf031b5e ### Login Request and Response -->
+
+<!-- translation-source-sha256: cb77f0cfafbde59aef75065b339a2e9fd8b06f5fd366b18182279b71126f52c0 ### Two-Factor Authentication -->
 
 <!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 
@@ -3272,9 +3315,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 60f52e5578eaeb214401ce94f2639e999f5f048d60dfef2ae192cdc06720c4af ### Login Endpoint Errors and Origin Checks -->
 
-<!-- translation-source-sha256: 82ae948650e085c1ecc0a7cc208f13f736d1dcc9f7b138c927463c0976a0d387 ## Accounts (Accounts and External Identities) -->
+<!-- translation-source-sha256: bbbe469de1d14a8d621dde7b7c10a47e685671607045b98ccd8cc7b7228d4405 ## Accounts (Accounts and External Identities) -->
 
-<!-- translation-source-sha256: 64cb82b5aed1606268a6d9d2c37ff24a047302c08433e6d106c6aa83dbb9f163 ### The account's state fields -->
+<!-- translation-source-sha256: b4e93da57ddc82754c6a3a0d155018bb8a7112e792ab17f88fdaf8d67281d3ba ### The account's state fields -->
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
@@ -3452,7 +3495,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d6effbdaab98c892d3c138e445e37c8386e8645b101d20e7d8545938c3b3dd0f ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 9bc63ba2b7523f50aa0ac002e09d3ce1945898258877d1185d28f97e424af463 ## Route Actions -->
+<!-- translation-source-sha256: 8047ae01b78aaff550b599b9e51db3154d3a61ae964d7c30932226d1983cfb6c ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

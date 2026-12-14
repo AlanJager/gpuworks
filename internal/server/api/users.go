@@ -39,8 +39,9 @@ func userDTO(u store.User, v store.AccountView) dto.User {
 		State: string(v.State), APIKeysActive: v.APIKeysActive, APIKeysUsable: v.APIKeysUsable,
 		Actions: dto.UserActions{CanLock: v.Actions.Lock, CanUnlock: v.Actions.Unlock, CanDisable: v.Actions.Disable,
 			CanEnable: v.Actions.Enable, CanRevokeAPIKeys: v.Actions.RevokeAPIKeys,
-			CanGrantAdmin: v.Actions.GrantAdmin, CanRevokeAdmin: v.Actions.RevokeAdmin},
-		CreatedAt: u.CreatedAt, UpdatedAt: u.UpdatedAt,
+			CanGrantAdmin: v.Actions.GrantAdmin, CanRevokeAdmin: v.Actions.RevokeAdmin, CanResetMFA: v.Actions.ResetMFA},
+		MFAMethods: mfaMethodNames(v.MFAMethods),
+		CreatedAt:  u.CreatedAt, UpdatedAt: u.UpdatedAt,
 	}
 	if v.Lock != nil {
 		out.Lock = &dto.UserLock{Reason: v.Lock.Reason, LockedAt: v.Lock.Since, Until: v.Lock.Until}

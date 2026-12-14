@@ -121,7 +121,11 @@ served POST /api/v1/ai/configs/test
 served POST /api/v1/apikeys
 served POST /api/v1/auth/activity
 served POST /api/v1/auth/login
+served POST /api/v1/auth/login/mfa
 served POST /api/v1/auth/logout
+served POST /api/v1/auth/mfa/totp
+served POST /api/v1/auth/mfa/totp/enrollment
+served POST /api/v1/auth/mfa/{method}/remove
 served POST /api/v1/auth/password
 served POST /api/v1/batches
 served POST /api/v1/batches/{id}/cancel
@@ -248,6 +252,7 @@ served POST /api/v1/users/{id}/enable
 served POST /api/v1/users/{id}/grant-admin
 served POST /api/v1/users/{id}/identities
 served POST /api/v1/users/{id}/lock
+served POST /api/v1/users/{id}/mfa/reset
 served POST /api/v1/users/{id}/password
 served POST /api/v1/users/{id}/revoke-admin
 served POST /api/v1/users/{id}/revoke-api-keys

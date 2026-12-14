@@ -1090,6 +1090,14 @@ A callable template may declare its own interfaces in `api.routes` (`name`/`path
 
 **Status** Accepted
 
+## ADR 0143
+
+Multi-factor sign-in: the list of methods is defined only in the leaf package `mfa` (TOTP alone today); `mfa_factors` is the one fact of which factors an account has, and each method's material (the sealed TOTP secret, the last accepted step) lives in its own table; for an account with factors a right password creates no session but returns a one-time sign-in ticket, and `POST /api/v1/auth/login/mfa` with the ticket and a code finishes the sign-in; enrolling and removing need the current password; an administrator can reset another account's factors, and `reset-password` removes them too
+
+[Decision record](0143-multi-factor-sign-in.md) · 2026-12-13
+
+**Status** Accepted
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1367,5 +1375,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 0f4a3e0ec309c471a62f9d7963077b5f338a7487c35f9033513f6c2bc4ba4caf ## ADR 0138 -->
 
 <!-- translation-source-sha256: 2d64607be55a08e40aeca502d6044bd686a283dfb545c9b5b49d5b30688cf24c ## ADR 0139 -->
+
+<!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

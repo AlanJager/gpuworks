@@ -72,7 +72,11 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	} else {
 		auth.RefusePassword(req.Password)
 	}
-	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
+	// A right password ends the attempt after the policy and the second
+	// step are judged (beginSecondStep).
+	if err != nil {
+		finish(store.PasswordCheckOutcome(err), time.Now().UTC())
+	}
 	if errors.Is(err, store.ErrNotFound) {
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusUnauthorized, ErrorInvalidCredentials, "invalid username or password", nil)
@@ -91,11 +95,25 @@ func (a *apiHandlers) login(w http.ResponseWriter, r *http.Request) {
 	// administrators the platform cannot lose (ADR 0085 decision 8); checked
 	// after the password, so it tells nothing to anyone else.
 	if a.sessionPolicy.LocalPassword == auth.LocalPasswordLocalAdmin && !u.IsLocalAdmin() {
+		finish(store.CheckAccepted, time.Now().UTC())
 		a.usageCounters().Inc(usagereport.KindLogin, "failed")
 		writeProductError(w, http.StatusForbidden, ErrorLocalPasswordDisabled,
 			"this server signs users in through an identity source; local passwords are limited to local administrators", nil)
 		return
 	}
+	// The second step, after the password and the policy, so only
+	// someone who proved the password learns the account has factors.
+	if a.beginSecondStep(w, a.d.Store.InTenant(tenant.ID), u, finish) {
+		return
+	}
+	finish(store.CheckAccepted, time.Now().UTC())
+	a.startSession(w, r, u)
+}
+
+// startSession makes the management session of u, whose sign-in is
+// complete, and answers it: the opaque cookie for the browser and a Bearer
+// token for other clients, bound to the same revocable session.
+func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *store.User) {
 	policy := a.sessionPolicy.Normalized()
 	credential, session, err := a.d.Store.CreateManagementSession(u, policy.IdleTimeout, policy.MaxLifetime)
 	if err != nil {
