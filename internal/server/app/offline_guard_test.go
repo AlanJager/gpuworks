@@ -15,6 +15,9 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/usagereport"
 )
 
 // offlineGuard keeps a test binary's requests on the machine without a
@@ -91,13 +94,38 @@ func (g *offlineGuard) serve() {
 // proxyURL is the guard as a proxy environment value.
 func (g *offlineGuard) proxyURL() string { return "http://" + g.listener.Addr().String() }
 
-// resolver refuses and records every query that would go to a name server.
+// resolver refuses and records every query that would go to a name server,
+// by the name asked for.
 func (g *offlineGuard) resolver() *net.Resolver {
-	return &net.Resolver{PreferGo: true, Dial: func(_ context.Context, network, address string) (net.Conn, error) {
-		g.record("DNS query to " + network + " " + address)
-		return nil, errOfflineGuard
+	return &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return &refusedDNS{guard: g}, nil
 	}}
 }
+
+// refusedDNS is the connection to a name server that is never made: it
+// reads the name out of the query written to it, records it, and fails. It
+// is not a net.PacketConn, so the resolver writes the query as it would on
+// TCP: two bytes of length, the twelve-byte header, then the name as
+// length-prefixed labels.
+type refusedDNS struct {
+	net.Conn
+	guard *offlineGuard
+}
+
+func (c *refusedDNS) Write(query []byte) (int, error) {
+	var labels []string
+	for at := 14; at < len(query) && query[at] != 0 && at+1+int(query[at]) <= len(query); at += 1 + int(query[at]) {
+		labels = append(labels, string(query[at+1:at+1+int(query[at])]))
+	}
+	c.guard.record("DNS query for " + strings.Join(labels, "."))
+	return 0, errOfflineGuard
+}
+
+func (c *refusedDNS) Read([]byte) (int, error)         { return 0, errOfflineGuard }
+func (c *refusedDNS) Close() error                     { return nil }
+func (c *refusedDNS) SetDeadline(time.Time) error      { return nil }
+func (c *refusedDNS) SetReadDeadline(time.Time) error  { return nil }
+func (c *refusedDNS) SetWriteDeadline(time.Time) error { return nil }
 
 // packageOffline is the guard of every test of this package.
 var packageOffline *offlineGuard
@@ -128,6 +156,15 @@ func TestMain(m *testing.M) {
 		_ = os.Setenv(name, strings.Join(own, ","))
 	}
 	net.DefaultResolver = guard.resolver()
+	// A server that runs reports to the user experience improvement program
+	// on its first tick unless its Config turns that off, and some sixty
+	// servers of this package's tests run with it on (the first whole run
+	// behind the guard recorded 112 lookups of the two public endpoints).
+	// None of them is about the report, so for this test binary the program
+	// has no endpoint: the report is built and its delivery fails at once
+	// with "no usage report endpoint", asking nobody. The tests of the
+	// report itself give their sender endpoints of their own.
+	usagereport.DefaultEndpoints = []usagereport.Endpoint{}
 	code := m.Run()
 	if asked := guard.requested(); len(asked) > 0 {
 		fmt.Fprintf(os.Stderr, "FAIL: tests of this package asked outside the machine %d time(s):\n  %s\n", len(asked), strings.Join(asked, "\n  "))
@@ -154,6 +191,12 @@ func TestThePackageRunsBehindTheOfflineGuard(t *testing.T) {
 	if net.DefaultResolver.Dial == nil || !net.DefaultResolver.PreferGo {
 		t.Fatal("the default resolver is not the guard's")
 	}
+	if usagereport.DefaultEndpoints == nil || len(usagereport.DefaultEndpoints) != 0 {
+		t.Fatalf("the usage report's default endpoints are %v, want none for this test binary", usagereport.DefaultEndpoints)
+	}
+	if _, _, err := (&usagereport.Sender{}).Send(t.Context(), &usagereport.Report{}); err == nil || !strings.Contains(err.Error(), "no usage report endpoint") {
+		t.Fatalf("a report with no endpoint = %v, want it refused without asking anybody", err)
+	}
 
 	guard, err := newOfflineGuard()
 	if err != nil {
@@ -179,7 +222,7 @@ func TestThePackageRunsBehindTheOfflineGuard(t *testing.T) {
 		t.Fatalf("localhost = %v, %v; the hosts file still resolves", addrs, err)
 	}
 	asked := strings.Join(guard.requested(), "\n")
-	for _, want := range []string{"proxy: CONNECT dl.gpuworks.ai:443 HTTP/1.1", "proxy: GET http://registry-1.docker.io/v2/ HTTP/1.1", "DNS query to "} {
+	for _, want := range []string{"proxy: CONNECT dl.gpuworks.ai:443 HTTP/1.1", "proxy: GET http://registry-1.docker.io/v2/ HTTP/1.1", "DNS query for no-such-host.gpuworks.test"} {
 		if !strings.Contains(asked, want) {
 			t.Fatalf("recorded:\n%s\nwant %q among it", asked, want)
 		}
