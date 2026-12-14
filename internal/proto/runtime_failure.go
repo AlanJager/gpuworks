@@ -87,9 +87,10 @@ type FailureCause struct {
 	GLIBC string `json:"glibc,omitempty"`
 	// Device, NeededBytes and LimitBytes describe a dGPU memory limit
 	// refusal: the CUDA device, what the engine would have held, its limit.
-	Device      *int  `json:"device,omitempty"`
-	NeededBytes int64 `json:"needed_bytes,omitempty"`
-	LimitBytes  int64 `json:"limit_bytes,omitempty"`
+	Device         *int  `json:"device,omitempty"`
+	NeededBytes    int64 `json:"needed_bytes,omitempty"`
+	LimitBytes     int64 `json:"limit_bytes,omitempty"`
+	RequestedBytes int64 `json:"requested_bytes,omitempty"`
 
 	// NativeCode accompanies NeededBytes when the engine failed to allocate pinned host memory.
 	NativeCode string `json:"native_code,omitempty"`

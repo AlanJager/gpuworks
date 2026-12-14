@@ -79,6 +79,16 @@ for (const language of ["en", "zh"]) {
     assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
   });
 
+  test(`a dGPU refusal shows the allocation shortfall in ${language}`, async () => {
+    const t = await translator(language);
+    const params = { requested_bytes: 20 * 2 ** 20, needed_bytes: 4301258752, limit_bytes: 4294967296 };
+    const text = runtimeFailureText(t, { code: "CONTAINER_EXITED", message: "", params: { exit_code: 1,
+      causes: [{ code: "DGPU_MEMORY_LIMIT_EXCEEDED", params, message: "legacy cause" }],
+    } });
+    for (const size of ["20 MiB", "4.0 GiB", "14 MiB", "6.0 MiB"]) assert.ok(text.includes(size), text);
+    assert.doesNotMatch(text, /legacy|\{\{/);
+  });
+
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
     const i18n = await translations(language);
     const t = i18n.getFixedT(language, "common");

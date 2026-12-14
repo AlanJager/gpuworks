@@ -30,6 +30,16 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
     .filter((cause) => cause && typeof cause.code === "string")
     .map((cause) => {
       const params = cause.params ?? {};
+      const { requested_bytes: request, needed_bytes: needed, limit_bytes: limit } = params;
+      if (cause.code === "DGPU_MEMORY_LIMIT_EXCEEDED" && typeof request === "number" && request > 0 &&
+          typeof needed === "number" && needed >= request && typeof limit === "number" && limit > 0 && needed > limit) {
+        const shortfall = needed - limit;
+        return t("ai:finding.DGPU_MEMORY_LIMIT_EXCEEDED.title", {
+          context: "allocation", quota: formatBytes(limit, { compact: true }), request: formatBytes(request, { compact: true }),
+          available: formatBytes(Math.max(0, request - shortfall), { compact: true }),
+          shortfall: formatBytes(shortfall, { compact: true }), defaultValue: cause.message,
+        });
+      }
       // The server names the template's image only on an engine that refused
       // its arguments while the deployment runs another image.
       const allocation = typeof params.needed_bytes === "number" && typeof params.native_code === "string"

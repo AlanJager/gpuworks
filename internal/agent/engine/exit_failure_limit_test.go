@@ -83,7 +83,7 @@ func TestStartFailureUnderADGPULimitIsReportedAsTheLimit(t *testing.T) {
 		},
 		"Ascend interposer refusal": {
 			logs: limitMallocLog, limit: 8 * gib, wantNeeded: 8466202624 + 312475648,
-			wantMessage: "headless worker exited (code 1): dGPU memory limit reached: the engine needed 8.2 GiB, its limit is 8.0 GiB",
+			wantMessage: "headless worker exited (code 1): dGPU memory limit reached: requested 298 MiB with 118 MiB available under the 8192 MiB quota (short by 180 MiB)",
 		},
 	}
 	for name, tc := range cases {

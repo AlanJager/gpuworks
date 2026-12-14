@@ -60,6 +60,8 @@ type Cause struct {
 	Device      int
 	NeededBytes int64
 	LimitBytes  int64
+	// RequestedBytes is the allocation size reported by the Ascend quota ledger.
+	RequestedBytes int64
 
 	// NativeCode is the runtime diagnostic for a failed pinned host allocation.
 	// NeededBytes is the requested allocation size in that case.
@@ -82,20 +84,30 @@ func (c Cause) Lines() []string {
 	return out
 }
 
+func allocationSize(bytes int64) string {
+	if bytes == 1 {
+		return "1 byte"
+	}
+	if bytes%(1<<20) == 0 {
+		return strconv.FormatInt(bytes>>20, 10) + " MiB"
+	}
+	return strconv.FormatInt(bytes, 10) + " bytes"
+}
+
 // Fallback is the English sentence for the cause, for logs and the failure
 // message old clients read. Clients render the code in their own locale.
 func (c Cause) Fallback() string {
 	switch c.Code {
 	case CodePinnedHostAllocationFailed:
-		size := strconv.FormatInt(c.NeededBytes, 10) + " bytes"
-		const mib = 1 << 20
-		if c.NeededBytes%mib == 0 {
-			size = strconv.FormatInt(c.NeededBytes/mib, 10) + " MiB"
-		}
-		return "failed to allocate " + size + " of pinned host memory (" + c.NativeCode + ")"
+		return "failed to allocate " + allocationSize(c.NeededBytes) + " of pinned host memory (" + c.NativeCode + ")"
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
 	case CodeDGPUMemoryLimit:
+		if c.LimitBytes > 0 && c.NeededBytes > c.LimitBytes && c.RequestedBytes > 0 && c.NeededBytes >= c.RequestedBytes {
+			short := c.NeededBytes - c.LimitBytes
+			return "dGPU memory limit reached: requested " + allocationSize(c.RequestedBytes) +
+				" with " + allocationSize(max(0, c.RequestedBytes-short)) + " available under the " + allocationSize(c.LimitBytes) + " quota (short by " + allocationSize(short) + ")"
+		}
 		// One decimal, two when one would print a need above the limit as
 		// equal to it.
 		decimals := 1
@@ -165,7 +177,7 @@ var signatures = []signature{
 			if m[1] == "" {
 				request, _ := strconv.ParseInt(m[4], 10, 64)
 				accounted, _ := strconv.ParseInt(m[5], 10, 64)
-				c.Device, c.NeededBytes = DeviceUnknown, accounted+request
+				c.Device, c.NeededBytes, c.RequestedBytes = DeviceUnknown, accounted+request, request
 				c.LimitBytes, _ = strconv.ParseInt(m[6], 10, 64)
 				return
 			}
