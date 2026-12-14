@@ -10,8 +10,8 @@ import (
 	"testing"
 )
 
-// Exercise the actual publisher and adopt command. Only object storage and
-// the build step are local fixtures; stop at assembly before any upload.
+// Exercise the actual publisher and adopt command. Simulate object storage,
+// the build and the online template check. Stop at assembly before any upload.
 func TestPublishScriptRequiresDocsOnlyForUnpublishedReleases(t *testing.T) {
 	const id = "v26.11.9"
 	const archive = "gpuworks-" + id + "-linux-amd64.tar.gz"
@@ -20,12 +20,14 @@ func TestPublishScriptRequiresDocsOnlyForUnpublishedReleases(t *testing.T) {
 		name                        string
 		published, oldDocs, newDocs bool
 		corrupt, laterSource        bool
+		templateCheckExit           int
 	}{
 		{name: "legacy release without rebuilt docs", published: true},
 		{name: "legacy release does not backfill rebuilt docs", published: true, newDocs: true},
 		{name: "published docs survive rebuild without docs", published: true, oldDocs: true},
 		{name: "new release without docs is refused"},
 		{name: "new release with docs proceeds", newDocs: true},
+		{name: "new release with unavailable template package stops", newDocs: true, templateCheckExit: 1},
 		{name: "invalid published release is not adopted", published: true, corrupt: true},
 		{name: "legacy release on a later source", published: true, laterSource: true},
 	}
@@ -67,9 +69,12 @@ func TestPublishScriptRequiresDocsOnlyForUnpublishedReleases(t *testing.T) {
 `)
 			writeExecutable(t, filepath.Join(bin, "go"), `#!/bin/sh
 case "$*" in
+  "run ./scripts/templatedownloads -check")
+    echo "checking bundled template packages" >&2
+    exit "$DIST_TEST_TEMPLATE_EXIT" ;;
   "run ./cmd/gpuworks database-migration") echo 230 ;;
   "run ./cmd/gpuworks database-migrations") echo '{"core":{"versions":[1,2,230],"digest":"00"}}' ;;
-  *) exit 97 ;;
+  *) echo "unexpected go command: $*" >&2; exit 97 ;;
 esac
 `)
 			wrapper := filepath.Join(bin, "dist-helper")
@@ -106,6 +111,7 @@ esac
 				"DIST_TEST_PROCESS=1", "DIST_TEST_EXECUTABLE="+executable, "DIST_TEST_WRAPPER="+wrapper,
 				"DIST_TEST_PUBLISHED="+published, "DIST_TEST_CAPTURE="+capture,
 				"DIST_TEST_REMOTE="+remote,
+				fmt.Sprintf("DIST_TEST_TEMPLATE_EXIT=%d", tc.templateCheckExit),
 				"GPUWORKS_BUILD_COMMIT=abcdef0123456789", "GPUWORKS_BUILT_AT="+newTime,
 				"GPUWORKS_DIST_SIGNING_KEY=fixture", "GPUWORKS_DIST_SIGNING_KEY_ID=fixture",
 				"GPUWORKS_DIST_OSS_ACCESS_KEY_ID=fixture", "GPUWORKS_DIST_OSS_SECRET_ACCESS_KEY=fixture",
@@ -118,6 +124,22 @@ esac
 				t.Fatalf("expected a gate failure or the assembly sentinel: %v\n%s", err, out)
 			}
 			adopted := tc.published && !tc.corrupt
+			wantChecks := 0
+			if !adopted && tc.newDocs {
+				wantChecks = 1
+			}
+			if got := strings.Count(string(out), "checking bundled template packages"); got != wantChecks {
+				t.Fatalf("template checks = %d, want %d\n%s", got, wantChecks, out)
+			}
+			if tc.templateCheckExit != 0 {
+				if exit.ExitCode() != tc.templateCheckExit {
+					t.Fatalf("template check: exit=%d\n%s", exit.ExitCode(), out)
+				}
+				if _, err := os.Stat(capture); !os.IsNotExist(err) {
+					t.Fatalf("failed template check reached assembly: %v", err)
+				}
+				return
+			}
 			if !adopted && !tc.newDocs {
 				if exit.ExitCode() != 1 || !strings.Contains(string(out), "formal releases require") {
 					t.Fatalf("missing-docs gate: exit=%d\n%s", exit.ExitCode(), out)
