@@ -3,91 +3,42 @@
 This directory packages production-hardening fixes for Ali PPU (HGGC) SGLang
 0.5.23 runner images (verified on both `gpuworks-runner:hggc13.0-sglang0.5.23-r1`
 and `0.5.23+qwen4` / `ZW-M890P` images) together with zero-dependency,
-Python 3.6+ reproduction and 2K `c=8` regression suites.
+Python 3.6+ reproduction and 2K `c=8` functional/performance regression suites.
 
-## Fixes Included (`install_hggc_sglang_fixes.py`)
+## 1. What the Bugs Actually Are
 
-### Fix 1 — Engram Host Table `shmem_alloc_page` OOM Guard (`sglang/srt/layers/engram.py`)
+### Bug #1 — Engram Host Table `shmem_alloc_page` Host OOM (`engram.py`, Root Cause Confirmed)
+- **Kernel stack:** `alixpu_lookup_user_memory -> alixpu_pin_pages -> get_user_pages(FOLL_WRITE) -> shmem_fault -> shmem_alloc_page -> out_of_memory -> oom_kill_process`
+- **Root cause:** Under `shared` / `per_node` Engram `memfd` layout, SGLang skips checkpoint page-cache drop and pre-faulting, then all 8 TP ranks call `cudaHostRegister` concurrently after `group.barrier()`, causing an 8-rank non-swappable `shmem` page-fault storm.
 
-**Symptom / Kernel Stack**:
-```text
-alixpu_lookup_user_memory -> alixpu_pin_pages -> get_user_pages(FOLL_WRITE)
-  -> shmem_fault -> shmem_alloc_page -> out_of_memory -> oom_kill_process
-```
+### Bug #2 — DeepSeek-V4.1 Intermittent `¾ / ½ / ¼` & MCP Non-Digit Arguments (TP=8 Rank-4 Amplification)
+- **Observation:** Numeric/decimal outputs and MCP `tool_calls.arguments` intermittently emit `¾ (69086)`, `½ (23951)`, `¼ (32223)` (~`1.0–3.6e-4/tok`), with failure-step logits `¾: 0.0 | 15: -20.25 | dead: -25.25 | deb: -26.50 | aaa: -26.75`.
+- **Forensics:** On `head.weight (129280×5120)` sharded across `TP=8` (`16160` rows/rank), projecting normal digit vector `W['15']` onto **Rank 4 (`[64640..80800)`)** yields top-5 tokens `¾, aaa, dead, ccc, deb` verbatim. Only a **`3.0×–3.8×` single-rank amplification** reproduces that top-5 signature. Weights, tokenizer, and ECC are ruled out.
 
-**Root Cause**:
-Under `shared` / `per_node` Engram host-table layout (backed by `os.memfd_create`
-+ `ftruncate` + `mmap(MAP_SHARED)`), SGLang skips checkpoint page-cache dropping
-and pre-faulting, then all TP ranks concurrently call `cudaHostRegister` right
-after `group.barrier()`. Because the `memfd` pages are sparse holes until faulted,
-`alixpu_pin_pages` triggers an 8-rank `shmem_alloc_page` burst of pinned,
-non-swappable pages while stale checkpoint page cache is still resident.
+### Audit Post-Mortem — Three Eliminated Draft-Fix Pitfalls
+1. **Unguarded final-norm `broadcast` breaks Prefill `CP=8` / DP-Attn:** Broadcasting Rank 0 unconditionally at `self.norm` overwrites Ranks 1..7's prompt token shards during `--enable-prefill-cp --attn-cp-size 8`, causing shorter decimal outputs and Round-2+ anomalies. Fixed by strictly gating broadcast to replicated non-CP, non-DP decode only and using `get_parallel().tp_group`.
+2. **Hardcoded ban of `123/124/125` hits UTF-8 continuation bytes:** In DeepSeek-V4's byte-level BPE, `123/124/125` are raw bytes `0xBC/0xBD/0xBE` used by CJK/fullwidth fallbacks (`，：（）０-９`), not `¼/½/¾`. Removed from defaults; `SGLANG_BANNED_TOKEN_IDS` now defaults to empty (`""`).
+3. **Heuristic cross-shard `std` rescaling corrupts Rank-0 digits:** Frequency-ordered BPE gives Rank 0 (ASCII/digits) naturally higher logit `std` than rare-token shards 4–7; live `8× PPU` testing caught naive rescaling turning `15.2500 -> 982.9829` and `289 -> 089`. Removed completely.
 
-**Fix** (enabled by default; opt-out via `SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=0` /
-`SGLANG_ENGRAM_SERIAL_HOST_REGISTER=0`):
-1. Drops stale checkpoint page cache on rank 0 before allocating/faulting `memfd`.
-2. Checks both host `MemAvailable` and cgroup v1/v2 remaining memory before
-   `ftruncate` / pre-fault and raises a clear `RuntimeError` instead of triggering
-   Linux `oom_kill_process`.
-3. Pre-faults `memfd` in bounded 64 MiB chunks on rank 0 before the TP barrier so
-   `alixpu_pin_pages` hits already-resident pages.
-4. Serializes `cudaHostRegister` one TP rank at a time to prevent an 8-rank kernel
-   GUP stampede.
+## 2. How We Fix It (`install_hggc_sglang_fixes.py`)
 
-> Note: When host RAM is tight or `shmem_enabled` THP is disabled, setting
-> `SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT=per_rank` (as used in the Hygon BW DTK
-> template `w4a8-sglang-hygon-bw-dp8-dspark`) switches to sharded anonymous
-> mappings and avoids `shmem_fault` entirely.
+- **Fix 1 (`engram.py`, ON by default):** Drops stale checkpoint page cache on rank 0, enforces host `MemAvailable` + cgroup v1/v2 headroom check before `ftruncate`/pre-fault, pre-faults `memfd` in 64 MiB chunks on rank 0, and serializes `cudaHostRegister` across TP ranks (`SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1`, `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=1`).
+- **Fix 2 — Lossless Full-Vocabulary Controls (Opt-In, 0 Hardcoded Default Bans, 0 Logit Warping):**
+  - **L1 (`deepseek_v4.py`):** `SGLANG_DSV4_SAFE_FINAL_NORM=1` (FP32 final RMSNorm) + `SGLANG_DSV4_SAFE_NORM_BCAST=1` (CUDA-Graph-safe TP Rank-0 broadcast strictly gated to `is_decode_or_idle() and attn_cp_metadata is None and attn_dp_size == 1 and not enable_dp_lm_head`).
+  - **L2 (`logits_processor.py`):** `SGLANG_DISABLE_MULTIMEM_LOGITS_AG=1` (disables `MultimemAllGatherer(skip_entry_sync=True)` → standard PCCL `all_gather`) and `SGLANG_FORCE_FP32_LM_HEAD=1` (FP32 `lm_head` GEMM).
 
-### Fix 2 — Lossless Full-Vocabulary DeepSeek-V4/V4.1 Controls (Opt-In, Zero Hardcoded Token IDs)
+## 3. Functional & Performance Regression Verification
 
-Provides clean, lossless runtime controls for diagnosing and mitigating TP=8
-cross-rank magnitude divergence (`¾ / ½ / ¼`, Rank-4 `3.0x–3.8x` amplification)
-without corrupting Prefill Context Parallelism (`CP=8`), DP-Attention, or CJK
-UTF-8 byte-fallback tokens:
+### Live `8× Ali PPU-ZW810E` (`DeepSeek-V4-Flash`, `TP=8`, `EP=8`, `CP=8`, `CUDA Graph`) 6-Round Results
+Tested across 6 consecutive cold/warm rounds (`34` requests: `max_tokens=386` cold/warm, unspecified `max_tokens`, `c=8` & `c=1`):
 
-- **L1 (`sglang/srt/models/deepseek_v4.py`, default OFF):**
-  - `SGLANG_DSV4_SAFE_FINAL_NORM=1` (`A2`): computes final `RMSNorm` in FP32.
-  - `SGLANG_DSV4_SAFE_NORM_BCAST=1` (`B2`): adds a CUDA-Graph-safe TP Rank-0
-    broadcast **strictly guarded to replicated decode only**
-    (`forward_batch.forward_mode.is_decode_or_idle()`, `attn_cp_metadata is None`,
-    `attn_dp_size == 1`, `not enable_dp_lm_head`). Prefill CP=8 and DP-Attn shards
-    are never overwritten.
-- **L2 (`sglang/srt/layers/logits_processor.py`, default OFF):**
-  - `SGLANG_DISABLE_MULTIMEM_LOGITS_AG=1` (`L2a`): disables PPU symmetric-memory
-    `MultimemAllGatherer(skip_entry_sync=True)` and uses standard PCCL `all_gather`.
-  - `SGLANG_FORCE_FP32_LM_HEAD=1` (`L2b`): computes `lm_head` in FP32 instead of
-    BF16 `acblasLt`.
-  - Optional emergency symptom mask `SGLANG_BANNED_TOKEN_IDS` (empty by default;
-    never includes raw UTF-8 continuation bytes `123/124/125`).
+| Config | `decimal_csv` (`12×6dp`) | `mcp_numeric` (`6` JSON numbers) | Empty (`R1->R6`) | Bad Chars | Warm `c=8` | Warm `c=1` |
+|---|---|---|---:|---:|---:|---:|
+| `CLEAN_STOCK_NORM` | `14/14` (`248` tok, exact) | `11/12` (`1` hit `386` length) | `0 / 0` | `0` | `145.5 tok/s` | `31.5 tok/s` |
+| **`L1_B2 + L2a` (Final Lossless)** | **`14/14` (`248` tok, exact)** | **`12/12` (`157` tok, exact)** | **`0 / 0`** | **`0`** | **`164.2 tok/s (+12.9%)`** | **`32.0 tok/s (+1.6%)`** |
 
-## Live Verification Summary (`8× Ali PPU-ZW810E`, `TP=8`, `EP=8`, `CP=8`, `CUDA Graph`)
-
-Tested on `DeepSeek-V4-Flash` across 6 consecutive cold/warm rounds (`34`
-requests covering `max_tokens=386`, unspecified `max_tokens`, `c=8`, and `c=1`):
-
-- `L1_B2 + L2a` (`SGLANG_DSV4_SAFE_FINAL_NORM=1 SGLANG_DSV4_SAFE_NORM_BCAST=1 SGLANG_DISABLE_MULTIMEM_LOGITS_AG=1`):
-  - `14/14` exact 6-decimal CSV outputs (`248` tokens, `0` truncation)
-  - `12/12` exact strict numeric MCP `tool_calls` (all 6 fields JSON numbers)
-  - `0` empty outputs (`R1 -> R6`), `0` bad/control characters
-  - Warm `c=8`: `164.2 tok/s` (`+12.9%` vs `145.5 tok/s` stock baseline)
-
-## Reproduction & 2K `c=8` Regression Suites (Python 3.6+)
-
-```bash
-# 1. Long-context 057 stress & release gate (N=200, exits 0 only on 0 hits & 0 errors)
-python3 repro_057.py \
-  --base-url http://127.0.0.1:30000 --model deepseek-v4-flash \
-  --mode all --num-requests 200 --concurrency 8 --sys-repeats 260 \
-  --json-out /tmp/repro_gate200.json
-
-# 2. 2K c=8 multi-round decimal precision, output-length & MCP numeric regression
-python3 bench_2k_c8_regression.py http://127.0.0.1:30000 GATE_UNSPEC deepseek-v4-flash 8 24 none
-python3 bench_2k_c8_regression.py http://127.0.0.1:30000 GATE_386 deepseek-v4-flash 8 24 386
-```
-
-## Installing Into an Existing HGGC SGLang Container
-
-```bash
-python3 build/runner-images/hggc/sglang-fixes/install_hggc_sglang_fixes.py
-```
+### Release Acceptance Gates (Functional + Performance)
+1. **Offline & Py3.6 AST:** `make test-runner-image-scripts` (`23/23` PASS).
+2. **2K `c=8` Multi-Round Functional (`bench_2k_c8_regression.py`):** Run with `none` and `386` — require `empty_total_hits=0`, `first_bad_round=None`, `avg_out_tok` within ±5% of baseline, `16/16` 6dp CSV rows, and `0` non-digit MCP fields.
+3. **057 Long-Context Stress (`repro_057.py`):** `N=200`, `c=8` + bare `/generate` — require `0/200` hits and `0` errors.
+4. **Throughput & DSPARK (`sglang.benchmark.serving` offline GSP `c=8`):** DSPARK ON, output `>= 340 tok/s` (vs `348.82` baseline), DSPARK accept `>= 3.1`, mean TPOT `<= 22 ms`.
