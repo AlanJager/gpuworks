@@ -1495,8 +1495,8 @@ ZStack Cloud 接入增加 `CloudHost.Snapshot`，上限从 73 调整到 74：该
 
 - 定长字符串列装 JSON、注释却没写 `JSON`（例如只写「列表」或干脆没有注释）——脚本无从知道它装的是 JSON。
 - 注释写在字段上方两行以外、或用 `/* */` 写的，不计入。
-- 其他能装 JSON 的写法：`type:` 取 `text` 以外的值（`TEXT`、`json`、`longtext`），或 GORM 的
-  `serializer:json`。推理档位的两个结构化字段同时声明了 `type:text`，已计入。
+- 没有 JSON 注释时，`type:` 取 `text` 以外的值（`TEXT`、`json`、`longtext`），或只写 GORM 的
+  `serializer:json`，都不会计入。目前使用 `serializer:json` 的字段都同时声明了 `type:text`，因此计入。
 
 调整记录（原 `scripts/arch-constraints.txt` 行尾注释，原文照录；新的放宽按文首规则写 `- 放宽` 行）：
 

@@ -124,9 +124,9 @@ Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREF
 
 ## Proposed amendment (2026-12-14) for importing one inference spec across channels
 
-- **Channel scope (decisions 4 and 5)** The installation channel still determines upgrades and full official catalog updates. Users may browse any channel listed by the server. On administrator confirmation, the server imports the selected user spec, its assets and required component metadata, recording the channel and version. This leaves the installation channel and the official catalog intact and creates no deployment.
-- **Validation and refresh (decision 6)** Automatic update checks, listings and previews share a signed index for each channel for one hour. Failed checks are retried after five minutes. Concurrent readers share a download and the server keeps one verified catalog per channel. A manual update check and a confirmed import fetch and verify the signature again. A changed digest requires reloading and confirming the selection. The server checks the package schema, parses supported specs and validates the selected spec and its dependencies separately. Local resources must still meet deployment requirements.
-- **Offline transfer (decision 6)** Viewing or copying a link reads local index information or compatible package metadata embedded at build time. Only explicitly opening a download link connects the browser to the publisher. Download the entire package from a connected machine and check its SHA-256 before transferring it. Custom sources do not inherit community links. URLs with embedded credentials are excluded.
+- **Channels and permissions (decisions 4 and 5)** Members with `templates.read` can explicitly browse any known channel. Importing requires `templates.manage`. It saves the user spec, its dependencies and origin while preserving the installation channel and the official catalog.
+- **Checks (decision 6)** `auto_check_updates` controls automatic checks only. Explicit browsing is throttled independently per channel, sends no fleet report and leaves system update times and results unchanged. Import verifies the signature again. A changed digest requires renewed confirmation.
+- **Downloads (decision 6)** Viewing or copying links uses local metadata. The browser contacts the publisher only when a user opens a link.
 
 <!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
 
@@ -148,4 +148,4 @@ Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREF
 
 <!-- translation-source-sha256: d1f8cefd78039cc572062cff960f04af0968e43a4e82a918164f467307eab2e7 ## Supplement (2026-12-09): A Console Upgrade Preflights the New Release's Start Before It Stops the Service -->
 
-<!-- translation-source-sha256: 0c6211da197991376aaf5d9ff3219115d610bd308792dc3f30e10cbb2b44c71b ## Proposed amendment (2026-12-14) for importing one inference spec across channels -->
+<!-- translation-source-sha256: f0d7a25c2ceb77cbe18b03c35a639ea6d88b1e5ff37dc7f0fa933f86a972127b ## Proposed amendment (2026-12-14) for importing one inference spec across channels -->

@@ -28,7 +28,9 @@ If the page indicates that console upgrades are unsupported, follow its guidance
 
 ### Import an inference template from another channel
 
-On the **Inference templates** page, choose **Import Templates → Online templates**, select Release or Nightly and search by model, spec or engine. Choose **Details** to check the image, hardware requirements, API, monitoring, assets and documentation. An administrator can choose **Import** and continue browsing. Only the chosen user spec and dependencies are added. The installation keeps its update channel. Deploy from the local catalog to record the selected channel and version on the deployment.
+On the **Inference templates** page, choose **Import Templates → Online templates**, select Release or Nightly and search by model, spec or engine. Choose **Details** to check the image, hardware requirements, API, monitoring, assets and documentation. An administrator can choose **Import** and continue browsing. Only the chosen user spec and dependencies are added. The installation keeps its update channel. Deploy from the local catalog to record the selected channel and version on the deployment. After importing, check that local nodes, available GPU memory and images meet deployment requirements.
+
+Opening **Online templates** can contact the publisher even when automatic update checks are off. Each channel's index is cached for one hour. After an index, download or parsing failure, wait five minutes before retrying. If the catalog changed during import, reload it and review the spec again.
 
 Choose **Export** on a model row or **Export template** on the model details page to download all specs or one spec. If names overlap, select one by source. The package contains configurations, documentation, assets and component metadata. In the target installation choose **Import Templates → Local file** to import the package or a YAML file. Prepare runtime images and weights separately.
 
@@ -207,7 +209,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
 
-<!-- translation-source-sha256: 77ac83728d944b0bbf3a1648dbc3a6afb900af6db40510c20edf4dff714549fe ### Import an inference template from another channel -->
+<!-- translation-source-sha256: 11e85c250368bdb6ecd1cec24e9860951a76faace41b1460e40752c5688d8be2 ### Import an inference template from another channel -->
 
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 

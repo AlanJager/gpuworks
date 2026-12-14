@@ -320,7 +320,7 @@ Server upgrades and the official catalog use a multi-source release channel with
 
 [Decision record](0040-signed-multi-source-distribution.md) · 2026-10-11
 
-**Status** Accepted
+**Status** Accepted. The 2026-12-14 cross-channel import amendment is proposed.
 
 ## ADR 0041
 
@@ -1198,7 +1198,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 85c725ceeea22aef3dcafceb769b609adee44131d94caa9fb0700736edf92a95 ## ADR 0039 -->
 
-<!-- translation-source-sha256: ba0b6a9a84ea596d8230954f6886e6ebfc455e4e97c8f218a30318c7fdfab571 ## ADR 0040 -->
+<!-- translation-source-sha256: 19f64c9a2ae8fa7a612f58f3edcd6e7ee625aa7a7c2f524fbeeaaa545008fbab ## ADR 0040 -->
 
 <!-- translation-source-sha256: f6b04a6c69a36bf81c8e0c345104b2c7144ae4b340f7047a18558f3b9966333f ## ADR 0041 -->
 
