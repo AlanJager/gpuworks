@@ -35,14 +35,14 @@ Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM
 | B300 × 2 · vLLM 0.34 | 210 tok/s | 1,571 tok/s | **3,360 tok/s** | 17.0 ms |
 | B300 × 4 · SGLang + DSpark | **294 tok/s** | 1,570 tok/s | 2,889 tok/s | 19.8 ms |
 | H200 × 4 · vLLM 0.34 | 137 tok/s | 1,174 tok/s | 2,756 tok/s | 20.7 ms |
-| RTX PRO 6000 × 4 · SGLang | 94 tok/s | — | — | — |
+| RTX PRO 6000 × 4 · SGLang（两对 PIX） | 90 tok/s | 494 tok/s | 1,025 tok/s | 56.6 ms |
 
 **4K 随机输入，64 路**：B300 × 2 vLLM 总吞吐 35,257 tok/s，B300 × 4 SGLang 27,456 tok/s，H200 × 4 vLLM 23,333 tok/s。
 
 - KV 容量：B300 × 2 vLLM 5,124 万 token（1M 请求可并发 48.9 个）；B300 × 4 SGLang 4,768 万；H200 × 4 vLLM 1,363 万。
 - 启动到就绪：B300 × 4 SGLang 约 13 分钟，B300 × 2 vLLM 约 17 分钟，H200 × 4 vLLM 约 30 分钟（udocker 下编译较慢），PRO 6000 约 13 分钟。vLLM 配方把 `VLLM_ENGINE_READY_TIMEOUT_S` 设为 3600。
 - 选型：同样 Blackwell，vLLM 两卡的 prefill 和高并发吞吐都更好，SGLang 四卡的 DSpark 单路最快。Hopper 上用 vLLM。
-- RTX PRO 6000 档位面向单用户和低并发：本次只给出单路数据，多路并发吞吐在两台测试机上都偏低，不作为参考。
+- RTX PRO 6000 的并发吞吐取决于卡间拓扑：上表来自 4 张卡两两挂在同一 PCIe 交换芯片下（`nvidia-smi topo -m` 显示 PIX）的机器；卡各自直连 CPU（NODE）或跨 CPU（SYS）的机器上，16 路只有约 190–220 tok/s。选机器时先看拓扑。
 
 ## 功能
 
