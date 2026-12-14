@@ -1,0 +1,273 @@
+model_id: wan-ai/wan2.2-t2v-a14b
+source: upstream
+display_title: Wan2.2-T2V-A14B
+parameter_count: 28B
+architecture: moe
+input_modalities:
+- text
+model_config:
+  kv_cache: false
+specs:
+- name: native-bf16-910b-64g-single
+  display_name_zh_cn: 原生权重 · 910B 64 GB 单卡 · 64 GB 实机待验证
+  display_name_en: Native weights · 1 × 910B 64 GB · 64 GB hardware unverified
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:cann9.0-910b-vllm-omni0.23.0rc1-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Wan-AI/Wan2.2-T2V-A14B
+        revision: c8c270b13ee05bfa474194ac9fb07a5868a97cea
+    - modelscope:
+        repo_id: Wan-AI/Wan2.2-T2V-A14B
+        revision: 3f42affa3a1f1c6bd1f14f4cd01cdb90373af3d7
+  weight_bytes: 126201632661
+  gpus:
+    vendor: ascend
+    name: (?i)910b
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.min_memory_gib < 60:
+              return reject("Requires one Ascend 910B 64 GB card")
+          return accept(gpu_memory_mib_per_device=61440, variables={"GPU_COUNT": 1, "TP_SIZE": 1, "SP_DEGREE": 1})
+  env:
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_NUM_THREADS: '8'
+    PYTHONUNBUFFERED: '1'
+  pre_start_script: |
+    mkdir -p /tmp/gpuworks-wan-native
+    cat > /tmp/gpuworks-wan-native/components.json <<'WAN_CONFIG'
+    {"scheduler": {"_class_name": "UniPCMultistepScheduler", "_diffusers_version": "0.35.0.dev0", "beta_end": 0.02, "beta_schedule": "linear", "beta_start": 0.0001, "disable_corrector": [], "dynamic_thresholding_ratio": 0.995, "final_sigmas_type": "zero", "flow_shift": 3.0, "lower_order_final": true, "num_train_timesteps": 1000, "predict_x0": true, "prediction_type": "flow_prediction", "rescale_betas_zero_snr": false, "sample_max_value": 1.0, "solver_order": 2, "solver_p": null, "solver_type": "bh2", "steps_offset": 0, "thresholding": false, "time_shift_type": "exponential", "timestep_spacing": "linspace", "trained_betas": null, "use_beta_sigmas": false, "use_dynamic_shifting": false, "use_exponential_sigmas": false, "use_flow_sigmas": true, "use_karras_sigmas": false}, "text_encoder": {"_name_or_path": "google/umt5-xxl", "architectures": ["UMT5EncoderModel"], "classifier_dropout": 0.0, "d_ff": 10240, "d_kv": 64, "d_model": 4096, "decoder_start_token_id": 0, "dense_act_fn": "gelu_new", "dropout_rate": 0.1, "eos_token_id": 1, "feed_forward_proj": "gated-gelu", "initializer_factor": 1.0, "is_encoder_decoder": true, "is_gated_act": true, "layer_norm_epsilon": 1e-06, "model_type": "umt5", "num_decoder_layers": 24, "num_heads": 64, "num_layers": 24, "output_past": true, "pad_token_id": 0, "relative_attention_max_distance": 128, "relative_attention_num_buckets": 32, "scalable_attention": true, "tie_word_embeddings": false, "tokenizer_class": "T5Tokenizer", "torch_dtype": "bfloat16", "transformers_version": "4.48.0.dev0", "use_cache": true, "vocab_size": 256384}, "transformer": {"_class_name": "WanTransformer3DModel", "_diffusers_version": "0.35.0.dev0", "added_kv_proj_dim": null, "attention_head_dim": 128, "cross_attn_norm": true, "eps": 1e-06, "ffn_dim": 13824, "freq_dim": 256, "image_dim": null, "in_channels": 16, "num_attention_heads": 40, "num_layers": 40, "out_channels": 16, "patch_size": [1, 2, 2], "pos_embed_seq_len": null, "qk_norm": "rms_norm_across_heads", "rope_max_seq_len": 1024, "text_dim": 4096}, "vae": {"_class_name": "AutoencoderKLWan", "_diffusers_version": "0.35.0.dev0", "attn_scales": [], "base_dim": 96, "dim_mult": [1, 2, 4, 4], "dropout": 0.0, "latents_mean": [-0.7571, -0.7089, -0.9113, 0.1075, -0.1745, 0.9653, -0.1517, 1.5508, 0.4134, -0.0715, 0.5517, -0.3632, -0.1922, -0.9497, 0.2503, -0.2921], "latents_std": [2.8184, 1.4541, 2.3275, 2.6558, 1.2196, 1.7708, 2.6052, 2.0743, 3.2687, 2.1526, 2.8652, 1.5579, 1.6382, 1.1253, 2.8251, 1.916], "num_res_blocks": 2, "temperal_downsample": [false, true, true], "z_dim": 16}}
+    WAN_CONFIG
+    cat > /tmp/gpuworks-wan-native/serve.py <<'WAN_SERVER'
+    """Serve the original Wan2.2 T2V checkpoint using the GPUWorks CANN image."""
+    import argparse
+    import gc
+    import io
+    import json
+    import threading
+    from pathlib import Path
+
+    import av
+    import numpy as np
+    import torch
+    import torch_npu
+    import uvicorn
+    from accelerate import init_empty_weights
+    from diffusers import AutoencoderKLWan, UniPCMultistepScheduler, WanPipeline, WanTransformer3DModel
+    from diffusers.loaders.single_file_utils import convert_wan_transformer_to_diffusers, convert_wan_vae_to_diffusers
+    from fastapi import Depends, FastAPI, HTTPException, Request
+    from fastapi.exceptions import RequestValidationError
+    from fastapi.responses import Response
+    from pydantic import BaseModel, Field, ValidationError
+    from safetensors.torch import load_file
+    from transformers import AutoTokenizer, UMT5Config, UMT5EncoderModel
+
+    CONFIG = json.loads(Path(__file__).with_name("components.json").read_text())
+    BF16 = torch.bfloat16
+    SIZE = {"832x480": (832, 480), "480x832": (480, 832)}
+    DEVICE = torch.device("npu:0")
+
+
+    def materialize(create, state, dtype):
+        with init_empty_weights():
+            model = create()
+        for name, tensor in state.items():
+            if tensor.is_floating_point():
+                state[name] = tensor.to(dtype=dtype)
+        model.load_state_dict(state, strict=True, assign=True)
+        return model.eval().requires_grad_(False)
+
+
+    def expert(folder):
+        manifest = json.loads((folder / "diffusion_pytorch_model.safetensors.index.json").read_text())
+        names = sorted(set(manifest["weight_map"].values()))
+        state = {}
+        for name in names:
+            if Path(name).name != name:
+                raise ValueError("Expected checkpoint shards in the expert directory")
+            shard = load_file(str(folder / name))
+            if state.keys() & shard.keys():
+                raise ValueError("Duplicate expert parameter across shards")
+            state.update(shard)
+        if state.keys() != manifest["weight_map"].keys():
+            raise ValueError("Expert shard keys disagree with the checkpoint index")
+        weights = convert_wan_transformer_to_diffusers(state)
+        return materialize(lambda: WanTransformer3DModel.from_config(CONFIG["transformer"]), weights, BF16)
+
+
+    def native_pth(file):
+        return torch.load(file, weights_only=True, mmap=True, map_location="cpu")
+
+
+    def text_encoder(root):
+        suffixes = {
+            "norm1": "0.layer_norm", "norm2": "1.layer_norm",
+            "attn.q": "0.SelfAttention.q", "attn.k": "0.SelfAttention.k",
+            "attn.v": "0.SelfAttention.v", "attn.o": "0.SelfAttention.o",
+            "pos_embedding.embedding": "0.SelfAttention.relative_attention_bias",
+            "ffn.gate.0": "1.DenseReluDense.wi_0", "ffn.fc1": "1.DenseReluDense.wi_1",
+            "ffn.fc2": "1.DenseReluDense.wo",
+        }
+        native = native_pth(root / "models_t5_umt5-xxl-enc-bf16.pth")
+        embed = native.pop("token_embedding.weight")
+        weights = {"shared.weight": embed, "encoder.embed_tokens.weight": embed,
+                   "encoder.final_layer_norm.weight": native.pop("norm.weight")}
+        for name, tensor in native.items():
+            group, index, tail = name.split(".", 2)
+            if group != "blocks" or not tail.endswith(".weight"):
+                raise ValueError("Unexpected native encoder key: " + name)
+            weights[f"encoder.block.{index}.layer.{suffixes[tail[:-7]]}.weight"] = tensor
+        return materialize(lambda: UMT5EncoderModel(UMT5Config.from_dict(CONFIG["text_encoder"])), weights, BF16)
+
+
+    def load_pipeline(root):
+        high = expert(root / "high_noise_model")
+        low = expert(root / "low_noise_model")
+        encoder = text_encoder(root)
+        weights = convert_wan_vae_to_diffusers(native_pth(root / "Wan2.1_VAE.pth"))
+        vae = materialize(lambda: AutoencoderKLWan.from_config(CONFIG["vae"]), weights, torch.float32)
+        tokenizer = AutoTokenizer.from_pretrained(root / "google/umt5-xxl", local_files_only=True)
+        pipe = WanPipeline(tokenizer=tokenizer, text_encoder=encoder, vae=vae, transformer=high,
+                           transformer_2=low, scheduler=UniPCMultistepScheduler.from_config(CONFIG["scheduler"]),
+                           boundary_ratio=0.875)
+        pipe.vae.enable_tiling()
+        pipe.enable_model_cpu_offload(device=DEVICE)
+        pipe.set_progress_bar_config(disable=True)
+        gc.collect()
+        return pipe
+
+
+    def mp4(frames):
+        out = io.BytesIO()
+        with av.open(out, mode="w", format="mp4") as mux:
+            stream = mux.add_stream("libx264", rate=16)
+            stream.width, stream.height = frames.shape[2], frames.shape[1]
+            stream.pix_fmt = "yuv420p"
+            for rgb in frames:
+                pixels = np.clip(rgb * 255, 0, 255).round().astype("uint8")
+                for packet in stream.encode(av.VideoFrame.from_ndarray(pixels, format="rgb24")):
+                    mux.mux(packet)
+            for packet in stream.encode():
+                mux.mux(packet)
+        return out.getvalue()
+
+
+    class VideoRequest(BaseModel):
+        prompt: str = Field(min_length=1, max_length=10000)
+        model: str | None = None
+        size: str = "832x480"
+        seconds: int = Field(default=2, ge=1, le=5)
+        num_frames: int | None = Field(default=None, ge=5, le=81)
+        num_inference_steps: int = Field(default=40, ge=2, le=60)
+        negative_prompt: str = Field(default="", max_length=10000)
+        seed: int = Field(default=0, ge=0, le=2147483647)
+
+
+    async def video_request(request: Request) -> VideoRequest:
+        content_type = request.headers.get("content-type", "").partition(";")[0].strip().lower()
+        if content_type == "application/json":
+            try:
+                fields = await request.json()
+            except ValueError as exc:
+                raise HTTPException(422, "Invalid JSON request") from exc
+        elif content_type == "multipart/form-data":
+            async with request.form() as form:
+                fields = dict(form)
+        else:
+            raise HTTPException(415, "Expected multipart/form-data or application/json")
+        try:
+            return VideoRequest.model_validate(fields)
+        except ValidationError as exc:
+            raise RequestValidationError(exc.errors()) from exc
+
+
+    def serve(root, host, port, model_name):
+        pipe = load_pipeline(root)
+        app = FastAPI()
+        lock = threading.Lock()
+
+        @app.get("/health")
+        def health():
+            return {"status": "ok"}
+
+        @app.get("/v1/models")
+        def models():
+            return {"object": "list", "data": [{"id": model_name, "object": "model"}]}
+
+        @app.post("/v1/videos/sync")
+        def generate(req: VideoRequest = Depends(video_request)):
+            count = req.num_frames or 16 * req.seconds + 1
+            if req.size not in SIZE or (count - 1) % 4:
+                raise HTTPException(422, "Use a supported 480p size and 4n+1 frames")
+            if not lock.acquire(blocking=False):
+                raise HTTPException(429, "Another video is generating")
+            try:
+                with torch.inference_mode():
+                    w,h = SIZE[req.size]
+                    video = pipe(prompt=req.prompt, negative_prompt=req.negative_prompt, max_sequence_length=512,
+                                 height=h, width=w, num_frames=count, num_inference_steps=req.num_inference_steps,
+                                 guidance_scale=3.0, guidance_scale_2=4.0, output_type="np",
+                                 generator=torch.Generator(device="cpu").manual_seed(req.seed)).frames[0]
+                return Response(mp4(video), media_type="video/mp4")
+            finally:
+                pipe.maybe_free_model_hooks()
+                lock.release()
+
+        uvicorn.run(app, host=host, port=port, workers=1)
+
+
+    if __name__ == "__main__":
+        cli = argparse.ArgumentParser()
+        cli.add_argument("--model", type=Path, required=True)
+        cli.add_argument("--host", required=True)
+        cli.add_argument("--port", type=int, required=True)
+        cli.add_argument("--served-model-name", required=True)
+        args = cli.parse_args()
+        serve(args.model, args.host, args.port, args.served_model_name)
+    WAN_SERVER
+  entrypoint:
+  - python3
+  - /tmp/gpuworks-wan-native/serve.py
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos/sync
+      mode: sync
+      request_encoding: multipart
+      inputs:
+      - name: size
+        kind: select
+        options:
+        - 832x480
+        - 480x832
+        default: 832x480
+      - name: seconds
+        kind: number
+        default: 2
+      - name: num_frames
+        kind: number
+      - name: num_inference_steps
+        kind: number
+        default: 40
+      - name: seed
+        kind: number
+        default: 0
+      - name: negative_prompt
+        kind: text
