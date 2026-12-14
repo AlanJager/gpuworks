@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/pkg/enginelog"
@@ -29,11 +30,17 @@ const (
 
 func exitedInstanceReport(t *testing.T, logs string, vramLimitBytes int64) proto.InstanceStatus {
 	t.Helper()
+	return exitedWorkerReport(t, logs, proto.InstanceDesiredState{VRAMLimitBytes: vramLimitBytes})
+}
+
+func exitedWorkerReport(t *testing.T, logs string, spec proto.InstanceDesiredState) proto.InstanceStatus {
+	t.Helper()
 	driver := &loggingHeadlessDriver{headlessTestDriver: &headlessTestDriver{status: runtime.Status{Exists: true, ExitCode: 1}}, logs: logs}
 	var statuses []proto.InstanceStatus
 	e := newHermeticEngine(driver, func(st proto.InstanceStatus) { statuses = append(statuses, st) }, slog.Default(), t.TempDir())
 	e.headlessProbeInterval = time.Millisecond
-	e.probeAndReport(t.Context(), proto.InstanceDesiredState{UUID: "limited", Headless: true, NodeRank: 1, StartTimeout: 1, VRAMLimitBytes: vramLimitBytes}, "worker")
+	spec.UUID, spec.Headless, spec.NodeRank, spec.StartTimeout = "limited", true, 1, 1
+	e.probeAndReport(t.Context(), spec, "worker")
 	return failedReport(t, statuses)
 }
 
@@ -174,8 +181,23 @@ func TestLimitIsReadOutsideAStartupExitToo(t *testing.T) {
 	if len(timeout.Causes) != 1 || timeout.Causes[0].Code != enginelog.CodeDGPUMemoryLimit {
 		t.Fatalf("running container: %+v", timeout.Causes)
 	}
-	serving, msg := e.exitedFailure(t.Context(), "c", runtime.Status{Exists: true, ExitCode: 1}, gib, proto.PhaseServing, "oom", "container exited while running (code 1)")
+	serving, msg := e.exitedFailure(t.Context(), "c", runtime.Status{Exists: true, ExitCode: 1}, proto.InstanceDesiredState{VRAMLimitBytes: gib}, proto.PhaseServing, "oom", "container exited while running (code 1)")
 	if len(serving.Causes) != 1 || serving.Causes[0].Code != enginelog.CodeDGPUMemoryLimit || msg != "container exited while running (code 1): dGPU memory limit reached on GPU 0: the engine needed 1.02 GiB, its limit is 1.00 GiB" {
 		t.Fatalf("serving exit: %+v, message %q", serving.Causes, msg)
+	}
+}
+
+func TestPPUExitDistinguishesHostCardFromContainerOrdinal(t *testing.T) {
+	const line = "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 544.00 MiB. GPU 0 has a total capacity of 32.00 GiB of which 29.19 GiB is free."
+	spec := proto.InstanceDesiredState{GPUIndexes: []int{1}, PartitionBackend: accelerator.BackendPPULogical, VRAMLimitBytes: 32 << 30}
+	st := exitedWorkerReport(t, line+"\nImportError: sys.meta_path is None, Python is likely shutting down\n", spec)
+	if len(st.RuntimeFailure.Causes) != 1 || st.RuntimeFailure.Causes[0].Code != enginelog.CodeCUDAOOM || !strings.Contains(st.Message, "host PPU 1") || !strings.Contains(st.Message, line) {
+		t.Fatalf("a process OOM with room in its slice: %q, %+v", st.Message, st.RuntimeFailure)
+	}
+	spec.VRAMLimitBytes = 1 << 30
+	spec.GPUIndexes = []int{7, 3}
+	st = exitedWorkerReport(t, strings.Replace(limitPPULog, "GPU 0", "GPU 1", 1), spec)
+	if len(st.RuntimeFailure.Causes) != 1 || st.RuntimeFailure.Causes[0].Code != enginelog.CodeDGPUMemoryLimit || !strings.Contains(st.Message, "host PPU 3") || !strings.Contains(st.Message, "GPU 1") {
+		t.Fatalf("quota refusal must name both devices: %q, %+v", st.Message, st.RuntimeFailure)
 	}
 }
