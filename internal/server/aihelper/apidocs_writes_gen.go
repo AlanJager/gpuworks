@@ -205,7 +205,9 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/images/{}/nodes/{}/sync/retry": "重试节点镜像获取；节点间同步沿用记录的源节点与上次限速。重试本地导入需管理员重新提供 `source: local` 和 `archive_path`，空请求重试上次的本地文件返回 400 `IMAGE_ARCHIVE_PATH_REQUIRED`",
 
-	"POST /api/v1/inference-templates/clone": "克隆模板为可编辑的用户 spec",
+	"POST /api/v1/inference-templates/channels/{}": "用同样的三个字段导入指定档位及其依赖，保留渠道和版本。目录更新时返回 409，覆盖同名用户档位需明确传 `overwrite: true`。",
+
+	"POST /api/v1/inference-templates/clone": "克隆模板为可编辑的用户档位。传入 `source_model_id`，可同时指定 `spec_source` 和 `spec_name` 克隆单个档位。内置与用户档位同名时必须指定，否则返回 409",
 
 	"POST /api/v1/inference-templates/evaluate": "检查平铺 YAML 或目录包，不写入；请求与 `import` 相同，支持 `?overwrite=true`。返回 200 `{valid, errors, warnings}`；检查范围与结果见[导入前检查](#导入前检查)",
 

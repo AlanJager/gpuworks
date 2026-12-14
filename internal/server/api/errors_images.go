@@ -5,6 +5,13 @@ import "gpuworks.ai/gpuworks/internal/server/messages"
 // The image catalog, its import and the update sources it is published
 // through: the codes the images page and the channel reader answer with.
 const (
+	ErrorTemplateExportSelection = "TEMPLATE_EXPORT_SELECTION_REQUIRED"
+
+	ErrorOnlineCatalogChanged    = "ONLINE_CATALOG_CHANGED"
+	ErrorOnlineSelectionRequired = "ONLINE_TEMPLATE_SELECTION_REQUIRED"
+	ErrorOnlineSpecUnavailable   = "ONLINE_TEMPLATE_UNAVAILABLE"
+	ErrorOnlineSpecConflict      = "ONLINE_TEMPLATE_CONFLICT"
+
 	ErrorImageSeriesPatchInvalid         = "IMAGE_SERIES_PATCH_INVALID"
 	ErrorOfficialImageSeriesManaged      = "OFFICIAL_IMAGE_SERIES_MANAGED"
 	ErrorImageCommonArgFlagRequired      = "IMAGE_COMMON_ARG_FLAG_REQUIRED"

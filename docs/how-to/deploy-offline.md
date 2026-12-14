@@ -191,6 +191,10 @@ agent 程序本身由 server 下发和升级，平时升级 server 不用再导�
 
 ### 更新镜像目录和推理模板
 
+在「推理模板」页打开「查看模板包下载链接」，也可以从「设置 → 版本与更新」的「推理模板目录」行打开。选择 Release 或 Nightly，复制完整地址和 SHA-256。在能联网的电脑上下载并校验压缩包，再把文件带回离线环境。页面显示本机已知的兼容目录版本，可能落后于发布源。查看地址不访问发布源，也不切换平台更新渠道。
+
+管理员在「版本与更新」选择「上传目录包」导入整个官方目录。此操作会替换内置档位并保留用户档位。如果只想导入其他集群单独导出的模型或档位，请在「推理模板」选择「导入模板 → 本地文件」。
+
 想用比内嵌更新的系统镜像目录与推理模板目录时：在外网机上从任一发布源（如 `https://dl.gpuworks.ai`）下载签名索引中 `image_catalog_v7.path` 对应的文件（读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的服务使用 `image_catalog_v4.path`，更旧的服务使用 `<channel>/manifest.json`）
 与 `<channel>/index.json` 里列出的 `catalog/templates/<sha256>.tar.gz`，在设置页「版本与更新」点「上传 manifest」「上传目录包」，
 规则见[镜像目录](../reference/image-families.md#更新目录)。离线环境里「检查更新」会因为发布源不可达返回 502 `UPDATE_SOURCES_UNAVAILABLE`，不改库。

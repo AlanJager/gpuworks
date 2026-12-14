@@ -2,12 +2,10 @@ package api
 
 import (
 	"bytes"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"sort"
 	"strconv"
@@ -23,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/hardwarecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -51,7 +50,11 @@ func (a *apiHandlers) listInferenceTemplates(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	etag := inferenceTemplateETag(filtered, r.URL.RawQuery, states)
+	canExport := canRequest(r, auth.ActionTemplatesManage)
+	for i := range page.Items {
+		page.Items[i].CanExport = canExport
+	}
+	etag := inferenceTemplateETag(filtered, r.URL.RawQuery+strconv.FormatBool(canExport), states)
 	if r.Header.Get("If-None-Match") == etag {
 		w.WriteHeader(http.StatusNotModified)
 		return
@@ -199,74 +202,12 @@ func (a *apiHandlers) getInferenceTemplate(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	view.DetectedSupport = &support
+	view.CanExport = canRequest(r, auth.ActionTemplatesManage)
+	view.ExportSingleOnly = duplicateSpecNames(model.Specs)
 	view.ReadmeZHCNContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeZHCN)
 	view.ReadmeENContent = a.readInferenceTemplateDocumentation(*model, model.ReadmeEN)
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, view)
-}
-
-func (a *apiHandlers) cloneInferenceTemplate(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		SourceModelID string `json:"source_model_id"`
-		ModelID       string `json:"model_id"`
-		DisplayTitle  string `json:"display_title"`
-	}
-	if !decodeJSONBody(w, r, &input) {
-		return
-	}
-	source, err := a.d.Store.InferenceModelByModelID(input.SourceModelID)
-	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
-		return
-	}
-	modelID := strings.ToLower(strings.TrimSpace(input.ModelID))
-	if modelID == "" {
-		modelID = source.ModelID + "-copy"
-		for suffix := 2; ; suffix++ {
-			if _, err := a.d.Store.InferenceModelByModelID(modelID); err == store.ErrNotFound {
-				break
-			}
-			modelID = fmt.Sprintf("%s-copy-%d", source.ModelID, suffix)
-		}
-	}
-	if err := inferencecatalog.ValidateModelID(modelID); err != nil {
-		writeErr(w, http.StatusBadRequest, err)
-		return
-	}
-	clone := *source
-	clone.ID, clone.ModelID, clone.Source = 0, modelID, "user"
-	clone.PackageDigest = ""
-	clone.Specs = append([]store.InferenceSpecRow(nil), source.Specs...)
-	if title := strings.TrimSpace(input.DisplayTitle); title != "" {
-		clone.DisplayTitle = title
-	} else {
-		clone.DisplayTitle = strings.TrimSpace(source.DisplayTitle + " Copy")
-	}
-	for index := range clone.Specs {
-		clone.Specs[index].ID = 0
-		clone.Specs[index].ModelID = 0
-	}
-	packageDigest, packageCreated, err := a.prepareInferenceTemplateClone(*source, &clone)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	if err := a.d.Store.ImportUserInferenceCatalog([]store.InferenceModel{clone}, false); err != nil {
-		a.removeCatalogPackageOnFailure(packageDigest, packageCreated)
-		status := http.StatusBadRequest
-		if errors.Is(err, store.ErrInferenceCatalogConflict) {
-			status = http.StatusConflict
-		}
-		writeErr(w, status, err)
-		return
-	}
-	created, err := a.d.Store.InferenceModelByModelID(modelID)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	a.pruneUnreferencedCatalogPackages()
-	writeJSON(w, http.StatusCreated, inferenceTemplateView(*created))
 }
 
 func (a *apiHandlers) summarizeInferenceTemplates(w http.ResponseWriter, r *http.Request) {
@@ -316,111 +257,117 @@ func (a *apiHandlers) importInferenceTemplates(w http.ResponseWriter, r *http.Re
 		return
 	}
 	overwrite, _ := strconv.ParseBool(r.URL.Query().Get("overwrite"))
-	catalog, digest, created, err := a.decodeInferenceCatalog(raw)
+	catalog, files, err := a.decodeInferenceCatalog(raw)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
 		return
 	}
-	if digest == "" {
+	if files == nil {
+		// This may contact a remote registry. The write below revalidates
+		// component references against the current catalog under the lock.
 		a.backfillInferenceCatalogWeightBytes(r, &catalog)
-		if catalogRequiresLocalFiles(catalog) {
-			if !overwrite {
-				writeProductError(w, http.StatusBadRequest, ErrorCatalogPackageRequiredForFiles, "catalog assets and documentation require a .gpuworks-catalog.tar.gz package, or overwrite of an existing packaged model", nil)
-				return
+	}
+	needsFiles := files == nil && catalogRequiresLocalFiles(catalog)
+	if needsFiles && !overwrite {
+		writeProductError(w, http.StatusBadRequest, ErrorCatalogPackageRequiredForFiles, "catalog assets and documentation require a .gpuworks-catalog.tar.gz package, or overwrite of an existing packaged model", nil)
+		return
+	}
+	var result dto.InferenceTemplateImportResult
+	err = a.updateCatalog(func(change *catalogChange) error {
+		if files != nil {
+			if err := change.put(files); err != nil {
+				return catalogInvalid(err)
 			}
-			digest, created, err = a.materializeEditedInferenceCatalogPackage(catalog)
+		} else if needsFiles {
+			var err error
+			change.digest, change.created, err = a.materializeEditedInferenceCatalogPackage(catalog)
 			if err != nil {
-				writeErr(w, http.StatusBadRequest, err)
-				return
+				return err
 			}
-			storedPackage, loadErr := a.d.CatalogPackages.Load(digest)
-			if loadErr != nil {
-				a.removeCatalogPackageOnFailure(digest, created)
-				writeErr(w, http.StatusBadRequest, loadErr)
-				return
+			stored, err := a.d.CatalogPackages.Load(change.digest)
+			if err != nil {
+				return err
 			}
-			// The package also carries the component models it references;
-			// the import writes back only the models this YAML edits.
-			catalog = modelsNamedIn(storedPackage.Catalog, catalog)
+			// The package includes dependencies. Write only the edited models.
+			catalog = modelsNamedIn(stored.Catalog, catalog)
 		}
-	}
-	models, err := a.importedStoreModels(catalog)
-	if err != nil {
-		a.removeCatalogPackageOnFailure(digest, created)
-		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
-		return
-	}
-	for index := range models {
-		models[index].PackageDigest = digest
-		for specIndex := range models[index].Specs {
-			models[index].Specs[specIndex].PackageDigest = digest
+		models, err := a.importedStoreModels(catalog)
+		if err != nil {
+			return catalogInvalid(err)
 		}
-	}
-	if err := a.d.Store.ImportUserInferenceCatalog(models, overwrite); err != nil {
-		a.removeCatalogPackageOnFailure(digest, created)
-		status := http.StatusBadRequest
-		if errors.Is(err, store.ErrInferenceCatalogConflict) {
-			status = http.StatusConflict
-		}
-		writeErr(w, status, err)
-		return
-	}
-	a.pruneUnreferencedCatalogPackages()
-	writeJSON(w, http.StatusOK, dto.InferenceTemplateImportResult{
-		Models: len(models), PackageDigest: digest,
-		Warnings: catalogWarningIssues(catalog),
+		change.attach(models)
+		result.Models, result.PackageDigest = len(models), change.digest
+		return a.d.Store.ImportUserInferenceCatalog(models, overwrite)
 	})
-}
-
-func (a *apiHandlers) exportInferenceTemplatePackage(w http.ResponseWriter, r *http.Request) {
-	digest := strings.ToLower(strings.TrimSpace(chi.URLParam(r, "digest")))
-	decoded, err := hex.DecodeString(digest)
-	if err != nil || len(decoded) != sha256.Size {
-		writeProductError(w, http.StatusBadRequest, ErrorCatalogPackageDigestInvalid, "invalid catalog package digest", nil)
-		return
-	}
-
-	var archive bytes.Buffer
-	if a.d.CatalogPackages == nil {
-		err = errors.New("catalog package storage is unavailable")
-	} else {
-		err = a.d.CatalogPackages.Pack(digest, &archive)
-	}
 	if err != nil {
-		writeErr(w, http.StatusNotFound, err)
+		writeErr(w, catalogImportErrorStatus(err), err)
 		return
 	}
-	w.Header().Set("Content-Type", "application/gzip")
-	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename="gpuworks-catalog-%s.gpuworks-catalog.tar.gz"`, digest[:12]))
-	w.Header().Set("ETag", `"`+digest+`"`)
-	w.Header().Set("Content-Length", strconv.Itoa(archive.Len()))
-	w.WriteHeader(http.StatusOK)
-	_, _ = w.Write(archive.Bytes())
+	result.Warnings = catalogWarningIssues(catalog)
+	writeJSON(w, http.StatusOK, result)
 }
 
-func (a *apiHandlers) decodeInferenceCatalog(raw []byte) (inferencecatalog.FlatCatalog, string, bool, error) {
+func catalogImportErrorStatus(err error) int {
+	if errors.Is(err, store.ErrInferenceCatalogConflict) {
+		return http.StatusConflict
+	}
+	return http.StatusBadRequest
+}
+
+func (a *apiHandlers) decodeInferenceCatalog(raw []byte) (inferencecatalog.FlatCatalog, fs.FS, error) {
 	if len(raw) >= 2 && raw[0] == 0x1f && raw[1] == 0x8b {
 		if a.d.CatalogPackages == nil {
-			return inferencecatalog.FlatCatalog{}, "", false, errors.New("catalog package storage is unavailable")
+			return inferencecatalog.FlatCatalog{}, nil, errors.New("catalog package storage is unavailable")
 		}
 		archive, err := inferencecatalog.ReadPackageArchive(bytes.NewReader(raw))
 		if err != nil {
-			return inferencecatalog.FlatCatalog{}, "", false, err
+			return inferencecatalog.FlatCatalog{}, nil, err
 		}
-		digest, created, err := a.d.CatalogPackages.Put(archive.FS)
-		if err != nil {
-			return inferencecatalog.FlatCatalog{}, "", false, err
-		}
-		return archive.Package.Catalog, digest, created, nil
+		return archive.Package.Catalog, archive.FS, nil
 	}
 	catalog, err := inferencecatalog.DecodeYAML(raw)
 	if err != nil {
-		return inferencecatalog.FlatCatalog{}, "", false, err
+		return inferencecatalog.FlatCatalog{}, nil, err
 	}
-	if err := a.validateWithComponentModels(&catalog); err != nil {
-		return inferencecatalog.FlatCatalog{}, "", false, err
+	err = a.validateWithComponentModels(&catalog)
+	return catalog, nil, err
+}
+
+// Each catalog write publishes at most one immutable package.
+type catalogChange struct {
+	packages *packages.Store
+	digest   string
+	created  bool
+}
+
+// updateCatalog serializes package publication, the database change and
+// cleanup. Do remote I/O before entering and write the HTTP response after.
+// apply must report the outcome of the write, not a later readback.
+func (a *apiHandlers) updateCatalog(apply func(*catalogChange) error) error {
+	a.catalogWrite.Lock()
+	defer a.catalogWrite.Unlock()
+	change := catalogChange{packages: a.d.CatalogPackages}
+	if err := apply(&change); err != nil {
+		a.removeCatalogPackageOnFailure(change.digest, change.created)
+		return err
 	}
-	return catalog, "", false, nil
+	a.pruneUnreferencedCatalogPackages()
+	return nil
+}
+
+func (c *catalogChange) put(files fs.FS) error {
+	var err error
+	c.digest, c.created, err = c.packages.Put(files)
+	return err
+}
+
+func (c *catalogChange) attach(models []store.InferenceModel) {
+	for i := range models {
+		models[i].PackageDigest = c.digest
+		for j := range models[i].Specs {
+			models[i].Specs[j].PackageDigest = c.digest
+		}
+	}
 }
 
 func (a *apiHandlers) removeCatalogPackageOnFailure(digest string, created bool) {
@@ -474,8 +421,9 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	_ = json.Unmarshal([]byte(model.InputModalities), &out.InputModalities)
 	_ = json.Unmarshal([]byte(model.Unsupported), &out.Unsupported)
 	for _, spec := range model.Specs {
-		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
+		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDPolicy: spec.PDPolicy, MultiNode: spec.MultiNode.Effective(), PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
+		view.CatalogChannel, view.CatalogVersion = spec.CatalogChannel, spec.CatalogVersion
 		if sources, _ := inferencecatalog.DecodeWeightSources(spec.WeightSources); sources != nil {
 			view.WeightSources = make([]dto.WeightSource, 0, len(sources))
 			for _, source := range sources {

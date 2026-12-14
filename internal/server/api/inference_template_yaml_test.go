@@ -20,6 +20,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/localization"
@@ -101,6 +103,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 		API:          &inferencecatalog.APIContract{HealthEndpoint: "/health", TokenizerRef: "ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567", Operations: []inferenceapi.Operation{chat, completion}, Metrics: prometheus},
 		Components:   []inferencecatalog.Component{primary, draft},
 		PDMode:       "vllm-nixl",
+		PDPolicy:     &pdmode.Policies{Fallback: "fail", KVLoadFailure: "fail"},
 		PDRoles: inferencecatalog.PDRoleShapes{
 			"prefill": {TP: 1, PP: 2, Nodes: 2, Units: 1},
 			"decode":  {TP: 2, Nodes: 2, Units: 2},
@@ -117,6 +120,7 @@ func fullTemplateCatalog(asset []byte) inferencecatalog.FlatCatalog {
 	scripted := inferencecatalog.InferenceSpec{
 		Name: "scripted", Engine: "vllm", Image: "gpuworks/vllm:test", Weights: weights(fullTemplateID),
 		GPUs:           inferencecatalog.GPUSelector{Vendor: "ascend"},
+		MultiNode:      &parallelism.MultiNodeShape{Nodes: 2, TP: 2, PP: 2, Replicas: 3},
 		PreStartScript: "set -e\necho preparing\n  indented line\n",
 		// -1 is "no limit", apart from 0 (the site default): the round trip
 		// must keep the sentinel.
@@ -330,6 +334,7 @@ func TestInferenceTemplateYAMLRoundTripsEveryFieldThroughImport(t *testing.T) {
 	}
 	text := response.Body.String()
 	for _, want := range []string{
+		"multi_node:", "replicas: 3", "pd_policy:", "fallback: fail", "kv_load_failure: fail",
 		"tokenizer_ref: ms://Acme/Tokenizer@0123456789abcdef0123456789abcdef01234567",
 		"runtime_weight_bytes: 70000000000", "pd_mode: vllm-nixl", "shm_bytes: 429496729600", "memlock_unlimited: true", "start_timeout_sec: 5400", "docker_args:", "--cap-add=SYS_PTRACE", "cpu_limit_millis: 16000", "memory_limit_bytes: 549755813888", "cpu_limit_millis: -1", "memory_limit_bytes: -1", "kv_bytes_per_token:", "model_config:", "unsupported:",
 		"arch_id: sm_90", "readme_zh_cn: README.zh-CN.md", "resolver: |", "pre_start_script: |", "request_defaults:", "format: json",

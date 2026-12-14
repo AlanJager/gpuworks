@@ -223,3 +223,17 @@ func TestInferenceTemplateDeleteRequiresAdministrator(t *testing.T) {
 		}
 	}
 }
+
+func TestCatalogTemplateAttachmentRequiresTemplateManagement(t *testing.T) {
+	exporter := &fakeCatalogTemplates{out: dto.CatalogTemplateExport{Package: []byte("package")}}
+	router, member, admin := catalogTemplateRouter(t, exporter)
+	const path = "/api/v1/deployments/7/catalog-template"
+	if code, body := callRouter(t, router, member, http.MethodPost, path, "{}"); code != http.StatusForbidden || strings.Contains(body, "package_base64") {
+		t.Fatalf("unexpected member response %d", code)
+	}
+	code, body := callRouter(t, router, admin, http.MethodPost, path, "{}")
+	var out dto.CatalogTemplateExport
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil || string(out.Package) != "package" {
+		t.Fatalf("admin export %d", code)
+	}
+}

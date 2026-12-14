@@ -218,6 +218,9 @@
     }
   },
   "detail": {
+    "builtinTemplateSource": "Built-in template",
+    "savedTemplateSource": "User template",
+    "onlineOrigin": "{{model}} / {{spec}} · {{channel}} · {{version}}",
     "serviceOverview": "Service overview",
     "modelAndEngine": "Model and engine",
     "configuredRuntime": "Engine / configured image",
@@ -1197,10 +1200,12 @@
     },
     "reason": {
       "not_running": "The deployment is not running, or none of its instances is running. Start it, then save it as a template.",
+      "topology_incomplete": "Wait until all ranks and both PD roles are running before saving.",
+      "role_shape_mismatch": "The units of a PD role must span the same number of nodes to save this layout.",
       "distributed": "Multi-node deployments cannot be saved as a template yet.",
       "pd": "PD disaggregated deployments cannot be saved as a template yet.",
       "no_gpu_facts": "The running instance is not bound to specific cards, so the cards it was tested on are unknown.",
-      "template_assets": "The source template carries packaged files, which one YAML document cannot hold. Edit the template in the template editor instead.",
+      "template_assets": "The original deployment assets could not be read or verified. Check the source package and its files.",
       "components": "The source template uses component models, which one YAML document cannot resolve. Edit the template in the template editor instead.",
       "weights_not_public": "The current weight source cannot be saved as a template. Use a registered local model or a Hugging Face or ModelScope repository.",
       "revision_unpinned": "The weight revision is a branch name, not a commit. Pin the model to a commit and deploy again.",
@@ -1221,6 +1226,8 @@
     "rebuild": "Rebuild",
     "yaml": "Template YAML",
     "download": "Download YAML",
+    "downloadPackage": "Download template package",
+    "packaged": "This deployment uses packaged assets. Both download and save include them. The YAML preview is read-only.",
     "copyEvidence": "Copy test record",
     "evidenceCopied": "Test record copied",
     "save": "Save to catalog",

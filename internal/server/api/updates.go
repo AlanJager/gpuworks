@@ -278,10 +278,14 @@ func (a *apiHandlers) inferenceCatalogVersion(digest string) string {
 // channelIndex reads the channel's index for an update action, answering the
 // request itself when no source serves one.
 func (a *apiHandlers) channelIndex(ctx context.Context, w http.ResponseWriter) (*distribution.Fetched, bool) {
+	return a.fetchChannelIndex(ctx, w, a.channelName())
+}
+
+func (a *apiHandlers) fetchChannelIndex(ctx context.Context, w http.ResponseWriter, channel string) (*distribution.Fetched, bool) {
 	if !a.requireChannel(w) {
 		return nil, false
 	}
-	fetched, err := a.d.Outside.channel().FetchIndex(ctx, a.channelName())
+	fetched, err := a.d.Outside.channel().FetchIndex(ctx, channel)
 	if err != nil {
 		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, err.Error(), map[string]any{"detail": err.Error()})
 		return nil, false

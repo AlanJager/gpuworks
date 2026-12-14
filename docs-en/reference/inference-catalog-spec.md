@@ -126,6 +126,8 @@ models:                       # FlatCatalog: a single top-level models list
 | `env` | Nonempty keys | Container environment variables; values support `${VAR}` expansion |
 | `pd_mode` | Optional PD mode name (a name from `internal/server/pdmode`, such as `sglang-mooncake`); the mode's engine must equal `engine` | Once declared, the spec can only be deployed as PD disaggregation in that mode, and its `args` and `env` are what the model needs under PD. For the modes see [PD Disaggregation Deployment](../how-to/pd-disaggregation.md) |
 | `pd_roles` | Optional layout by role; requires `pd_mode`. Each role: `tp` (required, ≥ 1), `pp`, `nodes` (how many nodes one instance spans), `units` (initial instance count); the last three default to 1 | The PD deployment form is pre-filled with the roles and instances from it. See [PD Layout and Manual Command](#pd-版式与手工命令) |
+- An ordinary distributed spec can set `multi_node: {nodes: 2, tp: 1, pp: 2, replicas: 1}` as its initial deployment layout. It requires `nodes` and `tp`. Both `pp` and `replicas` default to one. Nodes and rendezvous addresses are selected at deployment time.
+- `pd_policy` can state the initial `fallback` and `kv_load_failure` policies supported by the selected mode.
 | `manual_command` | Optional string, a shell script (not a JSON argv), ≤ 64 KiB | The manual command a deployment uses by default. A PD spec's script must reference `${GPUWORKS_PD_ROLE}`. See [PD Layout and Manual Command](#pd-版式与手工命令) |
 | `pre_start_argv` / `pre_start_script` | **Mutually exclusive**; argv entries are nonempty; script ≤ 64 KiB | Runs **inside the container** (not on the host), on **every container start**, before the engine starts: the agent writes it into `/gpuworks/pre-start.sh` (`/bin/sh`, `set -eu`, ending with `exec` of the engine command) and makes that the entrypoint. It sees the container's full environment: the spec's and the deployment's `env` and the accelerator variables the agent injects; `${GPUWORKS_*}` variables are [expanded](#变量展开) by the server at deploy time. Any failing step (a nonzero exit, an unset variable) makes the container exit before the engine starts, and the instance fails as an exited container with the output as evidence; if the wrapper itself cannot be written, the instance fails with `PRE_START_PREPARE_FAILED` |
 | `assets[]` | See below | Small files distributed with the package |
@@ -879,7 +881,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
 
-<!-- translation-source-sha256: 3e050a5693fb46ef522f80f97cbeb107bf48ef54bcffce48423f28f0d5f3835f ## Spec-Level Fields -->
+<!-- translation-source-sha256: f225f49889a695557e69966a99d8db87c46608106a3fa6f17ac77ec2e80686df ## Spec-Level Fields -->
 
 <!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 

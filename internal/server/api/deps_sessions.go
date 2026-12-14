@@ -253,6 +253,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Outside.Channel.HasChannel":               memberNone,
 	"Outside.Channel.ProbeIndex":               memberNone,
 	"Outside.Channel.ReadFile":                 memberNone,
+	"Outside.Channel.TemplateDownload":         memberNone,
 	"Outside.Community.Browse":                 memberNone,
 	"PeerSync.ProbeImage":                      memberCall,
 	"PeerSync.ProbeImageResult":                memberCall,

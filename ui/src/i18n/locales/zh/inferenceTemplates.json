@@ -1,4 +1,42 @@
 {
+  "offline": {
+    "title": "查看模板包下载链接",
+    "header": "推理模板目录下载链接",
+    "hint": "在能联网的电脑上打开或复制下方地址，下载后将 .tar.gz 文件带到离线环境。",
+    "known": "以上是本机已知版本，发布源可能已有更新。",
+    "source": "下载源",
+    "hash": "复制 SHA-256",
+    "copy": "复制下载地址",
+    "install": "在「设置 → 版本与更新」上传目录包，更新内置目录并保留用户档位。",
+    "none": "当前发布源没有已知的兼容目录包地址。请向发布方获取离线包。"
+  },
+  "online": {
+    "close": "关闭",
+    "browse": "在线模板",
+    "local": "本地文件",
+    "importHint": "选在线模板，或上传 YAML、.gpuworks-catalog.tar.gz",
+    "search": "搜索模型、档位或引擎",
+    "channel": "模板渠道",
+    "version": "目录版本 {{version}}",
+    "import": "导入",
+    "imported": "已导入",
+    "conflict": "用户档位 {{model}} / {{spec}} 已存在。覆盖后，新部署将使用所选版本。",
+    "replace": "覆盖导入",
+    "success": "已导入 {{model}} / {{spec}}",
+    "image": "运行镜像",
+    "arguments": "启动参数",
+    "reload": "重新加载目录"
+  },
+  "export": {
+    "actions": "操作",
+    "title": "导出模板",
+    "action": "导出",
+    "select": "选择导出档位",
+    "all": "全部档位（{{count}} 个）",
+    "download": "下载模板包",
+    "contents": "模板包包含所选配置、说明文件和附件。模型权重和运行镜像需单独获取。",
+    "duplicate": "存在同名档位，请按来源选择其中一个导出。"
+  },
   "breadcrumb": { "services": "推理服务", "templates": "推理模板" },
   "page": { "loading": "正在加载推理模板…", "title": "推理模板", "loadFailed": "推理模板加载失败：{{detail}}" },
   "organization": { "other": "其他", "title": "模型组织", "aria": "模型组织" },
@@ -96,6 +134,7 @@
     "CATALOG_ARG_PASSED_THROUGH": "{{model_id}} 的档位“{{spec}}”给 {{flag}} 写了 {{value}}，平台参数字典读不出这个值。它会原样传给引擎，但部署表单和显存估算看不到它。"
   },
   "runtime": {
+    "layout": "部署布局", "multiLayout": "{{replicas}} 个副本 · 每副本 {{nodes}} 个节点 · TP {{tp}} · PP {{pp}}", "pdLayout": "{{units}} 个实例 · 每实例 {{nodes}} 个节点 · TP {{tp}} · PP {{pp}}",
     "copy": "复制{{field}}",
     "previewLoading": "正在获取启动命令…"
   },

@@ -1,4 +1,42 @@
 {
+  "offline": {
+    "title": "View template package download links",
+    "header": "Inference template catalog download links",
+    "hint": "Open or copy the address on a computer with internet access, then transfer the .tar.gz file to the offline installation.",
+    "known": "The version known to this server may be older than the latest publication.",
+    "source": "Download source",
+    "hash": "Copy SHA-256",
+    "copy": "Copy download link",
+    "install": "In Settings → Version and updates, upload the package to replace the built-in catalog and keep user specs.",
+    "none": "No compatible catalog URL is known for this distribution. Obtain a package from the publisher."
+  },
+  "online": {
+    "close": "Close",
+    "browse": "Online templates",
+    "local": "Local file",
+    "importHint": "Choose an online template or import a local YAML file or a .gpuworks-catalog.tar.gz package.",
+    "search": "Search models, specs or engines",
+    "channel": "Template channel",
+    "version": "Catalog version {{version}}",
+    "import": "Import",
+    "imported": "Imported",
+    "conflict": "The user spec {{model}} / {{spec}} already exists. Replacing it changes the version used by new deployments.",
+    "replace": "Replace and import",
+    "success": "Imported {{model}} / {{spec}}",
+    "image": "Runtime image",
+    "arguments": "Launch arguments",
+    "reload": "Reload catalog"
+  },
+  "export": {
+    "actions": "Actions",
+    "title": "Export template",
+    "action": "Export",
+    "select": "Choose a spec",
+    "all": "All specs ({{count}})",
+    "download": "Download package",
+    "contents": "The package includes the selected configurations, documentation and assets. Model weights and runtime images are acquired separately.",
+    "duplicate": "Some specs share a name. Choose one by source to export it."
+  },
   "breadcrumb": { "services": "Inference Services", "templates": "Inference Templates" },
   "page": { "loading": "Loading inference templates…", "title": "Inference Templates", "loadFailed": "Failed to load inference templates: {{detail}}" },
   "organization": { "other": "Other", "title": "Model Organizations", "aria": "Model organizations" },
@@ -96,6 +134,7 @@
     "CATALOG_ARG_PASSED_THROUGH": "Spec \"{{spec}}\" of {{model_id}} passes {{flag}} {{value}}, which the platform parameter dictionary cannot read. It goes to the engine verbatim, but the deploy form and the memory estimate do not see it."
   },
   "runtime": {
+    "layout": "Deployment layout", "multiLayout": "{{replicas}} replicas · {{nodes}} nodes per replica · TP {{tp}} · PP {{pp}}", "pdLayout": "{{units}} units · {{nodes}} nodes per unit · TP {{tp}} · PP {{pp}}",
     "copy": "Copy {{field}}",
     "previewLoading": "Loading startup command…"
   },

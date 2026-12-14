@@ -135,9 +135,17 @@ var routeDocs = map[string]string{
 
 	"/api/v1/inference-templates": "推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。每行的 `master_state`（`present`/`absent`/`unregistered`）说明对应的已登记模型是否有就位文件，规则见上文「节点与部署：页码、筛选和排序」",
 
+	"/api/v1/inference-templates/channels": "列出支持的模板渠道和默认渠道。可选 `downloads` 提供本机已知的官方目录版本、下载地址和 SHA-256，查询无需外网。",
+
+	"/api/v1/inference-templates/channels/{}": "查询所选签名目录中本版本支持的模型和档位，返回渠道、版本、包摘要和导入权限。",
+
+	"/api/v1/inference-templates/channels/{}/spec": "按列表给出的 `package_digest`、`model_id` 和 `spec_name` 查看在线档位详情，包含模型说明、镜像、权重来源、API、监控和附件。",
+
 	"/api/v1/inference-templates/chips": "模板声明支持的静态加速卡目录（含规范 `key`、`display_name`、可选 `aliases`、`arch_id`）",
 
 	"/api/v1/inference-templates/chips/resolve": "只读解析自定义关注芯片（`name`、`vendor`、可选 `cc`、`arch_id`）；空查询返回各厂商自定义录入 `vendor_profiles`，否则返回目录/别名命中、跨品牌冲突、环境重复、字段校验码与全平台匹配试算",
+
+	"/api/v1/inference-templates/export": "传入 `model_id` 下载当前模型的模板包，包含说明、附件和引用的组件模型信息。可同时指定 `spec_source` 和 `spec_name` 导出单个档位，存在同名档位时必须指定。",
 
 	"/api/v1/inference-templates/export/{}": "按内容摘要导出可执行模板包",
 

@@ -62,7 +62,12 @@ func (a *apiHandlers) deleteInferenceTemplateSpec(w http.ResponseWriter, r *http
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceSpecTargetRequired, "model_id and spec are required", nil)
 		return
 	}
-	modelDeleted, err := a.d.Store.DeleteUserInferenceSpec(modelID, specName)
+	var modelDeleted bool
+	err := a.updateCatalog(func(_ *catalogChange) error {
+		var err error
+		modelDeleted, err = a.d.Store.DeleteUserInferenceSpec(modelID, specName)
+		return err
+	})
 	a.finishInferenceTemplateDelete(w, r, modelDeleted, err)
 }
 
@@ -72,7 +77,10 @@ func (a *apiHandlers) deleteInferenceTemplate(w http.ResponseWriter, r *http.Req
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceTemplateModelRequired, "model_id is required", nil)
 		return
 	}
-	a.finishInferenceTemplateDelete(w, r, true, a.d.Store.DeleteUserInferenceTemplate(modelID))
+	err := a.updateCatalog(func(_ *catalogChange) error {
+		return a.d.Store.DeleteUserInferenceTemplate(modelID)
+	})
+	a.finishInferenceTemplateDelete(w, r, true, err)
 }
 
 func (a *apiHandlers) finishInferenceTemplateDelete(w http.ResponseWriter, r *http.Request, modelDeleted bool, err error) {
@@ -88,6 +96,5 @@ func (a *apiHandlers) finishInferenceTemplateDelete(w http.ResponseWriter, r *ht
 		}
 		return
 	}
-	a.pruneUnreferencedCatalogPackages()
 	writeJSON(w, http.StatusOK, map[string]any{"deleted": true, "model_deleted": modelDeleted})
 }
