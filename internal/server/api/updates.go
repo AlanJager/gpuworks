@@ -11,7 +11,6 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -21,19 +20,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 	"gpuworks.ai/gpuworks/internal/version"
 )
-
-// An installation and the template picker share one signed index per
-// configured channel. Only explicit actions force a fresh probe.
-type channelCache struct {
-	index     distribution.CheckCache
-	catalogMu sync.Mutex
-	catalog   *onlineCatalogSnapshot
-}
-
-func (a *apiHandlers) channelCache(channel string) *channelCache {
-	entry, _ := a.channels.LoadOrStore(channel, &channelCache{})
-	return entry.(*channelCache)
-}
 
 // updatesTimeout bounds one update check or one catalog download: every
 // source is asked at once, and each answers within the client's own bounds.
@@ -46,8 +32,7 @@ const updatesTimeout = 2 * time.Minute
 // sources are asked however often this is called (distribution.CheckTTL).
 func (a *apiHandlers) prefetchUpdates(w http.ResponseWriter, _ *http.Request) {
 	if auto, _ := a.serverSettings().AutoCheckUpdates(); auto && a.d.Outside.channel().HasChannel() {
-		channel := a.channelName()
-		a.channelCache(channel).index.Prefetch(a.d.Outside.channel(), channel, updatesTimeout, a.fleetReporter())
+		a.updates.Prefetch(a.d.Outside.channel(), a.channelName(), updatesTimeout, a.fleetReporter())
 		a.refreshNotices()
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -170,11 +155,11 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 	}
 	switch {
 	case auto:
-		fetched, err, checkedAt = a.channelCache(channel).index.Probe(ctx, a.d.Outside.channel(), channel, refresh, a.fleetReporter())
+		fetched, err, checkedAt = a.updates.Probe(ctx, a.d.Outside.channel(), channel, refresh, a.fleetReporter())
 	case refresh:
-		fetched, err, checkedAt = a.channelCache(channel).index.Probe(ctx, a.d.Outside.channel(), channel, true, nil)
+		fetched, err, checkedAt = a.updates.Probe(ctx, a.d.Outside.channel(), channel, true, nil)
 	default:
-		fetched, err, checkedAt, _ = a.channelCache(channel).index.Cached(channel)
+		fetched, err, checkedAt, _ = a.updates.Cached(channel)
 	}
 	status.CheckedAt = checkedAt
 	if err == nil && fetched == nil {

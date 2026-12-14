@@ -333,6 +333,8 @@ type apiHandlers struct {
 	// Another writer must not collect files between publication and commit.
 	catalogWrite sync.Mutex
 
+	onlineCatalogs sync.Map // known template channel -> *onlineCatalogCache
+
 	sessionPolicy        auth.SessionPolicy
 	loginThrottle        loginThrottle
 	d                    Deps
@@ -347,7 +349,7 @@ type apiHandlers struct {
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex
 	upgradeProgress      dto.ServerUpgradeProgress
-	channels             sync.Map // configured channel name -> *channelCache
+	updates              distribution.CheckCache
 	templateUpdate       templateUpdateCheck
 	// mux is the router the handlers are mounted on, for the assistant's
 	// in-process reads (ai_reader.go).

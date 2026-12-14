@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"net/http"
 	"path"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 
@@ -39,10 +40,7 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	// This endpoint must work on the first boot of an air-gapped server.
 	choices := dto.TemplateChannels{Channels: distribution.Channels, DefaultChannel: selected}
 	for _, channel := range choices.Channels {
-		var publication *distribution.TemplateCatalog
-		if fetched, err, _, ok := a.channelCache(channel).index.TryCached(channel); ok && err == nil && fetched != nil {
-			publication = fetched.Index.TemplateCatalog
-		}
+		publication := a.knownTemplatePublication(channel)
 		catalog, urls := a.d.Outside.channel().TemplateDownload(channel, publication)
 		if len(urls) > 0 && catalog.SchemaVersion <= inferencecatalog.PackageSchemaVersion {
 			choices.Downloads = append(choices.Downloads, dto.TemplateDownload{Channel: channel, Version: catalog.Version, SHA256: catalog.SHA256, URLs: urls})
@@ -52,15 +50,44 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, choices)
 }
 
-// Only the last verified archive of each known channel is retained.
-// SelectSpec copies its selection before normalizing it for import.
-type onlineCatalogSnapshot struct {
+// Browsing is an explicit request. Its index must not advance the system
+// update clock or suppress the next automatic check's fleet report.
+type onlineCatalogCache struct {
+	index distribution.CheckCache
+	slot  chan struct{}
+	last  *onlineCatalogResult
+}
+
+func (a *apiHandlers) templateChannel(channel string) *onlineCatalogCache {
+	entry, _ := a.onlineCatalogs.LoadOrStore(channel, &onlineCatalogCache{slot: make(chan struct{}, 1)})
+	return entry.(*onlineCatalogCache)
+}
+
+// Offline links can use the latest local observation from either path.
+// Neither a probe nor an in-flight download should delay this endpoint.
+func (a *apiHandlers) knownTemplatePublication(channel string) *distribution.TemplateCatalog {
+	fetched, err, at, _ := a.templateChannel(channel).index.TryCached(channel)
+	if update, updateErr, checked, ok := a.updates.TryCached(channel); ok && checked.After(at) {
+		fetched, err = update, updateErr
+	}
+	if err != nil || fetched == nil {
+		return nil
+	}
+	return fetched.Index.TemplateCatalog
+}
+
+// Each channel retains one immutable result. A different signed publication
+// immediately supersedes both successful downloads and previous failures.
+type onlineCatalogResult struct {
 	publication distribution.TemplateCatalog
 	archive     inferencecatalog.Archive
 	list        dto.OnlineTemplateList
+	failedAt    time.Time
+	downloadErr error
+	parseErr    error
 }
 
-func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, expected string) *onlineCatalogSnapshot {
+func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, expected string) *onlineCatalogResult {
 	channel := chi.URLParam(r, "channel")
 	if !distribution.KnownChannel(channel) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, "unknown template channel", map[string]any{"channel": channel})
@@ -72,11 +99,16 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
 	defer cancel()
 
-	// Serialize the download and validation per channel. Reading the local
-	// download links never waits on this lock, even on an offline server.
-	cache := a.channelCache(channel)
-	cache.catalogMu.Lock()
-	defer cache.catalogMu.Unlock()
+	// A waiting reader can abandon its request without cancelling another
+	// reader's download. Imports always recheck the signature and digest.
+	cache := a.templateChannel(channel)
+	select {
+	case cache.slot <- struct{}{}:
+		defer func() { <-cache.slot }()
+	case <-ctx.Done():
+		writeProductError(w, http.StatusGatewayTimeout, ErrorUpdateSourcesUnavailable, ctx.Err().Error(), map[string]any{"detail": ctx.Err().Error()})
+		return nil
+	}
 	fetched, err, _ := cache.index.Probe(ctx, a.d.Outside.channel(), channel, r.Method == http.MethodPost, nil)
 	if err != nil {
 		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, "no distribution source served a valid index", map[string]any{"detail": err.Error()})
@@ -96,18 +128,46 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 			map[string]any{"schema_version": publication.SchemaVersion, "supported": inferencecatalog.PackageSchemaVersion})
 		return nil
 	}
-	if cache.catalog != nil && cache.catalog.publication == *publication {
-		return cache.catalog
-	}
-	raw, ok := a.channelFile(ctx, w, fetched, publication.File)
-	if !ok {
+	result := cache.load(ctx, a.d.Outside.channel(), fetched)
+	if result.downloadErr != nil {
+		writeDownloadFailed(w, publication.File, result.downloadErr)
 		return nil
 	}
-	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(raw))
+	if result.parseErr != nil {
+		writeOfficialCatalogRejected(w, result.parseErr)
+		return nil
+	}
+	return result
+}
+
+// The caller holds the channel slot. Failed downloads and invalid archives
+// use the same retry interval as failed index checks.
+func (c *onlineCatalogCache) load(ctx context.Context, client *distribution.Client, fetched *distribution.Fetched) *onlineCatalogResult {
+	publication := *fetched.Index.TemplateCatalog
+	if last := c.last; last != nil && last.publication == publication &&
+		(last.failedAt.IsZero() || time.Since(last.failedAt) < distribution.FailedCheckTTL) {
+		return last
+	}
+	result := &onlineCatalogResult{publication: publication}
+	raw, _, err := client.ReadFile(ctx, fetched, publication.File)
 	if err != nil {
-		writeOfficialCatalogRejected(w, err)
-		return nil
+		result.downloadErr = err
+	} else {
+		result.archive, _, result.parseErr = inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(raw))
 	}
+	if result.downloadErr != nil || result.parseErr != nil {
+		result.failedAt = time.Now().UTC()
+	} else {
+		result.list = onlineTemplateList(result.archive)
+	}
+	// A cancelled client says nothing about the publication.
+	if ctx.Err() == nil {
+		c.last = result
+	}
+	return result
+}
+
+func onlineTemplateList(archive inferencecatalog.Archive) dto.OnlineTemplateList {
 	var items []dto.OnlineTemplateSpec
 	for _, model := range archive.Package.Catalog.Models {
 		for _, spec := range model.Specs {
@@ -117,8 +177,7 @@ func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, 
 			})
 		}
 	}
-	cache.catalog = &onlineCatalogSnapshot{publication: *publication, archive: archive, list: dto.NewList(items)}
-	return cache.catalog
+	return dto.NewList(items)
 }
 
 func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request) {

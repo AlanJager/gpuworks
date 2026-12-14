@@ -2,9 +2,11 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -182,7 +184,7 @@ func TestTemplateChannelListingsReuseCachedIndexAndRequireAvailableStorage(t *te
 	h := emptyTemplateLibrary(t)
 	h.d.Outside = source.sources()
 	h.d.Server = StaticServerSettings{Channel: "retired"}
-	if _, err, _ := h.channelCache("nightly").index.Probe(t.Context(), h.d.Outside.Channel, "nightly", true, nil); err != nil {
+	if _, err, _ := h.updates.Probe(t.Context(), h.d.Outside.Channel, "nightly", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := len(source.requested())
@@ -280,5 +282,142 @@ func TestTemplateArchiveRejectsMissingOrUnreadableComponentModels(t *testing.T) 
 	}
 	if snapshot, err := h.collectTemplateExport(row); err == nil || snapshot != nil || !strings.Contains(err.Error(), "no such table") {
 		t.Fatalf("unreadable catalog: %v", err)
+	}
+}
+
+func TestTemplateBrowsingKeepsUpdateChecksIndependent(t *testing.T) {
+	// Use the same built-in source and fleet as the automatic update tests.
+	raw, digest := templateUpdateFixture(t)
+	for _, mode := range []string{"automatic", "manual"} {
+		t.Run(mode, func(t *testing.T) {
+			server := &autoCheckServer{StaticServerSettings: StaticServerSettings{Channel: "nightly"}, manual: mode == "manual", id: "0123456789abcdef"}
+			run, source := reportingRun(t, server)
+			source.publishTemplateCatalog(raw, digest, inferencecatalog.PackageSchemaVersion)
+			_, member := roleTestToken(t, run.store, "member")
+			const path = "/api/v1/inference-templates/channels/nightly"
+			code, _ := callRouter(t, run.router, member, "GET", path, "")
+			if code != 200 || countRequests(source, "nightly/index.json") != 1 || source.queryLog()[0] != "" {
+				t.Fatalf("member browse %d, unexpected source checks: %v", code, source.requested())
+			}
+			status := getUpdateStatus(t, run)
+			if server.manual {
+				if !status.CheckedAt.IsZero() || len(status.Sources) != 0 || countRequests(source, "nightly/index.json") != 1 {
+					t.Fatal("browsing supplied a manual update result")
+				}
+				return
+			}
+			if countRequests(source, "nightly/index.json") != 2 {
+				t.Fatal("browsing suppressed the automatic update check")
+			}
+			for i, file := range source.requested() {
+				if file == "nightly/index.json" && i > 0 {
+					report, err := url.ParseQuery(source.queryLog()[i])
+					if err != nil || report.Get("id") != server.id || !report.Has("nodes") {
+						t.Fatal("automatic update lost the fleet report")
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestTemplatePackageFailuresAreThrottled(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		status int
+		code   string
+	}{
+		{"download", 502, ErrorUpdateDownloadFailed},
+		{"parse", 400, ErrorOfficialCatalogNeedsNewerServer},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := newImageManifestRun(t)
+			source := newTestChannel(t)
+			digest := strings.Repeat("ab", 32)
+			source.publishTemplateCatalogAs([]byte("bad archive"), digest, inferencecatalog.PackageSchemaVersion, "2026-10-20.abababab")
+			if tc.code == ErrorUpdateDownloadFailed {
+				source.fail(source.templatePath, 503)
+			}
+			run.useChannel(source)
+			const path = "/api/v1/inference-templates/channels/nightly"
+			check := func(endpoint string) {
+				t.Helper()
+				rec := run.do("GET", endpoint, "", "")
+				if rec.Code != tc.status || !strings.Contains(rec.Body.String(), tc.code) {
+					t.Fatalf("unexpected response %d %.180s", rec.Code, rec.Body.String())
+				}
+			}
+			check(path)
+			attempts := countRequests(source, source.templatePath)
+			check(path)
+			check(path + "/spec?model_id=org/model&spec_name=general&package_digest=" + digest)
+			if attempts == 0 || countRequests(source, source.templatePath) != attempts || countRequests(source, "nightly/index.json") != 1 {
+				t.Fatalf("retried within the failure window: %v", source.requested())
+			}
+		})
+	}
+}
+
+func TestOnlineCatalogFailureRecovery(t *testing.T) {
+	source := newTestChannel(t)
+	raw, digest := templateUpdateFixture(t)
+	source.publishTemplateCatalog(raw, digest, inferencecatalog.PackageSchemaVersion)
+	client := source.sources().channel()
+	fetch := func() *distribution.Fetched {
+		t.Helper()
+		fetched, err := client.FetchIndex(t.Context(), "nightly")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return fetched
+	}
+	valid := fetch()
+	var cache onlineCatalogCache
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	if got := cache.load(ctx, client, valid); !errors.Is(got.downloadErr, context.Canceled) || cache.last != nil {
+		t.Fatal("a cancelled download must not start the retry interval")
+	}
+	source.fail(source.templatePath, 503)
+	first := cache.load(t.Context(), client, valid)
+	if first.downloadErr == nil || first.failedAt.IsZero() {
+		t.Fatal("unavailable archive did not start the retry interval")
+	}
+	source.fail(source.templatePath, 0)
+	if got := cache.load(t.Context(), client, fetch()); got != first {
+		t.Fatal("another probe of the same publication retried too early")
+	}
+	first.failedAt = first.failedAt.Add(-distribution.FailedCheckTTL)
+	if got := cache.load(t.Context(), client, valid); got.list.Total != 1 {
+		t.Fatal("archive was not retried after backoff")
+	}
+
+	// A new signed publication must be usable even inside the previous
+	// publication's retry interval.
+	source.publishTemplateCatalogAs([]byte("invalid package"), strings.Repeat("ab", 32), inferencecatalog.PackageSchemaVersion, "2026-10-20.abababab")
+	if got := cache.load(t.Context(), client, fetch()); got.parseErr == nil || got.failedAt.IsZero() {
+		t.Fatal("invalid archive did not start the retry interval")
+	}
+	source.publishTemplateCatalog(raw, digest, inferencecatalog.PackageSchemaVersion)
+	if got := cache.load(t.Context(), client, fetch()); got.list.Total != 1 {
+		t.Fatal("failure for a previous publication blocked its replacement")
+	}
+}
+
+func TestOnlineCatalogCancelledWaiter(t *testing.T) {
+	h := emptyTemplateLibrary(t)
+	source := newTestChannel(t)
+	h.d.Outside = source.sources()
+	router := chi.NewRouter()
+	h.onlineTemplateRoutes(router)
+	cache := h.templateChannel("nightly")
+	cache.slot <- struct{}{}
+	defer func() { <-cache.slot }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequestWithContext(ctx, "GET", "/inference-templates/channels/nightly", nil))
+	if rec.Code != 504 || len(source.requested()) != 0 || cache.last != nil {
+		t.Fatalf("cancelled waiter status %d, requests %v", rec.Code, source.requested())
 	}
 }

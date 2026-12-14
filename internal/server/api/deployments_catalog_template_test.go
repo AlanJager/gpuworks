@@ -245,6 +245,12 @@ func TestCatalogTemplateAttachmentRequiresTemplateManagement(t *testing.T) {
 	if code != http.StatusOK || json.Unmarshal([]byte(body), &out) != nil || string(out.Package) != "package" {
 		t.Fatalf("admin export %d", code)
 	}
+	// Pin the public key and the padded base64 encoding independently of
+	// the Go field tag used to decode the response above.
+	var wire map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(body), &wire); err != nil || string(wire["package_base64"]) != `"cGFja2FnZQ=="` {
+		t.Fatalf("attachment wire value = %s, error = %v", wire["package_base64"], err)
+	}
 }
 
 func TestCatalogTemplateChecksPackageAfterSnapshotChanges(t *testing.T) {
