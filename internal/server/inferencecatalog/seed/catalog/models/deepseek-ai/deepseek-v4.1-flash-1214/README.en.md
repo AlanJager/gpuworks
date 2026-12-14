@@ -35,14 +35,14 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 | B300 × 2 · vLLM 0.34 | 210 tok/s | 1,571 tok/s | **3,360 tok/s** | 17.0 ms |
 | B300 × 4 · SGLang + DSpark | **294 tok/s** | 1,570 tok/s | 2,889 tok/s | 19.8 ms |
 | H200 × 4 · vLLM 0.34 | 137 tok/s | 1,174 tok/s | 2,756 tok/s | 20.7 ms |
-| RTX PRO 6000 × 4 · SGLang | 94 tok/s | — | — | — |
+| RTX PRO 6000 × 4 · SGLang (two PIX pairs) | 90 tok/s | 494 tok/s | 1,025 tok/s | 56.6 ms |
 
 **4K random input, 64 streams**: total throughput 35,257 tok/s on B300 × 2 vLLM, 27,456 tok/s on B300 × 4 SGLang, 23,333 tok/s on H200 × 4 vLLM.
 
 - KV capacity: 51.2M tokens on B300 × 2 vLLM (48.9 concurrent 1M requests); 47.7M on B300 × 4 SGLang; 13.6M on H200 × 4 vLLM.
 - Start to ready: about 13 minutes for B300 × 4 SGLang, 17 minutes for B300 × 2 vLLM, 30 minutes for H200 × 4 vLLM (compilation is slower under udocker), 13 minutes for RTX PRO 6000. The vLLM recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
 - Choosing: on Blackwell, two-GPU vLLM has the better prefill and high-concurrency throughput, and four-GPU SGLang with DSpark is fastest for a single stream. On Hopper, use vLLM.
-- The RTX PRO 6000 recipe targets a single user or low concurrency: only single-stream numbers are given here, because concurrent throughput was low on both test machines and is not representative.
+- RTX PRO 6000 concurrent throughput depends on the GPU interconnect topology: the table comes from a machine whose four GPUs sit in pairs behind the same PCIe switch (`nvidia-smi topo -m` shows PIX). On machines where each GPU connects to the CPU directly (NODE) or across sockets (SYS), 16 streams reached only about 190–220 tok/s. Check the topology when choosing a machine.
 
 ## Features
 
