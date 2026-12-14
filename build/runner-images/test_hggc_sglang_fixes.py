@@ -93,9 +93,21 @@ class LogitsProcessor:
             self.config, "final_logit_softcapping", None
         )
 
+    def _get_logits(self, hidden_states, lm_head, logits_metadata, embedding_bias=None, lora_batch_layout=None, logits_buffer=None):
+        with get_forward().scoped(lora_batch_layout=lora_batch_layout):
+            logits = self._compute_lm_head(
+                hidden_states, lm_head, embedding_bias, out=logits_buffer
+            )
+        return logits
+
     def _compute_lm_head(self, hidden_states, lm_head, embedding_bias=None):
         if hasattr(lm_head, "weight"):
-            logits = hidden_states
+            if use_mm_out_dtype and (
+                self.use_fp32_lm_head or self.use_fp32_lm_head_output
+            ):
+                logits = hidden_states
+            else:
+                logits = hidden_states
         else:
             if self.use_fp32_lm_head:
                 logits = hidden_states
@@ -139,14 +151,17 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertIn("[GPUWORKS-HGGC-FIX1]", engram)
             self.assertIn("_hggc_available_host_mem_bytes", engram)
             self.assertIn("_hggc_register_host_table", engram)
-            self.assertIn("[GPUWORKS-HGGC-FIX2A]", dsv4)
+            self.assertIn("[GPUWORKS-HGGC-V4-NORM]", dsv4)
             self.assertIn("is_decode_or_idle", dsv4)
+            self.assertIn("is_target_verify", dsv4)
             self.assertIn("get_parallel()", dsv4)
             self.assertNotIn("get_tensor_model_parallel_group", dsv4)
             self.assertIn("torch.distributed.broadcast", dsv4)
-            self.assertIn("[GPUWORKS-HGGC-FULL-LOGITS]", lp)
+            self.assertIn("[GPUWORKS-HGGC-V4-LOGITS]", lp)
+            self.assertIn("SGLANG_LOGITS_SYNC_HIDDEN", lp)
             self.assertIn("SGLANG_DISABLE_MULTIMEM_LOGITS_AG", lp)
             self.assertIn("SGLANG_FORCE_FP32_LM_HEAD", lp)
+            self.assertIn("_force_true_fp32_lm_head_057", lp)
             self.assertNotIn("_shard_std_guard_057", lp)
             self.assertNotIn("69086,23951,32223,123,124,125", lp)
             # Re-run to verify idempotency

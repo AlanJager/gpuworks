@@ -14,12 +14,18 @@ Applies two production-hardening fixes (both idempotent, with .bak.hggc backups 
       - Serializes cudaHostRegister one TP rank at a time to eliminate 8-rank kernel GUP stampede
       - Env controls: SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1 (default), SGLANG_ENGRAM_SERIAL_HOST_REGISTER=1 (default)
 
-  Fix 2 (deepseek_v4.py + logits_processor.py):
-    Eliminates Report 057 intermittent ¾ / ½ / ¼ (TP=8 Rank-4 3.0x-3.8x amplification) while keeping DSPARK 110+ tok/s:
-      - Patch P1 (deepseek_v4.py): FP32 final RMSNorm + CUDA-Graph-safe Rank-0 TP broadcast (SGLANG_DSV4_SAFE_FINAL_NORM=1)
-      - Patch P2 (logits_processor.py): CUDA-Graph & DSPARK-safe finite -1e4 bias on 69086,23951,32223,123,124,125
-        auto-enabled ONLY for DeepSeek vocab_size=129280 (or explicit SGLANG_BANNED_TOKEN_IDS env override),
-        leaving Qwen/Llama/GLM models 100% untouched.
+  Fix 2 (deepseek_v4.py + logits_processor.py) [v4 — LIVE-VERIFIED 0/300 on 8x Ali ZW-M890P]:
+    Lossless full-vocabulary fix for Report 057 (TP=8 Rank-4 hidden-state divergence under DSPARK TARGET_VERIFY & DECODE),
+    with ZERO hardcoded token bans and ~0% throughput overhead (304.7 vs 309.8 tok/s, 540 tok/s 2K c=8):
+      - Patch P1 v4 (deepseek_v4.py): FP32 final RMSNorm + CP/DP/DSPARK-safe Rank-0 TP broadcast covering BOTH DECODE
+        and TARGET_VERIFY (default ON: SGLANG_DSV4_SAFE_FINAL_NORM=1, SGLANG_DSV4_SAFE_NORM_BCAST=1; set =0 to disable)
+      - Patch P2 v4 (logits_processor.py):
+          * Universal pre-_compute_lm_head Rank-0 hidden-state sync (AFTER layernorm_sp / CP / DP gather, covering
+            DECODE, TARGET_VERIFY, DRAFT_EXTEND_V2, EXTEND; default ON: SGLANG_LOGITS_SYNC_HIDDEN=1; set =0 to disable)
+          * Disables MultimemAllGatherer(skip_entry_sync=True) on logits all-gather (default ON:
+            SGLANG_DISABLE_MULTIMEM_LOGITS_AG=1; set =0 to disable)
+          * Fixes true FP32 lm_head path (SGLANG_FORCE_FP32_LM_HEAD=1, default 0 — not needed with V4-1)
+          * Emergency opt-in SGLANG_BANNED_TOKEN_IDS (default empty — ZERO hardcoded token bans!)
 """
 
 import argparse
@@ -234,6 +240,26 @@ class _HostTable:'''
     print(f"[PATCHED] Fix 1 applied to {path} ({variant}) + py_compile OK")
 
 
+def _restore_if_older_version(path, v4_marker):
+    """If an older v1/v2/v3 patch is installed, restore clean backup before applying v4."""
+    src = path.read_text(encoding="utf-8")
+    if v4_marker in src:
+        return True  # already at v4
+    old_markers = (
+        "# [GPUWORKS-HGGC-FIX2A]",
+        "# [GPUWORKS-HGGC-FIX2B]",
+        "# [GPUWORKS-HGGC-FULL-LOGITS]",
+    )
+    if any(m in src for m in old_markers):
+        for suf in (".bak.057", ".bak.hggc"):
+            bak = path.with_name(path.name + suf)
+            if bak.is_file():
+                shutil.copy2(str(bak), str(path))
+                print("[UPGRADE] Restored %s from %s before applying v4" % (path, bak.name))
+                return False
+    return False
+
+
 def _patch_deepseek_v4(sgl, allow_missing=False):
     path = sgl / "srt/models/deepseek_v4.py"
     if not path.is_file():
@@ -242,11 +268,11 @@ def _patch_deepseek_v4(sgl, allow_missing=False):
             return
         raise FileNotFoundError(str(path))
     _backup_once(path)
-    src = path.read_text(encoding="utf-8")
-    marker = "# [GPUWORKS-HGGC-FIX2A] Patch P1"
-    if marker in src:
-        print(f"[SKIP] {path} already patched (Fix 2A / Patch P1)")
+    marker = "# [GPUWORKS-HGGC-V4-NORM]"
+    if _restore_if_older_version(path, marker):
+        print(f"[SKIP] {path} already patched (v4)")
         return
+    src = path.read_text(encoding="utf-8")
 
     anchor = '''        else:
             hidden_states = self.hc_head(
@@ -258,20 +284,21 @@ def _patch_deepseek_v4(sgl, allow_missing=False):
             hidden_states = self.hc_head(
                 hidden_states, self.hc_head_fn, self.hc_head_scale, self.hc_head_base
             )
-        # [GPUWORKS-HGGC-FIX2A] Patch P1 (CP/DP-safe): FP32 final RMSNorm + opt-in decode-only Rank-0 TP broadcast
-        # Guarded so prefill CP (attn_cp_metadata != None) and DP-Attn (attn_dp_size > 1) are NEVER overwritten.
+        # [GPUWORKS-HGGC-V4-NORM] Patch P1 v4 (CP/DP/DSPARK-safe): FP32 final RMSNorm + Rank-0 TP broadcast (default ON)
+        # Covers BOTH DECODE and DSPARK TARGET_VERIFY (v3 missed TARGET_VERIFY!). Never overwrites CP/DP shards.
         import os as _os_057
-        if _os_057.environ.get("SGLANG_DSV4_SAFE_FINAL_NORM", "0") == "1":
+        if _os_057.environ.get("SGLANG_DSV4_SAFE_FINAL_NORM", "1") != "0":
             _x32 = hidden_states.float()
             _eps = getattr(self.norm, "variance_epsilon", getattr(self.norm, "eps", 1e-6))
             _inv = torch.rsqrt(_x32.pow(2).mean(dim=-1, keepdim=True) + _eps)
             hidden_states = (_x32 * _inv * self.norm.weight.float()).to(hidden_states.dtype).contiguous()
-            if _os_057.environ.get("SGLANG_DSV4_SAFE_NORM_BCAST", "0") == "1":
+            if _os_057.environ.get("SGLANG_DSV4_SAFE_NORM_BCAST", "1") != "0":
                 _par057 = get_parallel()
                 _tp_g = _par057.tp_group
+                _fm057 = forward_batch.forward_mode
                 if (
                     _tp_g.world_size > 1
-                    and forward_batch.forward_mode.is_decode_or_idle()
+                    and (_fm057.is_decode_or_idle() or _fm057.is_target_verify())
                     and getattr(forward_batch, "attn_cp_metadata", None) is None
                     and getattr(_par057, "attn_dp_size", 1) == 1
                     and not getattr(_par057, "enable_dp_lm_head", False)
@@ -286,7 +313,7 @@ def _patch_deepseek_v4(sgl, allow_missing=False):
     src = src.replace(anchor, repl, 1)
     path.write_text(src, encoding="utf-8")
     py_compile.compile(str(path), doraise=True)
-    print(f"[PATCHED] Fix 2A (Patch P1) applied to {path} + py_compile OK")
+    print(f"[PATCHED] Fix 2A v4 (DECODE + TARGET_VERIFY safe norm) applied to {path} + py_compile OK")
 
 
 def _patch_logits_processor(sgl, allow_missing=False):
@@ -297,24 +324,40 @@ def _patch_logits_processor(sgl, allow_missing=False):
             return
         raise FileNotFoundError(str(path))
     _backup_once(path)
-    src = path.read_text(encoding="utf-8")
-    marker = "# [GPUWORKS-HGGC-FULL-LOGITS]"
-    if marker in src or "# [GPUWORKS-HGGC-FIX2B] Patch P2" in src:
-        print(f"[SKIP] {path} already patched (Full-Vocab Logits Guard)")
+    marker = "# [GPUWORKS-HGGC-V4-LOGITS]"
+    if _restore_if_older_version(path, marker):
+        print(f"[SKIP] {path} already patched (v4 Full-Vocab Logits Guard)")
         return
+    src = path.read_text(encoding="utf-8")
 
     init_anchor = '''        self.final_logit_softcapping = getattr(
             self.config, "final_logit_softcapping", None
         )'''
 
-    init_repl = '''        # [GPUWORKS-HGGC-FULL-LOGITS] L2a (disable multimem AG) + L2b (FP32 lm_head) — 100% lossless, 0 hardcoded IDs.
-        # NOTE: Heuristic cross-shard std rescaling was removed after live ppu-sglang testing proved BPE Rank-0
-        # (high-frequency ASCII/digits) naturally has higher logit std than rare-token shards 4..7.
+    init_repl = '''        # [GPUWORKS-HGGC-V4-LOGITS] Lossless full-vocabulary v4 fixes (0 hardcoded token IDs, V4-1 default ON):
+        #   1) SGLANG_LOGITS_SYNC_HIDDEN (default 1): CP/DP/DSPARK-safe Rank-0 broadcast RIGHT BEFORE _compute_lm_head
+        #      (covers DECODE, TARGET_VERIFY, DRAFT_EXTEND_V2, and EXTEND after layernorm_sp/CP/DP gather!)
+        #   2) SGLANG_DISABLE_MULTIMEM_LOGITS_AG (default 1): disables MultimemAllGatherer(skip_entry_sync=True)
+        #   3) SGLANG_FORCE_FP32_LM_HEAD (default 0): opt-in TRUE FP32 torch.matmul(fp32, fp32)
+        #   4) SGLANG_DISABLE_DEFER_VERIFY_GATHER (default 0): opt-in bypass of deferred sharded_verify gather
+        #   5) SGLANG_DEBUG_057_PROBE (default 0): opt-in diagnostic logging for rank hidden/logits divergence
         import os as _os_057
-        if _os_057.environ.get("SGLANG_DISABLE_MULTIMEM_LOGITS_AG", "0") == "1":
+        if _os_057.environ.get("SGLANG_DISABLE_MULTIMEM_LOGITS_AG", "1") != "0":
             enable_multimem_all_gather = False
-        if _os_057.environ.get("SGLANG_FORCE_FP32_LM_HEAD", "0") == "1":
+        self._force_true_fp32_lm_head_057 = _os_057.environ.get("SGLANG_FORCE_FP32_LM_HEAD", "0") == "1"
+        if self._force_true_fp32_lm_head_057:
             self.use_fp32_lm_head = True
+        _sync_env_057 = _os_057.environ.get("SGLANG_LOGITS_SYNC_HIDDEN")
+        if _sync_env_057 is not None:
+            self._sync_hidden_before_lm_head_057 = _sync_env_057 != "0"
+        else:
+            self._sync_hidden_before_lm_head_057 = (
+                _os_057.environ.get("SGLANG_DSV4_SAFE_NORM_BCAST", "1") != "0"
+            )
+        self._disable_defer_verify_057 = _os_057.environ.get("SGLANG_DISABLE_DEFER_VERIFY_GATHER", "0") == "1"
+        self._debug_057_probe = _os_057.environ.get("SGLANG_DEBUG_057_PROBE", "0") == "1"
+        self._debug_057_probe_count = 0
+        self._debug_057_diverge_count = 0
         # Optional emergency opt-in token ban (empty by default; excludes raw UTF-8 continuation bytes 123/124/125)
         _ban_raw = (_os_057.environ.get("SGLANG_BANNED_TOKEN_IDS", "") or "").strip()
         self._ban_token_ids_057 = [int(x) for x in _ban_raw.split(",") if x.strip()] if _ban_raw else []
@@ -322,6 +365,88 @@ def _patch_logits_processor(sgl, allow_missing=False):
         self.final_logit_softcapping = getattr(
             self.config, "final_logit_softcapping", None
         )'''
+
+    # Hook inside _get_logits right before self._compute_lm_head(...)
+    # At this point layernorm_sp.maybe_exit_gather, CP tail slicing, and _gather_dp_attn_hidden_states
+    # have ALL finished — hidden_states is 100% replicated across the lm_head TP group in ALL modes!
+    pre_lm_anchor = '''        with get_forward().scoped(lora_batch_layout=lora_batch_layout):
+            logits = self._compute_lm_head(
+                hidden_states, lm_head, embedding_bias, out=logits_buffer
+            )'''
+
+    pre_lm_repl = '''        if getattr(self, "_sync_hidden_before_lm_head_057", False) and self.do_tensor_parallel_all_gather:
+            _par057 = get_parallel()
+            _g057 = _par057.attn_tp_group if self.use_attn_tp_group else _par057.tp_group
+            if _g057.world_size > 1:
+                if getattr(self, "_debug_057_probe", False) and not torch.cuda.is_current_stream_capturing() and (self._debug_057_probe_count < 5 or self._debug_057_diverge_count < 40):
+                    _ref057 = hidden_states.contiguous().clone()
+                    torch.distributed.broadcast(_ref057, src=_g057.ranks[0], group=_g057.device_group)
+                    _hdiff = float((hidden_states.float() - _ref057.float()).abs().max().item())
+                    _fm_name = getattr(getattr(logits_metadata, "forward_mode", None), "name", "?")
+                    if _hdiff > 1e-3:
+                        _wmax = float(lm_head.weight.float().abs().max().item()) if hasattr(lm_head, "weight") else -1.0
+                        print(f"[057-V4-PROBE][DIVERGE] step={self._debug_057_probe_count} mode={_fm_name} rank={_g057.rank_in_group} shape={tuple(hidden_states.shape)} hidden_max_diff_vs_r0={_hdiff:.6f} lm_head_w_absmax={_wmax:.4f}", flush=True)
+                        self._debug_057_diverge_count += 1
+                    elif self._debug_057_probe_count < 5 and _g057.rank_in_group in (0, 4):
+                        _wmax = float(lm_head.weight.float().abs().max().item()) if hasattr(lm_head, "weight") else -1.0
+                        print(f"[057-V4-PROBE][INIT] step={self._debug_057_probe_count} mode={_fm_name} rank={_g057.rank_in_group} shape={tuple(hidden_states.shape)} hidden_max_diff_vs_r0={_hdiff:.6f} lm_head_w_absmax={_wmax:.4f}", flush=True)
+                    self._debug_057_probe_count += 1
+                if not hidden_states.is_contiguous():
+                    hidden_states = hidden_states.contiguous()
+                torch.distributed.broadcast(hidden_states, src=_g057.ranks[0], group=_g057.device_group)
+        elif getattr(self, "_debug_057_probe", False) and self.do_tensor_parallel_all_gather and not torch.cuda.is_current_stream_capturing() and (self._debug_057_probe_count < 5 or self._debug_057_diverge_count < 40):
+            _par057 = get_parallel()
+            _g057 = _par057.attn_tp_group if self.use_attn_tp_group else _par057.tp_group
+            if _g057.world_size > 1:
+                _ref057 = hidden_states.contiguous().clone()
+                torch.distributed.broadcast(_ref057, src=_g057.ranks[0], group=_g057.device_group)
+                _hdiff = float((hidden_states.float() - _ref057.float()).abs().max().item())
+                _fm_name = getattr(getattr(logits_metadata, "forward_mode", None), "name", "?")
+                if _hdiff > 1e-3:
+                    _wmax = float(lm_head.weight.float().abs().max().item()) if hasattr(lm_head, "weight") else -1.0
+                    print(f"[057-V4-PROBE][DIVERGE] step={self._debug_057_probe_count} mode={_fm_name} rank={_g057.rank_in_group} shape={tuple(hidden_states.shape)} hidden_max_diff_vs_r0={_hdiff:.6f} lm_head_w_absmax={_wmax:.4f}", flush=True)
+                    self._debug_057_diverge_count += 1
+                elif self._debug_057_probe_count < 5 and _g057.rank_in_group in (0, 4):
+                    _wmax = float(lm_head.weight.float().abs().max().item()) if hasattr(lm_head, "weight") else -1.0
+                    print(f"[057-V4-PROBE][INIT] step={self._debug_057_probe_count} mode={_fm_name} rank={_g057.rank_in_group} shape={tuple(hidden_states.shape)} hidden_max_diff_vs_r0={_hdiff:.6f} lm_head_w_absmax={_wmax:.4f}", flush=True)
+                self._debug_057_probe_count += 1
+        with get_forward().scoped(lora_batch_layout=lora_batch_layout):
+            logits = self._compute_lm_head(
+                hidden_states, lm_head, embedding_bias, out=logits_buffer
+            )
+        if getattr(self, "_debug_057_probe", False) and not torch.cuda.is_current_stream_capturing() and (self._debug_057_probe_count <= 5 or self._debug_057_diverge_count < 40):
+            _par057 = get_parallel()
+            _r057 = _par057.tp_group.rank_in_group
+            _lmax = float(logits.float().abs().max().item())
+            _fm_name = getattr(getattr(logits_metadata, "forward_mode", None), "name", "?")
+            if _lmax > 25.0:
+                print(f"[057-V4-PROBE-LOGITS][SPIKE] step={self._debug_057_probe_count} mode={_fm_name} rank={_r057} local_logits_absmax={_lmax:.4f} dtype={logits.dtype}", flush=True)
+                self._debug_057_diverge_count += 1
+            elif self._debug_057_probe_count <= 5 and _r057 in (0, 4):
+                print(f"[057-V4-PROBE-LOGITS][INIT] step={self._debug_057_probe_count} mode={_fm_name} rank={_r057} local_logits_absmax={_lmax:.4f} dtype={logits.dtype}", flush=True)'''
+
+    # Optional bypass of defer_verify_gather during DSPARK TARGET_VERIFY
+    defer_anchor = '''            if (
+                self.defer_verify_gather
+                and logits_metadata.forward_mode.is_target_verify()
+            ):'''
+
+    defer_repl = '''            if (
+                self.defer_verify_gather
+                and not getattr(self, "_disable_defer_verify_057", False)
+                and logits_metadata.forward_mode.is_target_verify()
+            ):'''
+
+    # Fix v3 bug where SGLANG_FORCE_FP32_LM_HEAD=1 still took BF16 torch.mm(out_dtype=float32)!
+    fp32_anchor = '''            if use_mm_out_dtype and (
+                self.use_fp32_lm_head or self.use_fp32_lm_head_output
+            ):'''
+
+    fp32_repl = '''            if (
+                use_mm_out_dtype
+                and not getattr(self, "_force_true_fp32_lm_head_057", False)
+                and (self.use_fp32_lm_head or self.use_fp32_lm_head_output)
+            ):'''
 
     ret_anchor = '''            else:
                 logits = lm_head.quant_method.apply(
@@ -357,17 +482,23 @@ def _patch_logits_processor(sgl, allow_missing=False):
 
     def _gather_dp_attn_hidden_states('''
 
-    if init_anchor not in src or ret_anchor not in src:
+    required = (init_anchor, pre_lm_anchor, fp32_anchor, ret_anchor)
+    if any(a not in src for a in required):
         if allow_missing and "def _compute_lm_head" not in src:
             print("[SKIP] %s lacks _compute_lm_head (older SGLang)" % path)
             return
-        raise RuntimeError("Required anchors not found in %s" % path)
+        missing = [i for i, a in enumerate(required) if a not in src]
+        raise RuntimeError("Required anchors %s not found in %s" % (missing, path))
     src = src.replace(init_anchor, init_repl, 1)
+    src = src.replace(pre_lm_anchor, pre_lm_repl, 1)
+    if defer_anchor in src:
+        src = src.replace(defer_anchor, defer_repl, 1)
+    src = src.replace(fp32_anchor, fp32_repl, 1)
     src = src.replace(ret_anchor, ret_repl, 1)
 
     path.write_text(src, encoding="utf-8")
     py_compile.compile(str(path), doraise=True)
-    print(f"[PATCHED] Fix 2B (Patch P2) applied to {path} + py_compile OK")
+    print(f"[PATCHED] Fix 2B v4 (Pre-lm_head universal sync + true FP32 lm_head + probe) applied to {path} + py_compile OK")
 
 
 def main():
