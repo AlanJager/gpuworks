@@ -10,8 +10,14 @@ import (
 // lockRow writes a lock straight to the table, as another process sharing
 // the database, or a lock written before this one started, leaves it: this
 // store's caches are not told.
+//
+// The store keeps UTC times (utcTime): SQLite holds a datetime as text with
+// its offset, and chk_users_locked_until compares that text, so a row written
+// with a local-zone time only passes the CHECK in a zone whose offset sorts
+// the same way. The helper writes the way the store does.
 func lockRow(t *testing.T, st *Store, id uint, at time.Time, until *time.Time, reason string) {
 	t.Helper()
+	at, until = at.UTC(), utcTime(until)
 	if err := st.DB().Exec("UPDATE users SET locked_at = ?, locked_until = ?, lock_reason = ? WHERE id = ?", at, until, reason, id).Error; err != nil {
 		t.Fatal(err)
 	}
