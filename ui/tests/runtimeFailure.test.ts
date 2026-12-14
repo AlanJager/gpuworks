@@ -45,6 +45,14 @@ async function translator(language: string) {
   return (await translations(language)).getFixedT(language, "common");
 }
 
+function quotaFailure(params: Record<string, number>) {
+  return {
+    code: "CONTAINER_EXITED",
+    params: { exit_code: 1, causes: [{ code: "DGPU_MEMORY_LIMIT_EXCEEDED", params, message: "legacy cause" }] },
+    message: "legacy failure",
+  };
+}
+
 // The params the server sends with every instance failure (the typed fields
 // of proto.RuntimeFailure), as internal/server/api/instance_runtime_failure.go
 // maps them.
@@ -81,12 +89,31 @@ for (const language of ["en", "zh"]) {
 
   test(`a dGPU refusal shows the allocation shortfall in ${language}`, async () => {
     const t = await translator(language);
-    const params = { requested_bytes: 20 * 2 ** 20, needed_bytes: 4301258752, limit_bytes: 4294967296 };
-    const text = runtimeFailureText(t, { code: "CONTAINER_EXITED", message: "", params: { exit_code: 1,
-      causes: [{ code: "DGPU_MEMORY_LIMIT_EXCEEDED", params, message: "legacy cause" }],
-    } });
-    for (const size of ["20 MiB", "4.0 GiB", "14 MiB", "6.0 MiB"]) assert.ok(text.includes(size), text);
+    const text = runtimeFailureText(t, quotaFailure({ requested_bytes: 20 * 2 ** 20, needed_bytes: 4301258752, limit_bytes: 4294967296 }));
+    assert.match(text, language === "en"
+      ? /20 MiB rejected: 14 MiB available under the 4 GiB quota \(short by 6 MiB\)/
+      : /本次申请 20 MiB，总配额 4 GiB，剩余 14 MiB，超出 6 MiB/);
     assert.doesNotMatch(text, /legacy|\{\{/);
+  });
+
+  test(`a one-byte dGPU shortfall stays visible in a retry event in ${language}`, async () => {
+    const i18n = await translations(language);
+    const limit = 15 * 2 ** 30;
+    const failure = quotaFailure({ requested_bytes: 2 ** 20 + 1, needed_bytes: limit + 1, limit_bytes: limit });
+    const text = instanceEventText(i18n.getFixedT(language, "deployments"), i18n.getFixedT(language, "common"), {
+      id: 1, kind: "schedule", code: "UNIT_RETRY_EXHAUSTED", created_at: "2026-12-01T00:00:00Z",
+      params: { attempts: 3, reason: "legacy failure", failure },
+    });
+    assert.match(text, language === "en"
+      ? /1048577 B rejected: 1 MiB available under the 15 GiB quota \(short by 1 B\)/
+      : /本次申请 1048577 B，总配额 15 GiB，剩余 1 MiB，超出 1 B/);
+  });
+
+  test(`a legacy dGPU report omits an unknown request size in ${language}`, async () => {
+    const t = await translator(language);
+    const text = runtimeFailureText(t, quotaFailure({ needed_bytes: 4301258752, limit_bytes: 4294967296 }));
+    assert.match(text, language === "en" ? /dGPU memory limit reached/ : /达到 dGPU 显存上限/);
+    assert.doesNotMatch(text, /MiB|GiB|legacy|\{\{/);
   });
 
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
