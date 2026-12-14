@@ -72,7 +72,11 @@ func recordCandidateProofStage(ctx context.Context, stage candidateProofFailureS
 		return
 	}
 	class := proofNotReadyClass
-	if cause != nil {
+	if reason := peerUnansweredReasonOf(cause); reason != "" {
+		// A peer's answer that was no verdict, by its reason: holds_no_copy
+		// or serves_no_route.
+		class = reason
+	} else if cause != nil {
 		class = closedMemberErrorClass(cause)
 	}
 	recorder.mu.Lock()
