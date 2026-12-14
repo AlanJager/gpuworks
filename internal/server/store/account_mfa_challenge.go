@@ -56,6 +56,14 @@ func (t *TenantStore) BeginMFAChallenge(u *User, now time.Time) (string, time.Ti
 	return raw, c.ExpiresAt, methods, nil
 }
 
+// endMFAChallengesTx deletes every pending second step of the account id
+// in tx. A ticket stands for the password it was issued under, so a new
+// password ends it with the account's sessions: else whoever signed in
+// with the old one could still finish that sign-in after the change.
+func (t *TenantStore) endMFAChallengesTx(tx *gorm.DB, id uint) error {
+	return t.mfaChallenges(tx).Where("user_id = ?", id).Delete(&MFAChallenge{}).Error
+}
+
 // MFAChallengeAccount reads the account a ticket of the tenant signs in, for
 // the sign-in throttle to name it before the code is checked:
 // ErrMFAChallengeInvalid for a ticket that is unknown or expired.

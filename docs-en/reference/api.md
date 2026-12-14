@@ -202,11 +202,11 @@ This is the next step of the sign-in, not a failure, so it carries no error code
 | `method` | string, optional | One of `methods`; absent or `""` is the account's first method |
 | `tenant` | string, optional | The tenant slug the first step used; absent for the default tenant |
 
-Success returns the same answer as a one-step sign-in (`token`, `user` and the Cookie). A ticket is valid for 5 minutes and used once, and the server keeps only its hash; each ticket takes at most 5 wrong codes and is void after the fifth. An unknown, expired, used or void ticket returns `401 MFA_CHALLENGE_INVALID`, and the sign-in starts again with the password; a wrong code returns `401 MFA_CODE_INVALID{method}`. Each code is accepted once: the same code cannot finish two sign-ins.
+Success returns the same answer as a one-step sign-in (`token`, `user` and the Cookie). A ticket is valid for 5 minutes and used once, and the server keeps only its hash; each ticket takes at most 5 wrong codes and is void after the fifth, and a change or reset of the account's password voids its pending tickets. An unknown, expired, used or void ticket returns `401 MFA_CHALLENGE_INVALID`, and the sign-in starts again with the password; a wrong code returns `401 MFA_CODE_INVALID{method}`. Each code is accepted once: the same code cannot finish two sign-ins.
 
 Throttling: a right password that still needs its second step does not clear the account's failures, and a wrong code in the second step counts as a failed sign-in like a wrong password (the same `429 LOGIN_THROTTLED`).
 
-**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change.
+**Enrolling and removing.** These routes accept login sessions only (a platform API token gets `403 PLATFORM_TOKEN_NOT_ALLOWED`), make the same origin check as sign-in, and the requests that need the current password share the sign-in throttle with a password change: a right password with a wrong code also counts as a failed sign-in, and only a successful enrollment or removal clears the failures.
 
 - `GET /api/v1/auth/mfa` returns `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`: one item per method the server supports; `can_enroll` and `can_remove` are the actions open now.
 - `POST /api/v1/auth/mfa/totp/enrollment` (no body) returns `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`. Show `otpauth_uri` as a QR code for the authenticator app to scan, or type in `secret`. Nothing is stored yet; `token` is valid for 10 minutes. An account that already has one gets `409 MFA_ALREADY_ENROLLED`.
@@ -3311,7 +3311,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 6edba67acf091a868226292f6c03198836a8644b36d2d8aca9c4cb08cf031b5e ### Login Request and Response -->
 
-<!-- translation-source-sha256: cb77f0cfafbde59aef75065b339a2e9fd8b06f5fd366b18182279b71126f52c0 ### Two-Factor Authentication -->
+<!-- translation-source-sha256: f08f01b7eb22eff029722708445dea517e7a4fd66b76e0d34f5fbfcf4bbd4769 ### Two-Factor Authentication -->
 
 <!-- translation-source-sha256: e28c16850f3c2a410a52c8ae6b163beb5b64192a63048726a374e84f7f12b53e ### Signing In Through an Identity Connector -->
 

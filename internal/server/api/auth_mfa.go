@@ -234,24 +234,45 @@ func (a *apiHandlers) beginTOTPEnrollment(w http.ResponseWriter, r *http.Request
 // checkCurrentPassword checks the caller's password under the login
 // throttle, as a password change does, so a borrowed session can neither
 // add a factor that locks its owner out nor remove one without it. It
-// answers the request itself when the password is not right.
-func (a *apiHandlers) checkCurrentPassword(w http.ResponseWriter, r *http.Request, claims auth.Claims, password string) bool {
+// answers the request itself when the password is not right, and false.
+//
+// A right password does not end the throttle attempt: the change it
+// guards also judges a code, and done ends the attempt with the change's
+// outcome (codeOutcome), exactly once. A right password with a wrong code
+// is then a failure of the account, as at the second step of a sign-in, so
+// a session holder who knows the password cannot guess the code of a
+// factor to remove at will, nor clear the failures that guesses built up.
+func (a *apiHandlers) checkCurrentPassword(w http.ResponseWriter, r *http.Request, claims auth.Claims, password string) (done func(error), ok bool) {
 	finish, wait := a.loginThrottle.begin(time.Now().UTC(), a.loginClientIP(r), throttledAccount(claims))
 	if wait > 0 {
 		loginThrottled(w, wait)
-		return false
+		return nil, false
 	}
 	_, err := a.callerTenant(r).AuthenticateUser(claims.Username, password)
-	finish(store.PasswordCheckOutcome(err), time.Now().UTC())
-	if errors.Is(err, store.ErrNotFound) {
-		writeProductError(w, http.StatusBadRequest, ErrorCurrentPasswordInvalid, "the current password is wrong", nil)
-		return false
-	}
 	if err != nil {
-		a.writeManagementAuthError(w, err)
-		return false
+		finish(store.PasswordCheckOutcome(err), time.Now().UTC())
+		if errors.Is(err, store.ErrNotFound) {
+			writeProductError(w, http.StatusBadRequest, ErrorCurrentPasswordInvalid, "the current password is wrong", nil)
+		} else {
+			a.writeManagementAuthError(w, err)
+		}
+		return nil, false
 	}
-	return true
+	return func(changeErr error) { finish(codeOutcome(changeErr), time.Now().UTC()) }, true
+}
+
+// codeOutcome is the throttle outcome of a change that a right password
+// let through to its code: accepted only when the change was made, refused
+// for a wrong code, and nothing for any other refusal (an expired
+// enrollment, a factor already there or not there) or a store error.
+func codeOutcome(err error) store.CheckOutcome {
+	switch {
+	case err == nil:
+		return store.CheckAccepted
+	case errors.Is(err, store.ErrMFACodeInvalid):
+		return store.CheckRefused
+	}
+	return store.CheckUnchecked
 }
 
 // enableTOTP finishes an enrollment with a current code of its secret and the
@@ -270,11 +291,13 @@ func (a *apiHandlers) enableTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	if !a.checkCurrentPassword(w, r, claims, req.CurrentPassword) {
+	done, ok := a.checkCurrentPassword(w, r, claims, req.CurrentPassword)
+	if !ok {
 		return
 	}
 	tenant := a.callerTenant(r)
 	err := tenant.EnableTOTP(claims.UserID, req.Token, req.Code, a.clock().UTC())
+	done(err)
 	if writeMFAError(w, mfa.MethodTOTP, err) {
 		return
 	}
@@ -308,10 +331,12 @@ func (a *apiHandlers) removeMFA(w http.ResponseWriter, r *http.Request) {
 		writeMFAError(w, method, store.ErrMFAMethodUnknown)
 		return
 	}
-	if !a.checkCurrentPassword(w, r, claims, req.CurrentPassword) {
+	done, ok := a.checkCurrentPassword(w, r, claims, req.CurrentPassword)
+	if !ok {
 		return
 	}
 	err := a.callerTenant(r).RemoveMFA(claims.UserID, method, req.Code, a.clock().UTC())
+	done(err)
 	if writeMFAError(w, method, err) {
 		return
 	}

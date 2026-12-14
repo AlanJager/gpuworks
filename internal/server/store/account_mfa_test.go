@@ -385,3 +385,51 @@ func TestMFAChallengeFinishesASignInOnce(t *testing.T) {
 		t.Fatalf("challenges after the sweep = %d, %v; want the new one only", left, err)
 	}
 }
+
+// A new password ends the account's pending second steps, whether its owner
+// changed it or an administrator reset it: a ticket stands for the old
+// password, so a right code with it opens no session any more. Another
+// account's ticket is left as it was.
+//
+//	go test ./internal/server/store -run 'TestAPasswordChangeEndsThePendingSecondSteps'
+func TestAPasswordChangeEndsThePendingSecondSteps(t *testing.T) {
+	st := openMFAStore(t)
+	tenant := st.InTenant(DefaultTenantID)
+	now := time.Date(2026, 12, 13, 8, 0, 0, 0, time.UTC)
+	bob := insertUser(t, st, "bob", "user", false)
+	carol := insertUser(t, st, "carol", "user", false)
+	bobSecret := enableTOTP(t, st, bob.ID, now.Add(-time.Minute))
+	carolSecret := enableTOTP(t, st, carol.ID, now.Add(-time.Minute))
+	begin := func(u *User) string {
+		t.Helper()
+		fresh, err := tenant.UserByID(u.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		raw, _, _, err := tenant.BeginMFAChallenge(fresh, now)
+		if err != nil || raw == "" {
+			t.Fatalf("begin for %s = %q, %v", u.Username, raw, err)
+		}
+		return raw
+	}
+	carolTicket := begin(carol)
+
+	for name, change := range map[string]func() error{
+		"changed by its owner": func() error { return tenant.SetUserPassword("bob", "gpuworks-test-password-2027") },
+		"reset by an administrator": func() error {
+			_, err := tenant.ResetUserPassword(1, bob.ID, "gpuworks-test-password-2028")
+			return err
+		},
+	} {
+		ticket := begin(bob)
+		if err := change(); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if _, _, err := tenant.CompleteMFAChallenge(ticket, mfa.MethodTOTP, totpCodeAt(t, bobSecret, now), now); !errors.Is(err, ErrMFAChallengeInvalid) {
+			t.Fatalf("%s: the old ticket with a right code = %v, want ErrMFAChallengeInvalid", name, err)
+		}
+	}
+	if u, _, err := tenant.CompleteMFAChallenge(carolTicket, mfa.MethodTOTP, totpCodeAt(t, carolSecret, now), now); err != nil || u.ID != carol.ID {
+		t.Fatalf("another account's ticket = %+v, %v", u, err)
+	}
+}
