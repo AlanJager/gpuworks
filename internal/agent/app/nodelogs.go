@@ -155,7 +155,9 @@ func nodeLogUnits(vendor string) []string {
 // shipNodeLogs follows node infrastructure logs for the agent's lifetime
 // (nodeLogFollower).
 func (n *NodeRuntime) shipNodeLogs(ctx context.Context) {
-	if n.journal == nil {
+	// An agent that does not stand for its machine has no node log: there
+	// is nothing to follow and no position to keep.
+	if n.journal == nil || n.journal == NoNodeLogs {
 		return
 	}
 	f := &nodeLogFollower{source: n.journal, units: nodeLogUnits(n.prober.Vendor()), log: n.log, ship: n.followNodeLogs,
