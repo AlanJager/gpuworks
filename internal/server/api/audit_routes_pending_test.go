@@ -36,6 +36,8 @@ var auditRoutesPending = []string{
 	"POST /api/v1/providers/{id}/instances/{externalID}/power",
 	"POST /api/v1/providers/{id}/instances/{externalID}/resize",
 	"POST /api/v1/storages/{id}/import",
+	"POST /api/v1/tenants/{id}/disable",
+	"POST /api/v1/tenants/{id}/enable",
 	"POST /api/v1/users",
 	"POST /api/v1/users/{id}/grant-admin",
 	"POST /api/v1/users/{id}/password",

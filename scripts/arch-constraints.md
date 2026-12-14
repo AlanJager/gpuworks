@@ -667,6 +667,7 @@ sed -n '/^var auditRoutesPending = /,/^}/p' internal/server/api/audit_routes_pen
 加入：这项预算登记之后主线新加的写路由 `POST /api/v1/deployments/{id}/image-sources/refresh`（刷新部署的镜像来源，GWKS-926）还没有事件，与其余部署的写路由一起进清单，43 → 44；部署的写路由加上事件时一并离开。
 收紧：删节点加上用例（节点与随它删掉的部署各一条事件，各在自己的租户），44 → 43。
 加入：这项预算登记之后主线新加的账号写路由 `POST /api/v1/users`、`POST /api/v1/users/{id}/password`、`POST /api/v1/users/{id}/grant-admin` 与 `POST /api/v1/users/{id}/revoke-admin`（建账号、重置别人的密码、授予与收回管理员，ADR 0136）的写入还没有事件，进清单，43 → 47（GWKS-1134）；回落条件：每条路由的写入在同一事务里记上事件、在 `auditCases` 里有了用例时离开清单，预算随之每条减一，四条都离开时回到 43。
+加入：这项预算登记之后主线新加的租户写路由 `POST /api/v1/tenants/{id}/disable` 与 `POST /api/v1/tenants/{id}/enable`（停用与启用租户，ADR 0100 决策 5）的写入还没有事件，进清单，47 → 49；回落条件：停用与启用的写入在同一事务里记上租户的事件、在 `auditCases` 里有了用例时一并离开清单，预算随之减二。
 
 ### store_credential_owner_reads（初值 6，2026-12-01；5，2026-12-07；0，2026-12-08）
 
