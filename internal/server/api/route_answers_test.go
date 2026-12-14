@@ -38,7 +38,7 @@ var pathParamValues = map[string]string{
 	"{id}": "999999", "{uuid}": "no-such-uuid", "{prefix}": "gw-nosuchkey", "{name}": "no-such-class",
 	"{key}": "no-such-key", "{digest}": "no-such-digest", "{kind}": "input", "{seq}": "1",
 	"{sid}": "999999", "{storage_id}": "999999", "{externalID}": "no-such-instance",
-	"{attachmentID}": "999999", "{identityID}": "999999", "{oid}": "999999",
+	"{attachmentID}": "999999", "{identityID}": "999999", "{oid}": "999999", "{method}": "no-such-method",
 }
 
 func routePath(t *testing.T, pattern string) string {
