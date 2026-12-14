@@ -928,7 +928,7 @@ Every member certificate lasts 365 days; once less than a third (about 122 days)
 
 [Decision record](0119-member-certificate-renewal.md) · 2026-12-04
 
-**Status** Proposed
+**Status** Proposed, implemented 2026-12-04; 2026-12-07 addition to decision 7 (what a running member whose certificate expires answers), proposed, implemented 2026-12-05
 
 ## ADR 0120
 
@@ -1350,7 +1350,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f946d713cc39468296f10ecb146d5cfd7732c5f398a1a2ab0a3d0d9cdf9b9898 ## ADR 0118 -->
 
-<!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
+<!-- translation-source-sha256: f861305cc93078d504ef1c474d3199da13177b40226605560d69c77f6b4b25d9 ## ADR 0119 -->
 
 <!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
 

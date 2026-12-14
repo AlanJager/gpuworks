@@ -928,7 +928,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0119-member-certificate-renewal.md) · 2026-12-04
 
-**状态** 提议中
+**状态** 提议中，2026-12-04 已实施；2026-12-07 补充决策 7（仍在运行的成员证书过期时的回答），提议中，2026-12-05 已实施
 
 ## ADR 0120
 
