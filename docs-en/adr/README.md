@@ -988,11 +988,11 @@ Businesses answered by the control plane alone (the model list and gateway authe
 
 ## ADR 0127
 
-A peer transfer (image or model) is held by the process or term that coordinates it, and being held is being alive; `updated_at` is no longer evidence of liveness (replacing "reuse it if it made progress within two minutes"); when the coordinator is gone, the server holding the target node's session takes it over (the leader in a cluster): images on reconnect, on the stall watch and on an operator's start, models when the term starts, when the routing tick sees an awaited node come back, and on an operator's start; a takeover does not stop the original transfer: it checks whether the result already arrived, then starts again from the original source at the original rate, keeps an image receiver only when its id equals the original transfer id, and resumes a model under the original id with a conditional write; a kept receiver is judged alive by its progress and, after a whole confirmation wait without progress, is stopped and ends with the new code `PEER_TRANSFER_INTERRUPTED`; a source that does not return within 1 minute ends it with the same code (image `failed`, model `download_required`), retryable; an ended term forgets all its runs and neither writes nor starts a transfer, and an image coordinator whose session epoch ended writes nothing either (GWKS-778, GWKS-779)
+A peer transfer (image or model) is held by the process or term that coordinates it, and being held is being alive; `updated_at` is no longer evidence of liveness (replacing "reuse it if it made progress within two minutes"); when the coordinator is gone, the server holding the target node's session takes it over (the leader in a cluster): images on reconnect, on the stall watch and on an operator's start, models when the term starts, when the routing tick sees an awaited node come back, and on an operator's start; a takeover does not stop the original transfer: it checks whether the result already arrived, then starts again from the original source at the original rate, keeps an image receiver only when its id equals the original transfer id, and resumes a model under the original id with a conditional write; a kept receiver is judged alive by its progress and, after a whole confirmation wait without progress, is stopped and ends with the new code `PEER_TRANSFER_INTERRUPTED`; a source that does not return within 1 minute ends it with the same code (image `failed`, model `download_required`), retryable; an ended term forgets all its runs and neither writes nor starts a transfer, and an image coordinator whose session epoch ended writes nothing either; the one exception is the conditional update that records a source's account of a failure of its own copy (decision 5, 2026-12-12 amendment, GWKS-1060), which ends with the server's session work (GWKS-778, GWKS-779)
 
 [Decision record](0127-peer-copy-ownership.md) · 2026-12-05
 
-**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented 2026-12-11
+**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented 2026-12-11; 2026-12-12 amendment to decisions 5 and 6 (a source that could not finish sending because of its own copy carries a code too, and the conditional update that records it is an exception to decision 6, GWKS-1060) proposed, implemented with the fix
 
 ## ADR 0128
 
@@ -1358,7 +1358,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 
-<!-- translation-source-sha256: fd79985e79de1ba5fbd331e2ec82cf7032e4aa6a152a6952b8baa7174f65d1d1 ## ADR 0127 -->
+<!-- translation-source-sha256: 6f6bd9fc70353e71f051a8309329e324b070f80684702a349d0f9d98be70835d ## ADR 0127 -->
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 
