@@ -17,13 +17,13 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// materializeDeployRequest turns a deploy request into the one launch
-// configuration everything downstream reads: the estimator, the argv the engine
-// receives, what the form shows back and what a create stores. Evaluate and
-// create both go through it, so a preview cannot describe a different launch
-// from the one it previews. engineVersion is the release of the image the
-// request runs (requestEngineVersion): a flag that release may refuse gets no
-// default.
+// materializeDeployRequest builds the launch configuration shared by the
+// estimator, command preview and stored deployment. For a new deployment
+// without a template, the command and stored launch include task defaults
+// derived for the current image. The editable extra_args field omits those
+// defaults so the next image can select its own task.
+// engineVersion comes from requestEngineVersion and rules out defaults
+// for flags the selected image may reject.
 func materializeDeployRequest(engine string, req *dto.DeployRequest, selection templateSelection, cards []deploy.CardFacts, engineVersion string) (deploy.Materialized, error) {
 	return materializeDeployRequestWithBase(engine, req, selection, cards, engineVersion, nil)
 }
