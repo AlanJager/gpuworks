@@ -1,10 +1,10 @@
 {
   "nightly": {
-    "version": "2026-12-11.71cff05c",
-    "path": "catalog/templates/71cff05c7388fe2233bf650fedb90538cf3738f46230b2c4053e98c5589dbd3f.tar.gz",
-    "size": 1358102,
-    "sha256": "71cff05c7388fe2233bf650fedb90538cf3738f46230b2c4053e98c5589dbd3f",
-    "package_digest": "71cff05c7388fe2233bf650fedb90538cf3738f46230b2c4053e98c5589dbd3f",
+    "version": "2026-12-13.08958503",
+    "path": "catalog/templates/08958503941a0d15975326b614db9c9e05d30caee0142a9f8b8d4048c43460fa.tar.gz",
+    "size": 1358731,
+    "sha256": "08958503941a0d15975326b614db9c9e05d30caee0142a9f8b8d4048c43460fa",
+    "package_digest": "08958503941a0d15975326b614db9c9e05d30caee0142a9f8b8d4048c43460fa",
     "schema_version": 3
   },
   "release": {

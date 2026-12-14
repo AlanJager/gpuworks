@@ -1,6 +1,7 @@
 package inferencecatalog
 
 import (
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"path"
@@ -51,6 +52,16 @@ func (a Archive) SelectSpec(modelID, specName string) (FlatCatalog, fs.FS, error
 		}
 		files[key] = data
 	}
-	tree, err := BuildPackageFS(a.Package.Manifest.PublishedAt, selected, files)
-	return selected, tree, err
+	// Validation normalizes nested fields in place. Copy just these models
+	// using the same JSON representation as the embedded catalog cache.
+	raw, err := json.Marshal(selected)
+	if err != nil {
+		return FlatCatalog{}, nil, err
+	}
+	var isolated FlatCatalog
+	if err := json.Unmarshal(raw, &isolated); err != nil {
+		return FlatCatalog{}, nil, err
+	}
+	tree, err := BuildPackageFS(a.Package.Manifest.PublishedAt, isolated, files)
+	return isolated, tree, err
 }

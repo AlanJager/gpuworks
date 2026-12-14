@@ -421,9 +421,15 @@ func inferenceTemplateView(model store.InferenceModel) dto.InferenceTemplate {
 	_ = json.Unmarshal([]byte(model.InputModalities), &out.InputModalities)
 	_ = json.Unmarshal([]byte(model.Unsupported), &out.Unsupported)
 	for _, spec := range model.Specs {
-		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDPolicy: spec.PDPolicy, MultiNode: spec.MultiNode.Effective(), PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
+		view := dto.InferenceSpecDTO{ID: spec.ID, Source: spec.Source, Name: spec.Name, DisplayNameZHCN: spec.DisplayNameZHCN, DisplayNameEN: spec.DisplayNameEN, Scenario: spec.Scenario, Engine: spec.Engine, Image: spec.Image, Quantization: spec.Quantization, WeightBytes: spec.WeightBytes, RuntimeWeightBytes: spec.RuntimeWeightBytes, ShmBytes: spec.ShmBytes, MemlockUnlimited: spec.MemlockUnlimited, StartTimeoutSec: spec.StartTimeoutSec, CPULimitMillis: spec.CPULimitMillis, MemoryLimitBytes: spec.MemoryLimitBytes, PreStartScript: spec.PreStartScript, PDMode: spec.PDMode, ManualCommand: spec.ManualCommand}
 		view.PDRoles = pdRoleShapesView(spec.PDRoles)
 		view.CatalogChannel, view.CatalogVersion = spec.CatalogChannel, spec.CatalogVersion
+		if policy := spec.PDPolicy; policy != nil {
+			view.PDPolicy = &dto.InferencePDPolicy{Fallback: policy.Fallback, KVLoadFailure: policy.KVLoadFailure}
+		}
+		if layout := spec.MultiNode.Effective(); layout != nil {
+			view.MultiNode = &dto.InferenceMultiNode{Nodes: layout.Nodes, TP: layout.TP, PP: layout.PP, Replicas: layout.Replicas}
+		}
 		if sources, _ := inferencecatalog.DecodeWeightSources(spec.WeightSources); sources != nil {
 			view.WeightSources = make([]dto.WeightSource, 0, len(sources))
 			for _, source := range sources {

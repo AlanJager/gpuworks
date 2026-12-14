@@ -20,6 +20,11 @@ func TestSelectedSpecCarriesItsAssetAndReadme(t *testing.T) {
 	if len(catalog.Models) != 1 || len(catalog.Models[0].Specs) != 1 {
 		t.Fatal("selection expanded")
 	}
+	original := m.Specs[0].Assets[0].File
+	catalog.Models[0].Specs[0].Assets[0].File = "changed-by-reader"
+	if m.Specs[0].Assets[0].File != original {
+		t.Fatal("selection mutated the shared archive")
+	}
 	for _, file := range []string{m.ReadmeEN, m.ReadmeZHCN, m.Specs[0].Assets[0].File} {
 		if file == "" {
 			continue

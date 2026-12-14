@@ -41,17 +41,29 @@ func (a *apiHandlers) exportCatalogTemplate(w http.ResponseWriter, r *http.Reque
 	// the caller's tenant first: another tenant's answers as a missing one
 	// does (ADR 0099 decision 6).
 	id := parseUint(chi.URLParam(r, "id"))
-	if _, err := a.inTenant(r).Deployment(id); err != nil {
+	dep, err := a.inTenant(r).Deployment(id)
+	if err != nil {
 		writeCatalogTemplateError(w, err)
 		return
+	}
+	// Reject a packaged export before probing the running deployment. The
+	// pinned selection, not the current catalog, owns its attachments.
+	if !canRequest(r, auth.ActionTemplatesManage) {
+		selection, err := deploy.DecodeCatalogSelection([]byte(dep.CatalogSelectionSnapshot))
+		if err != nil {
+			writeCatalogTemplateError(w, err)
+			return
+		}
+		if len(selection.RuntimeAssets) > 0 && !a.requireAction(w, r, auth.ActionTemplatesManage) {
+			return
+		}
 	}
 	out, err := a.d.CatalogTemplates.Export(r.Context(), id, body.IncludeEnv)
 	if err != nil {
 		writeCatalogTemplateError(w, err)
 		return
 	}
-	// The same permission protects downloads of packaged template files
-	// from the library. A deployment reader can still export ordinary YAML.
+	// The exporter loads its own snapshot. Guard against a change between reads.
 	if len(out.Package) > 0 && !a.requireAction(w, r, auth.ActionTemplatesManage) {
 		return
 	}

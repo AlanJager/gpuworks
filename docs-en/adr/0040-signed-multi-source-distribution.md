@@ -122,6 +122,12 @@ Residual risks (recorded as they are):
 
 Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREFLIGHT_FAILED`, 400). Its text says the upgrade was not run and the server keeps running, and gives the cause the new release printed. `gpuworks console-upgrade-protocol` answers 3.
 
+## Proposed amendment (2026-12-14) for importing one inference spec across channels
+
+- **Channel scope (decisions 4 and 5)** The installation channel still determines upgrades and full official catalog updates. Users may browse any channel listed by the server. On administrator confirmation, the server imports the selected user spec, its assets and required component metadata, recording the channel and version. This leaves the installation channel and the official catalog intact and creates no deployment.
+- **Validation and refresh (decision 6)** Automatic update checks, listings and previews share a signed index for each channel for one hour. Failed checks are retried after five minutes. Concurrent readers share a download and the server keeps one verified catalog per channel. A manual update check and a confirmed import fetch and verify the signature again. A changed digest requires reloading and confirming the selection. The server checks the package schema, parses supported specs and validates the selected spec and its dependencies separately. Local resources must still meet deployment requirements.
+- **Offline transfer (decision 6)** Viewing or copying a link reads local index information or compatible package metadata embedded at build time. Only explicitly opening a download link connects the browser to the publisher. Download the entire package from a connected machine and check its SHA-256 before transferring it. Custom sources do not inherit community links. URLs with embedded credentials are excluded.
+
 <!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
 
 <!-- translation-source-sha256: 4c311a14c6fc75216b276b75d161202938f8b6d5fc2244f1d8d200f272d6c489 ## Context -->
@@ -140,4 +146,6 @@ Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREF
 
 <!-- translation-source-sha256: 009d3431f96d5ecb82fde3c107d546a573de5bcb2c5fcfa1fc1ff7294c76a8c2 ## Supplement (2026-12-02): A Profile Without Sources Has No Online Channel -->
 
-<!-- translation-source-sha256: d24e345bda5723d7e53385824b084d56e2f999e947fcd38d96a4e9107992a805 ## Supplement (2026-12-09): A Console Upgrade Preflights the New Release's Start Before It Stops the Service -->
+<!-- translation-source-sha256: d1f8cefd78039cc572062cff960f04af0968e43a4e82a918164f467307eab2e7 ## Supplement (2026-12-09): A Console Upgrade Preflights the New Release's Start Before It Stops the Service -->
+
+<!-- translation-source-sha256: 0c6211da197991376aaf5d9ff3219115d610bd308792dc3f30e10cbb2b44c71b ## Proposed amendment (2026-12-14) for importing one inference spec across channels -->

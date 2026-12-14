@@ -30,9 +30,9 @@ function publication(channel: string): OnlineTemplates {
       { model_id: modelID, spec_name: "bf16-sglang-nvidia-general", engine: "sglang" },
     ] };
 }
-function show(onImported = () => {}) {
+function show(onImported = () => {}, language = i18n) {
   api.templateChannels = async () => ({ channels: ["release", "nightly", "preview"], default_channel: "release" });
-  render(<I18nextProvider i18n={i18n}><MemoryRouter>
+  render(<I18nextProvider i18n={language}><MemoryRouter>
     <OnlineTemplatePicker onClose={() => assert.fail("unexpected close")} onImported={onImported} />
   </MemoryRouter></I18nextProvider>);
 }
@@ -112,6 +112,24 @@ test("export supports the entire model and an exact user spec with the same name
   await user.click(await screen.findByRole("button", { name: "Download package" }));
   await user.click(await screen.findByRole("button", { name: "Export" }));
   assert.deepEqual(calls, [[modelID, undefined, undefined], [modelID, "user", name]]);
+});
+
+test("the Chinese picker keeps source diagnostics out of the main error", async () => {
+  const { i18n: zh } = await createI18n(["inferenceTemplates", "common"], "zh");
+  for (const code of ["UPDATE_SOURCES_UNAVAILABLE", "UPDATE_DOWNLOAD_FAILED"]) {
+    const detail = "upstream request timed out";
+    api.onlineTemplates = async () => { throw new APIError(code, { detail }, detail, 502); };
+    show(undefined, zh);
+    const title = await screen.findByText("暂时无法获取在线模板。请检查网络连接或查看模板包下载链接。");
+    assert.equal(title.textContent?.includes(detail), false);
+    const summary = screen.getByText("查看错误详情");
+    const diagnostics = summary.closest("details");
+    assert.equal(diagnostics?.open, false);
+    await userEvent.setup().click(summary);
+    assert.equal(diagnostics?.open, true);
+    assert.equal(diagnostics?.textContent?.includes(detail), true);
+    cleanup();
+  }
 });
 
 test("offline addresses use local metadata even when no catalog can be reached", async () => {

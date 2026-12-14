@@ -331,8 +331,7 @@ type NodeRuntimeHooks interface {
 type apiHandlers struct {
 	// A catalog write publishes files, commits their references, then prunes.
 	// Another writer must not collect files between publication and commit.
-	catalogWrite      sync.Mutex
-	lastOnlineCatalog atomic.Pointer[onlineCatalogSnapshot]
+	catalogWrite sync.Mutex
 
 	sessionPolicy        auth.SessionPolicy
 	loginThrottle        loginThrottle
@@ -348,7 +347,7 @@ type apiHandlers struct {
 	verifiedRunningBuild atomic.Pointer[dto.ServerBuildInfo]
 	progressMu           sync.Mutex
 	upgradeProgress      dto.ServerUpgradeProgress
-	updates              distribution.CheckCache
+	channels             sync.Map // configured channel name -> *channelCache
 	templateUpdate       templateUpdateCheck
 	// mux is the router the handlers are mounted on, for the assistant's
 	// in-process reads (ai_reader.go).

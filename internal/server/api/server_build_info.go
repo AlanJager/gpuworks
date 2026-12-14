@@ -20,7 +20,8 @@ var fullBuildCommit = regexp.MustCompile(`^(?:[0-9a-fA-F]{40}|[0-9a-fA-F]{64})$`
 // agentUpgradeBuildInfo never probes a distribution source. A confirmation
 // remains available offline and uses only the update page's verified cache.
 func (a *apiHandlers) agentUpgradeBuildInfo(target string) dto.ServerBuildInfo {
-	fetched, err, _, _ := a.updates.TryCached(a.channelName())
+	channel := a.channelName()
+	fetched, err, _, _ := a.channelCache(channel).index.TryCached(channel)
 	if err != nil {
 		fetched = nil
 	}

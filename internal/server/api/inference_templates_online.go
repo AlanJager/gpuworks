@@ -40,9 +40,7 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	choices := dto.TemplateChannels{Channels: distribution.Channels, DefaultChannel: selected}
 	for _, channel := range choices.Channels {
 		var publication *distribution.TemplateCatalog
-		if snapshot := a.lastOnlineCatalog.Load(); snapshot != nil && snapshot.channel == channel {
-			publication = &snapshot.publication
-		} else if fetched, err, _, ok := a.updates.TryCached(channel); ok && err == nil && fetched != nil {
+		if fetched, err, _, ok := a.channelCache(channel).index.TryCached(channel); ok && err == nil && fetched != nil {
 			publication = fetched.Index.TemplateCatalog
 		}
 		catalog, urls := a.d.Outside.channel().TemplateDownload(channel, publication)
@@ -54,79 +52,63 @@ func (a *apiHandlers) templateChannels(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, choices)
 }
 
-// Keep just the last verified download. Each reader parses its own copy of
-// the catalog because spec validation normalizes the selection in place.
+// Only the last verified archive of each known channel is retained.
+// SelectSpec copies its selection before normalizing it for import.
 type onlineCatalogSnapshot struct {
-	channel     string
 	publication distribution.TemplateCatalog
-	raw         []byte
+	archive     inferencecatalog.Archive
+	list        dto.OnlineTemplateList
 }
 
-func (s *onlineCatalogSnapshot) read(w http.ResponseWriter) (*distribution.TemplateCatalog, inferencecatalog.Archive, bool) {
-	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(s.raw))
-	if err != nil {
-		writeOfficialCatalogRejected(w, err)
-		return nil, inferencecatalog.Archive{}, false
-	}
-	return &s.publication, archive, true
-}
-
-// readOnlineCatalog reads the signed publication on demand without changing
-// the installation's update channel. Import pins the digest shown by preview.
-func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, expected string) (*distribution.TemplateCatalog, inferencecatalog.Archive, bool) {
-	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
-	defer cancel()
-	var empty inferencecatalog.Archive
+func (a *apiHandlers) readOnlineCatalog(w http.ResponseWriter, r *http.Request, expected string) *onlineCatalogSnapshot {
 	channel := chi.URLParam(r, "channel")
 	if !distribution.KnownChannel(channel) {
 		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, "unknown template channel", map[string]any{"channel": channel})
-		return nil, empty, false
+		return nil
 	}
-	// Preview exactly what the open list showed. Every import and list refresh
-	// still checks the live signed index, including when the archive is cached.
-	cached := a.lastOnlineCatalog.Load()
-	if r.Method == http.MethodGet && expected != "" && cached != nil && cached.channel == channel && cached.publication.PackageDigest == expected {
-		return cached.read(w)
+	if !a.requireChannel(w) {
+		return nil
 	}
-	fetched, ok := a.fetchChannelIndex(ctx, w, channel)
-	if !ok {
-		return nil, empty, false
+	ctx, cancel := context.WithTimeout(r.Context(), updatesTimeout)
+	defer cancel()
+
+	// Serialize the download and validation per channel. Reading the local
+	// download links never waits on this lock, even on an offline server.
+	cache := a.channelCache(channel)
+	cache.catalogMu.Lock()
+	defer cache.catalogMu.Unlock()
+	fetched, err, _ := cache.index.Probe(ctx, a.d.Outside.channel(), channel, r.Method == http.MethodPost, nil)
+	if err != nil {
+		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, "no distribution source served a valid index", map[string]any{"detail": err.Error()})
+		return nil
 	}
 	publication := fetched.Index.TemplateCatalog
 	if publication == nil {
 		writeNotPublished(w, "template_catalog")
-		return nil, empty, false
+		return nil
 	}
 	if expected != "" && publication.PackageDigest != expected {
 		writeProductError(w, http.StatusConflict, ErrorOnlineCatalogChanged, "the selected catalog changed; reload it before importing", nil)
-		return nil, empty, false
+		return nil
 	}
 	if publication.SchemaVersion > inferencecatalog.PackageSchemaVersion {
 		writeProductError(w, http.StatusConflict, ErrorUpdateCatalogIncompatible, "the published inference template catalog needs a newer server",
 			map[string]any{"schema_version": publication.SchemaVersion, "supported": inferencecatalog.PackageSchemaVersion})
-		return nil, empty, false
+		return nil
 	}
-	if cached != nil && cached.channel == channel && cached.publication == *publication {
-		return cached.read(w)
+	if cache.catalog != nil && cache.catalog.publication == *publication {
+		return cache.catalog
 	}
 	raw, ok := a.channelFile(ctx, w, fetched, publication.File)
 	if !ok {
-		return nil, empty, false
+		return nil
 	}
-	snapshot := &onlineCatalogSnapshot{channel: channel, publication: *publication, raw: raw}
-	verified, archive, ok := snapshot.read(w)
-	if ok {
-		a.lastOnlineCatalog.Store(snapshot)
+	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(raw))
+	if err != nil {
+		writeOfficialCatalogRejected(w, err)
+		return nil
 	}
-	return verified, archive, ok
-}
-
-func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request) {
-	publication, archive, ok := a.readOnlineCatalog(w, r, "")
-	if !ok {
-		return
-	}
-	items := []dto.OnlineTemplateSpec{}
+	var items []dto.OnlineTemplateSpec
 	for _, model := range archive.Package.Catalog.Models {
 		for _, spec := range model.Specs {
 			items = append(items, dto.OnlineTemplateSpec{
@@ -135,9 +117,19 @@ func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request
 			})
 		}
 	}
+	cache.catalog = &onlineCatalogSnapshot{publication: *publication, archive: archive, list: dto.NewList(items)}
+	return cache.catalog
+}
+
+func (a *apiHandlers) listOnlineTemplates(w http.ResponseWriter, r *http.Request) {
+	snapshot := a.readOnlineCatalog(w, r, "")
+	if snapshot == nil {
+		return
+	}
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, dto.OnlineTemplates{
-		Channel: chi.URLParam(r, "channel"), OnlineTemplateList: dto.NewList(items), CanImport: canRequest(r, auth.ActionTemplatesManage), Version: publication.Version, PackageDigest: publication.PackageDigest,
+		Channel: chi.URLParam(r, "channel"), OnlineTemplateList: snapshot.list, CanImport: canRequest(r, auth.ActionTemplatesManage),
+		Version: snapshot.publication.Version, PackageDigest: snapshot.publication.PackageDigest,
 	})
 }
 
@@ -162,11 +154,11 @@ func (a *apiHandlers) onlineSelection(w http.ResponseWriter, r *http.Request, re
 		writeProductError(w, http.StatusBadRequest, ErrorOnlineSelectionRequired, "select a model and spec from an online catalog", nil)
 		return nil
 	}
-	publication, archive, ok := a.readOnlineCatalog(w, r, req.PackageDigest)
-	if !ok {
+	snapshot := a.readOnlineCatalog(w, r, req.PackageDigest)
+	if snapshot == nil {
 		return nil
 	}
-	catalog, tree, err := archive.SelectSpec(req.ModelID, req.SpecName)
+	catalog, tree, err := snapshot.archive.SelectSpec(req.ModelID, req.SpecName)
 	if errors.Is(err, fs.ErrNotExist) {
 		writeProductError(w, http.StatusNotFound, ErrorOnlineSpecUnavailable, "the selected spec is unavailable", nil)
 		return nil
@@ -180,7 +172,7 @@ func (a *apiHandlers) onlineSelection(w http.ResponseWriter, r *http.Request, re
 		writeErr(w, http.StatusBadRequest, catalogInvalid(err))
 		return nil
 	}
-	return &onlineSpec{publication: publication, rows: rows, files: tree}
+	return &onlineSpec{publication: &snapshot.publication, rows: rows, files: tree}
 }
 
 func (a *apiHandlers) onlineTemplateDetail(w http.ResponseWriter, r *http.Request) {

@@ -17,6 +17,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/distribution"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 )
 
 // Serve a signed index and distinct archive bytes for every published channel.
@@ -26,7 +27,7 @@ func TestWriteTemplateDownloadsVerifiesEveryChannelBeforeReplacingTheFile(t *tes
 		t.Fatal(err)
 	}
 	last := distribution.Channels[len(distribution.Channels)-1]
-	for _, fault := range []string{"none", "missing index", "unpublished", "damaged archive"} {
+	for _, fault := range []string{"none", "missing index", "unpublished", "damaged archive", "newer schema"} {
 		t.Run(fault, func(t *testing.T) {
 			objects := map[string][]byte{}
 			want := map[string]distribution.TemplateCatalog{}
@@ -39,6 +40,9 @@ func TestWriteTemplateDownloadsVerifiesEveryChannelBeforeReplacingTheFile(t *tes
 				catalog := distribution.TemplateCatalog{
 					CatalogFile:   distribution.CatalogFile{File: file, Version: name + "-v1"},
 					SchemaVersion: 1, PackageDigest: fmt.Sprintf("%x", sha256.Sum256([]byte(name))),
+				}
+				if name == last && fault == "newer schema" {
+					catalog.SchemaVersion = inferencecatalog.PackageSchemaVersion + 1
 				}
 				index := distribution.Index{Channel: name, Schema: distribution.IndexSchema, Server: distribution.ServerRelease{ReleaseID: "test-release"}}
 				if name != last || fault != "unpublished" {
@@ -86,6 +90,20 @@ func TestWriteTemplateDownloadsVerifiesEveryChannelBeforeReplacingTheFile(t *tes
 			var got map[string]distribution.TemplateCatalog
 			if writeErr != nil || json.Unmarshal(raw, &got) != nil || !reflect.DeepEqual(got, want) {
 				t.Fatalf("publication metadata = %+v, error = %v", got, writeErr)
+			}
+			if _, err := verifiedDownloads(t.Context(), client, got); err != nil {
+				t.Fatal(err)
+			}
+			// A valid latest release must not mask an unavailable embedded pin.
+			pin := got[last]
+			pin.Path = "templates/expired.tar.gz"
+			got[last] = pin
+			if _, err := verifiedDownloads(t.Context(), client, got); err == nil {
+				t.Fatal("missing pinned package was accepted")
+			}
+			delete(got, last)
+			if _, err := verifiedDownloads(t.Context(), client, got); err == nil {
+				t.Fatal("missing channel was accepted")
 			}
 		})
 	}

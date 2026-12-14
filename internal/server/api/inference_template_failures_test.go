@@ -24,13 +24,14 @@ func TestOnlineTemplatesRejectInvalidPublicationsBeforeImport(t *testing.T) {
 	const base = "/api/v1/inference-templates/channels"
 	check := func(path string, status int, code string) {
 		t.Helper()
+		// Each case starts with a cold index for its own publication.
+		run.router = Router(run.deps)
 		rec := run.do("GET", base+path, nil)
 		if rec.Code != status || !strings.Contains(rec.Body.String(), code) {
 			t.Fatalf("want %d/%s, got %d: %.300s", status, code, rec.Code, rec.Body.String())
 		}
 	}
 	run.deps.Outside.Channel = &distribution.Client{NoChannel: true}
-	run.router = Router(run.deps)
 	check("", 409, ErrorUpdateNoChannel)
 	source := newTestChannel(t)
 	run.useChannel(source)
@@ -181,7 +182,7 @@ func TestTemplateChannelListingsReuseCachedIndexAndRequireAvailableStorage(t *te
 	h := emptyTemplateLibrary(t)
 	h.d.Outside = source.sources()
 	h.d.Server = StaticServerSettings{Channel: "retired"}
-	if _, err, _ := h.updates.Probe(t.Context(), h.d.Outside.Channel, "nightly", true, nil); err != nil {
+	if _, err, _ := h.channelCache("nightly").index.Probe(t.Context(), h.d.Outside.Channel, "nightly", true, nil); err != nil {
 		t.Fatal(err)
 	}
 	before := len(source.requested())

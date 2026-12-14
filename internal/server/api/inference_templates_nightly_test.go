@@ -292,3 +292,48 @@ func TestTemplateChannelsPreviewImportAndExport(t *testing.T) {
 		t.Fatalf("missing spec returned %d", got.Code)
 	}
 }
+
+func TestOnlineCatalogCacheByChannel(t *testing.T) {
+	run := newOfficialCatalogRun(t)
+	source := newTestChannel(t)
+	raw, digest := republishedCatalog(t)
+	source.publishTemplateCatalog(raw, digest, inferencecatalog.PackageSchemaVersion)
+	source.index.Channel = "release"
+	source.sign()
+	run.useChannel(source)
+
+	const base = "/api/v1/inference-templates/channels/"
+	// A cold channel shares its download, even across simultaneous readers.
+	replies := make(chan int, 4)
+	for _, name := range []string{"nightly", "release", "nightly", "release"} {
+		go func() { replies <- run.do("GET", base+name, nil).Code }()
+	}
+	for range 4 {
+		if code := <-replies; code != 200 {
+			t.Errorf("concurrent listing status %d", code)
+		}
+	}
+	for _, name := range []string{"nightly", "nightly", "release", "nightly"} {
+		var list dto.OnlineTemplates
+		rec := run.do("GET", base+name, nil)
+		if rec.Code != 200 || json.Unmarshal(rec.Body.Bytes(), &list) != nil || list.Channel != name || list.Total == 0 {
+			t.Fatalf("%s listing failed (%d)", name, rec.Code)
+		}
+	}
+	if countRequests(source, "nightly/index.json") != 1 || countRequests(source, "release/index.json") != 1 || countRequests(source, source.templatePath) != 2 {
+		t.Fatalf("expected one index and archive per channel: %v", source.requested())
+	}
+	// A withdrawn publication must invalidate even a fresh listing on import.
+	source.index.TemplateCatalog = nil
+	source.sign()
+	body := []byte(`{"model_id":"org/model","spec_name":"general","package_digest":"` + digest + `"}`)
+	if rec := run.do("POST", base+"release", body); rec.Code != 404 || !strings.Contains(rec.Body.String(), ErrorUpdateNotPublished) {
+		t.Fatalf("stale import %d: %.200s", rec.Code, rec.Body.String())
+	}
+	if rec := run.do("GET", base+"release", nil); rec.Code != 404 || countRequests(source, "release/index.json") != 2 {
+		t.Fatalf("stale listing %d, requests %v", rec.Code, source.requested())
+	}
+	if rec := run.do("GET", base+"nightly", nil); rec.Code != 200 || countRequests(source, "nightly/index.json") != 1 {
+		t.Fatal("refreshing release evicted nightly")
+	}
+}

@@ -25,6 +25,8 @@
     "success": "Imported {{model}} / {{spec}}",
     "image": "Runtime image",
     "arguments": "Launch arguments",
+    "unavailable": "Online templates are unavailable. Check your connection or view the template package download links.",
+    "diagnostics": "Show error details",
     "reload": "Reload catalog"
   },
   "export": {

@@ -560,7 +560,7 @@
     "CATALOG_INVALID": "推理模板无效：{{detail}}",
     "TEMPLATE_EXPORT_SELECTION_REQUIRED": "请选择一个档位及其来源。同一个包内的档位名需要唯一。",
     "ONLINE_CATALOG_CHANGED": "在线目录已更新。请重新加载后选择档位。",
-    "ONLINE_TEMPLATE_SELECTION_REQUIRED": "请选择 在线模板目录中的模型和档位。",
+    "ONLINE_TEMPLATE_SELECTION_REQUIRED": "请选择在线模板目录中的模型和档位。",
     "ONLINE_TEMPLATE_UNAVAILABLE": "当前版本无法使用所选在线档位。",
     "ONLINE_TEMPLATE_CONFLICT": "同名用户档位已存在。",
     "CATALOG_PACKAGE_DIGEST_INVALID": "推理目录包 digest 无效。",

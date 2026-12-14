@@ -149,6 +149,8 @@ done
 database_migration=0
 database_migrations=
 if [ "$adopted_release" = false ]; then
+  # Verify the offline links embedded in this build before publishing it.
+  go run ./scripts/templatedownloads -check
   database_migration=$(go run ./cmd/gpuworks database-migration)
   # Every migration, not only the highest: a console checks that a release
   # has each migration its database records.

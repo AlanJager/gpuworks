@@ -27,9 +27,12 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		pd, fromTemplate bool
+		rdma, omitHCAs   bool
 	}{
 		{name: "multi-node"},
 		{name: "pd", pd: true},
+		{name: "pd-rdma", pd: true, rdma: true},
+		{name: "pd-rdma-missing-hcas", pd: true, rdma: true, omitHCAs: true},
 		{name: "multi-node-different-follower-api", fromTemplate: true},
 		{name: "pd-different-prefill-api", pd: true, fromTemplate: true},
 	} {
@@ -76,6 +79,9 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 				mustCreateRow(t, err)
 				port := 30000
 				net := deploy.ComputeNetwork{Type: "host_ethernet", Interface: "eth0"}
+				if tc.rdma {
+					net = deploy.ComputeNetwork{Type: "host_rdma", Interface: "ib0", HCAs: []string{"mlx5_0:1"}}
+				}
 				addr := fmt.Sprintf("192.0.2.%d", i+1)
 				record := planning.ScheduleRecord{Network: &planning.ScheduleNetwork{Compute: &planning.ComputeNetworkRecord{Name: "management", IP: addr, Interface: net.Interface, Type: net.Type}}}
 				ranks := parallelism.Spec{TP: 2, PP: 1, NNodes: 2}
@@ -109,6 +115,14 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 				inst.DesiredStateJSON = string(raw)
 				inst.GPUIndexes = "[0]"
 				inst.GPUIdents = fmt.Sprintf("[%q]", n.GPUs[0].Ident)
+				// Each PD role spans one node, so there is no peers file to
+				// recover UCX_NET_DEVICES from when replaying the launch.
+				if tc.rdma && (desired.Peers != nil || desired.Env["UCX_NET_DEVICES"] != net.HCAs[0]) {
+					t.Fatal("expected a single-node role with RDMA and no peers file")
+				}
+				if !tc.omitHCAs {
+					record.Network.Compute.HCAs = net.HCAs
+				}
 				inst.ScheduleExpl = record.Encode()
 				inst.APIPort = port
 				mustCreateRow(t, db.Save(&inst).Error)
@@ -128,8 +142,12 @@ func TestCatalogTemplateDistributedRoundTrip(t *testing.T) {
 				return reply
 			}}
 			out, err := exporter.Export(context.Background(), dep.ID, nil)
+			if tc.omitHCAs {
+				assertTemplateReason(t, err, templateexport.ReasonLaunchChanged)
+				return
+			}
 			mustCreateRow(t, err)
-			if !out.Saveable || !out.Verified || strings.Contains(out.YAML, "192.0.2.") || strings.Contains(out.YAML, "live-generation") || strings.Contains(out.YAML, "node-1") {
+			if !out.Saveable || !out.Verified || strings.Contains(out.YAML, "192.0.2.") || strings.Contains(out.YAML, "mlx5_0") || strings.Contains(out.YAML, "live-generation") || strings.Contains(out.YAML, "node-1") {
 				t.Fatalf("export: saveable %v, checks %+v, yaml %s", out.Saveable, out.Checks, out.YAML)
 			}
 			catalog, err := inferencecatalog.ParseYAML([]byte(out.YAML))

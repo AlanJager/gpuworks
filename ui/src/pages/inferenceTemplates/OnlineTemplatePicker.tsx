@@ -36,7 +36,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
   const [details, setDetails] = useState<InferenceTemplate>();
   const [importing, setImporting] = useState<OnlineTemplateSpec>();
   const [imported, setImported] = useState<Set<OnlineTemplateSpec>>(new Set());
-  const [error, setError] = useState("");
+  const [error, setError] = useState<Error>();
   const [conflict, setConflict] = useState<OnlineTemplateSpec>();
   const busy = !!importing;
 
@@ -55,7 +55,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       const publication = await api.onlineTemplates(channel, signal);
       if (!signal.aborted) setCatalog(publication);
     }
-    load().catch(reason => { if (!signal.aborted) setError((reason as Error).message); });
+    load().catch(reason => { if (!signal.aborted) setError(reason as Error); });
     return () => { controller.abort(); };
   }, [channel, reload]);
 
@@ -64,12 +64,12 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
     const controller = new AbortController();
     api.onlineTemplateDetail(catalog.channel, selection(catalog, selected), controller.signal)
       .then(value => { if (!controller.signal.aborted) setDetails(value); })
-      .catch(reason => { if (!controller.signal.aborted) setError((reason as Error).message); });
+      .catch(reason => { if (!controller.signal.aborted) setError(reason as Error); });
     return () => { controller.abort(); };
   }, [selected, catalog]);
 
   function showSpec(spec?: OnlineTemplateSpec) {
-    setError("");
+    setError(undefined);
     setConflict(undefined);
     setDetails(undefined);
     setSelected(spec);
@@ -88,7 +88,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
   async function importSpec(spec: OnlineTemplateSpec, overwrite = false) {
     if (!catalog || busy) return;
     setImporting(spec);
-    setError("");
+    setError(undefined);
     setConflict(undefined);
     try {
       await api.importOnlineTemplate(catalog.channel, selection(catalog, spec), overwrite);
@@ -97,7 +97,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       onImported();
     } catch (reason) {
       if (reason instanceof APIError && reason.code === "ONLINE_TEMPLATE_CONFLICT") setConflict(spec);
-      else setError((reason as Error).message);
+      else setError(reason as Error);
     } finally {
       setImporting(undefined);
     }
@@ -111,6 +111,7 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
     </Button>;
   }
 
+  const sourceError = error instanceof APIError && ["UPDATE_SOURCES_UNAVAILABLE", "UPDATE_DOWNLOAD_FAILED"].includes(error.code);
   const detailSpec = details?.specs.find(spec => spec.name === selected?.spec_name);
   const terms = query.toLowerCase().trim().split(/\s+/);
   const specs = (catalog?.items || []).filter(spec => {
@@ -129,7 +130,11 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
           options={channels.map(value => ({ value, label: templateChannelLabel(value), disabled: busy }))} />}
         {catalog && <span className="text-label text-fg-muted">{t("online.version", { version: catalog.version })}</span>}
       </div>
-      {error && <Alert status="danger"><AlertTitle>{error}</AlertTitle>
+      {error && <Alert status="danger"><AlertTitle>{sourceError ? t("online.unavailable") : error.message}</AlertTitle>
+        {sourceError && <details className="break-words text-label">
+          <summary>{t("online.diagnostics")}</summary>
+          {error.message}
+        </details>}
         <div className="flex gap-2">
           <Button variant="secondary" size="sm" onClick={() => { refresh(channel); }}>{t("online.reload")}</Button>
           <TemplateDownloadLinks compact initialChannel={channel} />

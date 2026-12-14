@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
+	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -147,6 +148,17 @@ func TestOfficialCatalogKeepsUserTemplateComponents(t *testing.T) {
 }
 
 // The UI needs effective values but the editor must not invent YAML fields.
+func TestTemplateViewPreservesSavedPDPolicy(t *testing.T) {
+	policy := &pdmode.Policies{Fallback: "fail", KVLoadFailure: "recompute"}
+	view := inferenceTemplateView(store.InferenceModel{Specs: []store.InferenceSpecRow{
+		{PDMode: "vllm-nixl", PDPolicy: policy}, {},
+	}})
+	got := view.Specs[0].PDPolicy
+	if got == nil || got.Fallback != policy.Fallback || got.KVLoadFailure != policy.KVLoadFailure || view.Specs[1].PDPolicy != nil {
+		t.Fatalf("unexpected PD policies: %+v, %+v", got, view.Specs[1].PDPolicy)
+	}
+}
+
 func TestTemplateLayoutDefaultsOnlyInView(t *testing.T) {
 	raw := []byte(`models:
 - model_id: acme/multi

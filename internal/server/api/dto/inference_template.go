@@ -5,8 +5,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/parallelism"
-	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
 
 // InferenceTemplatePage is one page of GET /api/v1/inference-templates.
@@ -81,12 +79,24 @@ type InferencePDRoleShape struct {
 	Units       int `json:"units"`
 }
 
+type InferencePDPolicy struct {
+	Fallback      string `json:"fallback,omitempty"`
+	KVLoadFailure string `json:"kv_load_failure,omitempty"`
+}
+
+type InferenceMultiNode struct {
+	Nodes    int `json:"nodes"`
+	TP       int `json:"tp"`
+	PP       int `json:"pp,omitempty"`
+	Replicas int `json:"replicas,omitempty"`
+}
+
 type InferenceSpecDTO struct {
 	CatalogChannel string `json:"catalog_channel,omitempty"`
 	CatalogVersion string `json:"catalog_version,omitempty"`
 
-	PDPolicy  *pdmode.Policies            `json:"pd_policy,omitempty"`
-	MultiNode *parallelism.MultiNodeShape `json:"multi_node,omitempty"`
+	PDPolicy  *InferencePDPolicy  `json:"pd_policy,omitempty"`
+	MultiNode *InferenceMultiNode `json:"multi_node,omitempty"`
 	// PDMode is set on a spec deployed only as PD in that mode.
 	PDMode string `json:"pd_mode,omitempty"`
 	// PDRoles is the layout a PD-only spec is written for, by role: the
