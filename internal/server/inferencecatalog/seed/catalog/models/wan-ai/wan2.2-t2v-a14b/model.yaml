@@ -26,7 +26,7 @@ specs:
   weight_bytes: 126201632661
   gpus:
     vendor: ascend
-    name: (?i)910b
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
   placement:
     language: starlark
     resolver: |
