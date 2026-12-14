@@ -143,19 +143,20 @@ flowchart LR
   | `proof_stopped`、`member_stopping` | 资格确认的后台任务被停止；成员正在停止自己的业务 |
   | `transport_refresh_refused`、`writer_refused` | 成员间连接的资格刷新得到了否定结论；数据库拒绝了一次写入，成员已不被接纳 |
   | `member_absent`、`own_origin_changed`、`origin_registered` | 成员不在观察到的成员名单里；成员的登记地址与已登记的不一致；有成员登记了变化后的地址 |
-  | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
+  | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 信任根档关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
   | `other` | 表中没有的原因 |
 - **存储短暂卡顿**：
   - **资格续期宽限**：成员凭最近一次确认过的成员资格接纳请求，后台每隔几秒续期，单个请求不等待它，所以几秒卡顿不会拒绝或拖慢请求。续期得不到答复（卡顿、超时、找不到 leader）时，只要至少一半其他成员仍回答本成员，就继续接纳请求，满 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒）仍未续上才关闭；与其他成员都断开的成员在一个窗口（15 秒、29 秒）用完时关闭（[ADR 0109](../adr/0109-member-serving-state.md) 决策 11）。
-  - **关键文件同步与发布**：向其他成员同步关键文件时，超时、找不到 leader 或一时得不到多数应答不关闭成员；仅当文件与已校验内容不一致、缺失或读不出时才关闭。停机时被命令改写本成员关键文件（如 `gpuworks cluster-storage-tier --set` 改写 `cluster-enrollment/config.json`）后，重启首次检查会按否定结论关闭，同一轮同步随即重新发布（提交时再关闭一次旧发布上的确认），下一次资格确认后即重新开放。关键文件只因否定结论关闭：接收新文件、装上新发布或发布新清单都不关闭（新字节写在已确认字节旁边，不替换）。
-  - **待复制文件宽容**：数据库刚引用、尚未发布的模型图标不算缺失，其余成员等下一轮同步收到即可（[ADR 0095](../adr/0095-material-references-bind-through-publication.md)）。评测请求明细同理：跑评测的成员先落盘，其余成员先收到文件再在下一轮列入自己清单，两段时间都不关闭成员。发布时一时不可达的成员恢复后若回 `MATERIAL_MANIFEST_NOT_RECEIVED` 且库中无回执，来源按待复制处理并在同一轮补发，不关闭来源。确认时逐个问完所有成员再下结论，任一成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
+  - **关键文件同步与发布**：向其他成员同步关键文件时，超时、找不到 leader 或一时得不到多数应答不关闭成员；仅当文件与已校验内容不一致、缺失或读不出时才关闭。停机时被命令改写本成员关键文件（如 `gpuworks cluster-storage-tier --set` 改写 `cluster-enrollment/config.json`）后，重启首次检查会按否定结论关闭，同一轮同步随即重新发布（提交时再关闭一次旧发布上的确认），下一次资格确认后即重新开放。关键文件分两档（[ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md)）。信任根（主密钥、成员身份、SSH 主机密钥固定、agent 覆盖程序）列在来源发布的清单里，关键文件方面只有它们的否定结论关闭成员：接收新文件、装上新发布或发布新清单都不关闭（新字节写在已确认字节旁边，不替换），其他成员的下一次资格确认按新的发布核对。
+  - **数据档文件**：数据档文件（离线镜像、目录包、评测分词器与请求明细、模型图标、批处理文件）不进清单，也从不关闭成员：每个成员每次完整同步时按数据库里的行推导自己应有的文件，缺的按摘要向持有它的成员取回，取不到时只有用到它的请求失败，下一轮再取；行不再引用的文件在连续两次推导都不需要、且写下已超过一个完整同步间隔后删除。
+  - **待复制文件宽容**：发布时一时不可达的成员恢复后若回 `MATERIAL_MANIFEST_NOT_RECEIVED` 且库中无回执，来源按待复制处理并在同一轮补发，不关闭来源。确认时逐个问完所有成员再下结论，任一成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
 
   | 码 | 接收方发现了什么 |
   |---|---|
   | `MATERIAL_MANIFEST_NOT_RECEIVED` | 从来没收到过这份清单：清单本身没有索引行，或所列某个文件没有索引行、路径上也什么都没有。自检时有回执也按待复制处理，同一轮的完整复制重新推送并安装；完整复制里，这一轮没有把清单推给它的成员这样回答时关闭来源 |
   | `MATERIAL_MANIFEST_NOT_CURRENT` | 收到过但对不上：字节缺失或不同、主密钥不同、清单指针或成员关系不符、数据目录不可用 |
   | `MATERIAL_MANIFEST_INTERRUPTED` | 检查没得出结论就停了（还没开始接收、拿不到授权、数据库或连接中断），按不可达处理 |
-  | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`、`MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 数据库引用没有指向受管路径；装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |
+  | `MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |
 - **资格确认用完而没有否定结论时，业务代际保留一个资格确认窗口**（[ADR 0109](../adr/0109-member-serving-state.md) 决策 9）：
   - **宽限期内不撤业务代际**：资格确认有效期用完且最近一次确认没有得到否定结论（如续期卡在存储上）时，成员保留 agent 会话与数据通道、成员间通道与后台工作，只停调度与控制循环。窗口内（`standard` 15 秒，`slow-storage` 29 秒）业务请求、新 agent 接入、其他成员转发的请求与 `/api/v1/readyz` 回 503 `proof_expired`，管理写入被拒，agent 上报照常落库。
   - **恢复与撤下**：窗口内一次续期成功即立即恢复业务、重启控制循环（无需重新装配）；无答复的续期既不恢复也不撤下；出现否定结论、其他关闭原因、成员停止或窗口用完，则撤下业务并在之后重新装配。撤下时先拒新请求，已接纳请求（含推理流）最多再排空 5 秒（agent 会话保留），超时截断，未开始回答的回 503 `generation_changed` 与 `Retry-After`（成员停止的 5 秒排空与监听器 5 秒关闭并行不相加，之后 10 秒内停下业务，更慢档位随档位加长，见 [ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。日志分别记 `material proof ran out with no verdict`、`material proof is valid again inside the grace window` 与 `material proof grace window ran out`。
