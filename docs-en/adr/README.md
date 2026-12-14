@@ -832,7 +832,7 @@ In a control-plane cluster a member that does not lead, observes a leader, and h
 
 [Decision record](0106-follower-readiness-follows-the-forward-path.md) · 2026-12-02
 
-**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented; 2026-12-08 correction (decision 6, while this member still admits business an old list does not make admission wait for a grant, one admission grant at a time, GWKS-913) accepted by the product owner on 2026-12-08, implemented (#668); 2026-12-09 revision of decision 3 (the verdict outlives a rebuild of the business stack, GWKS-959) proposed, implemented (#703); 2026-12-09 revision of decision 3 (a carried verdict does not count for 0109 decision 13 rule 3, GWKS-969) proposed, implemented (#708)
+**Status** Accepted; implemented; decision 2 revised by 0109 decision 14 (GWKS-781), merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 6, the probe interval and timeout are not stretched by the storage tier, and a run of refusals only is judged no earlier than one leader-observation freshness, GWKS-770) accepted on 2026-12-06, implemented; 2026-12-08 correction (decision 6, while this member still admits business an old list does not make admission wait for a grant, one admission grant at a time, GWKS-913) accepted by the product owner on 2026-12-08, implemented (#668); 2026-12-09 revision of decision 3 (the verdict outlives a rebuild of the business stack, GWKS-959) proposed, implemented 2026-12-09 (#703); 2026-12-09 revision of decision 3 (a carried verdict does not count for 0109 decision 13 rule 3, GWKS-969) proposed, implemented 2026-12-09 (#708)
 
 ## ADR 0107
 
@@ -1326,7 +1326,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: c646392d83f1377841232a823a54e37db43d7e1ffbf02faed39dc505fd4a3719 ## ADR 0105 -->
 
-<!-- translation-source-sha256: af5f2d2012a56f306f3b7b45809d7e3f7867fa59dec1fc6aa2120c8d69ba606d ## ADR 0106 -->
+<!-- translation-source-sha256: 2b126ce8d86453cc8fa75012b392a4a8a622e5c288a4b66a303ac4090cc95c0e ## ADR 0106 -->
 
 <!-- translation-source-sha256: de0063f3a598c9789a4e061e5afc45b5ad9b94eb3790e098c7fa8106205405d6 ## ADR 0107 -->
 
