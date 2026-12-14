@@ -13,26 +13,32 @@ import (
 // Exercise the actual publisher and adopt command. Simulate object storage,
 // the build and the online template check. Stop at assembly before any upload.
 func TestPublishScriptRequiresDocsOnlyForUnpublishedReleases(t *testing.T) {
-	const id = "v26.11.9"
-	const archive = "gpuworks-" + id + "-linux-amd64.tar.gz"
 	const oldTime, newTime = "2026-11-01T00:00:00Z", "2026-11-10T00:00:00Z"
 	cases := []struct {
 		name                        string
 		published, oldDocs, newDocs bool
 		corrupt, laterSource        bool
 		templateCheckExit           int
+		nightly                     bool
 	}{
 		{name: "legacy release without rebuilt docs", published: true},
 		{name: "legacy release does not backfill rebuilt docs", published: true, newDocs: true},
 		{name: "published docs survive rebuild without docs", published: true, oldDocs: true},
 		{name: "new release without docs is refused"},
 		{name: "new release with docs proceeds", newDocs: true},
+		{name: "nightly checks packages without handbooks", nightly: true},
+		{name: "nightly warns when template package is unavailable", nightly: true, templateCheckExit: 1},
 		{name: "new release with unavailable template package stops", newDocs: true, templateCheckExit: 1},
 		{name: "invalid published release is not adopted", published: true, corrupt: true},
 		{name: "legacy release on a later source", published: true, laterSource: true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
+			channel, id := "release", "v26.11.9"
+			if tc.nightly {
+				channel, id = "nightly", "abcdef01"
+			}
+			archive := "gpuworks-" + id + "-linux-amd64.tar.gz"
 			repo, bin := t.TempDir(), t.TempDir()
 			for _, name := range []string{"publish_dist.sh", "dist_remotes.sh"} {
 				data, err := os.ReadFile(filepath.Join("..", "..", "scripts", name))
@@ -91,7 +97,7 @@ case "$1" in
       *) exit 97 ;;
     esac ;;
   copyto)
-    case "$2" in */release/index.json) exit 4 ;; *) exit 97 ;; esac ;;
+    case "$2" in */release/index.json|*/nightly/index.json) exit 4 ;; *) exit 97 ;; esac ;;
   cat) exit 3 ;;
   *) exit 97 ;;
 esac
@@ -105,7 +111,7 @@ esac
 			if tc.laterSource {
 				remote = "obs"
 			}
-			cmd := exec.Command("sh", filepath.Join(repo, "scripts", "publish_dist.sh"), "release", dist)
+			cmd := exec.Command("sh", filepath.Join(repo, "scripts", "publish_dist.sh"), channel, dist)
 			cmd.Env = append(os.Environ(),
 				"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"), "RCLONE="+storage,
 				"DIST_TEST_PROCESS=1", "DIST_TEST_EXECUTABLE="+executable, "DIST_TEST_WRAPPER="+wrapper,
@@ -125,13 +131,17 @@ esac
 			}
 			adopted := tc.published && !tc.corrupt
 			wantChecks := 0
-			if !adopted && tc.newDocs {
+			if !adopted && (tc.nightly || tc.newDocs) {
 				wantChecks = 1
 			}
 			if got := strings.Count(string(out), "checking bundled template packages"); got != wantChecks {
 				t.Fatalf("template checks = %d, want %d\n%s", got, wantChecks, out)
 			}
-			if tc.templateCheckExit != 0 {
+			warned := strings.Contains(string(out), "warning: nightly template download check failed")
+			if warned != (tc.nightly && tc.templateCheckExit != 0) {
+				t.Fatalf("unexpected template check warning: %s", out)
+			}
+			if tc.templateCheckExit != 0 && !tc.nightly {
 				if exit.ExitCode() != tc.templateCheckExit {
 					t.Fatalf("template check: exit=%d\n%s", exit.ExitCode(), out)
 				}
@@ -140,7 +150,7 @@ esac
 				}
 				return
 			}
-			if !adopted && !tc.newDocs {
+			if !tc.nightly && !adopted && !tc.newDocs {
 				if exit.ExitCode() != 1 || !strings.Contains(string(out), "formal releases require") {
 					t.Fatalf("missing-docs gate: exit=%d\n%s", exit.ExitCode(), out)
 				}

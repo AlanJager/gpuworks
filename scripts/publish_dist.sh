@@ -150,7 +150,12 @@ database_migration=0
 database_migrations=
 if [ "$adopted_release" = false ]; then
   # Verify the offline links embedded in this build before publishing it.
-  go run ./scripts/templatedownloads -check
+  if ! go run ./scripts/templatedownloads -check; then
+    if [ "$channel" != nightly ]; then
+      exit 1
+    fi
+    echo "warning: nightly template download check failed. Verify the embedded links before release." >&2
+  fi
   database_migration=$(go run ./cmd/gpuworks database-migration)
   # Every migration, not only the highest: a console checks that a release
   # has each migration its database records.
