@@ -1098,14 +1098,6 @@ Watched-chip catalog resolution, canonical keys, and server-owned validation (am
 
 **Status** Proposed
 
-## ADR 0141
-
-Nodes hold their own boundary when the server is compromised: agents accept only binaries signed with the release key (with a rollback floor); a node-local policy file (`strict`/`permissive`, with a version floor that only rises) is enforced by the node, and under `strict` the agent refuses host terminals, container host access, paths outside the data roots and node-local network targets; Kubernetes and cloud-rented nodes are outside this protection; the platform SSH key is narrowed to probing and restarting the agent, and rotation installs the new key and removes the old ones; node SSH passwords are no longer kept; node tokens can all be reissued and are no longer stored in plaintext; nodes keep a security event log
-
-[Decision record](0141-node-holds-its-own-boundary.md) · 2026-12-11
-
-**Status** Proposed
-
 ## ADR 0143
 
 Multi-factor sign-in: the list of methods is defined only in the leaf package `mfa` (TOTP alone today); `mfa_factors` is the one fact of which factors an account has, and each method's material (the sealed TOTP secret, the last accepted step) lives in its own table; for an account with factors a right password creates no session but returns a one-time sign-in ticket, and `POST /api/v1/auth/login/mfa` with the ticket and a code finishes the sign-in; enrolling and removing need the current password; an administrator can reset another account's factors, and `reset-password` removes them too
@@ -1116,7 +1108,7 @@ Multi-factor sign-in: the list of methods is defined only in the leaf package `m
 
 ## Numbering history
 
-Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0142 (tighter management-plane access) was withdrawn; its decisions 3 and 6, on TOTP, are superseded by 0143, and number 0142 is no longer used.
+Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0141 (the node holds its own boundary when the server is compromised) and 0142 (tighter management-plane access) were withdrawn and moved out of the ADR directory as pending designs, to take new numbers when taken up; decisions 3 and 6 of 0142, on TOTP, are superseded by 0143. Numbers 0141 and 0142 are no longer used.
 
 <!-- translation-source-sha256: 4412f0026b3cc15bfa61b0a6ad4a4f47136e4e351518796f557452e18bad6914 # Architecture Decision Records (ADRs) -->
 
@@ -1394,8 +1386,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 63c4db797426281f81354e7101118a71100656a897bade222fc39467d81e609a ## ADR 0140 -->
 
-<!-- translation-source-sha256: 76e03f0330bb2bb10faa23b90a899eafaa35f878a497e5bc368efd7673c92846 ## ADR 0141 -->
-
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
-<!-- translation-source-sha256: 299c170c5deb27af1fa2fba9fd02bf562defc276abc18c8c1b7b79042902bb87 ## Numbering history -->
+<!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->

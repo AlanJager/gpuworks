@@ -230,7 +230,7 @@ The ticket's original expectation 2, "the restored member should not lose its ma
 
 ## Addendum (2026-12-10): Import a Baseline Before Entering the Member Set; Majorities Count Voters; a Replacement Is One Operation with Rollback
 
-Status: proposed. Resolves GWKS-1087 and GWKS-1011, and checks GWKS-848; depends on decisions 1, 2, 4, 6, 7 and 8 of ADR 0141 (proposed): decisions 19 and 22 do not ship before ADR 0141 is accepted and its implementation steps 2–4 (published manifests limited to trust roots, the wanted set, fetching by digest) are merged. The management plane no longer being torn down with the business generation (GWKS-1091, GWKS-1090) is in the addendum of the same day to [ADR 0109](0109-member-serving-state.md).
+Status: proposed. Resolves GWKS-1087 and GWKS-1011, and checks GWKS-848; depends on decisions 1, 2, 4, 6, 7 and 8 of ADR 0141 (proposed; withdrawn from the ADR directory as a pending design on 2026-12-13 and number 0141 is no longer used: “ADR 0141” below means that proposal, and these references move to its new number when it is rewritten as an ADR): decisions 19 and 22 do not ship before ADR 0141 is accepted and its implementation steps 2–4 (published manifests limited to trust roots, the wanted set, fetching by digest) are merged. The management plane no longer being torn down with the business generation (GWKS-1091, GWKS-1090) is in the addendum of the same day to [ADR 0109](0109-member-serving-state.md).
 
 **Background.**
 
@@ -533,4 +533,4 @@ The product owner, 2026-12-10: when a member is permanently lost, a new legitima
 
 <!-- translation-source-sha256: 2b4319bf7069acc38cac1bc9ca225b39ee1445e3a3988f0d6e66cc1fa5743a6e ## Consequences -->
 
-<!-- translation-source-sha256: 73283b0d4d6f77a002b04b9ce6160a0d8d18f938bb821ec4e37d31a82d3c9090 ## Addendum (2026-12-10): Import a Baseline Before Entering the Member Set; Majorities Count Voters; a Replacement Is One Operation with Rollback -->
+<!-- translation-source-sha256: 7d3b9b1dc4b2381fc77c79bfa0792b1aa5f45894952cac1bf26fd580d43d7ae6 ## Addendum (2026-12-10): Import a Baseline Before Entering the Member Set; Majorities Count Voters; a Replacement Is One Operation with Rollback -->
