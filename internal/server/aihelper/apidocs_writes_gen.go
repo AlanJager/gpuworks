@@ -423,7 +423,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/deployments/{}/dgpu": "调整单机 dGPU 部署的 `vram_limit_gib`，返回立即生效的 `live` 与待重启的 `pending` 实例；见[调整显存上限](#调整显存上限)",
 
-	"PUT /api/v1/deployments/{}/health-check": "开关部署的健康检查并设阈值：`{\"enabled\": true, \"threshold_sec\": 60}`（`threshold_sec` 1–600，省略或 0 保持当前）。开启要求模型提供 chat、completions、embedding 或 System One 决策，否则 400 `FIELD_INVALID`（`params.field` 为 `health_check`）；阈值越界 400 `FIELD_INVALID`；不重启实例，下一轮检查即按新设置。返回部署详情",
+	"PUT /api/v1/deployments/{}/health-check": "开关部署的健康检查并设阈值：`{\"enabled\": true, \"threshold_sec\": 60}`（`threshold_sec` 1–600，省略或 0 保持当前）。开启要求模型提供 chat、completions、embeddings、rerank 或 System One 决策，否则 400 `FIELD_INVALID`（`params.field` 为 `health_check`）；阈值越界 400 `FIELD_INVALID`；不重启实例，下一轮检查即按新设置。返回部署详情",
 
 	"PUT /api/v1/deployments/{}/node-replacement": "设置节点失联重调度的等待时间 `{\"after_sec\":600}`，0 为从不，否则 60–604800，200 返回同样的请求体；越界 400 `NODE_REPLACEMENT_INVALID`（`params.minimum`、`maximum`）；见[节点失联重调度](../how-to/node-failover.md)",
 
