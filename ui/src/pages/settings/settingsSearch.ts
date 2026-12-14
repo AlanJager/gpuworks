@@ -41,7 +41,6 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "diagnostics", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: [] },
 ];
 
-/** anchorsOf lists the card fragments a category (without tab) or one of its tabs holds. */
 /**
  * LEGACY_FRAGMENTS are fragments of places that moved, and where they open
  * now, so links saved before the move keep working.
@@ -52,6 +51,7 @@ export const LEGACY_FRAGMENTS: Readonly<Record<string, string>> = {
   "node-access": "ssh-key",
 };
 
+/** anchorsOf lists the card fragments a category (without tab) or one of its tabs holds. */
 export function anchorsOf(category: string, tab?: string): string[] {
   return SETTINGS_CARDS.filter((card) => card.category === category && card.tab === tab).map((card) => card.anchor);
 }

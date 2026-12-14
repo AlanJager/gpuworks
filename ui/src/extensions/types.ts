@@ -110,6 +110,12 @@ export type SettingsTabService = "cluster-upgrade";
 export interface ExtensionSettingsCard extends FeatureKeyed {
   tab: string;
   key: string;
+  /** Translation key of the card's title in the settings search (falls back to key when omitted). */
+  labelKey?: string;
+  /** Translation keys whose text the settings search also matches. */
+  searchKeys?: string[];
+  /** Further words the settings search matches, e.g. an earlier name. */
+  keywords?: string[];
   component: ComponentType<SlotProps>;
 }
 

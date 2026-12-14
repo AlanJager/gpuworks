@@ -69,7 +69,7 @@ export { externalHost };
  * card only when the console manifest says the server offers it (not on a
  * control-plane cluster member or a build without a launcher).
  */
-export function GeneralSettingsCards(_props: { active?: boolean }) {
+export function GeneralSettingsCards() {
   const experienceAvailable = useExperienceAvailable();
   return <><BrandingCard />{experienceAvailable && <ExperienceCard />}</>;
 }
@@ -89,7 +89,7 @@ type SettingsCategory = {
   key: string;
   group: (typeof SETTINGS_GROUPS)[number];
   anchors: string[];
-  cards?: (active: boolean) => ReactNode;
+  cards?: () => ReactNode;
   tabs?: SettingsTab[];
   lead?: boolean;
 };
@@ -116,8 +116,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
     ],
   },
   { ...category("sync", "sources", () => <SyncGroupsSection />), lead: true },
-  // Updates reads the release index; only an open category asks for it.
-  { ...category("updates", "system", (active) => (active ? <UpdatesCard /> : null)), lead: true },
+  { ...category("updates", "system", () => <UpdatesCard />), lead: true },
   { ...category("data", "system", () => <DataRetentionCard />), lead: true },
   category("diagnostics", "system", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
 ];
@@ -167,7 +166,7 @@ function withExtensionCards(base: readonly SettingsCategory[], placed: ReadonlyM
     if (!cards?.length) return item;
     const own = item.cards;
     // A category with more than its one card shows its own title again.
-    return { ...item, lead: false, anchors: [...item.anchors, ...keys(cards)], cards: (active: boolean) => <>{own?.(active)}{render(cards)}</> };
+    return { ...item, lead: false, anchors: [...item.anchors, ...keys(cards)], cards: () => <>{own?.()}{render(cards)}</> };
   });
 }
 
@@ -192,10 +191,13 @@ export default function SettingsPage() {
   const navigate = useNavigate();
   const availabilityOf = useExtensionAvailability();
   const isAdmin = useViewerIsAdmin();
-  const categories = useMemo(() => {
+  const { categories, placed } = useMemo(() => {
     const extensions = consoleExtensions();
     const placed = mergeSettingsCards(cardTargets(SETTINGS_CATEGORIES), extensions, availabilityOf, isAdmin, SETTINGS_CATEGORIES.flatMap((item) => [item.key, ...item.anchors]));
-    return mergeSettingsTabs(withExtensionCards(SETTINGS_CATEGORIES, placed), SETTINGS_GROUPS, extensions, availabilityOf, isAdmin);
+    return {
+      categories: mergeSettingsTabs(withExtensionCards(SETTINGS_CATEGORIES, placed), SETTINGS_GROUPS, extensions, availabilityOf, isAdmin),
+      placed,
+    };
   }, [availabilityOf, isAdmin]);
   const place = settingsPlaceFor(hash, categories);
   const active = place.category;
@@ -211,22 +213,33 @@ export default function SettingsPage() {
   const searchItems = useMemo<SearchItem[]>(() => {
     const shown = (anchor: string) => anchor !== EXPERIENCE_ANCHOR || experienceAvailable;
     const pathOf = (entry: Shown, inner?: ShownTab) => [...(entry.group === UNLABELED_GROUP ? [] : [t(`page.groups.${entry.group}`)]), labelOf(t, entry), ...(inner ? [labelOf(t, inner)] : [])];
+    const cardItem = (card: ResolvedSettingsCard, path: string[]): SearchItem => ({
+      anchor: card.key,
+      title: card.extension.labelKey ? t(card.extension.labelKey) : card.key,
+      path,
+      terms: extensionTerms(t, card.extension),
+    });
     const items: SearchItem[] = [];
     for (const entry of categories) {
       if (isExtensionTab(entry)) {
-        items.push({ anchor: entry.key, title: labelOf(t, entry), path: pathOf(entry), terms: extensionTerms(t, entry) });
+        items.push({ anchor: entry.key, title: labelOf(t, entry), path: pathOf(entry), terms: extensionTerms(t, entry.extension) });
         continue;
       }
       for (const card of SETTINGS_CARDS.filter((item) => item.category === entry.key && shown(item.anchor))) {
         const inner = entry.tabs?.find((item) => item.key === card.tab);
         items.push({ anchor: card.anchor, title: t(card.titleKey), path: pathOf(entry, inner), terms: [...card.termKeys.map((key) => t(key)), ...t(`page.search.words.${card.anchor}`, { defaultValue: "" }).split("|").filter(Boolean)] });
       }
+      for (const card of placed.get(entry.key) ?? []) items.push(cardItem(card, pathOf(entry)));
       for (const inner of entry.tabs ?? []) {
-        if (isExtensionTab(inner)) items.push({ anchor: inner.key, title: labelOf(t, inner), path: pathOf(entry, inner), terms: extensionTerms(t, inner) });
+        if (isExtensionTab(inner)) {
+          items.push({ anchor: inner.key, title: labelOf(t, inner), path: pathOf(entry, inner), terms: extensionTerms(t, inner.extension) });
+          continue;
+        }
+        for (const card of placed.get(inner.key) ?? []) items.push(cardItem(card, pathOf(entry, inner)));
       }
     }
     return items;
-  }, [categories, t, experienceAvailable]);
+  }, [categories, placed, t, experienceAvailable]);
 
   // A fragment of a place that moved is replaced by where it opens now.
   useEffect(() => {
@@ -253,7 +266,7 @@ export default function SettingsPage() {
   const cards = (() => {
     if (isExtensionTab(active)) return slot(active);
     if (activeTab) return isExtensionTab(activeTab) ? slot(activeTab) : activeTab.cards();
-    return active.cards?.(true);
+    return active.cards?.();
   })();
 
   const lead = !isExtensionTab(active) && !activeTab && active.lead === true;
@@ -325,9 +338,8 @@ export default function SettingsPage() {
   );
 }
 
-
-function extensionTerms(t: (key: string) => string, entry: ResolvedSettingsTab): string[] {
-  return [...(entry.extension.searchKeys ?? []).map((key) => t(key)), ...(entry.extension.keywords ?? [])];
+function extensionTerms(t: (key: string) => string, entry: { searchKeys?: string[]; keywords?: string[] }): string[] {
+  return [...(entry.searchKeys ?? []).map((key) => t(key)), ...(entry.keywords ?? [])];
 }
 
 function TerminalCard() {

@@ -73,7 +73,10 @@ export interface ResourceRowSelection<T> {
   /**
    * With selectAll the header checkbox chooses every row that can be chosen
    * and the filters leave, on every page, and is named by its label; without
-   * it, the header checkbox chooses the page shown.
+   * it, the header checkbox chooses the page shown. Client-side lists only:
+   * combining selectAll with server pagination throws, because the table only
+   * holds the loaded page (all-results actions on server-paged lists send the
+   * filter to the server instead; see docs/dev/batch-operations.md).
    */
   selectAll?: { label: string };
 }
@@ -105,7 +108,7 @@ let measureContext: CanvasRenderingContext2D | null | undefined;
 // Measured titles, by label and marks: reading the body font forces a style
 // recalculation, which each render of a long list used to pay once per column.
 const titleWidths = new Map<string, number>();
-/** Width a header needs: the title in the header font, cell padding, and the sort and filter marks. */
+
 // SelectAllRows is the header checkbox of a table whose selectAll is set: it
 // chooses or clears every row the filters leave that can be chosen, on every
 // page; with none to choose it is disabled.
@@ -124,6 +127,7 @@ function SelectAllRows<T>({ table, label }: { table: DataTable<T>; label: string
     })} />;
 }
 
+/** Width a header needs: the title in the header font, cell padding, and the sort and filter marks. */
 function titleWidth(label: string, sortable: boolean, filterable: boolean) {
   if (measureContext === undefined) {
     try { measureContext = document.createElement("canvas").getContext("2d"); } catch { measureContext = null; }
@@ -213,6 +217,9 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   /** Filters set outside the columns, applied by the owner to data: listed and cleared with the column filters. */
   extraFilters?: ToolbarFilter[];
 }) {
+  if (rowSelection?.selectAll && pagination) {
+    throw new Error("ResourceTable: rowSelection.selectAll cannot be used with server pagination");
+  }
   const { t } = useTranslation("common");
   const rows = data ?? EMPTY_ROWS;
   const [prefs, setPrefs] = useState<ColumnPrefs>(() => loadColumnPrefs(tableId, columns));

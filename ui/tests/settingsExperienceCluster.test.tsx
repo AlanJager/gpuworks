@@ -77,7 +77,7 @@ after(() => closeChannels());
 
 test("omitted experience_available in manifest skips GET /api/v1/experience and hides the card", async () => {
   const calls = stubAPIs(false);
-  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards /></I18nextProvider>);
   await waitFor(() => assert.equal(calls.manifestCalls(), 1));
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(calls.experienceCalls(), 0);
@@ -86,7 +86,7 @@ test("omitted experience_available in manifest skips GET /api/v1/experience and 
 
 test("experience_available:true in manifest mounts ExperienceCard immediately without waiting on updates", async () => {
   const calls = stubAPIs(true);
-  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards active /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><GeneralSettingsCards /></I18nextProvider>);
   await waitFor(() => assert.equal(calls.experienceCalls(), 1));
   await waitFor(() => assert.ok(screen.getByText(m.title)));
 });
@@ -108,4 +108,3 @@ for (const available of [false, true]) {
     assert.equal(screen.queryByRole("option", { name: new RegExp(m.title) }) !== null, available);
   });
 }
-

@@ -65,7 +65,7 @@ def copied_request(url, headers, body):
         return response.status, json.loads(raw) if raw else None
 
 
-def toggle(page, switch, base, initial, enabled, evidence):
+def toggle(page, access, switch, base, initial, enabled, evidence):
     switch.scroll_into_view_if_needed()
     expect(switch).to_be_in_viewport(ratio=1)
     with page.expect_response(lambda r: urlsplit(r.url).path == SETTINGS and r.request.method == "PUT") as saved:
@@ -79,7 +79,7 @@ def toggle(page, switch, base, initial, enabled, evidence):
     check(independent.status == 200 and independent.json() == expected, "MCP switch not persisted")
     page.reload()
     expect(page).to_have_url(re.compile(r"/settings#integrations$"))
-    expect(page.get_by_role("tab", selected=True)).to_have_count(1)
+    expect(access).to_have_attribute("aria-current", "page")
     expect(switch).to_be_enabled()
     expect(switch).to_be_checked(checked=enabled)
     evidence.append({"layer": "persistence", "status": expected, "independent_get": 200, "reload_checked": enabled})
@@ -218,7 +218,7 @@ def test_mcp_copied_config(page, context, server, artifacts, report, locale, sel
     headers = {key: value.replace("<gwp_token>", token) for key, value in copied_headers.items()}
     report["last_step"] = "copied-config-validated"
     # Only the declared credential placeholder is substituted, never the URL.
-    toggle(page, switch, server.base, initial, True, evidence)
+    toggle(page, access, switch, server.base, initial, True, evidence)
     init = {"jsonrpc": "2.0", "id": "initialize", "method": "initialize", "params": {
         "protocolVersion": initial["protocol_version"], "capabilities": {},
         "clientInfo": {"name": report["run_id"], "version": "1"}}}
@@ -250,18 +250,18 @@ def test_mcp_copied_config(page, context, server, artifacts, report, locale, sel
         evidence.append({"layer": "runtime", "phase": phase, "url": copied_url, "auth": "read bearer; no cookies",
                          "request": request, "status": code, "response": reply, "canonical_network": expected_network})
         if phase == "initial":
-            toggle(page, switch, server.base, initial, False, evidence)
+            toggle(page, access, switch, server.base, initial, False, evidence)
             code, denied = copied_request(copied_url, headers, request)
             check(code == 403 and denied == {"code": "MCP_DISABLED", "error": "the MCP service is turned off"}, "disabled copied client still reads")
             evidence.append({"layer": "runtime", "phase": "disabled", "status": code, "body": denied})
-            toggle(page, switch, server.base, initial, True, evidence)
+            toggle(page, access, switch, server.base, initial, True, evidence)
     deleted = page.request.delete(server.base + TOKENS + f"/{token_id}")
     check(deleted.status == 204 and all(t["id"] != token_id for t in collection(page.request.get(server.base + TOKENS))), "token revoke not persisted")
     del report["owned_resources"]["platform_token_id"]
     code, denied = copied_request(copied_url, headers, request)
     check(code == 401 and denied.get("code") == "AUTHENTICATION_REQUIRED", "revoked copied client remains authenticated")
     evidence.append({"layer": "runtime", "phase": "revoked", "status": code, "body": denied})
-    toggle(page, switch, server.base, initial, False, evidence)
+    toggle(page, access, switch, server.base, initial, False, evidence)
     link = page.get_by_role("link", name=m["createToken"], exact=True)
     check(link.get_attribute("href") == "/apikeys", "token link points elsewhere")
     link.click()

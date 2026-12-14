@@ -279,6 +279,23 @@ test("selectAll chooses every choosable row on every page, then clears them", as
   assert.deepEqual(changes[1], []);
 });
 
+test("selectAll is refused when server pagination is set, and allowed with pagination disabled", async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    assert.throws(
+      () => renderTable({ data: rows.slice(0, 20), pagination: { current: 1, pageSize: 20, total: 45 }, rowSelection: { selectedRowKeys: [], selectAll: { label: "Select every row" } } }),
+      /rowSelection\.selectAll cannot be used with server pagination/,
+    );
+  } finally {
+    console.error = originalError;
+  }
+  const changes: unknown[][] = [];
+  renderTable({ data: rows.slice(0, 5), pagination: false, rowSelection: { selectedRowKeys: [], onChange: (keys) => changes.push(keys), selectAll: { label: "Select every row" } } });
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
+});
+
 test("fixed cells retain their opaque surface through selection and deselection", async () => {
   renderTable({ data: rows.slice(0, 1), pagination: false, rowSelection: {}, expandable: { expandedRowRender: () => <div>Details</div> } });
   const row = screen.getByText("node-01").closest("tr")!;

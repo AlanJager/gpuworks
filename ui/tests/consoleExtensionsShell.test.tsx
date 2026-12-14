@@ -366,12 +366,17 @@ function AdminCard() {
 const cardsExtension: ConsoleExtension = {
   id: "clock",
   settingsCards: [
-    { tab: "general", key: "audit-clock", component: AuditCard, feature: "audit.log" },
+    { tab: "general", key: "audit-clock", labelKey: "clock:cards.audit", searchKeys: ["clock:fields.skew"], keywords: ["ntp"], component: AuditCard, feature: "audit.log" },
     { tab: "general", key: "admin-clock", component: AdminCard, admin: true },
-    { tab: "access", key: "audit-access", component: AuditAccessCard, feature: "audit.log" },
-    { tab: "pull-proxies", key: "node-clock", component: NodeCard, admin: true },
+    { tab: "access", key: "audit-access", labelKey: "clock:cards.access", component: AuditAccessCard, feature: "audit.log" },
+    { tab: "pull-proxies", key: "node-clock", labelKey: "clock:cards.node", component: NodeCard, admin: true },
   ],
+  locales: {
+    en: { clock: { cards: { audit: "Audit clock", access: "Audit access", node: "Node clock" }, fields: { skew: "Clock skew limit" } } },
+    zh: { clock: { cards: { audit: "审计时钟", access: "审计访问", node: "节点时钟" }, fields: { skew: "时钟偏差上限" } } },
+  },
 };
+registry.registerExtensionLocales(i18n, [cardsExtension]);
 const { BRANDING_ANCHOR } = await import("../src/pages/settings/BrandingCard.tsx");
 
 test("a card's fragment opens the built-in category it is on, after that category's own cards, and brings it into view", async () => {
@@ -436,6 +441,55 @@ test("an admin-only card is not shown to a viewer who is not an administrator", 
   await mountApp("/settings");
   assert.ok(await screen.findByRole("region", { name: "Audit clock" }));
   assert.equal(screen.queryByRole("region", { name: "Admin clock" }), null);
+});
+
+test("settings search finds placed extension cards by title, terms or fallback key and opens their place; hidden or admin-only ones are omitted", async () => {
+  registry.setConsoleExtensionsForTest([cardsExtension]);
+  serve(manifestWith("full"));
+  const user = userEvent.setup();
+  await mountApp("/settings#access");
+  const searchLabel = (locale.settings.page as Record<string, any>).search.label as string;
+  const searchEmpty = (locale.settings.page as Record<string, any>).search.empty as string;
+  const search = () => screen.getByRole("combobox", { name: searchLabel });
+
+  // Card on a category without tabs: matched by searchKeys and keyword, opens its category and card.
+  await user.type(search(), "Clock skew limit");
+  assert.equal((await screen.findByRole("option", { name: /Audit clock/ })) !== null, true);
+  await user.clear(search());
+  await user.type(search(), "ntp");
+  const auditOpt = await screen.findByRole("option", { name: /Audit clock/ });
+  await user.click(auditOpt);
+  await waitFor(() => assert.equal(currentCategory(), locale.settings.page.tabs.general));
+  assert.equal(screen.queryByRole("region", { name: "Audit clock" }) !== null, true);
+
+  // Card on a built-in tab: opens its category and tab.
+  await user.clear(search());
+  await user.type(search(), "Node clock");
+  const nodeOpt = await screen.findByRole("option", { name: /Node clock/ });
+  await user.click(nodeOpt);
+  await waitFor(() => assert.equal(currentCategory(), locale.settings.page.tabs.pull));
+  assert.equal(screen.getByRole("tab", { selected: true }).textContent, locale.settings.pull.tabs.proxies);
+  assert.equal(screen.queryByRole("region", { name: "Node clock" }) !== null, true);
+
+  // Card without labelKey still falls back to its fragment key so every linkable card stays findable.
+  await user.clear(search());
+  await user.type(search(), "admin-clock");
+  assert.equal((await screen.findByRole("option", { name: /admin-clock/ })) !== null, true);
+
+  // Hidden/locked feature or non-admin viewer: omitted from search just as from the page.
+  for (const access of ["hidden", "locked"]) {
+    cleanup();
+    resetConsoleManifestForTest();
+    serve(manifestWith(access), "user");
+    await mountApp("/settings");
+    await user.type(search(), "Audit clock");
+    await screen.findByText(searchEmpty);
+    assert.equal(screen.queryByRole("option", { name: /Audit clock/ }) === null, true);
+    await user.clear(search());
+    await user.type(search(), "Node clock");
+    await screen.findByText(searchEmpty);
+    assert.equal(screen.queryByRole("option", { name: /Node clock/ }) === null, true);
+  }
 });
 
 test("navGroupsFor keeps an entry that needs an action only once the manifest lists it, and an entry that reads only when it lists one of its reads or could not be read", async () => {
