@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/mfa"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -47,6 +48,15 @@ var auditCasesAccounts = map[string]auditCase{
 			t.Fatal(err)
 		}
 		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/revoke-api-keys", u.ID), ""), userObject(u)
+	}},
+	// Only an account with a second factor changes, so carol holds one; the
+	// reset deletes the method's material by factor id, so none is needed.
+	"POST /api/v1/users/{id}/mfa/reset": {do: func(t *testing.T, rig *auditRig) (*httptest.ResponseRecorder, store.AuditObject) {
+		u := rig.member("carol")
+		if err := rig.st.DB().Create(&store.MFAFactor{TenantID: store.DefaultTenantID, UserID: u.ID, Method: string(mfa.MethodTOTP), CreatedAt: time.Now().UTC()}).Error; err != nil {
+			t.Fatal(err)
+		}
+		return rig.request(http.MethodPost, fmt.Sprintf("/api/v1/users/%d/mfa/reset", u.ID), ""), userObject(u)
 	}},
 	// The event names the account, never the display name (ADR 0135
 	// decision 5).

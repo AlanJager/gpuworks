@@ -343,7 +343,7 @@ func (a *apiHandlers) resetUserMFA(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	actor, _ := a.claimsFromRequest(r)
-	u, err := tenant.ResetUserMFA(actor.UserID, id)
+	u, err := tenant.ResetUserMFA(a.audit(r), actor.UserID, id)
 	switch {
 	case errors.Is(err, store.ErrOwnMFAReset):
 		writeProductError(w, http.StatusConflict, ErrorOwnMFAReset,

@@ -153,10 +153,11 @@ func (t *TenantStore) RemoveMFA(userID uint, method mfa.Method, code string, now
 // ResetUserMFA removes every factor of the tenant's account id for an
 // administrator (actor), when its owner lost them: every session of the
 // account ends, as when its password is reset, and its next password
-// sign-in needs no second factor. An account without one is answered as it
-// is. The administrator's own factors are ErrOwnMFAReset and a local
+// sign-in needs no second factor. a's event names the account; an account
+// without a factor is answered as it is, with no event. The
+// administrator's own factors are ErrOwnMFAReset and a local
 // administrator's ErrLocalAdminMFAReset (ADR 0143 decision 6).
-func (t *TenantStore) ResetUserMFA(actor, id uint) (*User, error) {
+func (t *TenantStore) ResetUserMFA(a Audit, actor, id uint) (*User, error) {
 	if id == actor {
 		return nil, ErrOwnMFAReset
 	}
@@ -174,9 +175,12 @@ func (t *TenantStore) ResetUserMFA(actor, id uint) (*User, error) {
 			return err
 		}
 		removed = true
-		return t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		return t.s.recordAudit(tx, a, userAuditObject(&u))
 	})
-	if err != nil {
+	if err := t.s.settleAudit(a, err); err != nil {
 		return nil, err
 	}
 	if removed {
