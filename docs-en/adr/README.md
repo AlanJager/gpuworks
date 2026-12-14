@@ -848,7 +848,7 @@ Upgrade snapshots take the single-member replicated database directory, copied o
 
 [Decision record](0108-upgrade-snapshots-hold-the-replica.md) · 2026-12-02
 
-**Status** Accepted
+**Status** Accepted, implemented 2026-12-03; 2026-12-04 amendment (the helper goes into the snapshot, GWKS-698) implemented 2026-12-04; 2026-12-08 amendment (the console refuses the shared root as `shared_root`, GWKS-919) proposed, implemented 2026-12-09
 
 ## ADR 0109
 
@@ -1330,7 +1330,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 8121de19d05b29d05c8682deafdcef3dbbba0bc8363a2490406b90572877b1f5 ## ADR 0107 -->
 
-<!-- translation-source-sha256: c423341357b94a6a24ea48a31fa45daa0f176912f97a91cb5177ef445964723b ## ADR 0108 -->
+<!-- translation-source-sha256: adfbb851eaaaceecce6fff5b2bd9172d88d92fc9648214749755684482fd4417 ## ADR 0108 -->
 
 <!-- translation-source-sha256: 48bb044e1896b22ace8fb48ea956f0896a3cc01f2a875d790ffd09ab741b8ab3 ## ADR 0109 -->
 
