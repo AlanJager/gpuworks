@@ -14,11 +14,11 @@
 
 3. **方法自己的材料放在方法自己的表里。** `mfa_totp_factors` 以因子 id 为主键，存 TOTP 共享密钥（用 server 主密钥派生的 `auth.Secretbox` 加密）与最后一次接受的步长。接受一个码用条件更新（只在新步长大于已存步长时成功），同一个码不会被接受两次，两个并发请求也不会。store 里 `mfaMethodStores` 按方法登记「校验」与「删除材料」两个函数，测试断言 `mfa.Methods()` 的每个方法都有登记、登记的每个方法都在清单里：加一种方法，就是加一行清单、一张材料表、一条登记，和它自己的绑定路由。
 
-4. **第二步之前没有会话，第二步走一次性登录票据。** 已绑定因子的账号，密码正确后 `POST /api/v1/auth/login` 不建会话、不写 Cookie，返回 200 `{next_step:"mfa", methods, ticket, expires_at}`：这是登录的下一步，不是失败，不带失败码（ADR 0067）。票据存在 `mfa_challenges`：只存哈希（唯一键 `(tenant_id, token_hash)`），5 分钟过期，一次性，每张票据最多 5 次错误的码，第 5 次删除。客户端带票据与码调 `POST /api/v1/auth/login/mfa` 完成登录，成功时与一步登录的应答相同；票据无效返回 `401 MFA_CHALLENGE_INVALID`，码错误返回 `401 MFA_CODE_INVALID`。浏览器在第一步之后不再持有密码。连接器登录、WebAuthn 的服务端 challenge 以后都挂在同一种票据上，客户端协议不用再改。
+4. **第二步之前没有会话，第二步走一次性登录票据。** 已绑定因子的账号，密码正确后 `POST /api/v1/auth/login` 不建会话、不写 Cookie，返回 200 `{next_step:"mfa", methods, ticket, expires_at}`：这是登录的下一步，不是失败，不带失败码（ADR 0067）。票据存在 `mfa_challenges`：只存哈希（唯一键 `(tenant_id, token_hash)`），5 分钟过期，一次性，每张票据最多 5 次错误的码，第 5 次删除。票据代表签发它时的密码：账号的密码被本人修改或被管理员重置时，同一事务删除它全部未完成的票据，否则持旧密码开始的登录在改密码后仍能完成。客户端带票据与码调 `POST /api/v1/auth/login/mfa` 完成登录，成功时与一步登录的应答相同；票据无效返回 `401 MFA_CHALLENGE_INVALID`，码错误返回 `401 MFA_CODE_INVALID`。浏览器在第一步之后不再持有密码。连接器登录、WebAuthn 的服务端 challenge 以后都挂在同一种票据上，客户端协议不用再改。
    - 登录限流：第一步密码正确但还差第二步时，以「没有判定」结束这次尝试，不清零账号的失败计数；第二步的错误码按失败计数，与错误密码共用同一个 `429 LOGIN_THROTTLED`。所以「交替提交正确密码与猜测的码」不会让猜测变快。
    - 新路由进 `platformRecoveryRoutes`（平台受限时仍能完成登录）、`notManagementAuthenticated`、`route_sessions`、`route_effects`。
 
-5. **绑定与解绑由账号自己做，要当前密码。** `POST /api/v1/auth/mfa/totp/enrollment` 生成新密钥，返回密钥、`otpauth://` URI 与一个用主密钥封装的绑定票据（10 分钟有效，绑定到租户与账号），此时什么都不存；`POST /api/v1/auth/mfa/totp` 带票据、当前码与当前密码才写入。`POST /api/v1/auth/mfa/{method}/remove` 要当前码与当前密码。当前密码按登录限流检查：被借用的会话既不能绑上自己的设备把主人锁在外面，也不能不经主人解绑。这些路由只收登录会话。
+5. **绑定与解绑由账号自己做，要当前密码。** `POST /api/v1/auth/mfa/totp/enrollment` 生成新密钥，返回密钥、`otpauth://` URI 与一个用主密钥封装的绑定票据（10 分钟有效，绑定到租户与账号），此时什么都不存；`POST /api/v1/auth/mfa/totp` 带票据、当前码与当前密码才写入。`POST /api/v1/auth/mfa/{method}/remove` 要当前码与当前密码。当前密码按登录限流检查：被借用的会话既不能绑上自己的设备把主人锁在外面，也不能不经主人解绑。密码正确时这次尝试要等验证码判定后才结束：码错误计为失败，只有绑定或解绑成功才清零失败计数，否则知道密码的会话持有者可以不受限地猜解绑所需的码，并顺带清掉第二步猜码累积的失败。这些路由只收登录会话。
 
 6. **丢了设备时的恢复。**
    - 租户管理员经 `POST /api/v1/users/{id}/mfa/reset`（`users.manage`，租户范围）清除别的账号的全部因子，并删除它的全部会话。不能清自己的（`409 OWN_MFA_RESET`，自己用解绑），也不能清本地管理员的（`409 LOCAL_ADMIN_MFA_RESET`），与重置密码的规则相同。账号 DTO 的 `actions.can_reset_mfa` 给出此刻能否清除。
