@@ -1,0 +1,56 @@
+# DeepSeek-V4.1-Flash-1214
+
+DeepSeek's 2026-12-12 update of V4.1-Flash. The weights have exactly the same structure as [DeepSeek-V4.1-Flash-1017](../deepseek-v4.1-flash-1017/README.en.md) (identical `config.json`): 748B parameters (552B backbone + 196B Engram), 1M context, text and image input, MIT license. Compared with 1017, 1214 mainly improves agentic coding and long-horizon tasks and uses parallel tool calls to cut tool round trips. DeepSeek recommends `temperature=1.0` and `top_p=1.0`.
+
+The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The Hugging Face (`8108c1f`) and ModelScope (`71adb74`) copies have the same sizes; the template lists both.
+
+## Recipes
+
+| Recipe | Hardware | Notes |
+| --- | --- | --- |
+| `fp4-vllm-nvidia-b300-tp2` | B300 × 2 | vLLM 0.34 (`cuda13.0-vllm0.34.0-r1`): TP2, Engram tables in host memory (`--engram-config {"cpu_offload":true}`), FP8 KV, 1M context, up to 256 concurrent sequences; about 141 GiB of weights per GPU, and the placement script declares 166 GiB per GPU |
+| `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`: the upstream Blackwell low-latency command, EP4, DSpark speculative decoding (block 5), 1M context |
+| `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
+| `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
+
+The three recipes that keep Engram in host memory need about 200 GiB of free host memory. The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
+
+## Measurements (2026-12-14, platform benchmarks)
+
+Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on the same node, benchmark load sent from the node straight to the instance, with the model's own tokenizer. Long inputs are single-stream with natural-length output; the conversation workload is the built-in OASST multi-turn set; the random workload is 4K random input with natural-length output. Each point ran the minimum request count the platform allows, so every number is a single observation. All requests succeeded (on RTX PRO 6000, requests above 128K exceed the recipe's context, see below).
+
+**Long-input time to first token (single stream)**
+
+| Recipe | 33.5K | 134K | 209.5K | TPOT |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 0.46 s | 1.87 s | **3.04 s** | 4.6 ms |
+| B300 × 4 · SGLang + DSpark | 1.13 s | 4.62 s | 7.28 s | 3.1 ms |
+| H200 × 4 · vLLM 0.34 | 0.93 s | 3.42 s | 5.57 s | 7.2 ms |
+| RTX PRO 6000 × 4 · SGLang | 2.5 s | exceeds the 128K context | exceeds the 128K context | 10.4 ms |
+
+**Multi-turn conversation (OASST) output throughput**
+
+| Recipe | 1 stream | 16 streams | 64 streams | 64-stream TPOT P50 |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 210 tok/s | 1,571 tok/s | **3,360 tok/s** | 17.0 ms |
+| B300 × 4 · SGLang + DSpark | **294 tok/s** | 1,570 tok/s | 2,889 tok/s | 19.8 ms |
+| H200 × 4 · vLLM 0.34 | 137 tok/s | 1,174 tok/s | 2,756 tok/s | 20.7 ms |
+| RTX PRO 6000 × 4 · SGLang | 94 tok/s | — | — | — |
+
+**4K random input, 64 streams**: total throughput 35,257 tok/s on B300 × 2 vLLM, 27,456 tok/s on B300 × 4 SGLang, 23,333 tok/s on H200 × 4 vLLM.
+
+- KV capacity: 51.2M tokens on B300 × 2 vLLM (48.9 concurrent 1M requests); 47.7M on B300 × 4 SGLang; 13.6M on H200 × 4 vLLM.
+- Start to ready: about 13 minutes for B300 × 4 SGLang, 17 minutes for B300 × 2 vLLM, 30 minutes for H200 × 4 vLLM (compilation is slower under udocker), 13 minutes for RTX PRO 6000. The vLLM recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
+- Choosing: on Blackwell, two-GPU vLLM has the better prefill and high-concurrency throughput, and four-GPU SGLang with DSpark is fastest for a single stream. On Hopper, use vLLM.
+- The RTX PRO 6000 recipe targets a single user or low concurrency: only single-stream numbers are given here, because concurrent throughput was low on both test machines and is not representative.
+
+## Features
+
+- Thinking: SGLang does not think by default; send `chat_template_kwargs: {"thinking": true}` to turn it on, and the reasoning comes back in `reasoning_content`. vLLM thinks by default; `{"thinking": false}` turns it off, and the reasoning comes back in the `reasoning` field.
+- Tool calls: both engines use the DeepSeek-V4.1 tool parser. "What's the weather in Beijing and Shanghai right now?" returns two parallel calls in one response, and the model summarizes both results after they are filled in.
+
+## Notes
+
+- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, Ascend and Hygon recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
+- On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so H200 uses the 4-GPU recipe; standard Docker nodes are not affected.
+- vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
