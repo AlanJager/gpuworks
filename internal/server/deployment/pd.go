@@ -52,7 +52,7 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	if req.NNodes > 1 || len(req.NodeUUIDs) > 0 || req.Replicas > 1 || IsAutomaticPlacement(req) {
 		return nil, productError(messages.ErrorPDShapeConflict, "a PD deployment states its instances per role; nnodes, node_uuids and replicas do not apply", nil)
 	}
-	mode, err := planning.ValidatePD(pd, engine)
+	mode, err := planning.ValidatePDShape(pd, engine)
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +78,9 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	}
 	warnings, err := planning.ValidatePDNodes(pd, mode, byUUID, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := planning.ValidatePDPolicies(pd, mode); err != nil {
 		return nil, err
 	}
 	req.NodeUUID = nodes[0].UUID

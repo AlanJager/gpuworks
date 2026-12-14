@@ -100,7 +100,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return fieldVRAMLimit
 	case deploy.ErrorAscendSleepWeightNZConflict:
 		return fieldExtraArgs
-	case messages.ErrorPDSpecModeMismatch, messages.ErrorPDModeUnknown, messages.ErrorPDModeEngineMismatch:
+	case messages.ErrorPDSpecModeMismatch, messages.ErrorPDModeUnknown, messages.ErrorPDModeEngineMismatch, messages.ErrorPDVendorUnsupported:
 		return fieldPDMode
 	case messages.ErrorPDFallbackInvalid:
 		return fieldPDPlacement + ".fallback"
