@@ -2,10 +2,9 @@ package store
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
-
-	"gorm.io/gorm"
 )
 
 // Run with the tag that compiles the dynamic tenant check in, as make test does:
@@ -51,7 +50,11 @@ func TestBenchmarkRunPageIsAWindowOfTheMatchingRuns(t *testing.T) {
 		{"past the end", BenchmarkRunFilter{}, 15, 5, "", 12},
 		{"one state", BenchmarkRunFilter{States: []string{"failed"}}, 0, 3, "12 9 6", 4},
 		{"two states", BenchmarkRunFilter{States: []string{"failed", "done"}}, 5, 2, "7 6", 12},
+		{"two states, first page", BenchmarkRunFilter{States: []string{"done", "failed"}}, 0, 4, "12 11 10 9", 12},
+		{"two states, past the end", BenchmarkRunFilter{States: []string{"done", "failed"}}, 12, 4, "", 12},
+		{"a state named twice counts once", BenchmarkRunFilter{States: []string{"failed", "failed"}}, 0, 9, "12 9 6 3", 4},
 		{"a state nothing is in", BenchmarkRunFilter{States: []string{"queued"}}, 0, 5, "", 0},
+		{"two states nothing is in", BenchmarkRunFilter{States: []string{"queued", "running"}}, 0, 5, "", 0},
 	} {
 		runs, total, err := first.BenchmarkRunPage(c.filter, c.offset, c.limit)
 		if err != nil {
@@ -74,56 +77,159 @@ func TestBenchmarkRunPageIsAWindowOfTheMatchingRuns(t *testing.T) {
 	}
 }
 
-// The page query reads no more rows than the page: it must stop at LIMIT
-// walking an index in id order, never sort the tenant's history, and the
-// count must read an index alone, with every filter the list offers.
+// What a page read may do to benchmark_runs: look rows up by an index whose
+// every term is an equality (the tenant, or the tenant and one state) or by
+// id. Such a read walks the index in id order and stops at its LIMIT, so it
+// reads exactly the rows it returns; a plan that scans, sorts, or walks the
+// tenant's index testing each row's state reads the tenant's history.
+var benchmarkRunPagePlans = []string{
+	"SEARCH benchmark_runs USING INDEX idx_benchmark_runs_tenant (tenant_id=?)",
+	"SEARCH benchmark_runs USING COVERING INDEX idx_benchmark_runs_tenant (tenant_id=?)",
+	"SEARCH benchmark_runs USING INDEX idx_benchmark_runs_tenant_state (tenant_id=? AND state=?)",
+	"SEARCH benchmark_runs USING COVERING INDEX idx_benchmark_runs_tenant_state (tenant_id=? AND state=?)",
+	"SEARCH benchmark_runs USING INTEGER PRIMARY KEY (rowid=?)",
+	"SEARCH benchmark_runs USING INDEX idx_benchmark_runs_tenant (tenant_id=? AND rowid=?)",
+}
+
+// checkBenchmarkRunPagePlans fails for a statement of plans that is not one
+// of benchmarkRunPagePlans, and returns the rows the statements that are not
+// counts returned, summed: with those plans, the rows the page read.
+func checkBenchmarkRunPagePlans(t *testing.T, name string, plans []executedPlan) (read int64) {
+	t.Helper()
+	if len(plans) == 0 {
+		t.Fatalf("%s: no statement was recorded", name)
+	}
+	for _, p := range plans {
+		t.Logf("%s: %s => %v (%d rows)", name, p.SQL, p.Plan, p.Rows)
+		if len(p.Plan) != 1 || !slices.Contains(benchmarkRunPagePlans, p.Plan[0]) {
+			t.Errorf("%s: %s\n\tplan %v is not an equality walk of a tenant index or an id lookup", name, p.SQL, p.Plan)
+		}
+		// A statement that names states must be answered by the state
+		// index: walking the tenant's index and testing each row's state
+		// is the same plan line as the unfiltered page, and reads history.
+		if strings.Contains(p.SQL, "state") && len(p.Plan) == 1 && !strings.Contains(p.Plan[0], "state=?") {
+			t.Errorf("%s: %s\n\ttests the state of every row it walks: %v", name, p.SQL, p.Plan)
+		}
+		if strings.Contains(p.SQL, "count(") {
+			if !strings.Contains(p.Plan[0], "COVERING INDEX") {
+				t.Errorf("%s: the count reads the table's rows: %v", name, p.Plan)
+			}
+			continue
+		}
+		if !strings.Contains(p.SQL, "LIMIT") && !strings.Contains(p.Plan[0], "rowid=?") {
+			t.Errorf("%s: an index walk with no LIMIT: %s", name, p.SQL)
+		}
+		read += p.Rows
+	}
+	return read
+}
+
+// The statements a page runs, as the planner plans them on a database that
+// keeps no statistics (production runs neither ANALYZE nor PRAGMA optimize):
+// unfiltered, with one state and with several, each is an equality walk of a
+// tenant index cut by LIMIT, and each count reads an index alone.
 func TestBenchmarkRunPagePlansReadOnlyThePage(t *testing.T) {
 	st := newTestStore(t)
 	first, _ := seedBenchmarkRunPage(t, st)
-	// Statistics as on a database with history, so the planner chooses as it
-	// would there.
-	if err := st.DB().Exec("ANALYZE").Error; err != nil {
-		t.Fatal(err)
-	}
-	plan := func(q *gorm.DB) string {
-		t.Helper()
-		stmt := q.Statement
-		var rows []struct{ Detail string }
-		if err := st.DB().Raw("EXPLAIN QUERY PLAN "+stmt.SQL.String(), stmt.Vars...).Scan(&rows).Error; err != nil {
-			t.Fatal(err)
-		}
-		details := make([]string, len(rows))
-		for i, row := range rows {
-			details[i] = row.Detail
-		}
-		return strings.Join(details, "; ")
-	}
-	dry := func(filter BenchmarkRunFilter) *gorm.DB {
-		return first.benchmarkRunsMatching(first.reader().Session(&gorm.Session{DryRun: true}), filter)
-	}
 	for _, c := range []struct {
 		name   string
 		filter BenchmarkRunFilter
-		index  string
 	}{
-		{"unfiltered", BenchmarkRunFilter{}, "idx_benchmark_runs_tenant"},
-		{"one state", BenchmarkRunFilter{States: []string{"failed"}}, "idx_benchmark_runs_tenant_state"},
-		{"two states", BenchmarkRunFilter{States: []string{"failed", "done"}}, "idx_benchmark_runs_tenant"},
+		{"unfiltered", BenchmarkRunFilter{}},
+		{"one state", BenchmarkRunFilter{States: []string{"failed"}}},
+		{"two states", BenchmarkRunFilter{States: []string{"failed", "done"}}},
+		{"every state", BenchmarkRunFilter{States: []string{"queued", "pending", "running", "done", "failed", "canceled"}}},
+	} {
+		plans := executedPlans(t, st.reader(), func() {
+			if _, _, err := first.BenchmarkRunPage(c.filter, 2, 5); err != nil {
+				t.Fatal(err)
+			}
+		})
+		checkBenchmarkRunPagePlans(t, c.name, plans)
+	}
+}
+
+// Rare states in a long history: 4000 finished runs and two open ones, the
+// newest and the oldest. A page of the open ones must not walk the finished
+// ones to find them: every statement is an equality walk (see
+// benchmarkRunPagePlans), and together they return, and so read, no more
+// rows than one page per state plus the page itself. No statistics are
+// gathered, as in production.
+func TestBenchmarkRunPageOfRareStatesDoesNotReadTheHistory(t *testing.T) {
+	st := newTestStore(t)
+	first := st.InTenant(DefaultTenantID)
+	const history = 4000
+	if err := st.DB().Exec(`WITH RECURSIVE n(i) AS (SELECT 2 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
+		INSERT INTO benchmark_runs (id, tenant_id, name, load_origin, state, mode, created_at, updated_at)
+		SELECT i, ?, 'finished-' || i, 'server', CASE WHEN i % 7 = 0 THEN 'failed' ELSE 'done' END, 'grid', '2026-12-01 00:00:00', '2026-12-01 00:00:00' FROM n`,
+		history+1, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Exec(`INSERT INTO benchmark_runs (id, tenant_id, name, load_origin, state, mode, created_at, updated_at) VALUES
+		(1, ?, 'oldest-queued', 'server', 'queued', 'grid', '2026-12-01 00:00:00', '2026-12-01 00:00:00'),
+		(?, ?, 'newest-running', 'server', 'running', 'grid', '2026-12-01 00:00:00', '2026-12-01 00:00:00')`,
+		DefaultTenantID, history+2, DefaultTenantID).Error; err != nil {
+		t.Fatal(err)
+	}
+	const limit = 20
+	for _, c := range []struct {
+		name   string
+		states []string
+		offset int
+		want   string
+		total  int64
+		// maxRead is the most rows the page may read: limit ids per state
+		// walked, then the page's rows.
+		maxRead int64
+	}{
+		{"two rare states", []string{"queued", "running"}, 0, fmt.Sprintf("%d 1", history+2), 2, 2 + 2},
+		{"three states, one of them empty", []string{"queued", "pending", "running"}, 0, fmt.Sprintf("%d 1", history+2), 2, 2 + 2},
+		{"a rare and a common state", []string{"running", "failed"}, 0, "", history/7 + 1, 1 + limit + limit},
+		{"a rare and a common state, third page", []string{"running", "failed"}, 2 * limit, "", history/7 + 1, 1 + 3*limit + limit},
+		{"past the end", []string{"queued", "running"}, 40, "", 2, 0},
 	} {
 		var runs []BenchmarkRun
-		page := plan(benchmarkRunWindow(dry(c.filter), 10, 5).Find(&runs))
-		t.Logf("%s page: %s", c.name, page)
-		if strings.Contains(page, "TEMP B-TREE") || strings.Contains(page, "SCAN") {
-			t.Errorf("%s: the page query sorts or scans the table: %s", c.name, page)
-		}
-		if !strings.Contains(page, "USING INDEX "+c.index+" (") {
-			t.Errorf("%s: the page query does not walk %s: %s", c.name, c.index, page)
-		}
 		var total int64
-		count := plan(dry(c.filter).Count(&total))
-		t.Logf("%s count: %s", c.name, count)
-		if !strings.Contains(count, "SEARCH benchmark_runs USING COVERING INDEX") {
-			t.Errorf("%s: the count reads the table's rows: %s", c.name, count)
+		plans := executedPlans(t, st.reader(), func() {
+			var err error
+			if runs, total, err = first.BenchmarkRunPage(BenchmarkRunFilter{States: c.states}, c.offset, limit); err != nil {
+				t.Fatal(err)
+			}
+		})
+		if read := checkBenchmarkRunPagePlans(t, c.name, plans); read > c.maxRead {
+			t.Errorf("%s: the page read %d rows, want at most %d", c.name, read, c.maxRead)
 		}
+		if total != c.total {
+			t.Errorf("%s: total %d, want %d", c.name, total, c.total)
+		}
+		ids := make([]string, len(runs))
+		for i, run := range runs {
+			ids[i] = fmt.Sprint(run.ID)
+			if !slices.Contains(c.states, run.State) {
+				t.Errorf("%s: run %d is %s", c.name, run.ID, run.State)
+			}
+			if i > 0 && runs[i-1].ID <= run.ID {
+				t.Errorf("%s: the page is not newest first: %v", c.name, ids)
+			}
+		}
+		if c.want != "" && strings.Join(ids, " ") != c.want {
+			t.Errorf("%s: runs %q, want %q", c.name, strings.Join(ids, " "), c.want)
+		}
+	}
+	// The merged page is the page one query over both states would give.
+	merged, _, err := first.BenchmarkRunPage(BenchmarkRunFilter{States: []string{"running", "failed"}}, 2*limit, limit)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var want []uint
+	if err := st.DB().Raw(`SELECT id FROM benchmark_runs WHERE tenant_id = ? AND state IN ('running', 'failed') ORDER BY id DESC LIMIT ? OFFSET ?`, DefaultTenantID, limit, 2*limit).Scan(&want).Error; err != nil {
+		t.Fatal(err)
+	}
+	got := make([]uint, len(merged))
+	for i, run := range merged {
+		got[i] = run.ID
+	}
+	if !slices.Equal(got, want) || len(want) != limit {
+		t.Fatalf("merged page %v, one query gives %v", got, want)
 	}
 }

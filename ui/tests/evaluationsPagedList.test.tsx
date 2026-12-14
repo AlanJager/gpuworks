@@ -144,3 +144,47 @@ test("a failed read shows the error with a retry that reads the page again", asy
 	await user.click(screen.getByRole("button", { name: /Retry/ }));
 	await screen.findByRole("button", { name: "run-45" });
 });
+
+test("a spinner shows until the first page answers, and neither the empty state nor a table before it", async () => {
+	let release!: () => void;
+	const gate = new Promise<void>((resolve) => { release = resolve; });
+	api.benchmarkMeta = async () => meta;
+	api.benchmarksPage = async (query) => { await gate; return benchmarkRunsPage(runs, query); };
+	mount();
+	await waitFor(() => assert.ok(document.querySelector('.ant-spin[aria-busy="true"]')));
+	// Not knowing yet is neither "no evaluations" nor an empty table.
+	assert.equal(screen.queryByText(e.list.empty), null);
+	assert.equal(screen.queryByRole("table"), null);
+	assert.equal(screen.queryByRole("button", { name: "Next page" }), null);
+	release();
+	await screen.findByRole("button", { name: "run-45" });
+	assert.equal(document.querySelector(".ant-spin"), null);
+});
+
+test("paging and the status filter work from the keyboard", async () => {
+	serve(runs);
+	const user = mount();
+	await screen.findByRole("button", { name: "run-45" });
+	// The pager: focus Next page and press Enter, then Previous page with Space.
+	screen.getByRole("button", { name: "Next page" }).focus();
+	await user.keyboard("{Enter}");
+	await screen.findByRole("button", { name: "run-25" });
+	assert.deepEqual(queries.at(-1), { state: [], page: 2, page_size: 20 });
+	screen.getByRole("button", { name: "Previous page" }).focus();
+	await user.keyboard(" ");
+	await screen.findByRole("button", { name: "run-45" });
+	assert.deepEqual(queries.at(-1), { state: [], page: 1, page_size: 20 });
+	// The filter: open it with Enter, tick Failed with Space, close with Escape.
+	screen.getByRole("button", { name: `Filter by ${e.list.column.status}` }).focus();
+	await user.keyboard("{Enter}");
+	(await screen.findByRole("checkbox", { name: "Failed" })).focus();
+	await user.keyboard(" ");
+	await waitFor(() => assert.deepEqual(queries.at(-1), { state: ["failed"], page: 1, page_size: 20 }));
+	await user.keyboard("{Escape}");
+	await waitFor(() => assert.equal(screen.queryByRole("checkbox", { name: "Failed" }), null));
+	assert.deepEqual(shown().slice(0, 2), ["run-45", "run-40"]);
+	// A run's name is a button: Enter opens it (the route changes away from the list).
+	screen.getByRole("button", { name: "run-45" }).focus();
+	await user.keyboard("{Enter}");
+	await waitFor(() => assert.equal(screen.queryByRole("button", { name: "run-45" }), null));
+});

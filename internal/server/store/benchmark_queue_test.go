@@ -55,7 +55,7 @@ func TestCreateBenchmarkRunAdmitsQueuesOrRefuses(t *testing.T) {
 	if !reflect.DeepEqual(conflict.Standing, want) {
 		t.Fatalf("refusal %+v, want %+v", conflict.Standing, want)
 	}
-	if runs, _ := s.InTenant(DefaultTenantID).ListBenchmarkRuns(); len(runs) != 1 {
+	if runs, _, _ := s.InTenant(DefaultTenantID).BenchmarkRunPage(BenchmarkRunFilter{}, 0, 200); len(runs) != 1 {
 		t.Fatalf("a refused create stored a run: %d runs", len(runs))
 	}
 
@@ -118,7 +118,7 @@ func checkConcurrentCreatesAdmitOne(t *testing.T, s *Store) {
 			t.Fatal(err)
 		}
 	}
-	runs, err := s.InTenant(DefaultTenantID).ListBenchmarkRuns()
+	runs, _, err := s.InTenant(DefaultTenantID).BenchmarkRunPage(BenchmarkRunFilter{}, 0, 200)
 	if err != nil {
 		t.Fatal(err)
 	}

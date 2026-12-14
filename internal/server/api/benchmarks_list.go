@@ -12,8 +12,9 @@ import (
 // otherwise), filtered by state (run states, comma separated). The history
 // of runs only grows and the console polls this list, so it is always a
 // page: the store reads and counts by index, and only the page's rows are
-// turned into DTOs. A filter the list does not have (q) is refused, not
-// ignored.
+// turned into DTOs. A filter the list does not have is refused, not
+// ignored: q among them, because no index of benchmark_runs answers a
+// search of run names without reading the tenant's history.
 func (a *apiHandlers) listBenchmarks(w http.ResponseWriter, r *http.Request) {
 	query, err := parseListQuery(r, benchmarkRunStates)
 	if err != nil {

@@ -210,7 +210,7 @@ func TestCreateBenchmarkRefusesOpenLoopSettingsOnAClosedLoopRun(t *testing.T) {
 			}
 		})
 	}
-	runs, err := st.InTenant(store.DefaultTenantID).ListBenchmarkRuns()
+	runs, _, err := st.InTenant(store.DefaultTenantID).BenchmarkRunPage(store.BenchmarkRunFilter{}, 0, 200)
 	if err != nil || len(runs) != 0 {
 		t.Fatalf("refused requests persisted %d runs, err=%v", len(runs), err)
 	}

@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -112,14 +114,6 @@ func (t *TenantStore) GetBenchmarkRun(id uint) (*BenchmarkRun, error) {
 	return &r, err
 }
 
-// ListBenchmarkRuns reads every run of the tenant, newest first. The history
-// only grows, so nothing a request, an event or a tick triggers may call it:
-// the list API reads one page (BenchmarkRunPage).
-func (t *TenantStore) ListBenchmarkRuns() ([]BenchmarkRun, error) {
-	var out []BenchmarkRun
-	return out, t.benchmarkRuns(t.db()).Order("id desc").Find(&out).Error
-}
-
 // BenchmarkRunFilter narrows a page of runs: a run matches when its state is
 // one of States, an empty list matching every state. Only what an index of
 // (tenant_id, …) answers is a filter here: counting the matches of any other
@@ -129,34 +123,66 @@ type BenchmarkRunFilter struct {
 }
 
 // BenchmarkRunPage reads limit of the tenant's runs matching filter, newest
-// first, after skipping offset of them, and counts every match. Only the
-// page's rows are read: they come off idx_benchmark_runs_tenant or
-// idx_benchmark_runs_tenant_state in id order with no sort, and the count
-// reads the index alone.
+// first, after skipping offset of them, and counts every match.
+//
+// Every statement is an equality walk of idx_benchmark_runs_tenant or
+// idx_benchmark_runs_tenant_state in id order, cut by LIMIT, so the rows a
+// page reads do not depend on how long the history is. Several states are
+// never one "state IN (…)" query: with no planner statistics (the store
+// gathers none) SQLite answers that by walking the tenant's index and
+// testing every row's state, which reads the whole history when the states
+// are rare. Instead each state's newest offset+limit ids are read off the
+// state index, merged, and only the page's rows are fetched by id.
+//
+// The count is the one cost that grows with the history: it reads no table
+// row, but it does read one index entry per matching run.
 func (t *TenantStore) BenchmarkRunPage(filter BenchmarkRunFilter, offset, limit int) ([]BenchmarkRun, int64, error) {
-	var total int64
-	if err := t.benchmarkRunsMatching(t.reader(), filter).Count(&total).Error; err != nil {
-		return nil, 0, err
-	}
+	states := slices.Compact(slices.Sorted(slices.Values(filter.States)))
 	out := []BenchmarkRun{}
+	if len(states) == 0 {
+		var total int64
+		if err := t.benchmarkRuns(t.reader()).Count(&total).Error; err != nil {
+			return nil, 0, err
+		}
+		if limit <= 0 || int64(offset) >= total {
+			return out, total, nil
+		}
+		return out, total, t.benchmarkRuns(t.reader()).Order("id desc").Offset(offset).Limit(limit).Find(&out).Error
+	}
+	var total int64
+	for _, state := range states {
+		var n int64
+		if err := t.benchmarkRuns(t.reader()).Where("state = ?", state).Count(&n).Error; err != nil {
+			return nil, 0, err
+		}
+		total += n
+	}
 	if limit <= 0 || int64(offset) >= total {
 		return out, total, nil
 	}
-	return out, total, benchmarkRunWindow(t.benchmarkRunsMatching(t.reader(), filter), offset, limit).Find(&out).Error
-}
-
-// benchmarkRunsMatching is db on the tenant's runs filter matches.
-func (t *TenantStore) benchmarkRunsMatching(db *gorm.DB, filter BenchmarkRunFilter) *gorm.DB {
-	q := t.benchmarkRuns(db)
-	if len(filter.States) > 0 {
-		q = q.Where("state IN ?", filter.States)
+	// The page lies within the newest offset+limit matches, and so within
+	// the newest offset+limit of each state.
+	var ids []uint
+	for _, state := range states {
+		var newest []uint
+		if err := t.benchmarkRuns(t.reader()).Where("state = ?", state).Order("id desc").Limit(offset+limit).Pluck("id", &newest).Error; err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, newest...)
 	}
-	return q
-}
-
-// benchmarkRunWindow is q cut to limit rows after offset, newest first.
-func benchmarkRunWindow(q *gorm.DB, offset, limit int) *gorm.DB {
-	return q.Order("id desc").Offset(offset).Limit(limit)
+	slices.SortFunc(ids, func(a, b uint) int { return cmp.Compare(b, a) })
+	if offset >= len(ids) {
+		// Runs left these states between the count and the walk.
+		return out, total, nil
+	}
+	ids = ids[offset:min(offset+limit, len(ids))]
+	if err := t.benchmarkRuns(t.reader()).Where("id IN ?", ids).Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	// A run may have changed state since its id was read; it stays on the
+	// page it was found for, in id order.
+	slices.SortFunc(out, func(a, b BenchmarkRun) int { return cmp.Compare(b.ID, a.ID) })
+	return out, total, nil
 }
 
 // CountActiveBenchmarkRuns counts the tenant's runs admitted and not yet
