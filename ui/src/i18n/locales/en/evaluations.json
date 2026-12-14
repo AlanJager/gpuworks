@@ -108,7 +108,7 @@
     "tokenizerConfigured": "Tokenizer configured",
     "tokenizerLoaded": "Tokenizer loaded",
     "tokenizerEngine": "The inference service's own",
-    "tokenizerNone": "None (character estimates)",
+    "tokenizerNone": "None",
     "sessions": "Session records",
     "session": "Session",
     "sessionState": "State",

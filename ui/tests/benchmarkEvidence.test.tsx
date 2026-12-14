@@ -158,8 +158,10 @@ test("the configured tokenizer and the one that was loaded are shown apart; evid
   estimate.execution.tokenizer_source = "";
   estimate.execution.tokenizer_loaded = "none";
   await show(estimate);
-  assert.equal(described("Tokenizer configured"), "None (character estimates)");
-  assert.equal(described("Tokenizer loaded"), "None (character estimates)");
+  // The configured row says what was configured and nothing about how tokens were counted.
+  assert.equal(described("Tokenizer configured"), "None");
+  assert.equal(described("Tokenizer loaded"), "None");
+  assert.equal(screen.queryByText(/character estimate/i), null);
   cleanup();
 
   // Evidence recorded before the loaded tokenizer was kept: unknown, not the configured reference.

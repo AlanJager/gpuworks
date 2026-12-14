@@ -108,7 +108,7 @@
     "tokenizerConfigured": "配置的 Tokenizer",
     "tokenizerLoaded": "实际加载的 Tokenizer",
     "tokenizerEngine": "推理服务自己的",
-    "tokenizerNone": "无（按字符估算）",
+    "tokenizerNone": "无",
     "sessions": "会话记录",
     "session": "会话",
     "sessionState": "状态",

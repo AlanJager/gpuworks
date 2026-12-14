@@ -197,13 +197,17 @@ func TestLengthReconciliationFlagsContextAndRequestedFixedOutput(t *testing.T) {
 // loaded tokenizer was kept says unknown instead of repeating the plan.
 func TestReportSeparatesConfiguredAndLoadedTokenizer(t *testing.T) {
 	const label = "Tokenizer configured / loaded / local method"
-	for _, tc := range []struct{ name, loaded, want string }{
-		{"the engine's own", metrics.TokenizerLoadedEngine, "engine:artifact://fallback.json / engine / local_tokenizer_estimate"},
-		{"the fallback", "artifact://fallback.json", "engine:artifact://fallback.json / artifact://fallback.json / local_tokenizer_estimate"},
-		{"evidence that did not record it", "", "engine:artifact://fallback.json / unknown / local_tokenizer_estimate"},
+	for _, tc := range []struct{ name, configured, loaded, want string }{
+		{"the engine's own", "engine:artifact://fallback.json", metrics.TokenizerLoadedEngine, "engine:artifact://fallback.json / engine / local_tokenizer_estimate"},
+		{"the fallback", "engine:artifact://fallback.json", "artifact://fallback.json", "engine:artifact://fallback.json / artifact://fallback.json / local_tokenizer_estimate"},
+		{"evidence that did not record it", "engine:artifact://fallback.json", "", "engine:artifact://fallback.json / unknown / local_tokenizer_estimate"},
+		// No tokenizer configured is a known plan, not an unknown one; what
+		// was loaded and how tokens were counted are still their own facts.
+		{"none configured, none loaded", "", metrics.TokenizerLoadedNone, "none / none / local_tokenizer_estimate"},
+		{"none configured, older evidence", "", "", "none / unknown / local_tokenizer_estimate"},
 	} {
 		e := sampleEvidence()
-		e.Execution.TokenizerSource, e.Execution.TokenizerLoaded = "engine:artifact://fallback.json", tc.loaded
+		e.Execution.TokenizerSource, e.Execution.TokenizerLoaded = tc.configured, tc.loaded
 		// Evidence stored before the field existed has no such key at all.
 		stored, _ := json.Marshal(e.Execution)
 		if has := strings.Contains(string(stored), `"tokenizer_loaded"`); has != (tc.loaded != "") {
