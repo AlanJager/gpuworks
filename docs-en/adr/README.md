@@ -800,7 +800,7 @@ The pushed table `count_limits` gives per-tenant and per-account limits on a clo
 
 [Decision record](0102-count-limits-and-resource-scope.md) · 2026-12-02
 
-**Status** Proposed; revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope, not implemented yet
+**Status** Proposed, partly implemented 2026-12-09 (per-tenant count limits on `cards`, `gpu_memory_mib` and `deployments`, pushed only by compiled modules); revised 2026-12-11: `resource_scope`'s `nodes` may be narrowed per account; revised 2026-12-12: the node picker routes also filter or mark nodes by the intersection of the tenant's and the account's scope; neither revision is implemented yet
 
 ## ADR 0103
 
@@ -1318,7 +1318,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 15ebcfe16a0c0317f834d82dd9a94cf08daf1602d97bc51b058e4926275b6151 ## ADR 0101 -->
 
-<!-- translation-source-sha256: e263f6bc370836752a3ee8e6e2f2be849f79a865d79fbadbbe2bf4c85ae70573 ## ADR 0102 -->
+<!-- translation-source-sha256: a759b027bc2a684c9362f55ce6fb54656eda43bc0dd62ab9205e8351af3dee74 ## ADR 0102 -->
 
 <!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
 
