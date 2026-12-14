@@ -12,8 +12,9 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`：上游 Blackwell 低延迟命令，EP4，DSpark 投机解码（block 5），1M 上下文 |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
+| `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
 
-Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
+Engram 放主机内存的配方需要约 200 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
 
 ## 实测（2026-12-14，平台评测）
 
@@ -51,6 +52,23 @@ Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM
 
 ## 注意
 
-- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾、海光档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
+- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
 - 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
 - vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
+
+## 海光 BW1000（8 卡 W4A8 + Engram 卸载 + DSPARK）
+
+`w4a8-sglang-hygon-bw-dp8-dspark` 面向单机 8 × 64 GiB 海光 BW1000（`gfx936`，全互联 HSW，主机内存建议 ≥ 384 GiB），使用已发布至 ModelScope 的 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`（492.60 GB / 458.77 GiB，其中 189.13 GiB Engram 表卸载至主机内存，每卡驻留 48.34 GiB 主干权重 + 1.68 GiB DSPARK 草稿权重）。镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4` 在 `r3` 基础上内置了 4 个零额外显存的定制 Triton 融合算子（BF16 extra-KV fold、`wo_a`/`lm_head`/`markov_head` INT8 投影、逆向 RoPE + INT8 量化融合、SwiGLU-clamp + INT8 量化融合）并配合纯单流 DSPARK 图折叠与 `--mem-fraction-static 0.87 --max-total-tokens 458752` 显存平衡配置（每卡稳定保留 2.0–2.2 GiB 空闲显存，整机 367 万 KV tokens）。
+
+实测于 2026-12-14（8 × 海光 BW1000 64 GiB，驱动 `6.3.31-V1.5.3.beta`，503 GiB 主机内存）：
+
+| 场景 | 指标 | 实测结果 | 相对 `r3` 基线 |
+| --- | --- | ---: | ---: |
+| 单流对话 / 代码 / 数学 / 长数学（256 输出，开思考） | 单路解码速度 | **79.7 / 103.3 / 107.0 / 111.9 tok/s** | +19.7% – +41.7% |
+| 16 并发 / 32 并发 / 64 并发（256 输出） | 聚合输出吞吐 | **1,132.4 / 1,695.5 / 2,570.2 tok/s** | +49.1% – +70.2% |
+| 64 并发稳态（512 输出） | 聚合吞吐 / 单用户解码 P50 / TTFT P99 | **2,750.5 tok/s** / 47.5 tok/s / 800.8 ms | **+31.5%** |
+| 冷启单路 Prefill（4K / 8K / 16K / 32K / 64K） | Prefill 速率 | **3,323 / 3,689 / 3,751 / 3,783 / 3,765 tok/s** | **+31.5% – +32.6%** |
+| 冷启并发 Prefill（8K×16 / 16K×8） | 聚合 Prefill 速率 | **21,909 / 21,886 tok/s**（0 错误） | **+24.6% – +28.8%** |
+
+- 精度与功能全部验证通过：GSM8K 前 100 题（32 并发，开思考，贪心）人工核对 **99/100（99.0%）**；NIAH 4K–30K 冷启动 **5/5 一字不差**，30K 热缓存命中 **99.52%**（TTFT 7,651 ms → **335.3 ms**，**22.8×**）；1214 并行工具调用 3/3、可执行 Python 3/3、推理思考 3/3 全部通过。
+- 容器运行时建议：8 卡并发加载 458.8 GiB 分片与 189.1 GiB Engram 表时，标准 Docker/containerd 运行时冷启动最快；无特权 `runveil` 运行时同样兼容，但权重加载时间会因 PRoot 系统调用开销略长。
