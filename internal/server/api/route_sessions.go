@@ -448,6 +448,8 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/users":                                         routeControlPlane,
 	"POST /api/v1/tenants":                                       routeControlPlane,
 	"PATCH /api/v1/tenants/{id}":                                 routeControlPlane,
+	"POST /api/v1/tenants/{id}/disable":                          routeControlPlane,
+	"POST /api/v1/tenants/{id}/enable":                           routeControlPlane,
 	"POST /api/v1/users/{id}/disable":                            routeControlPlane,
 	"POST /api/v1/users/{id}/password":                           routeControlPlane,
 	"POST /api/v1/users/{id}/grant-admin":                        routeControlPlane,

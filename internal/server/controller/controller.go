@@ -246,7 +246,7 @@ func (c *Controller) Run(ctx context.Context) {
 			}
 		}
 	}
-	sub := c.store.Bus.Subscribe(256, "storage", store.StorageCacheTopic, "deployment", "instance", "modelfile", "node", "image", "network_test", store.InferenceTemplateTopic, store.PullSettingsTopic)
+	sub := c.store.Bus.Subscribe(256, "storage", store.StorageCacheTopic, "deployment", "instance", "modelfile", "node", "image", "network_test", store.InferenceTemplateTopic, store.PullSettingsTopic, store.TenantStateTopic)
 	defer sub.Close()
 	// Tests started by a previous process died with it.
 	if err := c.store.InterruptRunningNetworkTests(); err != nil {
@@ -410,6 +410,13 @@ func (c *Controller) reconcileDeployment(ctx context.Context, id uint) error {
 			if (spec.VRAMLimitBytes > 0) != (dep.VRAMLimitBytes > 0) || spec.SMLimitPct != dep.SMLimitPct || spec.PartitionBackend != dep.PartitionBackend {
 				replace = append(replace, inst.UUID)
 			}
+		}
+		// A disabled tenant's new generation could not be placed, so its old
+		// one is not torn down: it keeps running until the tenant is enabled
+		// again (ADR 0100 decision 5). The rest of the pass goes on, so a
+		// scale-down still frees its cards.
+		if len(replace) > 0 && c.tenantHolds(dep) {
+			replace = nil
 		}
 		if len(replace) > 0 {
 			var waiting []string

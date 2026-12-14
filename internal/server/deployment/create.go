@@ -137,6 +137,9 @@ func pickWentStale(err error) bool {
 
 // CreateRowError reports conflicts detected while committing a deployment row.
 func CreateRowError(err error) error {
+	if errors.Is(err, store.ErrTenantDisabled) {
+		return conflict(messages.TenantDisabled())
+	}
 	if errors.Is(err, store.ErrDeploymentTemplateSelectionGone) {
 		return conflict(wrapProductError(messages.ErrorDeploymentTemplateSelectionGone, err.Error(), nil, err))
 	}

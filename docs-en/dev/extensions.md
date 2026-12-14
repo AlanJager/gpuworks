@@ -217,9 +217,10 @@ A module that needs to recognize "the same machine, the same cards" (an inventor
 
 A module reads the tenants with `Host.Tenants` and `Host.TenantBySlug`, to map its own accounts or settings to tenants (a directory connector signing each branch's people into their own tenant, for example, [ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) decision 4). Tenants are created and disabled only through the core's routes; a module only reads them.
 
-- `Tenants(ctx, cursor, limit)` returns one page `store.TenantDirectoryPage{Tenants, Next}` by id (creation order, the default tenant first): each tenant's id, slug, display name and creation time (`store.TenantSummary`), nothing it owns. `cursor` is 0 for the first page and the previous page's `Next` after that; a `Next` of 0 means the last page. `limit` is 1 to 500, else `store.ErrTenantReadBatch`. Tenants are never deleted and ids are never reused, so a tenant created between pages neither shifts nor repeats the rest.
+- `Tenants(ctx, cursor, limit)` returns one page `store.TenantDirectoryPage{Tenants, Next}` by id (creation order, the default tenant first): each tenant's id, slug, display name, creation time and disable (`store.TenantSummary`; `Disabled` is `*store.TenantDisable{Reason, Since}` while the tenant is disabled and `nil` while it is enabled), nothing it owns. `cursor` is 0 for the first page and the previous page's `Next` after that; a `Next` of 0 means the last page. `limit` is 1 to 500, else `store.ErrTenantReadBatch`. Tenants are never deleted and ids are never reused, so a tenant created between pages neither shifts nor repeats the rest.
 - `TenantBySlug(ctx, slug)` returns one tenant by its slug; `store.ErrTenantNotFound` when there is none, and the read's own error when the read fails, which `errors.Is` tells apart.
 - Each is one indexed query on the read pool (the primary-key range and the slug's unique index); never call them from inside a hook.
+- After a tenant is disabled or enabled, an event is published on the bus topic `store.TenantStateTopic` once the write commits, keyed by the tenant id; read it with `store.TenantStateChangeOf(ev)` into `{Tenant, State}` (`TenantStateEnabled`, `TenantStateDisabled`) and do not parse the key or the reason. A repeated request that changes no state publishes nothing. As on every bus topic, a subscriber that falls behind gets only each tenant's latest event, so take an event as a hint and read the tenant again. Every refusal of a disabled tenant (sign-in, credentials, new work, placement) is in the core; a module need not, and cannot, judge it in its stead ([ADR 0100](../adr/0100-account-and-tenant-states.md) decision 5).
 
 ## Tables and migrations
 
@@ -675,7 +676,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
 
-<!-- translation-source-sha256: 475c684dd293d7f96e9877e07df0066e316974f8c77bf495737c46cf2e201536 ## Tenants -->
+<!-- translation-source-sha256: 4253e8702e9eaeeae135db818a6eb483298d5691bc86c96eb2057989dfbacfee ## Tenants -->
 
 <!-- translation-source-sha256: 4ae6c783942232690aaca56e9e4a5788c45162e113ef31e26f3d30165bb45d96 ## Tables and migrations -->
 

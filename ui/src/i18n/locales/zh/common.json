@@ -1267,6 +1267,8 @@
     "TENANT_NAME_INVALID": "租户名是 1–{{max}} 个字符，不能包含控制字符。",
     "TENANT_CAPACITY_NOT_SET": "没有扩展设定租户容量，不能新建租户。已有的租户不受影响。",
     "TENANT_CAPACITY_NOT_READ": "正在读取生效的租户容量，请稍后重试。",
+    "TENANT_DISABLED": "这个租户已停用，平台管理员可以重新启用。",
+    "TENANT_DEFAULT_PROTECTED": "默认租户不能停用：本地管理员都在其中，不带租户的登录入口也都解析到它。",
     "PLATFORM_ADMIN_ROLE_FIXED": "这个账号在默认租户里，默认租户的管理员就是平台管理员，所以不能修改它的角色。",
     "USERNAME_INVALID": "用户名是 1–{{max}} 个字符的普通文本，首尾不能有空格。",
     "OWN_PASSWORD_RESET": "请在自己的账号设置里用当前密码修改自己的密码。",

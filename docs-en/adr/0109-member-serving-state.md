@@ -128,6 +128,7 @@ The cross-ticket analysis traces GWKS-633, 637, 641, 645, 652 and part of ADR 00
      | `replicated_settings_seed`: on a cluster, writing the four settings the replicated database does not have yet from this member's `server.yaml` (ADR 0120 decision 6) | leader only | writes the replicated database; only rows that do not exist |
      | `extension_node_work` | every member | only reads the replicated database and tells this process's modules, which may run on any member |
      | `count_limits` | every member | only reads the replicated database; the deployment writes this member serves (and, on the leader, launches) are judged against the tenants' count limits with it (ADR 0102) |
+     | `tenant_states`: the snapshot of the disabled tenants ([ADR 0100](0100-account-and-tenant-states.md) decision 7, added 2026-12-13) | every member | this member refuses a disabled tenant's platform tokens, API keys and sessions from its own in-memory snapshot; a disable or enable written through this member rebuilds it at once, one written through another member is read within a minute |
      | log and metrics ingest and proxy accounting (own stop order, not in the list) | every member | this member's own data |
      | an extension module's `Service` | declared by the module | the enterprise license, offline and entitlement modules each declare theirs |
 
@@ -765,7 +766,7 @@ Consequences:
 
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
 
-<!-- translation-source-sha256: aadbd195417c744f43e0817226950149d47ba1b755f274ad785eb6c56fd40a9e ## Decision -->
+<!-- translation-source-sha256: 879e56f5436613218f158113294ebd3a7f7aa046ba21b13e5935c6f70fa32732 ## Decision -->
 
 <!-- translation-source-sha256: 5f6b8389940fbf3607733b679b1d883cfafd02ce5f96ca8f9e0a6c011cf46e72 ## Rejected alternatives -->
 

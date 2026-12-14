@@ -1006,11 +1006,11 @@ ADR 0100 定名（机制已存在）。`api/auth_throttle.go` 的 `loginThrottle
 _Avoid_: 锁定、锁定账号
 
 **停用租户 — Disabled Tenant**:
-ADR 0100（尚未实施）。`tenants.disabled_at` 不为空的[[租户]]：账号登录、管理会话、平台令牌与 API key 都以 `TENANT_DISABLED` 拒绝，新的工作被拒绝；运行中的实例与已提交的批处理照常继续，账号的行不改写。[[默认租户]]不能停用（`TENANT_DEFAULT_PROTECTED`）。
+ADR 0100（已实施，迁移 318）。`tenants.disabled_at` 不为空的[[租户]]，由平台管理员经 `POST /api/v1/tenants/{id}/disable` 写下，原因取[[状态原因]]之一：管理会话在停用的事务里删除，账号登录、平台令牌与 API key 都以 `TENANT_DISABLED` 拒绝，新的工作（新建、克隆与启动部署，增加副本，唤醒，批处理，评测）被拒绝，控制器不为它放置副本（等待原因 `tenant_disabled`，节点故障失去的副本在重新启用之前不补）；运行中的实例与已提交的批处理照常继续，账号的行不改写。登录与新工作的写入读租户的行，立即生效；平台令牌与 API key 读每个成员的停用租户快照，在别的成员上一分钟内生效。[[默认租户]]不能停用（`TENANT_DEFAULT_PROTECTED`）。
 _Avoid_: 暂停租户、冻结租户、删除租户
 
 **状态原因 — State Reason**:
-ADR 0100（锁定账号已实施，停用租户尚未实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入（扩展写它以 `STATE_REASON_INVALID` 拒绝），控制台按码显示文案，不存自由文字。
+ADR 0100（已实施）。锁定账号与停用租户时记下的原因码，取封闭集合 `admin`、`policy`、`security`；`admin` 只由核心管理接口写入（扩展写它以 `STATE_REASON_INVALID` 拒绝），控制台按码显示文案，不存自由文字。
 _Avoid_: 备注、说明文字
 
 **动作 — Action**:

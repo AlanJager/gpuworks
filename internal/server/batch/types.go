@@ -446,6 +446,7 @@ const (
 	CodeTooManyRequests      = "too_many_requests"
 	CodeInvalidFileExtension = "invalid_file_extension"
 	CodePriorityClass        = "priority_class_not_found"
+	CodeTenantDisabled       = "tenant_disabled"
 )
 
 // Request fields a refusal or warning about models is about: the model every

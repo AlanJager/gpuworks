@@ -239,6 +239,9 @@ func (s *Service) CreateBatch(owner Owner, req CreateRequest) (Batch, error) {
 		if errors.Is(err, ErrPriorityClassGone) {
 			return Batch{}, invalid(CodePriorityClass, "priority_class", "no request priority class is named "+class)
 		}
+		if errors.Is(err, ErrTenantDisabled) {
+			return Batch{}, tenantDisabled
+		}
 		return Batch{}, err
 	}
 	s.launch(b)

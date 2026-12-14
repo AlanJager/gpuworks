@@ -217,9 +217,10 @@ type LeaderHandover interface {
 
 模块用 `Host.Tenants` 与 `Host.TenantBySlug` 读租户，把自己的账号或设置对应到租户（例如目录连接器按分支把人登录到各自的租户，[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 4）。租户只经核心的接口创建与停用，模块只读，不建也不停用。
 
-- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名与创建时间（`store.TenantSummary`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
+- `Tenants(ctx, cursor, limit)` 按 id（创建顺序，默认租户在前）返回一页 `store.TenantDirectoryPage{Tenants, Next}`：每个租户的 id、slug、显示名、创建时间与停用（`store.TenantSummary`；`Disabled` 在租户停用时是 `*store.TenantDisable{Reason, Since}`，启用时为 `nil`），没有它拥有的任何东西。第一页 `cursor` 为 0，之后传上一页的 `Next`；`Next` 为 0 表示已是最后一页。`limit` 为 1 到 500，否则 `store.ErrTenantReadBatch`。租户不删除，id 不复用，所以翻页之间新建的租户不会让其余租户移位或重复。
 - `TenantBySlug(ctx, slug)` 按 slug 返回一个租户；没有这个 slug 时返回 `store.ErrTenantNotFound`，读失败时返回那个错误，两者可以用 `errors.Is` 区分。
 - 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
+- 租户停用或启用之后，提交之后在总线主题 `store.TenantStateTopic` 上发一个事件，以租户 id 为键；用 `store.TenantStateChangeOf(ev)` 读出 `{Tenant, State}`（`TenantStateEnabled`、`TenantStateDisabled`），不要解析键与原因。状态没有变化的重复请求不发。和所有总线主题一样，跟不上的订阅者只收到每个租户最新的一个事件，所以把事件当作提示，重读租户。停用租户的拒绝（登录、凭据、新的工作、放置）都在核心里，模块不必、也不能替它判断（[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 5）。
 
 ## 表与迁移
 

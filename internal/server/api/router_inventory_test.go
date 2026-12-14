@@ -487,6 +487,8 @@ POST /api/v1/storages/{id}/remount [action=storages.manage]
 POST /api/v1/storages/{id}/scan [action=storages.manage]
 POST /api/v1/telemetry/export/test [action=settings.manage]
 POST /api/v1/tenants [action=tenants.manage]
+POST /api/v1/tenants/{id}/disable [action=tenants.manage]
+POST /api/v1/tenants/{id}/enable [action=tenants.manage]
 POST /api/v1/updates/prefetch
 POST /api/v1/updates/server [action=server.upgrade]
 POST /api/v1/updates/server/upload [action=server.upgrade]

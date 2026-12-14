@@ -238,6 +238,7 @@ recovery POST /api/v1/plugins/{id}/restart
 recovery POST /api/v1/plugins/{id}/rollback
 recovery POST /api/v1/slurm/enroll
 recovery POST /api/v1/slurm/gpu-nodes
+recovery POST /api/v1/tenants/{id}/disable
 recovery POST /api/v1/updates/prefetch
 recovery POST /api/v1/updates/server
 recovery POST /api/v1/updates/server/upload
