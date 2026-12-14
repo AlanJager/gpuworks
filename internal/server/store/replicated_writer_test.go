@@ -233,8 +233,10 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		"Raw\\(\\s*[\"`]\\s*(INSERT|UPDATE|DELETE|REPLACE)": {},
 		// Read-only transactions: reads of a held or raw connection, and the
 		// startup classification, whose read-only transaction on the store's
-		// pool is a readOnlyTx that refuses every write.
-		`sql\.TxOptions\{ReadOnly: true\}`: {"store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1, "store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1},
+		// pool is a readOnlyTx that refuses every write; and the usage file's
+		// read of the ids its rows name, on that file's own reader (never a
+		// member's database).
+		`sql\.TxOptions\{ReadOnly: true\}`: {"uxstore/named_ids.go": 1, "store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1, "store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1},
 		// Every Store on a cluster's database. Those bound to the member's key
 		// are checked: the runtime, a joined member, the legacy joined runtime
 		// and the join's authorization refresher. The others are offline tools

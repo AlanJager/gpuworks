@@ -46,9 +46,12 @@ func TestPeerTransferEndingWithoutACodeIsRefused(t *testing.T) {
 	}
 }
 
-// Only PEER_TARGET_UNCONFIRMED ("the target did not report") gives way to
-// the target's own failure report. Any other code the server wrote is the
-// copy's outcome, and a late failure report of the same transfer keeps it.
+// A code the server wrote that says what happened is the copy's outcome, and
+// a late failure report of the same transfer keeps it. Only the codes that
+// say the server did not know why give way to the target's own code
+// (PEER_TARGET_UNCONFIRMED, the fallback PEER_TRANSFER_FAILED; see
+// TestTheTargetsCodeWinsOverTheServersFallback); a report without a code, from
+// an agent older than coded reports, leaves the fallback as it was.
 //
 // go test ./internal/server/store -run '^TestALateTargetFailureReportKeepsTheServersOutcomeCode$' -count=1
 func TestALateTargetFailureReportKeepsTheServersOutcomeCode(t *testing.T) {

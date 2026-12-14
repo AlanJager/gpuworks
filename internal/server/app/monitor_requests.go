@@ -168,13 +168,15 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	if err != nil {
 		return err
 	}
-	markers, err := a.store.PluginMarkers()
+	// Each member readies its own files (ADR 0136, 后果); the architecture
+	// check exempts this one ux.db argument from
+	// member_local_reads_outside_fanout (scripts/arch-constraints.md).
+	ctx := context.Background()
+	raise, err := readyDataFiles(ctx, a.store, a.log, dataFile{"ux.db", a.obs.UX()}, dataFile{"stats.db", a.ops.stats})
 	if err != nil {
-		return fmt.Errorf("read plugin state markers: %w", err)
-	}
-	if err := checkDataFileTenancy(markers, tenancyFile{"ux.db", a.obs.UX()}, tenancyFile{"stats.db", a.ops.stats}); err != nil {
 		return err
 	}
+	a.dataFileTenancy = raise
 	a.proxy.SetRequestSink(requestSink(a.obs.UX().Observe, a.ops.observeRequest, a.telemetry.exporter))
 	return nil
 }

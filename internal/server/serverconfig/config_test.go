@@ -218,6 +218,10 @@ func TestFunctionOfRoutesPaths(t *testing.T) {
 		"/api/v1/agent/upgrade-errors": FunctionConsole,
 		"/":                            FunctionConsole,
 		"/v1x":                         FunctionConsole,
+		"/serve/bianque/api/v4/x":      FunctionGateway,
+		"/serve/":                      FunctionGateway,
+		"/serve":                       FunctionConsole,
+		"/server":                      FunctionConsole,
 	} {
 		if got := FunctionOf(path); got != want {
 			t.Errorf("FunctionOf(%q) = %q, want %q", path, got, want)

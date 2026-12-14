@@ -14,13 +14,26 @@ import "gpuworks.ai/gpuworks/internal/server/auth"
 // and level, so a member still gets the refusal rather than the removal.
 var coreRouteActions = map[string]auth.Action{
 
+	// Tenants (ADR 0136 decision 11).
+	"GET /api/v1/tenants":               auth.ActionTenantsManage,
+	"POST /api/v1/tenants":              auth.ActionTenantsManage,
+	"GET /api/v1/tenants/{id}":          auth.ActionTenantsManage,
+	"PATCH /api/v1/tenants/{id}":        auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/disable": auth.ActionTenantsManage,
+	"POST /api/v1/tenants/{id}/enable":  auth.ActionTenantsManage,
+
 	// Users.
 	"GET /api/v1/users":                                 auth.ActionUsersRead,
+	"POST /api/v1/users":                                auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/password":                  auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/disable":                   auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/enable":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/mfa/reset":                 auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/grant-admin":               auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/revoke-admin":              auth.ActionUsersManage,
 	"PUT /api/v1/users/{id}/display-name":               auth.ActionUsersManage,
 	"GET /api/v1/users/{id}/identities":                 auth.ActionUsersRead,
 	"POST /api/v1/users/{id}/identities":                auth.ActionUsersManage,
@@ -218,6 +231,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/inference-templates/index":               auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/organizations":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/chips":               auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/chips/resolve":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/my-chips":            auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/schema":              auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/summary":             auth.ActionTemplatesRead,

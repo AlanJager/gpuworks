@@ -3,11 +3,8 @@ package api
 import (
 	"net/http"
 	"net/url"
-	"strings"
-	"sync"
 
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
-	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // Route effects (docs/adr/0133-assistant-and-token-changes-by-effect.md):
@@ -95,8 +92,12 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/apikeys":                                       effectIrreversible,
 	"POST /api/v1/auth/activity":                                 effectRead,
 	"POST /api/v1/auth/login":                                    effectRead,
+	"POST /api/v1/auth/login/mfa":                                effectRead,
 	"POST /api/v1/auth/logout":                                   effectRecoverable,
 	"POST /api/v1/auth/password":                                 effectIrreversible,
+	"POST /api/v1/auth/mfa/totp/enrollment":                      effectIrreversible,
+	"POST /api/v1/auth/mfa/totp":                                 effectIrreversible,
+	"POST /api/v1/auth/mfa/{method}/remove":                      effectIrreversible,
 	"POST /api/v1/batches":                                       effectRecoverable,
 	"POST /api/v1/batches/{id}/cancel":                           effectIrreversible,
 	"POST /api/v1/benchmarks":                                    effectRecoverable,
@@ -146,6 +147,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/kube/clusters/{uuid}/apply":                    effectIrreversible,
 	"POST /api/v1/kube/clusters/{uuid}/remove":                   effectIrreversible,
 	"POST /api/v1/kube/clusters/{uuid}/revoke":                   effectIrreversible,
+	"POST /api/v1/kube/conflict":                                 effectIrreversible,
 	"POST /api/v1/kube/enroll":                                   effectIrreversible,
 	"POST /api/v1/kube/precheck":                                 effectRead,
 	"POST /api/v1/mcp":                                           effectRead,
@@ -230,12 +232,21 @@ var routeEffects = map[string]aihelper.Effect{
 	"POST /api/v1/updates/prefetch":                              effectRecoverable,
 	"POST /api/v1/updates/server":                                effectIrreversible,
 	"POST /api/v1/updates/server/upload":                         effectIrreversible,
+	"POST /api/v1/users":                                         effectIrreversible,
+	"POST /api/v1/tenants":                                       effectIrreversible,
+	"PATCH /api/v1/tenants/{id}":                                 effectRecoverable,
+	"POST /api/v1/tenants/{id}/disable":                          effectIrreversible,
+	"POST /api/v1/tenants/{id}/enable":                           effectIrreversible,
 	"POST /api/v1/users/{id}/disable":                            effectIrreversible,
+	"POST /api/v1/users/{id}/password":                           effectIrreversible,
+	"POST /api/v1/users/{id}/grant-admin":                        effectIrreversible,
+	"POST /api/v1/users/{id}/revoke-admin":                       effectIrreversible,
 	"POST /api/v1/users/{id}/enable":                             effectIrreversible,
 	"POST /api/v1/users/{id}/identities":                         effectIrreversible,
 	"POST /api/v1/users/{id}/lock":                               effectIrreversible,
 	"POST /api/v1/users/{id}/revoke-api-keys":                    effectIrreversible,
 	"POST /api/v1/users/{id}/unlock":                             effectIrreversible,
+	"POST /api/v1/users/{id}/mfa/reset":                          effectIrreversible,
 	"PUT /api/v1/apikeys/{prefix}/priority":                      effectRecoverable,
 	"PUT /api/v1/apikeys/{prefix}/scope":                         effectIrreversible,
 	"PUT /api/v1/auth/display-name":                              effectIrreversible,
@@ -361,17 +372,30 @@ var assistantKeptWrites = map[string]string{
 	"DELETE /api/v1/platform-tokens/{id}":               "platform credentials",
 	"POST /api/v1/auth/activity":                        "the console session",
 	"POST /api/v1/auth/login":                           "the console session",
+	"POST /api/v1/auth/login/mfa":                       "the console session",
 	"POST /api/v1/auth/logout":                          "the console session",
 	"POST /api/v1/auth/password":                        "an account password",
+	"POST /api/v1/auth/mfa/totp/enrollment":             "an account's second factors",
+	"POST /api/v1/auth/mfa/totp":                        "an account's second factors",
+	"POST /api/v1/auth/mfa/{method}/remove":             "an account's second factors",
 	"PUT /api/v1/auth/display-name":                     "accounts",
 	"POST /api/v1/notices/read":                         "the console's notices",
 	"DELETE /api/v1/users/{id}/identities/{identityID}": "accounts",
+	"POST /api/v1/users":                                "accounts",
+	"POST /api/v1/tenants":                              "tenants",
+	"PATCH /api/v1/tenants/{id}":                        "tenants",
+	"POST /api/v1/tenants/{id}/disable":                 "tenants",
+	"POST /api/v1/tenants/{id}/enable":                  "tenants",
 	"POST /api/v1/users/{id}/disable":                   "accounts",
+	"POST /api/v1/users/{id}/password":                  "an account password",
+	"POST /api/v1/users/{id}/grant-admin":               "accounts",
+	"POST /api/v1/users/{id}/revoke-admin":              "accounts",
 	"POST /api/v1/users/{id}/enable":                    "accounts",
 	"POST /api/v1/users/{id}/identities":                "accounts",
 	"POST /api/v1/users/{id}/lock":                      "accounts",
 	"POST /api/v1/users/{id}/revoke-api-keys":           "accounts",
 	"POST /api/v1/users/{id}/unlock":                    "accounts",
+	"POST /api/v1/users/{id}/mfa/reset":                 "accounts",
 	"PUT /api/v1/users/{id}/display-name":               "accounts",
 	"DELETE /api/v1/plugins/overrides/{oid}":            "plugin administration",
 	"DELETE /api/v1/plugins/{id}":                       "plugin administration",
@@ -406,6 +430,7 @@ var assistantKeptWrites = map[string]string{
 	"PUT /api/v1/nodes/{uuid}/server-dial-address":      "a node's connection",
 	"POST /api/v1/ssh-key/rotate":                       "the platform's SSH key",
 	"PUT /api/v1/ssh-key":                               "the platform's SSH key",
+	"POST /api/v1/kube/conflict":                        "cluster enrollment",
 	"POST /api/v1/kube/enroll":                          "cluster enrollment",
 	"POST /api/v1/slurm/enroll":                         "cluster enrollment",
 	"POST /api/v1/slurm/gpu-nodes":                      "cluster enrollment",
@@ -437,38 +462,4 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/playground/v1/*":                      "the playground's proxy to model endpoints",
 	"PUT /api/v1/playground/v1/*":                       "the playground's proxy to model endpoints",
 	"QUERY /api/v1/playground/v1/*":                     "the playground's proxy to model endpoints",
-}
-
-// actionEffects is, for each action of a core route that is not a read, the
-// most any of its routes does - a credential read's included: what a token's
-// scope must reach to take the action, and to be offered what the action
-// hands out.
-var actionEffects = sync.OnceValue(func() map[string]aihelper.Effect {
-	rank := map[aihelper.Effect]int{effectRead: 0, effectRecoverable: 1, effectIrreversible: 2}
-	out := map[string]aihelper.Effect{}
-	for key, act := range coreRouteActions {
-		method, pattern, _ := strings.Cut(key, " ")
-		if method == "*" || method == http.MethodHead {
-			continue
-		}
-		if method == http.MethodGet {
-			if _, ok := credentialReads[key]; !ok {
-				continue
-			}
-		}
-		e := routeEffect(method, pattern, nil)
-		if cur, ok := out[act.Name()]; !ok || rank[e] > rank[cur] {
-			out[act.Name()] = e
-		}
-	}
-	return out
-})
-
-// actionEffect is what act does at most; an action no core write route
-// takes - a read - is a read.
-func actionEffect(act auth.Action) aihelper.Effect {
-	if e, ok := actionEffects()[act.Name()]; ok {
-		return e
-	}
-	return effectRead
 }

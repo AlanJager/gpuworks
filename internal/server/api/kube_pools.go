@@ -33,6 +33,8 @@ type kubeEntryView struct {
 	// sharedNS names the other entries that may be of the same cluster and
 	// use the same namespace (kubeNamespaceShared).
 	sharedNS []string
+	// conflicts lists nodes currently blocked from joining this entry.
+	conflicts []dto.KubeNodeConflict
 }
 
 // kubeEntryViews gathers the views of the given entries in one pass: node
@@ -61,7 +63,7 @@ func (a *apiHandlers) kubeEntryViews(ctx context.Context, rows []store.KubeClust
 	for _, c := range rows {
 		nodes, vendors := kubeVendorNodes(byVendor[c.ID])
 		out[c.ID] = kubeEntryView{nodes: nodes, vendors: vendors, admin: admin, enrollment: enrollment, source: sources[c.ID], privateAPI: private[c.ID],
-			poolIDs: kubePoolIDs(pools[c.ID]), sharedNS: kubeNamespaceShared(c, all)}
+			poolIDs: kubePoolIDs(pools[c.ID]), sharedNS: kubeNamespaceShared(c, all), conflicts: a.mergedKubeConflicts(c.ID)}
 	}
 	return out, nil
 }

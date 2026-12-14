@@ -45,6 +45,13 @@ func createCountLimitTable(db *gorm.DB) error {
 	return db.AutoMigrate(&pstate.CountLimit{})
 }
 
+// createTenantCapacityTable creates the table of the tenant capacity
+// compiled modules push (ADR 0136 decision 11.4), on a database whose
+// pushed state tables predate it.
+func createTenantCapacityTable(db *gorm.DB) error {
+	return db.AutoMigrate(&pstate.TenantCapacity{})
+}
+
 // pushedBatchSize bounds the rows of one INSERT.
 const pushedBatchSize = 500
 
@@ -73,6 +80,7 @@ func (s *Store) LoadPushedState(ctx context.Context) (pstate.Snapshot, error) {
 			{&r.Attestations, "owner, name"},
 			{&r.ActionRestrictions, "owner, tenant_id, user_id, extension"},
 			{&r.CountLimits, "owner, tenant_id, dimension, gpu_model"},
+			{&r.TenantCapacity, "owner"},
 			{&r.Params, "owner, kind, entry, slot, key"},
 			{&snap.Down, "owner"},
 			{&snap.Overrides, "id"},
@@ -212,6 +220,8 @@ var kindTables = map[string][]struct {
 	extapi.KindActionRestrictions: {{&pstate.ActionRestriction{}, ""}},
 	// Replaced per row: an entry is the row's key (extapi.CountLimitKey).
 	extapi.KindCountLimits: {{&pstate.CountLimit{}, countLimitEntry}},
+	// One row per owner, replaced in place.
+	extapi.KindTenantCapacity: {{&pstate.TenantCapacity{}, ""}},
 }
 
 // countLimitEntry stands for the three key columns of a count limit, which
@@ -312,6 +322,7 @@ func insertPushedRows(tx *gorm.DB, r *pstate.Rows) error {
 		{len(r.Attestations), &r.Attestations},
 		{len(r.ActionRestrictions), &r.ActionRestrictions},
 		{len(r.CountLimits), &r.CountLimits},
+		{len(r.TenantCapacity), &r.TenantCapacity},
 		{len(r.Params), &r.Params},
 	} {
 		if rows.n == 0 {

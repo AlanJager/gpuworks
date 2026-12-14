@@ -37,22 +37,22 @@ func (readWriteReader) Write(p []byte) (int, error) {
 func (i *nodeImages) rpcImageSyncListen(_ context.Context, params json.RawMessage) (any, error) {
 	var p proto.ImageSyncListenParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	p.TransferID, p.ImageRef, p.Token = strings.TrimSpace(p.TransferID), strings.TrimSpace(p.ImageRef), strings.TrimSpace(p.Token)
 	if p.TransferID == "" || p.ImageRef == "" || p.Token == "" {
-		return nil, errors.New("image sync listen requires transfer_id, image_ref, and token")
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, errors.New("image sync listen requires transfer_id, image_ref, and token"))
 	}
 	if p.ExpectedBytes < 0 || p.ExpectedBytes > imageArchiveMaxBytes {
-		return nil, fmt.Errorf("image archive exceeds %d-byte limit", imageArchiveMaxBytes)
+		return nil, peerRefusal(proto.ErrorPeerArchiveTooLarge, fmt.Errorf("image archive exceeds %d-byte limit", imageArchiveMaxBytes))
 	}
 	d := i.deps.driver()
 	if _, ok := d.(runtime.ImageArchiver); !ok {
-		return nil, fmt.Errorf("runtime %s does not support direct image save/load", i.driverName())
+		return nil, peerRefusal(proto.ErrorPeerTargetUnsupported, fmt.Errorf("runtime %s does not support direct image save/load", i.driverName()))
 	}
 	if p.ExpectedBytes > 0 {
 		if err := checkModelDownloadSpace("/", p.ExpectedBytes); err != nil {
-			return nil, fmt.Errorf("target disk precheck failed: %w", err)
+			return nil, peerRefusal(spaceRefusalCode(err), fmt.Errorf("target disk precheck failed: %w", err))
 		}
 	}
 	i.syncMu.Lock()
@@ -63,7 +63,7 @@ func (i *nodeImages) rpcImageSyncListen(_ context.Context, params json.RawMessag
 	i.syncMu.Unlock()
 	bindHost, advertise, err := agentmodelsync.ListenAddrs(p.BindIP)
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	started := time.Now()
 	active := &activeImageSync{transferID: p.TransferID, imageRef: p.ImageRef}
@@ -99,7 +99,7 @@ func (i *nodeImages) rpcImageSyncListen(_ context.Context, params json.RawMessag
 		},
 	})
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	active.receiver = receiver
 	i.syncMu.Lock()
@@ -125,7 +125,7 @@ func (i *nodeImages) waitImageSync(active *activeImageSync, p proto.ImageSyncLis
 	reported := active.reported
 	i.syncMu.Unlock()
 	if err != nil && !errors.Is(err, context.Canceled) && !reported {
-		i.deps.report(proto.ImageNodeStatus{ImageRef: p.ImageRef, State: "failed", TransferID: p.TransferID, Source: "peer", Message: err.Error()})
+		i.deps.report(proto.ImageNodeStatus{ImageRef: p.ImageRef, State: "failed", TransferID: p.TransferID, Source: "peer", Message: err.Error(), TransferErrorCode: imageReceiveFailureCode(err)})
 	}
 }
 

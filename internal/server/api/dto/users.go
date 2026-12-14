@@ -26,6 +26,9 @@ type User struct {
 	// locked account, whose keys keep working, false for a disabled one.
 	APIKeysActive int  `json:"api_keys_active"`
 	APIKeysUsable bool `json:"api_keys_usable"`
+	// MFAMethods are the methods of the account's second factors (ADR
+	// 0143), in the order of the server's methods; empty for none.
+	MFAMethods []string `json:"mfa_methods"`
 	// Actions are the state changes the administrator can make now.
 	Actions   UserActions `json:"actions"`
 	CreatedAt time.Time   `json:"created_at"`
@@ -52,6 +55,22 @@ type Me struct {
 	LocalAdmin        bool           `json:"local_admin"`
 	CanSetDisplayName bool           `json:"can_set_display_name"`
 	PasswordPolicy    PasswordPolicy `json:"password_policy"`
+	// MFAMethods are the methods of the caller's second factors (ADR 0143);
+	// empty for none, and for a platform token.
+	MFAMethods []string `json:"mfa_methods"`
+	// Tenant is the tenant the caller's account is in, which the session
+	// signed in to whatever page it started from (ADR 0136 decisions 3.1
+	// and 4).
+	Tenant MeTenant `json:"tenant"`
+}
+
+// MeTenant is the caller's tenant, with the page its users sign in on
+// (/login, or /t/<slug>/login), where the console goes after signing out.
+type MeTenant struct {
+	ID         uint64 `json:"id"`
+	Slug       string `json:"slug"`
+	Name       string `json:"name"`
+	SignInPath string `json:"sign_in_path"`
 }
 
 // PasswordPolicy is the length a new password must have, in characters.
@@ -82,6 +101,29 @@ type UserActions struct {
 	CanDisable       bool `json:"can_disable"`
 	CanEnable        bool `json:"can_enable"`
 	CanRevokeAPIKeys bool `json:"can_revoke_api_keys"`
+	// CanGrantAdmin and CanRevokeAdmin (ADR 0136 decision 1): never in the
+	// default tenant, whose roles are fixed; elsewhere grant for a member
+	// and revoke for an administrator.
+	CanGrantAdmin  bool `json:"can_grant_admin"`
+	CanRevokeAdmin bool `json:"can_revoke_admin"`
+	// CanResetMFA: the account has second factors and is not a local
+	// administrator (ADR 0143 decision 6).
+	CanResetMFA bool `json:"can_reset_mfa"`
+}
+
+// CreateUserRequest is POST /api/v1/users (ADR 0136 decision 1.3):
+// username is required; password, when not empty, is the account's local
+// password; display_name, when given, as PUT …/display-name takes it.
+type CreateUserRequest struct {
+	Username    string `json:"username"`
+	Password    string `json:"password,omitempty"`
+	DisplayName string `json:"display_name,omitempty"`
+}
+
+// ResetPasswordRequest is POST /api/v1/users/{id}/password: the account's
+// new local password.
+type ResetPasswordRequest struct {
+	Password string `json:"password"`
 }
 
 // LockUserRequest is POST /api/v1/users/{id}/lock: reason is admin, policy
@@ -138,6 +180,17 @@ type SignInOptions struct {
 	// offered but withdrawn for now, IDENTITY_SOURCES_NOT_CONFIGURED when
 	// none is offered at all; absent otherwise.
 	Notice *ProductMessage `json:"notice,omitempty"`
+	// Tenant is the tenant the page signs in to, when it names one by slug
+	// (?tenant=, the page /t/<slug>/login); absent on the default tenant's
+	// /login (ADR 0136 decision 3.1).
+	Tenant *SignInTenant `json:"tenant,omitempty"`
+}
+
+// SignInTenant is the tenant a sign-in page names: its slug and its name,
+// shown to whoever knows the slug.
+type SignInTenant struct {
+	Slug string `json:"slug"`
+	Name string `json:"name"`
 }
 
 // SignInEntry is one "sign in with ..." button: URL is the core's

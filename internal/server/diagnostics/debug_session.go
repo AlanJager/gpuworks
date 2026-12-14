@@ -180,6 +180,13 @@ type Manager struct {
 	last    *DebugSession
 	// bundle is the collection being built, nil when none.
 	bundle *runningBundle
+	// finishing are the collections whose outcome is decided and not yet
+	// written: no longer in the slot, still owned here (finishBundle).
+	finishing map[string]bool
+	// outcomeHook, set only by same-package tests, is told each outcome
+	// finishBundle writes, after the slot is free and before the manifest
+	// says how the collection ended.
+	outcomeHook func(Bundle)
 	// term is the leadership term RunTerm holds, nil between terms: a
 	// collection runs within it (bundle_term.go).
 	term context.Context

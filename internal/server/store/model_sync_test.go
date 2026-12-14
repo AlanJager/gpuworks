@@ -118,8 +118,10 @@ func TestModelSyncTimeoutAcceptsLaterFailure(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The target's own report replaces "did not report", code and all.
-	if got.State != proto.MFFailed || got.Message != failure || got.TransferErrorCode != "" {
+	// The target's own report replaces "did not report", code and all. A
+	// report without a code comes from an older agent and records
+	// PEER_TRANSFER_FAILED (ADR 0127 decision 5).
+	if got.State != proto.MFFailed || got.Message != failure || got.TransferErrorCode != proto.ErrorPeerTransferFailed {
 		t.Fatalf("timeout hid the later agent failure: %+v", got)
 	}
 }

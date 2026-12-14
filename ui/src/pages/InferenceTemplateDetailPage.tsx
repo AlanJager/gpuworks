@@ -30,7 +30,8 @@ import PageHeader from "../components/PageHeader";
 import MarkdownContent from "../components/MarkdownContent";
 import VendorLogo from "../components/VendorLogo";
 import { useVendorDictionary } from "../hooks/useVendorDictionary";
-import { compareVendors, vendorFallbackName } from "../vendors";
+import { compareVendors } from "../vendors";
+import { vendorName } from "../vendorName";
 import { compactModelMetadata, editErrorOf, specDisplayName, yamlModelID } from "./inferenceTemplateFlat.ts";
 import { engineOptionLabel } from "../engineLabels";
 import { inputModalityLabelKey, inputModalitiesOf, operationLabelKey, operationTypesOf } from "../modelInference";
@@ -298,7 +299,7 @@ export default function InferenceTemplateDetailPage() {
     <div className="template-spec-groups">{specGroups.map(([vendor, vendorSpecs]) => <section className="template-spec-vendor-group" key={vendor}>
       <header>
         <VendorLogo vendor={vendor} size={22} />
-        <strong className="font-semibold text-fg-default">{t("detail.vendorGroup", { vendor: t(`vendor.${vendor}`, { defaultValue: vendorFallbackName(vendor) }), count: vendorSpecs.length })}</strong>
+        <strong className="font-semibold text-fg-default">{t("detail.vendorGroup", { vendor: vendorName(vendor, t), count: vendorSpecs.length })}</strong>
       </header>
       <div className="template-spec-list">{vendorSpecs.map((spec) => <article className="template-detail-table-row" key={`${spec.source}:${spec.name}`}>
         <div>

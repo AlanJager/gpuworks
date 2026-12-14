@@ -252,3 +252,42 @@ func TestLoginThrottleCountsNoUncheckedAttempt(t *testing.T) {
 		}
 	}
 }
+
+// A sweep of slugs no tenant has, from many clients, grows the throttle no
+// further than its capacity: each guess is an account under its slug
+// (unknownTenantAccount), like a guess at an unknown username, and a full
+// table makes new names wait instead of adding them. One shared bucket for
+// every unknown slug would bound it too, but a client could then fill that
+// bucket and tell a slug no tenant has (throttled) from one a tenant has
+// (answered), so the slugs keep their own accounts.
+//
+//	CGO_ENABLED=0 go test -tags tenantguard -run 'TestASweepOfUnknownSlugsStaysWithinTheThrottlesCapacity' ./internal/server/api/
+func TestASweepOfUnknownSlugsStaysWithinTheThrottlesCapacity(t *testing.T) {
+	var limiter loginThrottle
+	now := time.Date(2026, 12, 10, 1, 0, 0, 0, time.UTC)
+	refused := 0
+	for i := 0; i < 2*loginThrottleCapacity; i++ {
+		finish, wait := limiter.begin(now, fmt.Sprintf("client-%d", i/3), unknownTenantAccount(fmt.Sprintf("slug-%d", i), "admin"))
+		if wait > 0 {
+			refused++
+		} else {
+			finish(store.CheckRefused, now)
+		}
+		if n := len(limiter.entries); n > loginThrottleCapacity {
+			t.Fatalf("after %d guesses the throttle holds %d entries, over its capacity %d", i+1, n, loginThrottleCapacity)
+		}
+	}
+	if refused == 0 {
+		t.Fatal("a sweep twice the capacity was never made to wait")
+	}
+	// The sweep's entries expire, and a sign-in is taken again.
+	later := now.Add(loginThrottleRetention)
+	finish, wait := limiter.begin(later, "192.0.2.9", tenantAccount(2, "boss"))
+	if wait != 0 {
+		t.Fatalf("after the retention a sign-in waits %s", wait)
+	}
+	finish(store.CheckAccepted, later)
+	if n := len(limiter.entries); n != 2 {
+		t.Fatalf("after the retention the throttle holds %d entries, want the one sign-in's 2", n)
+	}
+}

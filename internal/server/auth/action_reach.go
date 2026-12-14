@@ -2,16 +2,19 @@ package auth
 
 // ActionReach is how far the request's credential reaches past what its
 // user may: a platform token's scope (ADR 0041, ADR 0133) reaches only the
-// actions whose routes do no more than the scope allows. The server fills
-// it when it authenticates a platform token whose scope is narrower than
-// write; a login session and a write token carry none.
+// actions whose effect is within the scope - a core action's effect as the
+// server registers it for the action, an extension action's by the routes
+// it mounted. The server fills it when it authenticates a platform token
+// whose scope is narrower than write; a login session and a write token
+// carry none.
 //
 // It narrows what the caller is offered (Offers), never what a route lets
 // through: a request is checked against its own route's effect when it is
 // made, so a preview of a write stays open to a read token while the action
 // is not offered.
 type ActionReach interface {
-	// Takes reports whether every core route of a is within the reach.
+	// Takes reports whether core action a's registered effect is within the
+	// reach; an action with no registered effect is irreversible.
 	Takes(a Action) bool
 	// TakesExtension reports whether every route of extension's action is
 	// within the reach.

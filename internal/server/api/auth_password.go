@@ -2,7 +2,6 @@ package api
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 	"time"
 
@@ -95,10 +94,7 @@ func (a *apiHandlers) changePassword(w http.ResponseWriter, r *http.Request) {
 // account of the same name. Usernames carry no control characters
 // (accounts refuse them), so the NUL keeps the two apart.
 func throttledAccount(claims auth.Claims) string {
-	if claims.InDefaultTenant() {
-		return claims.Username
-	}
-	return fmt.Sprintf("%d\x00%s", claims.TenantID, claims.Username)
+	return tenantAccount(claimsTenant(claims), claims.Username)
 }
 
 // passwordPolicy is the rule a new password must meet, for the change form

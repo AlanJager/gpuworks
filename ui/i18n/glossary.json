@@ -1543,6 +1543,12 @@
       }
     },
     {
+      "term_en": "Tenant Capacity",
+      "translations": {
+        "zh": "租户容量"
+      }
+    },
+    {
       "term_en": "Account State",
       "translations": {
         "zh": "账号状态"
@@ -2345,6 +2351,18 @@
       "term_en": "Storage Stall Warning",
       "translations": {
         "zh": "存储停顿告警"
+      }
+    },
+    {
+      "term_en": "Deployment Address",
+      "translations": {
+        "zh": "部署地址"
+      }
+    },
+    {
+      "term_en": "Declared Route",
+      "translations": {
+        "zh": "声明路由"
       }
     },
     {

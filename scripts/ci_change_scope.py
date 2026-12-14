@@ -9,8 +9,8 @@ read those trees; test_ci_change_scope.py fails when one starts to. This is
 a gate relaxation: what, why, the guard and when it is withdrawn are in
 docs/dev/testing.md, "只改文档的 PR 跳过的套件（门禁放宽）".
 
-With no base (schedule, manual run, release gates), or when git fails, it is
-`true`: an error never skips anything.
+With no base (schedule, manual run, release gates, merge queue), or when
+git fails, it is `true`: an error never skips anything.
 
 Usage: ci_change_scope.py [<base-sha>]
 """

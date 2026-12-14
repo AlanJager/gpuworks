@@ -92,6 +92,9 @@ type storeState struct {
 	// admission is the enrollment guards and scheduling holders extensions
 	// registered on node writes (node_enrollment.go, node_hold.go).
 	admission nodeAdmission
+	// crossSourceConflicts records active cross-source GPU serial conflicts
+	// detected during UpdateNodeStatus (cross_source_conflict.go).
+	crossSourceConflicts crossSourceConflictTracker
 	// scheduleEvents counts the scheduling events written (ScheduleEventCount).
 	scheduleEvents atomic.Uint64
 	// priorityGen counts priority class changes (PriorityClassGeneration).
@@ -109,6 +112,9 @@ type storeState struct {
 	// pullCache holds the pull source rules and sync groups between writes
 	// (pull_settings.go).
 	pullCache pullSettingsCache
+	// tenantStates is the snapshot of the disabled tenants
+	// (account_state.go, ADR 0100 decision 7).
+	tenantStates tenantStateCache
 	// cacheLifecycle bridges model readiness checks and persisted instance
 	// references with cache deletion on the same node.
 	cacheLifecycle cacheLifecycleGuard

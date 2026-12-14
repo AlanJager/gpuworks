@@ -39,11 +39,14 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if !ok {
 		return
 	}
+	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
+	if !ok {
+		return
+	}
 	value, ok := displayNameRequest(w, r)
 	if !ok {
 		return
 	}
-	tenant := a.callerTenant(r)
 	u, err := tenant.SetUserDisplayName(id, value)
 	if errors.Is(err, store.ErrDisplayNameInvalid) {
 		writeDisplayNameInvalid(w)
@@ -52,7 +55,7 @@ func (a *apiHandlers) setUserDisplayName(w http.ResponseWriter, r *http.Request)
 	if writeAccountWriteError(w, id, err) {
 		return
 	}
-	a.logAccountChange(r, "display_name", id, "")
+	a.logAccountChange(r, tenant, "display_name", id, "")
 	writeUser(w, tenant, u)
 }
 
@@ -69,7 +72,8 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
-	u, err := a.callerTenant(r).SetOwnDisplayName(claims.UserID, value)
+	tenant := a.callerTenant(r)
+	u, err := tenant.SetOwnDisplayName(claims.UserID, value)
 	switch {
 	case errors.Is(err, store.ErrDisplayNameInvalid):
 		writeDisplayNameInvalid(w)
@@ -85,7 +89,7 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	a.logAccountChange(r, "display_name", claims.UserID, "")
+	a.logAccountChange(r, tenant, "display_name", claims.UserID, "")
 	claims.DisplayName = u.DisplayName
 	me, err := a.meOf(r, claims, true)
 	if err != nil {
@@ -102,12 +106,23 @@ func (a *apiHandlers) setOwnDisplayName(w http.ResponseWriter, r *http.Request) 
 // linked to no external identity, read here.
 func (a *apiHandlers) meOf(r *http.Request, claims auth.Claims, session bool) (dto.Me, error) {
 	may := false
+	methods := []string{}
 	if session {
 		var err error
 		if may, err = a.callerTenant(r).MaySetOwnDisplayName(claims.UserID); err != nil {
 			return dto.Me{}, err
 		}
+		have, err := a.callerTenant(r).MFAMethods(claims.UserID)
+		if err != nil {
+			return dto.Me{}, err
+		}
+		methods = mfaMethodNames(have)
+	}
+	tenant, err := a.d.Store.TenantByID(r.Context(), claimsTenant(claims))
+	if err != nil {
+		return dto.Me{}, err
 	}
 	return dto.Me{ID: claims.UserID, Username: claims.Username, DisplayName: claims.DisplayName, Role: claims.Role,
-		LocalAdmin: claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy()}, nil
+		LocalAdmin: claims.LocalAdmin, CanSetDisplayName: may, PasswordPolicy: passwordPolicy(), MFAMethods: methods,
+		Tenant: dto.MeTenant{ID: uint64(tenant.ID), Slug: tenant.Slug, Name: tenant.Name, SignInPath: tenantSignInPath(tenant)}}, nil
 }

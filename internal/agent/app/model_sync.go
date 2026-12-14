@@ -37,23 +37,23 @@ func (n *NodeRuntime) reportModelSyncStatus(active *activeModelSync, status prot
 func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMessage) (any, error) {
 	var p proto.ModelSyncListenParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	p.TransferID = strings.TrimSpace(p.TransferID)
 	p.Key = strings.TrimSpace(p.Key)
 	p.TargetPath = strings.TrimSpace(p.TargetPath)
 	if p.TransferID == "" || p.Key == "" || p.TargetPath == "" || strings.TrimSpace(p.Token) == "" {
-		return nil, errors.New("model sync listen requires transfer_id, key, target_path, and token")
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, errors.New("model sync listen requires transfer_id, key, target_path, and token"))
 	}
 	cleanTarget, err := proto.CleanModelSyncTargetPath(p.TargetPath)
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	p.TargetPath = cleanTarget
 	// A model larger than the archive limit would be cut off only after its
 	// limit's worth had crossed the network, so it is refused before listening.
 	if !modelArchiveFits(p.ExpectedFileBytes) {
-		return nil, fmt.Errorf("model sync of %d bytes exceeds the %d-byte transfer limit", p.ExpectedFileBytes, modelArchiveHardLimit)
+		return nil, peerRefusal(proto.ErrorPeerArchiveTooLarge, fmt.Errorf("model sync of %d bytes exceeds the %d-byte transfer limit", p.ExpectedFileBytes, modelArchiveHardLimit))
 	}
 	n.syncMu.Lock()
 	if current := n.modelSyncs[p.Key]; current != nil {
@@ -64,33 +64,33 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 
 	bindHost, advertiseHosts, err := agentmodelsync.ListenAddrs(p.BindIP)
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	root, ready, err := n.storageRoot(proto.ModelFileTask{StorageID: p.StorageID})
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTargetStorageUnavailable, err)
 	}
 	if !ready {
-		return nil, errors.New("the target storage is not ready on this node")
+		return nil, peerRefusal(proto.ErrorPeerTargetStorageUnavailable, errors.New("the target storage is not ready on this node"))
 	}
 	absTarget, err := resolveStorageTarget(root, storageTarget{Rel: p.TargetPath})
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	// The receiver passes its mount point's gate before it registers in
 	// modelSyncs, so a remount either counts it as in use or keeps it out
 	// until the new mount is on (storages_remount.go).
 	leave, err := n.storageWork().enter(ctx, absTarget, remountWait)
 	if err != nil {
-		return nil, err
+		return nil, remountRefusal(err)
 	}
 	defer leave()
 	if !n.storageWork().backedFor(proto.ModelFileTask{StorageID: p.StorageID}) {
-		return nil, errors.New("the target storage is not mounted on this node any more")
+		return nil, peerRefusal(proto.ErrorPeerTargetStorageUnavailable, errors.New("the target storage is not mounted on this node any more"))
 	}
 	if p.ExpectedFileBytes > 0 {
 		if err := n.checkDownloadSpace(p.StorageID, absTarget, p.ExpectedFileBytes); err != nil {
-			return nil, err
+			return nil, peerRefusal(spaceRefusalCode(err), err)
 		}
 	}
 	started := time.Now()
@@ -127,9 +127,9 @@ func (n *NodeRuntime) rpcModelSyncListen(ctx context.Context, params json.RawMes
 	if err != nil {
 		n.reportModelSyncStatus(active, proto.ModelFileStatus{
 			Key: p.Key, State: proto.MFFailed, Path: absTarget, Message: boundedModelSyncMessage(err),
-			TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer,
+			TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: proto.ErrorPeerTransferFailed,
 		})
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	active.receiver = receiver
 	n.syncMu.Lock()
@@ -162,6 +162,7 @@ func (n *NodeRuntime) waitModelSync(active *activeModelSync, p proto.ModelSyncLi
 		n.reportModelSyncStatus(active, proto.ModelFileStatus{
 			Key: p.Key, State: proto.MFFailed, Path: absTarget, Message: boundedModelSyncMessage(err),
 			BytesTotal: p.ExpectedFileBytes, TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer,
+			TransferErrorCode: modelReceiveFailureCode(err),
 		})
 		return
 	}
@@ -169,7 +170,7 @@ func (n *NodeRuntime) waitModelSync(active *activeModelSync, p proto.ModelSyncLi
 	if err != nil {
 		n.reportModelSyncStatus(active, proto.ModelFileStatus{
 			Key: p.Key, State: proto.MFFailed, Path: absTarget, Message: boundedModelSyncMessage(err),
-			TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer,
+			TransferID: p.TransferID, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: proto.ErrorPeerCopyInvalid,
 		})
 		return
 	}

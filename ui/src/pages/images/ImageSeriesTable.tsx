@@ -11,7 +11,8 @@ import { Tooltip } from "../../components/ui/tooltip";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
-import { compareVendors, vendorFallbackName } from "../../vendors";
+import { compareVendors } from "../../vendors";
+import { vendorName } from "../../vendorName";
 
 type Props = {
   rows: ImageSeries[];
@@ -30,7 +31,7 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
   const { t: tc } = useTranslation("common");
   const vendors = useVendorDictionary();
   const vendorLabel = useCallback(
-    (vendor: string) => tc(`vendor.${vendor}`, { defaultValue: vendorFallbackName(vendor) }),
+    (vendor: string) => vendorName(vendor, tc),
     [tc, vendors],
   );
   const [query, setQuery] = useState("");

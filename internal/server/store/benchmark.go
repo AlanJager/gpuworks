@@ -9,6 +9,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 const BenchmarkErrorServerRestarted = "BENCHMARK_SERVER_RESTARTED"
@@ -37,7 +38,8 @@ const (
 	BenchmarkErrorCredentialExpired = "BENCHMARK_CREDENTIAL_EXPIRED"
 )
 
-var ErrBenchmarkActive = errors.New("benchmark is active; cancel it before deleting")
+// ErrBenchmarkActive: the evaluation has not finished (BENCHMARK_ACTIVE).
+var ErrBenchmarkActive error = messages.NewProductError(messages.ErrorBenchmarkActive, "benchmark is active; cancel it before deleting", nil)
 
 func mustJSON(v any) []byte { b, _ := json.Marshal(v); return b }
 

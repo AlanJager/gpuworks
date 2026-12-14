@@ -107,6 +107,11 @@ func (s *Store) initSchema() error {
 	if _, err := s.writer.Exec(sqliteutil.TenancyTableDDL); err != nil {
 		return fmt.Errorf("create the tenancy record: %w", err)
 	}
+	for _, stmt := range idIndexDDL() {
+		if _, err := s.writer.Exec(stmt); err != nil {
+			return fmt.Errorf("create the id indexes: %w", err)
+		}
+	}
 	return nil
 }
 

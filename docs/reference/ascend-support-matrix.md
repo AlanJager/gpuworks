@@ -120,7 +120,7 @@ tiling 注册失败或线程饥饿，因此该档不把 runveil 写成支持路�
 PRoot 兼容脚本。MiniMax-M3 的 Docker 结果同样不外推到 runveil。
 
 昇腾容器的共享设备节点（`davinci_manager`、`devmm_svm`、`hisi_hdc`、`ummu`、`uburma`）
-按宿主实际存在与否下发；调度选中的 `/dev/davinciN` 必须交给容器。多机档不在模板里
+按宿主实际存在与否下发，其中目录形态的设备树（如 950DT 上的 `/dev/uburma/*`、`/dev/ummu/tid`）会递归展开为具体设备节点（空目录跳过，读目录失败记录告警）；调度选中的 `/dev/davinciN` 必须交给容器。宿主机存在 `/usr/lib64/urma` 时，`nerdctl`、`kube` 与 `udocker` 会按只读方式一并挂载，不存在时跳过，Docker 继续交由 `ascend-docker-runtime` 处理。多机档不在模板里
 写死网卡名，agent 按节点广播 IP 反查网卡并填充集合通信变量，显式设置仍优先。
 
 昇腾不提供 vLLM 的 CPU 权重卸载（`cpu_offload_gb` / `--cpu-offload-gb` 大于 0）：vllm-ascend 在加载权重时报

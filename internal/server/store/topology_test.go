@@ -2,6 +2,8 @@ package store
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -114,5 +116,41 @@ func TestParseTopoJSONDoesNotEraseParsedNUMAWithUnknownReportedNUMA(t *testing.T
 	}
 	if len(topo.FastCliques) != 1 || len(topo.FastCliques[0]) != 2 {
 		t.Fatalf("FastCliques = %+v, want [0 1]", topo.FastCliques)
+	}
+}
+
+func TestParseTopoJSON950DTWithReportedNUMAProducesTwoGroupsAndNoCrossCPUWarning(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "pkg", "topoparse", "testdata", "npu-smi-topo-950dt.txt"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	reported := []proto.GPUInfo{
+		{Index: 0, NUMANode: 3},
+		{Index: 1, NUMANode: 3},
+		{Index: 2, NUMANode: 3},
+		{Index: 3, NUMANode: 3},
+		{Index: 4, NUMANode: 1},
+		{Index: 5, NUMANode: 1},
+		{Index: 6, NUMANode: 1},
+		{Index: 7, NUMANode: 1},
+	}
+	js := parseTopoJSON(string(raw), reported)
+	if js == "" {
+		t.Fatal("parseTopoJSON returned empty")
+	}
+	var topo topoparse.Topology
+	if err := json.Unmarshal([]byte(js), &topo); err != nil {
+		t.Fatal(err)
+	}
+	wantGroups := map[int][]int{
+		1: {4, 5, 6, 7},
+		3: {0, 1, 2, 3},
+	}
+	if !reflect.DeepEqual(topo.NUMAGroups, wantGroups) {
+		t.Fatalf("NUMAGroups = %+v, want %+v", topo.NUMAGroups, wantGroups)
+	}
+	spread := topo.SpreadOf(nil)
+	if len(spread.CrossCPUPairs) != 0 {
+		t.Fatalf("UB fast mesh across two NUMA nodes must not flag CrossCPUPairs: %+v", spread.CrossCPUPairs)
 	}
 }

@@ -30,6 +30,7 @@ type Rows struct {
 	Attestations       []Attestation
 	ActionRestrictions []ActionRestriction
 	CountLimits        []CountLimit
+	TenantCapacity     []TenantCapacity
 	Params             []NoticeParam
 }
 
@@ -40,8 +41,8 @@ type Rows struct {
 // An entry is the unit a kind's rows are replaced in: a feature key
 // (availability), a node id in decimal (node_holds), a banner id, an
 // attestation name, a count limit's key (extapi.CountLimitKey).
-// fleet_capacity has the one entry "", and actions.restrictions is always
-// written whole. The write deletes
+// fleet_capacity and tenant_capacity have the one entry "", and
+// actions.restrictions is always written whole. The write deletes
 // every row (notice parameters included) of DeleteEntries, or of the whole
 // kind with DeleteAll, then inserts Insert, whose rows all belong to
 // Record's owner and kind.

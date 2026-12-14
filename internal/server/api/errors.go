@@ -40,8 +40,8 @@ const (
 	// node whose agent predates them.
 	ErrorCardChecksUnsupported                  = messages.ErrorCardChecksUnsupported
 	ErrorNodeAcceleratorHasInstances            = "NODE_ACCELERATOR_HAS_INSTANCES"
-	ErrorNodeDeleteHasInstances                 = "NODE_DELETE_HAS_INSTANCES"
-	ErrorNodeInUse                              = "NODE_IN_USE"
+	ErrorNodeDeleteHasInstances                 = messages.ErrorNodeDeleteHasInstances
+	ErrorNodeInUse                              = messages.ErrorNodeInUse
 	ErrorNodeDeleteCacheBusy                    = "NODE_DELETE_CACHE_BUSY"
 	ErrorNodeDeleteSSHRequired                  = "NODE_DELETE_SSH_REQUIRED"
 	ErrorNodeUninstallUnconfirmed               = "NODE_UNINSTALL_UNCONFIRMED"
@@ -58,6 +58,7 @@ const (
 	ErrorManagementOriginRejected               = "MANAGEMENT_ORIGIN_REJECTED"
 	ErrorAdministratorRequired                  = "ADMINISTRATOR_REQUIRED"
 	ErrorUserNotFound                           = "USER_NOT_FOUND"
+	ErrorTenantNotFound                         = "TENANT_NOT_FOUND"
 	ErrorUserDisabled                           = messages.ErrorUserDisabled
 	ErrorAccountLocked                          = messages.ErrorAccountLocked
 	ErrorLocalPasswordDisabled                  = "LOCAL_PASSWORD_DISABLED"
@@ -168,7 +169,7 @@ const (
 	ErrorEventLimitInvalid                      = "EVENT_LIMIT_INVALID"
 	ErrorListPageInvalid                        = "LIST_PAGE_INVALID"
 	ErrorListFilterInvalid                      = "LIST_FILTER_INVALID"
-	ErrorModelInUse                             = "MODEL_IN_USE"
+	ErrorModelInUse                             = messages.ErrorModelInUse
 	ErrorModelAlreadyRegistered                 = "MODEL_ALREADY_REGISTERED"
 	ErrorModelInferenceConfigInvalid            = "MODEL_INFERENCE_CONFIG_INVALID"
 	ErrorModelSourceIDInvalid                   = "MODEL_SOURCE_ID_INVALID"
@@ -265,6 +266,7 @@ const (
 	ErrorPreflightDurationInvalid          = messages.ErrorPreflightDurationInvalid
 	ErrorPreflightNodeInvalid              = messages.ErrorPreflightNodeInvalid
 	ErrorPreflightNodeOffline              = messages.ErrorPreflightNodeOffline
+	ErrorPreflightNodesNotVisible          = messages.ErrorPreflightNodesNotVisible
 	ErrorServerUpgradeUnavailable          = "SERVER_UPGRADE_UNAVAILABLE"
 	ErrorServerUpgradeArchiveInvalid       = "SERVER_UPGRADE_ARCHIVE_INVALID"
 	ErrorServerAlreadyAtRelease            = "SERVER_ALREADY_AT_RELEASE"
@@ -292,7 +294,7 @@ const (
 	ErrorImageEngineRequired               = "IMAGE_ENGINE_REQUIRED"
 	ErrorStorageEnabledRequired            = "STORAGE_ENABLED_REQUIRED"
 	ErrorStorageConfigChanged              = "STORAGE_CONFIG_CHANGED"
-	ErrorStorageInUse                      = "STORAGE_IN_USE"
+	ErrorStorageInUse                      = messages.ErrorStorageInUse
 	ErrorStorageIsDefault                  = "STORAGE_IS_DEFAULT"
 	ErrorStorageExportTaken                = "STORAGE_EXPORT_ALREADY_REGISTERED"
 	ErrorStorageNameTaken                  = "STORAGE_NAME_TAKEN"

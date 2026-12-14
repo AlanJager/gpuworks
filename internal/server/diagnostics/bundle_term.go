@@ -63,11 +63,12 @@ func (m *Manager) inTerm() bool {
 	return m.term != nil
 }
 
-// owns reports that the collection id is being built here.
+// owns reports that the collection id is being built here, or that its
+// outcome is being written here.
 func (m *Manager) owns(id string) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.bundle != nil && m.bundle.begun.ID == id
+	return m.bundle != nil && m.bundle.begun.ID == id || m.finishing[id]
 }
 
 // stopBundle ends run with the term: its context is the term's and has

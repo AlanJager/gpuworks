@@ -325,6 +325,7 @@ nightly）在 master 上运行，用来与 GitLab 同一提交的结果对比。
 `gpuworks_website` 仓库拉 OINK 主题）、`ui-check.yml`（UI 巡检，改到 UI 的 PR 与每晚触发，报告作为 artifact 上传）、
 `release.yml`（发布包，见[发布指南](release.md#github-actions-发布)）。L4 仍只在 GitLab 跑。
 `ha-guards.yml` 不对应 GitLab 的 job：它只在合并队列里跑高可用守卫（`make test-ha-guards`，见上文），用仓库 secret 和带 `ha-helper` 标签的自托管 runner。
+`ci.yml` 也在合并队列里跑（`merge_group`），对要合入的那个提交跑同样的门禁：队列要求的检查若没有 workflow 在 `merge_group` 上跑，就永远不出结果，队列一直等到超时。`ci.yml` 只在 PR 上给变更范围脚本基线，队列里不给，所以所有套件都跑，只改文档的放宽不适用。`check_ci_yaml.sh` 守着这个触发，并拒绝按事件跳过 job 或 step、在队列里给变更范围基线。
 
 脚本只读与 CI 无关的变量名：`GPUWORKS_BUILD_COMMIT`（构建提交）、`GPUWORKS_BUILT_AT`（同一次运行所有 job
 共用的构建时间）、`GPUWORKS_ARCH_BASELINE`（`check_architecture.sh` 比较预算文件用的合并请求基线），由

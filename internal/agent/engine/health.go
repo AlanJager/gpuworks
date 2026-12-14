@@ -96,7 +96,7 @@ func (e *Engine) probeAndReportStartup(ctx context.Context, spec proto.InstanceD
 					return false
 				}
 			}
-			ready := resp.StatusCode == http.StatusOK
+			ready := proto.HealthAnswerReady(spec.HealthProbe, resp.StatusCode)
 			if ready && readiness.Service == "strata" {
 				var childAbsent bool
 				ready, lastResult, childAbsent = strataChildReady(ctx, client, spec.APIPort, resp.StatusCode, readiness, decodeErr)

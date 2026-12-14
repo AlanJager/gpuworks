@@ -755,8 +755,8 @@ func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
 		h.ServeHTTP(w, r)
 		return w
 	}
-	if w := del(active.ID); w.Code != http.StatusConflict {
-		t.Fatalf("active status=%d body=%s", w.Code, w.Body.String())
+	if w := del(active.ID); w.Code != http.StatusConflict || !strings.Contains(w.Body.String(), `"code":"BENCHMARK_ACTIVE"`) {
+		t.Fatalf("active status=%d body=%s, want 409 BENCHMARK_ACTIVE", w.Code, w.Body.String())
 	}
 	if w := del(done.ID); w.Code != http.StatusNoContent {
 		t.Fatalf("done status=%d body=%s", w.Code, w.Body.String())

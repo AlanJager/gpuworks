@@ -12,7 +12,7 @@ pending_removal_literal	0	max
 deployment_state_literal	0	max
 engine_literal_server	2	max
 engine_literal_ui	4	max
-ui_antd_import_files	267	max
+ui_antd_import_files	268	max
 ui_antd_icon_import_files	86	warn
 ui_bundle_gzip_kb	2450	warn
 ui_untested_shared_files	0	max
@@ -25,7 +25,7 @@ ui_copy_clauses_strings	24	max
 ui_copy_command_strings	12	max
 ui_copy_en_strings	56	max
 ui_copy_inline_help_refs	94	max
-ui_common_locale_keys	578	max
+ui_common_locale_keys	569	max
 ee_ui_internal_imports	0	max
 setting_key_literal	0	max
 vendor_normalize_funcs	1	max
@@ -67,7 +67,7 @@ app_new_lines	301	max
 app_run_lines	191	max
 app_run_goroutines	20	max
 app_prod_lines	8973	warn
-api_fanout	52	max
+api_fanout	53	max
 api_opaque_response_fields	46	max
 api_deps_fields	64	max
 api_goroutines	5	max
@@ -76,7 +76,7 @@ api_raw_request_body_reads	18	max
 api_route_session_violations	0	max
 api_routes_unclassified	0	max
 api_deps_members_unclassified	0	max
-api_routes_session	127	max
+api_routes_session	137	max
 store_domain_imports	7	max
 agent_direct_exec	3	max
 bare_time_now_ctrl_hub	13	max
@@ -115,3 +115,5 @@ leader_workers_without_handover_cell	15	max
 leader_workers_on_member_store	0	max
 server_unbounded_detached_contexts	13	max
 sleep_order_writes_outside_planning	0	max
+delete_routes_pending	33	max
+delete_tables_pending	69	max

@@ -300,6 +300,11 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.State == proto.MFPending && st.TransferErrorCode == proto.ErrorStorageRemounting && st.TransferID == current.TransferID {
 		updates["transfer_error_code"] = st.TransferErrorCode
 	}
+	// A peer copy's target says why it failed (GWKS-1048).
+	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquirePeer &&
+		st.TransferID != "" && st.TransferID == current.TransferID && peerTargetReportReplaces(current.TransferErrorCode) {
+		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	}
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquireDownload &&
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsModelDownloadErrorCode(st.TransferErrorCode) {
 		updates["transfer_error_code"] = st.TransferErrorCode

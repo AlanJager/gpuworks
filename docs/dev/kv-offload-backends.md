@@ -56,7 +56,7 @@ KV 卸载后端决定实例的 KV 缓存在 GPU 之外由谁保存：引擎自�
 ## 镜像对原生层的声明
 
 原生后端（vLLM 自己的内存层与磁盘层）能不能跑，取决于镜像里的引擎构建，不取决于厂商（[ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)）。
-镜像目录里每个版本可以声明四个事实，来源是 `build/runner-images/matrix.yaml` 各档的 `kv_offload` 块，经镜像清单写进
+镜像目录里每个版本可以声明四个事实，来源是 `build/runner-images/matrix.yaml` 各档的 `capabilities.kv_offload`，经镜像清单写进
 `images` 表（`kv_memory_tier`、`kv_disk_tier`、`kv_needs_hma_off`、`kv_disk_min_kernel`）。只有系统镜像行带声明，每次目录同步按清单整体覆盖；
 社区与自定义镜像、目录里查不到的镜像都不声明，行为不变。
 

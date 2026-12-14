@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/holdpass"
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
@@ -192,6 +193,12 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.Finish = &set.finish
 	}
 	a.ext = set
+	if limiter := set.platform; limiter != nil {
+		// A node that joins is growth (ADR 0131): under a limit that refuses
+		// growth, the first connection of a node that never joined is
+		// refused with the limit's code; joined nodes keep reconnecting.
+		a.hub.SetJoinRefusal(func() *messages.ProductError { return limiter.PlatformLimit().Refusal() })
+	}
 	// The counter reads the limits through a.ext: it counts only once the
 	// set is the app's.
 	set.startCountLimits(a)
@@ -213,6 +220,7 @@ func (set *extensionSet) apiDeps() (api.ExtensionDeps, error) {
 	// learns which actions the compiled extensions' routes take.
 	if state := set.state.Load(); state != nil {
 		deps.Restrictions, deps.RouteActions = state.ActionRestrictions, state.SetExtensionActions
+		deps.TenantCapacity = func() *store.TenantLimit { return tenantLimit(state.TenantCapacity()) }
 	}
 	return deps, nil
 }
@@ -269,3 +277,12 @@ func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
 func (r signInRedeemer) BindingKey() []byte { return r.key }
 
 func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
+
+// tenantLimit is pushed state's tenant capacity as the store judges a
+// creation against it; nil limits nothing.
+func tenantLimit(c *pushstate.TenantCapacity) *store.TenantLimit {
+	if c == nil {
+		return nil
+	}
+	return &store.TenantLimit{Max: c.Max, Refuse: c.Refuse, NotRead: c.NotRead}
+}

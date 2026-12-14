@@ -356,12 +356,12 @@ func (s *Store) DeleteImage(id uint) error {
 	if !deletableImageSource(image.Source) {
 		return fmt.Errorf("%w: official image versions cannot be deleted", ErrCatalogManaged)
 	}
-	counts, err := s.ImageReferenceCounts([]string{image.ImageRef})
+	kinds, err := imageReferenceKinds(s.db, []string{image.ImageRef})
 	if err != nil {
 		return err
 	}
-	if inUse := counts[image.ImageRef]; inUse > 0 {
-		return fmt.Errorf("%w: image is referenced %d time(s) by deployments, instances, or models", ErrReferenced, inUse)
+	if refused := imageInUse(kinds); refused != nil {
+		return refused
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Where("image_version_id = ?", id).Delete(&ImageNode{}).Error; err != nil {
@@ -407,16 +407,12 @@ func (s *Store) DeleteImageSeries(id uint) error {
 		refs = append(refs, image.ImageRef)
 		ids = append(ids, image.ID)
 	}
-	counts, err := s.ImageReferenceCounts(refs)
+	kinds, err := imageReferenceKinds(s.db, refs)
 	if err != nil {
 		return err
 	}
-	inUse := 0
-	for _, n := range counts {
-		inUse += n
-	}
-	if inUse > 0 {
-		return fmt.Errorf("%w: image series is referenced %d time(s) by deployments, instances, or models", ErrReferenced, inUse)
+	if refused := imageInUse(kinds); refused != nil {
+		return refused
 	}
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if len(ids) > 0 {
@@ -779,6 +775,10 @@ func (s *Store) ApplyImageNodeStatus(imageID, nodeID uint, st proto.ImageNodeSta
 	// report is its own account and replaces that one.
 	if st.State == ImageStatePresent || (st.State == ImageStateFailed && current.TransferErrorCode == messages.ErrorPeerTargetUnconfirmed) {
 		updates["transfer_error_code"] = ""
+	}
+	// A peer copy's target says why it failed (GWKS-1048).
+	if st.State == ImageStateFailed && current.Source == "peer" && st.TransferID != "" && peerTargetReportReplaces(current.TransferErrorCode) {
+		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
 	}
 	if st.State == ImageStatePresent || st.State == ImageStateFailed {
 		updates["transfer_id"] = ""

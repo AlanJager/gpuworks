@@ -5,9 +5,12 @@ import (
 	"encoding/json"
 	"errors"
 	"flag"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
@@ -54,10 +57,23 @@ func setupKubeConflictPod(t *testing.T) (*kubefake.Server, string) {
 // refuse to start instead of silently inheriting the manual node's token.
 func TestKubeDaemonSetRefusesHostInstalledAgentConf(t *testing.T) {
 	k, termLog := setupKubeConflictPod(t)
+	var reported []map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/kube/conflict" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]string
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		reported = append(reported, body)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
 	state := t.TempDir()
 	const manualSecret = "manual-node-secret-token-do-not-reuse"
 	if err := agentconf.Write(state, agentconf.Config{
-		Server: "https://gw.example:8800",
+		Server: srv.URL,
 		Token:  manualSecret,
 	}); err != nil {
 		t.Fatal(err)
@@ -65,13 +81,16 @@ func TestKubeDaemonSetRefusesHostInstalledAgentConf(t *testing.T) {
 
 	fs := flag.NewFlagSet("run", flag.ContinueOnError)
 	l := newLaunchFlags(fs)
-	if err := fs.Parse([]string{"--server", "https://gw.example:8800", "--state", state, "--driver", "kube"}); err != nil {
+	if err := fs.Parse([]string{"--server", srv.URL, "--state", state, "--driver", "kube"}); err != nil {
 		t.Fatal(err)
 	}
 
 	conf, _, _, err := resolveRunConfig(discardLog(), l, os.Getenv)
 	if !errors.Is(err, errKubeHostAgentConfig) {
 		t.Fatalf("resolveRunConfig = conf %+v, err %v; want errKubeHostAgentConfig", conf, err)
+	}
+	if len(reported) != 1 || reported[0]["reason"] != kube.ConflictReasonHostAgentConf || reported[0]["node_name"] != "gpu-node-1" || reported[0]["token"] != "cluster-enroll-tok" {
+		t.Fatalf("control-plane conflict reports = %+v, want one host_agent_conf report", reported)
 	}
 	if conf.Token != "" {
 		t.Fatalf("conf.Token = %q, must not inherit the standalone token", conf.Token)
@@ -90,8 +109,8 @@ func TestKubeDaemonSetRefusesHostInstalledAgentConf(t *testing.T) {
 	if readErr != nil {
 		t.Fatalf("read termination log: %v", readErr)
 	}
-	if !strings.Contains(string(gotTerm), agentconf.FileName) || strings.Contains(string(gotTerm), manualSecret) {
-		t.Fatalf("termination log = %q, want conflict explanation without secret", string(gotTerm))
+	if !strings.HasPrefix(string(gotTerm), kube.HostAgentConflictCode+"\n") || !strings.Contains(string(gotTerm), agentconf.FileName) || strings.Contains(string(gotTerm), manualSecret) {
+		t.Fatalf("termination log = %q, want %s prefix and conflict explanation without secret", string(gotTerm), kube.HostAgentConflictCode)
 	}
 
 	evs := k.Events("gpuworks-system")
@@ -182,9 +201,34 @@ func TestKubePrepareRunLockConflictReportsActionableEvent(t *testing.T) {
 	}
 	defer holder.Close()
 
-	err = prepareKubeRun(discardLog(), state)
+	var mu sync.Mutex
+	var reports []map[string]string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/api/v1/kube/conflict" {
+			http.NotFound(w, r)
+			return
+		}
+		var body map[string]string
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		mu.Lock()
+		reports = append(reports, body)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+
+	err = prepareKubeRun(discardLog(), state, srv.URL, false)
 	if !errors.Is(err, errAgentAlreadyRunning) {
 		t.Fatalf("prepareKubeRun = %v, want errAgentAlreadyRunning", err)
+	}
+	mu.Lock()
+	gotReports := append([]map[string]string(nil), reports...)
+	mu.Unlock()
+	if len(gotReports) != 1 || gotReports[0]["reason"] != kube.ConflictReasonStateDirLocked || gotReports[0]["node_name"] != "gpu-node-1" || gotReports[0]["token"] != "cluster-enroll-tok" {
+		t.Fatalf("conflict reports = %+v, want one state_dir_locked report", gotReports)
 	}
 	if !strings.Contains(err.Error(), "gpuworks-agent uninstall") ||
 		!strings.Contains(err.Error(), "delete the cluster entry and recreate it with a separate state directory") {

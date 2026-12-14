@@ -200,6 +200,11 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	})
 	peers = orderMaterialProofPeers(peers, time.Now().UTC())
 	required := len(members) / 2
+	// Each peer's answer when it was no verdict (ADR 0137 decision 7), and
+	// whether it voted. Every peer writes only its own index, and the quorum
+	// joins every worker before it returns.
+	unanswered := make([]*materialPeerUnanswered, len(peers))
+	voted := make([]bool, len(peers))
 	if err := runCandidateProgressHedgedPeerQuorum(ctx, len(peers), required, candidateRemoteConcurrency, materialReproofInterval, func(workCtx context.Context, index int, started, progress func()) (bool, error) {
 		peer := peers[index]
 		err := withCandidateRemoteSlot(workCtx, func(requestCtx context.Context) error {
@@ -219,9 +224,19 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 				"peer_key_fingerprint", peer.KeyFingerprint, "err_class", closedMemberErrorClass(err), "unanswered", peerUnansweredReasonOf(err),
 				"caller_context_class", closedMemberErrorClass(workCtx.Err()), "error", err)
 		}
+		var noVerdict *materialPeerUnanswered
+		if errors.As(err, &noVerdict) {
+			unanswered[index] = noVerdict
+		}
+		voted[index] = err == nil
 		return materialPeerVote(err)
 	}); err != nil {
 		renewalPeerStepEnded(ctx, required, err)
+		if peer := everyNonVoterUnanswered(unanswered, voted); peer != nil && errors.Is(err, errCandidateMaterialNoMajority) && ctx.Err() == nil {
+			noAnswer := &materialProofUnanswered{peer: peer}
+			recordCandidateProofStage(ctx, proofStageRemoteQuorum, noAnswer)
+			return false, noAnswer
+		}
 		return fail(proofStageRemoteQuorum, err)
 	}
 	for _, source := range sources {
@@ -356,6 +371,25 @@ func materialPeerVote(err error) (bool, error) {
 		return false, nil
 	}
 	return false, err
+}
+
+// everyNonVoterUnanswered is the no-verdict answer of the first peer, in the
+// proof's peer order, when every peer that did not vote answered with no
+// verdict; nil when one of them was unreachable, gave no answer the proof
+// read, or none answered with no verdict. A remote step that ended with
+// some peers out of reach is not one that ended for want of a copy.
+func everyNonVoterUnanswered(unanswered []*materialPeerUnanswered, voted []bool) *materialPeerUnanswered {
+	var first *materialPeerUnanswered
+	for i, peer := range unanswered {
+		switch {
+		case voted[i]:
+		case peer == nil:
+			return nil
+		case first == nil:
+			first = peer
+		}
+	}
+	return first
 }
 
 // materialMembershipInterrupted reports a lost leader, a grant that only

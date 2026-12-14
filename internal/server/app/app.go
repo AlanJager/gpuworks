@@ -69,7 +69,11 @@ type App struct {
 	agentUpgrades *agentupgrade.Service
 	obs           *observability
 	ops           *opsStats // usage analytics' long-term statistics
-	recovery      *recovery.Recoverer
+	// dataFileTenancy raises the tenancy records of this member's ux.db and
+	// stats.db (readyDataFiles); the server settings raise them for the
+	// tenant routes (ADR 0136 decision 11.6).
+	dataFileTenancy func(version int) error
+	recovery        *recovery.Recoverer
 	// benchmarks admits queued benchmark runs and executes the server-origin
 	// ones in the leader's terms (ADR 0124).
 	benchmarks *benchexec.Executor
@@ -350,7 +354,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.wake = &termWake{}
 	px.SetWakeDemand(a.wake.demand)
 	ctrl.PlacementWaits().OnWait(a.wake.demand)
-	a.slurmSweep = newSlurmSweep(log, a.termStore, provSvc, h.Kick)
+	a.slurmSweep = newSlurmSweep(log, a.termStore, provSvc)
 	var restart func()
 	if cfg.SelfRestart {
 		restart = a.requestRestart
@@ -360,6 +364,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings.clusterMember = ha != nil && ha.clusterMember()
 	a.settings.cluster = memberSettings
 	a.settings.markers = st.PluginMarkers
+	a.settings.dataFileTenancy = a.dataFileTenancy
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution)

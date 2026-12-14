@@ -54,6 +54,9 @@ type serverSettings struct {
 	// releases a console upgrade may switch to (datafloor.CheckRelease); nil
 	// when there is no database.
 	markers func() ([]extapi.Marker, error)
+	// dataFileTenancy raises the tenancy records of this member's ux.db and
+	// stats.db (readyDataFiles); nil when serve opened none.
+	dataFileTenancy func(version int) error
 	// executablePath replaces os.Executable in tests.
 	executablePath string
 	// inSharedRoot is selfinstall.Layout.InSharedRoot; tests, which cannot
@@ -115,8 +118,9 @@ func (s *serverSettings) Listen() dto.ServerListen {
 	out := dto.ServerListen{
 		Console: nonNil(saved.Console), Agent: nonNil(saved.Agent), Gateway: nonNil(saved.Gateway),
 		ConfigPath: s.cfg.ConfigPath,
-		Editable:   s.cfg.ConfigPath != "" && !s.cfg.ListenOverridden,
+		Editable:   s.cfg.ConfigPath != "" && !s.cfg.ListenOverridden && !s.clusterMember,
 		Overridden: s.cfg.ListenOverridden,
+		PerMember:  s.clusterMember,
 		Running:    []dto.ServerBinding{},
 	}
 	for _, b := range s.cfg.bindings() {
@@ -126,7 +130,7 @@ func (s *serverSettings) Listen() dto.ServerListen {
 		out.RestartPending = !sameBindings(serverconfig.Bindings(saved), s.cfg.bindings())
 	}
 	out.RestartMode, out.RestartCommand = "command", s.restartCommand()
-	if s.restart != nil {
+	if s.restart != nil && !s.clusterMember {
 		out.RestartMode, out.RestartCommand = "self", ""
 	}
 	return out

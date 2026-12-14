@@ -349,6 +349,10 @@ type apiHandlers struct {
 	// in-process reads (ai_reader.go).
 	mux *chi.Mux
 	routesState
+	// otherTenantSeen latches that a tenant besides the default exists
+	// (tenancyInUse): tenants are never deleted, so once read it is never
+	// read again.
+	otherTenantSeen atomic.Bool
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution
@@ -358,11 +362,12 @@ type apiHandlers struct {
 	extensionEffects map[string]aihelper.Effect
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
-	// (extension_public.go), read at publicNow (time.Now; a fixed clock in
-	// tests, so a burst refills nothing while it is spent).
+	// (extension_public.go), read at clock (time.Now; a fixed clock in
+	// tests, so a burst refills nothing while it is spent). The second
+	// factors' codes are judged at clock too (auth_mfa.go).
 	publicRoutes map[string]RouteSpec
 	publicLimits *publicLimiter
-	publicNow    func() time.Time
+	clock        func() time.Time
 	// aiAsks and mcpCalls count each user's questions and MCP tool calls
 	// in flight (ai.go, mcp.go).
 	aiAsks, mcpCalls inFlightLimiter
@@ -370,6 +375,9 @@ type apiHandlers struct {
 	// digests, its one-time setup codes and what was seen of its setup
 	// (slurmcluster.Memory, one Forget for a deleted entry).
 	slurm *slurmcluster.Memory
+	// kubeConflicts tracks recent Kubernetes node startup and enrollment
+	// conflicts in memory with a TTL (kube_conflicts.go).
+	kubeConflicts *kubeConflictTracker
 	// platformTokenCheckLog rate-limits the log of platform tokens the
 	// store could not check (platform_token_check.go).
 	platformTokenCheckLog platformTokenCheckLog

@@ -273,7 +273,7 @@ func run(log *slog.Logger, args []string) error {
 func resolveRunConfig(log *slog.Logger, launch *launchFlags, getenv func(string) string) (agentconf.Config, string, bool, error) {
 	explicitToken := launch.explicitToken(getenv)
 	if strings.EqualFold(launch.explicitDriver(getenv), kube.DriverName) {
-		if err := checkKubeHostAgentConfig(log, launch.stateDir(), explicitToken, getenv); err != nil {
+		if err := checkKubeHostAgentConfig(log, launch.stateDir(), launch.explicitServer(getenv), explicitToken, getenv); err != nil {
 			return agentconf.Config{}, "", false, err
 		}
 	}

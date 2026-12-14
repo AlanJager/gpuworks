@@ -63,7 +63,7 @@ func (a *apiHandlers) deleteInferenceTemplateSpec(w http.ResponseWriter, r *http
 		return
 	}
 	modelDeleted, err := a.d.Store.DeleteUserInferenceSpec(modelID, specName)
-	a.finishInferenceTemplateDelete(w, modelDeleted, err)
+	a.finishInferenceTemplateDelete(w, r, modelDeleted, err)
 }
 
 func (a *apiHandlers) deleteInferenceTemplate(w http.ResponseWriter, r *http.Request) {
@@ -72,12 +72,13 @@ func (a *apiHandlers) deleteInferenceTemplate(w http.ResponseWriter, r *http.Req
 		writeProductError(w, http.StatusBadRequest, messages.ErrorInferenceTemplateModelRequired, "model_id is required", nil)
 		return
 	}
-	a.finishInferenceTemplateDelete(w, true, a.d.Store.DeleteUserInferenceTemplate(modelID))
+	a.finishInferenceTemplateDelete(w, r, true, a.d.Store.DeleteUserInferenceTemplate(modelID))
 }
 
-func (a *apiHandlers) finishInferenceTemplateDelete(w http.ResponseWriter, modelDeleted bool, err error) {
+func (a *apiHandlers) finishInferenceTemplateDelete(w http.ResponseWriter, r *http.Request, modelDeleted bool, err error) {
 	if err != nil {
 		switch {
+		case writeInUse(w, r, err):
 		case errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrInferenceSpecNotFound):
 			writeErr(w, http.StatusNotFound, err)
 		case errors.Is(err, store.ErrInferenceSpecInUse), errors.Is(err, store.ErrInferenceModelReferenced), errors.Is(err, store.ErrInferenceTemplateMixedSources):

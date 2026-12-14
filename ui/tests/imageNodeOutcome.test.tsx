@@ -90,3 +90,41 @@ for (const language of ["en", "zh"] as const) {
     screen.getByText(wantFailed, { exact: true });
   });
 }
+
+// The target of a peer image copy names why it failed (GWKS-1048): the row
+// reads as that code's copy, with the target's own text as its details.
+for (const language of ["en", "zh"] as const) {
+  test(`a peer image copy the target failed reads by the target's code (${language})`, async () => {
+    const { i18n, locale } = await createI18n(["images"], language);
+    const expand = locale.common.resourceTable.expandRow;
+    const full = "load image archive: docker load: write /var/lib/docker/tmp: no space left on device";
+    const version = {
+      id: 9, series_id: 3, name: "runner", image_ref: "canonical.example/team/runner:v1",
+      source: "custom", enabled: true, reference_count: 0, registry_sources: [],
+      nodes: [
+        { node_uuid: "n-full", node_name: "host-full", node_state: "online", state: "failed", source: "peer",
+          transfer_error_code: "PEER_TARGET_DISK_FULL", message: full },
+        { node_uuid: "n-runtime", node_name: "host-runtime", node_state: "online", state: "failed", source: "peer",
+          transfer_error_code: "PEER_TARGET_UNSUPPORTED", message: "runtime udocker does not support direct image save/load" },
+      ],
+    } as ImageCatalogEntry;
+    render(React.createElement(I18nextProvider, { i18n }, React.createElement(ImageNodeTable, {
+      selectedVersion: version, inspecting: null, availablePeer: () => false,
+      modeFor: () => "direct", setMode: () => {}, pullVersion: () => {},
+      probeImage: async () => {}, syncFromPeer: async () => {}, pullFromURL: async () => {},
+      inspectVersion: () => {}, cancelTransfer: () => {}, removeFromNode: () => {},
+      repullVersion: () => {},
+    })));
+
+    fireEvent.click(within(screen.getByRole("row", { name: /(^|\s)host-full / })).getByRole("button", { name: expand }));
+    screen.getByText(language === "en"
+      ? `This node does not have enough free space for the copy. Free up space on it, then retry. Details: ${full}`
+      : `该节点的可用空间放不下这份副本。腾出空间后重试。详情：${full}`, { exact: true });
+
+    fireEvent.click(within(screen.getByRole("row", { name: /(^|\s)host-runtime / })).getByRole("button", { name: expand }));
+    screen.getByText(language === "en"
+      ? "This node's container runtime cannot load image archives, so it cannot receive an image copy. Pull the image on this node instead."
+      : "该节点的容器运行时不能载入镜像归档，收不了节点间的镜像复制。请改为在该节点上拉取镜像。", { exact: true });
+    assert.equal(screen.queryByText("runtime udocker does not support direct image save/load", { exact: true }), null, "the agent's English is only the fallback");
+  });
+}
