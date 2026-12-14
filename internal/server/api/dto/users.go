@@ -26,6 +26,9 @@ type User struct {
 	// locked account, whose keys keep working, false for a disabled one.
 	APIKeysActive int  `json:"api_keys_active"`
 	APIKeysUsable bool `json:"api_keys_usable"`
+	// MFAMethods are the methods of the account's second factors (ADR
+	// 0143), in the order of the server's methods; empty for none.
+	MFAMethods []string `json:"mfa_methods"`
 	// Actions are the state changes the administrator can make now.
 	Actions   UserActions `json:"actions"`
 	CreatedAt time.Time   `json:"created_at"`
@@ -52,6 +55,9 @@ type Me struct {
 	LocalAdmin        bool           `json:"local_admin"`
 	CanSetDisplayName bool           `json:"can_set_display_name"`
 	PasswordPolicy    PasswordPolicy `json:"password_policy"`
+	// MFAMethods are the methods of the caller's second factors (ADR 0143);
+	// empty for none, and for a platform token.
+	MFAMethods []string `json:"mfa_methods"`
 	// Tenant is the tenant the caller's account is in, which the session
 	// signed in to whatever page it started from (ADR 0136 decisions 3.1
 	// and 4).
@@ -100,6 +106,9 @@ type UserActions struct {
 	// and revoke for an administrator.
 	CanGrantAdmin  bool `json:"can_grant_admin"`
 	CanRevokeAdmin bool `json:"can_revoke_admin"`
+	// CanResetMFA: the account has second factors and is not a local
+	// administrator (ADR 0143 decision 6).
+	CanResetMFA bool `json:"can_reset_mfa"`
 }
 
 // CreateUserRequest is POST /api/v1/users (ADR 0136 decision 1.3):

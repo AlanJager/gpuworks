@@ -698,7 +698,7 @@ Once this ADR is merged it is implemented in decision 8's steps, one PR per step
 
 ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation
 
-Status: proposed. Resolves GWKS-1091 and GWKS-1090; keeps the behaviour of GWKS-1079. Implemented together with the addendum of the same day to [ADR 0137](0137-membership-and-cluster-generation.md) (baseline, voter majorities, replacement started by the joiner).
+Status: proposed. Resolves GWKS-1091 and GWKS-1090; keeps the behaviour of GWKS-1079. “ADR 0141” below means the proposal withdrawn from the ADR directory on 2026-12-13 (number 0141 is no longer used); these references move to its new number when it is rewritten as an ADR. Implemented together with the addendum of the same day to [ADR 0137](0137-membership-and-cluster-generation.md) (baseline, voter majorities, replacement started by the joiner).
 
 **Background.** A member's enrollment listener carries two groups of routes.
 - One group is served while business is closed, on the closed-state router (`internal/server/app/joined_closed.go:176-213`): material receiving, origin registration, member observation and diagnostics, and certificate renewal.
@@ -782,4 +782,4 @@ Consequences:
 
 <!-- translation-source-sha256: 1a6f67ec4f8bb389e0a85a302c233410d26f700e1fbe2481aacc1ffefcd47d2b ## Amendment (2026-12-08): a member's SQL connections to a database do not grow their liveness limit with the tier -->
 
-<!-- translation-source-sha256: 7cd2b6adb45169187ed3e17837fa6b61a1bdfd25b3657cb2f5de7ae52cfcb5a7 ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation -->
+<!-- translation-source-sha256: 2131dc87a6f42755b9d51c3556b2ace922ca4b9652cd7081b309ee73f7f8d26e ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation -->
