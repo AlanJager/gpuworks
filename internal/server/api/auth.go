@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 )
@@ -465,7 +466,7 @@ func (a *apiHandlers) authenticateIdentity(r *http.Request) (identity, error) {
 			return identity{}, &platformTokenUnchecked{err: err}
 		}
 		return identity{claims: auth.Claims{UserID: user.ID, Username: user.Username, DisplayName: user.DisplayName, Role: user.Role, TenantID: uint(user.TenantID),
-			Restrictions: a.actionRestrictions(), Reach: newTokenReach(token, a.extensionEffects)}, token: token}, nil
+			Restrictions: a.actionRestrictions(), Reach: newTokenReach(token, a.extensionRules)}, token: token}, nil
 	}
 	claims, _, err := a.authenticateManagement(r)
 	if err == nil {
@@ -490,7 +491,7 @@ func (a *apiHandlers) actionRestrictions() *auth.ActionRestrictions {
 func sessionOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t := requestToken(r); t != nil {
-			writeProductError(w, http.StatusForbidden, ErrorPlatformTokenNotAllowed, "this route needs a login session; platform tokens cannot use it", map[string]any{"scope": t.Scope})
+			writeErr(w, http.StatusForbidden, sessionRefusal(t))
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -521,18 +522,35 @@ func tokenMayTake(t *store.PlatformToken, act auth.Action) bool {
 	return tokenAllows(t, actionEffect(act))
 }
 
+// tokenRefusal is what t's request of effect is answered when t's scope
+// does not reach it, nil when it does (tokenAllows). It and sessionRefusal
+// are the one place a token's refusals - code and parameters - are written,
+// for the routes' guards (tokensWithinScope, sessionOnly) and for the reach
+// a DTO's refusal field asks (tokenReach.ExtensionRefusal) alike. The
+// parameters are plain strings, in process as on the wire.
+func tokenRefusal(t *store.PlatformToken, effect aihelper.Effect) *messages.ProductError {
+	if tokenAllows(t, effect) {
+		return nil
+	}
+	if t.Scope == store.PlatformTokenRecoverable {
+		return messages.NewProductError(ErrorPlatformTokenRecoverableOnly, "a recoverable token cannot make irreversible changes", map[string]any{"scope": t.Scope, "effect": string(effect)})
+	}
+	return messages.NewProductError(ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
+}
+
+// sessionRefusal is what t, a token of any scope, is answered on a route
+// that needs a login session.
+func sessionRefusal(t *store.PlatformToken) *messages.ProductError {
+	return messages.NewProductError(ErrorPlatformTokenNotAllowed, "this route needs a login session; platform tokens cannot use it", map[string]any{"scope": t.Scope})
+}
+
 // tokensWithinScope lets a platform token make only requests its scope
 // reaches, judged by the effect of the route matched (route_effects.go).
 func tokensWithinScope(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if t := requestToken(r); t != nil && t.Scope != store.PlatformTokenWrite {
-			effect := routeEffect(r.Method, matchedPattern(r), r.URL.Query())
-			if !tokenAllows(t, effect) {
-				if t.Scope == store.PlatformTokenRecoverable {
-					writeProductError(w, http.StatusForbidden, ErrorPlatformTokenRecoverableOnly, "a recoverable token cannot make irreversible changes", map[string]any{"scope": t.Scope, "effect": effect})
-				} else {
-					writeProductError(w, http.StatusForbidden, ErrorPlatformTokenReadOnly, "a read token can only read", map[string]any{"scope": t.Scope})
-				}
+			if refusal := tokenRefusal(t, routeEffect(r.Method, matchedPattern(r), r.URL.Query())); refusal != nil {
+				writeErr(w, http.StatusForbidden, refusal)
 				return
 			}
 		}
