@@ -589,6 +589,14 @@
           "selects_engine": "callable"
         },
         {
+          "image": "gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "sglang",
+          "engine_version": "0.5.19.dsv41.1214.20260911",
+          "selects_engine": "sglang"
+        },
+        {
           "image": "gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2",
           "reason": "catalog_match",
           "compatible": true,
@@ -619,6 +627,14 @@
           "engine": "callable",
           "engine_version": "0.5.3",
           "selects_engine": "callable"
+        },
+        {
+          "image": "gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1",
+          "reason": "catalog_match",
+          "compatible": true,
+          "engine": "sglang",
+          "engine_version": "1.0.0.dsv41.1214.20261214",
+          "selects_engine": "sglang"
         }
       ]
     },
