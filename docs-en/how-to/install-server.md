@@ -19,7 +19,7 @@ The GPUWorks installer checks whether it can bind the configured listening addre
 1. **Record and back up the old environment.** Identify the old platform's control plane, node services, inference processes or containers, service management method, listening ports, and installation and data directories. Back up its configuration and data, and record the current application endpoint, models, and settings needed for a rollback.
 2. **Stop the services being replaced.** During an agreed cutover window, pause the affected application requests. Use the old platform's management tools to stop its control plane, its node services on the selected nodes, and their inference processes or containers. Also handle their boot startup, container restart policies, or supervisors, and confirm that the services will not restart automatically. Act on each identified service, process, or container individually, and retain the old data.
 3. **Confirm port and GPU availability.** Check that the listening addresses and ports selected for GPUWorks (port `8800` by default) are available. Confirm that the old inference processes have exited and that resource usage on the selected GPUs is as expected. Investigate and resolve any remaining occupancy before installing.
-4. **Install into separate directories.** Choose GPUWorks installation and data directories separate from the old platform. Do not use the old platform's database or state directory as the GPUWorks data directory. Install the control plane as described below, then [connect the nodes](connect-nodes.md), register models, and create deployments and inference tokens. A fresh server comes with no inference token, and `/v1` requires a key by default, so it refuses every inference request until the first token is created; for genuine anonymous access an administrator must turn on `inference_open_access` under **Settings → Security**, see [Gateway Authentication](../reference/openai-gateway.md#认证). To reuse old model files, first confirm their format, paths, and read permissions, then follow the model registration procedure. Installation does not automatically import model records, deployments, or tokens from the old platform.
+4. **Install into separate directories.** Choose GPUWorks installation and data directories separate from the old platform. Do not use the old platform's database or state directory as the GPUWorks data directory. Install the control plane as described below, then [connect the nodes](connect-nodes.md), register models, and create deployments and inference tokens. A fresh server comes with no inference token, and `/v1` requires a key by default, so it refuses every inference request until the first token is created; for genuine anonymous access an administrator must turn on `inference_open_access` under **Settings → Network & security → Security**, see [Gateway Authentication](../reference/openai-gateway.md#认证). To reuse old model files, first confirm their format, paths, and read permissions, then follow the model registration procedure. Installation does not automatically import model records, deployments, or tokens from the old platform.
 5. **Verify before switching the endpoint.** Complete the health check below, confirm that the nodes are online, and [verify an actual inference request](../tutorials/getting-started.md#6-调用并验证回答). Then update the API address, model names, and tokens used by the application. To roll back, first stop the relevant GPUWorks deployments and conflicting services, then restore the old services and application endpoint from the backups and records. Avoid having both platforms compete for the same port or GPU.
 
 ## Installation
@@ -197,7 +197,7 @@ Review the following effects before choosing a console, command-line, or offline
 
 The control plane must be managed by systemd, launchd, or `serve --supervise`, must run the binary in the installation directory, and its service account must be able to write to that directory. If these conditions are not met, the page explains why and provides commands to resolve the issue.
 
-1. As an administrator, open **Settings → General → Version and updates** and check the current version of **Server**.
+1. As an administrator, open **Settings → Version & updates** and check the current version of **Server**.
 2. Under **Update channel**, select **Release** (stable releases) or **Nightly** (rolling previews), click **Check for updates**, and verify the latest server version.
 3. Click **Select upgrade version** on the **Server** row. Choose a published release or build, review the current version, target and restart impact, then click **Confirm upgrade**.
 4. Wait for the page to recover. Confirm that it reports that the server now runs the target version, and that the **Current** version matches the target. If the new version does not respond within 5 minutes, the result remains unconfirmed. The page checks every 15 seconds, and **Recheck running version** checks immediately. A confirmed return to the previous version displays a rollback notice. See [Troubleshooting](#排查).
@@ -340,7 +340,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: a01a622d0dbe44545ff49117231f8c0d2fc49023b36cae6feb804f705c1dd745 ## Prerequisites -->
 
-<!-- translation-source-sha256: 11939a84f84a3ba2459a11deede92420a868ba9a1423f80aadede6834a8c2b8b ## Replace an Existing Inference Platform -->
+<!-- translation-source-sha256: 6bd82f0326e8dca592ca26a1a6ef8aaef7aa67250648be87d090dffe44753635 ## Replace an Existing Inference Platform -->
 
 <!-- translation-source-sha256: 283dc47b83caaed2e53e1f59eaa05167b5d26010ef41dc7efa0ccff61adb6b52 ## Installation -->
 
@@ -360,7 +360,7 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 
 <!-- translation-source-sha256: 4aaa59286e4f9c6e414bc95811809390476d8017c486979892599b99f2d13a05 ## Upgrade -->
 
-<!-- translation-source-sha256: a7de64a2b3279a0b066ac3ea4f27f02788e4b6a047804607371f157e745ed392 ### Upgrade in the Console -->
+<!-- translation-source-sha256: 052b1b2d742a3e28fa9bef7fec5394dc8e2b0ca53698f95d4ee8c461955d3d92 ### Upgrade in the Console -->
 
 <!-- translation-source-sha256: 75130e53015a0e4a5313b84185c132ebabea2d5914a37dd402490e7f9258eeb0 ### Upgrade from the Command Line -->
 

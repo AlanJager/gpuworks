@@ -1,9 +1,9 @@
 {
   "removedSetting": {
     "modelSource": "设置“{{setting}}”已移除；请在部署时显式选择模型来源。",
-    "sourceRules": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置来源规则。",
-    "proxies": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置代理和来源规则。",
-    "credentials": "设置“{{setting}}”已移除；请在 设置 → 镜像与模型拉取 中配置主机凭据。"
+    "sourceRules": "设置“{{setting}}”已移除；请在 设置 → 在线拉取 中配置来源规则。",
+    "proxies": "设置“{{setting}}”已移除；请在 设置 → 在线拉取 中配置代理和来源规则。",
+    "credentials": "设置“{{setting}}”已移除；请在 设置 → 在线拉取 中配置主机凭据。"
   },
   "operation": {
     "all": "全部能力",
@@ -528,11 +528,11 @@
     "MODEL_FILE_PATH_OCCUPIED": "存储 #{{storage_id}} 中的路径「{{path}}」已被模型 #{{model_id}} 占用，请选择其他存储。",
     "LOCAL_MODEL_METADATA_REFRESH": "本地模型请通过节点路径重新登记，以更新元数据。",
     "MODEL_METADATA_UNAVAILABLE": "模型源未返回可用元数据。",
-    "MODEL_METADATA_UNREACHABLE": "管理节点连不上 {{hosts}}，没有读到模型信息。如需经镜像站或代理访问，请在 设置 → 拉取设置 → 来源规则 中为该站点勾选「用于管理节点获取模型元数据」。",
-    "MODEL_METADATA_FORBIDDEN": "管理节点适用的来源规则禁止访问 {{source}}，没有读到模型信息。请在 设置 → 拉取设置 → 来源规则 中调整勾选了「用于管理节点获取模型元数据」的规则。",
+    "MODEL_METADATA_UNREACHABLE": "管理节点连不上 {{hosts}}，没有读到模型信息。如需经镜像站或代理访问，请在 设置 → 在线拉取 中为该站点勾选「用于管理节点获取模型元数据」。",
+    "MODEL_METADATA_FORBIDDEN": "管理节点适用的来源规则禁止访问 {{source}}，没有读到模型信息。请在 设置 → 在线拉取 中调整勾选了「用于管理节点获取模型元数据」的规则。",
     "MODEL_REPO_NOT_FOUND": "{{host}} 上没有仓库 {{repo}}（HTTP {{status}}）。请核对仓库 ID 与来源，两个站点的 ID 常不相同。",
     "MODEL_REVISION_NOT_FOUND": "{{host}} 上的仓库 {{repo}} 没有版本 {{revision}} 的文件（HTTP {{status}}）。请改用该来源的分支或提交。",
-    "MODEL_REPO_ACCESS_DENIED": "{{host}} 拒绝访问 {{repo}}（HTTP {{status}}）：仓库私有、受限或不存在。请核对仓库 ID，或在 设置 → 拉取设置 → 凭据 添加令牌。",
+    "MODEL_REPO_ACCESS_DENIED": "{{host}} 拒绝访问 {{repo}}（HTTP {{status}}）：仓库私有、受限或不存在。请核对仓库 ID，或在 设置 → 在线拉取 → 凭据 添加令牌。",
     "PREFLIGHT_MINIMUM_NODES": "网络预检至少需要选择 {{minimum}} 个节点。",
     "PREFLIGHT_MAXIMUM_NODES": "网络预检最多支持 {{maximum}} 个节点。",
     "PREFLIGHT_NODE_REQUIRED": "节点 UUID 不能为空。",
@@ -705,9 +705,9 @@
     "CREDENTIAL_LOGIN_FAILED": "无法验证凭据：{{detail}}",
     "SOURCE_PROBE_FAILED": "节点无法执行连通测试（agent 版本早于 server 时不支持）：{{detail}}",
     "RUNTIME_RESTART_FAILED": "重启节点上的容器运行时失败：{{detail}}",
-    "IMAGE_SOURCE_REMOVED": "不能再为拉取指定仓库“{{source}}”；节点按拉取设置里的来源规则拉取，请在 设置 → 拉取设置 → 来源规则 中配置。",
-    "IMAGE_SOURCE_FORBIDDEN": "节点 {{node}} 适用的来源规则禁止了这个镜像的所有来源（没有替代地址又关闭了回源），请在 设置 → 拉取设置 → 来源规则 中调整。",
-    "WEIGHTS_FETCH_FORBIDDEN": "节点 {{node}} 适用的来源规则禁止了模型 {{model}} 的所有下载地址（没有替代地址又关闭了回源）。可在 设置 → 拉取设置 → 来源规则 中调整，或在已有该模型的节点上登记路径、放进共享存储。",
+    "IMAGE_SOURCE_REMOVED": "不能再为拉取指定仓库“{{source}}”；节点按拉取设置里的来源规则拉取，请在 设置 → 在线拉取 → 来源规则 中配置。",
+    "IMAGE_SOURCE_FORBIDDEN": "节点 {{node}} 适用的来源规则禁止了这个镜像的所有来源（没有替代地址又关闭了回源），请在 设置 → 在线拉取 → 来源规则 中调整。",
+    "WEIGHTS_FETCH_FORBIDDEN": "节点 {{node}} 适用的来源规则禁止了模型 {{model}} 的所有下载地址（没有替代地址又关闭了回源）。可在 设置 → 在线拉取 → 来源规则 中调整，或在已有该模型的节点上登记路径、放进共享存储。",
     "COMMUNITY_CATALOG_SCHEMA_INVALID": "社区镜像目录的 schema 版本必须是 {{required}}。",
     "NETWORK_REWRITE_INVALID": "网络重写规则的来源与目标前缀都必须包含协议和主机名。",
     "DEPLOYMENT_NODE_INVALID": "节点“{{node}}”不能用于此次部署：{{detail}}",

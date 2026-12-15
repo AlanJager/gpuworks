@@ -124,7 +124,7 @@ If the archive contains only the replica address tag, the platform does not reco
 
 For udocker (runveil) nodes, or when logging in to a node is inconvenient, import through the console. The node must remain connected to the server. Even if the node cannot access the archive source, the server can relay it.
 
-Before starting, confirm that the server can read the archive. Ordinary private sources and the local loopback address below need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the source under **Settings → Security & access → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [HTTP Import Prerequisites](import-from-http.md).
+Before starting, confirm that the server can read the archive. Ordinary private sources and the local loopback address below need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the source under **Settings → Network & security → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [HTTP Import Prerequisites](import-from-http.md).
 
 1. Place the archive at an HTTP URL accessible to the control plane node. The simplest approach is to copy it to that node and start a temporary file server there:
 
@@ -143,7 +143,7 @@ Docker and udocker nodes can use `.tar.gz` directly. For nerdctl nodes, extract 
 For many nodes, long-term offline operation, or frequent image updates, sync images into a private registry (such as Harbor). After a one-time configuration, deployments pull automatically just as they do online:
 
 1. Keep the original repository path when syncing images, for example, `registry.corp.example/gpuworks/gpuworks-runner:<tag>`.
-2. Under Settings → Image & model pulls → Source rules, add a rule from `gpuworks/` to `registry.corp.example/gpuworks/` and disable “Allow upstream” so nodes no longer pull from the public internet.
+2. Under Settings → Online pulls → Source rules, add a rule from `gpuworks/` to `registry.corp.example/gpuworks/` and disable “Allow upstream” so nodes no longer pull from the public internet.
    If the registry requires authentication, configure [Credentials](configure-pull-settings.md#凭据). For rule syntax, see [Source Rules](configure-pull-settings.md#来源规则).
 
 ### Agent Image for Kubernetes Clusters
@@ -227,9 +227,9 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 1b90763075bd7d71d68f40040f66f17faada339096386b4d1535817ba22c32d4 ### Export Images with Docker -->
 
-<!-- translation-source-sha256: 44985efd079b7649b659276a3dcad6347ce8699f4b9892f629fd087f30b11638 ### Import Images Through the Control Plane Node -->
+<!-- translation-source-sha256: f601286d83f9667a1ca072a4f996fccabffb2a8bf61bc9dc0b8d8450e9e58c97 ### Import Images Through the Control Plane Node -->
 
-<!-- translation-source-sha256: 01c2500d06faeca3f771e63b3c6d219a45a3970c388302c1c419ceb3798f6497 ### Use a Private Registry -->
+<!-- translation-source-sha256: f870e232b9112b9912781212bbf6d88bb593ff952676eda1f5e93de412ec4649 ### Use a Private Registry -->
 
 <!-- translation-source-sha256: cfc41378f115c732b9e67007f3b56c6af9a83e5d12b84b399e6a59ae976fc753 ### Agent Image for Kubernetes Clusters -->
 

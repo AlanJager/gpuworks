@@ -125,7 +125,10 @@ async function mountApp(path: string) {
 const sideMenu = () => screen.getByRole("complementary", { name: common.header.navigation });
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(sideMenu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link").map((link) => link.textContent);
-const builtInTabs = ["general", "pull", "nodes", "access", "integrations", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+const builtInTabs = ["general", "access", "inference", "integrations", "pull", "sync", "updates", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+// The settings page lists its categories in its own menu.
+const settingsNav = () => screen.queryByRole("navigation", { name: locale.settings.page.nav });
+const settingsCategories = () => { const nav = settingsNav(); return nav ? within(nav).getAllByRole("link").map((link) => link.textContent) : []; };
 
 async function openAccountMenu(user: ReturnType<typeof userEvent.setup>) {
   await user.click(screen.getByRole("button", { name: common.header.account.replace("{{name}}", "ops") }));
@@ -150,7 +153,7 @@ test("an administrator gets the account entries between the built-in ones and si
   await waitFor(() => assert.equal(screen.queryByRole("menu"), null), "selecting an entry closes the menu");
 
   await user.click(within(sideMenu()).getByRole("link", { name: common.navigation.settings }));
-  await waitFor(() => assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), [...builtInTabs, "Keys"]));
+  await waitFor(() => assert.deepEqual(settingsCategories(), [...builtInTabs, "Keys"]));
 });
 
 test("a member sees no admin-only entry and the admin-only page is not found", async () => {
@@ -165,7 +168,7 @@ test("a member sees no admin-only entry and the admin-only page is not found", a
   assert.equal(within(topBar()).queryByRole("button", { name: "Key alerts" }), null);
   cleanup();
   await mountApp("/settings#keys");
-  await waitFor(() => assert.deepEqual(screen.getAllByRole("tab").map((tab) => tab.textContent), builtInTabs));
+  await waitFor(() => assert.deepEqual(settingsCategories(), builtInTabs));
   assert.equal(screen.queryByText("keys settings"), null);
 });
 

@@ -19,7 +19,7 @@ Use the console or command line for an online upgrade. If the control plane cann
 
 Sign in to the console with an administrator account.
 
-1. Open **Settings → General → Version and updates**, and check the current **Server** version.
+1. Open **Settings → Version & updates**, and check the current **Server** version.
 2. Choose **release** or **nightly**. Switching channels checks the server and both catalogs. Installing a server version requires separate confirmation.
 3. In the **Server** row, click **Select upgrade version**. The running channel lists the installed version and newer builds. Switching channels lists builds published in the selected channel. The drawer initially shows the five most recent entries. For a longer list, click **View all** to search by version or Git commit. Choose a published build, review the running version, target and restart impact, then confirm. Older indexes may list only one build. Each catalog has its own update and upload actions.
 4. Wait for the selected version to respond. After five minutes the page checks every 15 seconds. You can also click **Recheck running version**. A confirmed rollback can be acknowledged. If Agents need attention, open **Compute Nodes** and verify their target against the running server.
@@ -52,7 +52,7 @@ If an older installer put the control plane directly in `/opt/gpuworks` (the dir
 
 1. On a machine with internet access, download a release package matching the control plane OS and architecture, along with `SHA256SUMS` for the same version. Verify the package's SHA-256.
 2. Choose an execution method:
-   - **Console upload**: Under **Settings → General → Version and updates → Server**, click **Upload release** and select the verified release package. **Selecting the file starts the upload and upgrade immediately, with no second confirmation.**
+   - **Console upload**: Under **Settings → Version & updates → Server**, click **Upload release** and select the verified release package. **Selecting the file starts the upload and upgrade immediately, with no second confirmation.**
    - **Command line**: Transfer the release package and checksum file to the control plane host. Verify them again, then enter the installation directory as described above. Replace the placeholder below with the package's absolute path, and first check the version inside the package:
 
      ```bash
@@ -199,11 +199,11 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
 
-<!-- translation-source-sha256: 21cba7bcb764e82261eb76fe4d35a73d7535a71723d0699f2e9e7f7591e8eead ### Upgrade Through the Console -->
+<!-- translation-source-sha256: 96c845eb42de685c28ce3bc5de13b6212c5866b95f21776d7805b05883cc5412 ### Upgrade Through the Console -->
 
 <!-- translation-source-sha256: de52b39146a57ad2b5fac8b3419c1ef24af4a29e5b182f6add0d7f6f8cb84fd7 ### Upgrade Through the Command Line -->
 
-<!-- translation-source-sha256: e90327acb77fca6e3aa7955d4195c7cbd27106f7e0781aa5b0275184eb93df22 ### Upgrade With an Offline Package -->
+<!-- translation-source-sha256: d8f493ef5b2519ffee7c782f6744da3d7d6a504a912ba8e4073c89e4e3bb0d51 ### Upgrade With an Offline Package -->
 
 <!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
 

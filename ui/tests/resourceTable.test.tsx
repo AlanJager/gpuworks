@@ -52,12 +52,16 @@ function columns(): ResourceColumn<Row>[] {
   ];
 }
 
-function renderTable(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
-  return render(
+function tableElement(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
+  return (
     <I18nextProvider i18n={i18n}>
       <ResourceTable<Row> tableId="test" rowKey="id" columns={columns()} data={rows} {...props} />
-    </I18nextProvider>,
+    </I18nextProvider>
   );
+}
+
+function renderTable(props: Partial<React.ComponentProps<typeof ResourceTable<Row>>> = {}) {
+  return render(tableElement(props));
 }
 
 const headerTexts = () => screen.getAllByRole("columnheader", { hidden: true }).map((cell) => cell.getAttribute("aria-label") ?? cell.textContent);
@@ -75,6 +79,25 @@ test("the name column leads frozen left and the actions column trails frozen rig
   const table = screen.getByRole("table") as HTMLTableElement;
   assert.equal(table.style.tableLayout, "fixed");
   assert.equal(table.style.width, "510px", "the scroll width is the sum of the shown columns");
+});
+
+test("a key column with lines wraps its text onto that many lines; other columns stay on one line with an ellipsis", () => {
+  const long = "gpuworks/gpuworks-runner:cuda12.8-systemone1.0-r1-with-a-long-tail";
+  render(
+    <I18nextProvider i18n={i18n}>
+      <ResourceTable<Row> tableId="wrap" rowKey="id" data={[{ id: 1, name: long, gpus: 1, state: "online" }]} columns={[
+        { key: "name", role: "name", title: "Name", width: 200, lines: 3, render: (_, row) => row.name },
+        { key: "state", title: "State", width: 120, render: (_, row) => row.state },
+      ]} />
+    </I18nextProvider>,
+  );
+  const name = screen.getByRole("cell", { name: long });
+  assert.ok(name.matches(".resource-table-wrap") && !name.matches(".whitespace-nowrap, .text-ellipsis"), "the key column may wrap");
+  const box = name.querySelector(".resource-table-lines") as HTMLElement;
+  assert.equal(box.textContent, long, "the whole text is there to read");
+  assert.equal(box.style.webkitLineClamp, "3");
+  const state = screen.getByRole("cell", { name: "online" });
+  assert.ok(state.matches(".whitespace-nowrap.text-ellipsis") && !state.querySelector(".resource-table-lines"));
 });
 
 test("the page size can be changed and is remembered", async () => {
@@ -111,7 +134,7 @@ test("filters in effect are listed by column above the table and clear one by on
   const chip = within(active).getByRole("button", { name: /^Clear filter: State Offline/ });
   assert.equal(chip.textContent, "State: Offline");
   await userEvent.setup().click(chip);
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "every row is back");
 });
 
@@ -243,6 +266,34 @@ test("server paging keeps selected stable IDs across pages and never treats a pa
   assert.ok(screen.getByText("65 items"));
   await userEvent.setup().click(screen.getByRole("button", { name: "Next page" }));
   assert.deepEqual(pages, [[3, 20]]);
+});
+
+test("selectAll chooses every choosable row on every page, then clears them", async () => {
+  const changes: unknown[][] = [];
+  const view = renderTable({ data: rows, rowSelection: { selectedRowKeys: [], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } });
+  assert.equal(screen.queryByRole("checkbox", { name: "Select this page" }) === null, true);
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), rows.map((row) => row.id).filter((id) => id !== 2));
+  view.rerender(tableElement({ data: rows, rowSelection: { selectedRowKeys: changes[0] as number[], onChange: (keys) => changes.push(keys), getCheckboxProps: (row) => ({ disabled: row.id === 2 }), selectAll: { label: "Select every row" } } }));
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual(changes[1], []);
+});
+
+test("selectAll is refused when server pagination is set, and allowed with pagination disabled", async () => {
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    assert.throws(
+      () => renderTable({ data: rows.slice(0, 20), pagination: { current: 1, pageSize: 20, total: 45 }, rowSelection: { selectedRowKeys: [], selectAll: { label: "Select every row" } } }),
+      /rowSelection\.selectAll cannot be used with server pagination/,
+    );
+  } finally {
+    console.error = originalError;
+  }
+  const changes: unknown[][] = [];
+  renderTable({ data: rows.slice(0, 5), pagination: false, rowSelection: { selectedRowKeys: [], onChange: (keys) => changes.push(keys), selectAll: { label: "Select every row" } } });
+  await userEvent.setup().click(screen.getByRole("checkbox", { name: "Select every row" }));
+  assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
 });
 
 test("fixed cells retain their opaque surface through selection and deselection", async () => {
@@ -461,7 +512,7 @@ test("a filter its owner applies outside the columns is listed with the column c
   assert.equal(within(active).queryByRole("button", { name: "Clear filters" }), null, "one filter needs no clear-all");
   assert.ok(firstCells().length < 6);
   await user.click(chip);
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "the owner dropped its narrowing");
 });
 
@@ -481,7 +532,7 @@ test("Clear filters clears an owner's filter together with the column filters", 
   await waitFor(() => assert.ok(within(active).getByRole("button", { name: /^Clear filter: State Online/ })));
   assert.ok(within(active).getByRole("button", { name: "Clear filter: Signal Busy nodes" }));
   await user.click(within(active).getByRole("button", { name: "Clear filters" }));
-  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("group", { name: "Filtered" }) === null, true));
   assert.equal(firstCells().length, 6, "every row is back");
 });
 
