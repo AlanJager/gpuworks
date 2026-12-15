@@ -31,6 +31,8 @@
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，每节点 1 卡，**环形组网（无交换机）** | 同一引擎与权重，走 pico 的有线环形组网（`--topology ring`）：无交换机，4 根点对点线缆；不带引擎的两个仅交换机适用的开关（`DSGB10_RING_DIRECT`、`DSGB10_RING_RSBAL`）。已用 pico 自己的环形 fleet 文件做单元测试，**尚未在真机上验证** |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | Hyperflare 官方 `gb202` 核心：TP4，64 个并发槽，DSpark 7 个草稿 token，1M 上下文，文本与图片；Engram 表放主机内存（需要约 260 GiB 主机内存）；单用户代码约 680 token/s，见下文实测 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23 `dtk26.04-sglang0.5.23-r3`：W4A8 量化、189 GiB Engram 主机内存卸载、DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5 与完整 Draft CUDA Graph，支持 Radix 前缀缓存，见下文实测 |
+| `fp4-sglang-ppu-m890p-tp8-cp8-dspark-1m` | 阿里 PPU ZW-M890P（144 GiB）× 8，单机 | 低首字/长上下文交互档（`hggc13.0-sglang0.5.23-r5`）：TP8+EP8 + Prefill CP8（无 DP，统一 Radix 缓存）+ PDI=4 + DSPARK + L2 HiCache + 1M 防 OOM，真实长上下文回放 TTFT p50 降 12× / p90 降 7.2× |
+| `fp4-sglang-ppu-m890p-dp8-dspark-1m` | 阿里 PPU ZW-M890P（144 GiB）× 8，单机 | 超高并发吞吐档（`hggc13.0-sglang0.5.23-r5`）：DP8+EP8 + PDI=4 + DSPARK + L2 HiCache + 1M 防 OOM，`c=2048` 持续 25.2K / 峰值 34.1K tok/s |
 
 H200 × 4 的两个 SGLang 配方是本平台补充的组合，所用开关均来自上游文档。
 
@@ -197,3 +199,4 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 - **高并发极限（`c=2048, o=2048`）**：**24,921–25,226 tok/s 持续 / 33,650–34,075 tok/s 峰值**（整机吞吐上限较默认 TP=8 饱和值 ~703 tok/s 提升约 35×）；
 - **L2 HiCache KV 前缀命中率扫描（`4K→256, c=256`）**：`0%` 命中 `2,879 输出 / 50,010 总` → `50%` 命中 `4,267 输出 / 74,040 总` → **`90%` 命中 `5,900 输出 / 102,510 总 tok/s`**（`2.05×`，TTFT `-62%`，P99 ITL `-73%`）；
 - **热启动与容量**：热启动约 `7.6–10.7 分钟`，单卡 HBM KV 容量 `2,413 万` tokens + L2 DRAM `2,413 万` tokens。
+- **低首字 / 长上下文交互档（`fp4-sglang-ppu-m890p-tp8-cp8-dspark-1m`，`TP8+EP8 + Prefill CP8 + PDI=4, C=32K`）**：同机 100 条真实生产长上下文回放（`c=8`，输入 `p90=66.4K / max=737.3K`，冷 KV 起点）较 `DP=8 (PDI=4)` 总耗时快 **`5.43×`（`564.4 s → 103.9 s`）**、**TTFT `p50` 降 `12.0×`（`15.27 s → 1.27 s`）**、**TTFT `p90` 降 `7.17×`（`73.07 s → 10.19 s`）**、真实负载单请求 Decode `p50` 反超 **`1.83×`（`45.9 → 83.8 tok/s`）**；纯冷 `917K` 预填充 **`18.42 s`（`49,772 tok/s`，快 `4.72×`）**，`1× 917K + 8×` 流式混跑 `MAX_FREEZE = 1.01 s`（`DP=8 PDI=4` 为 `912 ms`，二者均较 `DP=8 PDI=0` `74.6 s` 降 `74×–82×`）。

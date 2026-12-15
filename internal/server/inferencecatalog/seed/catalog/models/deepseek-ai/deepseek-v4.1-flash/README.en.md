@@ -48,3 +48,9 @@ Measured on 2026-12-15 (8 × Ali ZW-M890P 144 GiB, Driver `2.2.1`, 1.5 TiB RAM, 
 | Long prefill `209.5K→64` (0% hit) | — | **18,432 tok/s/card** | 10.34 s (mean) | 15.90 ms | 18.97 ms |
 | GSP `2K→256` (`c=2048`) | **11,347.5 tok/s** | Total 110,010 / Peak 31,862 | 7.89 s | 96.04 ms | 566.21 ms |
 | GSP `192→2048` (`c=2048`, 8.39M out, accept 4.98) | **24,641.5 tok/s** | **Peak 34,366** | 3.01 s | 61.04 ms | 212.55 ms |
+
+### Low-TTFT / Long-Context Interactive Profile: `fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m` (TP8+EP8 + Prefill CP8, No DP)
+
+- Designed for interactive / agentic / coding multi-turn traffic (`c <= 32–64`, `32K–1M` contexts, `scenario: balanced`), combining 8-GPU parallel `Prefill CP=8` + a single unified Radix prefix cache (eliminating DP=8's `7/8` cross-rank prefix misses) with `--prefill-decode-interval 4 --chunked-prefill-size 32768`.
+- On a 100-request real long-context production replay (`c=8`, prompt `p90=66.4K / max=737.3K`, cold KV start) vs `DP=8 (PDI=4, C=32K)`: wall time **`564.4 s → 103.9 s` (`5.43×` faster)**, **TTFT `p50` `15.27 s → 1.27 s` (`12.0×` lower)**, **TTFT `p90` `73.07 s → 10.19 s` (`7.17×` lower)**, **TTFT `p99` `244.62 s → 22.60 s` (`10.83×` lower)**, real-workload per-request decode `p50` **`45.9 → 83.8 tok/s` (`1.83×` faster)**; pure cold `917K` prefill **`18.42 s` (`49,772 tok/s`, `4.72×` faster)** with mixed `MAX_FREEZE = 1.01 s` (`74×` lower than `DP=8 PDI=0`'s `74.6 s`).
+- For ultra-high-concurrency short/medium-context serving (`c = 64–2048`), use `fp8-sglang-ppu-m890p-dp8-dspark-1m` (now also configured with `--prefill-decode-interval 4 --chunked-prefill-size 32768`, cutting mixed freeze from `74.6 s` to `912 ms`).

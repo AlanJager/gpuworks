@@ -48,3 +48,9 @@ Vast 容器节点、runveil 运行时。对话、思考模式（`chat_template_k
 | 长输入 `209.5K→64`（0% 命中） | — | **18,432 tok/s/卡** | 10.34 s（均值） | 15.90 ms | 18.97 ms |
 | GSP `2K→256`（`c=2048`） | **11,347.5 tok/s** | 总 110,010 / 峰 31,862 | 7.89 s | 96.04 ms | 566.21 ms |
 | GSP `192→2048`（`c=2048`，839 万输出，accept 4.98） | **24,641.5 tok/s** | **峰值 34,366** | 3.01 s | 61.04 ms | 212.55 ms |
+
+### 低首字 / 长上下文交互档：`fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m`（TP8+EP8 + Prefill CP8，无 DP）
+
+- 面向 `c ≤ 32–64`、包含 `32K–1M` 长上下文多轮对话的真实线上业务（`scenario: balanced`），用 `TP8+EP8 + Prefill CP8`（8 卡并行 prefill + 统一 Radix 前缀缓存，消除 DP=8 的 `7/8` 缓存碎片未命中）搭配 `--prefill-decode-interval 4 --chunked-prefill-size 32768`；
+- 同机 100 条真实生产长上下文回放（`c=8`，输入 `p90=66.4K / max=737.3K`，冷 KV 起点）对比 `DP=8 (PDI=4, C=32K)`：总耗时 **`564.4 s → 103.9 s`（快 `5.43×`）**、**TTFT `p50` `15.27 s → 1.27 s`（降 `12.0×`）**、**TTFT `p90` `73.07 s → 10.19 s`（降 `7.17×`）**、**TTFT `p99` `244.62 s → 22.60 s`（降 `10.83×`）**、单请求实测 Decode `p50` **`45.9 → 83.8 tok/s`（反超 `1.83×`）**；纯冷 `917K` prefill 仅 **`18.42 s`（`49,772 tok/s`，快 `4.72×`）**，混跑 `MAX_FREEZE` `1.01 s`（较 `DP=8 PDI=0` `74.6 s` 降 `74×`）；
+- 高并发短/中文本场景（`c = 64–2048`）仍选用 `fp8-sglang-ppu-m890p-dp8-dspark-1m`（已同步启用 `--prefill-decode-interval 4 --chunked-prefill-size 32768`，混跑冻屏从 `74.6 s` 压降至 `912 ms`）。
