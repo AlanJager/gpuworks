@@ -12,8 +12,10 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`（镜像 `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`）：上游 Blackwell 低延迟命令，EP4，DSpark 投机解码（block 5），1M 上下文 |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
+| `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r1`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存，开启 DSpark（block 5）与图级重叠、稀疏索引显存优化，`--chunked-prefill-size 8192`，256K 上下文，KV 池约 1,623 万 token |
+| `fp4-sglang-ppu-810e-tp8-1m` | 平头哥 PPU-ZW810E（96 GB）× 8 | 同上镜像与原版权重，保留原生 MXFP4 W4A16 专家精度，不开投机解码，原生 1M 上下文，KV 池约 1,535 万 token |
 
-Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
+Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB；PPU 档位另声明 256 GiB `/dev/shm` 与 `memlock_unlimited`）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
 
 ## 实测（2026-12-14，平台评测）
 
@@ -48,6 +50,36 @@ Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM
 
 - 思考：SGLang 默认不思考，请求带 `chat_template_kwargs: {"thinking": true}` 开启，思考内容在 `reasoning_content`；vLLM 默认思考，`{"thinking": false}` 关闭，思考内容在 `reasoning` 字段。
 - 工具调用：两个引擎都用 DeepSeek-V4.1 的工具解析器，「北京和上海现在天气怎么样？」一次返回两个并行调用，回填结果后正确汇总。
+
+## 平头哥 PPU-ZW810E 实测（2026-12-14）
+
+在单机 8 × PPU-ZW810E（96 GiB HBM3，同一 CPU Socket 的 8 卡 ICN 互联域，驱动 1.6.1，官方公网镜像 `hggc13.0-sglang0.5.23-r1`）上直接加载 `DeepSeek-V4.1-Flash-1214` 官方原版权重实测：
+
+**解码、并发与热缓存场景**
+
+| 场景 | `fp4-sglang-ppu-810e-tp8-1m`（原生 FP4，1M） | `w4a8-sglang-ppu-810e-tp8-dspark`（实时 W4A8 + DSpark） |
+| --- | ---: | ---: |
+| 单用户冷启代码生成（1024 输出） | 61.3 tok/s（TPOT 16.3 ms） | **182.4–199.8 tok/s（峰值 219.6，TPOT 5.01 ms）** |
+| 单用户代码生成（开思考） | 61.3 tok/s（TPOT 16.3 ms） | **173.8 tok/s（TPOT 5.75 ms）** |
+| 热缓存 Agent 代码编辑（B=1 / B=8 / B=32） | — | **171.7 / 754.6（TTFT 436 ms） / 1,542.8 tok/s（E2E 1,243.9 tok/s）** |
+| 真实文本并发 C=16 / C=32（512 输出） | 381.4 / 600.3 tok/s | **801.9 / 1,092.5 tok/s**（TTFT 0.59 / 1.02 s） |
+| 真实文本并发 C=64（512 输出） | — | **1,380–1,391 tok/s**（TTFT 1.42 s，TPOT 36.8 ms） |
+| 平台内置 OASST1 多轮对话（C=1 / 16 / 32 / 64，自然结束） | — | **103.6 / 419.6 / 615.3 / 822.9 tok/s**（峰值 1,019.8，C=64 TPOT P50 61.9 ms，427/427 全成功） |
+| 随机负载 2048/512 · C=64 | 768.8 tok/s（总吞吐 3,196 tok/s） | 731.0 tok/s（总吞吐 3,039 tok/s） |
+| 精度与功能验证 | 思考、3 城市并行工具调用、`carrots.jpeg` 全通过 | **GSM8K-20 20/20（100%）**、**NIAH 12/12（1K–256K）**、非贪心 `temp=1.0` 16/16、思考、并行工具调用、图像理解全通过 |
+
+**Prefill 与长上下文实测（`w4a8-sglang-ppu-810e-tp8-dspark`，KV 池 1,623 万 token，0 OOM）**
+
+| 长上下文 / Prefill 场景 | 实测结果 |
+| --- | ---: |
+| 1K–256K 单路冷启 Prefill + NIAH（12/12 100% 通过） | 8K **1.09 s（7,672 tok/s）**；32K **3.80 s（8,827 tok/s）**；64K **7.57 s（8,870 tok/s）** |
+| 128K / 256K 单路冷启 Prefill 与解码 | 128K **16.04 s（8,413 tok/s，解码 160.1 tok/s）**；256K **32.36 s（7,954 tok/s，冷解码 150.6 / 热解码 169.2 tok/s）** |
+| 冷启并发 Prefill（`8K×16` / `16K×8`） | **6,894 tok/s** / **8,377 tok/s** |
+| 5×5 长上下文 × 并发矩阵（1K–128K × B=1–32，25/25 全通过） | 128K 速度保持率 **95.4%–104.4%**；**128K B=32** 流式聚合 **1,045.9 tok/s**（E2E **709.5 tok/s**，前缀缓存命中 **99.9%**） |
+| `fp4-sglang-ppu-810e-tp8-1m` 长上下文 29.6K / 98.7K TTFT | 7.72 s / **9.20 s（10,732 tok/s）** |
+
+- PPU-ZW810E 档位将 `--max-running-requests` 设为 `64`，与 `--cuda-graph-max-bs-decode 64` 对齐，避免超并发跌出 CUDA Graph 导致延迟劣化。
+- 多卡部署建议优先将 8 张卡分配在同一 CPU Socket 的 ICN 互联域内。
 
 ## 注意
 
