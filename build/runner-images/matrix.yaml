@@ -1264,6 +1264,27 @@ items:
     note: >-
       海光 BW（gfx936）SGLang 0.5.23 r4，在 r3 基础上叠加 DeepSeek-V4.1-Flash-1214 四个零额外显存融合 Triton 算子，由 1214 海光 BW 模板固定引用，不进通用镜像目录。
 
+  # DeepSeek-V4.1-Flash-1214 Hygon BW1000 V4 optimized layer appended onto r4:
+  # adds 1-warp Triton VL sqrtsoftplus MoE gate (2.86x faster, bit-exact indices),
+  # fixes non-power-of-2 D=2304 fused SwiGLU-clamp + INT8 quant across all 43
+  # shared-expert/draft MLP layers (4.73x faster), extends zero-workspace Triton
+  # wo_a GEMM to unlimited M (358-370 INT8 TOPS) and tunes lm_head M<=16 (98% HBM
+  # peak), caps lightop sparse MQA prefill inner step <=512 for 2K/4K chunked
+  # prefill up to 256K+, and bundles /opt/gpuworks/deepep_48sm.json. Pinned by
+  # the 1214 Hygon BW template only so other models remain unaffected.
+  - id: dtk26.04-sglang0.5.23
+    revision: r5
+    backend: dtk
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    platforms: [linux/amd64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+    args:
+      SGLANG_VERSION: "0.5.23"
+    note: >-
+      海光 BW（gfx936）SGLang 0.5.23 r5，在 r4 基础上叠加 1-warp 融合 MoE 路由门、全 43 层 D=2304 SwiGLU+INT8 量化融合、全 M 无上限 370 TOPS wo_a 算子、长文稀疏 MQA 分块上限修复与 48-SM DeepEP 配置，仅由 1214 海光 BW 模板固定引用，不影响其他模型。
+
   # =======================================================================
   # T-Head PPU（HGGC）
   # =======================================================================
