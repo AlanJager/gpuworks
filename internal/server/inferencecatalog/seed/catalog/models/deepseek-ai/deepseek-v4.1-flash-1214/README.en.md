@@ -83,7 +83,7 @@ Measured on 8 × PPU-ZW810E (96 GiB HBM3 each, single CPU socket ICN fabric, dri
 
 ## Notes
 
-- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, Ascend and Hygon recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
+- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, and Ascend 910C/A3 recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
 - On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so H200 uses the 4-GPU recipe; standard Docker nodes are not affected.
 - vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
 
@@ -104,3 +104,20 @@ Measured on 2026-12-15 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 5
 
 - Verification: GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** verified math accuracy; cold NIAH passed **100% from 4K up to 190K tokens** with 30K hot prefix cache hit at **99.52%** (TTFT 5,931 ms → **331.2 ms**, **17.9×**); parallel tool calling (3/3), executable Python generation (3/3), and reasoning parser (3/3) all passed.
 - Runtime recommendation: standard Docker/containerd gives the fastest 8-rank cold weight load for the 458.8 GiB shards and 189.1 GiB Engram tables; unprivileged `runveil` is compatible with slightly longer load times due to PRoot syscall overhead.
+
+## Ascend 910B (8 cards · W4A8 · Engram offload · DSPARK · 1M context)
+
+`w4a8-vllm-ascend-910b-dp8-dspark` targets single-node 8 × 64 GiB Ascend 910B (Atlas A2, full HCCS interconnect, ≥ 384 GiB host RAM recommended) using the published Ascend W4A8 ModelScope weights `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend` (492.49 GiB / 528.81 GB, quantized with `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant, with 189.42 GiB INT8 Engram tables offloaded once to shared host RAM across all 8 DP ranks and 51.23 GiB backbone + DSpark draft weights resident per NPU). It runs the upstream multi-arch `quay.io/ascend/vllm-ascend:v0.34.0rc1` image (CANN `9.3.0`, vLLM `0.34.0`, mirrored on `quay.nju.edu.cn`) together with the reproducible `assets/dsv41-ascend-910b.tar.gz` runtime hook (`build/inference-templates/deepseek-v41-ascend-910b`): unlocking the A2 fused Triton `ENGRAM_ROTATED_GATE` kernel, phase-aware hybrid MoE (`ALLTOALL` prefill + `ALLGATHER` decode with `multistream_overlap_shared_expert`), and automatic SysV SHM fallback when container `/dev/shm` is below 256 GiB. The 8 DP ranks expose 8.43M total HBM KV tokens (1.05M per rank, full 1M context per request) with `--kv-cache-memory-bytes 4850000000`, `HCCL_BUFFSIZE=512`, `lmhead_tensor_parallel_size: 8`, `--no-swa-bounded-replay`, and DSpark `K=5` ACL Graph (`FULL_DECODE_ONLY`).
+
+Measured on 2026-12-15 (8 × Ascend 910B3 64 GiB, aarch64, CANN `9.3.0.P257`, vLLM `0.34.0`, vLLM-Ascend `v0.34.0rc1`):
+
+| Workload | Metric | Result |
+| --- | --- | ---: |
+| 64 / 128 / 192 / 256 concurrent (512 out) | Aggregate output / per-user P50 | **4,034.5 / 6,090.2 / 7,392.3 / 8,507.9 tok/s** (77.8 / 58.6 / 46.4 / 38.8 tok/s/user) |
+| 64 concurrent (256 out / 512 out) | Aggregate output / TTFT P99 | **3,666.4 / 4,034.5 tok/s** (934 ms / 1,159 ms) |
+| Agent code-edit hot steady-state (B=1 / B=8 / B=32 / B=64) | Stream / aggregate throughput (E2E) | **141.3 / 1,196.9 / 3,190.0 / 5,555.0 tok/s** (B=64 E2E **3,858.2**) |
+| Cold single-stream prefill (4K–285K) | Prefill throughput | **4,177–4,655 tok/s** (285K TTFT 68.3 s) |
+| Cold concurrent prefill (4K×8 / 16K×8) | Aggregate prefill throughput | **13,250 / 12,527 tok/s** (0 errors) |
+| Prefix cache hot hit (30K / 43K) | Hit rate / TTFT | **99.96% → 538 ms (12.4×)** / **99.89% → 582 ms (16.3×)** |
+
+- Verification: GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** audited math accuracy; cold NIAH passed **100% across 9 lengths from 4K to 285K tokens**; parallel tool calling (3/3), reasoning separation, executable Python generation (3/3), and native multimodal vision understanding all passed.

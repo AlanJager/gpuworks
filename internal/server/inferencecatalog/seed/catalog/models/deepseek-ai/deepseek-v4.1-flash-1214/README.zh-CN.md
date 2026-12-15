@@ -83,7 +83,7 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 ## 注意
 
-- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾、海光档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
+- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico 及昇腾 910C/A3 档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
 - 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
 - vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
 
@@ -104,3 +104,20 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 - 精度与功能全部验证通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–190K 全档位 100% 精准召回**，30K 热缓存命中 **99.52%**（TTFT 5,931 ms → **331.2 ms**，**17.9×**）；1214 并行工具调用 3/3、可执行 Python 3/3、推理思考 3/3 全部通过。
 - 容器运行时建议：8 卡并发加载 458.8 GiB 分片与 189.1 GiB Engram 表时，标准 Docker/containerd 运行时冷启动最快；无特权 `runveil` 运行时同样兼容，但权重加载时间会因 PRoot 系统调用开销略长。
+
+## 昇腾 910B（8 卡 W4A8 + Engram 卸载 + DSPARK + 1M 上下文）
+
+`w4a8-vllm-ascend-910b-dp8-dspark` 面向单机 8 × 64 GiB 昇腾 910B（Atlas A2，全互联 HCCS，主机内存建议 ≥ 384 GiB），使用已发布至 ModelScope 的昇腾 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`（492.49 GiB / 528.81 GB，基于 `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant 量化，其中 189.42 GiB INT8 Engram 表仅加载一份到共享主机内存供 8 个 DP 副本复用，每卡驻留 51.23 GiB 主干与 DSpark 草稿权重）。镜像直接采用上游多架构公网镜像 `quay.io/ascend/vllm-ascend:v0.34.0rc1`（CANN `9.3.0`、vLLM `0.34.0`，同步提供南大 `quay.nju.edu.cn` 同摘要镜像源），并通过可重现资产包 `assets/dsv41-ascend-910b.tar.gz`（源码见 `build/inference-templates/deepseek-v41-ascend-910b`）在启动时注入三项 A2 运行时优化：开启 A2 融合 Triton `ENGRAM_ROTATED_GATE` 算子、按阶段路由混合 MoE 通信（Prefill 走 `ALLTOALL`，Decode 走 `ALLGATHER` + `multistream_overlap_shared_expert`），以及在容器 `/dev/shm` 不足 256 GiB 时自动回退 SysV SHM。8 个 DP 副本共提供 843 万 HBM KV tokens（单副本 105 万，支持单请求满配 1M 上下文），配合 `--kv-cache-memory-bytes 4850000000`、`HCCL_BUFFSIZE=512`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 与 DSpark `K=5` ACL Graph（`FULL_DECODE_ONLY`）。
+
+实测于 2026-12-15（8 × 昇腾 910B3 64 GiB，aarch64，CANN `9.3.0.P257`，vLLM `0.34.0`，vLLM-Ascend `v0.34.0rc1`）：
+
+| 场景 | 指标 | 实测结果 |
+| --- | --- | ---: |
+| 64 / 128 / 192 / 256 并发稳态（512 输出） | 聚合输出吞吐 / 单用户解码 P50 | **4,034.5 / 6,090.2 / 7,392.3 / 8,507.9 tok/s**（77.8 / 58.6 / 46.4 / 38.8 tok/s/user） |
+| 64 并发（256 输出 / 512 输出） | 聚合输出吞吐 / TTFT P99 | **3,666.4 / 4,034.5 tok/s**（934 ms / 1,159 ms） |
+| Agent 代码编辑热稳态（B=1 / B=8 / B=32 / B=64） | 单流 / 聚合流吞吐（E2E） | **141.3 / 1,196.9 / 3,190.0 / 5,555.0 tok/s**（B=64 E2E **3,858.2**） |
+| 冷启单路 Prefill（4K–285K） | 预填速率 | **4,177–4,655 tok/s**（285K TTFT 68.3 s） |
+| 冷启并发 Prefill（4K×8 / 16K×8） | 聚合预填速率 | **13,250 / 12,527 tok/s**（0 错误） |
+| 前缀缓存热命中（30K / 43K） | 命中率 / TTFT | **99.96% → 538 ms（12.4×）** / **99.89% → 582 ms（16.3×）** |
+
+- 精度与功能全回归通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–285K 共 9 档长度 100% 精准召回**；1214 并行工具调用 3/3、思维链分离、可执行 Python 生成 3/3、原生多模态图像理解全部通过。
