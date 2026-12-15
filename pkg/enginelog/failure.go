@@ -104,10 +104,14 @@ func (c Cause) Fallback() string {
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
 	case CodeDGPUMemoryLimit:
+		text := "dGPU memory limit reached"
+		if c.Device >= 0 {
+			text += " on GPU " + strconv.Itoa(c.Device)
+		}
 		if c.LimitBytes > 0 && c.NeededBytes > c.LimitBytes && c.RequestedBytes > 0 && c.NeededBytes >= c.RequestedBytes {
 			shortfall := c.NeededBytes - c.LimitBytes
 			available := max(0, c.RequestedBytes-shortfall)
-			return "dGPU memory limit reached: requested " + allocationSize(c.RequestedBytes) +
+			return text + ": requested " + allocationSize(c.RequestedBytes) +
 				" with " + allocationSize(available) + " available under the " + allocationSize(c.LimitBytes) +
 				" quota (short by " + allocationSize(shortfall) + ")"
 		}
@@ -119,10 +123,6 @@ func (c Cause) Fallback() string {
 		}
 		if c.NeededBytes != c.LimitBytes && gib(c.NeededBytes) == gib(c.LimitBytes) {
 			decimals = 2
-		}
-		text := "dGPU memory limit reached"
-		if c.Device >= 0 {
-			text += " on GPU " + strconv.Itoa(c.Device)
 		}
 		if c.NeededBytes <= 0 {
 			return text + ": the engine could not get the memory it needs within its " + gib(c.LimitBytes) + " limit"

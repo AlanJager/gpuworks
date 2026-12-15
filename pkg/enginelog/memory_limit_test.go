@@ -306,15 +306,23 @@ func TestPPURefusalBeatsRoundedAllocatorNumbers(t *testing.T) {
 	const refusal = "[vppu] DENIED hgMemAlloc_v2 device=0 request=8592031744 accounted=0 quota=8589934592"
 	const rounded = "CUDA out of memory. Tried to allocate 8.00 GiB. GPU 0 has a total capacity of 8.00 GiB of which 8.00 GiB is free."
 	got := MatchWithLimit([]string{refusal, rounded}, 8*testGiB)
-	if len(got) == 0 || got[0].Code != CodeDGPUMemoryLimit || got[0].Device != 0 || got[0].NeededBytes != 8592031744 || got[0].LimitBytes != 8*testGiB {
+	if len(got) == 0 || got[0].Code != CodeDGPUMemoryLimit || got[0].Device != 0 || got[0].RequestedBytes != 8592031744 || got[0].NeededBytes != 8592031744 || got[0].LimitBytes != 8*testGiB {
 		t.Fatalf("expected exact PPU ledger refusal, got %+v", got)
 	}
-	if got[0].Fallback() != "dGPU memory limit reached on GPU 0: the engine needed 8592031744 bytes, its limit is 8589934592 bytes" {
+	if got[0].Fallback() != "dGPU memory limit reached on GPU 0: requested 8194 MiB with 8192 MiB available under the 8192 MiB quota (short by 2 MiB)" {
 		t.Fatalf("rounding must not hide an overrun: %q", got[0].Fallback())
 	}
 	got = Match([]string{"[vppu] DENIED hgMemCreate device=1 request=1073741824 accounted=8053063680 quota=8589934592"})
-	if len(got) != 1 || got[0].Device != 1 || got[0].NeededBytes != 9126805504 {
+	if len(got) != 1 || got[0].Device != 1 || got[0].RequestedBytes != testGiB || got[0].NeededBytes != 9126805504 {
 		t.Fatalf("expected requested plus accounted memory, got %+v", got)
+	}
+	for _, line := range []string{
+		"[vppu] DENIED hgMemCreate device=0 request=8 accounted=8 quota=16",
+		"[vppu] DENIED hgMemCreate device=0 request=9223372036854775807 accounted=1 quota=16",
+	} {
+		if got := Match([]string{line}); len(got) != 0 {
+			t.Fatalf("invalid denial counted as quota exhaustion: %+v", got)
+		}
 	}
 	if got := Match([]string{"[vppu] DENIED hgMemAlloc_v2 device=0 request=1024: the ledger cannot account for it"}); len(got) != 0 {
 		t.Fatalf("ledger failure is not quota exhaustion: %+v", got)

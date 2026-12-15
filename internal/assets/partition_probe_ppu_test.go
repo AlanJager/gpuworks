@@ -175,7 +175,7 @@ func TestPPURuntimeUsesSliceThroughExplicitDriverHandle(t *testing.T) {
 	dir, cc := ppuFixture(t)
 	compile := func(args ...string) {
 		t.Helper()
-		if out, err := exec.CommandContext(t.Context(), cc, args...).CombinedOutput(); err != nil {
+		if out, err := exec.CommandContext(t.Context(), cc, append([]string{"-Wall", "-Wextra", "-Werror"}, args...)...).CombinedOutput(); err != nil {
 			t.Fatalf("compile fixture: %v\n%s", err, out)
 		}
 	}
