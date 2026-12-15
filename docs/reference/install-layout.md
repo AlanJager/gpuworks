@@ -75,7 +75,7 @@
 
 旧版安装器曾把整个 `/opt/gpuworks` 交给服务账户（属主 `gpuworks:gpuworks`、`2775`）。以 root 或可用 `sudo` 执行修复安装或实际升级时，先把这个目录本身改为 `root:root`、`0755`（不带 setgid），每项改动打印一行，并在安装历史中记一条 `action: layout` 记录（`layout_changes` 列出路径及改动前后的 uid、gid 和模式，配置迁移另记一项）。迁移只改共享根目录本身：`server-config/`、升级锁、`tmp/`、`backups/`、数据和日志目录照常交给服务账户；共享根目录中的二进制由 root 所有、模式 `0755`（root 会执行它：`sudo gpuworks upgrade` 和服务启动前以 root 运行的钩子），不交给服务账户。迁移前服务账户可以替换目录里的任何条目，所以递归改权限之前逐项检查服务的条目：不是 root 或当前操作员创建的符号链接（数据或日志目录可以是 root 建的、指向别的磁盘的链接）、类型不对的条目，以及硬链接数大于 1 的文件都会被拒绝，报错指出路径；`server.yaml` 是任意链接或硬链接时同样拒绝迁移。既不属于服务、也不归 root 的其他条目保持原样，每项打印一条警告并记入同一条 `action: layout` 记录（`foreign_entry_kept`，带属主和模式），由操作员确认来源；旧安装器也曾把同机 agent 的文件交给服务账户。目录属主须为 root、当前操作员或安装的服务账户，且其他用户不可写，路径不能是符号链接，父目录须可信，带额外 ACL 时拒绝；不满足时只报错不改。没有 root 也没有 `sudo` 时拒绝执行，报错给出具体命令：以 `sudo /opt/gpuworks/gpuworks upgrade` 重试，或手工执行 `sudo chown root:root /opt/gpuworks && sudo chmod 00755 /opt/gpuworks`（GNU `chmod` 对目录只在多写一位前导 0 时清除 setgid，`chmod 0755` 会留下 `2755`）。`upgrade --check` 和没有版本变更的升级只读，不迁移。升级失败回滚时恢复旧二进制、数据库和配置，目录保持迁移后的形态，旧版本在此形态下照常运行；回滚不会把目录改回 `2775`，那样会重新让服务账户控制 root 执行的文件。迁移中途失败（例如属主已改为 root、模式仍是 `2775`）时重新执行同一命令即可完成。
 
-迁移后服务账户不能在共享根目录中替换二进制，控制台升级显示为不可用（`not_writable`），升级改用命令行 `sudo /opt/gpuworks/gpuworks upgrade`。
+服务账户不能在共享根目录中替换二进制，迁移前的升级也要以 root 先交还目录，所以装在这里的控制面在控制台上显示为不可升级（`shared_root`，不论目录此刻是否可写），页面给出命令行 `sudo /opt/gpuworks/gpuworks upgrade`，并说明新安装默认放在没有这个限制的 `/opt/gpuworks/server`。其他安装目录服务账户写不进时才是 `not_writable`。
 
 在共享根目录中，命令行升级不经过服务账户的 `tmp/` 暂存新版本：下载包和解出的二进制放在只有执行升级的账户可进入的 `/opt/gpuworks/.upgrade-staging/`（`0700`）中。移动到位前核对暂存目录仍是本次创建的私有目录、二进制仍是解包时的内容（SHA-256），不符时拒绝替换并回滚；随后先把它改为 `root:root`、`0755`，移动后对安装的二进制再设一次，然后才启动服务。暂存目录在升级结束时删除；若它已存在且不是 root 或当前操作员的私有目录，升级拒绝执行。非 root 账户不能在 root 所有的共享根目录中创建暂存目录，因此这里的命令行升级须以 root 执行。
 
@@ -147,7 +147,7 @@ install 时的密码优先级：
 服务单元通过 `server.yaml` 读取 server 配置，不在单元文件中写入这些配置值或密码：
 
 - `ExecStart=<dir>/gpuworks serve --config <dir>/server.yaml`；nohup 模式跑的是同一条命令行，日志、数据和探活行为一致。
-- `User=` 为 `--service-user` 指定的服务账户；`Restart=always`、`RestartSec=3`；`TimeoutStopSec=30`，给进行中的模型与镜像同步留出优雅退出时间。
+- `User=` 为 `--service-user` 指定的服务账户；`Restart=always`、`RestartSec=3`；`TimeoutStopSec=30`，给进行中的模型与镜像同步留出优雅退出时间；控制面集群成员在慢于 `slow-storage` 的存储档位上更长，随档位放大（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md) 决策 10）。
 - `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 按自己的顺序停它启动的子进程：先排空请求、停插件，集群成员再撤出成员，最后停数据库辅助程序（集群成员与单成员副本库才有）。server 退出后，或到 `TimeoutStopSec` 时，systemd 给单元 cgroup 里剩下的进程发 SIGKILL，包括交给 server 的整棵子树。子进程不比 server 活得久，只是不再在 server 停下它们之前就收到信号（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。agent 的单元是 `KillMode=process`，不杀它启动的推理容器。
 - `Delegate=yes`：把单元的 cgroup 交给 server，server 把自己迁进其中的 `server` 子 cgroup，给每个插件建带内存、CPU 与进程数限制的 cgroup（[扩展点：跳板](../dev/extensions.md#跳板gpuworks-plugin-exec)）。控制台升级不重写单元，未委派 cgroup 时由 RSS 看门狗限制插件内存。
 - 单元何时重写：命令行 `install` 写单元；systemd 模式下，命令行 `upgrade` 每次都在停服之前重写单元并 `daemon-reload`，所以这次停服已经按新单元进行。重写用的是执行 `upgrade` 的那个二进制，也就是已安装的旧版本：升到改了单元的版本的第一次命令行 `upgrade` 写出的仍是旧单元，下一次命令行 `upgrade` 或 `install` 才写成新的。例如单元里还没有 `KillMode=mixed` 时，那次停服仍按默认的 control-group 进行。控制台升级以服务账户运行，不重写单元。

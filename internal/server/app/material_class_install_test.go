@@ -67,6 +67,7 @@ func TestMaterialInstallCopiesListedClassesAndKeepsSecretsOffConsumerPaths(t *te
 		manifestFile(MaterialMemberIdentity, "cluster-enrollment/ca.key", sourceCA),
 		manifestFile(MaterialMemberIdentity, "gpuworks.db.join/member.key", sourceMemberKey),
 		manifestFile(MaterialSSHHostKeys, "ssh-hostkeys.json", hostKeys),
+		manifestFile(MaterialSSHHostKeys, "compshare-hostkeys.json", []byte(compshareHostKeysForClassCopy)),
 	}
 	for _, file := range files {
 		body := bodyForManifest(file, master, sourceCA, sourceMemberKey, benchmarkInput, benchmarkDetail, hostKeys, agent)
@@ -110,6 +111,7 @@ func TestMaterialInstallCopiesListedClassesAndKeepsSecretsOffConsumerPaths(t *te
 		"benchmark-artifacts/tokenizer-class.json": benchmarkInput,
 		"benchmark-artifacts/detail.jsonl.gz":      benchmarkDetail,
 		"ssh-hostkeys.json":                        hostKeys,
+		"compshare-hostkeys.json":                  []byte(compshareHostKeysForClassCopy),
 		"dl/gpuworks-agent-linux-amd64":            agent,
 	} {
 		got, err := os.ReadFile(filepath.Join(target, filepath.FromSlash(path)))
@@ -146,6 +148,10 @@ func manifestFile(class MaterialClass, path string, body []byte) materialManifes
 	return materialManifestFile{Class: class, Path: path, SHA256: materialTestDigest(body), Bytes: int64(len(body))}
 }
 
+// compshareHostKeysForClassCopy is the CompShare provider's host pins, the
+// second path of the ssh-host-keys class (ADR 0120 decision 7.3).
+const compshareHostKeysForClassCopy = "compshare host key bytes for class copy"
+
 func bodyForManifest(file materialManifestFile, master, sourceCA, sourceMemberKey, benchmarkInput, benchmarkDetail, hostKeys, agent []byte) []byte {
 	switch file.Path {
 	case "master.key":
@@ -160,6 +166,8 @@ func bodyForManifest(file materialManifestFile, master, sourceCA, sourceMemberKe
 		return benchmarkDetail
 	case "ssh-hostkeys.json":
 		return hostKeys
+	case "compshare-hostkeys.json":
+		return []byte(compshareHostKeysForClassCopy)
 	case "dl/gpuworks-agent-linux-amd64":
 		return agent
 	default:

@@ -196,7 +196,9 @@ func (h *clusterJoinHold) liveMembers(ctx context.Context) ([]cluster.Member, er
 		return nil, err
 	}
 	defer client.Close()
-	snapshot, err := client.FetchClusterMembership(ctx, []byte(h.snapshot.CertificatePEM), h.key)
+	snapshot, err := retryUnavailable(ctx, func() (enrollment.ClusterMembershipSnapshot, error) {
+		return client.FetchClusterMembership(ctx, []byte(h.snapshot.CertificatePEM), h.key)
+	})
 	if err != nil {
 		return nil, err
 	}

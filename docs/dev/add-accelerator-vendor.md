@@ -19,7 +19,7 @@
 
 登记是两行，不能合成一行：定义在 server 与 agent 共用的包里，驱动只在 agent 里。
 
-控制台的厂商顺序、名称与框架归属来自 server 下发的厂商字典（`GET /api/v1/accelerator-vendors`），支持矩阵里「定义里声明的支持范围」一表由定义生成，两者都不用手改；改完定义后重新生成表和控制台测试夹具（见第三步）。仍要手工补的是图标（`ui/src/components/vendorAssets.ts` 与 `ui/public/vendor-logos/`；没有图标时控制台画一个带首字母的圆标，颜色和字母可以在 `VendorLogo.tsx` 里指定）和 `common.json` 里 `vendor.<id>` 的译名。别的页面各自的厂商译名可以不补：模板页的（`inferenceTemplates.json`）没有时用 server 给的名字，部署页的（`deploy.json`）没有时显示 id 的大写。
+控制台的厂商顺序、名称与框架归属来自 server 下发的厂商字典（`GET /api/v1/accelerator-vendors`），支持矩阵里「定义里声明的支持范围」一表由定义生成，两者都不用手改；改完定义后重新生成表和控制台测试夹具（见第三步）。仍要手工补的是图标（`ui/src/components/vendorAssets.ts` 与 `ui/public/vendor-logos/`；没有图标时控制台画一个带首字母的圆标，颜色和字母可以在 `VendorLogo.tsx` 里指定）和厂商译名：`ui/src/i18n/locales/{en,zh}/vendor.json` 里每种语言一行，键是厂商 id。这是控制台唯一的厂商译名表，每个页面都经 `ui/src/vendorName.ts` 取名；`common.json` 和各页面的 namespace 不放厂商译名，`ui/tests/vendorLocale.test.ts` 核对字典里的每个厂商在每种语言都有一行、别的 namespace 里没有以厂商 id 为键的文案。
 
 ## 第一步：厂商定义
 
@@ -54,6 +54,7 @@ var exampleVendor = vendorSpec{
 - `runtimes` 列出它的卡能在哪些运行时驱动上交给负载。节点用的运行时不在列表里，调度前拒绝。一个都不列，这家的卡就只被发现和监控，不承载负载；先接监控、后接部署的厂商就这样起步。
 - `supports` 列出卡上提供的平台功能。没列的，server 在调度前拒绝，agent 在准入时拒绝。
 - `partition`（dGPU 后端）、`gpuPlugins`、`healthProbe` 等没有就不写。
+- `runtimeEnv` 列出这家的容器运行时或运行库读取的环境变量，并标明属于哪一档（选卡、设备开关、平台自管、运行时选项）。档的含义和 server、agent 各自怎么处理，见 [ADR 0129](../adr/0129-container-host-access-refused-by-default.md) 决策 8。按 `--device` 授卡的厂商应当固定使用普通运行时（`runtime.PlainRuntimeClass`），这样节点的默认运行时是厂商运行时也不会读这些键。
 - 两个列表里只写在真机上验证过的项。
 - `precedence` 决定一个字符串同时像两个厂商时归谁，数值小的先试。`named` 里不要用会被别的厂商名包含的短词。
 - `detectCommand` 只在工具名是这家独有时填（昆仑芯的 `xpu-smi` 与 Intel 的同名，所以不填）。
@@ -167,7 +168,7 @@ go test -race ./internal/accelerator/... ./internal/agent/gpu/...
 
 | # | 要求 | 怎么核对 |
 |---|---|---|
-| 1 | 只动了自己的文件 | `git diff --stat <base>` 里的生产文件只有：新厂商的定义、卡型规格（`<厂商>_card_specs.go`）与驱动文件、`vendor.go` 里一个厂商常量、`vendor_spec.go` 一行、`gpu.go` 一行、前端的图标与译名、生成的支持矩阵表与控制台夹具；有新指标时再加 `internal/platformmetrics` 里的登记，列了 `kube` 时再加 `kube.go` 里的扩展资源名。测试、golden 和其余文档不算在内。出现运行时驱动、调度器或别家的文件，要求拆成单独的合并请求。只给已接入的厂商补卡型规格时，生产文件只有它的 `<厂商>_card_specs.go`，第一次补时再加它定义里 `cardSpecs` 一行 |
+| 1 | 只动了自己的文件 | `git diff --stat <base>` 里的生产文件只有：新厂商的定义、卡型规格（`<厂商>_card_specs.go`）与驱动文件、`vendor.go` 里一个厂商常量、`vendor_spec.go` 一行、`gpu.go` 一行、前端的图标、`vendor.json` 里每种语言一行译名（别的 namespace 不动）、生成的支持矩阵表与控制台夹具；有新指标时再加 `internal/platformmetrics` 里的登记，列了 `kube` 时再加 `kube.go` 里的扩展资源名。测试、golden 和其余文档不算在内。出现运行时驱动、调度器或别家的文件，要求拆成单独的合并请求。只给已接入的厂商补卡型规格时，生产文件只有它的 `<厂商>_card_specs.go`，第一次补时再加它定义里 `cardSpecs` 一行 |
 | 2 | 定义自洽 | `go test -run TestVendorDefinitionsAreConsistent ./internal/accelerator/` 通过，且这个测试文件没有被改动 |
 | 3 | 预算没有变大 | `make check-architecture` 通过，`git diff <base> -- scripts/arch-constraints.txt` 里没有上调的数字 |
 | 4 | 驱动不写容器命令行选项 | 表后的命令 4 没有输出 |

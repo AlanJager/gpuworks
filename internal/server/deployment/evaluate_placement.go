@@ -14,6 +14,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/yieldpolicy"
 )
 
+// reasonPlanFailed is a candidate whose launch could not be planned; its
+// message is the planning error's own text.
+const reasonPlanFailed = "plan_failed"
+
 // evaluateAutomaticPlacement answers placement_mode=auto for a single-node,
 // single-replica draft the way the controller will place it: the eligible
 // nodes are ranked from bulk reads (planning.RankPool, the deployment's
@@ -26,7 +30,7 @@ import (
 // create repeating the draft re-validates the selection and answers
 // AUTOMATIC_PLACEMENT_STALE when the world moved - nothing is silently
 // re-placed.
-func (s *Service) evaluateAutomaticPlacement(ctx context.Context, req *dto.DeployRequest, engine deploy.Engine, model *store.Model, selection templateSelection, placement planning.Placement, quick deploy.LaunchConfig, userExtraArgs []string, servedName, image string, requestOverrides deploy.ContainerOverrides, eligible []dto.EligibleNode, excludeDeployment uint) (*dto.PlacementNode, []dto.PlacementCandidate) {
+func (s *Service) evaluateAutomaticPlacement(ctx context.Context, tenant store.TenantID, req *dto.DeployRequest, engine deploy.Engine, model *store.Model, selection templateSelection, placement planning.Placement, quick deploy.LaunchConfig, userExtraArgs []string, servedName, image string, requestOverrides deploy.ContainerOverrides, eligible []dto.EligibleNode, excludeDeployment uint) (*dto.PlacementNode, []dto.PlacementCandidate) {
 	if len(eligible) == 0 {
 		return nil, nil
 	}
@@ -81,9 +85,9 @@ func (s *Service) evaluateAutomaticPlacement(ctx context.Context, req *dto.Deplo
 			Topology:   planning.DistTopology{NNodes: 1, Role: "standalone"},
 			Source:     planning.LaunchSourceFromRequest(image, requestOverrides, RequestResourceLayer(req)),
 			ModelMount: modelMount, ComponentMounts: componentMounts,
-			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
+			ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true, Tenant: tenant,
 			MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-			VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: backend,
+			VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: backend,
 			APIContract: previewSelection.APIContract,
 			ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, model, node)},
 		})
@@ -93,7 +97,7 @@ func (s *Service) evaluateAutomaticPlacement(ctx context.Context, req *dto.Deplo
 			continue
 		}
 		if planErr != nil {
-			entry.Reason = dto.ScheduleReason{Code: "plan_failed", Message: planErr.Error()}
+			entry.Reason = dto.ScheduleReason{Code: reasonPlanFailed, Message: planErr.Error()}
 			candidates = append(candidates, entry)
 			continue
 		}
@@ -200,7 +204,7 @@ func (s *Service) revalidateAutomaticPlacement(ctx context.Context, req *dto.Dep
 		ModelMount: modelMount, ComponentMounts: componentMounts,
 		ServedName: servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy),
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: previewSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: weightStorageID},
 	})
@@ -234,7 +238,7 @@ func (r *evaluateState) placeAutomatically() bool {
 		if overrideErr == nil {
 			automaticSelection := r.selection
 			automaticSelection.ExtraArgs = r.launch.TemplateResidual
-			selected, candidates := r.s.evaluateAutomaticPlacement(r.ctx, r.req, r.eng, r.model, automaticSelection, r.placement, r.quick, r.launch.UserResidual, r.servedName, r.resp.Image, requestOverrides, r.resp.EligibleNodes, r.excludeDeployment)
+			selected, candidates := r.s.evaluateAutomaticPlacement(r.ctx, r.out.tenant, r.req, r.eng, r.model, automaticSelection, r.placement, r.quick, r.launch.UserResidual, r.servedName, r.resp.Image, requestOverrides, r.resp.EligibleNodes, r.excludeDeployment)
 			r.resp.SelectedNode = selected
 			r.resp.Candidates = candidates
 			if selected != nil {

@@ -288,19 +288,35 @@ If most node pairs have the same shape, the results give the corresponding concl
 Click or press Enter to open a node pair: the full card matrix shows a source-card × target-card grid, while same-named cards shows a list of individual pairs. Hover to see both addresses, RTT, or the failure reason. When testing only one node pair, this grid is shown directly.
 
 <!-- translation-source-sha256: 51bfbaa0eaf8df0684e8466c9fe4f5b46218c11fcba5b700eacd9ddf07af8e52 # Configure Node Networks -->
+
 <!-- translation-source-sha256: 87da0dcda82bf17a5b4c55f56d6365e68bb937e3db156e9b7f16883a19f80cf5 ## Listen Addresses and How Others Connect -->
+
 <!-- translation-source-sha256: 122f3ee7f865413c75fa818965a19469e6408d3d5f56954de59fd76e43d9453c ## Networks -->
+
 <!-- translation-source-sha256: e29db6c90ea54bf69cc9862576dd61beb68a020bc9f3e886444f89f88ad7ef9a ### RDMA Networks: Automatic Bootstrap and HCA Inference -->
+
 <!-- translation-source-sha256: 6935e75bb6d73ecb608f2481c66a507cd625cd31b7dedc0bc184b2f8214b2e01 ### Accelerator RDMA Networks: Ports Built Into Accelerator Cards -->
+
 <!-- translation-source-sha256: 0fb560905054db1c05783b855f3deccc5bbc6f01dde86d695b7f4cb8d682a258 ### Accelerator HCCS Networks: A3/910C LingQu Fabric -->
+
 <!-- translation-source-sha256: 14a367a134ba3d1ba1735c6f7d4997ec7cbe2e1f1e303dbea25f1905a1ac18e5 ### Attach to Nodes or Labels -->
+
 <!-- translation-source-sha256: f6bfe43f4ce1306cc5cb73d27db28f6000e49479849dd2190e9ad508617bc3dd ### Management Network -->
+
 <!-- translation-source-sha256: 9894ba3099a8fa0448bcef68e8ea1c90f3b25fe775a3b5d7d3a346116c678050 ### How Each Role Takes Effect -->
+
 <!-- translation-source-sha256: 5fbaa5d7f8afa3598722cfde78023df76f941e7c3728fcf3f0b96d9cd9b8adfe ## Node Proxies and Download Addresses -->
+
 <!-- translation-source-sha256: a5c5abd191d70bdb36cbf7f045ffdaf9fbffe1630fb73a230dabe788485b6c7f ## Internal Tests -->
+
 <!-- translation-source-sha256: 983faa02172551ad56ac40f9510358512a0c1ab9b2481994f00589059405b0c5 ### Select the Test Method and Scope -->
+
 <!-- translation-source-sha256: 2fc0ec62b4c6a3be0ed677ccb932ec77b792f2a7acd690bd1242bee457a2641f ### Prepare TCP or Host RDMA Tests -->
+
 <!-- translation-source-sha256: 32a81b1ea984a99ce5e64583cb669bb526668b1b03d3ad4aaf0385913293f164 ### Prepare Accelerator RDMA Tests -->
+
 <!-- translation-source-sha256: 6e819baf37cc033ab44953d750e83cbb810249809470476402dae3eb094ec5b1 ### Start a Test -->
+
 <!-- translation-source-sha256: e3d1fe28d0b35e820330c39f628e2dc6ace0adcb28a2ea1c6383e929acf5e5dd ### View TCP and RDMA Bandwidth Results -->
+
 <!-- translation-source-sha256: afcd2fda5c505c0e13a02d0e06059aa97cf7e801f8a1a2033e0e31635766d6a4 ### View Accelerator Card Reachability Results -->

@@ -52,6 +52,7 @@ export type DeploymentListItem = Pick<
   | "node_uuid"
   | "node_name"
   | "node_names"
+  | "image_sources_outdated"
   | "runtime_nodes"
   | "runtime_node_names"
   | "desired_state"
@@ -196,6 +197,11 @@ export interface Deployment {
   // configuration, which a restart replaces. Both absent when nothing lags.
   launch_config_changed_at?: string;
   outdated_instances?: number;
+  // image_sources_outdated: the deployment pulls its image by the sources
+  // its template listed when it was created, and the template lists other
+  // ones now; refreshDeploymentImageSources takes the template's. Absent
+  // when they are current (ADR 0038, 2026-12-09 amendment).
+  image_sources_outdated?: boolean;
   // units lists a multi-node deployment's replicas (leader and follower
   // nodes, spent retry budget); scaleReplicas({units}) replaces the list.
   units?: DeploymentPdUnit[];
@@ -260,10 +266,14 @@ export type UnitsPlacementMode = "auto" | "manual";
 // the create request that would make it (the deploy form fills itself from
 // it), the revision an edit sends back, and the request fields an edit cannot
 // change for this deployment's shape (the server's list, never a literal here).
+// Each argument source lists the dictionary keys of flags it keeps whole,
+// such as vLLM's --speculative-config, so the form can preserve them.
 export interface DeploymentDraft {
   deployment: Record<string, unknown>;
   revision: string;
   locked: string[];
+  template_param_keys?: string[];
+  extra_arg_param_keys?: string[];
 }
 
 // live applies to the deployment at once; restart is read by a launch, so a

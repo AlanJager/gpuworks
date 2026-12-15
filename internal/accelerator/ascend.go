@@ -43,13 +43,14 @@ func (ascendLogicalBackend) Profiles() []PartitionProfile {
 // controller on every Huawei server, reports 0x0300 and would otherwise be
 // listed as an NPU.
 var ascendVendor = vendorSpec{
-	id:           VendorAscend,
-	brand:        "Ascend",
-	frameworks:   []string{"cann"},
-	named:        either(contains("ascend", "huawei"), exactly("npu")),
-	precedence:   50,
-	namePrefixes: []string{"huawei", "ascend"},
-	domestic:     true,
+	id:            VendorAscend,
+	brand:         "Ascend",
+	frameworks:    []string{"cann"},
+	named:         either(contains("ascend", "huawei"), exactly("npu")),
+	precedence:    50,
+	namePrefixes:  []string{"huawei", "ascend"},
+	domestic:      true,
+	modelNameHint: matchesPattern(`(?i)(?:^|[^a-z0-9])(?:ascend[0-9a-z]*|910[a-z][0-9a-z]*|310p[0-9a-z]*|950(?:dt|pr))(?:[^a-z0-9]|$)`),
 
 	tool:           "npu-smi info",
 	detectCommand:  "npu-smi",
@@ -104,5 +105,16 @@ var ascendVendor = vendorSpec{
 	},
 	healthGuide: func(card HealthCard, _ string, evidence []HealthField) (HealthGuide, bool) {
 		return ascendHealthGuide(card.Code, evidence)
+	},
+	// Ascend Docker Runtime (mind-cluster ascend-docker-runtime): the card
+	// selection; a vNPU carved on the host and the VIRTUAL/NODRV options,
+	// which the platform owns; the mount lists and links the node's
+	// administrator set up.
+	runtimeEnv: []RuntimeEnv{
+		{Key: AscendEnvVisibleDevices, Class: RuntimeEnvCardSelection},
+		{Key: "ASCEND_VNPU_SPECS", Class: RuntimeEnvPlatformOwned},
+		{Key: "ASCEND_RUNTIME_OPTIONS", Class: RuntimeEnvPlatformOwned},
+		{Key: "ASCEND_RUNTIME_MOUNTS", Class: RuntimeEnvRuntimeOption},
+		{Key: "ASCEND_ALLOW_LINK", Class: RuntimeEnvRuntimeOption},
 	},
 }

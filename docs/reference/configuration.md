@@ -7,14 +7,19 @@ nohup 命令只有 `gpuworks serve --config <dir>/server.yaml`）。放在安装
 是为了数据库恢复到另一台机器时不会带着旧机器的地址。
 
 **正常安装不通过环境变量配置 server。** 面向运维的例外有
-`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）；旧安装另有下述兼容例外。
+`GPUWORKS_ADMIN_PASSWORD`（首次创建 admin 账户时提供初始密码）、`GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP`（Agent 还原失败时允许应急启动）和 `GPUWORKS_USAGE_REPORT=off`（强制关闭使用情况上报）。
 
-例外是
-`server.yaml` 之前的老安装：那时的单元用 `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、
-`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传配置，新版本在命令行与 `server.yaml` 都没有提供
-对应值时仍读这三个变量作桥接，让老版本 `upgrade` 换上来的新二进制照常启动；此后新二进制的
-`upgrade`、`install` 或 `restart` 会把 `install.json` 里的设置转写成 `server.yaml`、重写单元
-并删除 `install.json`，重写后的单元不再携带这些变量。
+v26.11.0 之前的版本安装的 server 没有 `server.yaml`：设置在安装目录的 `install.json` 里，单元用
+`GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` 三条 Environment 传给 `serve`。
+当前版本不再转换这种安装：目录里有 `install.json`、没有 `server.yaml` 时，`install`、`upgrade`、
+`restart`、`stop`、`uninstall` 都以 `INSTALLATION_PREDATES_SERVER_YAML` 报错；不带 `--config` 的
+`serve` 在这三个变量有值（且没有对应的命令行参数）时同样报错、不启动。报错不改、不删任何文件。
+处理办法：下载 v26.11 或 v26.12 的发布包，用包里的 `gpuworks` 执行
+`gpuworks install --dir <安装目录>` 接管这套安装，systemd 安装要以 root 执行，即 `sudo ./gpuworks install --dir <安装目录>`。
+接管会把设置转写成 `server.yaml`、重写单元并删除 `install.json`，数据原样保留；接管之后再升级到当前版本。这一步要用包里的程序：这些版本的 `upgrade`
+只接受由已安装的二进制执行，`install` 则不限。如果已经用旧安装自带的二进制直接 `upgrade` 到了当前版本，
+新版本会因上面的拒绝起不来，数据没有被动过，按同样的步骤接管后再升级即可。
+带 `--config` 的 `serve` 不读这三个变量，它们有值时在启动日志里记一条警告。
 
 命令行参数可以临时覆盖文件里的对应值（开发、救援用），被覆盖的监听
 地址在控制台里只读并注明原因。
@@ -29,7 +34,7 @@ listen:                    # 示例地址：管理网 192.0.2.10、节点网 198
   agent:                   # 节点接入；不写则同 console
     - 192.0.2.10:8800
     - 198.51.100.10:8800
-  gateway:                 # 推理 API /v1；不写则同 console
+  gateway:                 # 推理 API /v1 与部署地址 /serve/；不写则同 console
     - 203.0.113.10:8800
 data_dir: /opt/gpuworks/server/data
 log:
@@ -56,12 +61,13 @@ auth:
 |---|---|---|---|
 | `listen.console` | 首启检测 | Web 控制台与管理 API 的 `IP:端口` 列表 | `--addr`（替换整个 listen 节，所有功能用这一个地址） |
 | `listen.agent` | 同 console | agent 长连接、安装脚本、agent 下载；安装命令指向这里 | 同上 |
-| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` | 同上 |
+| `listen.gateway` | 同 console | OpenAI 兼容 `/v1` 与部署地址 `/serve/<服务名>/` | 同上 |
 | `data_dir` | `./data` | 数据库、master.key、指标与日志库、推理目录包等 | `--data`（数据库路径另可 `--db`） |
 | `log.file` / `max_size` / `keep` | `<data>/logs/gpuworks-server.log`、10MB、20 | 服务自身日志的文件与轮转（`max_size` 用 KB/MB/GB，1024 进制）；留空的项取默认值 | `--log-file`、`--log-max-size`、`--log-keep` |
 | `log.level` | info | 日志级别：`debug` / `info` / `warn` / `error`，其他值按 info | `--log-level` |
 | `log.stall_report_after` | 3s | 一次日志写入或存储操作等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<data>/diagnostics/stalls/`）；`0` 关闭，见[排障](../how-to/troubleshooting.md#server-卡住或偶发变慢时卡顿报告与现场堆栈) | `--stall-report-after` |
 | `trusted_proxies` | 空（install 写入 `127.0.0.1/32, ::1/128`） | 允许提供 `X-Forwarded-For` / `-Host` / `-Proto` / `-Port` 的代理；公网入口（`gpuworks expose`）启用期间另外信任来自本机的连接，不必列出（[ADR 0049](../adr/0049-expose-trusts-same-host-connector.md)） | `--trusted-proxies` |
+| `trusted_origins` | 空 | 经可信 HTTP 代理访问控制台时，浏览器未提供同源标记可使用的入口列表。每项写完整协议、主机和可选端口，例如 `https://console.example.com:18800`。修改后重启生效。 | — |
 | `proxy_protocol_from` | 空 | 四层入口（HAProxy `mode tcp` 加 `send-proxy-v2`、云厂商的网络型负载均衡）连接 server 时用的源地址，IP 或 CIDR 列表。来自这些地址的连接必须以 PROXY protocol v1/v2 头开始，server 按头里的源地址记客户端（登录限流、访问日志、节点来源地址），没有头的连接直接关闭；其他地址发来头同样关闭并记告警。不能列入回环、未指定地址或全网段，本机命令经回环连 server，不需要头。与 `trusted_proxies` 互相独立；不合格时 server 拒绝启动，修改后重启生效，见[生产环境部署](../how-to/deploy-production.md#四层入口haproxy-tcp-模式)与 [ADR 0117](../adr/0117-proxy-protocol-from-tcp-entries.md) | `--proxy-protocol-from` |
 | `tls_cert_file` / `tls_key_file` | 空 | 原生 HTTPS 的 PEM 证书链和私钥路径，必须同时设置。非维护监听使用 TLS 1.2 以上；要求显式监听 IP，不支持通配地址。本机 `127.0.0.1` / `::1` 维护入口保留 HTTP，见[生产部署](../how-to/deploy-production.md#原生-https) | — |
 | `outbound_restrict_private_hosts` | `false` | 管理节点 HTTP 出站的私网严格模式；默认关闭，普通私网及本机回环无需白名单。设为 `true` 后，仅允许 `outbound_allow_private_hosts` 授权的私网目标。保存后下一次请求生效；特殊元数据、链路本地和保留地址始终拒绝 | — |
@@ -90,7 +96,7 @@ auth:
 - 修改上述两个配置后重启生效；新的最长期限从新登录起计算。
 - 修改或重置密码撤销该用户全部登录会话；退出只撤销所提交的登录凭证。平台 API Token 与推理 API key 按各自的生命周期管理。
 
-HTTPS 由反代终止时，必须在 `trusted_proxies` 中配置实际反代地址，并由反代正确转发 Host 与 Proto；反代监听非默认端口时，还要转发带端口的 Host（Nginx 用 `$http_host`）或 `X-Forwarded-Port`，见[生产环境部署](../how-to/deploy-production.md#反代配置要点控制台)。浏览器管理写请求检查 Origin；受信任的 HTTPS 转发头同时用于设置 Secure Cookie，未受信任的转发头会被忽略。入口以 TCP 模式透传、不改 HTTP 时没有转发头可用，改用 `proxy_protocol_from` 列出入口的源地址并让入口发 PROXY protocol 头。
+HTTPS 由反代终止时，在 `trusted_proxies` 中列出代理的源地址。反代转发外部协议和主机（含非默认端口）时，GPUWorks 直接比对浏览器的 `Origin`。HTTP 的 `:80` 和 HTTPS 的 `:443` 可以省略，其他端口须一致。地址不一致时，可信 HTTP 代理可以原样传递浏览器的 `Sec-Fetch-Site: same-origin`。旧浏览器缺少该请求头时，可使用 `trusted_origins` 中精确列出的入口。HTTPS 入口登录成功后会设置 Secure Cookie。见[生产环境部署](../how-to/deploy-production.md#反代配置要点控制台)。入口以 TCP 模式透传、不改 HTTP 时没有转发头可用，改用 `proxy_protocol_from` 列出入口的源地址并让入口发 PROXY protocol 头。
 
 登录按客户端地址与账户分别限速：记录 5 次失败后返回 429 `LOGIN_THROTTLED`，`Retry-After` 表示下一次允许尝试的秒数；后续失败按 1 秒到 15 分钟指数退避，空闲 30 分钟后忘记失败记录。成功登录只清除该账户的记录，不清除共享客户端地址对其他账户的失败记录。未知账户同样处理，伪造的非可信转发头不能切换来源地址。记录数和并发密码校验均有上限。状态保存在当前 server 进程，多副本入口还应在反代配置共享限流。
 
@@ -130,7 +136,7 @@ peer_relay:
 - 相同 `IP:端口` 合并成一个监听、按路径分流；某地址不承载的功能返回 404：
   - 控制台：Web UI、`/api/v1/*`（不含 `/api/v1/agent/connect`）、playground；
   - 节点接入：`/api/v1/agent/connect`、`/install.sh`、`/dl/*`；
-  - 推理 API：`/v1`、`/v1/*`；
+  - 推理 API：`/v1`、`/v1/*`，以及部署地址 `/serve/*`；
   - `/healthz` 所有监听都应答。
 - 首次启动时 `listen` 为空：按默认路由检测本机地址（没有默认路由则取第一个处于 up 状态、非回环、非虚拟网卡且非链路本地的 IPv4），
   以 `<IP>:8800` 写回文件；仍找不到就启动失败，提示安装时用 `--addr` 指定。
@@ -147,6 +153,18 @@ peer_relay:
 - nohup 安装：在服务器上执行 `gpuworks restart --dir <安装目录>`。
 
 改错地址导致连不上控制台时，直接编辑 `server.yaml` 再 `gpuworks restart`；本机 `127.0.0.1` 始终可用。
+
+控制面集群的成员上，保存与「立即重启」都回 409 `SERVER_SETTING_PER_MEMBER`：监听地址和重启是每个成员自己的，要在该成员的主机上改它的 `server.yaml`，再逐台重启成员（见[控制面集群的行为与边界](../explanation/control-plane-cluster.md#边界)）。
+
+### 控制面集群上的更新与出站设置
+
+`update_channel`、`auto_check_updates`、`usage_report`、`outbound_restrict_private_hosts` 与 `outbound_allow_private_hosts` 在控制面集群上是全集群一份，存在复制数据库里，不读各成员的 `server.yaml`：
+
+- 集群里还没有某一项时，当时的 leader 用它自己 `server.yaml` 里的值写入（新建的集群由创建它的成员写入），已有的项不覆盖。写入之前，每个成员按自己的 `server.yaml` 生效。
+- 设置页对这几项的修改经任何成员保存都写进复制库，不改任何成员的 `server.yaml`；保存它的成员立即生效，其余成员最多 5 秒后跟上。读不到复制库时沿用正在生效的值。
+- 成员启动时，自己 `server.yaml` 里的值与集群的不同时，日志记一行 `WARN` 的 `server.yaml settings differ from the cluster's`，`settings` 列出不同的键（不含值）；这时生效的是集群的值。
+- 出站策略全集群一份，所以每个成员都要能经同一个代理出网，内网放行名单对每个成员都成立。
+- 自动检查在集群上只检查、只提示新版本，不升级任何成员：集群用 `gpuworks cluster upgrade` 升级。
 
 「监听地址」只表示 server 在本机绑定哪些地址；节点、用户和客户端实际用哪个地址连过来是他们自己的
 选择——域名、反代或 NAT 转发到监听地址都可以，server 不关心也不记录。改节点接入监听地址会影响
@@ -356,7 +374,7 @@ Server 只读取下表列出的环境变量，常规配置通过 `server.yaml` �
 |---|---|---|---|
 | `GPUWORKS_ADMIN_PASSWORD` | 无 | 首次创建 admin 账户时的初始密码；`gpuworks install` 也按 `--password` > 该变量 > 交互 > 随机 的顺序使用它。只在创建账户时读取 | `gpuworks serve`、`gpuworks install` |
 | `GPUWORKS_ALLOW_DEGRADED_AGENT_STARTUP` | `false` | 应急启动开关。默认在数据库迁移前因 Agent 准备失败退出。将 Server 进程环境变量设为 `true` 后，可用平台继续提供服务。错误日志给出失败平台、原因、恢复路径和预期 SHA256。将同一构建的完整 Agent 原子重命名为 `<data>/dl/<agent-name>`，下一次下载或升级读取即可恢复，无需重启。如果发布清单本身不可读，升级校验还需要配套的覆盖清单。修复后移除变量并重启。 | `gpuworks serve` |
-| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 仅为 `server.yaml` 之前的老单元保留：命令行与 `server.yaml` 都没提供对应值时才生效，`install` 接管后不再使用 | `gpuworks serve` |
+| `GPUWORKS_ADDR`、`GPUWORKS_DATA_DIR`、`GPUWORKS_TRUSTED_PROXIES` | 无 | 不再读取。v26.11.0 之前的单元用它们传配置；不带 `--config` 的 `serve` 遇到其中有值（且没有对应的命令行参数）时以 `INSTALLATION_PREDATES_SERVER_YAML` 拒绝启动 | `gpuworks serve` |
 | `GPUWORKS_DQLITE_BIN` | server 可执行文件旁边的 `gpuworks-dqlite` | 只在带 `dqlite` 标签的 Linux 构建里读取：数据库辅助程序的路径。集群安装把辅助程序放在 server 旁边，不需要设置。集群的存储档位不是环境变量或 `server.yaml` 的键：它在安装时确定并记录在成员的 `cluster-enrollment/config.json` 里，见[存储档位](../explanation/control-plane-cluster.md#存储档位) | [控制面集群的行为与边界](../explanation/control-plane-cluster.md) |
 
 ### Agent 环境变量

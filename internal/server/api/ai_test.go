@@ -154,7 +154,7 @@ func TestAIAskForwardsReferenceAndReturnsAnswerWire(t *testing.T) {
 		t.Fatalf("read as the asker = %d %s %v", status, body, err)
 	}
 	ai.req.API = nil
-	wantReq := aihelper.AskRequest{Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
+	wantReq := aihelper.AskRequest{Tenant: uint(store.DefaultTenantID), Task: "instance.diagnose", Target: aihelper.Target{InstanceUUID: "i1"}, Question: "why?", Locale: "zh",
 		History: []aihelper.Message{{Role: "user", Content: "diagnose"}, {Role: "assistant", Content: "OOM"}}, Mode: aihelper.ModeReadOnly}
 	if !reflect.DeepEqual(ai.req, wantReq) {
 		t.Fatalf("forwarded %+v", ai.req)

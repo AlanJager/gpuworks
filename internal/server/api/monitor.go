@@ -31,9 +31,10 @@ type MonitorService interface {
 	// Requests serves GET /monitor/deployments/{id}/requests and
 	// Distributions GET /monitor/distributions (monitorapi/requests.go).
 	Requests(ctx context.Context, id uint, q dto.MonitorRequestsQuery) (dto.MonitorRequests, error)
-	// LookupRequests serves GET /monitor/requests/lookup: requests by
-	// trace id or request id across deployments (monitorapi/lookup.go).
-	LookupRequests(ctx context.Context, q dto.MonitorRequestLookupQuery) (dto.MonitorRequestLookup, error)
+	// LookupRequests serves GET /monitor/requests/lookup: requests of the
+	// caller's tenant by trace id or request id across its deployments
+	// (monitorapi/lookup.go).
+	LookupRequests(ctx context.Context, tenant uint, q dto.MonitorRequestLookupQuery) (dto.MonitorRequestLookup, error)
 	Distributions(ctx context.Context, deploymentID uint, rng time.Duration) (dto.MonitorDistributions, error)
 	// Latency serves GET /monitor/deployments/{id}/latency
 	// (monitorapi/latency.go).
@@ -46,7 +47,9 @@ type MonitorService interface {
 	// settings and how many replicas it can serve from now, nil when not
 	// known (monitorapi/health.go).
 	Health(id uint, enabled bool, thresholdSec int, ready *int) dto.DeploymentHealth
-	Series(ctx context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, error)
+	// Series also names the control-plane members whose samples it lacks
+	// (ADR 0120 decision 4.2).
+	Series(ctx context.Context, metric, by, fn string, rng, step time.Duration) ([]dto.MonitorSeries, dto.Coverage, error)
 	// Metrics serves GET /monitor/metrics: the inference metric vocabulary
 	// (internal/inferencemetrics) as the stored series it defines.
 	Metrics() []dto.MonitorMetricSeries
@@ -291,7 +294,7 @@ func (a *apiHandlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, dto.NewList([]dto.MonitorSeries{}))
 		return
 	}
-	out, err := svc.Series(r.Context(), metric, by, fn, rng, step)
+	out, cover, err := svc.Series(r.Context(), metric, by, fn, rng, step)
 	if err != nil {
 		if errors.Is(err, ErrMonitorSeriesTooLarge) {
 			writeProductError(w, http.StatusBadRequest, ErrorMonitorSeriesTooLarge, "series request too large", nil)
@@ -304,7 +307,7 @@ func (a *apiHandlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 		out = []dto.MonitorSeries{}
 	}
 	a.nameSeries(out)
-	writeJSON(w, http.StatusOK, dto.NewList(out))
+	writeJSON(w, http.StatusOK, MetricsSeries{List: dto.NewList(out), Coverage: cover})
 }
 
 // monitorMetrics serves GET /api/v1/monitor/metrics: the catalog of every

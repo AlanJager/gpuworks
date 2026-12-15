@@ -18,9 +18,17 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+// routeKey is what a request is routed by: its tenant and the served name
+// it asks for (ADR 0099 decision 4). A served name of another tenant does
+// not exist for the request.
+type routeKey struct {
+	tenant store.TenantID
+	name   string
+}
+
 type routeSnapshot struct {
 	builtAt  time.Time
-	byName   map[string][]*routeDeployment
+	byName   map[routeKey][]*routeDeployment
 	byID     map[uint]*routeDeployment
 	nodeUUID map[uint]string
 	// serving maps node UUID to its serving forwarder; absent nodes are only
@@ -53,6 +61,9 @@ type routeDeployment struct {
 	reading replyReading
 	// injectUsage: the engine is asked for usage on streamed requests.
 	injectUsage bool
+	// routes are the deployment's declared routes (custom_route.go),
+	// compiled once per rebuild from its catalog selection snapshot.
+	routes inferenceapi.RouteTable
 	// replicas counts the deployment's running replicas (an instance that
 	// serves; a multi-node follower is part of its leader's),
 	// prioritizedReplicas those of them in prioritized, and slottedReplicas
@@ -94,13 +105,13 @@ func newRouteTable(st plane.Source, networks Networks, hub Tunneler, log *slog.L
 		r.log = slog.Default()
 	}
 	if st == nil {
-		r.current.Store(&routeSnapshot{builtAt: time.Now(), byName: map[string][]*routeDeployment{}, nodeUUID: map[uint]string{}})
+		r.current.Store(&routeSnapshot{builtAt: time.Now(), byName: map[routeKey][]*routeDeployment{}, nodeUUID: map[uint]string{}})
 		return r
 	}
 	if snap, err := r.build(); err == nil {
 		r.current.Store(snap)
 	} else {
-		r.current.Store(&routeSnapshot{builtAt: time.Now(), byName: map[string][]*routeDeployment{}, nodeUUID: map[uint]string{}})
+		r.current.Store(&routeSnapshot{builtAt: time.Now(), byName: map[routeKey][]*routeDeployment{}, nodeUUID: map[uint]string{}})
 		r.log.Warn("build proxy route table", "err", err)
 	}
 	r.start()
@@ -306,7 +317,8 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 	}
 	routedAt, deps, insts, nodes, drivers := rows.Generation, rows.Deployments, rows.Instances, rows.NodeUUID, rows.NodeDriver
 	byDep := make(map[uint]*routeDeployment, len(deps))
-	byName := make(map[string][]*routeDeployment)
+	byName := make(map[routeKey][]*routeDeployment)
+	previous := r.current.Load()
 	for i := range deps {
 		d := &deps[i]
 		policy := deploy.NormalizeRoutingPolicy(d.RoutingPolicy)
@@ -316,9 +328,10 @@ func (r *routeTable) build() (*routeSnapshot, error) {
 			r.log.Warn("PD deployment not routed: placement cannot be read", "dep", d.ID, "err", err)
 			continue
 		}
-		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd}
+		rd := &routeDeployment{dep: d, id: d.ID, servedName: d.ServedName, nnodes: d.NNodes, policy: policy, nodes: nodes, drivers: drivers, pd: pd, routes: previous.routesFor(d)}
 		byDep[d.ID] = rd
-		byName[d.ServedName] = append(byName[d.ServedName], rd)
+		key := routeKey{tenant: d.TenantID, name: d.ServedName}
+		byName[key] = append(byName[key], rd)
 	}
 	pdRunning := map[uint][]store.Instance{}
 	running := map[string]bool{}
@@ -476,11 +489,11 @@ func (r *routeTable) deployment(id uint) *routeDeployment {
 	return s.byID[id]
 }
 
-// servedNames are the served names of the current snapshot that some
-// deployment allow accepts routes under, each once, in name order. A
+// servedNames are the served names of tenant in the current snapshot that
+// some deployment allow accepts routes under, each once, in name order. A
 // deployment the snapshot does not route (stopped, unreadable PD placement)
-// has none.
-func (r *routeTable) servedNames(allow func(deploymentID uint) bool) []string {
+// has none, and neither has another tenant's.
+func (r *routeTable) servedNames(tenant store.TenantID, allow func(deploymentID uint) bool) []string {
 	if r == nil {
 		return nil
 	}
@@ -489,13 +502,13 @@ func (r *routeTable) servedNames(allow func(deploymentID uint) bool) []string {
 		return nil
 	}
 	names := make([]string, 0, len(s.byName))
-	for name, deps := range s.byName {
-		if name == "" {
+	for key, deps := range s.byName {
+		if key.name == "" || key.tenant != tenant {
 			continue
 		}
 		for _, d := range deps {
 			if allow(d.id) {
-				names = append(names, name)
+				names = append(names, key.name)
 				break
 			}
 		}
@@ -504,21 +517,24 @@ func (r *routeTable) servedNames(allow func(deploymentID uint) bool) []string {
 	return names
 }
 
-func (r *routeTable) snapshot(name string) ([]*routeDeployment, bool) {
+// snapshot is tenant's deployments of served name in the current snapshot:
+// one map lookup by (tenant, name), so the request path compares one more
+// integer than before tenants (ADR 0099 decision 4).
+func (r *routeTable) snapshot(tenant store.TenantID, name string) ([]*routeDeployment, bool) {
 	s := r.current.Load()
 	if s == nil {
 		return nil, false
 	}
-	deps, ok := s.byName[name]
+	deps, ok := s.byName[routeKey{tenant: tenant, name: name}]
 	return deps, ok
 }
 
-func (r *routeTable) needsAffinity(name string) bool {
+func (r *routeTable) needsAffinity(tenant store.TenantID, name string) bool {
 	s := r.current.Load()
 	if s == nil {
 		return false
 	}
-	for _, deployment := range s.byName[name] {
+	for _, deployment := range s.byName[routeKey{tenant: tenant, name: name}] {
 		// A PD deployment always picks its prefill instance by prefix.
 		if deployment.policy == deploy.PrefixAffinity || deployment.pd != nil {
 			return true
@@ -531,4 +547,42 @@ func (r *routeTable) setOnInstanceChange(fn func(string)) {
 	r.callbackMu.Lock()
 	r.onInstanceChange = fn
 	r.callbackMu.Unlock()
+}
+
+// routesOf is the compiled routes of dep: the route snapshot's when it has
+// the deployment with the same catalog selection snapshot, else compiled
+// from the row (a deployment the snapshot does not have yet, found by the
+// selection's store fallback).
+func (p *Proxy) routesOf(dep *store.Deployment) inferenceapi.RouteTable {
+	if dep == nil {
+		return inferenceapi.RouteTable{}
+	}
+	var snap *routeSnapshot
+	if p.routes != nil {
+		snap = p.routes.current.Load()
+	}
+	return snap.routesFor(dep)
+}
+
+// deploymentRoutes compiles the routes of the API contract a deployment was
+// created with (its catalog selection snapshot). Routes are serving
+// behaviour, so a template edit reaches a deployment when the deployment
+// is updated, not before. A snapshot that names no routes is not decoded.
+func deploymentRoutes(dep *store.Deployment) inferenceapi.RouteTable {
+	if dep == nil {
+		return inferenceapi.RouteTable{}
+	}
+	return inferenceapi.CompileRoutes(inferenceapi.DeploymentRoutes(dep))
+}
+
+// routesFor is the compiled routes of d for a rebuild: the previous
+// snapshot's when its row carried the same catalog selection snapshot (a
+// comparison, not a search of the document), else compiled anew.
+func (s *routeSnapshot) routesFor(d *store.Deployment) inferenceapi.RouteTable {
+	if s != nil {
+		if rd := s.byID[d.ID]; rd != nil && rd.dep != nil && rd.dep.CatalogSelectionSnapshot == d.CatalogSelectionSnapshot {
+			return rd.routes
+		}
+	}
+	return deploymentRoutes(d)
 }

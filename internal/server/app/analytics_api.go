@@ -63,8 +63,8 @@ func (a *analyticsAPI) GPUTime(ctx context.Context, q api.AnalyticsQuery) (dto.G
 	return a.queries.GPUTime(ctx, analyticsQuery(q), q.DeploymentID)
 }
 
-func (a *analyticsAPI) KeyUsage(ctx context.Context) (dto.KeyUsageList, error) {
-	return a.queries.KeyUsage(ctx)
+func (a *analyticsAPI) KeyUsage(ctx context.Context, tenant store.TenantID) (dto.KeyUsageList, error) {
+	return a.queries.KeyUsage(ctx, tenant)
 }
 
 func retentionDTO(r store.DataRetention) dto.DataRetention {
@@ -131,7 +131,9 @@ func (a *analyticsAPI) RetentionStatus(ctx context.Context) (dto.DataRetentionSt
 	)
 	requests := dto.DataRetentionStore{Kind: "requests", File: "ux.db", FileBytes: fileSize(filepath.Join(a.dataDir, "ux.db"))}
 	if a.obs != nil && a.obs.UX() != nil {
-		if start, ok, err := a.obs.UX().EarliestDayMS(); err != nil {
+		// The earliest day any member keeps; a member that does not answer
+		// can only make it later.
+		if start, ok, _, err := a.obs.fan.EarliestRequestDay(ctx); err != nil {
 			return out, err
 		} else if ok {
 			requests.EarliestMS = &start

@@ -11,6 +11,7 @@ import { emptyLive, sameSubject, useAssistant, type AssistantSubject, type Assis
 import { IMAGE_TYPES, ImagePrepError, prepareImage } from "./images";
 import HeldChanges from "./HeldChanges";
 import PermissionModeSelect from "./PermissionModeSelect";
+import { useFollowLatest } from "./useFollowLatest";
 import type { Thread } from "./threads";
 
 const { Text } = Typography;
@@ -39,11 +40,13 @@ export default function AssistantPanel() {
   const [imageNote, setImageNote] = useState("");
   const [showThreads, setShowThreads] = useState(false);
   const fileInput = useRef<HTMLInputElement>(null);
+  const messages = useRef<HTMLDivElement>(null);
   const [picked, setPicked] = useState<AssistantSubject | null | undefined>(undefined);
   const streaming = turns.some((turn) => turn.answer.status === "streaming");
   // The subject a free question is about: the user's pick, else the page's first.
   const about = picked === undefined ? pageSubjects[0]?.subject : picked ?? undefined;
   const thread = turns[0];
+  const { behind, jumpToLatest, onScroll } = useFollowLatest(messages, showThreads ? null : turns, showThreads ? 0 : turns.length);
 
   // Other right-side drawers (a deployment's or node's detail) step aside
   // while the panel is open, so the answer and what it is about show side by
@@ -129,7 +132,8 @@ export default function AssistantPanel() {
         </Space>
       }
     >
-      <div style={{ flex: 1, overflowY: "auto", padding: 16 }}>
+      <div style={{ flex: 1, minHeight: 0, position: "relative", display: "flex", flexDirection: "column" }}>
+      <div ref={messages} onScroll={onScroll} data-testid="assistant-messages" style={{ flex: 1, overflowY: "auto", padding: 16 }}>
         {showThreads ? (
           <ThreadList
             threads={assistant.threads}
@@ -147,6 +151,14 @@ export default function AssistantPanel() {
         ) : (
           <PageTasks subjects={pageSubjects} />
         )}
+      </div>
+      {behind && (
+        <div className="pointer-events-none absolute inset-x-0 bottom-3 flex justify-end pr-4">
+          <ZButton variant="secondary" size="sm" leadingIcon={ConsoleIcon.chevronDown} className="pointer-events-auto shadow-md" onClick={jumpToLatest}>
+            {t("panel.jumpToLatest")}
+          </ZButton>
+        </div>
+      )}
       </div>
       <div style={{ borderTop: "1px solid rgba(0,0,0,0.06)", padding: 12 }} onDragOver={(e) => e.preventDefault()} onDrop={onDrop}>
         {!thread && pageSubjects.length > 0 && (

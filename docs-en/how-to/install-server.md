@@ -214,7 +214,7 @@ If no upgrade action is available on the page:
 
 ### Upgrade from the Command Line
 
-Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. Older installations with only `install.json` must also use the installed binary in that directory.
+Run these commands in the **actual installation directory** on the control plane host. For a systemd installation, first obtain group permissions as instructed in the summary. If the host has multiple installations, enter the directory of the one you want to upgrade. An installation from before v26.11.0, with `install.json` and no `server.yaml`, is refused by this release (`INSTALLATION_PREDATES_SERVER_YAML`, no file changed): first adopt it with the `gpuworks` binary of a v26.11 or v26.12 release package, `gpuworks install --dir <installation directory>`, then upgrade as below; see the [Configuration Reference](../reference/configuration.md).
 
 1. Check for a new version and verify the target installation and version:
 
@@ -324,12 +324,12 @@ For installation directories, permissions, interactive defaults, and backup file
 <details>
 <summary>Console upgrade verification, confirmation, and rollback mechanisms</summary>
 
-Online upgrades and uploaded release packages use the same procedure: extract the new binary and test-run `version`, then check support for `console-upgrade-protocol`. Versions that do not support confirming or rolling back their own startup are rejected.
+Online upgrades and uploaded release packages use the same procedure: extract the new binary and test-run `version`, then check support for `console-upgrade-protocol`. Versions that do not support confirming or rolling back their own startup are rejected. When the new version answers protocol 3 or later, the server also starts it once with its own start arguments before stopping the service, as a preflight: the new version reads its arguments and `server.yaml` and exits before taking the lock. A version that does not get that far (an argument it does not know, a configuration it refuses, an error while it initialises) is rejected with `SERVER_UPGRADE_START_PREFLIGHT_FAILED`; nothing is changed and the service keeps running.
 
 After verification passes, `VACUUM INTO` creates a database snapshot. The snapshot, `master.key`, `server.yaml`, and the current binary are written to `<dir>/backups/<release_id>-<timestamp>.tar.gz`. The process writes `<dir>/tmp/upgrade-pending.json`, replaces the binary, and exits, allowing the service manager to start the new version.
 
 - If the new version responds as healthy within 15 minutes, the upgrade is confirmed, an audit record is written, the marker is deleted, and the 3 most recent backups are retained.
-- After 3 consecutive failed starts or persistent unhealthiness, the database, master key, configuration, and old binary are restored on a subsequent startup.
+- After 3 consecutive failed starts or persistent unhealthiness, the database, master key, configuration, and old binary are restored on a subsequent startup. The new version counts a start at the very beginning, before it reads its configuration, so a start that fails while reading the configuration is also rolled back (when the marker was written by this version or later).
 - If the target version in the marker differs from the version actually started (for example, because another upgrade method replaced the binary), the marker is deleted. Startup attempts are not counted, and no rollback is triggered by that marker.
 
 The page waits only 5 minutes, less than the server's confirmation window. You must therefore still check the actual version and logs after a page timeout.
@@ -337,28 +337,53 @@ The page waits only 5 minutes, less than the server's confirmation window. You m
 </details>
 
 <!-- translation-source-sha256: a89c83a8453bfba3b21cd04a5227d8245022112493522ce7bb5f9fe3975812dd # Install and Upgrade the Control Plane -->
+
 <!-- translation-source-sha256: a01a622d0dbe44545ff49117231f8c0d2fc49023b36cae6feb804f705c1dd745 ## Prerequisites -->
+
 <!-- translation-source-sha256: 11939a84f84a3ba2459a11deede92420a868ba9a1423f80aadede6834a8c2b8b ## Replace an Existing Inference Platform -->
+
 <!-- translation-source-sha256: 283dc47b83caaed2e53e1f59eaa05167b5d26010ef41dc7efa0ccff61adb6b52 ## Installation -->
+
 <!-- translation-source-sha256: 12bcfa5b5c193c7f7a2c9fb2dad9eaaeab7b5a6be8f5f7ccdb2e83c240e51887 ### One-Line Install -->
+
 <!-- translation-source-sha256: 41f79ec2b33e0d0f2fa6eeb2fb550c54ad397b10582ce1b60fe780426a701bf4 ### Manual Install -->
+
 <!-- translation-source-sha256: d2cda12b1d76135579588852433052bfce4bdac24532d83f0d1c2943cb66868e ## Verification and First Login -->
+
 <!-- translation-source-sha256: 6393b5a804719e75a13b7443adf9b3fbf4f3e0bd2b98ad9ca3c67134cdec8d43 ## Systemd and Nohup -->
+
 <!-- translation-source-sha256: eafeba993adcf7701cedad19ca2abcb9dada22292e0eed53e1db67973bf6c1b6 ### macOS -->
+
 <!-- translation-source-sha256: c97682124ab89acbddb710b0448f1c03814183a7741105ec77bdf4820253aa96 ### Run in a Container -->
+
 <!-- translation-source-sha256: 2360d32dd8f521ff766e4d927a35da1f77f2af59ade49dbad497994e6454a428 ## Run Install Again -->
+
 <!-- translation-source-sha256: 4aaa59286e4f9c6e414bc95811809390476d8017c486979892599b99f2d13a05 ## Upgrade -->
+
 <!-- translation-source-sha256: a7de64a2b3279a0b066ac3ea4f27f02788e4b6a047804607371f157e745ed392 ### Upgrade in the Console -->
-<!-- translation-source-sha256: 32e951f48cb69dce2b52d344d6baa4cf5152d343b4ff1331abfaaabf50c64483 ### Upgrade from the Command Line -->
+
+<!-- translation-source-sha256: 75130e53015a0e4a5313b84185c132ebabea2d5914a37dd402490e7f9258eeb0 ### Upgrade from the Command Line -->
+
 <!-- translation-source-sha256: 69e5b33511d86c750d9263b1f02898b2b1fd8aec17d0c17e732b720d9ca800b4 ### Offline Upgrade -->
+
 <!-- translation-source-sha256: e8fc994ce278f3448289dcbadecc2bb3150f01003a8db3cd734225ec4b03d906 ## Uninstall -->
+
 <!-- translation-source-sha256: 72793c5ddfa604d466bc8ac89835403022d0f3a9720601170b73a9402c13bcd4 ## Troubleshooting -->
-<!-- translation-source-sha256: b6e9847e8d2812c82ef360f61834a9ba68b38412111a02250f61219795f8bb6c ## Additional Details -->
+
+<!-- translation-source-sha256: 19d2a7f00a841c12843d2759b133ef953e561b8aa54e04b93dee6b318d82ff60 ## Additional Details -->
+
 <!-- translation-localized-code-block: 5846ca9eedd24f71306cab5c0c641ac91d93017a204a10590d0da44869aca60c d30b290861df40db339879702ea834f9a0133c1811b5c3e1b4315db3810ae76b Translate the editorial arrow annotation for the password prompt; actual CLI prompt text unchanged. -->
+
 <!-- translation-localized-code-block: 5e39ad4e967ab522280dcf50bf738ec0bda0ead57e8cc62bfb507186fc142032 3b97e82a02b8ad42b870dad3ff601553828968e7146d828efc110fde90a6eea5 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
 <!-- translation-localized-code-block: a2a7d849742d4bc1b49eee629e9d586337d74603ea8592f6d24f2d3add8c1044 a51c2a29d1d5cfacb1af2136ca8e39aa3fcad8ea6674d3de2abc2c7c8f624e7b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
 <!-- translation-localized-code-block: f0b38b5e68e138a05b5cbd313cf1014cb6614ad9ef5469dfa703fcdd1cc9155f 0d3b3889d02db3ff61a19c7ca7ad3712d1bb6010a6416388d4488fee5cbd52bf Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: 065bb64e923f37496561b5ef8420b692b7d61b90d1fd7c1d642b2dc252b829ef 47722574ed1a0f86b771369b5e2cc33be3416bdbae43abc3f6493e06a142d86e Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: dd7dcfa87a47cb4e7eb1762482c6a41e9622441dd96fe931d82eb60234fcb76d 55149b6b9b5b3f803f1cb0340e7fc5c2a9fba5bef9e13d94db5fcd8716475a55 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: 5d9d6a97de49d41542d0693348156b71b71f4aac3570a2edcb13c74d522ee646 d224002af04a37e1c10bfbe1d9a27e3f7c4ca840be60632da8f7618625d16438 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+
 <!-- translation-localized-code-block: d7ad60dbe1d54b38ab45eb37338d3402b04c9ec20d64909b986fe2c8c81370d7 0babf541726d9ba15196366f47ba5af457f2d3b0e96681b5db9bbcf8707c49e7 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

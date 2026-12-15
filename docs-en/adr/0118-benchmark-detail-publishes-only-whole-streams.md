@@ -97,9 +97,15 @@ Point aggregates, count accounting and long-tail evidence are in the point row, 
 - `docs/how-to/benchmark.md` describes `incomplete` and the warning code; the download row of `docs/reference/api.md` states the 404.
 
 <!-- translation-source-sha256: 161942fda8faacab17681f74c85e4dca071496ab638cb56e4a81446ec8c5d65b # ADR 0118: Benchmark Detail Is Staged First and Published Only as a Whole Stream; Missing Chunks Are Reported as Incomplete -->
+
 <!-- translation-source-sha256: 44c971a6305fcf0d56796a5e30862fad6a68795467d219da376f05313e1cbbe7 ## Background -->
+
 <!-- translation-source-sha256: 6bfed5413b1694b1577ab3dda25286aec26937aa7518d666bae6b548899bca88 ## Decision -->
+
 <!-- translation-source-sha256: d0cf5e6b8e00bcc6e1150ec4850a4b548809d187c437c368bb1b8e91ce6a02ae ## What This ADR Does Not Do -->
+
 <!-- translation-source-sha256: c3a14fe8800bb4af58c0ba5727fbdda8c07f51ca717dee5ffb86511759a01b3e ## Trade-offs -->
+
 <!-- translation-source-sha256: f210310bc41aa619d239b7cf5c14f3e61e1eb622ba2545d1ff0149781d29b4af ## Verification -->
+
 <!-- translation-source-sha256: 034c1eff4c00c4a28173c8690cbc97c1df0504a5543df25ee66e79e22fe9fd10 ## Consequences -->

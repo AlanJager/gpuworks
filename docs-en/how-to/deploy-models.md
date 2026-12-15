@@ -43,9 +43,11 @@ If the form displays **This deployment will expose no inference API**, first set
 1. Enter common parameters in **Quick Deploy**, or switch to **Expert Deploy** for all parameters. Both views share the same draft; switching does not reset environment variables, mounts, or manual commands. Unchanged controls use defaults. Enter flags outside the dictionary as custom arguments. For the difference between **Unset** and **Clear**, and how conflicts are handled, see [Deployment Launch Configuration Semantics](../explanation/launch-config.md#未设置与清除).
 2. Confirm the runtime image. You can enter a private or specialized image address directly without first registering it in the image catalog. Changing the image preserves the current parameters and launch mode. By default, the engine generates the command; you can also explicitly select the image entrypoint or a manual command. For the differences, see [Command Modes](../explanation/launch-config.md#命令模式的三档). A manual command must state `--port ${GPUWORKS_API_PORT}`; for the platform variables it can use and an example, see [Ports and Platform Variables in a Manual Command](../explanation/launch-config.md#手工命令的端口与平台变量). A notice appears when image compatibility is unknown; known resource and placement conflicts still need to be resolved.
 3. Confirm the weight provider (Hugging Face or ModelScope) and the **Save to** storage. [Pull Settings](configure-pull-settings.md) determine the actual download addresses and peer copying for models and images. If automatic scheduling has not selected a node, the page indicates that acquisition happens after scheduling. Once nodes are specified, review the acquisition estimate for each node. For storage restrictions, see [Select Storage at Deployment](storages.md#部署时选存储).
-4. Set **Health check** and the timeout threshold as needed. Health checks are enabled by default for new deployments that support chat, text completion, embedding, or System One decision APIs. The default threshold is 60 seconds, configurable from 1–600 seconds.
+4. Set **Health check** and the timeout threshold as needed. Health checks are enabled by default for new deployments that support chat, text completion, embedding, reranking, or System One decision APIs. The default threshold is 60 seconds, configurable from 1–600 seconds.
 
-Health checks send a minimal request through the gateway every minute: chat or completion input of “1” with only 1 generated token, embedding input of “1”, or one yes/no question about the state “1” for a decision API. A deployment whose last check came while no replica was ready is checked again within about 10 seconds of a replica becoming ready, without waiting for the next minute. Checks do not restart or remove replicas and are excluded from the gateway's request, token, and latency statistics. The engine's own metrics may still include these requests.
+Health checks send one minimal request through the gateway every minute. Chat and text completion use “1” with a one-token limit. Embeddings use “1”. Reranking pairs the query “1” with one document containing “1”. A decision request asks one yes/no question about the state “1”. When a model offers both chat and reranking, the health check uses reranking.
+
+A deployment whose last check came while no replica was ready is checked again within about 10 seconds of a replica becoming ready, without waiting for the next minute. Checks do not restart or remove replicas and are excluded from the gateway's request, token, and latency statistics. The engine's own metrics may still include these requests.
 
 Check results mean the following:
 
@@ -145,12 +147,21 @@ If submission fails, the error appears on the page with one of the following sta
 | `NODE_REQUIREMENTS_UNMET` | The selected node does not satisfy the deployment's node requirements (labels, vendor, and so on). Select a matching node or adjust the requirements |
 
 <!-- translation-source-sha256: 77ce487427a40545d777f3aaf4965af1b1c557f8f125b6109822e601cdd82914 # Deploy Models and Understand Scheduling Results -->
+
 <!-- translation-source-sha256: 6cfa09824c0d3b553216504929fd6587e9bdeca2c4bf9c0ef6bd66feab35e307 ## Steps -->
+
 <!-- translation-source-sha256: 21cd53b635c29d6251f732378ddd0e8a6a7856b64ab44a9cf3eb8fbb22639351 ### Select a Model and Runtime Scheme -->
+
 <!-- translation-source-sha256: d43c43ea3502d5ba7102dd532ca69e4ea51484a67c75e632520476bdbb1f21bf ### Select a Deployment Shape and Nodes -->
-<!-- translation-source-sha256: c960f19cba8cccd68f837ef5f7d531d45d9909fe410e414ab035cf9631035a57 ### Confirm the Launch Configuration, Image, and Weights -->
+
+<!-- translation-source-sha256: 6ec5a03b110ea54920274f3001eef660a62864968d14b34b645ad71f9c5d747f ### Confirm the Launch Configuration, Image, and Weights -->
+
 <!-- translation-source-sha256: 1637f5fe2ef338110d48b27e727afc5590c0d787a0194a27f7e3dc63c23f02ee ### Evaluate and Deploy -->
+
 <!-- translation-source-sha256: 5685f0f7aeb97b6ab7f8096c55bc54fc8edde9e56b1cacd8caa914f0f8aebca2 ## Adjust After Deployment -->
+
 <!-- translation-source-sha256: 1a4e1afd2c69c68470bf769500786511b52a9df9f4da82ad578cdb98a0acaaa7 ## Multiple Deployments for the Same Model Name -->
+
 <!-- translation-source-sha256: 5963673547ae5ea82c8ada770ad6eefa882495b28a11a44f1cbb2b75ebb12590 ## Common Issues -->
+
 <!-- translation-localized-code-block: 3f7bcea4babb3aa89f5841e7e49c5ec9ed2447d48c4ddd7fc3ec19b3540848b3 ec505cd5af4bae19eef698a2786536dfd7864a08dbf0655c03da288a7a89e580 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

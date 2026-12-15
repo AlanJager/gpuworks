@@ -50,6 +50,15 @@ var materialManifestRefusalCodes = map[materialManifestRefusal]string{
 // are gone is a lost copy, never this.
 var errMaterialNeverReceived = errors.New("material was never received by this member")
 
+// errMaterialIndexPending marks a check that found a file's bytes at their
+// canonical path with no index row for them. The receiver writes the bytes
+// and then records the row, so a transfer still running looks like this, as
+// does one cut between the two writes; the sender's next transfer of the
+// file records the row. Only a join's wait reads it as waiting for
+// replication (ADR 0095 decision 17); everywhere else it stays the answer it
+// was, under the same text.
+var errMaterialIndexPending = errors.New("material replica index is missing an expected digest")
+
 // materialNeverReceived reports whether every cause of err is material this
 // member never received.
 func materialNeverReceived(err error) bool {

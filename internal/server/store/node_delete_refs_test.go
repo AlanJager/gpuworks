@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -27,25 +28,17 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 	distributed, _ := st.CreateDeployment(&Deployment{Name: "distributed", ServedName: "distributed", NodeID: other.ID, NodeIDs: jsonUintList(other.ID, node.ID), State: DeployStopped})
 	elsewhere, _ := st.CreateDeployment(&Deployment{Name: "elsewhere", ServedName: "elsewhere", NodeID: other.ID, NodeIDs: jsonUintList(other.ID), State: DeployActive})
 
-	refusal := func(err error) *NodeReferenceError {
+	refusal := func(err error) *InUseError {
 		t.Helper()
-		var refused *NodeReferenceError
-		if !errors.As(err, &refused) || !errors.Is(err, ErrReferenced) {
-			t.Fatalf("err = %v, want a *NodeReferenceError", err)
+		if !errors.Is(err, ErrReferenced) {
+			t.Fatalf("err = %v, want ErrReferenced", err)
 		}
-		return refused
-	}
-	ids := func(refs []DeploymentReference) []uint {
-		out := make([]uint, len(refs))
-		for i, ref := range refs {
-			out[i] = ref.ID
-		}
-		return out
+		return inUseOf(t, err, "NODE_IN_USE")
 	}
 
 	refused := refusal(st.DeleteNode(node.UUID))
-	if got := ids(refused.Deployments); len(got) != 2 || got[0] != pinned.ID || got[1] != distributed.ID || !refused.AllIdle() {
-		t.Fatalf("refusal = %+v, want the two stopped deployments that name the node, all idle", refused.Deployments)
+	if got := referrerIDs(refused, "deployment"); len(got) != 2 || got[0] != pinned.ID || got[1] != distributed.ID || !deletableWith(refused) {
+		t.Fatalf("refusal = %+v, want the two stopped deployments that name the node, all idle", refused.Referrers)
 	}
 
 	// An instance of a deployment that does not name the node still keeps
@@ -57,13 +50,14 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 	if _, err := st.CreateInstance(&Instance{UUID: "distributed-1", DeploymentID: distributed.ID, NodeID: other.ID, State: "stopped"}); err != nil {
 		t.Fatal(err)
 	}
-	_, err = st.DeleteNodeAndDeployments(node.UUID, true)
+	_, err = st.DeleteNodeAndDeployments(node.UUID, true, PlatformProcess)
 	refused = refusal(err)
-	if got := ids(refused.Deployments); len(got) != 3 || refused.AllIdle() {
-		t.Fatalf("refusal = %+v, want three deployments, not all idle", refused.Deployments)
+	if got := referrerIDs(refused, "deployment"); len(got) != 3 || deletableWith(refused) {
+		t.Fatalf("refusal = %+v, want three deployments, not all idle", refused.Referrers)
 	}
-	for _, ref := range refused.Deployments {
-		if ref.ID == distributed.ID && ref.Instances != 1 || ref.ID == elsewhere.ID && (ref.Instances != 1 || ref.State != DeployActive) {
+	group, _ := refused.Group("deployment")
+	for _, ref := range group.Items {
+		if ref.ID == distributed.ID && ref.Instances != 1 || ref.ID == elsewhere.ID && (ref.Instances != 1 || ref.State != string(DeployActive)) {
 			t.Fatalf("reference %+v miscounted", ref)
 		}
 	}
@@ -81,7 +75,7 @@ func TestDeletingANodeListsTheDeploymentsThatUseIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	deleted, err := st.DeleteNodeAndDeployments(node.UUID, true)
+	deleted, err := st.DeleteNodeAndDeployments(node.UUID, true, PlatformProcess)
 	if err != nil || len(deleted) != 2 {
 		t.Fatalf("delete with the stopped deployments = %+v, %v", deleted, err)
 	}
@@ -110,8 +104,8 @@ func TestAnUnreadableNodeListKeepsTheNode(t *testing.T) {
 		t.Fatal(err)
 	}
 	broken, _ := st.CreateDeployment(&Deployment{Name: "broken", ServedName: "broken", NodeIDs: "{not json", State: DeployStopped})
-	var refused *NodeReferenceError
-	if err := st.DeleteNode(node.UUID); !errors.As(err, &refused) || len(refused.Deployments) != 1 || refused.Deployments[0].ID != broken.ID {
+	var refused *InUseError
+	if err := st.DeleteNode(node.UUID); !errors.As(err, &refused) || !slices.Equal(referrerIDs(refused, "deployment"), []uint{broken.ID}) {
 		t.Fatalf("err = %v, want the deployment with the unreadable list named", err)
 	}
 }
@@ -158,13 +152,13 @@ func TestADeadNodesLeavingRowsDoNotKeepItsStoppedDeployment(t *testing.T) {
 	if _, err := st.CreateInstance(&Instance{UUID: "elsewhere-removing", DeploymentID: dep.ID, NodeID: other.ID, State: "removing"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.DeleteNodeAndDeployments(dead.UUID, true); err == nil {
+	if _, err := st.DeleteNodeAndDeployments(dead.UUID, true, PlatformProcess); err == nil {
 		t.Fatal("a deployment still tearing down on another node went with the node")
 	}
 	if err := st.DeleteInstance("elsewhere-removing"); err != nil {
 		t.Fatal(err)
 	}
-	deleted, err := st.DeleteNodeAndDeployments(dead.UUID, true)
+	deleted, err := st.DeleteNodeAndDeployments(dead.UUID, true, PlatformProcess)
 	if err != nil || len(deleted) != 1 || deleted[0].ID != dep.ID {
 		t.Fatalf("delete = %+v, %v", deleted, err)
 	}

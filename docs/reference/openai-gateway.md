@@ -15,11 +15,11 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 这条规则覆盖全部 `/v1` 路由，包括 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches`、`/v1/tokenize` 与 `/v1/detokenize`。401 的码按入口不同：网关路由返回 `INVALID_API_KEY`（`type` 为 `authentication_error`，见[错误](#错误)），Files 与 Batches 返回 OpenAI 格式的 `invalid_api_key`。
 
-key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。只有带了完整、正确 key 的请求才会得到这个码；key 不对时仍是 401。Files 与 Batches 还按 key 所属账号检查路由的动作：扩展推的动作收紧不放行时回 403 `ACTION_NOT_ALLOWED`（`params.action` 为 `batches.read` 或 `batches.submit`，见 [API 参考的路由的动作](api.md#路由的动作)）。
+key 本身有效、但它所属的账号已被停用时，返回 403 而不是 401：网关路由的码是 `USER_DISABLED`（`type` 为 `permission_error`），Files 与 Batches 是 `user_disabled`。key 不用换，由管理员重新启用账号后照常可用（见 [API 参考的账号](api.md#accounts账号与外部身份)）。key 所属的账号的租户已停用时同样是 403：网关路由的码是 `TENANT_DISABLED`，Files 与 Batches 是 `tenant_disabled`，平台管理员重新启用租户后照常可用（见 [API 参考的停用与启用租户](api.md#停用与启用租户)）；集群里经别的成员写的停用在一分钟之内到达。只有带了完整、正确 key 的请求才会得到这些码；key 不对时仍是 401。Files 与 Batches 还按 key 所属账号检查路由的动作：扩展推的动作收紧不放行时回 403 `ACTION_NOT_ALLOWED`（`params.action` 为 `batches.read` 或 `batches.submit`，见 [API 参考的路由的动作](api.md#路由的动作)）。
 
 带了 key、但 server 此刻读不到 key 的记录（例如控制面数据库正在换 leader）时，不能判断 key 是否有效，不返回 401，而是返回 503，带 `Retry-After: 2`：网关路由的码是 `SERVICE_UNAVAILABLE`，Files 与 Batches 是 `service_unavailable`。key 不用换，稍后重发即可；原因记在 server 日志里（`proxy could not check the API key`，同一段故障约 10 秒记一行）。
 
-`GET /v1/models` 列出网关此刻能路由的服务名（来自网关按事件更新的路由表，不读数据库）：只含活跃部署，每个服务名一次，按名字排序；带范围的 key 只看到它能调用的部署的服务名。刚创建或刚停止的部署在路由表重建后出现或消失：部署事件后最多约 0.5 秒，没有事件时也每 2 秒刷新一次。
+`GET /v1/models` 列出网关此刻能路由的服务名（来自网关按事件更新的路由表，不读数据库）：只含活跃部署，每个服务名一次，按名字排序；只有 key 所在租户的部署（不带 key 的匿名访问是默认租户），带范围的 key 只看到它能调用的部署的服务名。请求同样只路由到 key 所在租户的部署：别的租户的服务名对这把 key 不存在。刚创建或刚停止的部署在路由表重建后出现或消失：部署事件后最多约 0.5 秒，没有事件时也每 2 秒刷新一次。
 
 ## 支持的操作
 
@@ -41,9 +41,30 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 每个档位（spec）的 API contract（接口契约）声明该部署可用的操作和 endpoint（接口路径）。两个入口的检查范围不同：
 
 - 控制台试验场（`/api/v1/playground/v1/*`）按 contract 限定，不在其中的路径返回 404。例外是[分词](#分词tokenize)的 `/v1/tokenize`、`/v1/detokenize`：它们不属于 contract，试验场与公网 `/v1` 一样提供（server 发压的评测经试验场取引擎的分词器）。
-- 公网 `/v1` 不做 contract 检查，只按 `model` 选副本并转发；引擎不支持的路径由引擎自己返回（通常是 404）。
+- 公网 `/v1` 不做 contract 检查，只按 `model` 选副本并转发；引擎不支持的路径由引擎自己返回（通常是 404）。命中 callable 模板声明的路由时，按路由改写上游路径，见[部署地址](#部署地址)。
 
 视频异步任务还提供 `GET /v1/videos/{id}`、`GET /v1/videos/{id}/content` 和 `DELETE /v1/videos/{id}`。
+
+## 部署地址
+
+除共享的 `/v1`，每个部署还有一个按路径寻址的地址：`/serve/<服务名>/<路径>`（[ADR 0139](../adr/0139-template-declared-routes-and-deployment-address.md)）。路径的第二段就是部署的服务名，网关据此选部署，请求不需要再带模型名；服务名里有 `/` 时写成 `%2F`（`/serve/Qwen%2FQwen3-8B/v1/chat/completions`）。
+
+- 部署地址下可以调用 `/v1/...`，处理与共享地址完全一样，相当于给每个部署一个独立的 OpenAI base URL（`base_url = http://<server>/serve/<服务名>/v1`）。其中 `/v1/models`、`/v1/key`、`/v1/files`、`/v1/batches` 是平台自己的接口，在部署地址下也由平台应答（与 `/v1` 相同），不转给引擎。
+- 部署地址下还可以调用 callable 模板在 [`api.routes`](inference-catalog-spec.md#apiroutescallable-引擎的自带接口) 里声明的自带接口，路径与原服务一致：`POST /serve/bianque/api/v4/bianque-inference`。`path` 在 `/v1/` 下的路由，在共享地址上也可用，这时按模型名（`X-GPUWorks-Model` 头或 `?model=`）选部署。
+- 声明路由上的请求按原样转发：网关不读也不改请求体和回复（`model`、`priority`、`kv_transfer_params` 等字段原样送达，服务自己的 4xx/5xx 错误也原样返回），照常选副本、在拿到上游响应前重试、记账、留请求记录，token 用量记为未知。为了能重试，请求体会先缓存（受请求体上限约束，见[配置](configuration.md)），不是边收边转。
+- 路径不存在或方法不对的请求，在选副本、唤醒休眠部署之前就被拒绝。
+- 认证、租户与 key 的部署范围与 `/v1` 相同。
+
+部署地址的错误：
+
+| 情形 | 状态码 | 码 |
+|---|---|---|
+| `/serve/` 后没有服务名，或服务名后没有路径 | 404 | `ROUTE_NOT_FOUND` |
+| 服务名在 key 所在租户里不存在 | 404 | `MODEL_NOT_FOUND` |
+| 路径既不在 `/v1/` 下，也不是部署声明的路由 | 404 | `MODEL_ROUTE_NOT_EXPOSED` |
+| 路由不接受该方法 | 405，带 `Allow` 头 | `METHOD_NOT_ALLOWED` |
+
+`/serve/` 与 `/v1` 一样属于网关功能：按功能分开监听时，它只在网关地址上应答（见[配置](configuration.md)的 `listen.gateway`）。
 
 ## 副本选择与重试
 
@@ -269,7 +290,8 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|---|---|---|
 | `INVALID_API_KEY` | 401 | `authentication_error` | — | 缺少 API key 或 key 无效 |
 | `USER_DISABLED` | 403 | `permission_error` | — | key 有效，但它所属的账号已停用；管理员重新启用后照常可用 |
-| `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`） |
+| `TENANT_DISABLED` | 403 | `permission_error` | — | key 有效，但它所属的账号的租户已停用；平台管理员重新启用租户后照常可用 |
+| `MODEL_ACCESS_DENIED` | 403 | `permission_error` | `model` | 这个 API key 无权调用该模型（`params.model`）：key 所在租户的部署提供它，但都在 key 的范围之外 |
 | `MODEL_REQUIRED` | 400 | `invalid_request_error` | `model` | 请求没有指定 `model` |
 | `PRIORITY_CLASS_UNKNOWN` | 400 | `invalid_request_error` | — | 请求头 `params.header`（`X-GPUWorks-Priority-Class`）里的名称不是任何优先级类；令牌的每种策略都拒绝，不转发、不唤醒休眠的部署 |
 | `REQUEST_BODY_INVALID` | 400 | `invalid_request_error` | — | 请求体无法读取（如 multipart 缺 boundary、不是 JSON 对象），`params.detail` 说明原因 |
@@ -277,7 +299,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `METHOD_NOT_ALLOWED` | 405 | `invalid_request_error` | — | 该路由只接受 `params.method`（如 `GET /v1/tokenize`），响应带 `Allow` |
 | `CHAT_INPUT_UNREADABLE` | 400 | `invalid_request_error` | `messages` | 无法校验对话输入的媒体类型 |
 | `MODEL_INPUT_MODALITY_UNSUPPORTED` | 400 | `invalid_request_error` | `messages` | 模型不接受这种输入（`params.modality`、`params.supported`） |
-| `MODEL_NOT_FOUND` | 404 | `not_found_error` | `model` | 没有部署提供该模型名 |
+| `MODEL_NOT_FOUND` | 404 | `not_found_error` | `model` | key 所在租户没有部署提供该模型名（别的租户的部署不算） |
 | `MODEL_ROUTE_NOT_EXPOSED` | 404 | `not_found_error` | — | 部署的 contract 不提供该路由（试验场） |
 | `TOKENIZE_DISABLED` | 404 | `not_found_error` | — | 部署关闭了分词转发 |
 | `ROUTE_NOT_FOUND` | 404 | `not_found_error` | — | 这个监听地址不提供 `/v1`（只开了控制台或 agent 功能） |
@@ -295,6 +317,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | 多机部署的 rank 0 所在节点离线 |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | PD 部署的放置信息无法读取 |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | 没有 prefill 实例能接收请求（`params.reason`），带 `Retry-After: 2` |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | PD 部署有 prefill 实例能接收请求（运行中、未休眠、所在节点已连接，且不在两种排空之中：放置里已没有它的单元、等待移除的排空，以及休眠前网关的排空），而 decode 单元都已用完重试次数、没有实例：不会再有 decode 实例启动，查看该部署的 decode 实例并重试。decode 实例还没创建（如节点仍在接收模型）、处在两次重试之间或正在启动时回 `MODEL_NOT_READY`，在休眠或唤醒中回 `MODEL_ASLEEP`。有多个 prefill 实例时，只要有一个能接收请求就按上面判断，其余的离线不影响；没有 prefill 实例在已连接的节点上时回 `MODEL_NODE_OFFLINE`；唯一的 prefill 实例在排空时回 `MODEL_NOT_READY` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | 等待唤醒期间客户端断开 |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | server 正在停止，带 `Retry-After: 10`，重发即可 |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | 请求带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；key 可能有效，带 `Retry-After: 2`，重发即可，见[认证](#认证) |
@@ -321,6 +344,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 |---|---|
 | 401 `INVALID_API_KEY` | 先检查 `Authorization: Bearer <key>`。完全不带 key 时，确认是否真的需要匿名访问（见[认证](#认证)）；`/v1` 默认拒绝一切不带 key 的请求 |
 | 403 `USER_DISABLED` | key 所属的账号已停用；请管理员在账号管理里重新启用，key 不用换 |
+| 403 `TENANT_DISABLED` | key 所属的账号的租户已停用；请平台管理员在租户页重新启用，key 不用换 |
 | 404 `MODEL_NOT_FOUND` / `MODEL_ROUTE_NOT_EXPOSED` | 检查 `model` 名称；试验场还要看 contract |
 | 503 | 按 `code` 看[错误](#错误)：睡眠、启动中、节点离线或数据通道重连 |
 | 502 `UPSTREAM_UNAVAILABLE` | 查看 tunnel 和引擎日志 |

@@ -18,6 +18,7 @@ import { DeploymentPreparation } from "./DeploymentPreparation";
 import DeploymentInfoField, { DeploymentInfoList } from "./DeploymentInfoField";
 import DeploymentPdPanel from "./DeploymentPdPanel";
 import { OutdatedConfigAlert, ReplicaRetryAlert } from "./DeploymentLifecycleActions";
+import { ImageSourcesOutdatedAlert } from "./DeploymentImageSourcesAlert";
 import DeploymentSchedulingPolicy from "./DeploymentSchedulingPolicy";
 import SleepControls from "./DeploymentSleepControls";
 import PlacementModeControl from "./DeploymentPlacementMode";
@@ -112,6 +113,7 @@ function DeploymentServiceFields({ dep, onChanged, routingPolicies, routingOptio
           </span>
           {!dep.pd && <ReplicaRetryAlert dep={dep} onChanged={onChanged} />}
           <OutdatedConfigAlert dep={dep} onChanged={onChanged} />
+          <ImageSourcesOutdatedAlert dep={dep} onChanged={onChanged} />
         </div>
       </DeploymentInfoField>
       {!dep.pd && (

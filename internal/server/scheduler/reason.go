@@ -299,6 +299,9 @@ func TargetLaunchRefusal(err error) (*Reason, bool) {
 		reason := Reason{Code: ReasonAcceleratorDeviceSelectionRequired, Params: product.Params()}
 		return &reason, true
 	}
+	if product.Code() == messages.ErrorDGPUQuotaImageUnsupported {
+		return &Reason{Code: ReasonDGPUQuotaImageUnsupported, Params: product.Params()}, true
+	}
 	if product.Code() != messages.ErrorAcceleratorFeatureUnsupported {
 		return nil, false
 	}

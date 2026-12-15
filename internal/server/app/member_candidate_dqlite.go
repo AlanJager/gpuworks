@@ -77,6 +77,18 @@ func (a *App) CandidateMemberReady(ctx context.Context) (bool, error) {
 	if bundle == nil {
 		return ownEnrollmentVerdict(ctx, key, cause)
 	}
+	// A member whose data a restore superseded stays refused; one that is
+	// not yet asks the other members once it has read the membership
+	// (docs/adr/0137-membership-and-cluster-generation.md).
+	if watch := a.generationWatch(); watch != nil {
+		if err := watch.Err(); err != nil {
+			recordCandidateProofStage(ctx, proofStageDataSuperseded, err)
+			return false, err
+		}
+		ctx = withClusterGenerationRound(ctx, func(ctx context.Context, members []store.ClusterTransportMember, self uint64) error {
+			return a.askClusterGeneration(ctx, bundle, watch, members, self)
+		})
+	}
 	// Membership is established by the material checker against a fresh live
 	// snapshot. The route supplies only the local member ID, never authority.
 	ready, err := checkJoinedStoreMaterialReadiness(ctx, a.store, bundle, memberID, a.cfg, a.log)

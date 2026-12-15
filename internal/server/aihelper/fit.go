@@ -40,6 +40,10 @@ type AskRequest struct {
 	// Confirmed are the held changes the asker confirmed: made first, their
 	// results handed to the model with Question.
 	Confirmed []Action
+	// Tenant is the asking user's tenant. The deployment or instance the
+	// request names is read in it before its seed is gathered, so another
+	// tenant's reads as missing (ADR 0099 decision 6).
+	Tenant uint
 }
 
 // TaskSubjectSet reports whether the request names the subject its task

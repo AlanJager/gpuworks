@@ -33,12 +33,15 @@ func (nvidiaLogicalBackend) Profiles() []PartitionProfile { return nil }
 // Ti 10de:1e04 class 0x0300 and Quadro RTX 8000 10de:1e78 class 0x0302, both
 // bound to nvidia.
 var nvidiaVendor = vendorSpec{
-	id:           VendorNVIDIA,
-	brand:        "NVIDIA",
-	frameworks:   []string{"cuda"},
-	named:        contains("nvidia", "cuda"),
-	precedence:   20,
-	namePrefixes: []string{"nvidia"},
+	id:                 VendorNVIDIA,
+	brand:              "NVIDIA",
+	frameworks:         []string{"cuda"},
+	named:              contains("nvidia", "cuda"),
+	precedence:         20,
+	namePrefixes:       []string{"nvidia"},
+	displaySubBrands:   []string{"geforce", "quadro", "tesla"},
+	modelNameHint:      matchesPattern(`(?i)(?:^|[^a-z0-9])(?:rtx|gtx|quadro|tesla|geforce|(?:h100|h200|h800|h20|a100|a800|l40|l20|b200|b300|b400|gb200|gb300|gb10)[a-z]?)(?:[^a-z0-9]|$)`),
+	templateMatchField: "cc",
 
 	tool:           "nvidia-smi",
 	detectCommand:  "nvidia-smi",
@@ -78,5 +81,17 @@ var nvidiaVendor = vendorSpec{
 	},
 	healthGuide: func(card HealthCard, target string, evidence []HealthField) (HealthGuide, bool) {
 		return nvidiaHealthGuide(card.Code, target, evidence)
+	},
+	// The NVIDIA Container Toolkit's selection and its gated devices: GDS,
+	// MOFED, NVSwitch and GDRCopy only on "enabled"; IMEX channels by list,
+	// none on "void" (nvidia-container-toolkit internal/modifier/gated.go,
+	// internal/config/image/cuda_image.go).
+	runtimeEnv: []RuntimeEnv{
+		{Key: EnvNVIDIAVisibleDevices, Class: RuntimeEnvCardSelection},
+		{Key: "NVIDIA_GDS", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_MOFED", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_NVSWITCH", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_GDRCOPY", Class: RuntimeEnvDeviceSwitch, Off: "disabled"},
+		{Key: "NVIDIA_IMEX_CHANNELS", Class: RuntimeEnvDeviceSwitch, Off: "void"},
 	},
 }

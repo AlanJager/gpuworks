@@ -41,6 +41,17 @@ func memberServiceHandler(next http.Handler, member *App, refusals *businessRefu
 				// The same code the gate in front gives for this state.
 				reason = code
 			}
+			if reason == refusalDataSuperseded {
+				refusals.mark(w, r, reason)
+				member.materialEligibilityMu.Lock()
+				eligibility := member.materialEligibility
+				member.materialEligibilityMu.Unlock()
+				if answerSuperseded(w, reason, eligibility) {
+					return
+				}
+				answerNotReady(w)
+				return
+			}
 			refusals.refuse(w, r, reason)
 			return
 		}

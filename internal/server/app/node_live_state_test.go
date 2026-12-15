@@ -35,7 +35,7 @@ func TestMonitorUsesLiveConnectionWithoutDiscardingRunningObservation(t *testing
 			if err := fx.st.SetNodeState(fx.node.UUID, tc.stored); err != nil {
 				t.Fatal(err)
 			}
-			svc := newMonitorAPIServiceOn(nil, fx.st, fx.ts, func() time.Time { return fx.now }, nil, nil, nil, func(string) bool { return tc.live }).At(fx.now)
+			svc := newMonitorAPIServiceOn(nil, fx.st, fx.ts, nil, func() time.Time { return fx.now }, nil, nil, nil, func(string) bool { return tc.live }).At(fx.now)
 			detail, err := svc.Deployment(t.Context(), fx.dep.ID, time.Hour)
 			if err != nil {
 				t.Fatal(err)
@@ -155,11 +155,11 @@ func TestBatchModelListAndLookupAgreeOnAuthenticatedConnections(t *testing.T) {
 		if err := st.SetNodeState(node.UUID, tc.stored); err != nil {
 			t.Fatal(err)
 		}
-		list, err := models.List()
+		list, err := models.List(1)
 		if err != nil || len(list) != 1 || list[0].State != tc.want {
 			t.Fatalf("list=%+v err=%v want=%v", list, err, tc.want)
 		}
-		found, err := models.Lookup("batch-live")
+		found, err := models.Lookup(1, "batch-live")
 		if err != nil || found.State != tc.want {
 			t.Fatalf("lookup=%+v err=%v want=%v", found, err, tc.want)
 		}

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -58,6 +60,13 @@ var groupValueFlags = []string{
 }
 
 var groupBoolFlags = []string{"--headless", "--enable-metrics"}
+
+// pdFlags make an engine one side of a prefill/decode pair: vLLM's KV
+// transfer configuration and the offloading size that changes what it does,
+// and SGLang's disaggregation mode and bootstrap port. The fake engine is
+// given them as the command gave them, so its KV side channel takes the role
+// the platform configured.
+var pdFlags = []string{"--kv-transfer-config", "--kv-offloading-size", "--disaggregation-mode", "--disaggregation-bootstrap-port"}
 
 func flagPattern(flag string) *regexp.Regexp {
 	return regexp.MustCompile(`(?:^|\s)` + regexp.QuoteMeta(flag) + `(?:=|\s+)'?([^'\s]+)`)
@@ -144,11 +153,71 @@ func rankCommand(name, command string, env map[string]string) (string, error) {
 	return matching[0], nil
 }
 
+// shellScript says the container runs a shell script (sh -c, bash -lc), as
+// a manual command does, rather than one engine argv.
+func shellScript(argv []string) bool {
+	if len(argv) < 2 {
+		return false
+	}
+	if shell := path.Base(argv[0]); shell != "sh" && shell != "bash" {
+		return false
+	}
+	for _, arg := range argv[1:] {
+		if strings.HasPrefix(arg, "-") && !strings.HasPrefix(arg, "--") && strings.HasSuffix(arg, "c") {
+			return true
+		}
+	}
+	return false
+}
+
+// pdArgs are a command's PD flags with their values. An engine command is an
+// argv and is read element by element, so a --kv-transfer-config JSON value
+// arrives whole, spaces and quotes included. A shell script is read as text,
+// where a value ends at the first space or quote, so a JSON value (one that
+// starts with "{") cannot be read from it and is left out rather than cut.
+func pdArgs(argv []string, command string) []string {
+	var out []string
+	for _, flag := range pdFlags {
+		if shellScript(argv) {
+			if match := flagPattern(flag).FindStringSubmatch(command); match != nil && !strings.HasPrefix(match[1], "{") {
+				out = append(out, flag, match[1])
+			}
+			continue
+		}
+		for i, arg := range argv {
+			if arg == flag && i+1 < len(argv) {
+				out = append(out, flag, argv[i+1])
+				break
+			}
+			if value, ok := strings.CutPrefix(arg, flag+"="); ok {
+				out = append(out, flag, value)
+				break
+			}
+		}
+	}
+	return out
+}
+
+// engineEnv is the environment a container's main process starts with: the
+// container spec's, and none of the agent's. The fake engine is a static Go
+// binary started by its path, so it needs neither PATH nor HOME.
+func engineEnv(env map[string]string) []string {
+	out := make([]string, 0, len(env))
+	for key, value := range env {
+		out = append(out, key+"="+value)
+	}
+	sort.Strings(out)
+	return out
+}
+
 // startEngineLocked starts the fake engine for a container. The command is
 // read as text: a manual command is one shell script, an engine command an
-// argv, and both name the port and served name as flags.
+// argv, and both name the port and served name as flags. The PD flags are
+// read from the argv itself when there is no script (pdArgs). The engine gets
+// the container's environment, not the agent's (engineEnv).
 func (d *Driver) startEngineLocked(id string, spec runtime.WorkloadSpec) error {
-	command, err := rankCommand(spec.Name, strings.Join(append(append([]string(nil), spec.Entrypoint...), spec.Cmd...), " "), spec.Env)
+	argv := append(append([]string(nil), spec.Entrypoint...), spec.Cmd...)
+	command, err := rankCommand(spec.Name, strings.Join(argv, " "), spec.Env)
 	if err != nil {
 		return err
 	}
@@ -189,8 +258,17 @@ func (d *Driver) startEngineLocked(id string, spec runtime.WorkloadSpec) error {
 	if group {
 		args = append(args, groupArgs(command)...)
 	}
+	if pd := pdArgs(argv, command); len(pd) > 0 {
+		args = append(args, pd...)
+		// A prefill engine's side channel advertises the host it serves on;
+		// a group rank already has --host among its group flags.
+		if host := groupValuePatterns["--host"].FindStringSubmatch(command); host != nil && !group {
+			args = append(args, "--host", host[1])
+		}
+	}
 	d.forgetEngineLocked(id)
 	cmd := exec.Command(d.engineBin, args...)
+	cmd.Env = engineEnv(spec.Env)
 	proc := &engineProc{cmd: cmd, done: make(chan struct{})}
 	if dir := filepath.Dir(d.path); dir != "" {
 		proc.log = filepath.Join(dir, "engine-"+spec.Name+".log")

@@ -55,6 +55,7 @@ type nodeOptions struct {
 	dataLaneDisabled        bool
 	probeGate               <-chan struct{}
 	hostSystemUUID          string
+	ownEnginePorts          bool
 }
 type NodeOption func(*nodeOptions)
 
@@ -167,6 +168,8 @@ type Env struct {
 	// Exposing it is what lets a case drive the subsystems that work through
 	// the data dir rather than through the API (the public entry point does).
 	dataDir string
+	// outside is what the server asks outside the installation.
+	outside *Outside
 	nodesMu sync.Mutex
 	nodes   map[string]*Node
 	// portStart is the first port of the engine-port range this harness
@@ -239,6 +242,11 @@ func (e *Env) DBPath() string { return e.dbPath }
 // instance), as opposed to the database the API exposes.
 func (e *Env) DataDir() string { return e.dataDir }
 
+// Outside is what this server asks outside the installation: the release
+// channel it reads, served by the harness, and the record of anything else
+// it tried to reach.
+func (e *Env) Outside() *Outside { return e.outside }
+
 // NewWithExtensions is New for a separately built server: the same real app
 // wiring with ext's modules and console, and sections as server.yaml's
 // extensions sections. Extension contract tests start servers this way.
@@ -269,6 +277,16 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 	cfg := serverapp.Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dsn, AdminUser: "admin", AdminPassword: AdminPassword, ModelEndpoint: modelEndpoint, OutboundAllowPrivateHosts: allowedPrivateHosts,
 		// CI routes SSH to cloud nodes through a SOCKS proxy (.gitlab-ci.yml).
 		SSHProxy: os.Getenv("GPUWORKS_SSH_PROXY"), RecoveryEnabled: recovery}
+	// The server's publisher and the community registries are this process:
+	// a harness server asks nothing outside the machine (Outside).
+	outside, err := newOutside()
+	if err != nil {
+		cancel()
+		t.Fatalf("release channel: %v", err)
+	}
+	cfg.Distribution, cfg.OutsideTransport = outside.Profile(), outside
+	// Registered first, so it runs after the server has stopped.
+	t.Cleanup(func() { outside.check(t) })
 	if configure != nil {
 		configure(&cfg)
 	}
@@ -294,7 +312,7 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 		t.Cleanup(func() { releasePortRange(portStart) })
 	}
 	serverCtx, serverCancel := context.WithCancel(context.Background())
-	e := &Env{t: t, ctx: ctx, cancel: cancel, serverCtx: serverCtx, serverCancel: serverCancel, app: a, nodes: map[string]*Node{}, dbPath: dbPath, dataDir: dir, portStart: portStart}
+	e := &Env{t: t, ctx: ctx, cancel: cancel, serverCtx: serverCtx, serverCancel: serverCancel, app: a, outside: outside, nodes: map[string]*Node{}, dbPath: dbPath, dataDir: dir, portStart: portStart}
 	done := make(chan error, 1)
 	e.serverDone = done
 	go func() { done <- a.Run(serverCtx) }()
@@ -569,6 +587,9 @@ type Node struct {
 	// hostSystemUUID is the firmware UUID the node's agent reports; empty
 	// reports none.
 	hostSystemUUID string
+	// enginePorts is the node's own engine port range (WithOwnEnginePorts);
+	// nil leaves the server's. RestartNode preserves it.
+	enginePorts *proto.PortRange
 }
 
 // networkInventory is the simulated inventory the node's agent reports: one
@@ -662,12 +683,17 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		address = "127.0.0.1"
 	}
 	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID}
+	if o.ownEnginePorts {
+		n.enginePorts = e.ownEnginePorts()
+	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: token, StateDir: state, Driver: d,
 		ForceDriver: o.driverName, Prober: p, DataLane: dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
+		EnginePorts:              n.enginePorts,
 	}, harnessLogger(e.t))
 	n.Agent = ag
 	go func() { _ = ag.Run(ctx) }()
@@ -846,11 +872,13 @@ func (e *Env) StartNode(t testing.TB, name string) {
 		serverURL = e.baseURL
 	}
 	ag := agentapp.New(agentapp.Config{
+		NodeLogs:  agentapp.NoNodeLogs,
 		ServerURL: serverURL, Token: n.Token, StateDir: n.stateDir,
 		Driver: n.Runtime, ForceDriver: force, Prober: n.Prober, DataLane: n.dataLane,
 		NetworkInterfaceResolver: fakeNetworkInterfaceResolver,
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
+		EnginePorts:              n.enginePorts,
 	}, harnessLogger(t))
 	n.cancel = cancel
 	n.Agent = ag

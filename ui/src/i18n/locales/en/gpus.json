@@ -100,12 +100,6 @@
     "unusable": "Unavailable for allocation",
     "unknown": "Unknown"
   },
-  "vendor": {
-    "nvidia": "NVIDIA",
-    "ascend": "Ascend",
-    "ppu": "T-Head",
-    "kunlunxin": "Kunlunxin"
-  },
   "empty": {
     "physical": "No GPU devices",
     "dgpu": "No dGPU slices"

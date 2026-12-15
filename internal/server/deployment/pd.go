@@ -52,7 +52,7 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	if req.NNodes > 1 || len(req.NodeUUIDs) > 0 || req.Replicas > 1 || IsAutomaticPlacement(req) {
 		return nil, productError(messages.ErrorPDShapeConflict, "a PD deployment states its instances per role; nnodes, node_uuids and replicas do not apply", nil)
 	}
-	mode, err := planning.ValidatePD(pd, engine)
+	mode, err := planning.ValidatePDShape(pd, engine)
 	if err != nil {
 		return nil, err
 	}
@@ -78,6 +78,9 @@ func (s *Service) preparePDDeployRequest(req *dto.DeployRequest, engine string) 
 	}
 	warnings, err := planning.ValidatePDNodes(pd, mode, byUUID, true)
 	if err != nil {
+		return nil, err
+	}
+	if err := planning.ValidatePDPolicies(pd, mode); err != nil {
 		return nil, err
 	}
 	req.NodeUUID = nodes[0].UUID
@@ -253,6 +256,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 				}
 				draftInputs = append(draftInputs, plan.LaunchInput)
 				resp.Warnings = append(resp.Warnings, plan.Warnings...)
+				resp.Warnings = append(resp.Warnings, deploy.PreviewImageWarnings(env.engine, plan.Resolved, plan.LaunchInput.Image, s.d.Store.ImageOmniSupport)...)
 				resp.Warnings = append(resp.Warnings, plan.Output.Warnings...)
 				if !preview.Fits {
 					resp.OK = false
@@ -308,8 +312,8 @@ func (s *Service) previewPDRank(env evaluatePDEnv, pd *planning.PDPlacement, mod
 		Selection: rankSelection, Quick: env.launch.Quick, ExtraArgs: env.launch.UserResidual,
 		Source:     planning.LaunchSourceFromRequest(env.response.Image, env.requestOverrides, RequestResourceLayer(env.request)),
 		ModelMount: modelMount, ComponentMounts: componentMounts,
-		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true,
-		VRAMLimitBytes: int64(req.VRAMLimitGiB * (1 << 30)), PartitionBackend: req.PartitionBackend,
+		ServedName: env.servedName, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), YieldPolicy: requestYield(req.YieldPolicy), ExplainHolders: true, Tenant: env.out.tenant,
+		VRAMLimitBytes: requestVRAMLimitBytes(req), PartitionBackend: req.PartitionBackend,
 		APIContract: rankSelection.APIContract,
 		ModelRules:  store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, target)},
 	}

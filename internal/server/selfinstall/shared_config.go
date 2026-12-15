@@ -10,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/securefile"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/pkg/pathtrust"
 )
 
 const sharedConfigDirectory = "server-config"
@@ -19,7 +20,13 @@ func (l Layout) sharedConfigDir() string { return filepath.Join(l.Dir, sharedCon
 func (l Layout) sharedConfigFile() string {
 	return filepath.Join(l.sharedConfigDir(), serverconfig.FileName)
 }
-func (l Layout) inSharedRoot() bool { return sameDirectory(l.Dir, sharedApplicationRoot) }
+
+// InSharedRoot reports whether the install directory is the agent's shared
+// application root (/opt/gpuworks), by path or by what it resolves to. That
+// root also holds the agent's files and is kept owned by root; an upgrade
+// there runs as root (it first hands an older installer's service-owned root
+// back to root), so the server cannot upgrade itself there from the console.
+func (l Layout) InSharedRoot() bool { return sameDirectory(l.Dir, sharedApplicationRoot) }
 
 // DirOfConfig identifies the installation owning a configuration. A private
 // shared-root configuration belongs to the adjacent binary's directory, only
@@ -47,7 +54,7 @@ func (l Layout) sharedConfig() (bool, error) {
 // Only rollback may fill a missing regular leaf beneath the already verified
 // canonical alias and real private parent. Normal readers remain strict.
 func (l Layout) inspectSharedConfig(restoreMissingLeaf bool) (bool, error) {
-	if !l.inSharedRoot() {
+	if !l.InSharedRoot() {
 		return false, nil
 	}
 	root, err := resolveUninstallPath(l.Dir)
@@ -154,7 +161,7 @@ func (l Layout) inspectSharedConfig(restoreMissingLeaf bool) (bool, error) {
 // A new install supplies its initial rendered configuration instead.
 func (i *Installer) isolateSharedConfig(ctx context.Context, initial []byte) (bool, error) {
 	migrated, err := i.layout.sharedConfig()
-	if err != nil || migrated || !i.layout.inSharedRoot() {
+	if err != nil || migrated || !i.layout.InSharedRoot() {
 		return false, err
 	}
 	old := serverconfig.Path(i.layout.Dir)
@@ -164,8 +171,8 @@ func (i *Installer) isolateSharedConfig(ctx context.Context, initial []byte) (bo
 	}
 	// Copied as root into a directory the service account reads: a hard link
 	// to another file would publish that file's contents.
-	if originalErr == nil && linkCount(original) > 1 {
-		return false, fmt.Errorf("configuration %s has %d hard links; replace it with a copy before migrating it", old, linkCount(original))
+	if originalErr == nil && pathtrust.LinkCount(original) > 1 {
+		return false, fmt.Errorf("configuration %s has %d hard links; replace it with a copy before migrating it", old, pathtrust.LinkCount(original))
 	}
 	mode := os.FileMode(0o664)
 	content, err := os.ReadFile(old)

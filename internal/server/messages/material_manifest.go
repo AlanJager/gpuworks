@@ -32,3 +32,10 @@ const (
 	// {action} changed before it could answer.
 	ErrorMaterialManifestChangedDuringCheck = "MATERIAL_MANIFEST_CHANGED_DURING_CHECK"
 )
+
+// ErrorMaterialReceiverFull: a member refused a copy of a material file
+// because its data directory would keep less free space than the storage
+// policy's reserve after it (ADR 0120 decision 1.1). The member sends it in
+// the X-Gpuworks-Material-Manifest-Refusal header of its 507; the sender
+// counts that member as not holding the file.
+const ErrorMaterialReceiverFull = "MATERIAL_RECEIVER_FULL"

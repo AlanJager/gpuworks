@@ -242,7 +242,14 @@ func (i *nodeImages) fetchAndLoadImageArchive(ctx context.Context, d runtime.Dri
 		return failed(message), true
 	}
 
-	i.deps.report(proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: p.SizeBytes, Message: "loading image archive"})
+	// The whole archive is on disk: the loading report carries it as done,
+	// since it may take the place of the download's last sample (the
+	// progress gate keeps the latest of a second) and the server keeps the
+	// bytes of the last report that names any.
+	if info, statErr := os.Stat(archive); statErr == nil {
+		total = info.Size()
+	}
+	i.deps.report(proto.ImageNodeStatus{ImageRef: p.CanonicalRef, State: "syncing", TransferID: p.TransferID, SizeBytes: total, TransferredBytes: total, Message: "loading image archive"})
 	status, err := loadImageArchive(ctx, d, imageArchiveLoad{
 		CanonicalRef: p.CanonicalRef,
 		RuntimeName:  i.driverName(),
@@ -271,11 +278,11 @@ func imageDownloadRetryable(ctx context.Context, err error) bool {
 	if ctx.Err() != nil {
 		return false
 	}
-	var status *download.StatusError
-	if errors.As(err, &status) {
-		// 408, 429 and 5xx are a server in trouble; any other answer is its
-		// word on the file.
-		return status.Code == http.StatusRequestTimeout || status.Code == http.StatusTooManyRequests || status.Code >= 500
+	// A transient answer (download.Answer.Transient) is a server in
+	// trouble; any other answer is its word on the file. Any other failure
+	// may pass: the attempts are bounded.
+	if answer, ok := download.AnswerOf(err); ok {
+		return answer.Transient()
 	}
 	return true
 }

@@ -1,9 +1,18 @@
 import { acceleratorMessageParams, hostRequirement } from "../../acceleratorMessages";
 import type { TFunction } from "i18next";
 
-import type { GPUPredicate, ScheduleMessageLike } from "../../api";
+import type { GPUPredicate, ScheduleMessage, ScheduleMessageLike } from "../../api";
+import { countLimitDimensionText } from "../../countLimitText";
 import { durationText } from "../durationText";
 import { formatBytes } from "../../format";
+
+// The controller's reason with the refusal it names already rendered: the
+// translation interpolates {{first}}, which the server sends as a code.
+export function reasonWithFirst(reason: ScheduleMessage, render: (value: ScheduleMessage) => string): ScheduleMessage {
+  const first = reason.params?.first_reason as ScheduleMessage | undefined;
+  if (!first) return reason;
+  return { ...reason, params: { ...reason.params, first: render(first) } };
+}
 
 /** Render a structured scheduler reason while preserving historical strings. */
 export function scheduleText(
@@ -95,6 +104,8 @@ function scheduleParams(t: TFunction<"deploy">, code: string, params: Record<str
     case "held_outside_platform_not_allowed":
     case "external_resource_unavailable":
       return { ...params, gpus: listText(params?.gpus) };
+    case "count_limit_reached":
+      return { ...params, dimension: countLimitDimensionText(t as never, params) };
     case "runtime_unsupported":
     case "runtime_unreported":
       return { ...params, required: hostRequirement(params) };

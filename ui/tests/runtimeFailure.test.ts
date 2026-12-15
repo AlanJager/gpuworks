@@ -79,6 +79,27 @@ for (const language of ["en", "zh"]) {
     assert.equal(plain, productMessageText(t, { ...killed, params: unlimited }));
   });
 
+  // GWKS-834: a container killed for memory while it was still running (a
+  // sleep prewarm or a sleep order under a memory limit) has no exit code,
+  // and the server sends none. The text then names no code instead of
+  // showing the placeholder, with the memory limit and without it, in an
+  // instance's failure and in its timeline entry alike.
+  test(`a kill for memory without an exit code names no code in ${language}`, async () => {
+    const t = await translator(language);
+    const running = { code: "CONTAINER_OOM_KILLED", params: { oom_killed: true, phase: "health_check", memory_limit_bytes: 8 * 1024 * 1024 * 1024 }, message: "container OOM-killed during the sleep prewarm" };
+    const atLimit = runtimeFailureText(t, running);
+    assert.match(atLimit, /8\.0 GiB/, atLimit);
+    assert.doesNotMatch(atLimit, /\{\{|exit_code|\(code|退出码|OOM-killed/, atLimit);
+    const { memory_limit_bytes: _, ...unlimited } = running.params;
+    for (const plain of [runtimeFailureText(t, { ...running, params: unlimited }), productMessageText(t, { ...running, params: unlimited })]) {
+      assert.equal(plain, language === "en" ? "The container was killed for running out of memory." : "容器因内存耗尽被终止。");
+    }
+    // With a code the texts are the ones that name it.
+    const exited = runtimeFailureText(t, { ...running, params: { ...running.params, exit_code: 137 } });
+    assert.match(exited, /8\.0 GiB/, exited);
+    assert.match(exited, language === "en" ? /\(code 137\)/ : /退出码 137/, exited);
+  });
+
   test(`a sleep prewarm shows the requested pinned memory and native code in ${language}`, async () => {
     const i18n = await translations(language);
     const t = i18n.getFixedT(language, "common");
@@ -117,6 +138,25 @@ for (const language of ["en", "zh"]) {
     // A cause this console does not know yet keeps the server's fallback.
     assert.match(text, /future cause/);
     assert.doesNotMatch(text, /\{\{/);
+  });
+
+  test(`a refused argument names the template's image when the server sent it, in ${language}`, async () => {
+    const t = await translator(language);
+    const failure = (params: Record<string, unknown>) => runtimeFailureText(t, {
+      code: "CONTAINER_EXITED",
+      params: { exit_code: 2, evidence: ["vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive"], causes: [{ code: "ENGINE_ARGS_UNRECOGNIZED", params, message: "engine args unrecognized" }] },
+      message: "container exited (code 2): vllm: error: unrecognized arguments: --long-prefill-token-threshold-adaptive",
+    });
+    const named = failure({ evidence: ["x"], template_image: "vllm-ascend:v0.32.0rc1" });
+    assert.match(named, language === "en"
+      ? /Output shows: Engine does not accept a launch argument \(the template's arguments were validated on vllm-ascend:v0\.32\.0rc1; another image may not accept them and fail to start\)\./
+      : /输出显示：引擎不接受启动参数（模板参数是在 vllm-ascend:v0\.32\.0rc1 上验证的，换用其他镜像可能因参数不被支持而无法启动）。/);
+    assert.match(named, /--long-prefill-token-threshold-adaptive/);
+    // Without the template's image (the deployment runs it, or the server
+    // cannot tell) the cause is its title alone.
+    const plain = failure({ evidence: ["x"] });
+    assert.match(plain, language === "en" ? /Output shows: Engine does not accept a launch argument\./ : /输出显示：引擎不接受启动参数。/);
+    assert.doesNotMatch(plain + named, /template_image|\{\{/);
   });
 
   test(`a startup timeout shows the newest line it printed as its last output, not as an error, in ${language}`, async () => {

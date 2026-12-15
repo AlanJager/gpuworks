@@ -22,20 +22,23 @@ func (p *Proxy) selectDeploymentInstance(modelName string) (*store.Deployment, t
 }
 
 func (p *Proxy) selectDeploymentInstanceWithKey(modelName, affinity string) (*store.Deployment, target, *refusal, bool) {
-	return p.selectScopedDeploymentInstance(nil, modelName, affinity, admission{})
+	return p.selectScopedDeploymentInstance(store.DefaultTenantID, nil, modelName, affinity, admission{})
 }
 
 // selectScopedDeploymentInstance is selectDeploymentInstanceWithKey over the
-// deployments the caller's API key may call (nil: all). A name served only by
-// deployments outside the scope is 403; deployments outside it are never
-// touched, so a scoped caller cannot wake or load them. The replica is leased
+// deployments of tenant that the caller's API key may call (nil: all of the
+// tenant's). A served name of another tenant does not exist here
+// (MODEL_NOT_FOUND); a name the tenant serves only by deployments outside
+// the scope is 403 (MODEL_ACCESS_DENIED); deployments outside it are never
+// touched, so a scoped caller cannot wake or load them (ADR 0099 decision
+// 4). The replica is leased
 // for adm. A request that asked to be refused when busy is, with
 // MODEL_BUSY, when a deployment that would have served it has no free run
 // slot for it and no other deployment of the name takes it.
-func (p *Proxy) selectScopedDeploymentInstance(scope *store.APIKeyIdentity, modelName, affinity string, adm admission) (*store.Deployment, target, *refusal, bool) {
+func (p *Proxy) selectScopedDeploymentInstance(tenant store.TenantID, scope *store.APIKeyIdentity, modelName, affinity string, adm admission) (*store.Deployment, target, *refusal, bool) {
 	allowed := func(id uint) bool { return scope == nil || scope.Allows(id) }
 	if p.routes != nil {
-		deployments, ok := p.routes.snapshot(modelName)
+		deployments, ok := p.routes.snapshot(tenant, modelName)
 		if ok {
 			var full *store.Deployment
 			for _, rd := range deployments {
@@ -62,7 +65,7 @@ func (p *Proxy) selectScopedDeploymentInstance(scope *store.APIKeyIdentity, mode
 		}
 		p.routes.requestRebuild()
 	}
-	served, err := p.store.DeploymentsByServedName(modelName)
+	served, err := p.store.DeploymentsByServedName(tenant, modelName)
 	if err != nil || len(served) == 0 {
 		return nil, target{}, refuse(ErrorModelNotFound, map[string]any{"model": modelName}), false
 	}
@@ -171,6 +174,8 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		p.log.Warn("PD deployment not routed: placement cannot be read", "dep", dep.ID, "err", err)
 		return target{}, refuse(ErrorPDPlacementUnreadable, nil), false
 	}
+	// pdNodes are a PD deployment's instances' nodes, by node ID.
+	var pdNodes map[uint]string
 	// replicas and slotted count the running replicas and those whose launch
 	// states run slots, as the route snapshot does (rejectsBusy).
 	replicas, slotted := 0, 0
@@ -234,13 +239,13 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 		adm = adm.waiting()
 	}
 	if pd != nil {
-		nodes := map[uint]string{}
+		pdNodes = map[uint]string{}
 		for _, in := range insts {
 			if node, err := p.store.NodeByID(in.NodeID); err == nil {
-				nodes[in.NodeID] = node.UUID
+				pdNodes[in.NodeID] = node.UUID
 			}
 		}
-		candidates = pd.withoutUnroutable(candidates, insts, nodes)
+		candidates = pd.withoutUnroutable(candidates, insts, pdNodes)
 	}
 	if routable := withoutDraining(candidates, draining); len(routable) < len(candidates) {
 		if len(routable) == 0 {
@@ -270,6 +275,19 @@ func (p *Proxy) selectDeploymentInstances(dep *store.Deployment, modelName, affi
 	}
 	if instancesGaveUp(insts) {
 		return target{}, refuse(ErrorDeploymentStartFailed, map[string]any{"model": modelName}), false
+	}
+	// A PD deployment has a prefill instance serving - running, awake, on a
+	// connected node and in neither drain (pd.serving) - and its decode units
+	// have all given up: no decode instance is coming, which the deployment's
+	// own page shows. "Not ready" would send the caller to wait for a start
+	// the controller no longer attempts, or to the node connections
+	// (GWKS-1115). A decode unit with no instance yet, between two attempts
+	// or starting is an ordinary start and stays not ready; a sleeping or
+	// waking one was answered as asleep above. A serving prefill decides
+	// before an offline sibling does. Judged only here, for a request that
+	// is being refused.
+	if pd != nil && pd.serving(draining) && pd.decodeGaveUp(insts, pdNodes) {
+		return target{}, refuse(ErrorPDDecodeUnavailable, map[string]any{"model": modelName}), false
 	}
 	// The engine is up: telling the caller it may still be starting would
 	// send them to the deployment, which shows nothing wrong.

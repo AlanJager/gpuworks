@@ -74,21 +74,29 @@ func (a *apiHandlers) serverVersionChoices(w http.ResponseWriter, r *http.Reques
 	// A build the channel never published has no order against its releases,
 	// so all of them can be chosen. Its database may then be newer than a
 	// release's schema, which the choice says (downgrades_schema): the
-	// number is not an install requirement, but a release that cannot open
-	// the database refuses to start and the upgrade rolls back.
+	// schema is not an install requirement, but a release that cannot open
+	// the database refuses to start and the upgrade rolls back. A release
+	// downgrades it when it lacks a migration the database records,
+	// including one below its highest (distribution.ServerRelease).
 	unpublished := fetched.Index.Unpublished(version.Channel, version.Version, version.BuildDate)
-	schema, _ := a.d.Store.CurrentMigration()
+	applied, _ := a.d.Store.AppliedMigrationVersions()
+	// A release the data is too new for is listed but cannot be chosen; the
+	// server answers as its upgrade would (ServerSettings.ReleaseRefusedByData),
+	// so markers that cannot be read hold back every release below the floor.
+	settings := a.serverSettings()
 	for index, release := range fetched.Index.Servers() {
 		installed := release.ReleaseID == version.Version
 		if !installed && !unpublished && !release.NewerThan(version.Version, version.BuildDate) {
 			continue
 		}
 		choice := dto.ServerVersionChoice{Version: release.ReleaseID, Commit: release.Commit, BuiltAt: release.BuiltAt, Latest: index == 0,
-			DowngradesSchema: release.DatabaseMigration > 0 && schema > 0 && release.DatabaseMigration < schema}
+			DowngradesSchema: release.DowngradesSchema(applied)}
 		asset, err := release.Asset(runtime.GOOS, runtime.GOARCH)
 		switch {
 		case installed:
 			choice.Reason = "installed"
+		case settings.ReleaseRefusedByData(release.ReleaseID, release.BuiltAt) != nil:
+			choice.Reason = "data"
 		case err != nil:
 			choice.Reason = "arch"
 		default:

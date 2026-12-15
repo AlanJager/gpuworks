@@ -319,6 +319,72 @@ func TestGroupArgsAndDialect(t *testing.T) {
 	}
 }
 
+// The PD flags of an engine argv are read element by element, so a
+// --kv-transfer-config value with spaces arrives whole; a manual script's are
+// read from its text.
+func TestPDArgsReadTheArgvWhole(t *testing.T) {
+	kv := `{"kv_connector": "NixlConnector", "kv_role": "kv_producer"}`
+	vllm := []string{"vllm", "serve", "/model", "--port", "30000", "--kv-transfer-config", kv, "--kv-offloading-size=4"}
+	got := pdArgs(vllm, strings.Join(vllm, " "))
+	if want := []string{"--kv-transfer-config", kv, "--kv-offloading-size", "4"}; strings.Join(got, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("vllm pd args = %q, want %q", got, want)
+	}
+	sglang := []string{"python3", "-m", "sglang.launch_server", "--model-path", "/model", "--disaggregation-mode=prefill", "--disaggregation-bootstrap-port", "8998", "--host", "127.0.0.1"}
+	if got, want := strings.Join(pdArgs(sglang, strings.Join(sglang, " ")), " "), "--disaggregation-mode prefill --disaggregation-bootstrap-port 8998"; got != want {
+		t.Fatalf("sglang pd args = %q, want %q", got, want)
+	}
+	script := "set -a\nexec python3 -m sglang.launch_server --disaggregation-mode 'decode' --port 30001"
+	shell := []string{"/bin/sh", "-c", script}
+	if got, want := strings.Join(pdArgs(shell, strings.Join(shell, " ")), " "), "--disaggregation-mode decode"; got != want {
+		t.Fatalf("script pd args = %q, want %q", got, want)
+	}
+	jsonScript := []string{"/bin/sh", "-c", `exec vllm serve /model --kv-transfer-config '{"kv_connector": "NixlConnector"}'`}
+	if got := pdArgs(jsonScript, strings.Join(jsonScript, " ")); got != nil {
+		t.Fatalf("a script's JSON value was read as %q, which would cut it at its first space", got)
+	}
+	if got := pdArgs([]string{"vllm", "serve", "/model", "--port", "30000"}, "vllm serve /model --port 30000"); got != nil {
+		t.Fatalf("a launch without PD flags got %q", got)
+	}
+}
+
+// The fake engine starts with the container spec's environment, as a
+// container's main process does, and none of the agent's: a prefill engine
+// takes its side channel port from the spec and its role from the argv's
+// --kv-transfer-config, and a variable set only in the agent's environment
+// (one that would fail the engine's health check) does not reach it.
+func TestFakeEngineGetsTheContainerEnvironmentNotTheAgents(t *testing.T) {
+	bin, model := buildFakeEngine(t)
+	t.Setenv("FAKE_ENGINE_HEALTH_503", "1")
+	d := New(filepath.Join(t.TempDir(), "launch.json")).WithEngine(bin)
+	api, side := freePort(t), freePort(t)
+	spec := runtime.WorkloadSpec{Name: "gpuworks-prefill", Image: "img",
+		Entrypoint: []string{"vllm", "serve", "/model"},
+		Cmd: []string{"--served-model-name", "qwen", "--host", "127.0.0.1", "--port", fmt.Sprint(api),
+			"--kv-transfer-config", `{"kv_connector": "NixlConnector", "kv_load_failure_policy": "fail", "kv_role": "kv_producer"}`},
+		Env:    map[string]string{"VLLM_NIXL_SIDE_CHANNEL_HOST": "127.0.0.1", "VLLM_NIXL_SIDE_CHANNEL_PORT": fmt.Sprint(side)},
+		Mounts: []runtime.Mount{{Source: model, Target: "/model", ReadOnly: true}}}
+	if _, err := d.Run(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = d.Remove(context.Background(), spec.Name) })
+	health := 0
+	for i := 0; i < 100 && health == 0; i++ {
+		if resp, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/health", api)); err == nil {
+			health = resp.StatusCode
+			resp.Body.Close()
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if health != http.StatusOK {
+		t.Fatalf("health = %d, want 200: the agent's FAKE_ENGINE_HEALTH_503 reached the engine (or it never answered)", health)
+	}
+	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", side), time.Second)
+	if err != nil {
+		t.Fatalf("no KV side channel on the spec's VLLM_NIXL_SIDE_CHANNEL_PORT %d: %v", side, err)
+	}
+	conn.Close()
+}
+
 // Following a container's logs streams what its engine prints after the call,
 // each line once, and ends once the engine has ended and the rest was read;
 // a plain read is the last tail lines and ends at once. A stopped

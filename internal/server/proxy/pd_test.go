@@ -30,6 +30,17 @@ import (
 type portHub struct {
 	mu     sync.Mutex
 	routes map[string]string // "127.0.0.1:port" -> upstream address
+	// offline are the nodes whose agent has no session.
+	offline map[string]bool
+}
+
+func (h *portHub) setOffline(nodes ...string) {
+	h.mu.Lock()
+	h.offline = map[string]bool{}
+	for _, node := range nodes {
+		h.offline[node] = true
+	}
+	h.mu.Unlock()
 }
 
 func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn, error) {
@@ -41,7 +52,11 @@ func (h *portHub) OpenTunnel(_ context.Context, _ string, dst string) (net.Conn,
 	}
 	return net.Dial("tcp", addr)
 }
-func (h *portHub) Online(string) bool     { return true }
+func (h *portHub) Online(node string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return !h.offline[node]
+}
 func (*portHub) Reconnecting(string) bool { return false }
 
 // fakePrefill answers like vLLM's NixlConnector producer (evidence
@@ -204,7 +219,7 @@ func newPDHarnessMode(t testing.TB, mode string, prefills int, fallback string) 
 		h.prefills = append(h.prefills, f)
 		serve(f, 32000+i, "prefill", fmt.Sprintf("prefill-%d", i))
 	}
-	key, err := st.CreateAPIKey("pd-harness", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("pd-harness", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

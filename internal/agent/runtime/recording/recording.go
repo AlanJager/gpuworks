@@ -39,6 +39,7 @@ type Driver struct {
 	removeErr     error
 	inspection    runtime.ImageInspection
 	loadFileHook  func(path string)
+	savedBytes    int
 
 	// name is the runtime the driver stands in for.
 	name string
@@ -182,9 +183,30 @@ func (d *Driver) Logs(ctx context.Context, id string, follow bool, tail int) (io
 }
 func (d *Driver) Exec(context.Context, string, []string) ([]byte, error) { return nil, nil }
 
-func (d *Driver) SaveImage(_ context.Context, _ string, w io.Writer) error {
-	_, err := w.Write([]byte("recording-image"))
-	return err
+// SaveImage streams a short marker, or savedBytes bytes when a test injected
+// a size, in many small writes as docker save's output reaches the writer
+// (in 4 KiB writes here, 32 KiB there), so a rate limit on the writer paces
+// it.
+func (d *Driver) SaveImage(ctx context.Context, _ string, w io.Writer) error {
+	d.mu.Lock()
+	n := d.savedBytes
+	d.mu.Unlock()
+	if n <= 0 {
+		_, err := w.Write([]byte("recording-image"))
+		return err
+	}
+	chunk := make([]byte, 4<<10)
+	for n > 0 {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		size := min(n, len(chunk))
+		if _, err := w.Write(chunk[:size]); err != nil {
+			return err
+		}
+		n -= size
+	}
+	return nil
 }
 
 func (d *Driver) LoadImage(ctx context.Context, image string, r io.Reader) error {
@@ -332,6 +354,15 @@ func (d *Driver) InjectMissingImage(image string) {
 		d.missingImages = map[string]bool{}
 	}
 	d.missingImages[image] = true
+	d.mu.Unlock()
+}
+
+// InjectSavedImageSize makes SaveImage stream n bytes, so a copy between
+// nodes takes as long as a real archive of that size would at the copy's
+// rate limit.
+func (d *Driver) InjectSavedImageSize(n int) {
+	d.mu.Lock()
+	d.savedBytes = n
 	d.mu.Unlock()
 }
 

@@ -47,6 +47,9 @@ func (c *createState) checkRequest() error {
 	if err := ValidateHealthCheckThreshold(c.req); err != nil {
 		return invalid(err)
 	}
+	if err := ValidateRequestContainerOverrides(c.req.ContainerOverrides, ""); err != nil {
+		return invalid(err)
+	}
 	if err := c.s.ValidateMountModels(c.req); err != nil {
 		return invalid(err)
 	}
@@ -68,7 +71,7 @@ func (c *createState) checkRequest() error {
 	if err != nil {
 		return invalid(err)
 	}
-	if err := c.s.pickAutomaticNode(c.ctx, c.req); err != nil {
+	if err := c.s.pickAutomaticNode(c.ctx, c.caller.Tenant, c.req); err != nil {
 		return err
 	}
 	return nil

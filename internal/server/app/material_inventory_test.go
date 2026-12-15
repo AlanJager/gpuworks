@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -82,6 +83,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	write("model-logos/logo.png", "logo bytes")
 	write("ssh-hostkeys.json", "trusted host bytes")
 	write("dl/gpuworks-agent-linux-amd64", "operator override bytes")
+	write("batch-files/file-inventory", "batch bytes")
 	cache, err := packages.New(filepath.Join(root, "catalog-packages"))
 	if err != nil {
 		t.Fatal(err)
@@ -99,9 +101,10 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 		&store.Image{ImageRef: "inventory:offline", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Image{ImageRef: "inventory:offline-alias", OfflineBlobPath: "offline.tar", OfflineBlobSHA256: offlineSHA, OfflineBlobBytes: int64(len("offline image bytes"))},
 		&store.Model{Source: "local", SourceID: "inventory-logo", LogoPath: "logo.png"},
-		&store.BenchmarkRun{Name: "inventory", TokenizerRef: tokenizer},
-		&store.BenchmarkRun{Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "inventory", TokenizerRef: tokenizer},
+		&store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "remote-tokenizer", TokenizerRef: "https://example.invalid/tokenizer.json"},
 		&store.BenchmarkPoint{RunID: 1, Seq: 1, DetailPath: detail},
+		&store.BatchFile{TenantID: store.DefaultTenantID, ID: "file-inventory", Purpose: store.BatchFilePurposeInput, Filename: "in.jsonl", SHA256: materialTestDigest([]byte("batch bytes"))},
 	} {
 		if err := st.DB().Create(row).Error; err != nil {
 			t.Fatal(err)
@@ -346,8 +349,10 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if err := os.Remove(detail); err != nil {
 		t.Fatal(err)
 	}
-	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || len(partial.Files) != 0 {
-		t.Fatalf("missing committed detail returned a usable partial inventory: %+v %v", partial, err)
+	// A committed detail with nothing at its path has not been replicated
+	// here yet: it is pending, not missing (ADR 0095 decision 13).
+	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err != nil || !slices.Equal(partial.Pending, []string{"benchmark-artifacts/detail.jsonl.gz"}) || slices.ContainsFunc(partial.Files, func(file MaterialFile) bool { return file.Class == MaterialBenchmarkDetail }) {
+		t.Fatalf("absent committed detail = %+v %v, want it pending", partial, err)
 	}
 	// Every absent file is named, not only the first: whoever repairs the
 	// member (or refuses its backup) sees the whole list at once.
@@ -362,7 +367,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	if !errors.As(err, &missing) || !errors.Is(err, os.ErrNotExist) {
 		t.Fatalf("absent referenced files = %v, want them named as missing", err)
 	}
-	want := []string{"benchmark-artifacts/detail.jsonl.gz", "benchmark-artifacts/tokenizer-inventory.json", "images/offline.tar"}
+	want := []string{"benchmark-artifacts/tokenizer-inventory.json", "images/offline.tar"}
 	if got := missing.paths(); !slices.Equal(got, want) {
 		t.Fatalf("missing material paths = %v, want %v", got, want)
 	}
@@ -385,11 +390,16 @@ func TestRequiredMaterialInventoryRejectsEscapingReferencesAndMissingIdentity(t 
 	if err := os.WriteFile(filepath.Join(root, "master.key"), []byte("master"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.DB().Create(&store.Image{ImageRef: "inventory:escape", OfflineBlobPath: "../outside.tar"}).Error; err != nil {
+	image := store.Image{ImageRef: "inventory:escape", OfflineBlobPath: "../outside.tar", OfflineBlobSHA256: strings.Repeat("a", 64), OfflineBlobBytes: 7}
+	if err := st.DB().Create(&image).Error; err != nil {
 		t.Fatal(err)
 	}
-	if _, err := InspectRequiredMaterials(t.Context(), root, st); err == nil || !strings.Contains(err.Error(), "escapes") {
-		t.Fatalf("escaped image reference accepted: %v", err)
+	// A name that leaves the image directory is a fault of the row alone,
+	// the same on every member: left out and reported, no verdict (ADR 0095
+	// decision 12, GWKS-792). The link below is this member's and stays one.
+	inventory, err := InspectRequiredMaterials(t.Context(), root, st)
+	if want := []MaterialRowFault{{Class: MaterialOfflineImage, Row: fmt.Sprintf("image %d", image.ID), Reason: "offline_blob_path is not a plain file name"}}; err != nil || !slices.Equal(inventory.RowFaults, want) {
+		t.Fatalf("escaping image reference: %+v %v, want the row fault %+v", inventory.RowFaults, err, want)
 	}
 	if err := st.DB().Model(&store.Image{}).Where("image_ref = ?", "inventory:escape").Update("offline_blob_path", "").Error; err != nil {
 		t.Fatal(err)
@@ -452,6 +462,7 @@ func TestRequiredMaterialInventoryKeepsVerdictsOnManagedTokenizersOnly(t *testin
 		{Name: "unclean upload path", LoadOrigin: "server", TokenizerRef: filepath.Join(root, "benchmark-artifacts") + "//tokenizer-1.json"},
 	}
 	for i := range harmless {
+		harmless[i].TenantID = store.DefaultTenantID
 		if err := st.DB().Create(&harmless[i]).Error; err != nil {
 			t.Fatal(err)
 		}
@@ -473,7 +484,7 @@ func TestRequiredMaterialInventoryKeepsVerdictsOnManagedTokenizersOnly(t *testin
 		{"missing artifact name", "artifact://tokenizer-gone.json", func(err error) bool { return errors.Is(err, os.ErrNotExist) }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			run := store.BenchmarkRun{Name: tc.name, LoadOrigin: "server", TokenizerRef: tc.ref}
+			run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: tc.name, LoadOrigin: "server", TokenizerRef: tc.ref}
 			if err := st.DB().Create(&run).Error; err != nil {
 				t.Fatal(err)
 			}

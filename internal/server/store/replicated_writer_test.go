@@ -212,11 +212,18 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		// The Store's own raw pools after opening them (its definition and
 		// two callers): closing them, and bounding a stopping member's leader
 		// waits. Neither runs a statement.
-		`rawPools\(`:  {"store/database_open.go": 2, "store/replicated_stop_bound.go": 1},
-		`GetDBConn\(`: {"store/replicated_writer.go": 1, "store/stall_watch.go": 3},
-		// Calls on a pool object: the stall watch's pass-through, and import
-		// inside its own transaction.
-		`ConnPool\.(ExecContext|QueryContext|QueryRowContext|PrepareContext)\(`: {"store/import_sqlite.go": 1, "store/stall_watch.go": 4},
+		`rawPools\(`: {"store/database_open.go": 2, "store/replicated_stop_bound.go": 1},
+		// The database behind a pool, as (*gorm.DB).DB asks for it: the
+		// guarded pool's own, and the stall watch's and the term view's
+		// pass-throughs (each asks the pool it wraps, the guarded one on a
+		// member). What a caller does with the database is the raw pool
+		// entry's business above.
+		`GetDBConn\(`: {"store/replicated_writer.go": 1, "store/stall_watch.go": 3, "store/term_context.go": 2},
+		// Calls on a pool object: the stall watch's and the term view's
+		// pass-throughs (each calls the pool it wraps, the guarded one on a
+		// member; the term view with the call's context joined with the
+		// term's), and import inside its own transaction.
+		`ConnPool\.(ExecContext|QueryContext|QueryRowContext|PrepareContext)\(`: {"store/import_sqlite.go": 1, "store/stall_watch.go": 4, "store/term_context.go": 4},
 		// The member key is set in one place.
 		`writerGuard\.key\.Store\(`: {"store/zz_ha_dqlite_only.go": 1},
 		// Startup work is exempt in the one constructor that does any.
@@ -226,8 +233,10 @@ func TestStoreHasNoUnreviewedWayAroundTheGuardedPool(t *testing.T) {
 		"Raw\\(\\s*[\"`]\\s*(INSERT|UPDATE|DELETE|REPLACE)": {},
 		// Read-only transactions: reads of a held or raw connection, and the
 		// startup classification, whose read-only transaction on the store's
-		// pool is a readOnlyTx that refuses every write.
-		`sql\.TxOptions\{ReadOnly: true\}`: {"store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1, "store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1},
+		// pool is a readOnlyTx that refuses every write; and the usage file's
+		// read of the ids its rows name, on that file's own reader (never a
+		// member's database).
+		`sql\.TxOptions\{ReadOnly: true\}`: {"uxstore/named_ids.go": 1, "store/closed_cluster_discovery_dqlite.go": 1, "store/uninstall_inventory.go": 1, "store/backup_sqlite_schema.go": 1, "cluster/quorum_snapshot.go": 1, "store/legacy_joined_runtime_dqlite.go": 1},
 		// Every Store on a cluster's database. Those bound to the member's key
 		// are checked: the runtime, a joined member, the legacy joined runtime
 		// and the join's authorization refresher. The others are offline tools

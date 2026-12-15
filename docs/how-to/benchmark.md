@@ -32,8 +32,9 @@
    目标机上已有的 `tokenizer.json` 或 `tiktoken.model`，随后使用模板明确声明的 Tokenizer 仓库；未声明时使用权重仓库。
    GGUF 权重仓库可能不含独立 Tokenizer 文件；例如 Strata 模板通过固定版本的 `api.tokenizer_ref` 指向基础模型的 Tokenizer。
    评测保存解析后的引用；手动指定的来源不会被模板覆盖。外部端点的**自动**只用端点自己的分词接口。
+   **自动**在推理服务的分词接口不可用时改用后面的来源，这时评测带 `BENCHMARK_TOKENIZER_ENGINE_FALLBACK` 提示，本地 token 计数来自后备 Tokenizer；每个测点的证据分开记配置的 Tokenizer（`tokenizer_source`）和实际加载的那个（`tokenizer_loaded`：`engine` 是推理服务自己的，`none` 是没有 Tokenizer、按字符估算，其余是加载的引用），旧评测没有记录后者，显示未知。
    也可以只用**推理服务 (de)tokenize 接口**（不可用时在推理前终止，不改用其他来源）、指定模型仓库（填 `org/repo`），
-   或上传 `tokenizer.json` / `tiktoken.model`。经接口创建、由 server 发压时，文件只能是 `POST /api/v1/benchmarks/tokenizers/import` 返回的路径，其他 server 路径回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；由节点发压时可以填该节点上的绝对路径。
+   或上传 `tokenizer.json` / `tiktoken.model`。上传与自动取回的文件按内容命名，返回的引用是 `artifact://<文件名>`，在控制面集群的任一成员上都指同一个文件：执行评测的成员还没收到它时，先从持有它的成员取回。经接口创建、由 server 发压时，文件只能是 `POST /api/v1/benchmarks/tokenizers/import` 返回的引用（或本 server 评测物料目录里已有的上传文件），其他 server 路径回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；由节点发压时可以填该节点上的绝对路径，`artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`，因为节点读不到 server 保存的文件。
 4. 检查**高级设置**中的预热、单请求超时、输出策略、体验门槛和逐请求明细。若要在报告里查看逐条时间线，开启**保留逐请求明细**并设置容量。
    预热若全部遇到临时故障（网络中断、408/429 或可恢复的 5xx），平台最多等待 6 分钟（单请求超时更长时以它为准），
    每隔 5 秒发送一个恢复探针；认证、参数等永久错误立即失败。取消可随时停止等待和在途请求。

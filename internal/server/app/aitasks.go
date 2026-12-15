@@ -1,6 +1,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"sort"
@@ -57,6 +58,9 @@ func (a *aiService) prepare(req aihelper.AskRequest) (preparedAsk, error) {
 		// The question goes after the confirmed changes' results.
 		after = ""
 	}
+	if err := a.subjectInTenant(req); err != nil {
+		return preparedAsk{}, err
+	}
 	system, seed, err := a.seed(req.Task, req.Target, inSeed)
 	if err != nil {
 		return preparedAsk{}, err
@@ -96,6 +100,25 @@ func carriesImages(req aihelper.AskRequest) bool {
 		}
 	}
 	return false
+}
+
+// subjectInTenant reads the deployment or instance the request names in the
+// asker's tenant, before seed reads it and what hangs off it by id: another
+// tenant's is answered as a missing one is (ADR 0099 decision 6). A model is
+// catalog data and a node platform data, read as before.
+func (a *aiService) subjectInTenant(req aihelper.AskRequest) error {
+	in := a.store.InTenant(store.TenantID(req.Tenant))
+	if uuid := req.Target.InstanceUUID; uuid != "" {
+		if _, err := in.InstanceByUUID(uuid); err != nil {
+			return err
+		}
+	}
+	if id := req.Target.DeploymentID; id != 0 {
+		if _, err := in.Deployment(id); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // seed picks the task's system prompt and gathers its subject's context. A
@@ -234,7 +257,7 @@ func (a *aiService) nodeContext(uuid string) (aihelper.NodeContext, error) {
 	if a.obs != nil {
 		var lines []aihelper.LogLine
 		for _, source := range []string{logstore.SourceNode, logstore.SourceAgent} {
-			res, err := a.obs.Logs().Search(logstore.Filter{Node: uuid, Source: source, Level: logstore.LevelWarn, Limit: seedNodeLogs})
+			res, err := a.obs.fan.SearchLogs(context.Background(), logstore.Filter{Node: uuid, Source: source, Level: logstore.LevelWarn, Limit: seedNodeLogs}, "")
 			if err != nil {
 				return aihelper.NodeContext{}, err
 			}

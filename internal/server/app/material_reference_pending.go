@@ -77,3 +77,25 @@ func (a *App) unmanagedTokenizerRunsObserved(now time.Time, runs []uint) {
 			"runs", len(runs), "example_run_id", strconv.FormatUint(uint64(slices.Min(runs)), 10), "present_for", now.Sub(since).Round(time.Second).String())
 	}
 }
+
+// materialRowFaultsObserved reports the replicated rows one full pass left
+// out for what the row alone says (material_rows.go): their count and the
+// first of them, with its class, row and reason. They close nothing, every
+// member reads the same rows, and this line is how an operator learns of
+// them (ADR 0095 decision 12).
+func (a *App) materialRowFaultsObserved(now time.Time, faults []MaterialRowFault) {
+	report, ended, since := a.materialRowFaults.observe(now, len(faults))
+	if a.log == nil {
+		return
+	}
+	if ended {
+		a.log.Info("no replicated row names material in a shape no member can hold any more", "was_present_for", now.Sub(since).Round(time.Second).String())
+		return
+	}
+	if report {
+		first := faults[0]
+		a.log.Warn("replicated rows name material in a shape no member can hold; they are left out of the material and close no member",
+			"rows", len(faults), "example_class", string(first.Class), "example_row", first.Row, "example_reason", first.Reason,
+			"present_for", now.Sub(since).Round(time.Second).String())
+	}
+}

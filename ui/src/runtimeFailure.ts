@@ -21,18 +21,22 @@ export function runtimeFailureText(t: APIErrorTranslator, failure: ProductMessag
   const params = failure.params ?? {};
   let text = productMessageText(t, failure);
   // A kill for memory under a memory limit names the limit and the setting to
-  // raise (ADR 0121); the server sends the limit only then.
+  // raise (ADR 0121); the server sends the limit only then. It names the exit
+  // code only when the server sent one (apiErrorText, CONTAINER_OOM_KILLED).
   if (typeof params.memory_limit_bytes === "number") {
-    text = t("deployments:runtimeFailure.oomKilledAtLimitError", { ...params, limit: formatBytes(params.memory_limit_bytes, { compact: true }), defaultValue: failure.message || text });
+    const key = typeof params.exit_code === "number" ? "oomKilledAtLimitError" : "oomKilledAtLimitRunningError";
+    text = t(`deployments:runtimeFailure.${key}`, { ...params, limit: formatBytes(params.memory_limit_bytes, { compact: true }), defaultValue: failure.message || text });
   }
   const causes = (Array.isArray(params.causes) ? params.causes : []) as ProductMessage[];
   const titles = causes
     .filter((cause) => cause && typeof cause.code === "string")
     .map((cause) => {
       const params = cause.params ?? {};
+      // The server names the template's image only on an engine that refused
+      // its arguments while the deployment runs another image.
       const allocation = typeof params.needed_bytes === "number" && typeof params.native_code === "string"
         ? { context: "allocation", size: formatBytes(params.needed_bytes, { compact: true }) }
-        : {};
+        : typeof params.template_image === "string" ? { context: "template_image" } : {};
       return t(`ai:finding.${cause.code}.title`, { ...params, ...allocation, defaultValue: cause.message || cause.code });
     });
   if (titles.length > 0) text = t("runtimeFailure.causes", { text, causes: titles, defaultValue: `${text} (${titles.join(", ")})` });

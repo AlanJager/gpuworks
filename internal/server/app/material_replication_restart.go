@@ -76,8 +76,11 @@ var errMaterialInventoryUnpublished = errors.New("material inventory changed sin
 var errMaterialRestartUnpublishedBytes = errors.New("material restart inventory differs from published bytes")
 
 // unpublishedMaterialClasses are the classes whose newly referenced bytes may
-// reach a member after the database reference does (ADR 0095, step 1).
-var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true}
+// reach a member after the database reference does (ADR 0095 decisions 1, 2 and 13).
+// Batch files are such a class from the first (ADR 0120 decision 1.2): a
+// file's row is committed once a majority holds its bytes, and the members
+// outside that majority receive them later.
+var unpublishedMaterialClasses = map[MaterialClass]bool{MaterialModelLogo: true, MaterialBenchmarkDetail: true, MaterialBatchFile: true}
 
 // checkMaterialReplicationRestart restores scheduling observations only. It
 // never publishes material, installs consumers, or grants business readiness.
@@ -119,8 +122,11 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	if err != nil {
 		return result, err
 	}
-	if revision == 0 || !slices.Equal(current, members) {
+	if revision == 0 {
 		return result, errors.New("material restart membership differs from observation")
+	}
+	if !slices.Equal(current, members) {
+		return result, materialMembershipChangedDuring("restart check", sourceID, bundle.info.PublicURL, current)
 	}
 	phase, err := st.ReadMaintenancePhase(ctx)
 	if err != nil {
@@ -182,8 +188,14 @@ func checkMaterialReplicationRestartWithGrant(ctx context.Context, dataDir strin
 	if err != nil {
 		return result, err
 	}
-	if finalRevision != revision || !slices.Equal(finalMembers, members) || finalPhase != phase || !sameBootstrapMaterialPointers([]store.MaterialManifestRecord{pointer}, []store.MaterialManifestRecord{latest}) {
-		return result, errors.New("material restart authorization, phase or pointer changed")
+	// The authorization revision is the membership snapshot's revision: a
+	// member claiming its admission advances it before the list shows the
+	// member. Either is the next check's work (decision 16).
+	if finalRevision != revision || !slices.Equal(finalMembers, members) {
+		return result, materialMembershipChangedDuring("restart check", sourceID, bundle.info.PublicURL, finalMembers)
+	}
+	if finalPhase != phase || !sameBootstrapMaterialPointers([]store.MaterialManifestRecord{pointer}, []store.MaterialManifestRecord{latest}) {
+		return result, errors.New("material restart phase or pointer changed")
 	}
 	return pointer, nil
 }

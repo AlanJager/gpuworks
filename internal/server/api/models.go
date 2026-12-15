@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -33,7 +34,7 @@ func (a *apiHandlers) listModels(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !query.paged {
-		writeJSON(w, http.StatusOK, dto.NewList(modelsMatching(a.modelDTOs(models), query, filter, order)))
+		writeJSON(w, http.StatusOK, dto.NewList(modelsForTenant(requestTenant(r), modelsMatching(a.modelDTOs(models), query, filter, order)...)))
 		return
 	}
 	writeJSON(w, http.StatusOK, modelPage(a.modelDTOs(models), query, filter, order))
@@ -175,9 +176,10 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	deleted, err := a.d.Store.DeleteModel(id, withIdle)
+	by := requestDeleter(r)
+	deleted, err := a.d.Store.DeleteModel(id, withIdle, by)
 	if err != nil {
-		if refusal := modelDeleteRefusalOf(err); refusal.product {
+		if refusal := modelDeleteRefusalOf(r, err); refusal.product {
 			writeProductError(w, refusal.status, refusal.Code, refusal.Message, refusal.Params)
 		} else {
 			writeErr(w, refusal.status, err)
@@ -193,20 +195,21 @@ func (a *apiHandlers) deleteModel(w http.ResponseWriter, r *http.Request) {
 // the code is the deletion's own (MODEL_IN_USE); otherwise it is the
 // status's generic code, which writeErr gives the error. DELETE
 // /models/{id} answers it, and each model of POST /models/batch-delete
-// carries the same code and params (docs/dev/batch-operations.md).
+// carries the same code and params (docs/dev/batch-operations.md). by is
+// the caller, whose tenant's deployments alone a refusal names.
 type modelDeleteRefusal struct {
 	status  int
 	product bool
 	dto.ProductMessage
 }
 
-func modelDeleteRefusalOf(err error) modelDeleteRefusal {
-	var refused *store.ModelReferenceError
+func modelDeleteRefusalOf(r *http.Request, err error) modelDeleteRefusal {
+	var refused *store.InUseError
 	status := http.StatusInternalServerError
 	switch {
 	case errors.As(err, &refused):
 		return modelDeleteRefusal{status: http.StatusConflict, product: true, ProductMessage: dto.ProductMessage{
-			Code: ErrorModelInUse, Message: "The model is referenced by a deployment. Delete the related deployments first.", Params: modelInUseParams(refused)}}
+			Code: refused.Code, Message: refused.Error(), Params: refused.Params(requestTenant(r))}}
 	case errors.Is(err, store.ErrNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, store.ErrCacheDeletionPending), errors.Is(err, store.ErrStateChanged):
@@ -214,12 +217,6 @@ func modelDeleteRefusalOf(err error) modelDeleteRefusal {
 	}
 	code, params := messages.HTTPErrorCode(status, err)
 	return modelDeleteRefusal{status: status, ProductMessage: dto.ProductMessage{Code: code, Message: err.Error(), Params: params}}
-}
-
-// modelInUseParams says which deployments keep a model, and whether they can
-// all go with it (every one stopped and running nothing).
-func modelInUseParams(refused *store.ModelReferenceError) map[string]any {
-	return deploymentReferenceParams(refused.Deployments, refused.AllIdle())
 }
 
 // updateModelInferenceConfig stores the model's editable operation contract
@@ -272,7 +269,23 @@ func (a *apiHandlers) getModel(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusNotFound, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.modelDTO(m, true))
+	writeJSON(w, http.StatusOK, modelsForTenant(requestTenant(r), a.modelDTO(m, true))[0])
+}
+
+// modelsForTenant is models as a caller of tenant reads them. The models
+// are the platform's catalog, the same for every tenant, but where their
+// files lie is the fleet's: a caller outside the default tenant gets no
+// nodes[] and no storages[] (ADR 0099 decision 6), as the paged list and
+// the template weight models leave them out for everyone. The filters have
+// already been applied to the full rows, so a presence filter means the same
+// for every tenant.
+func modelsForTenant(tenant store.TenantID, models ...dto.Model) []dto.Model {
+	if tenant != store.DefaultTenantID {
+		for i := range models {
+			models[i].Nodes, models[i].Storages = nil, nil
+		}
+	}
+	return models
 }
 
 func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
@@ -344,13 +357,38 @@ func (a *apiHandlers) cancelModelSync(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func writeModelFileReferenced(w http.ResponseWriter, err error) {
+// writeModelFileReferenced answers MODEL_IN_USE for a model file active
+// deployments still use. A model file is platform data every tenant's
+// deployments may use, so deployment_ids names only the caller's tenant's;
+// the others are counted in other_tenants, sent only when there are any
+// (ADR 0099 decision 7).
+func writeModelFileReferenced(w http.ResponseWriter, r *http.Request, err error) {
 	params := map[string]any{}
+	short := err.Error()
 	var referenced *store.ModelFileReferencedError
 	if errors.As(err, &referenced) {
-		params["deployment_ids"] = referenced.DeploymentIDs
+		tenant := requestTenant(r)
+		own := []uint{}
+		others := 0
+		for _, id := range referenced.DeploymentIDs {
+			switch owner, known := referenced.Tenants[id]; {
+			case !known:
+				// Deleted since the reference was read: it no longer
+				// keeps the file and belongs to no tenant to count.
+			case owner != tenant:
+				others++
+			default:
+				own = append(own, id)
+			}
+		}
+		params["deployment_ids"] = own
+		short = fmt.Sprintf("model file is referenced by active deployments %v", own)
+		if others > 0 {
+			params["other_tenants"] = others
+			short += fmt.Sprintf(" and %d of other tenants", others)
+		}
 	}
-	writeProductError(w, http.StatusConflict, ErrorModelInUse, err.Error(), params)
+	writeProductError(w, http.StatusConflict, ErrorModelInUse, short, params)
 }
 
 func (a *apiHandlers) nodeFSList(w http.ResponseWriter, r *http.Request) {

@@ -296,6 +296,17 @@ func TestDialAgentRegistersRawServerDial(t *testing.T) {
 		if node.ServerDialAddress != ln.Addr().String() {
 			t.Fatalf("ServerDialAddress = %q, want %q", node.ServerDialAddress, ln.Addr().String())
 		}
+		// A dialed session is marked so: in a cluster its offline write is
+		// due at its end, not after the agents' reconnect grace (ADR 0110
+		// decision 12.1).
+		s := h.session(uuid)
+		if s == nil || !s.path.serverDial {
+			t.Fatalf("the dialed session is not marked server_dial: %+v", s)
+		}
+		h.SetReconnectGrace(ReconnectGraceConfig{Grace: time.Minute})
+		if grace := h.offline.graceFor(s, retireSessionClosed); grace != 0 {
+			t.Fatalf("a dialed session's end waits %s", grace)
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("agent did not register")
 	}
@@ -346,7 +357,7 @@ func TestRunServerDialReconnectUsesRegisteredNodeSecret(t *testing.T) {
 		}, nil, noopHandlers{}, emptyProber{}, slog.Default())
 		errC <- c.RunAccepted(ctx, raw)
 	}()
-	go h.RunServerDialReconnect(ctx, 10*time.Millisecond)
+	go h.RunServerDialReconnect(ctx, 10*time.Millisecond, st.ServerDialNodesContext)
 
 	deadline := time.Now().Add(3 * time.Second)
 	for !h.Online(node.UUID) && time.Now().Before(deadline) {
@@ -378,7 +389,7 @@ func TestEachServerDialRedialTermStartsWithoutBackoff(t *testing.T) {
 	h.reconnectMu.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	h.RunServerDialReconnect(ctx, time.Hour)
+	h.RunServerDialReconnect(ctx, time.Hour, st.ServerDialNodesContext)
 	h.reconnectMu.Lock()
 	left := len(h.reconnect)
 	h.reconnectMu.Unlock()

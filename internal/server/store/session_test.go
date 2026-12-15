@@ -25,8 +25,10 @@ func sessionTestStore(t *testing.T) (*Store, *User) {
 	}
 	sqlDB.SetMaxOpenConns(1)
 	t.Cleanup(func() { _ = sqlDB.Close() })
-	s := &Store{db: db, Bus: bus.New()}
-	if err := db.AutoMigrate(&User{}, &ManagementSession{}); err != nil {
+	s := &Store{db: db, Bus: bus.New(), storeState: &storeState{}}
+	// The tables a password change writes: the account, its sessions, and
+	// its pending second steps.
+	if err := db.AutoMigrate(&User{}, &ManagementSession{}, &MFAChallenge{}); err != nil {
 		t.Fatal(err)
 	}
 	if _, _, _, err := s.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {

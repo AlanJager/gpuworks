@@ -84,5 +84,7 @@ The deployment timeline records “dGPU memory limit A → B” with the counts 
 `dGPU memory limit reached on GPU N: the engine needed X GiB, its limit is Y GiB`.
 
 <!-- translation-source-sha256: 0e22cc20e3de958312968368f2eaf8a7fa31c5cd0400e049731d93766c0e0457 # Enable and Troubleshoot dGPU -->
+
 <!-- translation-source-sha256: e35c0f7afb3c5d31efab3a4f42b4bdaf8f6f70d466917c2e2fd79dbd3c8a8ec5 ## Check Capabilities and Deploy -->
+
 <!-- translation-source-sha256: 77459e6997e30868907847181b3df78abdd93a92b646a9c8612ce91b0a9cb076 ## Adjust dGPU Quotas -->

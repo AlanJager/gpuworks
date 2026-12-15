@@ -11,6 +11,7 @@ import { useOrder } from "./useOrder";
 import { attemptFailureText } from "../runtimeFailure";
 import { formatTime } from "../i18n/datetime";
 import DeploymentDetailNotice from "./DeploymentDetailNotice";
+import { lifecycleOrders } from "./state";
 
 interface DeploymentAction {
   key: string;
@@ -18,6 +19,8 @@ interface DeploymentAction {
   icon?: ReactNode;
   hint?: string;
   disabled?: boolean;
+  /** The action is under way (a copy fetching what it copies). */
+  loading?: boolean;
   onClick: () => void;
 }
 
@@ -34,7 +37,7 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
   const chevron = useIcon("chevron-down");
   const { busy, run } = useOrder();
   const [confirm, setConfirm] = useState<"restart" | "stop" | null>(null);
-  const deleting = dep.desired_state === "deleting";
+  const orders = lifecycleOrders(dep);
 
   const order = async (action: "start" | "stop") => {
     const refused = await run(() => (action === "start" ? api.startDeployment(dep.id) : api.stopDeployment(dep.id)));
@@ -50,13 +53,13 @@ export default function DeploymentDetailActions({ dep, actions, onChanged, delet
     <div className="deployment-detail-actions">
       {dep.restart_requested_at && <Tag color="processing">{t("detail.restart.rolling")}</Tag>}
       {actions.primary.map(action => <span key={action.key} title={action.hint}>
-        <Button variant="tertiary" size="sm" disabled={action.disabled} onClick={action.onClick}>{action.label}</Button>
+        <Button variant="tertiary" size="sm" disabled={action.disabled} loading={action.loading} onClick={action.onClick}>{action.label}</Button>
       </span>)}
-      {dep.desired_state === "stopped" ? (
+      {orders.start ? (
         <Button variant="primary" size="sm" loading={busy} onClick={() => void order("start")}>{t("detail.start")}</Button>
       ) : <>
-        <Button variant="tertiary" size="sm" disabled={deleting} onClick={() => setConfirm("restart")}>{t("detail.restart.action")}</Button>
-        <Button variant="tertiary" size="sm" className="text-fg-danger" disabled={deleting || busy} onClick={() => setConfirm("stop")}>{t("detail.stop")}</Button>
+        <Button variant="tertiary" size="sm" disabled={!orders.restart} onClick={() => setConfirm("restart")}>{t("detail.restart.action")}</Button>
+        <Button variant="tertiary" size="sm" className="text-fg-danger" disabled={!orders.stop || busy} onClick={() => setConfirm("stop")}>{t("detail.stop")}</Button>
       </>}
       {deleteButton}
       <DropdownMenu>
@@ -119,7 +122,7 @@ export function ReplicaRetryAlert({ dep, onChanged }: { dep: Deployment; onChang
   const reason = attemptFailureText(tCommon, exhausted.last_runtime_failure, exhausted.last_failure);
   return (
     <UnitRetryAlert
-      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, reason })}
+      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, count: exhausted.failed_attempts, reason })}
       retry={() => api.retryDeploymentUnit(dep.id, { role: "", index: exhausted.index })}
       onDone={onChanged}
       editHref={`/deploy?edit=${dep.id}`}

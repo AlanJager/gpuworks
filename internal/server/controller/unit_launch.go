@@ -20,6 +20,11 @@ import (
 // and image is re-checked.
 const groupPollInterval = 10 * time.Second
 
+// tenantHoldRecheck is how soon a deployment its disabled tenant holds is
+// looked at again (tenant_wait.go): enabling the tenant queues it at once,
+// so this is only the backstop for an event the bus coalesced away.
+const tenantHoldRecheck = time.Minute
+
 // imagePrePuller pulls an image onto a node ahead of any launch; the hub
 // implements it (hub.PullImage) and records the result on the image's node
 // row.
@@ -86,6 +91,11 @@ type rankLaunch struct {
 // - and records why, so the replica waits for room. It reports whether the
 // generation was written.
 func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int, rec *replicaRecovery) (bool, error) {
+	// Read again just before the write: a tenant disabled while the pass
+	// picked nodes gets nothing written (tenant_wait.go).
+	if c.tenantHolds(deployment.dep) {
+		return false, nil
+	}
 	if refused := c.refuseSharedNode(deployment.dep, nodes); refused {
 		return false, nil
 	}
@@ -168,7 +178,7 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		}
 		launches = append(launches, *launch)
 	}
-	return c.persistGeneration(ctx, dep, launches)
+	return c.persistGeneration(ctx, dep, launches, deployment.replaces[unitRefOf(slot.Unit)])
 }
 
 // refuseSharedNode refuses a generation that would put two of its ranks on one
@@ -223,12 +233,14 @@ const placementCompensationTimeout = 10 * time.Second
 
 // persistGeneration writes a planned generation's instances in one
 // transaction, then starts each on its node and re-queues the deployment. It
-// reports whether the generation was written: a rank whose node's external
+// reports whether the generation was written: a generation its tenant's
+// count limits refuse (admitCounts), or a rank whose node's external
 // resources (a cloud platform's GPU leases, provider.
-// InferenceNodeLifecycleHandler) cannot be reserved leaves nothing written,
-// the ranks reserved before it released, and the refusal recorded
-// (recordReservationRefused).
-func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch) (launched bool, err error) {
+// InferenceNodeLifecycleHandler) cannot be reserved, leaves nothing
+// written, the ranks reserved before it released, and the refusal recorded
+// (recordReservationRefused). replaced are the instances a drain's
+// replacement takes over from, which the count limits credit it with.
+func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deployment, launches []rankLaunch, replaced []store.Instance) (launched bool, err error) {
 	insts := make([]*store.Instance, 0, len(launches))
 	reads := make([][]store.InstanceModelFile, 0, len(launches))
 	observation := c.observationFor(dep)
@@ -247,11 +259,27 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		}
 		insts = append(insts, inst)
 	}
+	// The count limits go first: a refused generation reserves nothing. A
+	// drain's replacement names the replica it takes over from in its rows,
+	// so no other launch is credited for that replica (node_drain.go).
+	counted, admitted := c.admitCounts(dep, launches, insts, replaced)
+	if len(replaced) > 0 {
+		for _, inst := range insts {
+			inst.ReplacesInstance = replaced[0].UUID
+		}
+	}
+	if !admitted {
+		return false, nil
+	}
 	reserved := 0
 	// owned says the reservations belong to written instance rows, which
-	// release them when they end (AfterInstanceTerminal).
-	owned := false
+	// release them when they end (AfterInstanceTerminal); the count limits
+	// count the launch from then on.
+	owned, settled := false, false
 	defer func() {
+		if !settled {
+			c.settleCounts(counted, owned)
+		}
 		if owned || reserved == 0 {
 			return
 		}
@@ -293,6 +321,10 @@ func (c *Controller) persistGeneration(ctx context.Context, dep *store.Deploymen
 		return false, fmt.Errorf("deployment %d placement: %w", dep.ID, err)
 	}
 	owned = true
+	// The rows are written: the next read counts them, so the launch stops
+	// counting as pending from then on rather than after the pushes.
+	c.settleCounts(counted, true)
+	settled = true
 	c.waits.Done(dep.ID)
 	// Every rank is pushed even when one push fails: the rows are written,
 	// and a rank whose push is skipped would wait for a push nothing else
