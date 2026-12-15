@@ -118,6 +118,7 @@ func TestAPoolReplicaThatFitsNowhereIsStillARefusal(t *testing.T) {
 func TestOnlyARefusalItsOwnLeavingInstanceExplainsIsNotRecorded(t *testing.T) {
 	cardsTaken := scheduler.Reason{Code: scheduler.ReasonNoFreeGPU}
 	notCards := scheduler.Reason{Code: scheduler.ReasonInsufficientDisk}
+	lowBudget := scheduler.Reason{Code: scheduler.ReasonGPUUtilizationTooLow}
 	poolRefusal := func(node *store.Node, refusal scheduler.Reason) scheduler.Reason {
 		return scheduler.Reason{Code: scheduler.ReasonPoolNoFit, Params: map[string]any{
 			"closest": []map[string]any{{"node": node.UUID, "name": node.DisplayName(), "reason": refusal}},
@@ -136,6 +137,12 @@ func TestOnlyARefusalItsOwnLeavingInstanceExplainsIsNotRecorded(t *testing.T) {
 		}, true},
 		{"pool, the leaving instance's node refused for another reason", func(leaving, _ *store.Node) (scheduler.Reason, *rankPlace) {
 			return poolRefusal(leaving, notCards), nil
+		}, true},
+		{"pool, returning the old cards cannot raise their utilization budget", func(leaving, _ *store.Node) (scheduler.Reason, *rankPlace) {
+			return poolRefusal(leaving, lowBudget), nil
+		}, true},
+		{"rank, returning the old cards cannot raise their utilization budget", func(leaving, _ *store.Node) (scheduler.Reason, *rankPlace) {
+			return lowBudget, &rankPlace{Rank: 1, Node: leaving}
 		}, true},
 		{"rank, cards taken on the leaving instance's node", func(leaving, _ *store.Node) (scheduler.Reason, *rankPlace) {
 			return cardsTaken, &rankPlace{Rank: 1, Node: leaving}

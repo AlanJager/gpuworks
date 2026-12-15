@@ -131,6 +131,14 @@ func DefaultGPUMemUtil(engine string) float64 {
 	return value
 }
 
+// MaxGPUMemUtil is the highest value the engine's parameter contract accepts.
+func MaxGPUMemUtil(engine string) float64 {
+	if ceiling := engineParams(engine)["gpu_memory_utilization"].Max; ceiling != nil {
+		return *ceiling
+	}
+	return 1
+}
+
 // UtilizationSizesMemory reports whether the engine takes the share of the
 // card its gpu_memory_utilization names (the engines whose dictionary has the
 // row). An engine without it, such as a callable server, takes what it needs.

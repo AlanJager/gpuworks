@@ -78,6 +78,7 @@ const (
 	ReasonNoHealthyGPU              = "no_healthy_gpu"
 	ReasonNoFreeGPU                 = "no_free_gpu"
 	ReasonFiltersPassed             = "filters_passed"
+	ReasonGPUUtilizationTooLow      = "gpu_memory_utilization_too_low"
 	ReasonNoFit                     = "no_fit"
 	ReasonSleepResidueBlocksStartup = "sleep_residue_blocks_startup"
 	ReasonTPHeadCountNotDivisible   = "tp_head_count_not_divisible"

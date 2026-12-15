@@ -95,6 +95,8 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		return FieldContainerEnv
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm
+	case messages.ErrorGPUUtilizationTooLow:
+		return "gpu_memory_utilization"
 	case messages.ErrorDGPUQuotaImageUnsupported:
 		return fieldVRAMLimit
 	case deploy.ErrorAscendSleepWeightNZConflict:

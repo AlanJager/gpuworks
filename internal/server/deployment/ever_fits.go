@@ -144,6 +144,9 @@ func (s *Service) checkEverFits(ctx context.Context, reqs map[string][]string, b
 	if never.CardCount != nil {
 		return nil, cardCountError(never.CardCount, never.Node, never.Reason)
 	}
+	if never.Shapes == 1 && never.Reason.Code == scheduler.ReasonGPUUtilizationTooLow {
+		return nil, productError(messages.ErrorGPUUtilizationTooLow, never.Reason.Message, never.Reason.Params)
+	}
 	params := map[string]any{"pool": never.Pool, "shapes": never.Shapes}
 	if never.Node != "" {
 		params["node"], params["reason"], params["detail"], params["reason_params"] = never.Node, never.Reason.Code, never.Reason.Message, never.Reason.Params

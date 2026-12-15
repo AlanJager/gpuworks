@@ -311,6 +311,22 @@ test("hardware refusals share feature translations across API and placement", ()
  }
 });
 
+test("budget refusals identify what fits even when the displayed GiB values round alike", () => {
+  for (const [lang, weightsFit, weightsTooLarge] of [
+    ["en", "Weights fit", "Weights exceed the budget"],
+    ["zh", "权重可容纳", "权重超预算"],
+  ]) {
+    for (const fit of [false, true]) {
+      const params = { gpu_memory_utilization: 0.25, card_gib: "32.0", available_gib: "8.0", weights_gib: "8.0", required_gib: "12.0", weights_fit: fit };
+      const schedule = scheduleText(i18n.getFixedT(lang, "deploy"), { code: "gpu_memory_utilization_too_low", params });
+      const create = apiErrorText(i18n.getFixedT(lang, "common"), new APIError("GPU_MEMORY_UTILIZATION_TOO_LOW", params, "fallback", 400));
+      assert.equal(schedule, create);
+      assert.ok(create.includes(fit ? weightsFit : weightsTooLarge), create);
+      assert.ok(create.includes("8.0") && create.includes("12.0"), create);
+    }
+  }
+});
+
 test("the image quota refusal is actionable in the preview and deploy error", () => {
   const params = { vendor: "Ascend", image: "registry.example/runner:1" };
   for (const [lng, action] of [["en", "disable the quota"], ["zh", "关闭限额"]]) {
