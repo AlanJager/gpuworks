@@ -414,6 +414,11 @@ func TestMooncakeImageAdmissionRequiresExplicitNegativeEvidence(t *testing.T) {
 		{"vllm-mooncake", new(true), false},
 		{"vllm-mooncake", new(false), true},
 		{"sglang-mooncake", new(false), true},
+		{"vllm-ppu-mooncake", new(false), true},
+		{"sglang-ppu-mooncake", new(false), true},
+		{"vllm-ascend-mooncake", new(false), true},
+		{"sglang-ppu-ipc", new(false), true},
+		{"sglang-nixl", new(false), false},
 	} {
 		var pd *PDLaunch
 		if tc.mode != "" {

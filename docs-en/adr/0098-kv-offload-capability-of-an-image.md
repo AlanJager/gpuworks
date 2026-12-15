@@ -99,7 +99,7 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 ## 2026-12-14 amendment on Mooncake PD admission
 
-1. `capabilities.mooncake` declares whether the image contains the Mooncake transfer engine. Migration 319 adds a nullable `images.mooncake_supported` column. Only an explicit `false` blocks a PD mode that uses this transport. Evaluation and creation return `PD_MOONCAKE_IMAGE_UNSUPPORTED`. Scheduling reports the same restriction for existing deployments. An unknown value leaves the prior behavior in place.
+1. `capabilities.mooncake` declares whether the image contains the Mooncake transfer engine. Migration 320 adds a nullable `images.mooncake_supported` column. Only an explicit `false` blocks a PD mode that uses this transport. Evaluation and creation return `PD_MOONCAKE_IMAGE_UNSUPPORTED`. Scheduling reports the same restriction for existing deployments. An unknown value leaves the prior behavior in place.
 2. The signed index publishes schema 8 at `image_catalog_v8`. The schema 7 projection omits only `mooncake` and retains `dgpu`. Each projection has its own integrity hash.
 
 <!-- translation-source-sha256: 305986decaba31fa2c0b9456a0d3d815b50ceabcd6cb38ebd726ceab87225da8 # ADR 0098: How Far KV Offload Goes Is Declared by the Image -->
@@ -114,4 +114,4 @@ Turning it off at the vendor level is wrong too. Removing Hygon from the native 
 
 <!-- translation-source-sha256: 17b2c14eeb0fee1738fd70f9b7e1f64cba6207b658e63061372474d18e301e4b ## 2026-12-10 amendment: image capabilities in the matrix live only under `capabilities` -->
 
-<!-- translation-source-sha256: 854d215d12a4c1e745ac9e98294019b6371d43b1cbcddb13564e25f7552c9fd3 ## 2026-12-14 amendment on Mooncake PD admission -->
+<!-- translation-source-sha256: b47dd261ecd3b6fdbb48d7b334b3c5deab317e39946f801750f0dfdf2e11496a ## 2026-12-14 amendment on Mooncake PD admission -->

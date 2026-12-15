@@ -99,5 +99,5 @@ vLLM 原生 KV 卸载有内存层（`kv_offloading_size`）和磁盘层（`kv_di
 
 ## 2026-12-14 修订 Mooncake 传输引擎校验
 
-1. `capabilities.mooncake` 声明镜像是否包含 Mooncake 传输引擎。迁移 319 新增可空列 `images.mooncake_supported`。只有显式 `false` 才拦截使用该传输引擎的 PD 模式。评估和创建返回 `PD_MOONCAKE_IMAGE_UNSUPPORTED`，已有部署在调度时也能看到拒绝原因。未声明时保持原行为。
+1. `capabilities.mooncake` 声明镜像是否包含 Mooncake 传输引擎。迁移 320 新增可空列 `images.mooncake_supported`。只有显式 `false` 才拦截使用该传输引擎的 PD 模式。评估和创建返回 `PD_MOONCAKE_IMAGE_UNSUPPORTED`，已有部署在调度时也能看到拒绝原因。未声明时保持原行为。
 2. 签名索引通过 `image_catalog_v8` 发布 schema 8。schema 7 投影只去掉 `mooncake`，保留 `dgpu`。各级投影分别计算完整性哈希。

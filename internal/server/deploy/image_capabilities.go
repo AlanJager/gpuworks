@@ -28,7 +28,7 @@ func ValidateImageMooncake(image string, capabilities ImageCapabilities, pd *PDL
 		return nil
 	}
 	mode, ok := pdmode.Lookup(pd.Mode)
-	if !ok || !mode.Transport.MooncakeBootstrap() {
+	if !ok || !mode.RequiresMooncake {
 		return nil
 	}
 	return messages.NewProductError(messages.ErrorPDMooncakeImageUnsupported,

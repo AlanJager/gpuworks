@@ -175,3 +175,23 @@ func TestOmniDeclarationRequiresSchema6(t *testing.T) {
 		}
 	}
 }
+
+func TestSchemaSevenDropsOnlyMooncake(t *testing.T) {
+	raw := []byte(`{"schema_version":8,"catalog_version":"2026-12-14.0123abcd","series":[{"name":"runner","versions":[{"image_ref":"runner:declared","auto_select":"manual","capabilities":{"dgpu":false,"mooncake":false}}]}]}`)
+	projected, err := CapabilitiesCatalog(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	m, err := Parse(projected)
+	if err != nil || m.SchemaVersion != CapabilitiesSchema || !m.IsLegacyProjection() {
+		t.Fatalf("schema 7 projection: %v", err)
+	}
+	caps := &m.Series[0].Versions[0].Capabilities
+	if caps.Mooncake != nil || caps.DGPU == nil || *caps.DGPU {
+		t.Fatalf("projected capabilities: %+v", caps)
+	}
+	caps.Mooncake = new(false)
+	if err := m.Validate(); err == nil || !strings.Contains(err.Error(), "requires schema 8") {
+		t.Fatalf("schema 7 accepted mooncake: %v", err)
+	}
+}

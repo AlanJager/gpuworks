@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
@@ -77,5 +78,20 @@ func TestHygonMooncakeImageAdmission(t *testing.T) {
 	if rec, _ := r.create(t, body); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), code) {
 		t.Fatalf("expected rejection before scheduling: %d %.300s", rec.Code, rec.Body.String())
 	}
-	r.mustCreate(t, supported)
+	created := r.mustCreate(t, supported)
+	draft := multiReplicaDraft(t, r, created.ID)
+	edit := draft.Deployment
+	edit.Image = "quay.io/gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2"
+	for _, omitted := range []bool{false, true} {
+		if omitted {
+			edit.Placement = nil
+		}
+		rec := r.do(r.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d", created.ID), jsonOf(t, dto.DeploymentEditRequest{Deployment: edit, BaseRevision: draft.Revision, Apply: "none"}))
+		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), code) {
+			t.Fatalf("omitted=%t edit: %d %.320s", omitted, rec.Code, rec.Body)
+		}
+		if after := r.storedDeployment(t, created.ID); after.Image != draft.Deployment.Image {
+			t.Fatal("rejected edit changed stored image")
+		}
+	}
 }

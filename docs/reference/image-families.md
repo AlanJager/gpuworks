@@ -136,7 +136,7 @@ image catalog synced catalog_version=2026-10-09.f085e40b created=0 updated=25 de
 
 ### manifest 格式
 
-内嵌种子使用 schema 8，兼容导入 schema 2 至 7。`capabilities.mooncake: false` 会阻止使用 Mooncake 传输引擎的 PD 部署。省略此字段表示尚未验证。schema 7 加入镜像能力声明 `capabilities`，其中 `dgpu: false` 禁用该镜像的 dGPU 配额，省略 `dgpu` 时沿用节点能力判断。schema 6 的 `vllm_omni` 声明成品是否包含 vLLM-Omni，省略表示未知。schema 4 加入自动选用约束（`auto_select`、`registry_digest`），schema 5 加入每个版本的 KV 卸载声明 `kv_offload`（[ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)）。渠道同时发布去掉新字段的 schema 6、5、4、3 投影供旧版服务读取：旧版服务按它认识的字段重算 `sha256`，新字段会让校验失败。遇到不支持的 schema 返回 HTTP 400
+内嵌种子使用 schema 8，兼容导入 schema 2 至 7。`capabilities.mooncake: false` 会阻止使用 Mooncake 传输引擎的 PD 部署。省略此字段表示尚未验证。schema 7 加入镜像能力声明 `capabilities`，其中 `dgpu: false` 禁用该镜像的 dGPU 配额，省略 `dgpu` 时沿用节点能力判断。schema 6 的 `vllm_omni` 声明成品是否包含 vLLM-Omni，省略表示未知。schema 4 加入自动选用约束（`auto_select`、`registry_digest`），schema 5 加入每个版本的 KV 卸载声明 `kv_offload`（[ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)）。渠道同时发布去掉新字段的 schema 7、6、5、4、3 投影供旧版服务读取：旧版服务按它认识的字段重算 `sha256`，新字段会让校验失败。遇到不支持的 schema 返回 HTTP 400
 `IMAGE_MANIFEST_INVALID`。`catalog_version` 必填，形如 `<日期>.<内容 hash 前 8 位>`，日期为 `YYYY-MM-DD`（生成器拒绝其他格式），用于展示、日志与更新时的等值比较；可选的 `sha256` 是正文完整性哈希（按 `sha256` 字段置空后的规范 JSON 计算），存在时不匹配即拒绝。
 
 ```json

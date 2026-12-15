@@ -136,7 +136,7 @@ Omni declarations from the system catalog are stored with the image rows in the 
 
 ### Manifest Format
 
-The embedded seed uses schema 8 and the server also imports schemas 2 through 7. With `capabilities.mooncake: false`, the server refuses PD modes that use the Mooncake transfer engine. Omission means the image has not been verified. Schema 7 adds per-image `capabilities`. Setting `dgpu: false` disables dGPU quotas for that image, while omitting `dgpu` leaves admission to the node capabilities. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 6, 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
+The embedded seed uses schema 8 and the server also imports schemas 2 through 7. With `capabilities.mooncake: false`, the server refuses PD modes that use the Mooncake transfer engine. Omission means the image has not been verified. Schema 7 adds per-image `capabilities`. Setting `dgpu: false` disables dGPU quotas for that image, while omitting `dgpu` leaves admission to the node capabilities. Schema 6 adds `vllm_omni`, an optional boolean declaring whether the finished image contains vLLM-Omni. An absent field means unknown. Schema 4 added the automatic selection constraints (`auto_select`, `registry_digest`), and schema 5 adds each version's KV offload declaration `kv_offload` ([ADR 0098](../adr/0098-kv-offload-capability-of-an-image.md)). The channel also publishes schema 7, 6, 5, 4 and 3 projections without the newer fields for older servers: an older server recomputes `sha256` from the fields it knows, so a newer field would fail its check. Unsupported schemas return HTTP 400
 `IMAGE_MANIFEST_INVALID`. `catalog_version` is required, takes the form `<date>.<first-8-content-hash-characters>` with the date as `YYYY-MM-DD` (the generator refuses any other format), and is used for display, logging and equality checks. The optional `sha256` is a content integrity hash (calculated over canonical JSON with the `sha256` field set to an empty value); if present, a mismatch causes rejection.
 
 ```json
@@ -263,7 +263,7 @@ runtime explanation.
 
 <!-- translation-source-sha256: 864365bd9873c228f660720916041f1476b1115f4efce1b81c0c70b7d1dd2777 ### Updating the Catalog -->
 
-<!-- translation-source-sha256: 542255b41c49ed19f86cc0c2f27d5ca7fbe0d4e83d78f692241802b72f93b99e ### Manifest Format -->
+<!-- translation-source-sha256: 1bc7072a5300da1743f58761724906b60fe1418f47c58a7287626a655903ef2a ### Manifest Format -->
 
 <!-- translation-source-sha256: da92f9dfca846e8a1b55ab4708a4b1f01f97ccd6dd44145d4619b20fd54ee18e ## Community Images -->
 
