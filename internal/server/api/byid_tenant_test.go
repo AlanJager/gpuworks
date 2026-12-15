@@ -201,7 +201,7 @@ func TestTenantByIDRoutesAnswerAnotherTenantsDeploymentAsMissing(t *testing.T) {
 		if other := byIDCall(t, h, bench, caller.claims, nil); other != missing {
 			t.Errorf("tenant %d: a benchmark of the other tenant's deployment = %+v, want %+v as for a missing one", caller.claims.TenantID, other, missing)
 		}
-		if runs, err := st.InTenant(store.TenantID(caller.claims.TenantID)).ListBenchmarkRuns(); err != nil || len(runs) != 0 {
+		if runs, _, err := st.InTenant(store.TenantID(caller.claims.TenantID)).BenchmarkRunPage(store.BenchmarkRunFilter{}, 0, 200); err != nil || len(runs) != 0 {
 			t.Fatalf("tenant %d: runs after the refused benchmark = %+v (%v)", caller.claims.TenantID, runs, err)
 		}
 	}

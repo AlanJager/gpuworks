@@ -197,14 +197,14 @@ func (n *NodeRuntime) rpcModelSyncSend(ctx context.Context, params json.RawMessa
 func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage, raw net.Conn) (any, error) {
 	var p proto.ModelSyncSendParams
 	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	if strings.TrimSpace(p.SourcePath) == "" || strings.TrimSpace(p.Token) == "" || len(p.Endpoints) == 0 || strings.TrimSpace(p.Fingerprint) == "" {
-		return nil, errors.New("model sync send parameters are incomplete")
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, errors.New("model sync send parameters are incomplete"))
 	}
 	localIP, err := agentmodelsync.LocalIP(p.SourceIP)
 	if err != nil {
-		return nil, err
+		return nil, peerRefusal(proto.ErrorPeerTransferFailed, err)
 	}
 	transport := "direct"
 	if raw != nil {
@@ -215,13 +215,23 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 	// marks the read (storages_remount.go).
 	leave, err := n.storageWork().enter(ctx, p.SourcePath, remountWait)
 	if err != nil {
-		return nil, err
+		return nil, remountRefusal(err)
 	}
 	release := n.storageWork().holdRead(p.SourcePath)
 	leave()
 	defer release()
+	// A source whose copy is not there or not complete, or cannot be read,
+	// says so before it connects to the target.
+	if _, err := validateModelDir(n.resolveModelPath(p.SourcePath)); err != nil {
+		return nil, peerRefusal(sourceCopyCheckCode(err), err)
+	}
 	writeArchive := func(w io.Writer) error {
-		return n.StreamModelArchive(ctx, p.SourcePath, agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs))
+		out := &archiveWriter{w: agentmodelsync.RateLimitedWriter(ctx, w, p.RateLimitKBs)}
+		err := n.StreamModelArchive(ctx, p.SourcePath, out)
+		if sourceCopyFailed(ctx, err, out) {
+			return &sourceCopyError{err: err, code: proto.ErrorPeerSourceReadFailed}
+		}
+		return err
 	}
 	var result agentmodelsync.Result
 	if raw != nil {
@@ -233,7 +243,7 @@ func (n *NodeRuntime) modelSyncSend(ctx context.Context, params json.RawMessage,
 		if p.AllowRelay && errors.Is(err, agentmodelsync.ErrDirectUnavailable) {
 			return proto.ModelSyncTransferResult{DirectDialError: err.Error()}, nil
 		}
-		return nil, err
+		return nil, peerRefusal(peerSendFailureCode(err), err)
 	}
 	return proto.ModelSyncTransferResult{Bytes: result.Bytes, SHA256: result.SHA256}, nil
 }

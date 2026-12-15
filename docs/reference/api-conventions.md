@@ -142,8 +142,12 @@ curl --fail-with-body -sS "$API_URL/api/v1/deployments/7" \
   任意层级都查。接口声明的字段按解码时的大小写不敏感规则比较（`tp` 与 `TP` 是同一个字段）；map 的键（如
   `container_overrides.env` 的变量名）与开放字段里的键按原样比较。agent 发来的请求体（见下）不查。
 - 有具名类型的子对象逐层按同样的规则读，例如部署的 `placement`：`placement.nnodes` 报 `REQUEST_FIELD_UNKNOWN`，
-  `placement.pd.roles.decode.replicas` 同样带完整路径。
-- 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段是开放的（如部署的 `quick_params`、`container_overrides`），
+  `placement.pd.roles.decode.replicas` 同样带完整路径。部署的 `container_overrides` 也是这样：
+  `container_overrides.extra_mounts[0].readonly` 报 `REQUEST_FIELD_UNKNOWN`（应写 `read_only`），
+  `container_overrides.env.FLAG` 的值不是字符串时报 `REQUEST_FIELD_TYPE`；编辑请求里路径以 `deployment.` 开头。
+  评估把这些问题作为字段错误返回（`ok: false`），创建与编辑回 400，码与路径相同。已存的部署按原样读，
+  草稿只回显这些字段的含义，原样写回仍被接受。
+- 类型为 `any`、`map[string]any` 或 `json.RawMessage` 的字段是开放的（如部署的 `quick_params`），
   里面的键由接口按自己的规则判断。放错地方的键回 400 `REQUEST_FIELD_MISPLACED`，`params.field` 是它在请求里的路径，
   `params.use` 指出应使用的字段，例如 `quick_params.tensor_parallel_size` 应写成 `placement.tp`，`quick_params.served_model_name` 应写成 `served_name`。
   如果该操作有专用接口，`params.use` 可以给出 HTTP 方法和路径，例如 `PUT /api/v1/deployments/{id}/yield-policy`。

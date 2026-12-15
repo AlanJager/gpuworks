@@ -88,6 +88,12 @@ func confirmMaterialMembers(ctx context.Context, st *store.Store, pointer store.
 		if member.ID == sourceID {
 			continue
 		}
+		if member.EnrollmentOrigin == "" {
+			// Not asked: nothing can be read from it until it registers its
+			// origin, which is no evidence about these bytes.
+			failed = append(failed, &materialMemberWithoutOrigin{member: member.ID})
+			continue
+		}
 		err := confirm(member)
 		if err == nil {
 			continue

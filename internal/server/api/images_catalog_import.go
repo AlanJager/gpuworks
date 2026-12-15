@@ -231,7 +231,7 @@ func (a *apiHandlers) applyOfficialManifest(w http.ResponseWriter, body []byte, 
 // declare, a value of the wrong type or a key stated twice is refused by its
 // path (refused, field). A body that is not JSON, or one sent with a YAML
 // content type, is read as YAML.
-func decodeImageImport(body []byte, contentType string, out any) (field jsonFieldError, refused bool, err error) {
+func decodeImageImport(body []byte, contentType string, out any) (field dto.RequestFieldError, refused bool, err error) {
 	var payload imageImportPayload
 	contentType = strings.ToLower(strings.TrimSpace(strings.Split(contentType, ";")[0]))
 	var jsonErr error
@@ -241,7 +241,7 @@ func decodeImageImport(body []byte, contentType string, out any) (field jsonFiel
 			return field, true, nil
 		}
 		if jsonErr == nil {
-			return jsonFieldError{}, false, assignImageImportPayload(out, payload)
+			return dto.RequestFieldError{}, false, assignImageImportPayload(out, payload)
 		}
 		payload = imageImportPayload{}
 	}
@@ -252,11 +252,11 @@ func decodeImageImport(body []byte, contentType string, out any) (field jsonFiel
 	if err != nil {
 		if jsonErr != nil {
 			detail := fmt.Sprintf("json: %v; yaml: %v", jsonErr, err)
-			return jsonFieldError{}, false, wrapProductError(ErrorImageImportInvalid, "invalid image import JSON/YAML: "+detail, map[string]any{"detail": detail}, err)
+			return dto.RequestFieldError{}, false, wrapProductError(ErrorImageImportInvalid, "invalid image import JSON/YAML: "+detail, map[string]any{"detail": detail}, err)
 		}
-		return jsonFieldError{}, false, err
+		return dto.RequestFieldError{}, false, err
 	}
-	return jsonFieldError{}, false, assignImageImportPayload(out, payload)
+	return dto.RequestFieldError{}, false, assignImageImportPayload(out, payload)
 }
 
 func assignImageImportPayload(out any, payload imageImportPayload) error {

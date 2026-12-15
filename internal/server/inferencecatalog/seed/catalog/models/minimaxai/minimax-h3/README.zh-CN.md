@@ -57,3 +57,22 @@ NVIDIA 档位按 vLLM-Omni 官方 MiniMax H3 recipe 配置，每档固定卡数�
 - 768 像素短边在最终 VAE 解码阶段可能显存不足。
 - 8 卡 TP8 会在权重分片前产生较高主机内存压力，当前不作为可用档位发布。
 - 模板只下载并缓存运行所需的 `FL2VA` 仓库目录；如果节点已经缓存同 revision 的完整仓库，GPUWorks 会直接复用完整仓库。
+
+## GPUWorks 实测性能
+
+### Ampere 及以上 · BF16 · 2 卡 · Turbo 4 步（`bf16-vllm-nvidia-2x-turbo4`） · GeForce RTX 3090 × 2（24.0 GiB/卡）
+
+测量记录日期 2026-12-08（UTC+8）。引擎 `vllm`（镜像未公开标注框架版本），镜像 `vllm/vllm-omni:minimax-h3-image`。部署并行度为 `TP=2`。档位关键参数包括 `--tensor-parallel-size 2`、`--enforce-eager`、`--gpu-memory-utilization 0.98`。
+
+权重来自 ModelScope 的 `MiniMax/MiniMax-H3`。记录的权重版本为 `57559a6720dd`。请求经 GPUWorks 网关发送。先完成一次探测请求，再对各点分别预热（并发 1 发 1 个）。
+
+视频生成（包含轮询与获取视频文件）
+请求分辨率 `1344x768`，请求视频时长（秒） `5`，请求宽高比 `16:9`。
+
+| 客户端并发 | 有效请求 | 端到端延迟 P50 | 整体吞吐 | 端到端延迟均值 | 端到端延迟最大值 | 整组墙钟时间 |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 176.415 秒 | 0.006 请求/秒 | 176.230 秒 | 176.621 秒 | 528.695 秒 |
+
+正式测量中并发 1 发起 3 个，有效 3 个。各组测量请求均成功。P50 基于表中的少量样本。
+
+实测挂载的 Turbo LoRA 为 Hugging Face `lightx2v/Minimax-h3-Turbo` 固定版本 `30f485ed874a` 的 `minimax_h3_fl2v_turbo_4step_v1.3_768p_bf16.safetensors`。已核对文件 SHA-256。

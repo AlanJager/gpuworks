@@ -12,6 +12,8 @@ export interface AuthUser {
   local_admin?: boolean;
   /** Whether this session may set its own display name; /auth/me only, decided by the server. */
   can_set_display_name?: boolean;
+  /** The methods of the account's second factors (ids the server defines, e.g. "totp"); empty for none; /auth/me only. */
+  mfa_methods?: string[];
   /** The tenant the account, and so the session, is in, with the page its users sign in on; /auth/me only. */
   tenant?: { id: number; slug: string; name: string; sign_in_path: string };
 }
@@ -38,4 +40,31 @@ export interface SignInEntry {
   label: string;
   icon?: string;
   url: string;
+}
+
+/** One second-factor method in GET /api/v1/auth/mfa: the caller's state and what the server lets them do now. */
+export interface MFAMethodStatus {
+  /** The method's id as the server defines it ("totp"); the console only localizes it. */
+  method: string;
+  enrolled: boolean;
+  enrolled_at: string | null;
+  last_used_at: string | null;
+  can_enroll: boolean;
+  can_remove: boolean;
+}
+
+/** GET /api/v1/auth/mfa, and the answer of enabling or removing a method: every supported method. */
+export interface MFAStatus {
+  methods: MFAMethodStatus[];
+}
+
+/** POST /api/v1/auth/mfa/totp/enrollment: a secret to show; nothing is stored until it is confirmed with a code. */
+export interface TOTPEnrollment {
+  secret: string;
+  otpauth_uri: string;
+  /** Sent back with the first code to confirm this enrollment. */
+  token: string;
+  expires_at: string;
+  digits: number;
+  period_seconds: number;
 }
