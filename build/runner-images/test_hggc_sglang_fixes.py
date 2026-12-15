@@ -249,9 +249,81 @@ class HggcSglangFixesTest(unittest.TestCase):
             fp8 = (root / "srt/layers/quantization/fp8.py").read_text(encoding="utf-8")
             dspark = (root / "kernels/ops/speculative/dspark/dspark_draft_model.py").read_text(encoding="utf-8")
             self.assertIn("is_shared=per_node", engram)
+            self.assertIn("_hggc_static_host_mem_limit_bytes", engram)
             self.assertIn("SGLANG_DEEPSELECT_FP32_CHUNK_MB", ds)
             self.assertIn("SGLANG_PPU_BLOCK32_MODE", fp8)
             self.assertIn("_ppu_block32_is_cw", dspark)
+
+    def test_engram_serial_host_register_auto_mode(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._write_tree(root, ENGRAM_R1)
+            self._run_installer(root)
+            engram_src = (root / "srt/layers/engram.py").read_text(encoding="utf-8")
+
+            events = []
+
+            class FakeCudart:
+                def cudaHostRegister(self, ptr, nbytes, flags):
+                    events.append(("register", ptr, nbytes))
+                    return 0
+
+            class FakeCuda:
+                def cudart(self):
+                    return FakeCudart()
+
+            class FakeTorch:
+                cuda = FakeCuda()
+
+            class FakeGroup:
+                world_size = 4
+                rank_in_group = 1
+
+                def barrier(self):
+                    events.append(("barrier",))
+
+            ns = {"os": __import__("os"), "mmap": __import__("mmap"), "np": None, "torch": FakeTorch()}
+            # Compile only the injected Fix 1 helper functions (between marker and class _HostTable)
+            helper_src = engram_src.split("# [GPUWORKS-HGGC-FIX1] shmem OOM guard", 1)[1].split("class _HostTable:", 1)[0]
+            exec(compile(helper_src, "engram_helpers.py", "exec"), ns)
+            reg_fn = ns["_hggc_register_host_table"]
+
+            nbytes = 189 * (1024 ** 3)  # 189 GiB Engram table
+            old_env = __import__("os").environ.pop("SGLANG_ENGRAM_SERIAL_HOST_REGISTER", None)
+            try:
+                # 1. Large-RAM host (2 TiB >= 4 * 189 GiB): auto -> parallel (0 barriers, 1 register)
+                ns["_hggc_static_host_mem_limit_bytes"] = lambda: 2048 * (1024 ** 3)
+                events.clear()
+                reg_fn(0x1000, nbytes, FakeGroup(), is_shared=True)
+                self.assertEqual(events, [("register", 0x1000, nbytes)])
+
+                # 2. Tight-RAM host (512 GiB < 4 * 189 GiB): auto -> serialized (world_size barriers)
+                ns["_hggc_static_host_mem_limit_bytes"] = lambda: 512 * (1024 ** 3)
+                events.clear()
+                reg_fn(0x2000, nbytes, FakeGroup(), is_shared=True)
+                self.assertEqual(
+                    events,
+                    [("barrier",), ("register", 0x2000, nbytes), ("barrier",), ("barrier",), ("barrier",)],
+                )
+
+                # 3. Explicit override =1 forces serial even on 2 TiB host
+                ns["_hggc_static_host_mem_limit_bytes"] = lambda: 2048 * (1024 ** 3)
+                __import__("os").environ["SGLANG_ENGRAM_SERIAL_HOST_REGISTER"] = "1"
+                events.clear()
+                reg_fn(0x3000, nbytes, FakeGroup(), is_shared=True)
+                self.assertEqual(events.count(("barrier",)), 4)
+
+                # 4. Explicit override =0 forces parallel even on tight host
+                ns["_hggc_static_host_mem_limit_bytes"] = lambda: 256 * (1024 ** 3)
+                __import__("os").environ["SGLANG_ENGRAM_SERIAL_HOST_REGISTER"] = "0"
+                events.clear()
+                reg_fn(0x4000, nbytes, FakeGroup(), is_shared=True)
+                self.assertEqual(events, [("register", 0x4000, nbytes)])
+            finally:
+                if old_env is None:
+                    __import__("os").environ.pop("SGLANG_ENGRAM_SERIAL_HOST_REGISTER", None)
+                else:
+                    __import__("os").environ["SGLANG_ENGRAM_SERIAL_HOST_REGISTER"] = old_env
 
     def test_allow_missing_skips_older_sglang_cleanly(self):
         with tempfile.TemporaryDirectory() as d:

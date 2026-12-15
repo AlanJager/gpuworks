@@ -198,6 +198,6 @@ It combines DP8+EP8 + DP-LM-Head + FlashMLA Mega + MXFP4 MegaMoE + DSPARK (`bloc
 
 Measured on 8 × Ali ZW-M890P 144 GiB (Driver `2.2.1`, 1.5 TiB RAM, `DeepSeek-V4.1-Flash-1017-MXFP4-FP8`):
 - **Single stream (`c=1`)**: **200.2–214.4 tok/s** (`3.5 ms` median TPOT); **OASST dialogue (`c=64`)**: **3,319.7 tok/s** (`13.3 ms` TPOT); **`c=256`**: **6,429 tok/s** (Peak 13,237).
-- **Peak concurrency (`c=2048, o=2048`)**: **24,921–25,226 tok/s sustained / 33,650–34,075 tok/s peak** (~100× vs 250 tok/s baseline).
+- **Peak concurrency (`c=2048, o=2048`)**: **24,921–25,226 tok/s sustained / 33,650–34,075 tok/s peak** (35× higher cluster ceiling vs stock TP=8 saturation at ~703 tok/s).
 - **L2 HiCache KV prefix hit sweep (`4K→256, c=256`)**: `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s`** (`2.05×`, `-62%` TTFT, `-73%` P99 ITL).
 - **Warm boot**: `~7.6–10.7 min` (189 GiB Engram in 2 MiB HugePages, `24.13M` HBM + `24.13M` L2 DRAM KV token capacity per card).

@@ -11,8 +11,8 @@ Applies two production-hardening fixes (both idempotent, with .bak.hggc backups 
       - Checks host MemAvailable and cgroup v1/v2 memory headroom BEFORE allocating/pinning
       - Drops stale checkpoint page cache on rank 0 before faulting memfd
       - Pre-faults memfd in 64 MiB chunks on rank 0 BEFORE TP barrier (so alixpu_pin_pages hits resident pages)
-      - Serializes cudaHostRegister one TP rank at a time to eliminate 8-rank kernel GUP stampede
-      - Env controls: SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1 (default), SGLANG_ENGRAM_SERIAL_HOST_REGISTER=1 (default)
+      - Serializes cudaHostRegister one TP rank at a time on tight-RAM hosts and auto-parallelizes on >=4x RAM hosts
+      - Env controls: SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1 (default), SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto (default)
 
   Fix 2 (deepseek_v4.py + logits_processor.py) [v4 — LIVE-VERIFIED 0/300 on 8x Ali ZW-M890P]:
     Lossless full-vocabulary fix for Report 057 (TP=8 Rank-4 hidden-state divergence under DSPARK TARGET_VERIFY & DECODE),
@@ -112,9 +112,45 @@ def _hggc_prefault_mmap_chunks(mm: mmap.mmap, nbytes: int, chunk_bytes: int = 64
         buf[off:end:step] = 0
 
 
+def _hggc_static_host_mem_limit_bytes() -> int:
+    """Return static MemTotal bounded by cgroup v2/v1 hard limit (identical across ranks)."""
+    limits = []
+    try:
+        with open("/proc/meminfo", "r", encoding="utf-8") as fh:
+            for line in fh:
+                if line.startswith("MemTotal:"):
+                    limits.append(int(line.split()[1]) * 1024)
+                    break
+    except OSError:
+        pass
+    try:
+        with open("/sys/fs/cgroup/memory.max", "r", encoding="utf-8") as fh:
+            max_s = fh.read().strip()
+        if max_s.isdigit():
+            limits.append(int(max_s))
+    except OSError:
+        pass
+    try:
+        with open("/sys/fs/cgroup/memory/memory.limit_in_bytes", "r", encoding="utf-8") as fh:
+            lim_s = fh.read().strip()
+        if lim_s.isdigit() and int(lim_s) < (1 << 60):
+            limits.append(int(lim_s))
+    except OSError:
+        pass
+    return min(limits) if limits else -1
+
+
 def _hggc_register_host_table(data_ptr: int, nbytes: int, group, is_shared: bool) -> None:
-    """Serialize cudaHostRegister across TP ranks on shared memfd to prevent alixpu_pin_pages storm."""
-    serial = is_shared and os.environ.get("SGLANG_ENGRAM_SERIAL_HOST_REGISTER", "1") != "0"
+    """Register Engram host memfd; serialize on tight-RAM hosts, auto-parallelize on >=4x RAM hosts."""
+    mode = os.environ.get("SGLANG_ENGRAM_SERIAL_HOST_REGISTER", "auto").strip().lower()
+    if mode in ("0", "false", "no", "off"):
+        serial = False
+    elif mode in ("1", "true", "yes", "on"):
+        serial = is_shared
+    else:
+        # Rank-consistent static decision (all ranks see identical MemTotal / cgroup max).
+        static_lim = _hggc_static_host_mem_limit_bytes()
+        serial = is_shared and (static_lim <= 0 or static_lim < int(nbytes * 4))
     world_size = getattr(group, "world_size", 1) if group is not None else 1
     rank = getattr(group, "rank_in_group", 0) if group is not None else 0
     if serial and world_size > 1:

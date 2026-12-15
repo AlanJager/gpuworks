@@ -24,7 +24,7 @@ Python 3.6+ reproduction and 2K `c=8` functional/performance regression suites.
 
 ## 2. How We Fix It (`install_hggc_sglang_fixes.py` v4 — Live-Proven `V4-1` Default ON)
 
-- **Fix 1 (`engram.py`, ON by default):** Drops stale checkpoint page cache on rank 0, enforces host `MemAvailable` + cgroup v1/v2 headroom check before `ftruncate`/pre-fault, pre-faults `memfd` in 64 MiB chunks on rank 0, and serializes `cudaHostRegister` across TP ranks (`SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1`, `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=1`).
+- **Fix 1 (`engram.py`, ON by default):** Drops stale checkpoint page cache on rank 0 (auto-skipped when `MemAvailable >= 2.5× nbytes`), enforces host `MemAvailable` + cgroup v1/v2 headroom check before `ftruncate`/pre-fault, pre-faults `memfd` in 64 MiB chunks on rank 0, and sets `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto` (rank-consistent static `MemTotal`/cgroup check: serializes `cudaHostRegister` on tight-RAM hosts `< 4× nbytes` and auto-parallelizes on large-RAM hosts `>= 4× nbytes`, eliminating the 16-minute 8-rank serialization bottleneck on 2 TiB hosts while keeping `SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1` active).
 - **Fix 2 — Lossless Full-Vocabulary v4 (`V4-1`, ON by default, set `=0` to opt out, 0 Hardcoded Token Bans):**
   - **Fix 2A (`deepseek_v4.py`):** `SGLANG_DSV4_SAFE_FINAL_NORM=1` (FP32 final RMSNorm) + `SGLANG_DSV4_SAFE_NORM_BCAST=1` (CP/DP-safe TP Rank-0 broadcast covering both `is_decode_or_idle()` and `is_target_verify()`).
   - **Fix 2B (`logits_processor.py`):**
@@ -60,21 +60,21 @@ Tested across 6 consecutive cold/warm rounds (`34` requests: `max_tokens=386` co
 3. **057 Long-Context Stress (`repro_057.py`):** `N=200`, `c=8` + bare `/generate` — require `0/200` hits and `0` errors.
 4. **Throughput & DSPARK (`sglang.benchmark.serving` offline GSP `c=8`):** DSPARK ON, output `>= 340 tok/s` (vs `348.82` baseline), DSPARK accept `>= 3.1`, mean TPOT `<= 22 ms`.
 
-## 4. Migrated Round 4–10 `ZW-M890P` Non-Breaking Enhancements (100× + L2 HiCache + 1214/1215 Ready)
+## 4. Migrated Round 4–10 `ZW-M890P` Non-Breaking Enhancements (L2 HiCache + 1214/1215 Ready)
 
 All additions below are strictly **additive, device-keyed, and `--allow-missing` safe**, leaving `PPU-ZW810E`, `sglang 0.5.13`, and other models completely untouched:
 
-1. **Multi-DP `engram.py` `posix_fadvise` Spinlock Livelock Guard (Fix 1B):**
-   - When multiple DP replicas initialize CPU Engram simultaneously on large-RAM hosts (`1.5 TiB`), concurrent `os.posix_fadvise(POSIX_FADV_DONTNEED)` calls contend inside kernel `__invalidate_mapping_pages` (`71.6%` spinlock).
-   - Fix 1 now skips `drop_page_cache` + manual pre-fault automatically when `MemAvailable >= 2.5 * nbytes` (keeping the `0.92×` OOM guard and serialized `cudaHostRegister` active; override with `SGLANG_ENGRAM_FORCE_DROP_CACHE=1`).
+1. **Multi-DP `engram.py` `posix_fadvise` Spinlock Livelock Guard & Auto-Parallel Host Register (Fix 1B):**
+   - When multiple DP replicas initialize CPU Engram simultaneously on large-RAM hosts (`1.5–2.0 TiB`), concurrent `os.posix_fadvise(POSIX_FADV_DONTNEED)` calls contend inside kernel `__invalidate_mapping_pages` (`71.6%` spinlock), and hardcoded `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=1` serializes `cudaHostRegister` across 8 ranks (`~16 min`).
+   - Fix 1 now skips `drop_page_cache` + manual pre-fault when `MemAvailable >= 2.5 * nbytes` (`SGLANG_ENGRAM_FORCE_DROP_CACHE=1` to override) and defaults `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto` (rank-consistent static `MemTotal`/cgroup check: serial on `< 4× nbytes`, parallel on `>= 4× nbytes`).
 2. **Device-Keyed `ZW-M890P` 28-Shape FP8 GEMM Autotune Configs (`gemm-configs-zw-m890p/`):**
    - Installed into `sglang/kernels/ops/gemm/configs/` when present (`--allow-missing` skips cleanly on older trees). Every file is strictly keyed on `device_name=ZW-M890P` (`1.3×–6.36×` kernel speedup on `sm_89`, zero effect on `ZW810E`).
 3. **Live `8× Ali ZW-M890P` Round 10 Verification (`DP=8 + EP=8 + DP-LM-Head + L2 DRAM HiCache Default ON`):**
    - Warm boot: **`643.5 s` (`10.72 min`)** (`~560 GiB` pinned L2 DRAM HiCache via `--hicache-ratio 1.0 --hicache-write-policy write_back --hicache-io-backend direct`, `712 GiB` RAM free on `1.5 TiB` host).
    - Final correctness gate: `repro_057 N=100` **`0/100` (`rank4_sig=0`)**, `2K c=8 (386)` **`24/24 OK` (`0` bad chars, `16/16` decimal/MCP)**, parallel `get_weather` tool calls **`2/2` PASS**, `thinking: true/false` PASS.
-   - Throughput: `c=1` **`200.2–214.4 tok/s` (`3.5 ms` TPOT)**, `c=64` OASST-matched dialogue **`3,319.7 tok/s` (`13.3 ms` TPOT)**, `c=2048 o=2048` **`24,921–25,226 sustained / 33,650–34,075 peak tok/s` (`~100×` vs `250` baseline)**.
+   - Throughput: `c=1` **`200.2–214.4 tok/s` (`3.5 ms` TPOT)**, `c=64` OASST-matched dialogue **`3,319.7 tok/s` (`13.3 ms` TPOT)**, `c=2048 o=2048` **`24,921–25,226 sustained / 33,650–34,075 peak tok/s`** (`35×` higher cluster ceiling vs stock `TP=8` saturation at `~703 tok/s`).
    - Live KV Prefix Cache Hit Rate sweep (`4K → 256, c=256`): `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s` (`2.05×`, `-62%` TTFT, `-73%` P99 ITL)**.
-4. **`DeepSeek-V4.1-Flash-1214 / 1215` Day-0 Compatibility:** `1214 / 1215` shares the identical `config.json` with `1017`; keep `/dg_cache` and ALINPU `rtccache` additive (content-addressed by kernel signature & shape) so both `1017` and `1214/1215` hit caches out of the box without breaking other models.
+4. **`DeepSeek-V4.1-Flash-1214 / 1215` Day-0 Compatibility:** `1214 / 1215` shares the identical `config.json` with `1017`; keep `SGLANG_CACHE_DIR` (`deep_gemm`, `triton`, `inductor`, `tilelang`, `flashinfer`) and ALINPU `rtccache` (`PPU0010` / `PPU0015`) additive (content-addressed by arch, kernel signature, and sharded shapes) so topology changes (`TP` / `DP` / `EP`) auto-rebuild missing kernels cleanly without wiping.
 
 ## 5. `r5` Additions — 1M-Context Prefill OOM Fix & `1214/1215` Track B `[32, 32]` FP8 Acceleration
 
@@ -85,6 +85,20 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
 2. **Fix 4 & 4B — Load-Time `[32, 32]` FP8 Acceleration (`fp8.py` + `dspark_draft_model.py`, opt-in via `SGLANG_PPU_BLOCK32_MODE=channelwise|bf16`, default `""`):**
    - Official `DeepSeek-V4.1-Flash-1214` uses `[32, 32]` block-FP8 on 355 non-expert dense projections, which falls back to slow `BLOCK_SIZE_K=32` Triton GEMM on PPU.
    - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for bit-exact lossless dequantization.)
-   - **Live `8× Ali ZW-M890P` Track B (`1214`) results:** `dial_c1` **`196.9 tok/s`** (`+18.5%` vs Track A), `dial_c16` **`1,489.9`**, `dial_c256` **`6,711.8` (Peak `16,915`)**, `long_209k` **`18,432 tok/s/card`** (`+49.1%` vs `1214` baseline), `gsp_c2048_o2048` **`24,641.5 sustained / 34,366 peak tok/s`** (`98.6× / 137.5×` vs `250` baseline, `accept_len=4.98`), with `0/100` `repro_057`, `16/16` decimal/MCP, and `2/2` parallel tool calls.
+   - **Live `8× Ali ZW-M890P` Track B (`1214`) results:** `dial_c1` **`196.9 tok/s`** (`+18.5%` vs Track A), `dial_c16` **`1,489.9`**, `dial_c256` **`6,711.8` (Peak `16,915`)**, `long_209k` **`18,432 tok/s/card`** (`+49.1%` vs `1214` baseline), `gsp_c2048_o2048` **`24,641.5 sustained / 34,366 peak tok/s`** (`accept_len=4.98`), with `0/100` `repro_057`, `16/16` decimal/MCP, and `2/2` parallel tool calls.
 3. **High-Performance `8× Ali ZW-M890P` Seed Catalog Templates:** Added `fp8-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash`) and `fp4-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash-1017`) pointing to `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`.
+
+## 6. Live `8× Ali PPU-ZW810E` (`sm_80`, `DeepSeek-V4.1-Flash-1214`) No-Regression, Speedup & Cache Auto-Rebuild Verification
+
+Verified `gpuworks-runner:hggc13.0-sglang0.5.23-r5` on an `8× Ali PPU-ZW810E` (`96 GiB/card`, `sm_80`, 2.0 TiB RAM, GPUWorks `dsv41-ppu-sm80` `A8W4` MoE + `BF16` dense hooks, NFS-backed `DeepSeek-V4.1-Flash-1214`):
+
+| Config (`8× PPU-ZW810E`, `1214`) | Boot Time | `c=1` | `c=8` | `c=16` | `c=64` (Internal Peak) | Correctness Gate |
+|---|---:|---:|---:|---:|---:|---|
+| `hggc-r1` (`TP=8, EP=8`, GPUWorks baseline) | `~20+ min` | `147–151 tok/s` | `408–461 tok/s` | `488–598 tok/s` | — | Baseline |
+| `hggc-r5` (`TP=8, EP=8`, stock `r1` env vars) | `~25 min` (before `auto` fix) | **`159.1 tok/s`** | **`604.1 tok/s`** | **`836.2 tok/s`** | `1,429.9` (`1,818.4`) | `24/24` 2K `c=8`, `0/40` `repro_057`, `2/2` tools |
+| **`hggc-r5` (`TP=8, EP=8` + `auto` Engram + 5 graph flags + `bs=64`)** | **`6.55 min` (`393 s`, `143 s` load)** | `153.8–217.2` (peak) | `592.4 tok/s` | **`963.7 tok/s`** (`+15.2%`) | **`1,572.9` (`2,042.4 tok/s` peak, `+12.3%`)** | **`24/24` 2K `c=8` (`issue_count: 0`), `2/2` tools, `thinking` PASS** |
+| `hggc-r5` (`DP=8, EP=8 + DeepEP`, same cache dir) | **`5.55 min` (`333 s`)** | `6.1 tok/s` | `35.0 tok/s` | `77.7 tok/s` | `285.5` (`c=128`: `520.1`) | `2/2` tools, `thinking` PASS (slower due to `sm_80` DeepEP masked `A8W4` padding) |
+
+- **810E Startup Findings:** Switching `SGLANG_ENGRAM_SERIAL_HOST_REGISTER` default to `auto` + enabling host `THP shmem_enabled=advise` cut `810E` Engram init from `~21 min` to `~2.4–3.5 min` (total boot `~5.5–6.5 min`). Keep `SGLANG_ENABLE_WEIGHT_LOADER_V2` OFF on NFS-mounted checkpoints (V2 random mmap faults across 8 ranks take `14m41s` vs `~2.4 min` sequential loader).
+- **Automatic Additive Cache Rebuild Verified Live (`TP=8 -> DP=8 -> TP=8_OPT` on shared cache dir):** Switching parallelism and runtime graph flags without wiping cache appended only missing kernels (`deep_gemm: 72 -> 74`, `triton: 461 -> 479 -> 506 -> 524`, `inductor: 22`, `rtccache/PPU0010: 28`), with zero stale-cache errors.
 
