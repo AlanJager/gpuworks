@@ -121,11 +121,19 @@ Python 写出的 Infinity/NaN。多堆栈文档（Qwen2.5-Omni 的 thinker/talke
 驱动保留是进程申请不到的一段显存，按 768 MiB × 显存利用率计入，声明了 `ReserveBase` 的引擎同样要加。
 Apple Silicon 不加驱动保留：有声明用声明值，没有声明按 2560 MiB。测量数据与脚本在 scripts/estimate-calib/。
 
-综合单卡启动估算与 dGPU 物理卡记账（详见 [dGPU 调度记账](dgpu.md#调度怎么算一个-dgpu-实例)），不同部署形态的每卡显存组成如下：
+综合单卡启动估算与 dGPU 物理卡记账（详见 [dGPU 调度记账](dgpu.md#调度怎么算一个-dgpu-实例)），不同部署形态的每卡显存组成公式如下：
 
-- **整卡部署**：`权重 / TP + 多模态缓存 + KV Cache + 引擎固定预留基数（1330 或 4300 MiB）+ 驱动保留（768 × util MiB）`。
-- **NVIDIA dGPU**：物理卡记账 = `dGPU 显存上限`（内部需覆盖权重、KV Cache 与引擎开销）+ `CUDA context 预留（512 MiB）`。
-- **非 NVIDIA dGPU**（昇腾、PPU、海光、AMD）：物理卡记账 = `dGPU 显存上限` + 完整引擎固定预留基数（`4300 MiB`）+ 驱动保留（`768 × util MiB`）。
+$$
+M_{\text{full}} = \frac{M_{\text{weights}} + M_{\text{mm}}}{\text{TP}} + M_{\text{KV}} + M_{\text{reserve}} + 768 \times u \quad (\text{MiB})
+$$
+
+$$
+M_{\text{dGPU,NVIDIA}} = Q_{\text{limit}} + 512\text{ MiB}, \qquad M_{\text{dGPU,other}} = Q_{\text{limit}} + M_{\text{reserve}} + 768 \times u \quad (\text{MiB})
+$$
+
+- **整卡部署（\(M_{\text{full}}\)）**：权重与多模态缓存按 \(\text{TP}\) 均分 + KV Cache + 引擎固定预留基数（`1330` 或 `4300 MiB`）+ 驱动保留（`768 × util MiB`）。
+- **NVIDIA dGPU（\(M_{\text{dGPU,NVIDIA}}\)）**：物理卡记账 = dGPU 显存上限 \(Q_{\text{limit}}\)（内部需覆盖权重、KV Cache 与引擎开销）+ CUDA context 预留（`512 MiB`）。
+- **非 NVIDIA dGPU（\(M_{\text{dGPU,other}}\)）**（昇腾、PPU、海光、AMD）：物理卡记账 = dGPU 显存上限 \(Q_{\text{limit}}\) + 完整引擎固定预留基数（`4300 MiB`）+ 驱动保留（`768 × util MiB`）。
 
 下图以上文每卡 `7.5 GiB`（`7680 MiB`）权重为例，配合示意性 `2048 MiB` KV Cache 预算、`gpu_memory_utilization = 0.9`（驱动保留 `768 × 0.9 ≈ 691 MiB`）且开启 CUDA graph，直观对比整卡、NVIDIA dGPU 与非 NVIDIA dGPU 的显存组成：
 

@@ -124,11 +124,19 @@ otherwise it is the measured vLLM figure: with CUDA graphs on, 1330 MiB on Turin
 The driver slice is memory a process cannot allocate, charged as 768 MiB × GPU memory utilization, including for engines that declare a `ReserveBase`.
 Apple Silicon has no driver slice: the declared reserve when there is one, otherwise 2560 MiB. The measurements and the harness are in scripts/estimate-calib/.
 
-Combining per-GPU startup estimation with dGPU physical-card ledger accounting (see [How Scheduling Accounts for a dGPU Instance](dgpu.md#调度怎么算一个-dgpu-实例)), the memory breakdown per deployment mode is:
+Combining per-GPU startup estimation with dGPU physical-card ledger accounting (see [How Scheduling Accounts for a dGPU Instance](dgpu.md#调度怎么算一个-dgpu-实例)), the per-GPU memory budget formulas are:
 
-- **Full GPU**: `Weights / TP + multimodal cache + KV Cache + engine fixed reserve base (1330 or 4300 MiB) + driver slice (768 × util MiB)`.
-- **NVIDIA dGPU**: Physical card ledger = `dGPU memory limit` (must cover weights, KV cache, and engine overhead inside the limit) + `CUDA context reserve (512 MiB)`.
-- **Non-NVIDIA dGPU** (Ascend, PPU, Hygon, AMD): Physical card ledger = `dGPU memory limit` + full engine fixed reserve base (`4300 MiB`) + driver slice (`768 × util MiB`).
+$$
+M_{\text{full}} = \frac{M_{\text{weights}} + M_{\text{mm}}}{\text{TP}} + M_{\text{KV}} + M_{\text{reserve}} + 768 \times u \quad (\text{MiB})
+$$
+
+$$
+M_{\text{dGPU,NVIDIA}} = Q_{\text{limit}} + 512\text{ MiB}, \qquad M_{\text{dGPU,other}} = Q_{\text{limit}} + M_{\text{reserve}} + 768 \times u \quad (\text{MiB})
+$$
+
+- **Full GPU (\(M_{\text{full}}\))**: weights and multimodal cache divided by \(\text{TP}\) + KV cache + engine fixed reserve base (`1330` or `4300 MiB`) + driver slice (`768 × util MiB`).
+- **NVIDIA dGPU (\(M_{\text{dGPU,NVIDIA}}\))**: physical card ledger = dGPU memory limit \(Q_{\text{limit}}\) (must cover weights, KV cache, and engine overhead inside the limit) + CUDA context reserve (`512 MiB`).
+- **Non-NVIDIA dGPU (\(M_{\text{dGPU,other}}\))** (Ascend, PPU, Hygon, AMD): physical card ledger = dGPU memory limit \(Q_{\text{limit}}\) + full engine fixed reserve base (`4300 MiB`) + driver slice (`768 × util MiB`).
 
 Using the `7.5 GiB` (`7680 MiB`) per-GPU weight example from above, together with an illustrative `2048 MiB` KV cache budget, `gpu_memory_utilization = 0.9` (driver slice `768 × 0.9 ≈ 691 MiB`), and CUDA graphs enabled, the chart below compares full-GPU, NVIDIA dGPU, and non-NVIDIA dGPU accounting:
 
@@ -193,7 +201,7 @@ avoids duplicating tp/nodes in the catalog, where they could conflict with the a
 
 <!-- translation-source-sha256: bd38c0f0c20dc335237c3a9c317b65d7ba4e00f2131c6aae6b62379834184cd3 # Scheduling and GPU Memory Estimation -->
 
-<!-- translation-source-sha256: 0c072719d1d28d2cb473a8a924361028fb49b481b4f547ef3916533d9e3e3d1f ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: 8d52bc8a9f5d23bfac96972deb8baa860724f17ce6a80d41d2e1fa6a08540fb6 ## Node Placement for Single-Node Replicas -->
 
 <!-- translation-localized-code-block: 02b5119f0236da3c89904ff851966758f1db088ae44f4688419b8bca88f2b37a a923ff9fe97705574232a3f73b9b7448af6b8adb6203e3cf258b25527b88f4f0 -->
 

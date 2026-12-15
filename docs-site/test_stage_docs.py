@@ -308,6 +308,15 @@ class SearchExcludeAndOutputsTest(unittest.TestCase):
             self.assertNotIn("LLMSFULL", (dest / "adr" / "_index.md").read_text())
             self.assertNotIn("LLMSFULL", (dest / "dev" / "_index.md").read_text())
 
+    def test_reference_and_explanation_follow_readme_order(self):
+        root = Path(__file__).resolve().parents[1] / "docs"
+        ref = stage_docs.reference_weights(root)
+        exp = stage_docs.explanation_weights(root)
+        self.assertLess(ref["reference/web-ui-tour.md"], ref["reference/api.md"])
+        self.assertLess(ref["reference/openai-gateway.md"], ref["reference/api.md"])
+        self.assertLess(exp["explanation/architecture.md"], exp["explanation/choosing-features.md"])
+        self.assertLess(exp["explanation/choosing-features.md"], exp["explanation/sglang-logging.md"])
+
 
 if __name__ == "__main__":
     unittest.main()

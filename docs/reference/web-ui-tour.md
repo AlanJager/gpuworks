@@ -9,6 +9,20 @@ Web 控制台是一个单页应用，随 server 二进制一起提供。本页�
 - 带 `:` 的路径段是变量；`/inference-templates/*` 中的 `*` 是形如 `org/model` 的带斜杠模型 ID。
 - 菜单高亮只看路径第一段，所以 `/monitor/d/3` 仍高亮「监控中心」。
 
+点击下方任意界面预览图可在缩放画廊中连续翻看控制台核心页面：
+
+```gallery
+![概览](../assets/screenshots/readme/overview.zh.webp) # 概览：异构 GPU 资源与平台态势
+![监控中心](../assets/screenshots/readme/monitor.zh.webp) # 监控中心：延迟拆解、并发、吞吐与 KV Cache
+![用量分析](../assets/screenshots/readme/usage.zh.webp) # 用量分析：按小时、令牌与模型统计 Token
+![调度分析](../assets/screenshots/readme/scheduling.zh.webp) # 调度分析：多模型轮流共卡驻留时间线
+![PD 分离](../assets/screenshots/readme/pd.zh.webp) # PD 分离：Prefill/Decode 交接与实时请求链路
+![网络测试](../assets/screenshots/readme/network.zh.webp) # 网络测试：RDMA / HCCS 卡间互通矩阵
+![评测报告](../assets/screenshots/readme/benchmark.zh.webp) # 评测报告：并发扫描吞吐与 TTFT 曲线
+![推理模板](../assets/screenshots/readme/templates.zh.webp) # 推理模板：按芯片与引擎匹配验证过的启动规格
+![健康检查与 AI 助手](../assets/screenshots/readme/health-ai.zh.webp) # 健康检查与 AI 助手：一键诊断异常 GPU 与集群状态
+```
+
 ## 全局外壳
 
 顶栏标题默认由产品名称和「集群管理平台」组成，可在 **设置 → 通用 → 品牌外观**中自定义。左侧菜单最上方是「概览」，下面分五组：「监控与分析」「算力资源」「模型」「推理」「管理」。

@@ -23,6 +23,30 @@ KV cache 保存请求历史 token 的 Key/Value；休眠会丢弃这些内容，
 
 L2 没有“占用哪个磁盘”的配置项；唤醒读取的仍是部署挂载的模型目录。NFS 不可用时，重新读取可能卡住或失败。
 
+> [!WARNING] 主机内存与模型目录可用性要求
+> - **L1 休眠**需宿主机内存容纳卸载出的权重（实测约 1.4–1.9× 权重大小）；可用内存不足时会返回 `409 SLEEP_HOST_MEMORY_INSUFFICIENT`，请改用 L2。
+> - **L2 休眠**唤醒时需从原挂载模型目录重新读盘；若 NFS 离线或被卸载，唤醒会阻塞或失败。
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as 调用方 / 运维
+  participant GW as 网关与控制器
+  participant A as 节点 Agent
+  participant E as vLLM 实例
+  C->>GW: 下发休眠（L1/L2, wait/abort）
+  GW->>GW: 摘除流量（不再派发新请求）
+  GW->>A: 转发休眠指令
+  A->>E: 排空在途请求并释放显存（L1 挪至内存 / L2 丢弃权重）
+  E-->>GW: 状态更新为 asleep（容器保持 running）
+  Note over C,E: 新请求到达且允许自动唤醒时
+  C->>GW: POST /v1/chat/completions
+  GW->>A: 挂起请求并下发唤醒指令
+  A->>E: 恢复权重并重建 KV Cache（L1 ~2.5s / L2 读盘）
+  E-->>GW: 实例恢复就绪
+  GW->>E: 放行挂起请求并流式返回结果
+```
+
 ## 休眠时在途请求怎么办
 
 休眠确认框中选择：

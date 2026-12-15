@@ -112,18 +112,62 @@ def how_to_groups(source_dir: Path, *, allow_missing: bool = False) -> list[dict
     return groups
 
 
-def tutorial_weights(source_dir: Path) -> dict[str, int]:
-    weights = {}
-    in_tutorials = False
-    for line in (source_dir / "README.md").read_text(encoding="utf-8").splitlines():
+def section_weights_from_readme(source_dir: Path, section: str, heading_pattern: str, step: int = 10) -> dict[str, int]:
+    """Read navigation order for a section from README.md links under its heading."""
+    readme = source_dir / "README.md"
+    if not readme.is_file():
+        return {}
+    weights: dict[str, int] = {}
+    in_section = False
+    link_re = re.compile(rf"\]\(({re.escape(section)}/[^\s)?#]+\.md)\)")
+    for line in readme.read_text(encoding="utf-8").splitlines():
         if re.match(r"#{1,3}\s", line):
-            in_tutorials = bool(re.fullmatch(r"###\s+(?:.+[（(]tutorials[）)]|Tutorials)\s*", line, re.IGNORECASE))
-        if not in_tutorials:
+            in_section = bool(re.fullmatch(heading_pattern, line, re.IGNORECASE))
             continue
-        entry = re.match(r"\s*[-*+]\s+\[[^\]]+\]\((tutorials/[^\s)?#]+\.md)\)", line)
-        if entry and entry.group(1) not in weights:
-            weights[entry.group(1)] = len(weights) + 1
+        if not in_section:
+            continue
+        for match in link_re.findall(line):
+            if match.endswith("/README.md"):
+                continue
+            if match not in weights:
+                weights[match] = (len(weights) + 1) * step
     return weights
+
+
+def tutorial_weights(source_dir: Path) -> dict[str, int]:
+    return section_weights_from_readme(
+        source_dir,
+        "tutorials",
+        r"###\s+(?:.+[（(]tutorials[）)]|Tutorials)\s*",
+        step=1,
+    )
+
+
+def reference_weights(source_dir: Path) -> dict[str, int]:
+    return section_weights_from_readme(
+        source_dir,
+        "reference",
+        r"###\s+(?:.+[（(]reference[）)]|Reference)\s*",
+        step=10,
+    )
+
+
+def explanation_weights(source_dir: Path) -> dict[str, int]:
+    return section_weights_from_readme(
+        source_dir,
+        "explanation",
+        r"##\s+(?:为什么这样设计|Why It Is Designed This Way)\s*",
+        step=10,
+    )
+
+
+def dev_weights(source_dir: Path) -> dict[str, int]:
+    return section_weights_from_readme(
+        source_dir,
+        "dev",
+        r"##\s+(?:开发者入口|Developer Documentation)\s*",
+        step=10,
+    )
 
 
 def release_weights(source_dir: Path) -> dict[str, int]:
@@ -309,27 +353,24 @@ def home_page(language: str = "zh") -> str:
     )
 
 
-def api_explorer_page(language: str = "zh") -> str:
+def api_explorer_page(language: str = "zh", weight: int = 45) -> str:
     if language == "en":
         body = (
-            "Browse all GPUWorks control-plane REST API routes interactively by resource group, "
-            "filter endpoints by keyword, and inspect authentication requirements.\n\n"
-            "> [!NOTE]\n"
-            "> This OpenAPI specification is derived automatically from [Complete REST API Routes](../api/) during site build. "
-            "For `/v1/*` inference endpoints, see [OpenAI-Compatible Gateway](../openai-gateway/).\n\n"
+            "Automatically derived from [Complete REST API Routes](../api/) during build; "
+            "for `/v1/*` inference endpoints, see [OpenAI-Compatible Gateway](../openai-gateway/).\n\n"
             '{{< redoc "assets/openapi.en.json" >}}\n'
         )
         return add_front_matter(
             body,
             "Interactive API Explorer",
             description="Interactive ReDoc browser derived automatically from the GPUWorks REST API reference.",
-            weight=2,
+            weight=weight,
+            page_width="full",
+            notoc=True,
             search_exclude=True,
         )
     body = (
-        "按资源分组交互式浏览 GPUWorks 控制面全量 REST API 路由，支持关键字实时过滤与鉴权说明查询。\n\n"
-        "> [!NOTE]\n"
-        "> 本页 OpenAPI 规范在文档站构建期自动从[REST API 全量路由](../api/)生成，始终与源码路由清单保持同步。"
+        "在构建期自动从[REST API 全量路由](../api/)生成，按资源分组实时检索 450+ 控制面接口；"
         "OpenAI 兼容推理接口（`/v1/*`）详见[OpenAI 兼容网关](../openai-gateway/)。\n\n"
         '{{< redoc "assets/openapi.zh.json" >}}\n'
     )
@@ -337,7 +378,9 @@ def api_explorer_page(language: str = "zh") -> str:
         body,
         "交互式 API 浏览器",
         description="基于 ReDoc 渲染的 GPUWorks 控制面全量 REST API 交互式浏览页。",
-        weight=2,
+        weight=weight,
+        page_width="full",
+        notoc=True,
         search_exclude=True,
     )
 
@@ -367,6 +410,10 @@ def main() -> None:
         )
     }
     navigation.update({path: {"weight": weight} for path, weight in tutorial_weights(SOURCE).items()})
+    ref_weights = reference_weights(SOURCE)
+    navigation.update({path: {"weight": weight} for path, weight in ref_weights.items()})
+    navigation.update({path: {"weight": weight} for path, weight in explanation_weights(SOURCE).items()})
+    navigation.update({path: {"weight": weight} for path, weight in dev_weights(SOURCE).items()})
     navigation.update({path: {"weight": weight} for path, weight in release_weights(SOURCE).items()})
     shutil.rmtree(DEST, ignore_errors=True)
     DEST.mkdir(parents=True)
@@ -411,8 +458,9 @@ def main() -> None:
             STATIC_ASSETS / "openapi.zh.json",
             language="zh",
         )
+        explorer_weight = ref_weights.get("reference/api.md", 40) + 5
         (DEST / "reference" / "api-explorer.md").write_text(
-            api_explorer_page("zh"), encoding="utf-8"
+            api_explorer_page("zh", weight=explorer_weight), encoding="utf-8"
         )
 
     (DEST / "how-to" / "_index.md").write_text(
@@ -452,6 +500,10 @@ def stage_english(english_source: Path) -> None:
         )
     }
     navigation.update({path: {"weight": weight} for path, weight in tutorial_weights(english_source).items()})
+    ref_weights = reference_weights(english_source)
+    navigation.update({path: {"weight": weight} for path, weight in ref_weights.items()})
+    navigation.update({path: {"weight": weight} for path, weight in explanation_weights(english_source).items()})
+    navigation.update({path: {"weight": weight} for path, weight in dev_weights(english_source).items()})
     navigation.update({path: {"weight": weight} for path, weight in release_weights(english_source).items()})
     for source in sorted(english_source.rglob("*.md")):
         relative = source.relative_to(english_source)
@@ -494,8 +546,9 @@ def stage_english(english_source: Path) -> None:
             STATIC_ASSETS / "openapi.en.json",
             language="en",
         )
+        explorer_weight = ref_weights.get("reference/api.md", 40) + 5
         (DEST / "reference" / "api-explorer.en.md").write_text(
-            api_explorer_page("en"), encoding="utf-8"
+            api_explorer_page("en", weight=explorer_weight), encoding="utf-8"
         )
     index_mapping = {"from": "^content/.*$", "to": "docs-en/README.md"}
     (DEST / "how-to" / "_index.en.md").write_text(

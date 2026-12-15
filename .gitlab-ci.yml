@@ -168,7 +168,7 @@ docs-build:
     # repository named by the WEBSITE_REPO project variable (a read-only
     # deploy-token URL).
     # No Go toolchain or module proxy is involved at all.
-    HUGO_VERSION: "0.165.0"
+    HUGO_VERSION: "0.172.3"
     # The runners have no egress to github.com, so Hugo comes from the rustfs
     # mirror on mirror1 (bucket gpuworks-mirror), whose URL is the HUGO_MIRROR
     # project CI/CD variable. A systemd timer there (gpuworks-hugo-mirror)

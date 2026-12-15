@@ -26,6 +26,41 @@ class GenerateOpenAPITest(unittest.TestCase):
         deploy_get = zh_spec["paths"]["/api/v1/deployments/{id}"]["get"]
         self.assertEqual([p["name"] for p in deploy_get["parameters"]], ["id"])
 
+        kube_create_zh = zh_spec["paths"]["/api/v1/kube/clusters"]["post"]
+        self.assertEqual(kube_create_zh["summary"], "创建集群")
+        self.assertIn("201", kube_create_zh["responses"])
+        self.assertIn("409", kube_create_zh["responses"])
+        self.assertIn("\n- ", kube_create_zh["description"])
+        self.assertTrue(kube_create_zh["description"].startswith("`POST /api/v1/kube/clusters`"))
+
+        kube_create_en = en_spec["paths"]["/api/v1/kube/clusters"]["post"]
+        self.assertEqual(kube_create_en["summary"], "Create a cluster")
+
+        remount_zh = zh_spec["paths"]["/api/v1/storages/{id}/remount"]["post"]
+        self.assertEqual(remount_zh["summary"], "在这些节点上用存储现在的选项重新挂载")
+        self.assertIn("../../adr/0116-storage-remount-on-demand/", remount_zh["description"])
+        self.assertNotIn(".md)", remount_zh["description"])
+
+        # No summary should carry raw syntax chars, unclosed parens, or exceed the cap,
+        # no tag should have duplicate summaries, and no description should contain
+        # raw `.md` links or bare `#` anchors.
+        for spec, limit in ((zh_spec, 44), (en_spec, 74)):
+            seen_tag_summaries: set[tuple[str, str]] = set()
+            for methods in spec["paths"].values():
+                for op in methods.values():
+                    self.assertNotIn("{", op["summary"])
+                    self.assertNotIn("?", op["summary"])
+                    self.assertNotIn("[", op["summary"])
+                    self.assertLessEqual(len(op["summary"]), limit)
+                    key = (op["tags"][0], op["summary"])
+                    self.assertNotIn(key, seen_tag_summaries)
+                    seen_tag_summaries.add(key)
+                    self.assertNotIn(".md)", op["description"])
+                    self.assertNotRegex(op["description"], r"\]\(#")
+
+        removed_net = zh_spec["paths"]["/api/v1/nodes/{uuid}/network"]["get"]
+        self.assertTrue(removed_net.get("deprecated"))
+
 
 if __name__ == "__main__":
     unittest.main()

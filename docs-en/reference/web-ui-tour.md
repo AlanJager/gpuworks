@@ -11,6 +11,20 @@ Conventions:
 - Path segments containing `:` are variables. The `*` in `/inference-templates/*` is a model ID containing a slash, such as `org/model`.
 - Menu highlighting uses only the first path segment, so `/monitor/d/3` still highlights “Monitor Center”.
 
+Click any screenshot below to browse the core console pages in a zoomable gallery:
+
+```gallery
+![Overview](../assets/screenshots/readme/overview.webp) # Overview: heterogeneous GPU capacity and platform status
+![Monitor Center](../assets/screenshots/readme/monitor.webp) # Monitor Center: latency breakdown, concurrency, throughput, and KV cache
+![Usage Analytics](../assets/screenshots/readme/usage.webp) # Usage Analytics: token consumption by hour, API key, and model
+![Scheduling Analysis](../assets/screenshots/readme/scheduling.webp) # Scheduling Analysis: multi-model GPU sharing residency timeline
+![PD Disaggregation](../assets/screenshots/readme/pd.webp) # PD Disaggregation: prefill/decode KV handoff and live requests
+![Network Test](../assets/screenshots/readme/network.webp) # Network Test: RDMA and HCCS card-to-card reachability matrix
+![Benchmark Report](../assets/screenshots/readme/benchmark.webp) # Benchmark Report: concurrency sweep throughput and TTFT curves
+![Inference Templates](../assets/screenshots/readme/templates.webp) # Inference Templates: verified launch specs by accelerator and engine
+![GPU Health & AI Assistant](../assets/screenshots/readme/health-ai.webp) # GPU Health & AI Assistant: one-click diagnostics for abnormal cards
+```
+
 ## Global Shell
 
 By default, the top bar title combines the product name with “Cluster Management Platform”; the screenshots show “GPUWorks Cluster Management Platform”. You can customize it under **Settings → General → Branding**. “Overview” sits at the top of the left menu, above five groups: “Monitoring & Analytics”, “Compute”, “Models”, “Inference”, and “Administration”.
@@ -221,7 +235,7 @@ Further reading: [Install and Upgrade the Control Plane](../how-to/install-serve
 
 Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST API Routes](api.md) for the full route list. For the fields and decision logic behind upgrade-related UI elements (the “Agent” column and “Upgrade available” badge on the node page), see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
-<!-- translation-source-sha256: 51be00e2cf1828f7059e5da7d7937dda2ecf5e47a7f0f1227e7bfe3bf6bf7709 # Console Page Tour -->
+<!-- translation-source-sha256: 60e6def2b2dfcb1188fa594bd2d31a93f09b123df3afafd691da7699822d75ae # Console Page Tour -->
 
 <!-- translation-source-sha256: e46f6ea4a4d9a3a59180b890413c91f162d1585e0f81df3546d29842dd28de9d ## Global Shell -->
 
@@ -242,3 +256,5 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 <!-- translation-source-sha256: 1d4dd4c8d388acbda052bdbaeaea316108a5c0c0485c8f427bff65fa6ff32fcf ### Settings -->
 
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->
+
+<!-- translation-localized-code-block: e623309260d242a53cc4f1c54887eb6ad6459e90bc59e6284587be6e98bca2dc b33d3c65c9dbb7fd5fe6501fad166a292edc0d9d7db3b70e3e4007c856329d52 -->

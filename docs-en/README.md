@@ -21,8 +21,8 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 ### Tutorials
 
 - [Install GPUWorks and Deploy Your First Model](tutorials/getting-started.md) — ~10 min · Single-GPU Linux (start here)
-- [Run Two Models on One GPU: dGPU and Sleep/Wake](tutorials/one-gpu-two-models.md) — ~15 min · Single NVIDIA GPU
 - [Run Your First Local Model on a Mac](tutorials/mac-local-model.md) — ~10 min · Apple Silicon Mac
+- [Run Two Models on One GPU: dGPU and Sleep/Wake](tutorials/one-gpu-two-models.md) — ~15 min · Single NVIDIA GPU
 - [Scale a Model Service from One Replica to Two](tutorials/scale-model-replicas.md) — ~15 min · Two GPU nodes
 - [Deploy a PD Service and Observe the Request Path](tutorials/first-pd-deployment.md) — ~20 min · Two GPU nodes
 - [Run a Performance Benchmark and Understand the Report](tutorials/benchmark-concurrency.md) — ~15 min · Any running deployment
@@ -33,17 +33,17 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 **Installation and Onboarding**
 
 - [Install and Upgrade the Control Plane](how-to/install-server.md)
-- [Run GPUWorks on Windows WSL2 with Docker](how-to/wsl2-with-docker.md)
-- [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md)
 - [Connect Nodes and Upgrade or Uninstall the Agent](how-to/connect-nodes.md)
+- [Run GPUWorks on Windows WSL2 with Docker](how-to/wsl2-with-docker.md)
+- [Configure Node Networks](how-to/configure-networks.md)
+- [Give the Console a Public Address](how-to/expose-public-address.md)
+- [Production Deployment](how-to/deploy-production.md)
+- [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md)
 - [Rent Cloud GPUs](how-to/rent-cloud-gpus.md)
 - [Onboard ZStack Cloud](how-to/onboard-zstack-cloud.md)
 - [Connect a Kubernetes Cluster](how-to/connect-kubernetes.md)
 - [Connect Managed Kubernetes from a Public Cloud (Alibaba Cloud ACK, DigitalOcean, Nebius)](how-to/connect-managed-kubernetes.md)
 - [Connect a Slurm Cluster (Including Alibaba Cloud E-HPC)](how-to/connect-slurm-nodes.md)
-- [Give the Console a Public Address](how-to/expose-public-address.md)
-- [Production Deployment](how-to/deploy-production.md)
-- [Configure Node Networks](how-to/configure-networks.md)
 
 **Models and Images**
 
@@ -57,15 +57,15 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 **Deployment and Inference**
 
 - [Deploy Models, Select GPUs, and Interpret Scheduling Results](how-to/deploy-models.md)
-- [Deploy Models on Kunlun P800](how-to/kunlun-p800.md)
-- [Multi-Node Inference](how-to/multi-node-inference.md)
-- [Connect MinerU to a Remote Vision Model](how-to/use-mineru.md)
-- [PD Disaggregation Deployment](how-to/pd-disaggregation.md)
 - [Enable and Troubleshoot dGPU](how-to/dgpu.md)
 - [Put Instances to Sleep and Wake Them](how-to/sleep-wake.md)
 - [Use Scheduling Analysis: Schedules, Yield Policies, and Waiting Wakes](how-to/scheduling-center.md)
+- [Multi-Node Inference](how-to/multi-node-inference.md)
+- [PD Disaggregation Deployment](how-to/pd-disaggregation.md)
 - [Reschedule Replicas on Node Loss](how-to/node-failover.md)
 - [Run Batches: the Batch API and the Console](how-to/batch-api.md)
+- [Deploy Models on Kunlun P800](how-to/kunlun-p800.md)
+- [Connect MinerU to a Remote Vision Model](how-to/use-mineru.md)
 
 **Operations and Benchmarking**
 
@@ -73,51 +73,51 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [View Metrics and Search Logs](how-to/monitor-and-logs.md)
 - [View Usage Analytics](how-to/analyze-operations.md)
 - [Export Request Traces to OpenTelemetry](how-to/export-request-traces.md)
-- [Declare Engine Metrics for Inference Templates](how-to/declare-engine-metrics.md)
-- [Save a Deployment as an Inference Template](how-to/save-deployment-as-template.md)
 - [Run Benchmarks and Interpret Reports](how-to/benchmark.md)
 - [Use the AI Assistant](how-to/use-ai-helper.md)
 - [Connect Through MCP](how-to/use-mcp.md)
+- [Save a Deployment as an Inference Template](how-to/save-deployment-as-template.md)
+- [Declare Engine Metrics for Inference Templates](how-to/declare-engine-metrics.md)
 
 ## Lookup Documentation
 
 ### Reference
 
 - [Console Page Tour](reference/web-ui-tour.md)
+- [User Glossary](reference/glossary.md)
+- [OpenAI-Compatible Gateway](reference/openai-gateway.md)
 - [Complete REST API Routes](reference/api.md)
 - [REST API Conventions](reference/api-conventions.md)
-- [OpenAI-Compatible Gateway](reference/openai-gateway.md)
 - [CLI and Installation Scripts](reference/cli.md)
 - [Configuration and Environment Variables](reference/configuration.md)
 - [Control Plane Installation Layout](reference/install-layout.md) (including agent configuration files on nodes)
-- [Network Monitoring Metrics](reference/network-metrics.md)
-- [Inference Metrics Glossary](reference/inference-metrics.md)
-- [Request Timeline and Stage Breakdown](reference/request-timeline.md)
+- [Security Defaults Checklist](reference/security.md)
 - [GPU, Detection, Deployment, and dGPU Support Matrix](reference/support-matrix.md)
 - [Ascend CANN Combination Matrix](reference/ascend-support-matrix.md)
 - [Image Catalog and Inference Image Families](reference/image-families.md)
 - [Sources of Deployment Launch Parameters](reference/deployment-launch-sources.md)
-- [Executable Inference Catalog Package](reference/inference-catalog-package.md)
 - [Inference Catalog model.yaml Syntax Reference](reference/inference-catalog-spec.md)
+- [Executable Inference Catalog Package](reference/inference-catalog-package.md)
+- [Request Timeline and Stage Breakdown](reference/request-timeline.md)
+- [Inference Metrics Glossary](reference/inference-metrics.md)
+- [Network Monitoring Metrics](reference/network-metrics.md)
 - [Plugin Protocol and Wire Formats (gwx/1)](reference/plugin-protocol.md)
-- [Security Defaults Checklist](reference/security.md)
 - [User Experience Improvement Program (Usage Report)](reference/usage-report.md)
-- [User Glossary](reference/glossary.md)
 
 ## Why It Is Designed This Way
 
 - [Architecture Overview: Server, Agent, and yamux](explanation/architecture.md)
-- [runveil and udocker: Container Runtimes for Nodes Without Docker](explanation/runveil-and-udocker.md)
-- [Typical Deployment Topologies](explanation/topologies.md)
-- [Control-Plane Cluster Behaviour and Limits](explanation/control-plane-cluster.md)
 - [Choosing Between dGPU, Sleep/Wake, Multi-Node Inference, Replicas, and PD](explanation/choosing-features.md)
+- [Typical Deployment Topologies](explanation/topologies.md)
 - [Scheduling and GPU Memory Estimation](explanation/scheduling-and-estimation.md)
+- [dGPU Semantics and Boundaries](explanation/dgpu.md)
 - [Yield Policy: How Deployments Share a Set of GPUs](explanation/service-levels.md)
 - [Request Priority](explanation/request-priority.md)
 - [Deployment Launch Configuration Semantics](explanation/launch-config.md)
-- [SGLang Log Injection: Behavior and Boundaries](explanation/sglang-logging.md)
-- [dGPU Semantics and Boundaries](explanation/dgpu.md)
+- [runveil and udocker: Container Runtimes for Nodes Without Docker](explanation/runveil-and-udocker.md)
 - [Security Model and Trust Boundaries](explanation/security-model.md)
+- [Control-Plane Cluster Behaviour and Limits](explanation/control-plane-cluster.md)
+- [SGLang Log Injection: Behavior and Boundaries](explanation/sglang-logging.md)
 - [Architecture Decision Records (ADRs)](adr/README.md)
 
 ## Release Notes
@@ -155,15 +155,15 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 
-<!-- translation-source-sha256: 15f4391f93ccd48293aa945259f109b652160e0be2a3b0774e903c908aa28123 ### Tutorials -->
+<!-- translation-source-sha256: 63d7675f3ab06c05cadcdbc3b84a996ad9c408ea9701e3d669b06da46ff15040 ### Tutorials -->
 
-<!-- translation-source-sha256: b451976f9ceeb704a02e089929bbd396547ec3818945b58d3442ba358dfe6346 ### How-To Guides -->
+<!-- translation-source-sha256: 5643e219d9589254e4c2a18bad5cee112d91f52b89151771dc5a98e28a0d17fd ### How-To Guides -->
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 
-<!-- translation-source-sha256: ff3ddd755e1878aebb60373a94570e94fa514b63eb8e3f89a5ec4c2f3ba1730b ### Reference -->
+<!-- translation-source-sha256: 042609becde74e1edc76f6ecc68a2341967a1d60cbf705111cfb5a5ed3c61fa6 ### Reference -->
 
-<!-- translation-source-sha256: f82bd928b3e7493fdc76f8e101c3d5f32b5f94cfb5b2566960cb6edf529e78f8 ## Why It Is Designed This Way -->
+<!-- translation-source-sha256: 3a69a84db877553f8a4a38022a8e1bcebf220058f496509a9f52ae0715e31224 ## Why It Is Designed This Way -->
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 
