@@ -30,6 +30,9 @@ type InferenceTemplateDetail struct {
 }
 
 type InferenceTemplate struct {
+	CanExport        bool `json:"can_export,omitempty"`
+	ExportSingleOnly bool `json:"export_single_only,omitempty"`
+
 	DetectedSupport   *InferenceDetectedSupport `json:"detected_support,omitempty"`
 	ID                uint                      `json:"id"`
 	ModelID           string                    `json:"model_id"`
@@ -76,7 +79,24 @@ type InferencePDRoleShape struct {
 	Units       int `json:"units"`
 }
 
+type InferencePDPolicy struct {
+	Fallback      string `json:"fallback,omitempty"`
+	KVLoadFailure string `json:"kv_load_failure,omitempty"`
+}
+
+type InferenceMultiNode struct {
+	Nodes    int `json:"nodes"`
+	TP       int `json:"tp"`
+	PP       int `json:"pp,omitempty"`
+	Replicas int `json:"replicas,omitempty"`
+}
+
 type InferenceSpecDTO struct {
+	CatalogChannel string `json:"catalog_channel,omitempty"`
+	CatalogVersion string `json:"catalog_version,omitempty"`
+
+	PDPolicy  *InferencePDPolicy  `json:"pd_policy,omitempty"`
+	MultiNode *InferenceMultiNode `json:"multi_node,omitempty"`
 	// PDMode is set on a spec deployed only as PD in that mode.
 	PDMode string `json:"pd_mode,omitempty"`
 	// PDRoles is the layout a PD-only spec is written for, by role: the
@@ -335,4 +355,45 @@ type InferenceTemplateImportResult struct {
 	Models        int              `json:"models"`
 	PackageDigest string           `json:"package_digest"`
 	Warnings      []messages.Issue `json:"warnings,omitempty"`
+}
+
+type TemplateChannels struct {
+	Channels       []string `json:"channels"`
+	DefaultChannel string   `json:"default_channel"`
+
+	Downloads []TemplateDownload `json:"downloads,omitempty"`
+}
+
+// TemplateDownload is a whole official catalog for manual transfer.
+type TemplateDownload struct {
+	Channel string   `json:"channel"`
+	Version string   `json:"version"`
+	SHA256  string   `json:"sha256"`
+	URLs    []string `json:"urls"`
+}
+
+type OnlineTemplateList = List[OnlineTemplateSpec]
+
+// OnlineTemplates lists the compatible specs in the signed publication.
+type OnlineTemplates struct {
+	Channel string `json:"channel"`
+	OnlineTemplateList
+	CanImport     bool   `json:"can_import"`
+	Version       string `json:"version"`
+	PackageDigest string `json:"package_digest"`
+}
+
+type OnlineTemplateSpec struct {
+	ModelID         string `json:"model_id"`
+	SpecName        string `json:"spec_name"`
+	DisplayNameZHCN string `json:"display_name_zh_cn,omitempty"`
+	DisplayNameEN   string `json:"display_name_en,omitempty"`
+	Engine          string `json:"engine"`
+}
+
+type OnlineTemplateImported struct {
+	Channel    string `json:"channel"`
+	TemplateID uint   `json:"template_id"`
+	SpecName   string `json:"spec_name"`
+	Version    string `json:"version"`
 }

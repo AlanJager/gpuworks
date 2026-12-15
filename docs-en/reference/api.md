@@ -999,11 +999,16 @@ For the format and import rules, see [Image Catalog and Inference Image Families
 | GET | `/api/v1/inference-templates/summary` | Get template summary statistics | JWT |
 | GET | `/api/v1/inference-templates/weight-models` | Registered models for the weight sources one spec declares (`template_id`, `spec_source`, and `spec_name` are required; a missing one returns 400 `TEMPLATE_WEIGHT_MODELS_QUERY_INVALID`, an unknown spec 404): `models` are the models serving any source (repo ID matched case-insensitively, a whole repository serves a subfolder request, newest first, each once, rows shaped as in the paged list; a rank-scoped source lists only rank 0's artifact, and a known revision must equal the one the source states); `sources` lists the sources in declared order, and `reuse_model_id` is the newest same-provider model a choice of that source reuses | JWT |
 | GET | `/api/v1/inference-templates/weight-source-probe` | The deploy form tests one weight source a spec declares before registering from it (`template_id`, `spec_source`, `spec_name`, `provider`, and `repo_id` are required; a missing one returns 400 `WEIGHT_SOURCE_PROBE_QUERY_INVALID`; `revision` and `subfolder` are sent as declared, a source the spec does not declare returns 400 `WEIGHT_SOURCE_NOT_DECLARED`, and an unknown spec returns 404). The management node reads the source under the rules a registration uses and returns `{proceed, present?, host?, reason?}`: `proceed: true` with the answering address in `host` when it read the repository; otherwise `proceed: false` with a `reason` whose codes are those of a registration's `metadata_notice` (`MODEL_REPO_NOT_FOUND`, `MODEL_REVISION_NOT_FOUND`, `MODEL_REPO_ACCESS_DENIED`, `MODEL_METADATA_UNREACHABLE`, `MODEL_METADATA_FORBIDDEN`). When the registered model that choosing the source reuses already has files in place on a node or in a shared storage, the site is not contacted and the answer is `proceed: true, present: true` | JWT |
+| GET | `/api/v1/inference-templates/channels` | List supported template channels and the initial selection. Optional `downloads` lists known official catalog versions, download URLs and SHA-256 checksums without contacting external sources. | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}` | List supported models and specs in a signed catalog, its channel, version, digest and import permission. | JWT |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | Preview an online spec with the listed `package_digest`, `model_id` and `spec_name`. Includes documentation, image, weight sources, API, monitoring and assets. | JWT |
+| POST | `/api/v1/inference-templates/channels/{channel}` | Import the selected spec and dependencies using the same three fields. The server records the channel and version. A changed catalog returns 409. Replacing an existing user spec requires `overwrite: true`. | JWT(admin) |
+| GET | `/api/v1/inference-templates/export` | Download a package for `model_id` with its documentation, assets and component metadata. Supply both `spec_source` and `spec_name` to select one spec. They are required if two specs share a name. | JWT(admin) |
 | GET | `/api/v1/inference-templates/export/{digest}` | Export an executable template package by content digest | JWT(admin) |
 | GET | `/api/v1/inference-templates/model/*` | Get template details by model path. `can_delete` indicates whether the caller may request whole-template deletion. References are checked at deletion time. | JWT |
 | GET | `/api/v1/inference-templates/yaml?model_id=…` | Get flat YAML for the template editor: the server writes it using the same catalog types as import. Add `spec_source=user` (or `upstream`) to retain only specs from that source; `readme_*` fields are written only when all specs are listed or the template itself belongs to the user. Saving it unchanged (`import?overwrite=true`) preserves all fields | JWT |
 | GET | `/api/v1/inference-templates/schema` | Get the dictionary for the flat YAML editor: field completion, hover descriptions, and constraints for initial client-side validation (authoritative validation still occurs at import); optional `spec.gpus.arch_id` must be nonblank and matches the reported architecture ID exactly, ignoring case (missing IDs do not match) | JWT |
-| POST | `/api/v1/inference-templates/clone` | Clone a template into an editable user spec | JWT(admin) |
+| POST | `/api/v1/inference-templates/clone` | Clone the template at `source_model_id` into editable user specs. Supply both `spec_source` and `spec_name` to copy a single spec. When built-in and user specs share a name, omitting the selection returns 409 | JWT(admin) |
 | POST | `/api/v1/inference-templates/evaluate` | Check flat YAML or a catalog package without writing data; accepts the same request as `import` and supports `?overwrite=true`. Returns 200 `{valid, errors, warnings}`; for check scope and results, see [Pre-Import Checks](#导入前检查) | JWT(admin) |
 | POST | `/api/v1/inference-templates/import` | Import a template/catalog package; returns `{models, package_digest}` on success, with an additional `warnings` field when warnings exist (same as `evaluate`; the field is absent when there are no warnings) | JWT(admin) |
 | POST | `/api/v1/inference-templates/sync` | “Check for updates”: fetch the official inference catalog package from the release channel and reconcile upstream sources (leaving user specs unchanged); ignores the request body. Returns `{models, package_digest, version}`; models or specs this server cannot read are skipped and stay as they are, and the response then also carries `skipped: [{model_id, spec?, reason}]` (`spec` is omitted when a whole model is skipped; see [What an Official Package Carries That This Server Cannot Read](inference-catalog-package.md)). Returns 409 `UPDATE_CATALOG_INCOMPATIBLE` if the catalog package schema is newer than this server supports; returns 400 `OFFICIAL_CATALOG_NEEDS_NEWER_SERVER` if the package cannot be read at all: damaged, inconsistent with its manifest, or without a single model this server can read (`params.error` contains the original error, and the UI indicates that this version of the inference templates requires the latest server version). For other errors, see [Catalog Import Results](#目录导入结果) | JWT(admin) |
@@ -1086,7 +1091,7 @@ Missing or unavailable information remains unknown and is not replaced with info
 
 ### Save as an Inference Template
 
-The body of `POST /api/v1/deployments/{id}/catalog-template` may be omitted, or be `{"include_env": ["KEY", ...]}`: none of the deployment's own environment variables are exported by default (they often hold tokens and host paths); only the listed keys go into the spec. Any signed-in user may export; saving the result into the catalog is still `POST /inference-templates/import`, which only administrators may call.
+The body of `POST /api/v1/deployments/{id}/catalog-template` may be omitted, or be `{"include_env": ["KEY", ...]}`: none of the deployment's own environment variables are exported by default (they often hold tokens and host paths); only the listed keys go into the spec. Signed-in users can export ordinary YAML. Deployments with assets return a read-only `yaml` preview and `package_base64`. Decode the latter into a gzip file before importing. Accessing packaged assets and calling `POST /inference-templates/import` require `templates.manage`.
 
 It returns 200:
 
@@ -1111,7 +1116,7 @@ It returns 200:
 - `notes` codes: `verified_on`, `local_weights` (`repo_id`), `operation_passed`, `operation_failed`, `operation_not_tested`, `kv_bytes_missing` when there is no `kv_bytes_per_token`, `model_config_missing`, `placement_omitted` (`gpu_count`, `gpu_memory_mib`), `vram_limit`, `env_excluded`, `parameters_dropped` (settings no engine flag carries, such as `cpu_cores`), `container_overrides_omitted`; a deployment on a manual command also gets `manual_command`, `cards_pinned` (`count`, the placement pinned to the tested card count), `command_redacted`, `command_env_withheld` (`keys`), `command_sets_platform_env` (`keys`, the command sets variables the platform sets for each node) and `manual_command_port_unstated` (`flag`, `variable`).
 - `evidence` is the plain-text test record to attach when proposing the template upstream.
 
-When the deployment cannot be written as a template, it returns 409 `TEMPLATE_EXPORT_UNAVAILABLE` with `params.reason`: `not_running` (the deployment is not running or has no running instance), `distributed` (multi-node), `pd`, `no_gpu_facts`, `template_assets`, `components` (the source template carries packaged files or component models), `weights_not_public` (an unsupported source such as a URL; registered local models use `local`), `revision_unpinned` (the weight revision is not a commit), `revisions_differ`, `template_missing`, `model_missing`, `launch_changed` (configuration or the running instance changed), `launch_snapshot_missing` (no complete verifiable launch record), `heterogeneous_gpus` (different card models), `command_image_entry` (the deployment runs the image's own command), `command_full_argv` (the command is a complete argv), `command_model_mount` (a manual command with a moved model mount, `params.model_mount_path`), `command_mount` (a manual command that uses an extra mount's path, `params.mount_path`), `command_not_importable` (the catalog import would refuse the spec the command is written into). When the exported arguments or command cannot rebuild the original command it returns 409 `LAUNCH_NOT_EXPORTABLE`. An unknown deployment is 404, and a body that is not valid JSON is 400. How the template is built is described in [Save a deployment as an inference template](../how-to/save-deployment-as-template.md).
+When the deployment cannot be written as a template, it returns 409 `TEMPLATE_EXPORT_UNAVAILABLE` with `params.reason`: `not_running` (the deployment is not running or has no running instance), `distributed` (multi-node) or `pd` (PD disaggregation, both include `params.topology_issue=topology_incomplete` for incomplete layouts), `role_shape_mismatch` (units of one PD role span different node counts), `no_gpu_facts`, `template_assets` (missing or invalid original assets), `components` (component models referenced by the source template), `weights_not_public` (an unsupported source such as a URL; registered local models use `local`), `revision_unpinned` (the weight revision is not a commit), `revisions_differ`, `template_missing`, `model_missing`, `launch_changed` (configuration or the running instance changed), `launch_snapshot_missing` (no complete verifiable launch record), `heterogeneous_gpus` (different card models), `command_image_entry` (the deployment runs the image's own command), `command_full_argv` (the command is a complete argv), `command_model_mount` (a manual command with a moved model mount, `params.model_mount_path`), `command_mount` (a manual command that uses an extra mount's path, `params.mount_path`), `command_not_importable` (the catalog import would refuse the spec the command is written into). When the exported arguments or command cannot rebuild the original command it returns 409 `LAUNCH_NOT_EXPORTABLE`. An unknown deployment is 404, and a body that is not valid JSON is 400. How the template is built is described in [Save a deployment as an inference template](../how-to/save-deployment-as-template.md).
 
 Local exports use `weights.sources: [{local: <source_id>}]` to reference registered weights, without bundling files or storing a host path. The `local_weights` note carries `repo_id`. Creating a deployment without that registration returns 400 `MODEL_SOURCE_UNAVAILABLE` with `params.reason=local_model_not_registered` and creates no empty model. See [local weight reuse](../how-to/save-deployment-as-template.md).
 
@@ -2960,10 +2965,15 @@ The routes without an action are a closed list: routes outside management authen
 | POST | `/api/v1/images/{id}/nodes/{uuid}/sync/retry` | `images.distribute` | platform | member |
 | DELETE | `/api/v1/inference-templates` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/channels` | `templates.read` | catalog | member |
+| GET | `/api/v1/inference-templates/channels/{channel}` | `templates.read` | catalog | member |
+| POST | `/api/v1/inference-templates/channels/{channel}` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/channels/{channel}/spec` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/chips` | `templates.read` | catalog | member |
 | GET | `/api/v1/inference-templates/chips/resolve` | `templates.read` | catalog | member |
 | POST | `/api/v1/inference-templates/clone` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/evaluate` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/inference-templates/export` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/export/{digest}` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/inference-templates/import` | `templates.manage` | platform | administrator |
 | GET | `/api/v1/inference-templates/index` | `templates.read` | catalog | member |
@@ -3412,13 +3422,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 10c8dd8c52b5b561fc8ca9159fd583c4df1937dd32fac9ddd20d5a91a863d2ed ### Catalog Import Results -->
 
-<!-- translation-source-sha256: 7febe0d500e4456e0f174e02b405abdf894c0caa604011b18749fa44b0752bfd ## Inference Templates (Inference Catalog/Templates) -->
+<!-- translation-source-sha256: 758bb49b37d1ac4b2107820c082bb36ebcfdd4867fc7b9d48b48d192b6c59ebc ## Inference Templates (Inference Catalog/Templates) -->
 
 <!-- translation-source-sha256: 4b7e28c06adfbce76189556587fc94653baf4749acae30f34cec3772bf431f37 ### Pre-Import Checks -->
 
 <!-- translation-source-sha256: 275167a86241ed156a60186c603e39f7c55d27eef528fe3d4f213ff46ed9fdaa ## Deployments / Instances (Deployments and Instances) -->
 
-<!-- translation-source-sha256: bdeaa81c1ce44d23628c7d8db70bfec28b4d6bbb12c9f258d61ac5fcfd7a1fd0 ### Save as an Inference Template -->
+<!-- translation-source-sha256: f297c8d5213f15108583fc195b0e0a6abce77cb2398474ae29fb5e9662e9467b ### Save as an Inference Template -->
 
 <!-- translation-source-sha256: cf44b0c7d1806c14036ee867b2e88ecc1a344af016a91a106376982380ae0086 ### Deployment List Filters and Response Fields -->
 
@@ -3540,7 +3550,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: e7249ad9587ffedcb6afe01702955028b2a7bd14207d206fc9bf05bf343fe656 ## Route Actions -->
+<!-- translation-source-sha256: 4ed852f835b1c01722379fef94e1201b3e1ae5376a3df4d34f46633b151ce7db ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

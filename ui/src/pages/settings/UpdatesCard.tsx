@@ -1,5 +1,6 @@
 import { VersionDrawer } from "./VersionDrawer";
 import { Button } from "../../components/ui/button";
+import TemplateDownloadLinks from "../inferenceTemplates/TemplateDownloadLinks";
 import ReplaceUploadedCatalogDialog from "../../components/ReplaceUploadedCatalogDialog";
 import { Switch } from "../../components/ui/switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -323,6 +324,7 @@ export default function UpdatesCard() {
           accept={images ? ".json,application/json" : ".tgz,.gz,application/gzip"}
           disabled={busy !== ""} loading={busy === (images ? "imagesUpload" : "templatesUpload")}
           onFile={images ? uploadImages : uploadTemplates} />
+        {!images && hasChannel && <TemplateDownloadLinks compact />}
       </Space>
     );
   };

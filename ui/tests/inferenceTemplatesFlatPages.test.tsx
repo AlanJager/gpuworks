@@ -136,7 +136,7 @@ test("flat catalog exposes loading, success, keyboard navigation, and chip filte
   assert.ok(screen.getByRole("status"));
   const importButton = screen.getByRole("button", { name: "Import Templates" });
   assert.ok(importButton.classList.contains("text-fg-on-primary-action"));
-  assert.ok(importButton.querySelector('[data-slot="button-leading-icon"]'));
+  assert.equal(Boolean(importButton.querySelector('[data-slot="button-leading-icon"]')), true);
   assert.ok(screen.getByRole("button", { name: "Manage watched chips" }).classList.contains("text-fg-default"));
   resolvePage({ items: [upstreamModel], page: 1, page_size: 200, total: 1 } as never);
   assert.equal((await screen.findByText("DeepSeek Model")).textContent, "DeepSeek Model");
@@ -509,7 +509,11 @@ test("template import accepts a catalog package next to YAML and sends it as gzi
   assert.equal(uploaded.length, 2, "a file outside the catalog formats is not offered");
   assert.ok((await screen.findAllByText("Templates imported")).length > 0);
   await user.hover(button);
-  assert.ok(await screen.findByText(/\.gpuworks-catalog\.tar\.gz package/));
+  const hints = await screen.findAllByText(/online template.*YAML.*\.gpuworks-catalog\.tar\.gz package/i);
+  assert.equal(hints.length, 1, "import options missing on hover");
+  await user.click(button);
+  assert.equal((await screen.findAllByRole("menuitem", { name: "Online templates" })).length, 1);
+  assert.equal(screen.getAllByRole("menuitem", { name: "Local file" }).length, 1);
 
   const requests: Array<{ url: string; type: string | null }> = [];
   const originalFetch = globalThis.fetch;
@@ -985,6 +989,27 @@ test("whole-template deletion is hidden unless the detail response grants it", a
     assert.equal(screen.queryByRole("button", { name: "Delete template" }), null);
     cleanup();
   }
+});
+
+test("clone requires the chosen source when two installed specs share a name", async () => {
+  const local = { ...h100Spec, id: 3, source: "user", catalog_channel: "nightly", catalog_version: "v2" };
+  const mixed = { ...upstreamModel, export_single_only: true, specs: [h100Spec, local] };
+  const copy = { ...upstreamModel, source: "user", model_id: "deepseek-ai/model-copy", specs: [local] };
+  api.inferenceTemplate = (async (id: string) => (id === copy.model_id ? copy : mixed)) as never;
+  api.detectedInferenceTemplateChips = (async () => list([])) as never;
+  const calls: unknown[][] = [];
+  api.cloneInferenceTemplate = async (id, _name, _title, spec) => {
+    calls.push([id, spec?.name, spec?.source]);
+    return copy as never;
+  };
+  renderCatalogFlow("/inference-templates/deepseek-ai/model");
+  const user = userEvent.setup();
+  await user.click(await screen.findByRole("button", { name: "Clone" }));
+  assert.equal(calls.length, 0);
+  assert.equal((await screen.findAllByRole("menuitem", { name: /Built-in.*h100-fp8/ })).length, 1);
+  await user.click(await screen.findByRole("menuitem", { name: /User.*h100-fp8.*nightly/ }));
+  await screen.findByRole("textbox", { name: "Edit flat YAML" });
+  assert.deepEqual(calls, [[upstreamModel.model_id, "h100-fp8", "user"]]);
 });
 
 test("clone opens the editor without a remount via edit=1", async () => {

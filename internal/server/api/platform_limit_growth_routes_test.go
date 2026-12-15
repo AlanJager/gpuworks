@@ -159,6 +159,7 @@ served POST /api/v1/images/{id}/nodes/{uuid}/inspect
 served POST /api/v1/images/{id}/nodes/{uuid}/sync
 served POST /api/v1/images/{id}/nodes/{uuid}/sync/probe
 served POST /api/v1/images/{id}/nodes/{uuid}/sync/retry
+served POST /api/v1/inference-templates/channels/{channel}
 served POST /api/v1/inference-templates/clone
 served POST /api/v1/inference-templates/evaluate
 served POST /api/v1/inference-templates/import
