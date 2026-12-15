@@ -99,7 +99,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 				return publicationErr
 			}
 			newPublication := publicationErr != nil || published.SourceMemberID != int64(routeID) || published.ClusterID != expected.ClusterID || published.SourceKey != localKey || published.Digest != manifestDigest || published.Bytes != int64(len(manifestBytes))
-			if err := st.PublishMaterialManifest(ctx, expected, routeID, localKey, manifestDigest, int64(len(manifestBytes)), verifiedPeers); err != nil {
+			if err := materialPublicationFailure(st.PublishMaterialManifest(ctx, expected, routeID, localKey, manifestDigest, int64(len(manifestBytes)), verifiedPeers)); err != nil {
 				return err
 			}
 			publishedMajority = true
@@ -134,7 +134,7 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 		}
 		err := func() error {
 			if member.EnrollmentOrigin == "" {
-				return fmt.Errorf("live material member %d has no HTTPS origin", member.ID)
+				return &materialMemberWithoutOrigin{member: member.ID}
 			}
 			client, err := memberMaterialClient(bundle, member.EnrollmentOrigin, member.KeyFingerprint)
 			if err != nil {
@@ -151,19 +151,8 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 				return err
 			}
 			transferredAny = transferredAny || transferred
-			_, current, err := st.GrantClusterMembership(ctx, expected, localKey)
-			if err != nil {
+			if err := materialPeerStillCurrent(ctx, st, expected, localKey, routeID, bundle.info.PublicURL, member); err != nil {
 				return err
-			}
-			stillCurrent := false
-			for _, candidate := range current {
-				if candidate.ID == member.ID && candidate.KeyFingerprint == member.KeyFingerprint && candidate.EnrollmentOrigin == member.EnrollmentOrigin {
-					stillCurrent = true
-					break
-				}
-			}
-			if !stillCurrent {
-				return fmt.Errorf("material member %d changed during manifest transfer", member.ID)
 			}
 			if manifestTransferred {
 				transferredAny = true
@@ -173,6 +162,14 @@ func replicateRequiredMaterialsObserving(ctx context.Context, dataDir string, st
 			}
 			return nil
 		}()
+		var noOrigin *materialMemberWithoutOrigin
+		if errors.As(err, &noOrigin) {
+			if log != nil {
+				log.Warn("cluster member has no HTTPS origin yet; a later pass delivers to it", "member", member.ID, "database", member.Address)
+			}
+			silent = append(silent, silentMaterialMember(member, err))
+			continue
+		}
 		if err != nil {
 			err = explainMemberReachability(ctx, err, member.Address)
 		}

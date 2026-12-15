@@ -31,18 +31,21 @@ import (
 // carry a tenant (store.TenancyMarker, ADR 0094 decision 7.4) and raises it
 // to 2 when a second tenant is created (ADR 0136 decision 8), and
 // "account_states" at version 1 once an account can be locked
-// (store.AccountStatesMarker, ADR 0100 decision 9); a store test keeps each
-// equal to what the store writes.
+// (store.AccountStatesMarker, ADR 0100 decision 9) and raises it to 2 once
+// a tenant can be disabled, and "mfa" at version 1 once an account can have
+// a second factor (store.MFAMarker, ADR 0143); a store test keeps each equal
+// to what the store writes.
 var coreMarkers = knownCoreMarkers()
 
-// The versions of "tenancy" and "account_states" this build reads.
+// The versions of "tenancy", "account_states" and "mfa" this build reads.
 const (
 	tenancyMarkerVersion       = 2
-	accountStatesMarkerVersion = 1
+	accountStatesMarkerVersion = 2
+	mfaMarkerVersion           = 1
 )
 
 func knownCoreMarkers() map[string]int {
-	out := map[string]int{"tenancy": tenancyMarkerVersion, "account_states": accountStatesMarkerVersion}
+	out := map[string]int{"tenancy": tenancyMarkerVersion, "account_states": accountStatesMarkerVersion, "mfa": mfaMarkerVersion}
 	// Every kind pushed state stores, the module-only ones among them.
 	for _, kind := range append(extapi.TableKinds(), extapi.ModuleTableKinds()...) {
 		out["pstate."+kind] = 1

@@ -134,6 +134,7 @@ grep -rlE "['\"]antd(/[^'\"]*)?['\"]" ui/src --include='*.ts' --include='*.tsx' 
 调整记录（原 `scripts/arch-constraints.txt` 行尾注释，原文照录；新的放宽按文首规则写 `- 放宽` 行）：
 
 - `ui_antd_import_files`（限额 287 时）：raised: master added antd before this ratchet existed (ModelSourceIDField, OutboundPolicyCard, the benchmark report export in benchmarkReportExport.css and EvaluationDetailPage, and the deploy diagnostics in DeployDiagnostics and DeploySubmissionError); the per-file snapshot (ui/antd-inventory.json) starts from that tree
+- 放宽 `ui_antd_import_files` 267→268（GWKS-1148）：开启两步验证（ADR 0143）时要显示 `otpauth://` 二维码，ui-kit 还没有二维码组件，`ui/src/components/mfa/OTPAuthQRCode.tsx` 包装 antd 的 `QRCode`，是 MFA 界面里唯一用 antd 的文件（`ui/antd-inventory.json` 同一提交刷新）；回落条件：ui-kit 有了二维码组件、这个包装改用它之后，降回 267
 
 ### ui_copy_long_strings / ui_copy_caveat_strings（基线 0 / 0，2026-11-13）
 
@@ -751,6 +752,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_routes.go` `DeploymentIDs`（c）：controller 启动时收敛所有部署。
 - `deployment_routes.go` `DeploymentIDsOnNodes`（c）：controller 按节点找要收敛的部署。
 - `deployment_routes.go` `InstanceRefs`（c）：controller 按实例 uuid 找它的部署与节点。
+- `deployment_routes.go` `DeploymentIDsInTenant`（c）：controller 在租户启用后把这个租户的部署重新排队（ADR 0100 决策 8）。
 - `deployment_settle.go` `DeploymentSettleFacts`（c）：controller 的收敛读所有部署的实例计数（决策 6）。
 - `deployment_sleep.go` `orderDeploymentSleep`（c）：规划与 API 按 id 下达部署的睡眠或唤醒（`OrderDeploymentSleep`、`OrderWake` 在事务里调用）。
 - `deployment_sleep.go` `orderInstancesSleep`（c）：规划与 API 按实例下达睡眠或唤醒（`OrderInstancesSleepHeld`、`OrderWake` 在事务里调用）。
@@ -768,7 +770,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `fleet_ledger.go` `ledgerDeploymentsQuery`（c）：卡的占用读所有部署的让出策略与模型。
 - `fleet_ledger.go` `liveInstancesQuery`（c）：卡的占用（`planning/fleet_cards.go`）读所有节点上活的实例，卡不分租户。
 - `fleet_ledger.go` `yieldEventsQuery`（c）：让出统计读所有租户的自动化事件。
-- `image_references.go` `imageReferenceKinds`（c）：删除镜像前按种类读引用它的部署与实例。
+- `image_references.go` `platformImageReferenceScope`（c）：平台范围的镜像引用（删除镜像前按种类读、平台的镜像列表计数）读所有租户的部署与实例。
 - `images.go` `ApplyImageNodeStatus`（c）：节点上报镜像状态后唤醒等它的实例。
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
@@ -786,6 +788,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `instance_transitions.go` `requestRollingRestartTx`（c）：按 id 开始滚动重启。
 - `instance_transitions.go` `restartDeploymentNowTx`（c）：按 id 立即重启部署。
 - `instance_transitions.go` `transitionInstances`（c）：按部署改实例状态。
+- `kept_instances.go` `SharingInstancesKept`（c）：驻留仲裁每轮读共卡部署的实例，只重读版本变了的行；卡由所有租户共用，部署来自 `SharingDeployments`。
 - `kube_cluster_instance_ops.go` `KubeClusterInstancePorts`（c）：Kubernetes 集群的端口转发读它的节点上的实例。
 - `kube_cluster_instance_ops.go` `stopInstancesOnNodesTx`（c）：Kubernetes 节点离开时停掉它上面所有租户的实例。
 - `kube_cluster_instances.go` `KubeNodesWithInstances`（c）：删除 Kubernetes 集群前看它的节点上的实例。
@@ -850,6 +853,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
 - `storage_update.go` `checkStorageReaderTargets`（c）：改存储的目标节点前读在用它的实例的节点。
+- `tenant_state.go` `deploymentTenantRefusalTx`（c）：启动部署与增加副本在写入的事务里按部署 id 读它的租户，停用的租户不开始新的工作（ADR 0100 决策 5）。
 - `tenant_store_batches.go` `BatchMetadataAcrossTenants`（c）：执行器读所有租户没结束的批处理时，按批处理 id 读它们的元数据。
 - `tenant_store_timeline.go` `DeploymentTimelineIn`（c）：`Store.DeploymentTimelineIn`：监控按部署 id 读它在所选时间范围内的时间线（`Store.DeploymentTimeline` 是不带窗口的同一读法）；接口经租户句柄的同名方法。
 - `tenant_store_timeline.go` `InstanceTimeline`（c）：`Store.InstanceTimeline`：AI 助手按实例 uuid 读时间线；接口经租户句柄的同名方法。
@@ -1006,6 +1010,8 @@ go list -e -f '{{join .Imports "\n"}}' ./internal/server/api \
 
 - 放宽 `api_fanout` 52→53（GWKS-695）：按需重新挂载（ADR 0116 决定 4、5）要逐节点并行调用，而 handler 不能再起协程（`api_goroutines` 保持 5），用户 2026-12-04 决定把判定与并行调用移出 api，放进 `internal/server/storageremount`，api 因此多 import 这一个包；回落条件：GWKS-737 把存储的节点调用用例（试挂、文件浏览、缓存与重新挂载）收进一个存储服务包、api 只依赖它之后，降回 52（已按 recovery DTO 收回，GWKS-737：api 实测只有 `storageremount` 一个包仅为存储用例而 import，照原条件做也降不到 52；改为让恢复探测回 `dto.NodeRecoveryOutcome`、api 不再 import `internal/server/recovery`，限额 53→52。原条件保留原文）
 
+- 放宽 `api_fanout` 52→53（GWKS-1148）：多因子登录（ADR 0143）的方法清单与 TOTP 算法只写在叶子包 `internal/server/mfa`（不依赖本仓库任何包），api 的 MFA handler 经它列出方法、校验路径里的方法、生成 `otpauth://` URI；回落条件：方法状态的组装与 TOTP 绑定参数（URI、位数、周期）收进 store、api 不再 import `mfa` 之后，降回 52
+
 - `api_fanout`（限额 52 时）：raised: api calls the Slurm entry use cases in internal/server/slurmcluster (views, report ingestion, one-time codes, what was seen of a setup, with one Forget per entry) instead of keeping them in its handlers; earlier: master and the Slurm branch each added one import while apart (the feature gate below, and the Slurm leaf internal/server/slurmboot), so the merge is one above both; earlier: Slurm clusters (like Kubernetes ones) join through scripts rendered by a pure leaf package, internal/server/slurmboot (parameters in, shell text out, imports nothing from this repository, guarded by check_architecture.sh), which api serves directly at /slurm/setup.sh and /slurm/check.sh; the scripts carry the entry settings and are not part of Deps, so api_deps_fields stays; earlier: extension routes answer to the feature gate (internal/server/featuregate, a leaf whose only dependency is messages): api applies it in the extension route wrapper and reads it for GET /console/manifest; earlier: the server's sleep and wake order lock and the placement hints moved from package globals in planning (lifecycleMu, placementHints) into lifecycle.Orders, built by the controller and handed to the API and the automation (GWKS-305); api imports the leaf lifecycle (no store import) for it; earlier: Kubernetes clusters (ADR 0052) render their join manifest in the leaf package internal/server/kubemanifest (no store import; parameters in, YAML out), which api serves directly; earlier: diagnostics: api starts and stops debug sessions and diagnostics collections and maps their records (internal/server/diagnostics, which holds the sessions, the request recorder and the collection builder; no store import), the one new import; earlier: card health checks: api reads each card's check states from the in-memory tracker and builds the health tab's table from them (internal/server/cardhealth), which keeps them out of the store because every status report brings them again; earlier: yield policies: api validates a deployment's yield policy and parameters with the yieldpolicy leaf (then named servicelevel; the policy model, no store import), the one new import (the service level constants it used to take from store are gone); earlier: the user experience improvement program (docs/reference/usage-report.md), api counts its calls, product errors and panics into the leaf usagereport package; and the scheduling center: api reads a deployment's schedule the way the automation does (internal/server/automation, a leaf with no store import: the next occurrence of each order and the automation's event codes), so the one new import is that leaf (44 was master's own count)
 
 ### api_opaque_response_fields（初值 40，2026-10-11）
@@ -1131,10 +1137,14 @@ grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' | gr
 
 ```sh
 grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_test\.go' \
-  | grep -v '^internal/server/api/request_body\.go:' | grep -c .
+  | grep -v '^internal/server/api/request_body\.go:' \
+  | grep -v '^internal/server/api/dto/request_fields\.go:' | grep -c .
 ```
 
-排除：`*_test.go`；`request_body.go`（helper 自身）。剩下的 4 处都不是逐字段读管理请求体：
+排除：`*_test.go`；`request_body.go` 与 `dto/request_fields.go`（helper 自身：GWKS-720 起，按路径报字段问题的严格读取
+搬到请求类型旁边的 `dto/request_fields.go`，`deployment` 用同一份读 `container_overrides`；`request_body.go` 仍是 handler
+的唯一入口。这是 helper 换了文件，不是多了一个手写解码器，限额不变。只点名这一个文件：`dto` 下别的文件，包括
+`request_fields_*.go`，写 `json.NewDecoder` 照常计数）。剩下的 4 处都不是逐字段读管理请求体：
 `benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
 `cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；

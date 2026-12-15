@@ -38,6 +38,7 @@ read GET /api/v1/analytics/key-usage
 read GET /api/v1/analytics/quality
 read GET /api/v1/analytics/usage
 read GET /api/v1/apikeys
+read GET /api/v1/auth/mfa
 read GET /api/v1/batches
 read GET /api/v1/batches/dictionary
 read GET /api/v1/batches/{id}
@@ -74,6 +75,7 @@ read GET /api/v1/images/versions
 read GET /api/v1/images/{id}
 read GET /api/v1/inference-templates
 read GET /api/v1/inference-templates/chips
+read GET /api/v1/inference-templates/chips/resolve
 read GET /api/v1/inference-templates/export/{digest}
 read GET /api/v1/inference-templates/index
 read GET /api/v1/inference-templates/model/*
@@ -224,6 +226,7 @@ recovery GET /slurm/token-status
 recovery HEAD /*
 recovery POST /api/v1/auth/activity
 recovery POST /api/v1/auth/login
+recovery POST /api/v1/auth/login/mfa
 recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/diagnostics/bundles
@@ -237,6 +240,7 @@ recovery POST /api/v1/plugins/{id}/restart
 recovery POST /api/v1/plugins/{id}/rollback
 recovery POST /api/v1/slurm/enroll
 recovery POST /api/v1/slurm/gpu-nodes
+recovery POST /api/v1/tenants/{id}/disable
 recovery POST /api/v1/updates/prefetch
 recovery POST /api/v1/updates/server
 recovery POST /api/v1/updates/server/upload

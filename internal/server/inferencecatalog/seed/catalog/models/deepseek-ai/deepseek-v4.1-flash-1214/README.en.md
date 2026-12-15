@@ -1,0 +1,74 @@
+# DeepSeek-V4.1-Flash-1214
+
+DeepSeek's 2026-12-12 update of V4.1-Flash. The weights have exactly the same structure as [DeepSeek-V4.1-Flash-1017](../deepseek-v4.1-flash-1017/README.en.md) (identical `config.json`): 748B parameters (552B backbone + 196B Engram), 1M context, text and image input, MIT license. Compared with 1017, 1214 mainly improves agentic coding and long-horizon tasks and uses parallel tool calls to cut tool round trips. DeepSeek recommends `temperature=1.0` and `top_p=1.0`.
+
+The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The Hugging Face (`8108c1f`) and ModelScope (`71adb74`) copies have the same sizes; the template lists both.
+
+## Recipes
+
+| Recipe | Hardware | Notes |
+| --- | --- | --- |
+| `fp4-vllm-nvidia-b300-tp2` | B300 × 2 | vLLM 0.34 (`cuda13.0-vllm0.34.0-r1`): TP2, Engram tables in host memory (`--engram-config {"cpu_offload":true}`), FP8 KV, 1M context, up to 256 concurrent sequences; about 141 GiB of weights per GPU, and the placement script declares 166 GiB per GPU |
+| `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41` (image `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`): the upstream Blackwell low-latency command, EP4, DSpark speculative decoding (block 5), 1M context |
+| `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
+| `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
+| `w4a8-sglang-hygon-bw-dp8-dspark` | Hygon BW1000 (64 GiB) × 8, single node | SGLang 0.5.23 (`dtk26.04-sglang0.5.23-r4`): W4A8 weights (`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`), 189 GiB Engram host offload, DP8+EP8 DeepEP/DeepGEMM + DSPARK block 5, 4 zero-extra-VRAM fused Triton kernels + pure single-stream graph folding, Radix prefix cache; see measurements below |
+
+The recipes that keep Engram in host memory need at least ~200 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
+
+## Measurements (2026-12-14, platform benchmarks)
+
+Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on the same node, benchmark load sent from the node straight to the instance, with the model's own tokenizer. Long inputs are single-stream with natural-length output; the conversation workload is the built-in OASST multi-turn set; the random workload is 4K random input with natural-length output. Each point ran the minimum request count the platform allows, so every number is a single observation. All requests succeeded (on RTX PRO 6000, requests above 128K exceed the recipe's context, see below).
+
+**Long-input time to first token (single stream)**
+
+| Recipe | 33.5K | 134K | 209.5K | TPOT |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 0.46 s | 1.87 s | **3.04 s** | 4.6 ms |
+| B300 × 4 · SGLang + DSpark | 1.13 s | 4.62 s | 7.28 s | 3.1 ms |
+| H200 × 4 · vLLM 0.34 | 0.93 s | 3.42 s | 5.57 s | 7.2 ms |
+| RTX PRO 6000 × 4 · SGLang | 2.5 s | exceeds the 128K context | exceeds the 128K context | 10.4 ms |
+
+**Multi-turn conversation (OASST) output throughput**
+
+| Recipe | 1 stream | 16 streams | 64 streams | 64-stream TPOT P50 |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 210 tok/s | 1,571 tok/s | **3,360 tok/s** | 17.0 ms |
+| B300 × 4 · SGLang + DSpark | **294 tok/s** | 1,570 tok/s | 2,889 tok/s | 19.8 ms |
+| H200 × 4 · vLLM 0.34 | 137 tok/s | 1,174 tok/s | 2,756 tok/s | 20.7 ms |
+| RTX PRO 6000 × 4 · SGLang (two PIX pairs) | 90 tok/s | 494 tok/s | 1,025 tok/s | 56.6 ms |
+
+**4K random input, 64 streams**: total throughput 35,257 tok/s on B300 × 2 vLLM, 27,456 tok/s on B300 × 4 SGLang, 23,333 tok/s on H200 × 4 vLLM.
+
+- KV capacity: 51.2M tokens on B300 × 2 vLLM (48.9 concurrent 1M requests); 47.7M on B300 × 4 SGLang; 13.6M on H200 × 4 vLLM.
+- Start to ready: about 13 minutes for B300 × 4 SGLang, 17 minutes for B300 × 2 vLLM, 30 minutes for H200 × 4 vLLM (compilation is slower under udocker), 13 minutes for RTX PRO 6000. The vLLM recipes set `VLLM_ENGINE_READY_TIMEOUT_S` to 3600.
+- Choosing: on Blackwell, two-GPU vLLM has the better prefill and high-concurrency throughput, and four-GPU SGLang with DSpark is fastest for a single stream. On Hopper, use vLLM.
+- RTX PRO 6000 concurrent throughput depends on the GPU interconnect topology: the table comes from a machine whose four GPUs sit in pairs behind the same PCIe switch (`nvidia-smi topo -m` shows PIX). On machines where each GPU connects to the CPU directly (NODE) or across sockets (SYS), 16 streams reached only about 190–220 tok/s. Check the topology when choosing a machine.
+
+## Features
+
+- Thinking: SGLang does not think by default; send `chat_template_kwargs: {"thinking": true}` to turn it on, and the reasoning comes back in `reasoning_content`. vLLM thinks by default; `{"thinking": false}` turns it off, and the reasoning comes back in the `reasoning` field.
+- Tool calls: both engines use the DeepSeek-V4.1 tool parser. "What's the weather in Beijing and Shanghai right now?" returns two parallel calls in one response, and the model summarizes both results after they are filled in.
+
+## Notes
+
+- This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, and Ascend recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
+- On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so H200 uses the 4-GPU recipe; standard Docker nodes are not affected.
+- vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
+
+## Hygon BW1000 (8 cards · W4A8 · Engram offload · DSPARK)
+
+`w4a8-sglang-hygon-bw-dp8-dspark` targets a single 8 × 64 GiB Hygon BW1000 (`gfx936`, full-mesh HSW, ≥ 384 GiB host RAM recommended) node using the published ModelScope W4A8 checkpoint `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8` (492.60 GB / 458.77 GiB total; 189.13 GiB Engram tables offloaded to host RAM, 48.34 GiB target + 1.68 GiB DSPARK draft weights per GPU). Runner image `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4` adds four zero-extra-VRAM fused Triton kernels (BF16 extra-KV fold, `wo_a`/`lm_head`/`markov_head` INT8 projections, inverse RoPE + INT8 quant, and SwiGLU-clamp + INT8 quant) on top of `r3`, paired with pure single-stream DSPARK graph folding and balanced KV allocation (`--mem-fraction-static 0.87 --max-total-tokens 458752`, preserving 2.0–2.2 GiB free VRAM/card and 3.67M total KV tokens).
+
+Measured on 2026-12-14 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 503 GiB host RAM):
+
+| Workload | Metric | Measured | vs `r3` Baseline |
+| --- | --- | ---: | ---: |
+| Single-stream chat / code / math / long math (256 out, thinking on) | Decode speed | **79.7 / 103.3 / 107.0 / 111.9 tok/s** | +19.7% – +41.7% |
+| 16 / 32 / 64 concurrent (256 out) | Aggregate output | **1,132.4 / 1,695.5 / 2,570.2 tok/s** | +49.1% – +70.2% |
+| 64 concurrent sustained (512 out) | Aggregate / per-user P50 / TTFT P99 | **2,750.5 tok/s** / 47.5 tok/s / 800.8 ms | **+31.5%** |
+| Cold single-stream prefill (4K / 8K / 16K / 32K / 64K) | Prefill rate | **3,323 / 3,689 / 3,751 / 3,783 / 3,765 tok/s** | **+31.5% – +32.6%** |
+| Cold concurrent prefill (8K×16 / 16K×8) | Aggregate prefill | **21,909 / 21,886 tok/s** (0 errors) | **+24.6% – +28.8%** |
+
+- Full accuracy & feature suite passed: GSM8K-100 (conc=32, thinking on, greedy) **99/100 (99.0%)** manually verified; NIAH 4K–30K cold **5/5 exact**, 30K hot prefix cache hit **99.52%** (TTFT 7,651 ms → **335.3 ms**, **22.8×**); 1214 parallel tool calling 3/3, executable Python 3/3, and reasoning 3/3 all passed.
+- Runtime recommendation: standard Docker/containerd gives the fastest cold startup when 8 ranks load 458.8 GiB of shards + 189.1 GiB Engram tables; unprivileged `runveil` also works with slightly longer PRoot weight-loading overhead.

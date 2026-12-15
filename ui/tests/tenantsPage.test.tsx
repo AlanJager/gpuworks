@@ -5,8 +5,9 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
 
 // The tenants page (ui/src/pages/TenantsPage.tsx) against the answers of
-// GET/POST /api/v1/tenants and PATCH /api/v1/tenants/{id} as the server
-// gives them (internal/server/api/tenants_test.go), behind a console
+// GET/POST /api/v1/tenants, PATCH /api/v1/tenants/{id} and POST
+// /api/v1/tenants/{id}/disable and /enable as the server gives them
+// (internal/server/api/tenants_test.go, tenants_state_test.go), behind a console
 // manifest that lists tenants.manage, or does not.
 
 const { i18n, locale } = await createI18n(["common", "tenants"]);
@@ -26,7 +27,7 @@ type TenantPage = import("../src/api.ts").TenantPage;
 const tenantsText = locale.tenants as Record<string, any>;
 const common = locale.common as Record<string, any>;
 const api = apiModule.api;
-const original = { manifest: manifestModule.consoleManifestApi.manifest, tenantPage: api.tenantPage, createTenant: api.createTenant, renameTenant: api.renameTenant };
+const original = { manifest: manifestModule.consoleManifestApi.manifest, tenantPage: api.tenantPage, createTenant: api.createTenant, renameTenant: api.renameTenant, disableTenant: api.disableTenant, enableTenant: api.enableTenant };
 afterEach(() => {
   cleanup();
   message.destroy();
@@ -34,11 +35,13 @@ afterEach(() => {
   api.tenantPage = original.tenantPage;
   api.createTenant = original.createTenant;
   api.renameTenant = original.renameTenant;
+  api.disableTenant = original.disableTenant;
+  api.enableTenant = original.enableTenant;
   resetConsoleManifestForTest();
 });
 
 const tenant = (id: number, slug: string, name: string): Tenant => ({
-  id, slug, name, state: "enabled", created_at: "2026-12-10T08:00:00Z",
+  id, slug, name, state: "enabled", disable: null, created_at: "2026-12-10T08:00:00Z",
   sign_in_path: id === 1 ? "/login" : `/t/${slug}/login`,
   actions: { can_rename: true, can_disable: false, can_enable: false },
 });
@@ -47,8 +50,9 @@ const acme = tenant(2, "acme", "Acme");
 const listOf = (items: Tenant[], extra: Partial<TenantPage> = {}): TenantPage =>
   ({ items, page: 1, page_size: 20, total: items.length, actions: { can_create: true }, create_refusal: null, ...extra });
 
-function allow(actions: string[]) {
-  manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions });
+/** allow serves the manifest with actions; the server offers the page (tenants_available) with tenants.manage unless offered is false. */
+function allow(actions: string[], offered = actions.includes("tenants.manage")) {
+  manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions, ...(offered ? { tenants_available: true } : {}) });
 }
 
 /** Serves the list from answers in turn (the last one repeats) and records each page asked for. */
@@ -91,7 +95,7 @@ test("the page lists the tenants the server answers, with their sign-in pages, a
 test("until the manifest answers the page waits and reads nothing", async () => {
   let answer: () => void = () => {};
   manifestModule.consoleManifestApi.manifest = () => new Promise((resolve) => {
-    answer = () => resolve({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"] });
+    answer = () => resolve({ edition: "community", features: [], nav: [], banners: [], actions: ["tenants.manage"], tenants_available: true });
   });
   const asked = serveList(listOf([defaultTenant, acme]));
   mount();
@@ -118,6 +122,26 @@ test("the list is paged by the server: another page asks for that page", async (
 test("without tenants.manage in the manifest the page is not found and nothing is read", async () => {
   allow(["deployments.read"]);
   const asked = serveList(listOf([defaultTenant]));
+  mount();
+  assert.ok(await screen.findByText(common.notFound.title));
+  assert.deepEqual(asked, []);
+});
+
+test("a platform administrator the server does not offer the page (no tenants_available) gets not found, and nothing is read", async () => {
+  // An installation with only the default tenant that can create no other:
+  // the address typed by hand shows nothing about tenants.
+  allow(["tenants.manage"], false);
+  const asked = serveList(listOf([defaultTenant], { actions: { can_create: false }, create_refusal: { code: "TENANT_CAPACITY_NOT_SET", message: "no extension sets a tenant capacity" } }));
+  mount();
+  assert.ok(await screen.findByText(common.notFound.title));
+  assert.equal(screen.queryByRole("table"), null);
+  assert.equal(screen.queryByRole("button", { name: tenantsText.create }), null);
+  assert.deepEqual(asked, []);
+});
+
+test("a manifest that cannot be read offers no tenants page", async () => {
+  manifestModule.consoleManifestApi.manifest = async () => { throw new Error("manifest unreachable"); };
+  const asked = serveList(listOf([defaultTenant, acme]));
   mount();
   assert.ok(await screen.findByText(common.notFound.title));
   assert.deepEqual(asked, []);
@@ -259,4 +283,109 @@ test("the page reads in Chinese", async () => {
   mount(zh.i18n);
   assert.ok(await screen.findByRole("button", { name: (zh.locale.tenants as Record<string, string>).create }));
   assert.ok(screen.getAllByText((zh.locale.tenants as Record<string, any>).state.enabled).length > 0);
+});
+
+const disabledAcme: Tenant = {
+  ...acme, state: "disabled", disable: { reason: "policy", disabled_at: "2026-12-12T09:30:00Z" },
+  actions: { can_rename: true, can_disable: false, can_enable: true },
+};
+const disableableAcme: Tenant = { ...acme, actions: { can_rename: true, can_disable: true, can_enable: false } };
+
+test("a disabled tenant shows its state and reason and offers enabling; an enabled one offers disabling when the server says so", async () => {
+  allow(["tenants.manage"]);
+  serveList(listOf([defaultTenant, disabledAcme, { ...tenant(3, "beta", "Beta"), actions: { can_rename: true, can_disable: true, can_enable: false } }]));
+  mount();
+  const table = await screen.findByRole("table");
+  assert.ok(await within(table).findByText(tenantsText.state.disabled));
+  assert.ok(within(table).getByText(new RegExp(`^${tenantsText.reason.policy}, since `)));
+  assert.ok(screen.getByRole("button", { name: tenantsText.enableTenant.replace("{{name}}", "Acme") }));
+  assert.ok(screen.queryByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Acme") }) === null);
+  assert.ok(screen.getByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Beta") }));
+  assert.ok(screen.queryByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Default") }) === null, "the default tenant is not offered");
+  assert.ok(screen.queryByRole("button", { name: tenantsText.enableTenant.replace("{{name}}", "Beta") }) === null);
+});
+
+test("disabling a tenant says what it does, sends the reason chosen, and reads the list again", async () => {
+  allow(["tenants.manage"]);
+  const asked = serveList(listOf([defaultTenant, disableableAcme]), listOf([defaultTenant, disabledAcme]));
+  const sent: [number, string][] = [];
+  api.disableTenant = async (id, reason) => { sent.push([id, reason]); return disabledAcme; };
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Acme") }));
+  const dialog = await screen.findByRole("dialog");
+  assert.ok(within(dialog).getByText(tenantsText.disableDialog.effect));
+  assert.ok(within(dialog).getByText(tenantsText.disableDialog.replicas));
+  await user.click(within(dialog).getByText(tenantsText.reason.policy));
+  await user.click(within(dialog).getByRole("button", { name: tenantsText.disableDialog.submit }));
+  await waitFor(() => assert.deepEqual(sent, [[2, "policy"]]));
+  assert.ok(await screen.findByText(tenantsText.disabled.replace("{{name}}", "Acme")));
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the dialog closed"));
+  await waitFor(() => assert.equal(asked.length, 2));
+  assert.ok(await screen.findByRole("button", { name: tenantsText.enableTenant.replace("{{name}}", "Acme") }));
+});
+
+test("a disable the server refuses is shown in the dialog, in the server's words, and nothing closes", async () => {
+  allow(["tenants.manage"]);
+  serveList(listOf([defaultTenant, disableableAcme]));
+  api.disableTenant = async () => { throw new APIError("TENANT_DEFAULT_PROTECTED", undefined, "the default tenant cannot be disabled", 409); };
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Acme") }));
+  const dialog = await screen.findByRole("dialog");
+  await user.click(within(dialog).getByRole("button", { name: tenantsText.disableDialog.submit }));
+  assert.ok(await within(dialog).findByText(common.apiError.TENANT_DEFAULT_PROTECTED));
+  assert.ok(screen.getByRole("dialog"));
+});
+
+test("the disable dialog works from the keyboard: the default reason is sent with Enter, and Escape closes it", async () => {
+  allow(["tenants.manage"]);
+  serveList(listOf([defaultTenant, disableableAcme]));
+  const sent: [number, string][] = [];
+  api.disableTenant = async (id, reason) => { sent.push([id, reason]); return disabledAcme; };
+  const user = mount();
+  const open = await screen.findByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Acme") });
+  open.focus();
+  await user.keyboard("{Enter}");
+  let dialog = await screen.findByRole("dialog");
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "Escape closes the dialog"));
+  assert.deepEqual(sent, []);
+  await user.click(screen.getByRole("button", { name: tenantsText.disableTenant.replace("{{name}}", "Acme") }));
+  dialog = await screen.findByRole("dialog");
+  within(dialog).getByRole("button", { name: tenantsText.disableDialog.submit }).focus();
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.deepEqual(sent, [[2, "admin"]]));
+});
+
+test("enabling a tenant asks first, then sends and reads the list again; a refusal is shown in the server's words", async () => {
+  allow(["tenants.manage"]);
+  const asked = serveList(listOf([defaultTenant, disabledAcme]));
+  const sent: number[] = [];
+  let refuse = true;
+  api.enableTenant = async (id) => {
+    sent.push(id);
+    if (refuse) { refuse = false; throw new APIError("PLATFORM_READ_ONLY", undefined, "this server is read-only", 403); }
+    return { ...acme };
+  };
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: tenantsText.enableTenant.replace("{{name}}", "Acme") }));
+  assert.ok(await screen.findByText(tenantsText.enableConfirm.effect));
+  assert.deepEqual(sent, [], "nothing is sent before the confirmation");
+  await user.click(screen.getByRole("button", { name: tenantsText.enable }));
+  assert.ok(await screen.findByText(common.apiError.PLATFORM_READ_ONLY));
+  await waitFor(() => assert.equal(asked.length, 2), "a refusal reads the list again");
+  await user.click(screen.getByRole("button", { name: tenantsText.enable }));
+  assert.ok(await screen.findByText(tenantsText.enabled.replace("{{name}}", "Acme")));
+  assert.deepEqual(sent, [2, 2]);
+  await waitFor(() => assert.equal(asked.length, 3));
+});
+
+test("the disable dialog reads in Chinese", async () => {
+  allow(["tenants.manage"]);
+  serveList(listOf([defaultTenant, disableableAcme]));
+  const zhTenants = zh.locale.tenants as Record<string, any>;
+  const user = mount(zh.i18n);
+  await user.click(await screen.findByRole("button", { name: zhTenants.disableTenant.replace("{{name}}", "Acme") }));
+  const dialog = await screen.findByRole("dialog");
+  assert.ok(within(dialog).getByText(zhTenants.disableDialog.replicas));
+  assert.ok(within(dialog).getByText(zhTenants.reason.security));
 });
