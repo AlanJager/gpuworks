@@ -335,8 +335,8 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return internal(err)
 		}
 		next.NodeID = node.ID
-	} else if dep.NodeID != 0 {
-		node, err = a.d.Store.NodeByID(dep.NodeID)
+	} else if id := deployment.PriorityNodeID(dep); id != 0 {
+		node, err = a.d.Store.NodeByID(id)
 		if err != nil && !errors.Is(err, store.ErrNotFound) {
 			return internal(err)
 		}

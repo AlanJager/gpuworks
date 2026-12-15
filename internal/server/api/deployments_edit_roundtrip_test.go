@@ -191,6 +191,39 @@ func TestLegacyPriorityDraftFollowsChangedNodeRequirement(t *testing.T) {
 	if status != http.StatusOK {
 		t.Fatalf("preview of the unchanged draft = %d %s", status, answer)
 	}
+	explicit := draft.Deployment
+	on := true
+	explicit.PriorityScheduling = &on
+	status, answer = putEdit(t, h, dep.ID, map[string]any{"deployment": explicit, "base_revision": draft.Revision, "apply": "none"}, false)
+	if status != http.StatusBadRequest || !strings.Contains(answer, "PRIORITY_SCHEDULING_TARGET_UNVERIFIED") {
+		t.Fatalf("explicit priority = %d %s", status, answer)
+	}
+	explicit.PriorityScheduling = nil
+	status, answer = putEdit(t, h, dep.ID, map[string]any{"deployment": explicit, "base_revision": draft.Revision, "apply": "none"}, false)
+	if status != http.StatusOK {
+		t.Fatalf("omitted priority = %d %s", status, answer)
+	}
+	if after, err := st.GetDeployment(dep.ID); err != nil || after.PriorityScheduling {
+		t.Fatalf("stored priority should be off: err=%v", err)
+	}
+}
+
+func TestLegacyAscendPriorityCorrectionIsLive(t *testing.T) {
+	h, st, id := ascendSleepingFixture(t, "legacy_priority_live")
+	if err := st.SetDeploymentSleep(id, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetDeploymentRequirements(id, nodelabel.Requirements{nodelabel.KeyNode: {"npu-node"}}, store.PlacementSpread); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(&store.Deployment{}).Where("id = ?", id).Update("priority_scheduling", true).Error; err != nil {
+		t.Fatal(err)
+	}
+	draft, _ := getDraft(t, h, id)
+	status, answer := putEdit(t, h, id, map[string]any{"deployment": draft.Deployment, "base_revision": draft.Revision}, true)
+	if status != http.StatusOK || decodePlan(t, answer).Restart {
+		t.Fatalf("stale switch changed launch: %d %s", status, answer)
+	}
 }
 
 func TestLegacyAscendDraftUsesItsNodesPriorityEligibility(t *testing.T) {
