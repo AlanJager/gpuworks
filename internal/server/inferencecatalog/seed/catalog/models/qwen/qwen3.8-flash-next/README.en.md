@@ -2,7 +2,7 @@
 
 [Official SGLang recipe](https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen3.8-Flash-Next). Native FP8 weights (~185.5 GB), single-node 4 H200/H20 or 8 MI350X/MI355X GPUs. Uses the dedicated recipe images. NVIDIA enables native MTP; AMD uses AITER.
 
-Existing Apple GGUF and NVIDIA Strata profiles remain separate. The NVIDIA 4× H200 profile was measured on this platform (below); the AMD profile is untested. The Ascend profile uses vLLM-Ascend's experimental W8A8-MTP recipe: immutable revision `c76aa96a…`, eight 64 GiB A3 logical devices, TP8. 910B (A2) has its own single-node 4-card profiles, below. The NVIDIA/AMD FP8 recipe is not a substitute. Hygon/PPU recipes remain unconfirmed.
+Existing Apple GGUF and NVIDIA Strata profiles remain separate. The NVIDIA 4× H200 profile was measured on this platform (below); the AMD profile is untested. The Ascend profile uses vLLM-Ascend's experimental W8A8-MTP recipe: immutable revision `c76aa96a…`, eight 64 GiB A3 logical devices, TP8. 910B (A2) has its own single-node 4-card profiles, below. The NVIDIA/AMD FP8 recipe is not a substitute. Hygon's single-node eight-card BF16 vLLM profiles follow the vendor recipes. End-to-end inference on those cards is pending. See the Hygon section below.
 
 The 96 GB and 141 GB H20 variants share the 4-GPU profile; admission uses the capacity reported by the node. This describes the SGLang profile; H20 inference with SGLang has not been validated on hardware.
 
@@ -181,5 +181,7 @@ proot, and the engine had not finished starting after 14 minutes; use Docker or 
 95 GiB of free memory for eight ranks, plus the page cache for the checkpoint.
 
 ## Hygon DCU · vLLM · BF16
+
+Nodes reporting only the BW family name do not match automatically. The driver must report the specific BW1000 or BW1100 model.
 
 All three profiles use Hygon vLLM 0.28.1 / DTK 26.10 with the original BF16 weights and TP8 on one node. K100_AI (64 GiB) uses Triton MoE and a 131072-token context. BW1000 (64 GiB) uses AITER MoE and FP8 E5M2 KV. Both profiles offload the PLE embedding table to the CPU and need sufficient host RAM for pinned allocations. BW1100 (96 GiB) uses AITER MoE and Triton QSA and keeps the embeddings on the DCUs. The host driver must support DTK 26.10. The generated launch commands have been checked. Eight-card inference through GPUWorks still needs verification. [Hygon recipes](https://github.com/HYGON-AI/inference-cookbook-das/blob/a6999b7c946c5ea224f82dea5aaed690196b30c6/docs/model-deployment/vllm/qwen3.8.md)
