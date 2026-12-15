@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -55,6 +56,40 @@ func validateReplicaShape(req *dto.DeployRequest, kept int) error {
 	}
 	if req.NNodes > 1 && req.Replicas != 1 && req.Replicas != kept {
 		return productError(messages.ErrorDistributedReplicaCount, "distributed deployments support exactly one replica", map[string]any{"required": 1})
+	}
+	// Edits keep their stored units, including placements admitted before this check.
+	if req.NNodes > 1 && kept == 0 && req.Placement != nil && len(req.Placement.Units) > 0 {
+		for index, unit := range req.Placement.Units {
+			if ranks := 1 + len(unit.Followers); ranks != req.NNodes {
+				return productError(messages.ErrorReplicaUnitRanks,
+					fmt.Sprintf("replica %d has %d ranks, the deployment runs %d per replica", index+1, ranks, req.NNodes),
+					map[string]any{"index": index, "replica": index + 1, "ranks": ranks, "want": req.NNodes,
+						"field": fmt.Sprintf("placement.units[%d].followers", index)})
+			}
+		}
+		if len(req.Placement.Units) != 1 {
+			return productError(messages.ErrorDistributedReplicaCount, "distributed deployments support exactly one replica", map[string]any{"required": 1})
+		}
+		return validateNewReplicaNodes(req)
+	}
+	return nil
+}
+
+func validateNewReplicaNodes(req *dto.DeployRequest) error {
+	seen := make(map[string]bool)
+	for i, rank := range req.Placement.Units[0].Ranks() {
+		field := "placement.units[0]"
+		if i > 0 {
+			field += fmt.Sprintf(".followers[%d]", i-1)
+		}
+		if len(rank.GPUIndexes) > 0 {
+			return productError(messages.ErrorReplicaUnitGPUs, "a multi-node replica does not pin GPUs", map[string]any{"index": 0, "replica": 1, "field": field + ".gpus"})
+		}
+		id := rank.NodeUUID
+		if len(req.NodeUUIDs) != req.NNodes || strings.TrimSpace(id) == "" || seen[id] || id != req.NodeUUIDs[i] {
+			return productError(messages.ErrorReplicaUnitNode, "explicit replica ranks must match distinct manually selected nodes in order", map[string]any{"index": 0, "replica": 1, "node": id, "field": field + ".node_uuid"})
+		}
+		seen[id] = true
 	}
 	return nil
 }

@@ -106,7 +106,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 	case messages.ErrorPDFallbackInvalid:
 		return fieldPDPlacement + ".fallback"
 	case messages.ErrorPlacementNumberInvalid, messages.ErrorPlacementGPUDuplicate, messages.ErrorPlacementParallelCardsMismatch, messages.ErrorPlacementGPUCountRejected, messages.ErrorPlacementGPUCountExceedsNode, messages.ErrorRequestFieldMisplaced,
-		messages.ErrorRequestFieldUnknown, messages.ErrorRequestFieldType, messages.ErrorRequestFieldDuplicate:
+		messages.ErrorRequestFieldUnknown, messages.ErrorRequestFieldType, messages.ErrorRequestFieldDuplicate, messages.ErrorReplicaUnitRanks, messages.ErrorReplicaUnitGPUs, messages.ErrorReplicaUnitNode:
 		if field, ok := productErr.Params()["field"].(string); ok && field != "" {
 			return field
 		}
