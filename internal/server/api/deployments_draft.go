@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"math"
 	"net/http"
 	"slices"
@@ -114,14 +115,8 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	}
 	// The deployment's own container limits, when it states any.
 	deployment.KeepStoredContainerResources(&req, dep)
-	// The switch the deployment runs with, which an edit sends back: one
-	// stored on where its launch does not allow it is off.
-	priority, err := deployment.StoredPriorityScheduling(dep, planning.RequirementVendor(reqs), shape == deploymentShapePD)
-	if err != nil {
-		return dto.DeploymentDraft{}, err
-	}
 	healthCheck, tokenize := dep.HealthCheck, !dep.TokenizeDisabled
-	req.HealthCheck, req.TokenizeEnabled, req.PriorityScheduling = &healthCheck, &tokenize, &priority
+	req.HealthCheck, req.TokenizeEnabled = &healthCheck, &tokenize
 	if dep.VRAMLimitBytes > 0 {
 		req.VRAMLimitGiB = float64(dep.VRAMLimitBytes) / (1 << 30)
 	}
@@ -154,13 +149,23 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	}
 	stated := planning.RequirementsOfDeployment(reqs, shape != deploymentShapeSingle)
 	req.TargetVendor = stated.TargetVendor
+	var targetNode *store.Node
 	if shape == deploymentShapeSingle {
 		req.PlacementMode = "auto"
 		if stated.ManualNode != "" {
 			// A manual placement is stored as a requirement naming its node.
 			req.PlacementMode, req.NodeUUID = "manual", stated.ManualNode
-		} else if node, err := a.d.Store.NodeByID(dep.NodeID); err == nil {
-			req.NodeUUID = node.UUID
+			if dep.PriorityScheduling && req.TargetVendor == "" {
+				targetNode, err = a.d.Store.NodeByUUID(stated.ManualNode)
+			}
+		} else if dep.NodeID != 0 {
+			targetNode, err = a.d.Store.NodeByID(dep.NodeID)
+			if err == nil {
+				req.NodeUUID = targetNode.UUID
+			}
+		}
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return dto.DeploymentDraft{}, err
 		}
 	} else {
 		// A multi-node or PD deployment says whether the platform places it.
@@ -176,12 +181,18 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 			if err != nil {
 				return dto.DeploymentDraft{}, err
 			}
+			if len(req.NodeUUIDs) == 0 {
+				targetNode, req.NodeUUID = node, node.UUID
+			}
 			req.NodeUUIDs = append(req.NodeUUIDs, node.UUID)
 		}
-		if len(req.NodeUUIDs) > 0 {
-			req.NodeUUID = req.NodeUUIDs[0]
-		}
 	}
+	vendor := planning.RequirementVendor(planning.WithNodeVendor(reqs, targetNode))
+	priority, err := deployment.StoredPriorityScheduling(dep, vendor, shape == deploymentShapePD)
+	if err != nil {
+		return dto.DeploymentDraft{}, err
+	}
+	req.PriorityScheduling = &priority
 	if len(stated.Stated) > 0 {
 		req.NodeRequirements = stated.Stated
 	}

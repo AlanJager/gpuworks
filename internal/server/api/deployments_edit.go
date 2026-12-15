@@ -311,7 +311,6 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	// below; a multi-node or PD one keeps its own, with the vendor a new
 	// image settled.
 	nextReqs := settledReqs
-	node, _ := a.d.Store.NodeWithGPUs(nodeUUIDOf(a.d.Store, dep.NodeID))
 	if shape == deploymentShapeSingle {
 		if deployment.IsAutomaticPlacement(req) {
 			// The node an automatic draft's evaluation picked is the form's
@@ -324,12 +323,25 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return nil, nil, useCaseStatus(err), err
 		}
 		next.PlacementStrategy = strategy
-		if pinned, ok := planning.PinnedNode(nextReqs); ok {
-			if node, err = a.deployments().RequestNode(pinned); err != nil {
+	}
+	var node *store.Node
+	if pinned, ok := planning.PinnedNode(nextReqs); ok && shape == deploymentShapeSingle {
+		node, err = a.deployments().RequestNode(pinned)
+		if err != nil {
+			var refused *messages.ProductError
+			if errors.As(err, &refused) {
 				return bad(err)
 			}
-			next.NodeID = node.ID
+			return internal(err)
 		}
+		next.NodeID = node.ID
+	} else if id := deployment.PriorityNodeID(dep); id != 0 {
+		node, err = a.d.Store.NodeByID(id)
+		if err != nil && !errors.Is(err, store.ErrNotFound) {
+			return internal(err)
+		}
+	}
+	if shape == deploymentShapeSingle {
 		next.Replicas = req.Replicas
 		next.VRAMLimitBytes = gibBytes(req.VRAMLimitGiB)
 		next.PartitionBackend = ""
@@ -481,7 +493,8 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	// edited launch still allows it; turning it on is asked for explicitly.
 	// What is stored is the switch the launch runs with, the value the
 	// draft states (deployment.TurnOffUnrunPriorityScheduling).
-	priority := deployment.PrioritySchedulingForCommand(engine.Name(), req.TargetVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
+	priorityVendor := planning.RequirementVendor(planning.WithNodeVendor(nextReqs, node))
+	priority := deployment.PrioritySchedulingForCommand(engine.Name(), priorityVendor, shape == deploymentShapePD, launch.TemplateResidual, launch.UserResidual, overrides, snapshot.Entrypoint)
 	requested := req.PriorityScheduling
 	if requested == nil {
 		kept := dep.PriorityScheduling && priority.OK
