@@ -208,7 +208,7 @@ items:
     revision: r1
     backend: hggc
     builder: prebuilt
-    registry_sources: []
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3
     platforms: [linux/amd64]
   - id: hggc13.0-vllm0.34.0
