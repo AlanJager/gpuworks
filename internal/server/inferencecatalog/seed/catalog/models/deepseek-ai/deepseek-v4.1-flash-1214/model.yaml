@@ -383,5 +383,208 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Eight T-Head PPU-ZW810E (96 GiB HBM3, SM 8.0) on one node with official
+# FP8+MXFP4 weights, 189 GiB Engram tables in host memory, load-time BF16 dense
+# dequantization + MSE-clipped per-channel INT4 W4A8 MoE (PPU DeepGEMM
+# INT8xINT4, up to 225 TFLOPS), small-batch G=1 wo_a F.linear projection, and
+# DSpark (block size 5) with DSV4.1 graph-overlap and sparse-indexer tuning.
+# Capping --max-running-requests 64 matches the captured
+# --cuda-graph-max-bs-decode 64 ceiling so overload queues cleanly instead of
+# falling back to eager decode.
+- name: w4a8-sglang-ppu-810e-tp8-dspark
+  display_name_zh_cn: PPU 810E · 实时 W4A8 · 8 卡 · Engram 卸载 · DSPARK
+  display_name_en: PPU 810E · Load-time W4A8 · 8 cards · Engram offload · DSPARK
+  scenario: balanced
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  weights:
+    quantization: fp4
+    sources:
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
+  weight_bytes: 510296712944
+  # Measured 42.88 GB target + 0.92 GB DSpark draft per card across 8 cards;
+  # the 189 GiB Engram tables live in host memory.
+  runtime_weight_bytes: 376239128576
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ppu-sm80.tar.gz
+    sha256: 962686e3aba107716134702a7073e9c29a70691b09be7bd4c6b8dff4a75e9d35
+    size_bytes: 5588
+    unpack_to: /opt/gpuworks/dsv41-ppu-sm80
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '8'
+  - --attention-backend
+  - dsv4
+  - --moe-runner-backend
+  - deep_gemm
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-dspark-block-size
+  - '5'
+  - --mem-fraction-static
+  - '0.80'
+  - --context-length
+  - '262144'
+  - --chunked-prefill-size
+  - '8192'
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --max-running-requests
+  - '64'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/dsv41-ppu-sm80
+    GPUWORKS_PPU_SM80_BF16_DENSE: '1'
+    GPUWORKS_PPU_SM80_W4A8_MOE: '1'
+    GPUWORKS_PPU_SM80_WO_A_LINEAR: '1'
+    SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE: '1'
+    SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING: '1'
+    SGLANG_OPT_ENGRAM_EXTEND_HASH: '1'
+    SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16: '1'
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_DSPARK_DEFER_CONTEXT_KV: '1'
+    SGLANG_DSPARK_FUSED_ACCEPT_TAIL: '1'
+    SGLANG_OPT_CUDA_GRAPH_FILL_FAST_PATH: '1'
+    SGLANG_OPT_DSV41_DSPARK_DRAFT_PREP_FORK: '1'
+    SGLANG_OPT_DSV41_DSPARK_MID_FOLD: '1'
+    SGLANG_OPT_DSV41_DSPARK_POST_FOLD: '1'
+    SGLANG_OPT_DSV41_DSPARK_PREPARE_INPUTS_ONCE: '1'
+    SGLANG_OPT_DSV41_DSPARK_SKIP_PREFILLED_INPUTS: '1'
+    SGLANG_OPT_DSV41_DSPARK_ONE_LAUNCH_COMMIT_STAGE: '1'
+    SGLANG_OPT_DSV41_POST_FORWARD_CUDA_GRAPH: '1'
+    SGLANG_OPT_DSV41_TARGET_VERIFY_METADATA_GLUE: '1'
+    SGLANG_OPT_DSV41_TARGET_METADATA_EARLY: '1'
+    SGLANG_OPT_SKIP_GLUED_REPLAY_VIEW: '1'
+    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '2048'
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    NCCL_IB_DISABLE: '1'
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  placement:
+    language: starlark
+    resolver: |
+      # Each PPU-ZW810E holds ~43.8 GB (~40.8 GiB) of backbone + DSpark weights
+      # while the ~189 GiB Engram tables live in host memory. Reserve 64 GiB per
+      # card for startup weights, target/draft CUDA graphs, and baseline KV
+      # headroom inside the 0.80 mem-fraction-static ceiling (76.8 GiB on 96 GiB).
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=65536,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Native MXFP4 W4A16 on eight PPU-ZW810E cards with full 1M context and no
+# speculative decoding: 40.87 GB/card weights, 15.35M-token KV cache pool.
+- name: fp4-sglang-ppu-810e-tp8-1m
+  display_name_zh_cn: PPU 810E · 原生 FP4 · 8 卡 · Engram 卸载 · 1M 上下文
+  display_name_en: PPU 810E · Native FP4 · 8 cards · Engram offload · 1M context
+  scenario: throughput
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  weights:
+    quantization: fp4
+    sources:
+    - modelscope:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
+    - huggingface:
+        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
+        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
+  weight_bytes: 510296712944
+  # Measured 40.87 GB per card across 8 cards; the 189 GiB Engram tables live in host memory.
+  runtime_weight_bytes: 351070633984
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ppu-sm80.tar.gz
+    sha256: 962686e3aba107716134702a7073e9c29a70691b09be7bd4c6b8dff4a75e9d35
+    size_bytes: 5588
+    unpack_to: /opt/gpuworks/dsv41-ppu-sm80
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '8'
+  - --attention-backend
+  - dsv4
+  - --moe-runner-backend
+  - deep_gemm
+  - --mem-fraction-static
+  - '0.85'
+  - --cuda-graph-max-bs-decode
+  - '64'
+  - --max-running-requests
+  - '64'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/dsv41-ppu-sm80
+    GPUWORKS_PPU_SM80_BF16_DENSE: '1'
+    GPUWORKS_PPU_SM80_W4A8_MOE: '0'
+    SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE: '1'
+    SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16: '1'
+    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
+    NCCL_IB_DISABLE: '1'
+    SGLANG_LOGGING_CONFIG_PATH: ''
+  placement:
+    language: starlark
+    resolver: |
+      # Each PPU-ZW810E holds ~40.87 GB (~38.1 GiB) of backbone weights while the
+      # ~189 GiB Engram tables live in host memory. Reserve 64 GiB per card for
+      # startup weights, bs=64 decode CUDA graphs, and baseline KV headroom inside
+      # the 0.85 mem-fraction-static ceiling (81.6 GiB on 96 GiB).
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=65536,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md
