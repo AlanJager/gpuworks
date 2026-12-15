@@ -165,13 +165,31 @@ func TestUsageReportSwitchedBackOnSendsAtOnce(t *testing.T) {
 	done := make(chan struct{})
 	go func() { defer close(done); rig.usage.Run(ctx) }()
 	// Off, and nothing due anyway: nothing is sent.
+	if sent := rig.endpoint.sent(); len(sent) != 0 {
+		t.Fatalf("sent while switched off = %+v", sent)
+	}
 	if err := rig.usage.SetEnabled(true); err != nil {
 		t.Fatal(err)
 	}
+	// Wait for the report to be at the endpoint and its day recorded, not
+	// for the endpoint alone: the delivery runs under Run's context, so
+	// stopping Run between the endpoint's receipt and the client reading the
+	// answer turns a delivered report into a failed one that records no day.
+	// The day alone would not do either: it is the day seeded above, which
+	// switching on clears and only this delivery writes back, so reading it
+	// right after SetEnabled could see either.
 	deadline := time.Now().Add(5 * time.Second)
-	for len(rig.endpoint.sent()) == 0 {
+	for {
+		day, err := rig.store.UsageReportLastDay()
+		if err != nil {
+			t.Fatal(err)
+		}
+		sent := rig.endpoint.sent()
+		if len(sent) > 0 && day == "2026-10-21" {
+			break
+		}
 		if time.Now().After(deadline) {
-			t.Fatal("switching the program on sent nothing")
+			t.Fatalf("switching the program on did not deliver a report: last day = %q, sent = %+v", day, sent)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
