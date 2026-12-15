@@ -60,6 +60,9 @@ func TestWholeCardUtilizationBudgetAgreesOnEvaluateAndCreate(t *testing.T) {
 			if preview.Diagnostics != nil {
 				for i, item := range preview.Diagnostics.Checks {
 					if item.ID == "gpu_memory_utilization" {
+						if check != nil {
+							t.Fatal("duplicate utilization diagnostic")
+						}
 						check = &preview.Diagnostics.Checks[i]
 					}
 				}
@@ -80,6 +83,10 @@ func TestWholeCardUtilizationBudgetAgreesOnEvaluateAndCreate(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &refusal); err != nil || rec.Code != http.StatusBadRequest || refusal.Code != messages.ErrorGPUUtilizationTooLow {
 				t.Fatalf("create = %d %s", rec.Code, rec.Body.String())
 			}
+			if _, ok := refusal.Params["observer"]; ok {
+				t.Fatal("diagnostic observer leaked into refusal")
+			}
+			refusal.Params["observer"] = "control_plane"
 			if check == nil || check.Status != proto.CheckFail || check.Message.Code != refusal.Code || check.Message.Message != refusal.Error || !reflect.DeepEqual(check.Message.Params, refusal.Params) {
 				t.Fatalf("preview diagnostic %+v disagrees with create %+v", check, refusal)
 			}
@@ -91,13 +98,13 @@ func TestWholeCardUtilizationBudgetAgreesOnEvaluateAndCreate(t *testing.T) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &pool); err != nil || rec.Code != http.StatusOK || pool.OK || pool.Diagnostics == nil {
 				t.Fatalf("evaluate pool = %d %s", rec.Code, rec.Body.String())
 			}
-			found := false
+			found := 0
 			for _, item := range pool.Diagnostics.Checks {
 				if item.ID == check.ID && reflect.DeepEqual(item.Message, check.Message) {
-					found = true
+					found++
 				}
 			}
-			if !found {
+			if found != 1 {
 				t.Fatalf("pool diagnostics = %+v, want the same budget check", pool.Diagnostics)
 			}
 			p := refusal.Params

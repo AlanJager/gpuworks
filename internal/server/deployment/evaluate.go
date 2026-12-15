@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"errors"
+	"maps"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/acquisition"
@@ -220,9 +221,17 @@ func addUtilizationBudgetDiagnostic(resp *dto.EvaluateResponse, params map[strin
 	if resp.Diagnostics == nil {
 		resp.Diagnostics = &dto.DiagnosticReport{}
 	}
+	for _, check := range resp.Diagnostics.Checks {
+		if check.ID == "gpu_memory_utilization" {
+			return
+		}
+	}
+	evidence := map[string]any{}
+	maps.Copy(evidence, params)
+	evidence["observer"] = "control_plane"
 	resp.Diagnostics.Checks = append(resp.Diagnostics.Checks, dto.DiagnosticCheck{
 		ID: "gpu_memory_utilization", Status: proto.CheckFail,
-		Message: dto.ProductMessage{Code: messages.ErrorGPUUtilizationTooLow, Params: params, Message: detail},
+		Message: dto.ProductMessage{Code: messages.ErrorGPUUtilizationTooLow, Params: evidence, Message: detail},
 	})
 }
 

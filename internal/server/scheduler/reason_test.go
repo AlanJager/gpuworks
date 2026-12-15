@@ -266,3 +266,22 @@ func TestUtilizationBudgetUsesShardedWeightsOnlyForEstimatedStartup(t *testing.T
 		t.Fatalf("a measured requirement must not be diagnosed from weight bytes: %+v", res.Message)
 	}
 }
+
+func TestOnlyRecommendAnAttainableUtilizationBudget(t *testing.T) {
+	for _, tc := range []struct {
+		util                float64
+		weights, maxReserve int64
+		want                string
+	}{
+		{.98, 98 * giB, giB, ReasonNoFit},
+		{.7, 98 * giB, giB, ReasonNoFit},
+		{.7, 97 * giB, 2 * giB, ReasonNoFit},
+		{.7, 97 * giB, giB, ReasonGPUUtilizationTooLow},
+	} {
+		req := Request{WeightBytes: tc.weights, ReserveBytes: giB, ReserveAtMax: tc.maxReserve, AllowedTPs: []int{1}, GPUMemUtil: tc.util, MaxGPUMemUtil: .98, UtilizationIsShare: true}
+		got := Schedule(req, reasonNode(gpu(0, 100, true, 0)))
+		if got.OK || got.Message.Code != tc.want || (tc.want == ReasonNoFit && got.Message.Params[ParamMemoryContractHint] != true) {
+			t.Fatalf("budget %+v: %+v", tc, got.Message)
+		}
+	}
+}

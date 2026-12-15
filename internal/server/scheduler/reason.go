@@ -101,7 +101,7 @@ func reasonMemoryShortfall(req Request, gpus []GPU, tp int, need int64, estimate
 		}
 	}
 	if estimated && req.UtilizationIsShare && req.PerGPULimitBytes == 0 && !binding.SharedByMemory &&
-		available < required && required <= binding.MemoryTotal {
+		available < required && higherUtilizationCanFit(req, binding, required) {
 		// The weight-derived startup estimate already includes sharded model and encoder weights.
 		weights := required - reserveFor(req)
 		params["card_bytes"], params["card_gib"] = binding.MemoryTotal, gib(binding.MemoryTotal)
@@ -119,6 +119,23 @@ func reasonMemoryShortfall(req Request, gpus []GPU, tp int, need int64, estimate
 		params[ParamMemoryContractHint] = true
 	}
 	return Reason{Code: ReasonNoFit, Params: params}
+}
+
+func higherUtilizationCanFit(req Request, binding GPU, required int64) bool {
+	ceiling := req.MaxGPUMemUtil
+	if ceiling <= 0 {
+		ceiling = 1
+	}
+	if req.GPUMemUtil >= ceiling {
+		return false
+	}
+	current := reserveFor(req)
+	req.GPUMemUtil = ceiling
+	reserve := req.ReserveAtMax
+	if reserve == 0 {
+		reserve = reserveFor(req)
+	}
+	return required-current+reserve <= int64(float64(binding.MemoryTotal)*ceiling)
 }
 
 // ParamMemoryContractHint marks a no_fit reason whose figure is the
