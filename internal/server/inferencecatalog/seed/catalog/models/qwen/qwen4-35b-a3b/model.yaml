@@ -1207,9 +1207,10 @@ specs:
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
 # https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e
+# Estimated startup per device: 57 GiB rounded-up FP8 weights plus 8 GiB overhead.
 - name: fp8-sglang-ppu-m890p
-  display_name_zh_cn: PPU M890P · SGLang · FP8 · TP1/2/4 · 128K
-  display_name_en: PPU M890P · SGLang · FP8 · TP1/2/4 · 128K
+  display_name_zh_cn: PPU M890P · FP8 · TP1/2/4 · 128K
+  display_name_en: PPU M890P · FP8 · TP1/2/4 · 128K
   scenario: balanced
   engine: sglang
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
@@ -1225,7 +1226,7 @@ specs:
   weight_bytes: 60183664954
   gpus:
     vendor: ppu
-    name: '(?i)(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P?([^A-Za-z0-9]|$)'
+    name: '(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)'
   args:
   - --trust-remote-code
   - --tp-size
@@ -1256,7 +1257,7 @@ specs:
               return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
           if gpu.min_memory_gib < 128:
               return reject("requires at least 128 GiB per M890P")
-          return accept(gpu_memory_mib_per_device=126976, variables={"TP_SIZE": gpu.count})
+          return accept(gpu_memory_mib_per_device=66560, variables={"TP_SIZE": gpu.count})
   api:
     health_endpoint: /health
     operations:
@@ -1265,8 +1266,8 @@ specs:
       mode: stream
 # https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=m890&variant=default
 - name: fp8-vllm-ppu-m890p
-  display_name_zh_cn: PPU M890P · vLLM · FP8 · TP1/2/4 · MTP 3
-  display_name_en: PPU M890P · vLLM · FP8 · TP1/2/4 · MTP 3
+  display_name_zh_cn: PPU M890P · FP8 · TP1/2/4 · MTP 3
+  display_name_en: PPU M890P · FP8 · TP1/2/4 · MTP 3
   scenario: balanced
   engine: vllm
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
@@ -1282,7 +1283,7 @@ specs:
   weight_bytes: 60183664954
   gpus:
     vendor: ppu
-    name: '(?i)(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P?([^A-Za-z0-9]|$)'
+    name: '(^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)'
   entrypoint: [bash, /opt/fly-tiger/entrypoint.sh, vllm, serve]
   args:
   - --trust-remote-code
@@ -1311,7 +1312,7 @@ specs:
               return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
           if gpu.min_memory_gib < 128:
               return reject("requires at least 128 GiB per M890P")
-          return accept(gpu_memory_mib_per_device=131072, variables={"TP_SIZE": gpu.count})
+          return accept(gpu_memory_mib_per_device=66560, variables={"TP_SIZE": gpu.count})
   api:
     health_endpoint: /health
     operations:

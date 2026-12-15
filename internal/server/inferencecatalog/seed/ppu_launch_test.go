@@ -2,14 +2,21 @@ package seed
 
 import (
 	"context"
+	"encoding/json"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // ppuDeviceName is a device that satisfies the GPU predicate these profiles
@@ -20,7 +27,38 @@ const ppuDeviceName = "PPU-M890"
 func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 	for engineName, tpFlag := range map[string]string{"sglang": "--tp-size", "vllm": "--tensor-parallel-size"} {
 		t.Run(engineName, func(t *testing.T) {
-			_, spec := catalogSpec(t, "qwen/qwen4-35b-a3b", "fp8-"+engineName+"-ppu-m890p")
+			model, spec := catalogSpec(t, "qwen/qwen4-35b-a3b", "fp8-"+engineName+"-ppu-m890p")
+			pred := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name, CC: spec.GPUs.CC}
+			for name, want := range map[string]bool{"PPU M890P": true, "PPU M890": false, "M890PX": false} {
+				if chipmatch.Evaluate(chipmatch.GPU{Vendor: "ppu", Name: name}, pred).Matched != want {
+					t.Errorf("incorrect match for %s", name)
+				}
+			}
+			st, err := store.Open(filepath.Join(t.TempDir(), "m890p.db"), bus.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			meta, err := json.Marshal(model.ModelConfig)
+			if err != nil {
+				t.Fatal(err)
+			}
+			paths, err := json.Marshal([]proto.PathUsage{{Kind: "models", AvailableBytes: 2 << 40}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, gib := range []int64{128, 144} {
+				gpu := store.GPU{Index: 0, Name: "PPU M890P", Vendor: "ppu", MemoryTotal: gib << 30}
+				node := &store.Node{UUID: "m890p", GPUVendor: "ppu", GPUs: []store.GPU{gpu}, PathUsage: string(paths)}
+				materialized, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args, Cards: []deploy.CardFacts{{Name: gpu.Name, MemoryTotalBytes: gpu.MemoryTotal}}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				out := (planning.Input{Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes}, Node: node, Engine: spec.Engine, Quick: materialized.Quick, GPUIndexes: []int{0}, RuntimeWeightBytes: spec.RuntimeWeightBytes, PlacementResolver: spec.Placement.Resolver}).Evaluate(st)
+				if !out.Result.OK || out.Result.Plan == nil || out.PlacementError != nil || out.Placement.Variables["TP_SIZE"] != int64(1) {
+					t.Fatalf("%d GiB: result=%+v placement=%+v err=%v", gib, out.Result, out.Placement, out.PlacementError)
+				}
+			}
 			engine, err := deploy.SelectEngine(spec.Engine)
 			if err != nil {
 				t.Fatal(err)
@@ -30,7 +68,7 @@ func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 				memoryGiB    float64
 				accept       bool
 			}{
-				{1, 1, 144, true}, {2, 1, 144, true}, {4, 1, 144, true},
+				{1, 1, 144, true}, {2, 1, 144, true}, {4, 1, 144, true}, {1, 1, 127, false},
 				{3, 1, 144, false}, {8, 1, 144, false}, {2, 2, 144, false}, {2, 1, 96, false},
 			} {
 				result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{
@@ -42,7 +80,6 @@ func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 				if !tc.accept {
 					continue
 				}
-				// Equal preferences let automatic placement pick the smallest feasible group.
 				if result.Prefer != 0 || result.Variables["TP_SIZE"] != int64(tc.cards) {
 					t.Fatalf("%d cards: unexpected placement %+v", tc.cards, result)
 				}
