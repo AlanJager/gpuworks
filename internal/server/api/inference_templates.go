@@ -25,6 +25,31 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+func (a *apiHandlers) inferenceTemplateRoutes(r chi.Router) {
+	r.Get("/inference-templates", a.listInferenceTemplates)
+	r.Get("/inference-templates/index", a.listInferenceTemplateIndex)
+	a.onlineTemplateRoutes(r)
+	r.Get("/inference-templates/organizations", a.listInferenceTemplateOrganizations)
+	r.Get("/inference-templates/chips", a.listTemplateChips)
+	r.Get("/inference-templates/chips/resolve", a.resolveTemplateChip)
+	r.Get("/inference-templates/my-chips", a.listDetectedTemplateChips)
+	r.Get("/inference-templates/schema", a.inferenceTemplateSchema)
+	r.Get("/inference-templates/summary", a.summarizeInferenceTemplates)
+	r.Get("/inference-templates/weight-models", a.listTemplateWeightModels)
+	r.Get("/inference-templates/weight-source-probe", a.probeTemplateWeightSource)
+	r.Get("/inference-templates/export", a.exportTemplate)
+	r.Get("/inference-templates/export/{digest}", a.exportInferenceTemplatePackage)
+	r.Get("/inference-templates/model/*", a.getInferenceTemplate)
+	r.Get("/inference-templates/yaml", a.inferenceTemplateYAML)
+	r.Post("/inference-templates/clone", a.cloneInferenceTemplate)
+	r.Post("/inference-templates/import", a.importInferenceTemplates)
+	r.Post("/inference-templates/evaluate", a.evaluateInferenceTemplates)
+	r.Delete("/inference-templates", a.deleteInferenceTemplate)
+	r.Delete("/inference-templates/spec", a.deleteInferenceTemplateSpec)
+	r.Post("/inference-templates/sync", a.syncInferenceTemplates)
+	r.Post("/inference-templates/official", a.uploadOfficialInferenceCatalog)
+}
+
 // listInferenceTemplates answers GET /inference-templates: always one page
 // (page and page_size as on every paged list, page 1 of 50 by default) of the
 // templates the hardware and text filters match.
