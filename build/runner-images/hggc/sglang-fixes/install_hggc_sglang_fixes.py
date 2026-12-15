@@ -159,7 +159,6 @@ class _HostTable:'''
             # resolves while rank 0 keeps its descriptor.
             group.barrier()
             if _safe_reg and getattr(group, "rank_in_group", 0) == 0:
-                _drop_page_cache_once("before pre-faulting the shared engram memfd")
                 _avail = _hggc_available_host_mem_bytes()
                 if _avail > 0 and nbytes > int(_avail * 0.92):
                     raise RuntimeError(
@@ -167,7 +166,13 @@ class _HostTable:'''
                         f"need {nbytes / (1024**3):.2f} GiB, available {_avail / (1024**3):.2f} GiB. "
                         f"Set SGLANG_DSV41_ENGRAM_HOST_TABLE_LAYOUT=per_rank or raise container memory.max."
                     )
-                _hggc_prefault_mmap_chunks(self.mm, nbytes)
+                if (
+                    _avail <= 0
+                    or _avail < int(nbytes * 2.5)
+                    or os.environ.get("SGLANG_ENGRAM_FORCE_DROP_CACHE", "0") == "1"
+                ):
+                    _drop_page_cache_once("before pre-faulting the shared engram memfd")
+                    _hggc_prefault_mmap_chunks(self.mm, nbytes)
             if _safe_reg and getattr(group, "world_size", 1) > 1:
                 group.barrier()
         _hggc_register_host_table(self.bytes.data_ptr(), nbytes, group, is_shared=(layout == "shared"))'''
@@ -197,7 +202,6 @@ class _HostTable:'''
             # resolves while rank 0 keeps its descriptor.
             group.barrier()
             if _safe_reg and getattr(group, "rank_in_group", 0) == 0:
-                _drop_page_cache_once("before pre-faulting the shared engram memfd")
                 _avail = _hggc_available_host_mem_bytes()
                 if _avail > 0 and nbytes > int(_avail * 0.92):
                     raise RuntimeError(
@@ -205,7 +209,13 @@ class _HostTable:'''
                         f"need {nbytes / (1024**3):.2f} GiB, available {_avail / (1024**3):.2f} GiB. "
                         f"Use per_rank/sharded replication or raise container memory.max."
                     )
-                _hggc_prefault_mmap_chunks(self.mm, nbytes)
+                if (
+                    _avail <= 0
+                    or _avail < int(nbytes * 2.5)
+                    or os.environ.get("SGLANG_ENGRAM_FORCE_DROP_CACHE", "0") == "1"
+                ):
+                    _drop_page_cache_once("before pre-faulting the shared engram memfd")
+                    _hggc_prefault_mmap_chunks(self.mm, nbytes)
             if _safe_reg and getattr(group, "world_size", 1) > 1:
                 group.barrier()
         _hggc_register_host_table(self.bytes.data_ptr(), nbytes, group, is_shared=per_node)'''
@@ -222,7 +232,6 @@ class _HostTable:'''
     # Also guard _open_shared_fd on rank 0 BEFORE ftruncate(fd, nbytes)
     ftrunc_anchor = "            fd = os.memfd_create(name, 0)\n            os.ftruncate(fd, nbytes)"
     ftrunc_repl = '''            if os.environ.get("SGLANG_ENGRAM_SHMEM_SAFE_REGISTER", "1") != "0":
-                _drop_page_cache_once("before creating shared engram memfd")
                 _avail = _hggc_available_host_mem_bytes()
                 if _avail > 0 and nbytes > int(_avail * 0.92):
                     raise RuntimeError(
@@ -230,6 +239,12 @@ class _HostTable:'''
                         f"need {nbytes / (1024**3):.2f} GiB, available {_avail / (1024**3):.2f} GiB. "
                         f"Switch to per_rank layout or increase container memory.max."
                     )
+                if (
+                    _avail <= 0
+                    or _avail < int(nbytes * 2.5)
+                    or os.environ.get("SGLANG_ENGRAM_FORCE_DROP_CACHE", "0") == "1"
+                ):
+                    _drop_page_cache_once("before creating shared engram memfd")
             fd = os.memfd_create(name, 0)
             os.ftruncate(fd, nbytes)'''
     assert ftrunc_anchor in src, f"memfd_create anchor not found in {path}"
@@ -501,9 +516,29 @@ def _patch_logits_processor(sgl, allow_missing=False):
     print(f"[PATCHED] Fix 2B v4 (Pre-lm_head universal sync + true FP32 lm_head + probe) applied to {path} + py_compile OK")
 
 
+def _install_zw_m890p_gemm_configs(sgl, allow_missing=False):
+    """Install device-keyed ZW-M890P FP8 GEMM autotune configs without affecting ZW810E or other GPUs."""
+    src_dir = Path(__file__).resolve().parent / "gemm-configs-zw-m890p"
+    dst_dir = sgl / "kernels/ops/gemm/configs"
+    if not src_dir.is_dir():
+        print("[SKIP] %s not bundled" % src_dir)
+        return
+    if not dst_dir.is_dir():
+        if allow_missing:
+            print("[SKIP] %s not present (older SGLang without Triton FP8 GEMM configs)" % dst_dir)
+            return
+        print("[SKIP] %s not present" % dst_dir)
+        return
+    copied = 0
+    for cfg in sorted(src_dir.glob("*device_name=ZW-M890P*.json")):
+        shutil.copy2(str(cfg), str(dst_dir / cfg.name))
+        copied += 1
+    print("[INSTALLED] %d device-keyed ZW-M890P FP8 GEMM configs into %s" % (copied, dst_dir))
+
+
 def main():
     ap = argparse.ArgumentParser(
-        description="Install HGGC/PPU SGLang 0.5.23 fixes (Engram shmem OOM guard + DSV4 P1/P2)."
+        description="Install HGGC/PPU SGLang 0.5.23 fixes (Engram shmem OOM guard + DSV4 P1/P2 + ZW-M890P GEMM configs)."
     )
     ap.add_argument("--target", default="", help="Path to sglang package root (auto-detected if omitted)")
     ap.add_argument(
@@ -517,7 +552,8 @@ def main():
     _patch_engram(sgl, allow_missing=args.allow_missing)
     _patch_deepseek_v4(sgl, allow_missing=args.allow_missing)
     _patch_logits_processor(sgl, allow_missing=args.allow_missing)
-    print("[OK] All HGGC SGLang fixes (Fix 1 + Fix 2A + Fix 2B) installed and verified!")
+    _install_zw_m890p_gemm_configs(sgl, allow_missing=args.allow_missing)
+    print("[OK] All HGGC SGLang fixes (Fix 1 + Fix 2A + Fix 2B + ZW-M890P GEMM configs) installed and verified!")
 
 
 if __name__ == "__main__":

@@ -4,6 +4,7 @@ Runs without PyTorch or PPU hardware, following build/runner-images test convent
 """
 
 import ast
+import json
 import subprocess
 import sys
 import tempfile
@@ -151,6 +152,8 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertIn("[GPUWORKS-HGGC-FIX1]", engram)
             self.assertIn("_hggc_available_host_mem_bytes", engram)
             self.assertIn("_hggc_register_host_table", engram)
+            self.assertIn("nbytes * 2.5", engram)
+            self.assertIn("SGLANG_ENGRAM_FORCE_DROP_CACHE", engram)
             self.assertIn("[GPUWORKS-HGGC-V4-NORM]", dsv4)
             self.assertIn("is_decode_or_idle", dsv4)
             self.assertIn("is_target_verify", dsv4)
@@ -183,6 +186,32 @@ class HggcSglangFixesTest(unittest.TestCase):
             (root / "srt/layers/logits_processor.py").write_text("class LogitsProcessor:\n    pass\n", encoding="utf-8")
             res = self._run_installer(root, allow_missing=True)
             self.assertIn("[SKIP]", res.stdout)
+
+    def test_installs_zw_m890p_gemm_configs_strictly_device_keyed(self):
+        src_dir = FIX_DIR / "gemm-configs-zw-m890p"
+        self.assertTrue(src_dir.is_dir(), "Missing bundled ZW-M890P GEMM configs directory")
+        bundled = sorted(src_dir.glob("*.json"))
+        self.assertEqual(len(bundled), 28)
+        for cfg in bundled:
+            self.assertIn("device_name=ZW-M890P", cfg.name)
+            parsed = json.loads(cfg.read_text(encoding="utf-8"))
+            self.assertIsInstance(parsed, dict)
+            self.assertGreater(len(parsed), 0)
+
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._write_tree(root, ENGRAM_R1)
+            cfg_dst = root / "kernels/ops/gemm/configs"
+            cfg_dst.mkdir(parents=True)
+            # Ensure pre-existing ZW810E config is untouched
+            other = cfg_dst / "N=512,K=5120,device_name=PPU-ZW810E,dtype=fp8_w8a8_channelwise.json"
+            other.write_text('{"sentinel": true}', encoding="utf-8")
+
+            res = self._run_installer(root)
+            self.assertIn("[INSTALLED] 28 device-keyed ZW-M890P FP8 GEMM configs", res.stdout)
+            installed = sorted(cfg_dst.glob("*device_name=ZW-M890P*.json"))
+            self.assertEqual(len(installed), 28)
+            self.assertEqual(other.read_text(encoding="utf-8"), '{"sentinel": true}')
 
     def test_python36_compatibility(self):
         for script in (INSTALLER, REPRO, BENCH_2K):

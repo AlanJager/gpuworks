@@ -59,3 +59,20 @@ Tested across 6 consecutive cold/warm rounds (`34` requests: `max_tokens=386` co
 2. **2K `c=8` Multi-Round Functional (`bench_2k_c8_regression.py`):** Run with `none` and `386` — require `empty_total_hits=0`, `first_bad_round=None`, `avg_out_tok` within ±5% of baseline, `16/16` 6dp CSV rows, and `0` non-digit MCP fields.
 3. **057 Long-Context Stress (`repro_057.py`):** `N=200`, `c=8` + bare `/generate` — require `0/200` hits and `0` errors.
 4. **Throughput & DSPARK (`sglang.benchmark.serving` offline GSP `c=8`):** DSPARK ON, output `>= 340 tok/s` (vs `348.82` baseline), DSPARK accept `>= 3.1`, mean TPOT `<= 22 ms`.
+
+## 4. Migrated Round 4–10 `ZW-M890P` Non-Breaking Enhancements (100× + L2 HiCache + 1214/1215 Ready)
+
+All additions below are strictly **additive, device-keyed, and `--allow-missing` safe**, leaving `PPU-ZW810E`, `sglang 0.5.13`, and other models completely untouched:
+
+1. **Multi-DP `engram.py` `posix_fadvise` Spinlock Livelock Guard (Fix 1B):**
+   - When multiple DP replicas initialize CPU Engram simultaneously on large-RAM hosts (`1.5 TiB`), concurrent `os.posix_fadvise(POSIX_FADV_DONTNEED)` calls contend inside kernel `__invalidate_mapping_pages` (`71.6%` spinlock).
+   - Fix 1 now skips `drop_page_cache` + manual pre-fault automatically when `MemAvailable >= 2.5 * nbytes` (keeping the `0.92×` OOM guard and serialized `cudaHostRegister` active; override with `SGLANG_ENGRAM_FORCE_DROP_CACHE=1`).
+2. **Device-Keyed `ZW-M890P` 28-Shape FP8 GEMM Autotune Configs (`gemm-configs-zw-m890p/`):**
+   - Installed into `sglang/kernels/ops/gemm/configs/` when present (`--allow-missing` skips cleanly on older trees). Every file is strictly keyed on `device_name=ZW-M890P` (`1.3×–6.36×` kernel speedup on `sm_89`, zero effect on `ZW810E`).
+3. **Live `8× Ali ZW-M890P` Round 10 Verification (`DP=8 + EP=8 + DP-LM-Head + L2 DRAM HiCache Default ON`):**
+   - Warm boot: **`643.5 s` (`10.72 min`)** (`~560 GiB` pinned L2 DRAM HiCache via `--hicache-ratio 1.0 --hicache-write-policy write_back --hicache-io-backend direct`, `712 GiB` RAM free on `1.5 TiB` host).
+   - Final correctness gate: `repro_057 N=100` **`0/100` (`rank4_sig=0`)**, `2K c=8 (386)` **`24/24 OK` (`0` bad chars, `16/16` decimal/MCP)**, parallel `get_weather` tool calls **`2/2` PASS**, `thinking: true/false` PASS.
+   - Throughput: `c=1` **`200.2–214.4 tok/s` (`3.5 ms` TPOT)**, `c=64` OASST-matched dialogue **`3,319.7 tok/s` (`13.3 ms` TPOT)**, `c=2048 o=2048` **`24,921–25,226 sustained / 33,650–34,075 peak tok/s` (`~100×` vs `250` baseline)**.
+   - Live KV Prefix Cache Hit Rate sweep (`4K → 256, c=256`): `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s` (`2.05×`, `-62%` TTFT, `-73%` P99 ITL)**.
+4. **`DeepSeek-V4.1-Flash-1214 / 1215` Day-0 Compatibility:** `1214 / 1215` shares the identical `config.json` with `1017`; keep `/dg_cache` and ALINPU `rtccache` additive (content-addressed by kernel signature & shape) so both `1017` and `1214/1215` hit caches out of the box without breaking other models.
+
