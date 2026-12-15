@@ -5,6 +5,16 @@ ability to serve traffic. The GPU planner then generates candidate GPU sets, and
 GPU memory fit (capacity closer to the requirement scores higher). Every retained and rejected candidate is included in schedule_explain,
 and the deployment page and API show the same explanation.
 
+```mermaid
+flowchart LR
+  Req["Deployment request (materialized LaunchConfig)"] --> Filter["Feasibility Filters (online / framework / image & model / dGPU / serving)"]
+  Filter --> Planner["GPU Planner (healthy GPUs first, then warning GPUs; GPU.UsableFor)"]
+  Planner --> Scorer["Scorer (interconnect topology / TP compactness / memory fit)"]
+  Scorer --> Explain["schedule_explain (unified explanation for kept & rejected candidates)"]
+  Filter -.->|"Rejection reason"| Explain
+  Planner -.->|"Rejection reason (least demanding candidate)"| Explain
+```
+
 Accelerators with fault-level health do not participate in scheduling. Accelerators with warning-level health, such as GPU memory rows pending reset or a Warning from vendor tools, are eligible, but the planner first plans using only healthy GPUs.
 It includes warning-level GPUs only when healthy GPUs cannot fit the workload. The selected plan then carries the `degraded_gpus_used` reason and lists the GPUs used.
 For health classification and evidence collection, see [Troubleshooting](../how-to/troubleshooting.md#加速卡待复位显存故障等健康状态).
@@ -113,6 +123,62 @@ otherwise it is the measured vLLM figure: with CUDA graphs on, 1330 MiB on Turin
 (Hopper, Blackwell, and architectures or vendors that have not been measured); with CUDA graphs off, 410 MiB and 1540 MiB respectively.
 The driver slice is memory a process cannot allocate, charged as 768 MiB × GPU memory utilization, including for engines that declare a `ReserveBase`.
 Apple Silicon has no driver slice: the declared reserve when there is one, otherwise 2560 MiB. The measurements and the harness are in scripts/estimate-calib/.
+
+Combining per-GPU startup estimation with dGPU physical-card ledger accounting (see [How Scheduling Accounts for a dGPU Instance](dgpu.md#调度怎么算一个-dgpu-实例)), the memory breakdown per deployment mode is:
+
+- **Full GPU**: `Weights / TP + multimodal cache + KV Cache + engine fixed reserve base (1330 or 4300 MiB) + driver slice (768 × util MiB)`.
+- **NVIDIA dGPU**: Physical card ledger = `dGPU memory limit` (must cover weights, KV cache, and engine overhead inside the limit) + `CUDA context reserve (512 MiB)`.
+- **Non-NVIDIA dGPU** (Ascend, PPU, Hygon, AMD): Physical card ledger = `dGPU memory limit` + full engine fixed reserve base (`4300 MiB`) + driver slice (`768 × util MiB`).
+
+Using the `7.5 GiB` (`7680 MiB`) per-GPU weight example from above, together with an illustrative `2048 MiB` KV cache budget, `gpu_memory_utilization = 0.9` (driver slice `768 × 0.9 ≈ 691 MiB`), and CUDA graphs enabled, the chart below compares full-GPU, NVIDIA dGPU, and non-NVIDIA dGPU accounting:
+
+```echarts {height="340px"}
+title:
+  text: "Per-GPU Memory Composition & dGPU Accounting Illustration (MiB, CUDA Graphs On, util=0.9)"
+  left: center
+tooltip:
+  trigger: axis
+  axisPointer:
+    type: shadow
+legend:
+  bottom: 0
+grid:
+  left: 64
+  right: 24
+  top: 56
+  bottom: 56
+xAxis:
+  type: category
+  data:
+    - "Full GPU (Ampere/Ada)"
+    - "Full GPU (Hopper/Non-NVIDIA)"
+    - "NVIDIA dGPU"
+    - "Non-NVIDIA dGPU"
+yAxis:
+  type: value
+  name: "MiB"
+series:
+  - name: "Weights / TP (7.5 GiB example)"
+    type: bar
+    stack: mem
+    data: [7680, 7680, 7680, 7680]
+  - name: "KV Cache (illustrative)"
+    type: bar
+    stack: mem
+    data: [2048, 2048, 2048, 2048]
+  - name: "Engine Fixed Reserve (1330 / 4300)"
+    type: bar
+    stack: mem
+    data: [1330, 4300, 1330, 4300]
+  - name: "Driver Slice (768×0.9)"
+    type: bar
+    stack: mem
+    data: [691, 691, 0, 691]
+  - name: "CUDA Context (512)"
+    type: bar
+    stack: mem
+    data: [0, 0, 512, 0]
+```
 The server also checks bf16/fp8/fp4 support by accelerator arch family (the hardware dtype/quantization matrix).
 Available space on the model disk comes from models path usage reported by the agent, not total root disk capacity. Unknown or invalid data is treated as
 unknown/0 to avoid overcommitting.
@@ -125,6 +191,10 @@ When a template declares managed writable directories (`dirs`), the disk holding
 Parallelism is a runtime fact: ordinary specs derive tp from the number of allocated GPUs; multi-node or special topologies express it explicitly through args. This
 avoids duplicating tp/nodes in the catalog, where they could conflict with the actual GPU set, and lets the preview and actual controller share ResolveLaunch.
 
-<!-- translation-source-sha256: b85436aa827ce6f0a9fb89a47bbf49ed50011645add01224bc0dc3cc8afd8a52 # Scheduling and GPU Memory Estimation -->
+<!-- translation-source-sha256: bd38c0f0c20dc335237c3a9c317b65d7ba4e00f2131c6aae6b62379834184cd3 # Scheduling and GPU Memory Estimation -->
 
-<!-- translation-source-sha256: f4999d2ea01d5b37ab2f67754b2253fef3377311edd3c7ab5f42cfba2eea70cd ## Node Placement for Single-Node Replicas -->
+<!-- translation-source-sha256: 0c072719d1d28d2cb473a8a924361028fb49b481b4f547ef3916533d9e3e3d1f ## Node Placement for Single-Node Replicas -->
+
+<!-- translation-localized-code-block: 02b5119f0236da3c89904ff851966758f1db088ae44f4688419b8bca88f2b37a a923ff9fe97705574232a3f73b9b7448af6b8adb6203e3cf258b25527b88f4f0 -->
+
+<!-- translation-localized-code-block: 796a400052d4f3081a1790e1504b57d1f7a687eb2fc3cf984670b23c77638100 7e082452099420d193cde5c66e990f4e4d86542ab6f06b9256ce429e09eee9d8 -->

@@ -3,6 +3,21 @@
 This section records what each GPUWorks release adds, changes, fixes, and secures, newest first.
 For upgrade steps, see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md).
 
+```infographic {height="300px"}
+infographic sequence-timeline-simple
+data
+  title GPUWorks Release Timeline
+  items
+    - label v26.11.0
+      desc First GA release (2026-11-03), start of the 26.11 line
+    - label v26.11.1–4
+      desc Patch updates: r4 runners, Hygon multi-GPU, SGLang long prefill fix
+    - label v26.12.0
+      desc Kubernetes & Slurm clusters, AMD & Kunlunxin, request priority, /v1 auth default
+    - label v26.13.0
+      desc AI assistant & tokens change by effect, container CPU/memory caps, benchmark queue, Ascend 950DT
+```
+
 ## Versions
 
 | Version | Release date | Type | Highlights |
@@ -14,6 +29,7 @@ For upgrade steps, see [Upgrades and Version Compatibility](../how-to/upgrade-an
 | [v26.11.2](v26.11.2.md) | 2026-11-08 | Patch release | Private-network sources work by default, storage paths no longer limited to default directories, local models deploy with inference templates, benchmark metrics corrected for reasoning models, Go 1.26.10 |
 | [v26.11.1](v26.11.1.md) | 2026-11-04 | Patch release | Default vLLM and vLLM-Omni runners move to r4, Qwen3-0.6B deploys on V100, about 20 templates fixed from A100 runs, archives ship third-party license texts |
 | [v26.11.0](v26.11.0.md) | 2026-11-03 | First release | First version of the 26.11 release line |
+{.full-width}
 
 ## Version Numbers
 
@@ -27,10 +43,12 @@ The one-line installer `get.sh` picks the fastest of `dl.gpuworks.ai`, Alibaba C
 upgrades from the console read the ed25519-signed release index. For a manual download, archives live under `https://dl.gpuworks.ai/releases/<version>/`,
 and `SHA256SUMS` in the same directory lists the checksum of each platform's archive. The download sources keep every release's archives permanently and the most recent 30 nightly builds.
 
-<!-- translation-source-sha256: b15b632d1fffd668837bd63ef40a5fd5ac1ab4fb1443bb7fa67ef515cdbb4a1a # Release Notes -->
+<!-- translation-source-sha256: f4c1f8427aed27fb9cd917daad263d7b98d81573c2e445a98296b67a2758928c # Release Notes -->
 
-<!-- translation-source-sha256: 5e3ffceec6b135066bbc5b1700f0a18719f5d381d44ef2df2054995fde5e072c ## Versions -->
+<!-- translation-source-sha256: 815c78f2f5f1d418edafa801ff4d3950e1d604d523f50b7d371d92377a46676d ## Versions -->
 
 <!-- translation-source-sha256: aa7e3b044e7b8e647dbd381f34c26a845cfda4df594ed9941c686a6a5cd85436 ## Version Numbers -->
 
 <!-- translation-source-sha256: eb06c57bf2a46137de22dad65edbdb35256e954664e8a5bedd6944afa74b35b1 ## Downloading and Verifying -->
+
+<!-- translation-localized-code-block: 0b1dcfb3c386e6caae8347d5f900edac65f9540ab0d475c127e59731c757efed 174ff2a9cd9bba2a364eb89fe254f93793e1f1c3c04808857cb4a3dc8ce958f6 -->

@@ -8,6 +8,8 @@ After completing this guide, you can find the relevant replica from an incident 
 
 ## 1. View the Overview and Metrics
 
+![Monitor Center showing cluster GPU metrics, service status, latency, and throughput](../assets/screenshots/readme/monitor.webp)
+
 1. Open **Monitor Center** in the sidebar to view GPU utilization, GPU memory, temperature, and instance status. Select the time range when the issue occurred.
 2. First check “Data as of …” at the top. If no new sample has arrived in the last 30 seconds, “Stale — no fresh samples in the last 30s” appears and the charts show the last sample;
    “No samples yet” means no data has arrived yet. If a node is offline, restore its connection first. Do not use old values to judge its current load.
@@ -243,7 +245,7 @@ For startup methods without automatic injection, reasons multi-GPU logs may stil
 
 <!-- translation-source-sha256: e41e34fb33ab5bf1dc6201328ecbdbaf543043d7059757911bb12faf77d6c12b # View Metrics and Search Logs -->
 
-<!-- translation-source-sha256: fdb8cd51a1157c6e61b6daa239e5fe598d10da979aead4bd6dc6212d7fe58951 ## 1. View the Overview and Metrics -->
+<!-- translation-source-sha256: 36853e3c23ccddde222c5b13839e818c559ce2f125962fea805206ba93168beb ## 1. View the Overview and Metrics -->
 
 <!-- translation-source-sha256: 68ada8e41a9583db8cf5ca36b92d9ffb38d5181ab01e7a4e9b176f34280050a7 ## 2. View Requests and Request Distributions -->
 

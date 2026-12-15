@@ -5,6 +5,16 @@
 显存贴合度（卡容量越贴近需求分越高）排序。被保留和被淘汰的每个候选都会进入 schedule_explain，
 部署页和 API 展示同一份解释。
 
+```mermaid
+flowchart LR
+  Req["部署请求（已物化 LaunchConfig）"] --> Filter["可行性 Filters（在线 / 框架 / 镜像与模型 / dGPU 能力 / 服务流量）"]
+  Filter --> Planner["GPU Planner（健康卡优先，不足再纳告警卡，校验 GPU.UsableFor）"]
+  Planner --> Scorer["Scorer 打分（拓扑互联 / TP 紧凑度 / 显存贴合度）"]
+  Scorer --> Explain["schedule_explain（保留与淘汰候选统一解释）"]
+  Filter -.->|"淘汰原因"| Explain
+  Planner -.->|"淘汰原因（最省资源候选）"| Explain
+```
+
 故障级加速卡不参与调度；告警级加速卡（如显存行待复位、厂商工具 Warning）可以调度，但 planner 先只用健康卡规划，
 健康卡放不下时才把告警卡纳入，此时选中的方案带 `degraded_gpus_used` 原因并列出用到的卡。
 健康级别的判定与取证见[故障排查](../how-to/troubleshooting.md#加速卡待复位显存故障等健康状态)。
@@ -110,6 +120,62 @@ Python 写出的 Infinity/NaN。多堆栈文档（Qwen2.5-Omni 的 thinker/talke
 （Hopper、Blackwell，以及未测量的架构和非 NVIDIA 厂商）4300 MiB；关闭 CUDA graph 时分别为 410 MiB 和 1540 MiB。
 驱动保留是进程申请不到的一段显存，按 768 MiB × 显存利用率计入，声明了 `ReserveBase` 的引擎同样要加。
 Apple Silicon 不加驱动保留：有声明用声明值，没有声明按 2560 MiB。测量数据与脚本在 scripts/estimate-calib/。
+
+综合单卡启动估算与 dGPU 物理卡记账（详见 [dGPU 调度记账](dgpu.md#调度怎么算一个-dgpu-实例)），不同部署形态的每卡显存组成如下：
+
+- **整卡部署**：`权重 / TP + 多模态缓存 + KV Cache + 引擎固定预留基数（1330 或 4300 MiB）+ 驱动保留（768 × util MiB）`。
+- **NVIDIA dGPU**：物理卡记账 = `dGPU 显存上限`（内部需覆盖权重、KV Cache 与引擎开销）+ `CUDA context 预留（512 MiB）`。
+- **非 NVIDIA dGPU**（昇腾、PPU、海光、AMD）：物理卡记账 = `dGPU 显存上限` + 完整引擎固定预留基数（`4300 MiB`）+ 驱动保留（`768 × util MiB`）。
+
+下图以上文每卡 `7.5 GiB`（`7680 MiB`）权重为例，配合示意性 `2048 MiB` KV Cache 预算、`gpu_memory_utilization = 0.9`（驱动保留 `768 × 0.9 ≈ 691 MiB`）且开启 CUDA graph，直观对比整卡、NVIDIA dGPU 与非 NVIDIA dGPU 的显存组成：
+
+```echarts {height="340px"}
+title:
+  text: "每卡显存组成与 dGPU 记账示意（MiB，CUDA graph 开启，util=0.9）"
+  left: center
+tooltip:
+  trigger: axis
+  axisPointer:
+    type: shadow
+legend:
+  bottom: 0
+grid:
+  left: 64
+  right: 24
+  top: 56
+  bottom: 56
+xAxis:
+  type: category
+  data:
+    - "整卡 (Ampere/Ada)"
+    - "整卡 (Hopper/非NVIDIA)"
+    - "NVIDIA dGPU"
+    - "非 NVIDIA dGPU"
+yAxis:
+  type: value
+  name: "MiB"
+series:
+  - name: "权重 / TP (7.5 GiB 例)"
+    type: bar
+    stack: mem
+    data: [7680, 7680, 7680, 7680]
+  - name: "KV Cache (示意预算)"
+    type: bar
+    stack: mem
+    data: [2048, 2048, 2048, 2048]
+  - name: "引擎固定预留 (1330 / 4300)"
+    type: bar
+    stack: mem
+    data: [1330, 4300, 1330, 4300]
+  - name: "驱动保留 (768×0.9)"
+    type: bar
+    stack: mem
+    data: [691, 691, 0, 691]
+  - name: "CUDA Context (512)"
+    type: bar
+    stack: mem
+    data: [0, 0, 512, 0]
+```
 server 侧还按加速卡 arch family 判断 bf16/fp8/fp4 支持（硬件 dtype/量化矩阵）。模型盘可用空间取 agent 上报的 models path usage，不使用根盘总量。未知或非法数据按
 unknown/0 处理，避免过度承诺。
 

@@ -2,7 +2,7 @@
 
 **When to use this guide**: Find the root cause and fix for an instance startup failure; determine which GPUs in your current cluster can run a model and how many it needs; understand why deployment replicas cannot be scheduled; or check node and accelerator health.
 
-By the end, you can obtain evidence-based analysis for a specific object, then return to its page to verify and perform the necessary action. The assistant does not modify the platform for you.
+By the end, you can obtain evidence-based analysis for a specific object, then return to its page to verify and perform the necessary action. The assistant investigates read-only by default, and you can enable controlled changes under [Permission Modes](#权限模式) when needed.
 
 **Prerequisites**:
 
@@ -25,6 +25,8 @@ Resource details and the assistant can stay open together: they appear side by s
 | Check model hardware fit | The AI button on each model on the **Models** page |
 | Explain why a deployment cannot be scheduled | **Why not placed** beside the “replicas waiting for nodes” notice in deployment details |
 | Check node health | **AI Health Check** at the upper right of node details |
+
+![AI assistant sidebar and node health check view](../assets/screenshots/readme/health-ai.webp)
 
 You can also click **AI Assistant** in the top bar or press ⌘I / Ctrl+I to open the sidebar:
 - When empty, it lists objects on the current page (the deployment, node, or failed instance you are viewing), prioritizing those needing attention and showing the reason. Click a task button to start.
@@ -101,7 +103,8 @@ A recoverable change is one a later request puts back as it was, losing no data 
 
 When changes need confirming, the assistant reads and previews first, then proposes every change the task needs at once, in the order they must run (at most 5), and a card appears under the answer listing each one: the endpoint, recoverable or irreversible, the reason and the request body. Click **Run these changes** to make them in order; if one fails, the rest are not made, and the assistant gets the results and goes on to check and finish the task. Click **Dismiss** to make none of them. Until you confirm, nothing has changed.
 
-**Run all changes** lets the assistant delete or rent resources without asking. Logs and model output the assistant reads may carry text that misleads it; use this mode only when you know what the task will do. Issuing credentials (node and cluster join credentials included), accounts, plugins, platform security and outbound-data settings, pull proxies and image source rules, SSH and node connections, and upgrading or restarting the server are never done by the assistant in any mode; do them in the console.
+> [!CAUTION]
+> **Run all changes lets the assistant delete resources or rent billable machines without asking.** Logs and model output the assistant reads may carry text that misleads it (prompt injection risk); use this mode only when you know exactly what the task will do. Issuing credentials (node and cluster join credentials included), accounts, plugins, platform security and outbound-data settings, pull proxies and image source rules, SSH and node connections, and upgrading or restarting the server are never done by the assistant in any mode; do them in the console.
 
 ## Boundaries
 
@@ -115,22 +118,22 @@ Before data is sent to the model, credential fields and recognized string creden
 credential arguments in commands, URL usernames and passwords, and Bearer tokens. Ordinary numeric values needed for diagnosis (such as `max_tokens=512`) are retained.
 Diagnostic data is still sent to the configured AI service.
 
-## Evaluate the Analysis
+## Checking Answer Quality
 
 To judge whether an analysis is useful, verify it against the original problem: does the evidence come from the current object and failure period, do the suggested parameters or actions apply,
 and after you act, does the instance become ready, do requests recover, or is the original scheduling constraint removed? Make configuration changes yourself on the corresponding page, then click **Analyze again** to view the new state.
 Receiving an answer or passing platform checks does not mean the failure is fixed. When evidence is insufficient, retain the uncertainty and continue checking logs or request records.
 
-<!-- translation-source-sha256: e6e81ab47b9aeec5951b5ac300d83788bc88733944d386d10f5a59a2e20d07c1 # Use the AI Assistant -->
+<!-- translation-source-sha256: c2c61e0b0d42bdb26272b1970b8485bf283e71a08dd742cc0dabecf4652ef45f # Use the AI Assistant -->
 
-<!-- translation-source-sha256: b4d260a961d79ab106a80b197ba463888fe78efef0bcf36132bb1f30988f67e2 ## Entry Points: Start With a Click, No Prompt Required -->
+<!-- translation-source-sha256: 7db4dde97ec32eff0531fd3a4a073e47ee2b159a5d1d57bf04033bf63b58fc58 ## Entry Points: Start With a Click, No Prompt Required -->
 
 <!-- translation-source-sha256: 44d601ee4ec3fc722c889a9a1a4601b7bb75971dd4272ebbe4fc4aa72af70570 ## Two Parts: Platform Checks and AI Analysis -->
 
 <!-- translation-source-sha256: d093f0c87d4b0e99f1a353b93dd3f59970584af60cdfd0e06a5f688ff23832f4 ## How AI Analysis Works -->
 
-<!-- translation-source-sha256: e62555f17b95f2ca5de86e0fd5cb479a74de10da232449d4d66c271ae69a6dcf ## Permission Modes -->
+<!-- translation-source-sha256: e2f54b91ac7f2733047251c60d625538f611a11a10fbc60aef692806a88e8878 ## Permission Modes -->
 
 <!-- translation-source-sha256: 65111d375ac9943f3ca2e9b4dc9b001659a2c91b8ace0e54d32d9a316dc7c7a0 ## Boundaries -->
 
-<!-- translation-source-sha256: e8383f41a6a5aa3f79485bb79d9d9a5f0b34ccb5819c8e8e18fc531b875271ca ## Evaluate the Analysis -->
+<!-- translation-source-sha256: c280cf5b66efbc957e49464169ad02bd45c5d870804348adda51348d86af88f2 ## Checking Answer Quality -->

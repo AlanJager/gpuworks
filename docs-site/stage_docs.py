@@ -13,6 +13,7 @@ import shutil
 import unicodedata
 from pathlib import Path
 
+import generate_openapi
 import translation_markers
 from markdown_headings import headings
 
@@ -31,6 +32,8 @@ SECTION_META = {
     "dev": ("开发者文档", "本地搭建、测试、代码地图、发布和贡献约定。"),
     "adr": ("架构决策记录", "已接受的长期架构取舍和协议边界。"),
 }
+USER_LLMSFULL_SECTIONS = {"tutorials", "how-to", "reference", "explanation", "releases"}
+SECTION_LLMSFULL_OUTPUTS = ["HTML", "RSS", "print", "markdown", "LLMSFULL"]
 SECTION_WEIGHTS = {slug: weight for weight, slug in enumerate(SECTION_META, start=1)}
 ENGLISH_SECTION_META = {
     "tutorials": ("Tutorials", "Start GPUWorks and deploy your first model."),
@@ -227,38 +230,130 @@ def rewrite_asset_links(text: str, source: Path, language: str = "zh") -> str:
     )
 
 
+def is_search_excluded(relative: Path) -> bool:
+    """Keep internal ADRs and engineering ledgers out of the default user search index."""
+    parts = relative.parts
+    if not parts:
+        return False
+    if parts[0] == "adr":
+        return True
+    if parts[:2] == ("dev", "ledgers"):
+        return True
+    return False
+
+
 def home_page(language: str = "zh") -> str:
     if language == "en":
         return add_front_matter(
-            "GPUWorks is a lightweight management platform for GPU clusters. "
-            "Browse tutorials, task guides, reference material, architecture, and developer documentation.\n\n"
+            "GPUWorks is an ultra-lightweight GPU management and Model-as-a-Service (MaaS) platform. "
+            "One 40 MB control plane manages bare-metal servers, rented cloud GPUs, Kubernetes, Slurm, and Apple Silicon nodes.\n\n"
+            "![GPUWorks console overview and monitoring tour](/assets/screenshots/readme/tour.gif)\n\n"
+            "## Quick Start\n\n"
+            '```bash {tab="One-line install" group="quickstart" value="script"}\n'
+            "bash <(curl -fsSL https://dl.gpuworks.ai/get.sh)\n"
+            "```\n\n"
+            '```text {tab="Install with an AI coding agent" value="agent"}\n'
+            "Install the GPUWorks control plane on this host with `bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --quiet`,\n"
+            "verify `http://<listen-address>/healthz` returns status ok, and report the URL and initial admin password location.\n"
+            "```\n\n"
             "## Start Here\n\n"
-            "- [Start GPUWorks and deploy your first model](tutorials/getting-started/)\n"
-            "- [Connect nodes and check GPUs](how-to/connect-nodes/)\n"
-            "- [Deploy models and call the OpenAI-compatible API](how-to/deploy-models/)\n"
+            "- [Deploy your first model](tutorials/getting-started/)\n"
+            "  Install the server, join one GPU node, and serve an OpenAI-compatible API.\n\n"
+            "- [Connect GPU nodes](how-to/connect-nodes/)\n"
+            "  Onboard Linux, Mac, Docker, containerd, or rootless runveil hosts.\n\n"
+            "- [Deploy models & call /v1](how-to/deploy-models/)\n"
+            "  Review memory estimates, placement explanations, and gateway calls.\n\n"
+            "- [Choose topology & features](explanation/choosing-features/)\n"
+            "  Decide between whole GPU, dGPU, sleep/wake, multi-node, replicas, and PD.\n\n"
             "- [Troubleshoot problems](how-to/troubleshooting/)\n"
-            "- [Browse how-to guides by category](how-to/)\n"
-            "- [Look up APIs, CLI commands, and configuration](reference/)\n"
-            "- [Read the release notes](releases/)\n",
-            "GPUWorks Documentation", description="From your first GPU to a working inference service.",
+            "  Follow the decision tree to diagnose node, GPU, pull, or startup failures.\n\n"
+            "- [Hardware support matrix](reference/support-matrix/)\n"
+            "  Verify NVIDIA, AMD, Ascend, PPU, Hygon, Kunlunxin, and Apple Silicon coverage.\n"
+            "{.cards}\n",
+            "GPUWorks Documentation",
+            description="From your first GPU to a working inference service.",
+            no_list=True,
         )
     return (
         "---\n"
         'title: "GPUWorks 文档"\n'
         'description: "从第一台 GPU，到可用的推理服务。"\n'
         "type: docs\n"
+        "no_list: true\n"
         "---\n\n"
-        "GPUWorks 是一个面向 GPU 集群的轻量管理平台。这里汇总当前版本的教程、操作指南、"
-        "参考手册、架构说明和开发者文档。\n\n"
+        "GPUWorks 是一个超轻量的 GPU 集群管理与模型即服务（MaaS）平台：40 MB 单二进制控制面，"
+        "统一纳管自有裸机、公有云/私有云 GPU、Kubernetes、Slurm 与 Apple Silicon 节点。\n\n"
+        "![GPUWorks 控制台与生产监控总览](/assets/screenshots/readme/tour.zh.gif)\n\n"
+        "## 一分钟启动\n\n"
+        '```bash {tab="一键安装（Linux / macOS）" group="quickstart" value="script"}\n'
+        "bash <(curl -fsSL https://dl.gpuworks.ai/get.sh)\n"
+        "```\n\n"
+        '```text {tab="让 AI 编程助手帮你装" value="agent"}\n'
+        "在这台主机上执行 `bash <(curl -fsSL https://dl.gpuworks.ai/get.sh) --quiet` 安装 GPUWorks 控制面，\n"
+        "用 `curl -fsS http://<监听地址>/healthz` 验证返回 status: ok，并告诉我控制台地址与初始 admin 密码位置。\n"
+        "```\n\n"
         "## 推荐入口\n\n"
         "- [从零启动并部署第一个模型](tutorials/getting-started/)\n"
+        "  安装控制面、接入首台 GPU 节点并完成 OpenAI API 对话。\n\n"
         "- [接入节点并检查 GPU](how-to/connect-nodes/)\n"
-        "- [部署模型并调用 OpenAI 兼容 API](how-to/deploy-models/)\n"
+        "  纳管 Linux / Mac 节点，支持 Docker、containerd 与免 root runveil。\n\n"
+        "- [部署模型并调用 OpenAI API](how-to/deploy-models/)\n"
+        "  查看显存估算、调度解释与推理令牌调用。\n\n"
+        "- [选型指南：共卡、多机与 PD](explanation/choosing-features/)\n"
+        "  用决策树快速匹配 dGPU、休眠、多机、副本与 PD 形态。\n\n"
         "- [遇到问题：排障指南](how-to/troubleshooting/)\n"
-        "- [按分类浏览操作指南](how-to/)\n"
-        "- [查看 API、CLI 和配置参考](reference/)\n"
-        "- [查看各版本发布说明](releases/)\n"
+        "  按故障分流决策树定位节点、探测、拉取与 OOM 问题。\n\n"
+        "- [硬件与加速器支持矩阵](reference/support-matrix/)\n"
+        "  查询 NVIDIA、AMD、昇腾、PPU、海光、昆仑芯与 Apple Silicon 支持状态。\n"
+        "{.cards}\n"
     )
+
+
+def api_explorer_page(language: str = "zh") -> str:
+    if language == "en":
+        body = (
+            "Browse all GPUWorks control-plane REST API routes interactively by resource group, "
+            "filter endpoints by keyword, and inspect authentication requirements.\n\n"
+            "> [!NOTE]\n"
+            "> This OpenAPI specification is derived automatically from [Complete REST API Routes](../api/) during site build. "
+            "For `/v1/*` inference endpoints, see [OpenAI-Compatible Gateway](../openai-gateway/).\n\n"
+            '{{< redoc "assets/openapi.en.json" >}}\n'
+        )
+        return add_front_matter(
+            body,
+            "Interactive API Explorer",
+            description="Interactive ReDoc browser derived automatically from the GPUWorks REST API reference.",
+            weight=2,
+            search_exclude=True,
+        )
+    body = (
+        "按资源分组交互式浏览 GPUWorks 控制面全量 REST API 路由，支持关键字实时过滤与鉴权说明查询。\n\n"
+        "> [!NOTE]\n"
+        "> 本页 OpenAPI 规范在文档站构建期自动从[REST API 全量路由](../api/)生成，始终与源码路由清单保持同步。"
+        "OpenAI 兼容推理接口（`/v1/*`）详见[OpenAI 兼容网关](../openai-gateway/)。\n\n"
+        '{{< redoc "assets/openapi.zh.json" >}}\n'
+    )
+    return add_front_matter(
+        body,
+        "交互式 API 浏览器",
+        description="基于 ReDoc 渲染的 GPUWorks 控制面全量 REST API 交互式浏览页。",
+        weight=2,
+        search_exclude=True,
+    )
+
+
+def inject_api_explorer_banner(body: str, language: str = "zh") -> str:
+    if language == "en":
+        banner = (
+            "> [!TIP] Prefer interactive browsing?\n"
+            "> Open the [Interactive API Explorer](../api-explorer/) to filter 450+ endpoints by resource group in ReDoc.\n\n"
+        )
+    else:
+        banner = (
+            "> [!TIP] 想按模块筛选和交互式浏览？\n"
+            "> 打开[交互式 API 浏览器](../api-explorer/)（ReDoc），按资源分组与关键字快速检索 450+ 管理接口。\n\n"
+        )
+    return banner + body
 
 
 def main() -> None:
@@ -294,27 +389,50 @@ def main() -> None:
         body = rewrite_images(body)
         body = rewrite_asset_links(body, relative)
         title = first_heading(body, target.stem)
-        metadata = navigation.get(relative.as_posix(), {})
+        metadata = dict(navigation.get(relative.as_posix(), {}))
         if relative.name == "README.md" and relative.parent.as_posix() in SECTION_WEIGHTS:
-            metadata = {"weight": SECTION_WEIGHTS[relative.parent.as_posix()]}
+            slug = relative.parent.as_posix()
+            metadata = {"weight": SECTION_WEIGHTS[slug]}
+            if slug in USER_LLMSFULL_SECTIONS:
+                metadata["outputs"] = SECTION_LLMSFULL_OUTPUTS
+        if is_search_excluded(relative):
+            metadata["search_exclude"] = True
+        staged_body = remove_leading_heading(body)
+        if relative == Path("reference/api.md"):
+            staged_body = inject_api_explorer_banner(staged_body, "zh")
         target.write_text(
-            add_front_matter(remove_leading_heading(body), title, **metadata),
+            add_front_matter(staged_body, title, **metadata),
             encoding="utf-8",
         )
 
-    (DEST / "how-to" / "_index.md").write_text(how_to_index(groups), encoding="utf-8")
+    if (SOURCE / "reference" / "api.md").is_file():
+        generate_openapi.write_openapi(
+            SOURCE / "reference" / "api.md",
+            STATIC_ASSETS / "openapi.zh.json",
+            language="zh",
+        )
+        (DEST / "reference" / "api-explorer.md").write_text(
+            api_explorer_page("zh"), encoding="utf-8"
+        )
+
+    (DEST / "how-to" / "_index.md").write_text(
+        how_to_index(groups, outputs=SECTION_LLMSFULL_OUTPUTS), encoding="utf-8"
+    )
 
     for slug, (title, description) in SECTION_META.items():
         section = DEST / slug / "_index.md"
         if section.exists():
             continue
         section.parent.mkdir(parents=True, exist_ok=True)
+        extra = {}
+        if slug in USER_LLMSFULL_SECTIONS:
+            extra["outputs"] = SECTION_LLMSFULL_OUTPUTS
+        if slug == "adr":
+            extra["search_exclude"] = True
         section.write_text(
-            "---\n"
-            f"title: {quote(title)}\n"
-            f"description: {quote(description)}\n"
-            f"weight: {SECTION_WEIGHTS[slug]}\n"
-            "type: docs\n---\n",
+            add_front_matter(
+                "", title, description=description, weight=SECTION_WEIGHTS[slug], **extra
+            ).rstrip() + "\n",
             encoding="utf-8",
         )
 
@@ -349,10 +467,18 @@ def stage_english(english_source: Path) -> None:
             body = preserve_heading_ids((SOURCE / relative).read_text(encoding="utf-8"), body)
             title = first_heading(body, stem)
             body = rewrite_asset_links(rewrite_images(body), relative, "en")
-            metadata = navigation.get(relative.as_posix(), {})
+            metadata = dict(navigation.get(relative.as_posix(), {}))
             if relative.name == "README.md" and relative.parent.as_posix() in SECTION_WEIGHTS:
-                metadata = {"weight": SECTION_WEIGHTS[relative.parent.as_posix()]}
-            body = add_front_matter(remove_leading_heading(body), title, **metadata)
+                slug = relative.parent.as_posix()
+                metadata = {"weight": SECTION_WEIGHTS[slug]}
+                if slug in USER_LLMSFULL_SECTIONS:
+                    metadata["outputs"] = SECTION_LLMSFULL_OUTPUTS
+            if is_search_excluded(relative):
+                metadata["search_exclude"] = True
+            staged_body = remove_leading_heading(body)
+            if relative == Path("reference/api.md"):
+                staged_body = inject_api_explorer_banner(staged_body, "en")
+            body = add_front_matter(staged_body, title, **metadata)
         body = body.replace("type: docs\n", f"type: docs\nsource_path: {quote(relative.as_posix())}\n", 1)
         mapping = {"from": "^content/.*$", "to": "docs-en/" + relative.as_posix()}
         body = body.replace("type: docs\n", "type: docs\npath_base_for_github_subdir: " + json.dumps(mapping) + "\n", 1)
@@ -362,9 +488,23 @@ def stage_english(english_source: Path) -> None:
             if translated < total:
                 body += f"\n## Translation Coverage\n\n{translated} of {total} source documents have English translations. Links marked (Chinese) open the original document. Screenshots retain the original Chinese interface.\n"
         target.write_text(body, encoding="utf-8")
+    if (english_source / "reference" / "api.md").is_file():
+        generate_openapi.write_openapi(
+            english_source / "reference" / "api.md",
+            STATIC_ASSETS / "openapi.en.json",
+            language="en",
+        )
+        (DEST / "reference" / "api-explorer.en.md").write_text(
+            api_explorer_page("en"), encoding="utf-8"
+        )
     index_mapping = {"from": "^content/.*$", "to": "docs-en/README.md"}
     (DEST / "how-to" / "_index.en.md").write_text(
-        how_to_index(groups, "en", path_base_for_github_subdir=index_mapping), encoding="utf-8"
+        how_to_index(
+            groups, "en",
+            outputs=SECTION_LLMSFULL_OUTPUTS,
+            path_base_for_github_subdir=index_mapping,
+        ),
+        encoding="utf-8",
     )
     for slug, (title, description) in ENGLISH_SECTION_META.items():
         section = DEST / slug / "_index.en.md"
@@ -372,9 +512,14 @@ def stage_english(english_source: Path) -> None:
             pending = ""
             if not any((english_source / slug).rglob("*.md")):
                 pending = "English translations for this section are pending. Use the language selector to read the Chinese documentation.\n"
+            extra = {}
+            if slug in USER_LLMSFULL_SECTIONS:
+                extra["outputs"] = SECTION_LLMSFULL_OUTPUTS
+            if slug == "adr":
+                extra["search_exclude"] = True
             section.write_text(add_front_matter(
                 pending, title, description=description, weight=SECTION_WEIGHTS[slug],
-                path_base_for_github_subdir=index_mapping,
+                path_base_for_github_subdir=index_mapping, **extra,
             ).rstrip() + "\n", encoding="utf-8")
     if not groups:
         with (DEST / "how-to" / "_index.en.md").open("a", encoding="utf-8") as output:

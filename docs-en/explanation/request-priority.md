@@ -63,6 +63,40 @@ Requests from these three do not take their class from a key; an administrator c
 
 ## How the Gateway Writes the Priority
 
+As a request passes through the gateway, effective priority resolution, busy-slot checks, and engine-direction mapping follow this flow:
+
+```mermaid
+flowchart TD
+  Req["Inference request (optional header X-GPUWorks-Priority-Class)"] --> Auth{"Carries an API key?"}
+  Auth -->|"No (anonymous access)"| DefaultCls["Ignore header; use default class"]
+  Auth -->|"Yes"| CheckHeader{"Header names a class?"}
+  CheckHeader -->|"No"| KeyOwn["Use key's bound class (or default if unbound)"]
+  CheckHeader -->|"Yes"| Valid{"Class exists? (case-insensitive)"}
+  Valid -->|"No"| Err400["Return 400 PRIORITY_CLASS_UNKNOWN (no forward, no wake)"]
+  Valid -->|"Yes"| Policy{"Key policy"}
+  Policy -->|"Within ceiling (default)"| CapCeil["Take min(requested class, ceiling)"]
+  Policy -->|"Fixed"| KeyOwn
+  Policy -->|"Down only"| CapOwn["Take min(requested class, key's own class)"]
+
+  DefaultCls --> Eff["Effective priority class → write response header X-GPUWorks-Priority-Class"]
+  KeyOwn --> Eff
+  CapCeil --> Eff
+  CapOwn --> Eff
+
+  Eff --> Busy{"Request carries busy-rejection declaration?"}
+  Busy -->|"Yes"| SlotCheck["Check replica slots: priority-scheduled replicas count only in-flight >= this priority; others count all"]
+  Busy -->|"No"| Route["Select replica by deployment routing policy"]
+  SlotCheck -->|"No room"| RejectBusy["Return busy rejection for upstream gateway failover"]
+  SlotCheck -->|"Has room"| Route
+
+  Route --> TargetCheck{"Target launched with priority scheduling & not an aux route?"}
+  TargetCheck -->|"Yes"| Strip1["Strip client priority & X-Vllm-Priority; set X-GPUWorks-Priority-Scheduling: on"]
+  Strip1 --> Engine{"Target engine"}
+  Engine -->|"vLLM"| VLLM["Set body.priority = -class value (lower runs first)"]
+  Engine -->|"SGLang"| SGLang["Set body.priority = +class value (higher runs first)"]
+  TargetCheck -->|"No (incl. /v1/tokenize)"| Off["Strip X-Vllm-Priority, rewrite existing body.priority to 0; set X-GPUWorks-Priority-Scheduling: off"]
+```
+
 The gateway first decides the request's class, names it in the response header `X-GPUWorks-Priority-Class`, and then:
 
 - when the target instance was actually launched with priority scheduling (judged from its launch command; an instance of a deployment that asks for it but landed on an accelerator that does not allow it does not count) and the request is not an auxiliary route such as `/v1/tokenize` or `/v1/detokenize`, writes the class value into the body's `priority` in the engine's direction: negated for vLLM (lower values run first), as is for SGLang;
@@ -111,10 +145,12 @@ Afterwards, call `GET /v1/key` with the gateway's key to check (see [Key Informa
 
 <!-- translation-source-sha256: c3e6ec30b3d17ad88cb0201462ebf5a15443cfeae174275ada4509afa8650ba4 ## Playground, Batches and Evaluations -->
 
-<!-- translation-source-sha256: ad69b3aed66393ea5f9b0dd604ead45756bffa34984279967de5b7bbf42a6151 ## How the Gateway Writes the Priority -->
+<!-- translation-source-sha256: f8f9224a90bca657a4dc11a976c7106782236a108272e4f16f25251c4ed9093f ## How the Gateway Writes the Priority -->
 
 <!-- translation-source-sha256: 01165cd92505eddcfc41e12f3f1b2759daed743432a39e7cb6e4dbd6fe26919c ## Observation -->
 
 <!-- translation-source-sha256: 6be6137f5187a29d1a1852aba1bce2c31de0f3d6c7e58de3377f051b4f88e2d6 ## Connecting an Upstream Gateway -->
 
 <!-- translation-source-sha256: 245f7e46fb3f64ff70d4f3565e372fe1260ec1aeeb39f40ee88a85361bb15526 ## Effects and Limits -->
+
+<!-- translation-localized-code-block: 27de783b3adb48a10ad6fd7d57dbc213c0b08688b2c6d44e34c0c033dd474069 d441e582105a647ee9caaa146925b7fcad5c6a94fbcd80ab25dde1b3ae5da011 -->

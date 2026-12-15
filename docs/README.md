@@ -1,9 +1,6 @@
 # GPUWorks 文档
 
-这里的文档描述当前代码行为；一次性计划、验收记录和研究材料放在
-[`artifacts/`](../artifacts/)（`work/` 进行中、`archive/` 已收口、`research/` 独立调研，
-索引见 [`artifacts/README.md`](../artifacts/README.md)）。中文原文保存在 `docs/`，英文译文保存在
-`docs-en/`，按相同相对路径对应；命令语法、HTTP 路径和 API 字段保持不变；说明性注释、提示和占位符译为英文。英文翻译分批补齐，站点英文首页显示当前覆盖率。
+这里收录 GPUWorks 控制面、计算节点、模型部署、推理网关、可观测性与运维管理的完整文档，内容随代码同步更新（中英文对应）。
 
 ## 从哪里开始
 
@@ -23,13 +20,13 @@
 
 ### 教程（tutorials）
 
-- [从零启动并部署第一个模型](tutorials/getting-started.md)
-- [一张 GPU 跑两个模型：dGPU 与 sleep/wake](tutorials/one-gpu-two-models.md)
-- [在 Mac 上运行第一个本地模型](tutorials/mac-local-model.md)
-- [把一个模型服务从一副本扩到两副本](tutorials/scale-model-replicas.md)
-- [部署 PD 服务并观测请求链路](tutorials/first-pd-deployment.md)
-- [运行一次性能评测并读懂报告](tutorials/benchmark-concurrency.md)
-- [定位一次回答慢的请求](tutorials/trace-slow-request.md)
+- [从零启动并部署第一个模型](tutorials/getting-started.md) — 约 10 分钟 · 单卡 Linux（入门必读）
+- [一张 GPU 跑两个模型：dGPU 与 sleep/wake](tutorials/one-gpu-two-models.md) — 约 15 分钟 · 单卡 NVIDIA
+- [在 Mac 上运行第一个本地模型](tutorials/mac-local-model.md) — 约 10 分钟 · Apple Silicon Mac
+- [把一个模型服务从一副本扩到两副本](tutorials/scale-model-replicas.md) — 约 15 分钟 · 双节点 GPU
+- [部署 PD 服务并观测请求链路](tutorials/first-pd-deployment.md) — 约 20 分钟 · 双节点 GPU
+- [运行一次性能评测并读懂报告](tutorials/benchmark-concurrency.md) — 约 15 分钟 · 任一已就绪部署
+- [定位一次回答慢的请求](tutorials/trace-slow-request.md) — 约 10 分钟 · 任一已就绪部署
 
 ### 操作指南（how-to）
 
@@ -88,6 +85,7 @@
 
 - [控制台页面导览](reference/web-ui-tour.md)
 - [REST API 全量路由](reference/api.md)
+- [REST API 约定](reference/api-conventions.md)
 - [OpenAI 兼容网关](reference/openai-gateway.md)
 - [CLI 与安装脚本](reference/cli.md)
 - [配置与环境变量](reference/configuration.md)
@@ -103,6 +101,7 @@
 - [推理目录 model.yaml 语法参考](reference/inference-catalog-spec.md)
 - [插件协议与线上格式（gwx/1）](reference/plugin-protocol.md)
 - [安全默认值清单](reference/security.md)
+- [用户体验改进计划（用量报告）](reference/usage-report.md)
 - [用户术语表](reference/glossary.md)
 
 ## 为什么这样设计
@@ -145,11 +144,7 @@
 
 ## 文档落位规则
 
-- 描述当前行为放 `docs/`；不可逆的架构取舍放 `docs/adr/`。
-- 计划、验收和审计放 `artifacts/`：进行中放 `work/<YYYY-MM-DD>-<主题>/`，收口后整个主题目录搬进
-  `archive/<YYYY-MM-DD>-<主题>/`，独立完成的调研放 `research/<YYYY-MM-DD>-<主题>/`；已解决的 TODO
-  按月归档放 `archive/todo-resolved/<YYYY-MM>.md`。正文只链接证据，不内联过程记录。计划文档的状态
-  只写在文件自身的 YAML frontmatter 里，`artifacts/README.md` 与 `artifacts/.ignore` 由
-  `go run ./scripts/artifactsindex -write` 生成，不手改。
+- 描述当前行为放 `docs/`（中文）与 `docs-en/`（对应相对路径的英文译文）；不可逆的架构取舍放 `docs/adr/`。
+- 计划、验收和审计放独立的私有 `artifacts/` 仓库：进行中放 `work/<YYYY-MM-DD>-<主题>/`，收口后整个主题目录搬进 `archive/<YYYY-MM-DD>-<主题>/`，独立完成的调研放 `research/<YYYY-MM-DD>-<主题>/`；已解决的 TODO 按月归档放 `archive/todo-resolved/<YYYY-MM>.md`。正文只链接证据，不内联过程记录。计划文档的状态只写在文件自身的 YAML frontmatter 里，`artifacts/README.md` 与 `artifacts/.ignore` 由 `go run ./scripts/artifactsindex -write` 生成，不手改。
 - 不在现行文档写 M 编号或仓库外相对路径。历史台账中的外部研究仓路径仅作为来源说明保留。
 - `CLAUDE.md` 是开发规约的唯一权威；`CONTEXT.md` 是术语全集。本目录中的指南只展开做法并链接它们。

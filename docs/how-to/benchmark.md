@@ -9,6 +9,8 @@
 
 ## 创建并完成一轮评测
 
+![评测报告视图：吞吐延迟曲线、Pareto 图与请求会话证据](../assets/screenshots/readme/benchmark.zh.webp)
+
 1. 在**评测**页点**新建评测**，先在**选问题**选择参数扫描、饱和探索或 SLA 搜索。
    参数扫描可比较一组指定并发或到达率；后两者根据目标逐步搜索并发。
 2. 在**定目标**选择被测对象和**发压点**。发压点会改变请求路径，必须先选定再比较结果：
@@ -50,6 +52,17 @@
 命令行发压也可用 `gpuworks-agent bench`，必须同时提供 `--url` 和 `--model`，并从运行该命令的机器确认端点可达；
 完整选项见 [CLI 参考](../reference/cli.md#gpuworks-agent-bench)。该方式直接测给定 URL，路径由 URL 决定。
 评测本身不拉取镜像或启动额外容器。
+
+**导入自定义数据集的最小 JSONL 样例**：每行支持 `{"prompt": "..."}`、`{"messages": [...]}`、消息数组或纯文本（文件不超过 5 MiB）。保存为 `sample.jsonl` 上传即可快速验证：
+
+```jsonl
+{"prompt": "用三句话解释什么是 KV Cache。"}
+{"messages": [{"role": "system", "content": "你是简洁的技术顾问。"}, {"role": "user", "content": "比较 vLLM 与 SGLang 的适用场景。"}]}
+{"messages": [{"role": "user", "content": "什么是张量并行？"}, {"role": "assistant", "content": "张量并行将单层权重切分到多张加速卡并行计算。"}, {"role": "user", "content": "它对卡间通信有什么要求？"}]}
+```
+
+> [!TIP]
+> 上传前建议先用少量样本（例如 10–20 条）和低并发（如 `1`、`2`）跑一轮冒烟验证：检查**请求与会话解释**中的请求成功率、实际输入/输出长度与 `finish_reason`，确认无 `BENCHMARK_DATASET_TOO_LARGE` 或格式异常后再扩大样本量与并发梯度。
 
 ## 指标口径
 

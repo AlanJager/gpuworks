@@ -12,6 +12,8 @@
 
 ### 选择模型和运行方案
 
+![推理模板与模型运行方案选择界面](../assets/screenshots/readme/templates.zh.webp)
+
 在部署页选择已登记的模型，或搜索内置目录中的具体模型，再选运行方案。模型与方案分别检索，同名方案以来源和名称区分。目录中没有所需组合时，可以使用自己的镜像和配置。
 
 模板列表的芯片筛选会同时核对厂商、型号、适用的计算能力和架构 ID，并遵守目录中的不支持规则；匹配更具体的配方优先。缺少或不一致的架构 ID 不会因为 GPU 同名而通过筛选。模板详情的兼容性警告和默认引擎使用同一套规则，命令预览由平台评估选择节点。
@@ -74,6 +76,27 @@
 
 3. 点击部署，打开详情观察模型准备、镜像获取及实例启动状态。等待节点时查看等待原因、最接近的节点，或点击**查看候选节点**逐台检查限制。
 4. 实例就绪后，用详情中的调用示例或试验场发起一次请求，确认获得预期响应。启动失败时保留的实例和日志可用于检查镜像、模型文件、端口与运行时，再改参数重试，见[查看指标与检索日志](monitor-and-logs.md)。
+
+   最小 OpenAI 兼容网关调用验证命令（替换 `<server>`、`<推理令牌>` 与部署的 `<模型调用名>`）：
+
+   ```bash
+   curl -fsS http://<server>:8800/v1/chat/completions \
+     -H "Authorization: Bearer <推理令牌>" \
+     -H "Content-Type: application/json" \
+     -d '{"model":"<模型调用名>","messages":[{"role":"user","content":"Reply with OK."}],"max_tokens":16}'
+   ```
+
+   预期返回 HTTP 200 及包含 `choices[0].message.content` 与 `usage` 字段的 JSON：
+
+   ```json
+   {
+     "id": "chatcmpl-...",
+     "object": "chat.completion",
+     "model": "<模型调用名>",
+     "choices": [{"index": 0, "message": {"role": "assistant", "content": "OK."}, "finish_reason": "stop"}],
+     "usage": {"prompt_tokens": 12, "completion_tokens": 2, "total_tokens": 14}
+   }
+   ```
 
 参数来源与 SGLang 自动生成的日志环境、准备脚本分别见[部署启动参数来源](../reference/deployment-launch-sources.md)和 [SGLang 日志说明](../explanation/sglang-logging.md)。
 
