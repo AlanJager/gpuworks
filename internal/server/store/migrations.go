@@ -1446,6 +1446,7 @@ var migrations = []migration{
 		return db.Migrator().AddColumn(&InferenceSpecRow{}, "PDPolicy")
 	}},
 	{Version: 322, Name: "inference_spec_catalog_origin", Apply: addInferenceSpecCatalogOrigin},
+	{Version: 323, Name: "image_mooncake", Apply: migrateImageMooncake},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

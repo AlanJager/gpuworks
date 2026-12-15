@@ -226,7 +226,15 @@ func PlanLaunch(ctx context.Context, st *store.Store, networks Networks, req Lau
 		req.SiteResources = SiteResourceDefault(st.ContainerResourcePolicy())
 	}
 	req.ImageKV = req.catalogImage.kvOffload()
-	if refusal := targetLaunchRefusal(deploy.ValidateImageDGPUMemoryQuota(req.Source.Image, req.catalogImage.capabilities(), req.VRAMLimitBytes)); refusal != nil {
+	capabilities := req.catalogImage.capabilities()
+	imageErr := deploy.ValidateImageMooncake(req.Source.Image, capabilities, req.PD)
+	if imageErr != nil && req.Preview {
+		return LaunchPlan{}, imageErr
+	}
+	if imageErr == nil {
+		imageErr = deploy.ValidateImageDGPUMemoryQuota(req.Source.Image, capabilities, req.VRAMLimitBytes)
+	}
+	if refusal := targetLaunchRefusal(imageErr); refusal != nil {
 		return LaunchPlan{Output: Output{Result: scheduler.Result{
 			Message: *refusal, Explain: scheduler.Explain{Filters: []scheduler.Reason{*refusal}},
 		}}, Topology: req.Topology, Source: req.Source}, nil

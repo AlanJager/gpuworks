@@ -1109,6 +1109,7 @@ items:
   - id: dtk26.04-vllm0.18.1
     revision: r2
     capabilities:
+      mooncake: false
       vllm_omni: false
       kv_offload:
         memory_tier: supported
@@ -1128,6 +1129,9 @@ items:
       DIFFUSERS_VERSION: "0.38.0"
     requires: [engine, hcu_patches, overlays, diffusion]
     note: >-
+      2026-12-09，海光 K100_AI 双卡，DTK 26.04，驱动 6.3.15，vLLM 0.18.1 r2，
+      Qwen3-0.6B 同机 vllm-mooncake 实测，缺少 Mooncake 传输引擎，初始化 MooncakeConnector 时报 ImportError。
+      同节点 2026-12-14 上报内核 4.18.0-425.19.2.13.g1df7bad71f0a.el8.x86_64。
       KV 卸载（海光 K100_AI，2026-12-02 实测本档）：内存层不加
       --disable-hybrid-kv-cache-manager 时引擎报 `Connector OffloadingConnector does not support HMA`
       起不来，加上后对话正常、GPU→CPU 卸载计数增长；磁盘层报
@@ -1141,6 +1145,7 @@ items:
   - id: dtk26.04-vllm0.21.0
     revision: r4
     capabilities:
+      mooncake: true
       vllm_omni: false
       kv_offload:
         memory_tier: unsupported
@@ -1159,6 +1164,9 @@ items:
       DTK_VLLM_PATCHES: "1"
     requires: [engine, hcu_patches, overlays, mooncake, mooncake_load_errors, mooncake_hybrid]
     note: >-
+      2026-12-09，海光 K100_AI 双卡，DTK 26.04，驱动 6.3.15，vLLM 0.21.0 r4，
+      Qwen3-0.6B 同机 vllm-mooncake 实测，预填充和解码实例均就绪，KV 交接验证通过，推理返回 HTTP 200。
+      同节点 2026-12-14 上报内核 4.18.0-425.19.2.13.g1df7bad71f0a.el8.x86_64。
       KV 卸载（海光 K100_AI，2026-11-30 至 2026-12-02 实测本档）：内存层
       在注册 KV cache 时断言失败（vllm-hcu 的 model runner 交给 OffloadingConnector 的 KV cache 不是
       每层一个张量，`offloading/worker.py:99 assert isinstance(layer_kv_cache, torch.Tensor)`）；

@@ -461,7 +461,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 	// judges it: the platform's CUDA image below a node's driver floor, or
 	// an image the node's platform cannot run, is refused (ADR 0019).
 	if next.Image != dep.Image || next.NodeID != dep.NodeID || !sameRequirementSets(reqs, nextReqs) {
-		if err := a.deployments().AdmitEditedImage(engine.Name(), next.Image, req); err != nil {
+		if err := a.deployments().AdmitEditedImage(engine.Name(), next.Image, req, dep); err != nil {
 			if deployment.KindOf(err) == deployment.KindInvalid {
 				return bad(err)
 			}

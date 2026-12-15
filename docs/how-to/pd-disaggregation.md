@@ -166,10 +166,10 @@ P 与 D 要交换 KV，所以整个 PD 部署的实例都在同一张计算网�
 
 `vllm-mooncake` 使用 vLLM 自带的 MooncakeConnector，KV 由海光为 DTK 编译的 Mooncake 传输引擎搬运。
 
-- **镜像**：必须是 vLLM 0.21 的海光内置镜像 `gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4`，内置模板的 K100 / BW 启动规格用的就是它。
+- **镜像**：启用 PD 时请选择海光 vLLM 0.21 内置镜像 `gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4`。部分 K100 / BW 规格默认选择普通部署用的 vLLM 0.18.1。
   `-r1` 的连接器拉取 KV 失败时不报错：decode 仍返回 200 且内容是错的，`kv_load_failure` 不生效，失败的块还会留在前缀缓存里；r2 修复了这一点，PD 部署不要再用 r1。
   `-r2` 不支持下面的混合模型；`-r3` 能跑，但偶尔会把正在接收远端 KV 的块清零，导致 decode 回答错误，混合模型请用 r4。
-  vLLM 0.18.1 的海光镜像没有 Mooncake，不能用于 PD。
+  海光 vLLM 0.18.1 r2 镜像缺少 Mooncake。如果评估或创建时返回 `PD_MOONCAKE_IMAGE_UNSUPPORTED`，请换用上面的镜像或关闭 PD 分离。
 - **传输协议**：平台按 P、D 共用的参数网络选择：主机 RDMA 网络用 `rdma`，以太网、管理网络或同机用 `tcp`。
 - **TP**：平台不比较；真机只验证过两边 TP 相等，不等时能否配对取决于镜像里的 vLLM 与 Mooncake 版本，配不上时实例启动失败或首次交接失败。
 - **GDN 混合模型**（Qwen3.5、Qwen3.6、Qwen3.8 等含线性注意力或 Mamba 层的模型）：需要 r4 镜像。

@@ -327,6 +327,16 @@ test("budget refusals identify what fits even when the displayed GiB values roun
   }
 });
 
+test("the Mooncake refusal identifies the image, PD mode and remedy in both languages", () => {
+  const params = { image: "registry.example/runner:1", mode: "vllm-mooncake" };
+  for (const [lng, action] of [["en", "disable PD"], ["zh", "关闭 PD"]]) {
+    const placement = scheduleText(i18n.getFixedT(lng, "deploy"), { code: "pd_mooncake_image_unsupported", params });
+    const api = apiErrorText(i18n.getFixedT(lng, "common"), new APIError("PD_MOONCAKE_IMAGE_UNSUPPORTED", params, "fallback", 400));
+    assert.equal(placement, api);
+    assert.ok(api.includes(params.image) && api.includes(params.mode) && api.includes(action), api);
+  }
+});
+
 test("the image quota refusal is actionable in the preview and deploy error", () => {
   const params = { vendor: "Ascend", image: "registry.example/runner:1" };
   for (const [lng, action] of [["en", "disable the quota"], ["zh", "关闭限额"]]) {
