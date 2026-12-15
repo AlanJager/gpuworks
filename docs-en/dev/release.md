@@ -121,7 +121,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`, schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |

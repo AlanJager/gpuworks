@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func TestCatalogOwnsDGPUMemoryQuotaDeclaration(t *testing.T) {
@@ -18,7 +19,7 @@ func TestCatalogOwnsMooncakeDeclaration(t *testing.T) {
 }
 
 func testImageDeclaration(t *testing.T, image string, mooncake bool) {
-	st, err := store.Open("file:imagecatalog_dgpu_memory_quota?mode=memory&cache=shared", bus.New())
+	st, err := store.Open(memdb.DSN(t, "imagecatalog_capability"), bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
