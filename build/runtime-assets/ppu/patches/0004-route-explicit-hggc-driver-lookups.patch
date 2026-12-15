@@ -1,6 +1,6 @@
 --- a/hgml/hgml_dlsym_hook.c
 +++ b/hgml/hgml_dlsym_hook.c
-@@ -349,6 +349,57 @@
+@@ -349,6 +349,58 @@
      return (void *)hook_get_memory_info;
  }
 
@@ -36,7 +36,8 @@
 +static void *driver_entry(void *handle, const char *symbol, void *caller)
 +{
 +    void *real = real_dlsym(handle, symbol);
-+    if (!real || strcmp(object_name(real), "libhggc.so") != 0) {
++    const char *driver = real ? object_name(real) : "";
++    if (strncmp(driver, "libhggc.so", 10) != 0 || (driver[10] != '\0' && driver[10] != '.')) {
 +        return real;
 +    }
 +    const char *name = object_name(caller);
@@ -58,7 +59,7 @@
  void *dlsym(void *handle, const char *symbol)
  {
      resolve_real_dlsym();
-@@ -366,6 +417,13 @@
+@@ -366,6 +418,13 @@
 
      /* No NULL check on `symbol`: glibc declares it __nonnull, so the comparison is dead
       * code the compiler rejects under -Wnonnull-compare. */

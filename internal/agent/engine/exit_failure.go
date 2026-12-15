@@ -133,6 +133,8 @@ func runtimeCause(c enginelog.Cause) proto.FailureCause {
 // a startup exit that named no error adds its last line, and an exit that
 // printed nothing says so, which a full disk also produces.
 func (o exitOutput) message(base string, spec proto.InstanceDesiredState) string {
+	// This host index is for agent logs and the English fallback only.
+	// The localized console pairs the logical device with the instance GPU indexes.
 	if spec.PartitionBackend == accelerator.BackendPPULogical {
 		if card, ok := o.ppuMemoryCard(spec.GPUIndexes); ok {
 			base += " (host PPU " + strconv.Itoa(card) + ")"

@@ -185,12 +185,17 @@ func TestPPURuntimeUsesSliceThroughExplicitDriverHandle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := os.Symlink("libhggc.so", filepath.Join(dir, "libhggc.so.1")); err != nil {
+		t.Fatal(err)
+	}
 	for _, name := range []string{"libhggcrt.13.0.so", "libcuda.so.1", "unrelated"} {
 		t.Run(name, func(t *testing.T) {
 			bin := filepath.Join(dir, name)
 			compile(src, "-ldl", "-o", bin)
 			cmd := exec.CommandContext(t.Context(), bin)
-			if name == "unrelated" {
+			if name == "libcuda.so.1" {
+				cmd.Args = append(cmd.Args, "versioned")
+			} else if name == "unrelated" {
 				cmd.Args = append(cmd.Args, "expect-physical-card")
 			}
 			cmd.Env = []string{

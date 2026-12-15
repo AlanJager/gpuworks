@@ -1,6 +1,7 @@
 #include <dlfcn.h>
 #include <stddef.h>
 #include <stdio.h>
+#include <string.h>
 
 #define MIB (1024UL * 1024)
 
@@ -27,7 +28,9 @@ int hgMemAlloc_v2(unsigned long long *ptr, size_t bytes) {
 #else
 // The SDK resolves these on a private driver handle, not the global scope.
 int main(int argc, char **argv) {
-    void *driver = dlopen("libhggc.so", RTLD_NOW | RTLD_LOCAL);
+    int physical = argc > 1 && strcmp(argv[1], "expect-physical-card") == 0;
+    const char *library = argc > 1 && !physical ? "libhggc.so.1" : "libhggc.so";
+    void *driver = dlopen(library, RTLD_NOW | RTLD_LOCAL);
     if (!driver) return 1;
     int (*capacity)(size_t *, int) = dlsym(driver, "hgDeviceTotalMem_v2");
     int (*info)(size_t *, size_t *) = dlsym(driver, "hgMemGetInfo_v2");
@@ -36,9 +39,9 @@ int main(int argc, char **argv) {
     size_t size = 0, available = 0, total = 0;
     if (capacity(&size, 0) || info(&available, &total)) return 3;
     printf("capacity=%zu total=%zu free=%zu\n", size, total, available);
-    size_t expected = (argc == 1 ? 8 : 96) * 1024 * MIB;
+    size_t expected = (physical ? 96 : 8) * 1024 * MIB;
     if (size != expected || total != expected || available != expected) return 4;
-    if (argc != 1) return 0;
+    if (physical) return 0;
     unsigned long long ptr;
     if (alloc(&ptr, 256 * MIB) || info(&available, &total)) return 5;
     if (available != size - 256 * MIB || total != size) return 6;

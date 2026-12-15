@@ -37,7 +37,7 @@
         },
         {
           "path": "ppu/linux-amd64/hggc-13.0/hgml_dlsym_hook.so",
-          "sha256": "1af477a066ee8b162ad6f3d5c89c03f6d476a7a04003f99095d1414ef88d5542"
+          "sha256": "fdb013c84793b0980743c7b814d35cb875cbb8ecc16105a2e4051caa31a6fe79"
         }
       ]
     },
