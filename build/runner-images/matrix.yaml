@@ -441,6 +441,51 @@ items:
     note: >-
       CUDA 13 的 sglang 0.5.23 档，含 diffusion 依赖，amd64 与 arm64。
 
+  # Dedicated SGLang snapshots for the DeepSeek-V4.1-Flash-1214 template. Neither
+  # is a formal upstream release; the maintainer decided to list them in the
+  # system image catalog as manual_only entries (never picked automatically)
+  # instead of keeping them out of it. The engine-version segment reads
+  # <upstream release the snapshot builds on>.dsv41.1214.<upstream build date>:
+  # dsv41 = DeepSeek-V4.1, 1214 = the 1214 template these images were tested
+  # for. The images' own pip metadata only says 0.0.0.dev1+g<commit>.
+  - id: cuda13.0-sglang0.5.19.dsv41.1214.20260911
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    engine: sglang
+    manual_only: true
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:c3e485daf2fd26ff381444d54c7b36efaa875dbe0508d9f203742e196d000a8f
+    args: {SGLANG_VERSION: "0.5.19.dsv41.1214.20260911", FRAMEWORK_VERSION: "13.0"}
+    note: >-
+      上游 lmsysorg/sglang:dev-dsv41 原样发布（amd64 与 arm64，arm64 供 GB300）。版本段含义：0.5.19 = 基于
+      v0.5.19 之后的 main 快照（sglang 提交 da64c5cb，从 main 的 2026-09-04 分出，在其上有 15 个 DSV4.1 提交，
+      上游还没有 v0.5.20）；dsv41.1214 = 为 DeepSeek-V4.1-Flash-1214 模板构建与验证；20260911 = 上游构建日期。
+      CUDA 13.0.3（Ubuntu 24.04），flashinfer 0.6.18，sglang-kernel 0.4.6.post1。专用开发版，不是正式发布，
+      只手动选用，由模板的 fp4-sglang-nvidia-b200-tp4 固定引用。
+      真机证据：2026-12-14 在 4 × B300 SXM6（驱动 CUDA 13.x，容器节点，udocker 运行时）上起
+      DeepSeek-V4.1-Flash-1214，EP4 加 DSpark 投机解码，209.5K token 输入 TTFT 7.28 s，
+      OASST 64 并发 2,889 tok/s。arm64 平台清单与 amd64 来自同一上游 tag，未在真机上跑过。
+
+  - id: cuda13.4-sglang1.0.0.dsv41.1214.20261214
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    engine: sglang
+    manual_only: true
+    platforms: [linux/amd64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:3e7458c0554fe5d24b348545e5090cd6153a4fa01b366e648099109d72c8764d
+    args: {SGLANG_VERSION: "1.0.0.dsv41.1214.20261214", FRAMEWORK_VERSION: "13.4"}
+    note: >-
+      上游 lmsysorg/sglang:nightly-dev-20261214-42783e2d 的 amd64 平台清单原样发布。版本段含义：1.0.0 = v1.0.0
+      之后的 main 快照（sglang 提交 42783e2d，v1.0.0 从 main 的 2026-11-18 分出，此快照在其后约 2,100 个提交）；
+      dsv41.1214 = 为 DeepSeek-V4.1-Flash-1214 模板构建与验证；20261214 = 上游构建日期。
+      CUDA 13.4.1（Ubuntu 24.04），flashinfer 0.7.6.post1，sglang-kernel 0.4.12+cu134。夜间开发版，不是正式发布，
+      只手动选用，由模板的 fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host 固定引用。
+      真机证据：2026-12-14 在 4 × RTX PRO 6000 Blackwell Server（驱动 595/620 一档，内核 6.x，udocker 运行时）
+      上起 DeepSeek-V4.1-Flash-1214，EP4，--engram-config {"placement":"cpu"}，128K 上下文。单流 90 tok/s。
+      卡间拓扑决定并发吞吐：在四卡两两 PIX 的机器上，OASST 16 并发 494 tok/s、64 并发 1,025 tok/s
+      （TPOT P50 56.6 ms），4K 随机输入 64 并发合计 8,906 tok/s；只有 NODE 或跨 CPU 的机器上 16 并发只有约 190~220 tok/s。
+
   # cuda12.9 的 vllm 档需要替换 base 里的 torchcodec，原因与做法：
   #   上游 v0.31.0-cu129 的 torch 栈自洽（torch 2.13.0+cu129、torchvision 0.28.0+cu129、
   #   torchaudio 2.11.0+cu129），但镜像里的 torchcodec 0.17.0 是 CUDA 13 构建——

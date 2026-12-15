@@ -87,7 +87,7 @@ specs:
   display_name_en: B200 / B300 / GB300 · FP4 · 4 GPUs · Speculative
   scenario: balanced
   engine: sglang
-  image: lmsysorg/sglang:dev-dsv41
+  image: gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1
   weights:
     quantization: fp4
     sources:
@@ -180,7 +180,7 @@ specs:
   display_name_en: RTX PRO 6000 · FP4 · 4 GPUs · Engram offload
   scenario: balanced
   engine: sglang
-  image: lmsysorg/sglang:nightly-dev-20261214-42783e2d
+  image: gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1
   weights:
     quantization: fp4
     sources:
