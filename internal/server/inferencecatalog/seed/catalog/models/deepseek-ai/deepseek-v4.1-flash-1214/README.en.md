@@ -54,3 +54,21 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 - This template only lists recipes measured on the 1214 weights. The 1017 template's 8-GPU H200 SGLang, DeepInfer, Hyperflare, pico, Ascend and Hygon recipes depend on 1017-specific converted weights or have not been verified on 1214, so they are not copied here.
 - On docker-less udocker nodes, eight ranks loading weights at once are slowed down by PRoot's system-call overhead (8-GPU TP did not finish loading within 30 minutes), so H200 uses the 4-GPU recipe; standard Docker nodes are not affected.
 - vLLM 0.31 (`cuda12.9-vllm0.31.0-r2`) lacks the B300 (SM103) `cooperative_topk` kernel and fails on B300 with `no kernel image is available`; use the 0.34 image.
+
+## Hygon BW1000 (8 cards · W4A8 · Engram offload · DSPARK)
+
+`w4a8-sglang-hygon-bw-dp8-dspark` targets single-node 8 × 64 GiB Hygon BW1000 (`gfx936`, full HSW interconnect, ≥ 384 GiB host RAM recommended) using the published W4A8 ModelScope weights `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8` (492.60 GB / 458.77 GiB, with 189.13 GiB Engram tables offloaded to host RAM and 48.34 GiB backbone + 1.68 GiB DSPARK draft weights resident per card). Runner image `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` bundles zero-extra-VRAM Triton kernels (1-warp VL sqrtsoftplus MoE gate, non-power-of-2 `D=2304` fused SwiGLU-clamp + INT8 quant across all 43 shared-expert and draft MLP layers, unlimited-M 358–370 INT8 TOPS `wo_a` and tuned `lm_head`/`markov_head`, BF16 extra-KV fold, fused inverse RoPE + INT8 quant, and sparse MQA prefill chunk guard) together with a 48-SM DeepEP configuration and `--mem-fraction-static 0.87 --max-total-tokens 327680 --chunked-prefill-size 16384` (2.62M total HBM KV tokens, ~1.84 GiB free VRAM headroom per card).
+
+Measured on 2026-12-15 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1.5.3.beta`, 503 GiB host RAM):
+
+| Workload | Metric | Result |
+| --- | --- | ---: |
+| Single-stream chat / code / math / math-long (256 out) | Decode speed | **78.8 / 122.3 / 114.9 / 142.6 tok/s** |
+| Agent code-edit hot steady-state (B=1 / B=8 / B=32) | Stream / aggregate throughput (E2E) | **184.5 / 1,189.5 / 3,750.1 tok/s** (B=32 E2E **2,924.3**) |
+| 16 / 32 / 64 concurrent (256 out) | Aggregate output / TTFT P50 | **1,339.3 / 2,321.5 / 3,489.3 tok/s** (707–751 ms) |
+| 32 / 64 concurrent sustained (512 out) | Aggregate output / per-user P50 / TTFT P99 | **2,529.9 / 3,546.8 tok/s** / 87.1 & 59.3 tok/s / 618 ms |
+| Cold single-stream prefill (8K / 16K / 32K / 64K / 190K) | Prefill throughput | **4,352 / 4,602 / 4,768 / 4,800 / 4,364 tok/s** |
+| Cold concurrent prefill (8K×8 / 8K×16 / 16K×8) | Aggregate prefill throughput | **23,645 / 26,114 / 25,118 tok/s** (0 errors) |
+
+- Verification: GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** verified math accuracy; cold NIAH passed **100% from 4K up to 190K tokens** with 30K hot prefix cache hit at **99.52%** (TTFT 5,931 ms → **331.2 ms**, **17.9×**); parallel tool calling (3/3), executable Python generation (3/3), and reasoning parser (3/3) all passed.
+- Runtime recommendation: standard Docker/containerd gives the fastest 8-rank cold weight load for the 458.8 GiB shards and 189.1 GiB Engram tables; unprivileged `runveil` is compatible with slightly longer load times due to PRoot syscall overhead.

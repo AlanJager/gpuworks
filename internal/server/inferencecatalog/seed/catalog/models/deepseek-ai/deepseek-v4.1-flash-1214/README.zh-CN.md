@@ -54,3 +54,21 @@ Engram 放主机内存的三个配方需要约 200 GiB 空闲主机内存。vLLM
 - 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾、海光档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
 - 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
 - vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
+
+## 海光 BW1000（8 卡 W4A8 + Engram 卸载 + DSPARK）
+
+`w4a8-sglang-hygon-bw-dp8-dspark` 面向单机 8 × 64 GiB 海光 BW1000（`gfx936`，全互联 HSW，主机内存建议 ≥ 384 GiB），使用已发布至 ModelScope 的 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`（492.60 GB / 458.77 GiB，其中 189.13 GiB Engram 表卸载至主机内存，每卡驻留 48.34 GiB 主干权重 + 1.68 GiB DSPARK 草稿权重）。镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` 内置零额外显存的定制 Triton 融合算子套件（1-warp MoE 路由门、全 43 层 `D=2304` SwiGLU-clamp + INT8 量化融合、全 M 无上限 358–370 TOPS `wo_a` 与调优 `lm_head`/`markov_head`、BF16 extra-KV fold、逆向 RoPE + INT8 量化融合、长文稀疏 MQA 分块上限修复），并配合 48-SM DeepEP 通信配置与 `--mem-fraction-static 0.87 --max-total-tokens 327680 --chunked-prefill-size 16384`（整机 262 万 HBM KV tokens，每卡预留约 1.84 GiB 预填显存裕量）。
+
+实测于 2026-12-15（8 × 海光 BW1000 64 GiB，驱动 `6.3.31-V1.5.3.beta`，503 GiB 主机内存）：
+
+| 场景 | 指标 | 实测结果 |
+| --- | --- | ---: |
+| 单流对话 / 代码 / 数学 / 长数学（256 输出） | 单路解码速度 | **78.8 / 122.3 / 114.9 / 142.6 tok/s** |
+| Agent 代码编辑热稳态（B=1 / B=8 / B=32） | 单流 / 聚合流吞吐（E2E） | **184.5 / 1,189.5 / 3,750.1 tok/s**（B=32 E2E **2,924.3**） |
+| 16 并发 / 32 并发 / 64 并发（256 输出） | 聚合输出吞吐 / TTFT P50 | **1,339.3 / 2,321.5 / 3,489.3 tok/s**（707–751 ms） |
+| 32 并发 / 64 并发稳态（512 输出） | 聚合输出吞吐 / 单用户解码 P50 / TTFT P99 | **2,529.9 / 3,546.8 tok/s** / 87.1 & 59.3 tok/s / 618 ms |
+| 冷启单路 Prefill（8K / 16K / 32K / 64K / 190K） | 预填速率 | **4,352 / 4,602 / 4,768 / 4,800 / 4,364 tok/s** |
+| 冷启并发 Prefill（8K×8 / 8K×16 / 16K×8） | 聚合预填速率 | **23,645 / 26,114 / 25,118 tok/s**（0 错误） |
+
+- 精度与功能全部验证通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–190K 全档位 100% 精准召回**，30K 热缓存命中 **99.52%**（TTFT 5,931 ms → **331.2 ms**，**17.9×**）；1214 并行工具调用 3/3、可执行 Python 3/3、推理思考 3/3 全部通过。
+- 容器运行时建议：8 卡并发加载 458.8 GiB 分片与 189.1 GiB Engram 表时，标准 Docker/containerd 运行时冷启动最快；无特权 `runveil` 运行时同样兼容，但权重加载时间会因 PRoot 系统调用开销略长。
