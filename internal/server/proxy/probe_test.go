@@ -82,7 +82,8 @@ func (p rerankProbe) Targets(context.Context) ([]healthcheck.Target, error) {
 }
 
 func (p rerankProbe) Probe(ctx context.Context, id uint, path string, body map[string]any) healthcheck.Reply {
-	return healthcheck.Reply(p.gateway.Probe(ctx, id, path, body))
+	r := p.gateway.Probe(ctx, id, path, body)
+	return healthcheck.Reply{NoReplica: r.NoReplica, HTTPStatus: r.HTTPStatus, InstanceUUID: r.InstanceUUID, Message: r.Message}
 }
 
 func TestRerankProbeReachesTheDeclaredEndpoint(t *testing.T) {

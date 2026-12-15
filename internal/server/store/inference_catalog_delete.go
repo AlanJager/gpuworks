@@ -143,39 +143,47 @@ func refusePinnedInferenceTemplate(tx *gorm.DB, modelID uint, specName string) e
 // inferencecatalog.validateComponentReferences for the delete path: a model
 // row may not be dropped while any other spec still mounts it as a component.
 func refuseDanglingComponentReference(tx *gorm.DB, modelRowID uint, modelID string) error {
-	var rows []InferenceSpecRow
-	if err := tx.Where("components <> '' AND components <> '[]' AND components <> 'null'").Find(&rows).Error; err != nil {
+	refs, err := catalogComponentReferences(tx, modelRowID)
+	if err != nil {
 		return err
 	}
-	if len(rows) == 0 {
+	ref, ok := refs[modelID]
+	if !ok {
 		return nil
 	}
-	var owners []InferenceModel
-	if err := tx.Find(&owners).Error; err != nil {
+	var owner InferenceModel
+	if err := tx.Select("model_id").First(&owner, ref.ModelID).Error; err != nil {
 		return err
 	}
-	ownerIDs := make(map[uint]string, len(owners))
-	for _, owner := range owners {
-		ownerIDs[owner.ID] = owner.ModelID
+	return messages.WrapProductError(messages.ErrorInferenceTemplateComponentReference,
+		fmt.Sprintf("%s: %s spec %s mounts %s", ErrInferenceModelReferenced, owner.ModelID, ref.Name, modelID),
+		map[string]any{"owner": owner.ModelID, "spec": ref.Name}, ErrInferenceModelReferenced)
+}
+
+// Index surviving component mounts once, both for explicit deletion and
+// official catalog replacement. Only the first referring spec is needed.
+func catalogComponentReferences(tx *gorm.DB, excludeOwner uint) (map[string]InferenceSpecRow, error) {
+	var rows []InferenceSpecRow
+	if err := tx.Select("model_id", "name", "components").Where("components <> '' AND components <> '[]' AND components <> 'null'").Order("id").Find(&rows).Error; err != nil {
+		return nil, err
 	}
-	type componentReference struct {
-		ModelID string `json:"model_id"`
-	}
+	refs := make(map[string]InferenceSpecRow)
 	for _, row := range rows {
-		if row.ModelID == modelRowID {
+		if row.ModelID == excludeOwner {
 			continue
 		}
-		var components []componentReference
-		if err := json.Unmarshal([]byte(row.Components), &components); err != nil || len(components) == 0 {
-			continue
+		var components []struct {
+			ModelID string `json:"model_id"`
+		}
+		if err := json.Unmarshal([]byte(row.Components), &components); err != nil {
+			return nil, fmt.Errorf("decode components for model %d spec %s: %w", row.ModelID, row.Name, err)
 		}
 		for _, component := range components {
-			if strings.EqualFold(strings.TrimSpace(component.ModelID), modelID) {
-				return messages.WrapProductError(messages.ErrorInferenceTemplateComponentReference,
-					fmt.Sprintf("%s: %s spec %s mounts %s", ErrInferenceModelReferenced, ownerIDs[row.ModelID], row.Name, modelID),
-					map[string]any{"owner": ownerIDs[row.ModelID], "spec": row.Name}, ErrInferenceModelReferenced)
+			id := strings.ToLower(strings.TrimSpace(component.ModelID))
+			if _, known := refs[id]; id != "" && !known {
+				refs[id] = row
 			}
 		}
 	}
-	return nil
+	return refs, nil
 }

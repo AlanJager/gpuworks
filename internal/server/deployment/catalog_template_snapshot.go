@@ -1,4 +1,4 @@
-package app
+package deployment
 
 import (
 	"encoding/json"
@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/templateexport"
@@ -22,9 +23,6 @@ import (
 func templateSpecFromSnapshot(selection deploy.CatalogSelection, image string) (inferencecatalog.InferenceSpec, error) {
 	if selection.WeightProvider == "" || selection.WeightRepoID == "" || selection.Quantization == "" {
 		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
-	}
-	if len(selection.RuntimeAssets) > 0 {
-		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonTemplateAssets, nil)
 	}
 	if len(selection.Components) > 0 {
 		return inferencecatalog.InferenceSpec{}, templateexport.Unavailable(templateexport.ReasonComponents, nil)
@@ -67,6 +65,11 @@ func sameExecutable(actual, planned proto.ResolvedLaunch) bool {
 			sameLimits = planned.Resources != nil && planned.Resources.CPUMillis == legacy.CPUMillis && planned.Resources.MemoryBytes == legacy.MemoryBytes
 		}
 	}
+	if !slices.EqualFunc(actual.RuntimeAssets, planned.RuntimeAssets, func(a, b proto.RuntimeAsset) bool {
+		return a.File == b.File && a.UnpackTo == b.UnpackTo && a.SHA256 == b.SHA256
+	}) {
+		return false
+	}
 	return slices.Equal(actual.Entrypoint, planned.Entrypoint) && slices.Equal(actual.Argv, planned.Argv) &&
 		slices.Equal(actual.PreStartArgv, planned.PreStartArgv) && actual.PreStartScript == planned.PreStartScript &&
 		maps.Equal(actual.Env, planned.Env) && slices.Equal(actualArgs, planned.DockerArgs) &&
@@ -84,64 +87,85 @@ func sameResources(a, b *proto.ContainerResources) bool {
 	return *a == *b
 }
 
+// Replay has no access to the template being assembled. Each rank is
+// checked against its own allocation and the same deployment settings.
+type templateReplay struct {
+	dep       *store.Deployment
+	model     *store.Model
+	image     string
+	command   templateexport.Command
+	multiNode *parallelism.MultiNodeShape
+	site      deploy.SiteResourceDefault
+}
+
 // A saved edit can intentionally leave old instances running (apply=none).
 // Re-resolve current inputs against the captured allocation, never reschedule,
 // and refuse a document that would describe a different executable generation.
-func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *store.Node, model *store.Model, selection deploy.CatalogSelection, site deploy.SiteResourceDefault, in *templateexport.Input) error {
-	desired, err := instance.DesiredState()
-	if err != nil || desired.UUID != instance.UUID || desired.DeploymentID != dep.ID || desired.Image == "" || len(desired.Entrypoint)+len(desired.Argv) == 0 {
+func (r templateReplay) verify(rank templateRank, allocation templateAllocation, desired *proto.InstanceDesiredState) error {
+	dep, instance := r.dep, rank.instance
+	if desired.UUID != instance.UUID || desired.DeploymentID != dep.ID || desired.Image == "" || len(desired.Entrypoint)+len(desired.Argv) == 0 {
 		return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
 	}
-	if desired.Image != in.Image || (dep.Image != "" && dep.Image != desired.Image) || (desired.Engine != "" && desired.Engine != in.Engine) || desired.VRAMLimitBytes != in.VRAMLimitBytes {
+	if desired.Image != r.image || (dep.Image != "" && dep.Image != desired.Image) || (desired.Engine != "" && desired.Engine != dep.Engine) || desired.VRAMLimitBytes != dep.VRAMLimitBytes {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
-	request, _, _, err := planning.DeploymentLaunch(dep, nil, node, model, nil)
+	request, _, _, err := planning.DeploymentLaunch(dep, nil, allocation.node, r.model, nil)
 	if err != nil {
 		return err
 	}
-	parallel, err := deploy.LaunchParallelism(in.Engine, desired.ResolvedLaunch)
+	if err := rank.apply(&request, desired); err != nil {
+		return err
+	}
+	parallel, err := deploy.LaunchParallelism(dep.Engine, desired.ResolvedLaunch)
 	if err != nil {
-		if len(deploy.TPFlagsForEngine(in.Engine)) > 0 && in.Command.ManualCommand == "" {
+		if request.Placement.TP == 0 && len(deploy.TPFlagsForEngine(dep.Engine)) > 0 && r.command.ManualCommand == "" {
 			return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
 		}
 		// A dialect-free Serve Adapter may not expose any TP flag, and a
 		// manual script need not state one. Captured resolver variables take
 		// precedence, and complete executable comparison below proves any
 		// allocation-derived expansion we use.
-		parallel = request.Placement.Parallelism(1).Assigned(in.GPUCount)
+		parallel = request.Placement.Parallelism(1).Assigned(len(allocation.indexes))
 	}
-	stated := request.Placement.Parallelism(1)
+	stated := request.Placement.Parallelism(request.Topology.NNodes)
+	parallel.NNodes = request.Topology.NNodes
 	if stated.TP > 0 {
 		parallel.TP = stated.TP
 	}
-	parallel.PP = stated.Normalized().PP
-	var idents []string
-	_ = json.Unmarshal([]byte(instance.GPUIdents), &idents)
-	if !slices.Equal(desired.GPUIdents, idents) {
+	if request.Placement.PP > 0 || request.Topology.NNodes <= 1 {
+		parallel.PP = stated.Normalized().PP
+	}
+	if rank.unit.MultiNode() && request.PD == nil {
+		p, err := planning.DeploymentParallelism(dep, request.Placement)
+		if err != nil {
+			return err
+		}
+		parallel.DP = p.Normalized().DP
+	}
+	if r.multiNode != nil && (parallel.TP != r.multiNode.TP || parallel.Normalized().PP != r.multiNode.PP) {
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
-	indexes := make([]int, 0, len(idents))
-	for _, ident := range idents {
-		for _, card := range node.GPUs {
-			if card.Ident == ident {
-				indexes = append(indexes, card.Index)
-				break
-			}
+	if len(rank.unit.Ranks) > 0 {
+		perNode, err := parallel.GPUsPerNode()
+		if err != nil || perNode != len(allocation.indexes) {
+			return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 		}
 	}
+	if !slices.Equal(desired.GPUIdents, allocation.idents) {
+		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
+	}
+	indexes := allocation.indexes
 	// Timeout edits are live policy changes, not a new container generation.
 	// Replay the captured budget so they do not change the engine environment
 	// used to verify this instance's immutable executable.
 	request.StartTimeoutSec = 0
 	request.DefaultStartTimeoutSec = desired.StartTimeoutSeconds
-	request.Source.Image = in.Image
+	request.Source.Image = r.image
 	request.ModelMount = desired.ModelMount
-	request.Topology.NNodes = 1
 	request.MetricsPort = desired.MetricsPort
-	request.Selection = selection
 	// The launch resolves the site default as the controller would now; a
 	// default changed since this instance started is a different generation.
-	request.SiteResources = site
+	request.SiteResources = r.site
 	// Rebuild with the naming the captured launch used. An alias-less launch
 	// carries no --served-model-name when it predates naming such launches
 	// after the model mount, or when its host agent would have translated
@@ -149,7 +173,6 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	// executable is unchanged. With an alias the flag is always present and
 	// this is false, as it is for the controller.
 	request.ImplicitServedName = deploy.ServedModelName(desired.ResolvedLaunch) == ""
-	in.PlatformEnv = desired.EnvLayers.System
 	actual := desired.ResolvedLaunch
 	reproduces := func(request planning.LaunchRequest) bool {
 		plan, err := planning.ResolveAllocatedLaunch(request, indexes, len(indexes), parallel, desired.APIPort, desired.PlacementVariables, planning.ReadScheduleRecord(instance.ScheduleExpl).Breakdown.WeightBytes, false)
@@ -162,18 +185,23 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 	// spec has none of its own, and starts on the spec's entrypoint,
 	// pre-start steps and manual command instead. Refuse rather than write a
 	// spec that would start something else.
-	if in.Command.Stated() {
+	if r.command.Stated() {
 		replay := request
-		replay.Source.Overrides, replay.Selection = in.Command.Replay(request.Source.Overrides, selection)
+		replay.Source.Overrides, replay.Selection = r.command.Replay(request.Source.Overrides, request.Selection)
 		if !reproduces(replay) {
-			return messages.NewProductError(deploy.ErrorLaunchNotExportable, "the exported command does not reproduce the instance's launch", map[string]any{"engine": in.Engine})
+			return messages.NewProductError(deploy.ErrorLaunchNotExportable, "the exported command does not reproduce the instance's launch", map[string]any{"engine": dep.Engine})
 		}
 	}
+	return nil
+}
+
+func captureServingLaunch(in *templateexport.Input, actual proto.ResolvedLaunch, unset []string, model *store.Model) error {
+	in.PlatformEnv = actual.EnvLayers.System
 	// Keep raw snapshot variables portable. The comparison above proves their
 	// expansion for this allocation; concrete EnvLayers would bake its port or
 	// model path into a template intended for another allocation.
 	in.TemplateEnv, in.UserEnv = maps.Clone(in.TemplateEnv), maps.Clone(in.UserEnv)
-	for _, key := range request.Source.Overrides.EnvUnset {
+	for _, key := range unset {
 		delete(in.TemplateEnv, strings.TrimSpace(key))
 	}
 	for _, env := range []map[string]string{in.TemplateEnv, in.UserEnv} {
@@ -183,20 +211,35 @@ func verifyTemplateLaunch(dep *store.Deployment, instance store.Instance, node *
 			}
 		}
 	}
-	if strings.TrimSpace(string(actual.APIContract)) != "" && in.TemplateSpec != nil {
-		if err := json.Unmarshal(actual.APIContract, &in.TemplateSpec.API); err != nil {
+	// The serving launch owns the operations. Preserve the pinned spec's
+	// monitoring and routes when the launch only records the operations.
+	// Decode into a fresh operation list: json.Unmarshal can otherwise
+	// retain request defaults from an unrelated operation at the same index.
+	var api *inferenceapi.Contract
+	if in.TemplateSpec != nil {
+		api = in.TemplateSpec.API
+	}
+	if len(actual.APIContract) > 0 {
+		if api != nil {
+			api.Operations = nil
+		}
+		if err := json.Unmarshal(actual.APIContract, &api); err != nil {
 			return err
 		}
 	}
-	// The launched contract is the model's operations and carries no metrics,
-	// but the arguments above reference ${GPUWORKS_METRICS_PORT} when the
-	// template reserved the port, and a spec that does without declaring it
-	// would not import.
-	if spec := in.TemplateSpec; spec != nil && spec.API != nil && inferenceapi.SeparateMetricsPort(selection.APIContract) {
-		if spec.API.Metrics == nil {
-			spec.API.Metrics = &inferenceapi.Metrics{}
+	if api == nil {
+		// Older instances without an API record fall back to the selected
+		// spec above, then to the model as for a direct deployment.
+		fallback := inferenceapi.ModelContract(model)
+		if len(fallback.Operations) == 0 {
+			return nil
 		}
-		spec.API.Metrics.Port = inferenceapi.MetricsPortSeparate
+		api = &fallback
+	}
+	if in.TemplateSpec != nil {
+		in.TemplateSpec.API = api
+	} else {
+		in.Model.Operations = api.Operations
 	}
 	return nil
 }

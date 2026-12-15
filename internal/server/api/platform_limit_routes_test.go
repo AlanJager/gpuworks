@@ -74,8 +74,12 @@ read GET /api/v1/images/nodes/{uuid}/runtime-images
 read GET /api/v1/images/versions
 read GET /api/v1/images/{id}
 read GET /api/v1/inference-templates
+read GET /api/v1/inference-templates/channels
+read GET /api/v1/inference-templates/channels/{channel}
+read GET /api/v1/inference-templates/channels/{channel}/spec
 read GET /api/v1/inference-templates/chips
 read GET /api/v1/inference-templates/chips/resolve
+read GET /api/v1/inference-templates/export
 read GET /api/v1/inference-templates/export/{digest}
 read GET /api/v1/inference-templates/index
 read GET /api/v1/inference-templates/model/*

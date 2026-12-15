@@ -329,6 +329,12 @@ type NodeRuntimeHooks interface {
 	ResourceLimitsUnavailable(uuid string) string
 }
 type apiHandlers struct {
+	// A catalog write publishes files, commits their references, then prunes.
+	// Another writer must not collect files between publication and commit.
+	catalogWrite sync.Mutex
+
+	onlineCatalogs sync.Map // known template channel -> *onlineCatalogCache
+
 	sessionPolicy        auth.SessionPolicy
 	loginThrottle        loginThrottle
 	d                    Deps

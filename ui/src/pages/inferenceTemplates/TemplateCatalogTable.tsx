@@ -7,6 +7,7 @@ import { engineDisplayName } from "../../engineLabels";
 import { Badge } from "../../components/ui/badge";
 import { Tooltip } from "../../components/ui/tooltip";
 import { compactModelMetadata } from "../inferenceTemplateFlat";
+import TemplateExportButton from "./TemplateExportButton";
 import { TemplateMasterStateIcon } from "./TemplateMasterStateIcon";
 import { inputModalitiesOf, inputModalityLabelKey } from "../../modelInference";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
@@ -80,6 +81,12 @@ export function TemplateCatalogTable({ models, catalogQuery, onRefresh }: {
       })}</div> },
     { key: "engine", title: t("columns.engine"), width: 150, render: (_, model) => <div className="template-table-tags">{[...new Set(model.specs.map(spec => spec.engine))].map(engine => <Badge key={engine} size="sm">{engineDisplayName(engine)}</Badge>)}</div> },
   ];
+  if (models.some(model => model.can_export)) {
+    columns.push({
+      key: "actions", role: "actions", width: 100, title: t("export.actions"),
+      render: (_, model) => model.can_export && <TemplateExportButton model={model} compact />,
+    });
+  }
   return <ResourceTable tableId="inference-template-catalog" rowKey="model_id" columns={columns} data={models}
     onRefresh={onRefresh} pagination={false} emptyDescription={t("flat.empty")} filteredEmptyDescription={t("flat.empty")} />;
 }

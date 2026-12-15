@@ -320,7 +320,7 @@ Server upgrades and the official catalog use a multi-source release channel with
 
 [Decision record](0040-signed-multi-source-distribution.md) · 2026-10-11
 
-**Status** Accepted
+**Status** Accepted. The 2026-12-14 cross-channel import amendment is proposed.
 
 ## ADR 0041
 
@@ -1106,6 +1106,14 @@ Multi-factor sign-in: the list of methods is defined only in the leaf package `m
 
 **Status** Accepted
 
+## ADR 0144
+
+Store multi-node layouts and PD policies as whole values on a template spec
+
+[Decision record](0144-template-layout-storage.md) · 2026-12-14
+
+**Status** Proposed
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1190,7 +1198,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 85c725ceeea22aef3dcafceb769b609adee44131d94caa9fb0700736edf92a95 ## ADR 0039 -->
 
-<!-- translation-source-sha256: ba0b6a9a84ea596d8230954f6886e6ebfc455e4e97c8f218a30318c7fdfab571 ## ADR 0040 -->
+<!-- translation-source-sha256: 19f64c9a2ae8fa7a612f58f3edcd6e7ee625aa7a7c2f524fbeeaaa545008fbab ## ADR 0040 -->
 
 <!-- translation-source-sha256: f6b04a6c69a36bf81c8e0c345104b2c7144ae4b340f7047a18558f3b9966333f ## ADR 0041 -->
 
@@ -1387,5 +1395,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 63c4db797426281f81354e7101118a71100656a897bade222fc39467d81e609a ## ADR 0140 -->
 
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
+
+<!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->
