@@ -89,7 +89,7 @@ func allocationSize(bytes int64) string {
 	if bytes == 1 {
 		return "1 byte"
 	}
-	if bytes%(1<<20) == 0 {
+	if bytes > 0 && bytes%(1<<20) == 0 {
 		return strconv.FormatInt(bytes>>20, 10) + " MiB"
 	}
 	return strconv.FormatInt(bytes, 10) + " bytes"

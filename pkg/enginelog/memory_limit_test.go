@@ -189,6 +189,7 @@ func TestAscendInterposerRefusalIsTheLimit(t *testing.T) {
 func TestAscendQuotaShortfall(t *testing.T) {
 	for _, tc := range []struct{ line, want string }{
 		{"[vCANN_RT] Out of memory! Request:20971520 B, accounted:4280287232 B, quota:4294967296 B.", "dGPU memory limit reached: requested 20 MiB with 14 MiB available under the 4096 MiB quota (short by 6 MiB)"},
+		{"[vCANN_RT] Out of memory! Request:1048576 B, accounted:4294967296 B, quota:4294967296 B.", "dGPU memory limit reached: requested 1 MiB with 0 bytes available under the 4096 MiB quota (short by 1 MiB)"},
 		{"[vCANN_RT] Out of memory! Request:1048577 B, accounted:16105078784 B, quota:16106127360 B.", "dGPU memory limit reached: requested 1048577 bytes with 1 MiB available under the 15360 MiB quota (short by 1 byte)"},
 	} {
 		got := Match([]string{tc.line})
