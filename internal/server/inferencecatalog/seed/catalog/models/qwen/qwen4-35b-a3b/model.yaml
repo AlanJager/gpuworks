@@ -1209,8 +1209,8 @@ specs:
 # https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e
 # Estimated startup per device: 57 GiB rounded-up FP8 weights plus 8 GiB overhead.
 - name: fp8-sglang-ppu-m890p
-  display_name_zh_cn: PPU M890P · FP8 · TP1/2/4 · 128K
-  display_name_en: PPU M890P · FP8 · TP1/2/4 · 128K
+  display_name_zh_cn: PPU M890P · FP8 · 1–2 卡 · 128K
+  display_name_en: PPU M890P · FP8 · 1–2 cards · 128K
   scenario: balanced
   engine: sglang
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
@@ -1253,8 +1253,8 @@ specs:
     resolver: |
       def resolve(gpu):
           # Each routed expert has four 128-wide FP8 scale blocks across its 512-wide intermediate dimension.
-          if gpu.nnodes != 1 or gpu.count not in (1, 2, 4):
-              return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
+          if gpu.nnodes != 1 or gpu.count not in (1, 2):
+              return reject("requires one or two M890P cards on one node")
           if gpu.min_memory_gib < 128:
               return reject("requires at least 128 GiB per M890P")
           return accept(gpu_memory_mib_per_device=66560, variables={"TP_SIZE": gpu.count})
@@ -1266,8 +1266,8 @@ specs:
       mode: stream
 # https://recipes.vllm.ai/Qwen/Qwen4-35B-A3B?hardware=m890&variant=default
 - name: fp8-vllm-ppu-m890p
-  display_name_zh_cn: PPU M890P · FP8 · TP1/2/4 · MTP 3
-  display_name_en: PPU M890P · FP8 · TP1/2/4 · MTP 3
+  display_name_zh_cn: PPU M890P · FP8 · 1–2 卡 · MTP 3
+  display_name_en: PPU M890P · FP8 · 1–2 cards · MTP 3
   scenario: balanced
   engine: vllm
   image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/vllm:sail-qwen4-35b-a3b@sha256:cd8a4432dc1b6f9eeb6457d5de61c76281c3619568c4f9c9cee0b26da999a335
@@ -1301,15 +1301,14 @@ specs:
     VLLM_ENGINE_READY_TIMEOUT_S: '3600'
     VLLM_USE_RUST_FRONTEND: '1'
   memlock_unlimited: true
-  docker_args: [--ipc=host, --init]
   start_timeout_sec: 3600
   placement:
     language: starlark
     resolver: |
       def resolve(gpu):
           # Each routed expert has four 128-wide FP8 scale blocks across its 512-wide intermediate dimension.
-          if gpu.nnodes != 1 or gpu.count not in (1, 2, 4):
-              return reject("FP8 expert shards require TP1, TP2 or TP4 on one node")
+          if gpu.nnodes != 1 or gpu.count not in (1, 2):
+              return reject("requires one or two M890P cards on one node")
           if gpu.min_memory_gib < 128:
               return reject("requires at least 128 GiB per M890P")
           return accept(gpu_memory_mib_per_device=66560, variables={"TP_SIZE": gpu.count})

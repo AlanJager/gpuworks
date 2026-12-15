@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -49,13 +50,17 @@ func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 			}
 			for _, gib := range []int64{128, 144} {
 				gpu := store.GPU{Index: 0, Name: "PPU M890P", Vendor: "ppu", MemoryTotal: gib << 30}
-				node := &store.Node{UUID: "m890p", GPUVendor: "ppu", GPUs: []store.GPU{gpu}, PathUsage: string(paths)}
+				node := &store.Node{UUID: "m890p", GPUVendor: "ppu", PathUsage: string(paths)}
+				for i := range 4 {
+					gpu.Index = i
+					node.GPUs = append(node.GPUs, gpu)
+				}
 				materialized, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args, Cards: []deploy.CardFacts{{Name: gpu.Name, MemoryTotalBytes: gpu.MemoryTotal}}})
 				if err != nil {
 					t.Fatal(err)
 				}
-				out := (planning.Input{Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes}, Node: node, Engine: spec.Engine, Quick: materialized.Quick, GPUIndexes: []int{0}, RuntimeWeightBytes: spec.RuntimeWeightBytes, PlacementResolver: spec.Placement.Resolver}).Evaluate(st)
-				if !out.Result.OK || out.Result.Plan == nil || out.PlacementError != nil || out.Placement.Variables["TP_SIZE"] != int64(1) {
+				out := (planning.Input{Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes}, Node: node, Engine: spec.Engine, Quick: materialized.Quick, RuntimeWeightBytes: spec.RuntimeWeightBytes, PlacementResolver: spec.Placement.Resolver}).Evaluate(st)
+				if !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 1 || out.PlacementError != nil || out.Placement.Variables["TP_SIZE"] != int64(1) {
 					t.Fatalf("%d GiB: result=%+v placement=%+v err=%v", gib, out.Result, out.Placement, out.PlacementError)
 				}
 			}
@@ -68,7 +73,7 @@ func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 				memoryGiB    float64
 				accept       bool
 			}{
-				{1, 1, 144, true}, {2, 1, 144, true}, {4, 1, 144, true}, {1, 1, 127, false},
+				{1, 1, 144, true}, {2, 1, 144, true}, {4, 1, 144, false}, {1, 1, 127, false},
 				{3, 1, 144, false}, {8, 1, 144, false}, {2, 2, 144, false}, {2, 1, 96, false},
 			} {
 				result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{
@@ -83,18 +88,35 @@ func TestQwen4M890PFP8LaunchUsesAssignedCards(t *testing.T) {
 				if result.Prefer != 0 || result.Variables["TP_SIZE"] != int64(tc.cards) {
 					t.Fatalf("%d cards: unexpected placement %+v", tc.cards, result)
 				}
+				materialized, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args})
+				if err != nil {
+					t.Fatal(err)
+				}
 				launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 					Engine: engine, Entrypoint: spec.Entrypoint, APIContract: spec.API,
 					PlacementVariables: result.Variables,
+					TemplateDockerArgs: spec.DockerArgs, TemplateMemlockUnlimited: spec.MemlockUnlimited,
 					Params: deploy.Params{
 						ModelPath: "/model", APIPort: 30000, AssignedGPUs: tc.cards, TensorParallel: tc.cards,
-						TemplateArgs: spec.Args, TemplateEnv: spec.Env,
+						Quick: materialized.Quick, TemplateArgs: materialized.TemplateResidual, TemplateEnv: spec.Env,
 					},
 				})
 				if err != nil {
 					t.Fatal(err)
 				}
-				command := append(launch.Entrypoint, launch.Argv...)
+				command := append(slices.Clone(launch.Entrypoint), launch.Argv...)
+				if engineName == "sglang" && (len(launch.Entrypoint) < 3 || !slices.Equal(launch.Entrypoint[:3], []string{"python", "-m", "sglang.launch_server"}) || len(launch.Argv) != 0) {
+					t.Fatalf("SGLang must run its module directly: %v", launch)
+				}
+				if engineName == "vllm" && (!slices.Equal(launch.Entrypoint, spec.Entrypoint) || len(launch.Argv) == 0) {
+					t.Fatalf("vLLM must keep the PPU wrapper and arguments: %v", launch)
+				}
+				if commandFlagCount(command, "--reasoning-parser") != 1 || commandFlagCount(command, "--tool-call-parser") != 1 {
+					t.Fatalf("unexpected entrypoint or parser options: %v", command)
+				}
+				if slices.Contains(launch.DockerArgs, "--ipc=host") || slices.Contains(launch.DockerArgs, "--init") || (engineName == "vllm" && !slices.Contains(launch.DockerArgs, "memlock=-1:-1")) {
+					t.Fatalf("unexpected runtime arguments: %v", launch.DockerArgs)
+				}
 				if commandFlagCount(command, tpFlag) != 1 || commandFlagValue(command, tpFlag) != strconv.Itoa(tc.cards) {
 					t.Fatalf("%d cards: want one %s %d in %v", tc.cards, tpFlag, tc.cards, command)
 				}
