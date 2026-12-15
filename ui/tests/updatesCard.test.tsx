@@ -110,6 +110,7 @@ test("shows each item against the channel without naming the sources", async () 
     assert.equal(updateGroup.queryByRole("switch", { name: u.autoCheck }), null);
     assert.ok(within(container.querySelector<HTMLElement>(".gw-card-head")!).getByRole("switch", { name: u.autoCheck }));
     assert.ok(updateGroup.getByRole("button", { name: u.check }));
+    assert.ok(within(screen.getByRole("region", { name: u.currentBuild })).getByText(commonLocale.buildInfo.unmatched));
     assert.deepEqual(s.refreshes, [false], "opening the page reuses the server's last check");
     assert.ok(!/oss-cn-shanghai|dl\.gpuworks\.ai|context deadline/.test(container.textContent ?? ""), "the page does not list distribution sources");
     assert.ok(within(row(u.server)).getByText(u.available));
@@ -876,9 +877,7 @@ test("an unreadable channel says whether the network or the answer is at fault",
   }
 });
 
-// GWKS-612: a server whose edition publishes no online channel is told so,
-// with the way that works, and is offered nothing that needs a channel: no
-// channel to pick, no check, no version list.
+// GWKS-612: a server without an online channel offers file updates only.
 function noChannelFixture(server: Partial<UpdateStatus["server"]> = {}): UpdateStatus {
   return statusFixture({
     channel: "release", channel_editable: false, has_channel: false, checked_at: "0001-01-01T00:00:00Z",
@@ -890,11 +889,18 @@ function noChannelFixture(server: Partial<UpdateStatus["server"]> = {}): UpdateS
 }
 
 test("a server without an online channel names the files that update it and offers no channel", async () => {
-  const s = stub([noChannelFixture()]);
+  const s = stub([noChannelFixture({
+    current_build: { version: "v26.12.0", kind: "unknown", build_channel: "release" },
+  })]);
   try {
     const { container } = renderCard();
-    await waitFor(() => assert.ok(screen.getByText(u.noChannel)));
-    assert.ok(screen.getByText(u.noChannelFix));
+    const build = within(await screen.findByRole("region", { name: u.currentBuild }));
+    assert.ok(build.getByText("release"));
+    assert.ok(!build.queryByText(u.buildFields.matched), "no release index was queried");
+    assert.ok(!build.queryByText(commonLocale.buildInfo.unmatched), "an offline build is not an unmatched release");
+    const updates = within(screen.getByRole("region", { name: u.updateGroup }));
+    assert.ok(updates.getByText(u.offlineHelp));
+    assert.ok(!updates.queryByRole("status"), "file updates are normal guidance, not a notification");
     for (const blame of [u.unavailable, u.unavailableHelp, u.invalidIndex, u.notChecked]) {
       assert.equal(screen.queryByText(blame), null, `the page also says ${blame}`);
     }
@@ -927,7 +933,7 @@ test("a server without an online channel that cannot upgrade itself shows the ar
   const s = stub([noChannelFixture({ self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade --archive <file>" })]);
   try {
     renderCard();
-    await waitFor(() => assert.ok(screen.getByText(u.noChannel)));
+    await screen.findByText(u.offlineHelp);
     assert.ok(within(row(u.server)).getByText("sudo gpuworks upgrade --archive <file>"));
     assert.equal(within(row(u.server)).queryByText("sudo gpuworks upgrade"), null, "the channel upgrade would fail");
     assert.equal(within(row(u.server)).queryByRole("button", { name: picker.browse }), null, "no versions to browse");

@@ -385,7 +385,7 @@ export default function UpdatesCard() {
       </div>
     }>
       <div className="gw-updates">
-        {status && <RunningBuild version={status.server.current} build={status.server.current_build} />}
+        {status && <RunningBuild version={status.server.current} build={status.server.current_build} hasChannel={hasChannel} />}
         <SettingsSection headingId="update-version-heading" title={t("updates.updateGroup")}>
           <div className="gw-update-body">
             {!status && showServerNotice && serverNotice}
@@ -461,7 +461,7 @@ function UploadButton({ label, accept, disabled, loading, onFile }: {
   </>;
 }
 
-function RunningBuild({ version, build }: { version: string; build?: ServerBuildInfo }) {
+function RunningBuild({ version, build, hasChannel }: { version: string; build?: ServerBuildInfo; hasChannel: boolean }) {
   const { t } = useTranslation("common");
   const info = build?.version === version ? build : undefined;
   const kind = info && ["stable", "prerelease", "development"].includes(info.kind) ? info.kind : "unknown";
@@ -486,8 +486,10 @@ function RunningBuild({ version, build }: { version: string; build?: ServerBuild
           <dt>{settings("updates.buildFields.builtAt")}</dt>
           <dd>{formatTime(info.built_at)}</dd>
         </>}
-        <dt>{settings("updates.buildFields.matched")}</dt>
-        <dd>{info?.published_version || t("buildInfo.unmatched")}</dd>
+        {(hasChannel || info?.published_version) && <>
+          <dt>{settings("updates.buildFields.matched")}</dt>
+          <dd>{info?.published_version || t("buildInfo.unmatched")}</dd>
+        </>}
       </dl>
       {info?.commit && <details className="gw-build-details">
         <summary>{t("buildInfo.details")}</summary>
@@ -508,7 +510,7 @@ function UnavailableAlert({ status, channelName }: { status: UpdateStatus; chann
   const { t } = useTranslation("settings");
   switch (status.unavailable_reason) {
     case "no_channel":
-      return <Notice tone="info" title={t("updates.noChannel")}>{t("updates.noChannelFix")}</Notice>;
+      return <p className="gw-channel-help">{t("updates.offlineHelp")}</p>;
     case "unpublished":
       return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHelp")}</Notice>;
     case "invalid":
