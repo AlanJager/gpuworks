@@ -31,7 +31,7 @@
 
   网络目录经 `Catalog` 注入：`StoreCatalog` 为库里全部网络，`ManagementOnly` 不声明任何网络、一律走管理网与 agent 隧道；`app` 创建唯一实例分给 hub、controller、proxy 与 api。`nettest`（网络内部测试编排）与 `servingdial`（服务网络转发拨号）是它的周边叶子包。
 - `parallelism`：叶子包，部署并行度（全局 TP、PP 与节点数）及每节点卡数换算的唯一实现；planning 从 placement 构造它，scheduler 按它定分组大小、权重分摊与头数整除。
-- `nodelabel`：叶子包（只依赖 `accelerator`），节点标签的词表：保留域 `gpuworks.ai/` 与八个系统标签键（生成在 `planning.SystemLabels`）、人写标签的校验 `ValidateWritten`（节点标签与按标签加载网络共用，拒绝保留域）、部署节点条件的校验与归一 `NormalizeRequirements`（系统键只认已声明的八个，值去重排序）。store 与 planning 都依赖它，彼此不必互相依赖。
+- `nodelabel`：叶子包（只依赖 `accelerator`），节点标签的词表：保留域 `gpuworks.ai/` 与系统标签键（清单在 `SystemKeys`，生成在 `planning.SystemLabels`）、人写标签的校验 `ValidateWritten`（节点标签与按标签加载网络共用，拒绝保留域）、部署节点条件的校验与归一 `NormalizeRequirements`（系统键只认 `SystemKeys` 里声明的，值去重排序）。store 与 planning 都依赖它，彼此不必互相依赖。
 - `kvbackend`：叶子包，KV 卸载后端目录（按引擎划分的描述行：默认行、厂商白名单、是否外部、替代的原生键、保留它的 PD 角色、拓扑上限，ADR 0069），只依赖 `accelerator`、`engines`、`pdmode`，无 `init()` 与包级变量；`deploy/kv_backends.go` 据此发布选择键与 `kv_backends`，`deploy/kv_offload.go` 做互斥与门禁，`deploy/kv_render_vllm.go` 渲染、`kv_compose.go` 合成 `--kv-transfer-config`。
 - `pdmode`：叶子包，PD 分离模式目录（引擎、角色、连接器、线协议、TP 规则、端口、传输），PD 规则的唯一产地；`planning/pd*.go` 据此校验 `placement.pd`、给出 PD 的 unit 与部署状态（实例与 unit 的对应由所有形态共用的 `planning.MatchUnits` 推导），`deploy/pd.go` 按角色注入连接器与环境，`controller/pd*.go` 提供 PD 的启动参数与漂移检查，`proxy/pd*.go` 做两阶段路由与降级。
 - `healthcheck`：部署的健康检查，每分钟给开启的部署经网关发一个最小请求（`proxy.Proxy.Probe`，不记账），最近 10 次结果只在内存里；上次在没有就绪副本时得到的结果，副本恢复后约 10 秒内再检查一次（就绪与否问 `proxy.Proxy.ServesNow`，只读内存）；由 `app` 接线与提供部署列表。
@@ -96,6 +96,7 @@
 - `pluginbridge`：把 `extpkg`、`pushstate` 与 `pluginhost` 接成插件宿主：启动时校验已安装的包并读入推送状态，运行时启动已启用的常驻插件，按启动时校验的包认定推送方，承担 `/api/v1/plugins` 的安装、启用、停用与卸载；`app` 的内置模块 `plugins` 只做装配。
 - `featuregate`：功能可用性的叶子包（只依赖 `messages`）：功能键、四种可用性（完整、只读、锁定、隐藏）与预先构造的拒绝；扩展路由与控制台清单经它询问扩展模块提供的功能来源，社区路径从不查询。
 - `accounts`：经外部身份到达的账号规则（[ADR 0085](../adr/0085-external-identity-connectors.md)）：身份源归哪个扩展（`Registry`）、经来源登录时找或建账号（按 `auth.external.provision`）、连接器能对本来源的账号做什么；管理员不受连接器管辖，由 store 在写入的事务里检查。只经本包声明的窄接口 `Store` 读写，`app` 把 `*store.Store` 适配给它并把 store 的错误转成码；编译模块经 `app.Host.Accounts()` 拿到它。
+- `mfa`：登录第二因素的词汇与无状态算法（[ADR 0143](../adr/0143-multi-factor-sign-in.md)）：`Methods()` 是 server 支持的方法的唯一清单（今天只有 `totp`），TOTP（RFC 6238）的生成、校验与 `otpauth://` URI；叶子包，不做 I/O。因子与方法材料由 store 保存（`account_mfa*.go`），api 只经它说出一个方法。
 - `displayname`：账号显示名的唯一规则（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）：去掉首尾空白，之后有效 UTF-8、不超过 128 个字符、不含控制字符；叶子包，不依赖本仓库。store 的每条写入与 `accounts` 对连接器 profile 的校验都经它。
 - `holdpass`：扩展模块请求的调度保持重新应用（`Host.ReapplySchedulingHolds`）：合并请求，两次全表写事务之间有下限间隔，失败退避重试；只依赖标准库，由 app 作为只在 leader 上的工作者接进 `businessWorkerPlan`。
 - `leaderterm`：后台工作者的归属（只在 leader 上 / 每个成员并写明理由，零值被拒绝）与领导任期运行器 `RunTerm`（任期开始时启动、结束时取消并等全部返回）；`Current` 记下正在运行的任期，只在 leader 上的工作者建在 store 的任期视图（`store.WithTermContext`）上，它们不带 context 的 store 调用随任期结束，任期结束后最多再跑一个最后写入的期限，失去多数派的成员上等数据库的工作者因此在排空期限内返回；只依赖标准库，不知道领导如何观察，由 app 交给今天的控制器监督（[ADR 0109](../adr/0109-member-serving-state.md) 决策 2 末段）。

@@ -8,9 +8,11 @@ import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { message } from "../ui-kit/feedback";
 import { api } from "../api";
 import ChangePasswordModal from "./ChangePasswordModal";
+import MFAModal from "./mfa/MFAModal";
 import DisplayNameModal from "./DisplayNameModal";
 import { useSessionUser, useSessionUserUpdate } from "./sessionUser";
 import { useAccountMenuItems } from "../extensions/shell";
+import { useTenantShown } from "../extensions/featureAccess";
 import type { AccountMenuEntry } from "../extensions";
 
 const AccountIcon = ConsoleIcon.account;
@@ -20,7 +22,9 @@ const ChevronIcon = ConsoleIcon.chevronDown;
  * UserMenu is the header's account entry: who is signed in, and what they can
  * do with their own account. It calls the user by the display name when there
  * is one and shows the username in the menu, since display names are not
- * unique, and the tenant the session is in, as /auth/me names it. Console
+ * unique, and the tenant the session is in, as /auth/me names it, when the
+ * console manifest says to name it (tenant_shown): an installation with only
+ * the default tenant, which can create no other, names none. Console
  * extensions' account entries follow the built-in ones, before signing out.
  */
 export default function UserMenu({ onLogout }: { onLogout: () => void }) {
@@ -30,12 +34,14 @@ export default function UserMenu({ onLogout }: { onLogout: () => void }) {
   const updateUser = useSessionUserUpdate();
   const [changing, setChanging] = useState(false);
   const [naming, setNaming] = useState(false);
+  const [securing, setSecuring] = useState(false);
   const extensionEntries = useAccountMenuItems();
+  const tenantShown = useTenantShown();
 
   const displayName = user?.display_name ?? "";
   const name = displayName || (user?.username ?? t("header.administrator"));
   // The server decides whether this session may name itself.
-  const ownEntries = user?.can_set_display_name ? 2 : 1;
+  const ownEntries = user?.can_set_display_name ? 3 : 2;
   return (
     <>
       <DropdownMenu>
@@ -47,10 +53,11 @@ export default function UserMenu({ onLogout }: { onLogout: () => void }) {
           )}
         />
         <DropdownContent align="end">
-          {user?.tenant && <DropdownLabel>{tAuth("currentTenant", { name: user.tenant.name })}</DropdownLabel>}
+          {user?.tenant && tenantShown && <DropdownLabel>{tAuth("currentTenant", { name: user.tenant.name })}</DropdownLabel>}
           {displayName && user && <DropdownLabel>{tAuth("displayName.username", { username: user.username })}</DropdownLabel>}
           {user?.can_set_display_name && <MenuItem index={0} label={tAuth("displayName.menuItem")} onSelect={() => setNaming(true)} />}
-          <MenuItem index={ownEntries - 1} label={t("header.changePassword")} onSelect={() => setChanging(true)} />
+          <MenuItem index={ownEntries - 2} label={t("header.changePassword")} onSelect={() => setChanging(true)} />
+          <MenuItem index={ownEntries - 1} label={tAuth("mfa.menuItem")} onSelect={() => setSecuring(true)} />
           {extensionEntries.length > 0 && <ExtensionEntries entries={extensionEntries} firstIndex={ownEntries} />}
           <DropdownSeparator />
           <MenuItem index={ownEntries + extensionEntries.length} label={t("header.logout")} onSelect={onLogout} />
@@ -67,6 +74,15 @@ export default function UserMenu({ onLogout }: { onLogout: () => void }) {
           message.success(tAuth("displayName.done"));
         }}
         onStale={() => {
+          const id = user?.id;
+          api.me().then((fresh) => { if (fresh.id === id) updateUser(fresh); }).catch(() => {});
+        }}
+      />
+      <MFAModal
+        open={securing}
+        onClose={() => setSecuring(false)}
+        onChanged={() => {
+          // The account's second factors changed; read it again where the session caches it.
           const id = user?.id;
           api.me().then((fresh) => { if (fresh.id === id) updateUser(fresh); }).catch(() => {});
         }}

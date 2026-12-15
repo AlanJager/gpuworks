@@ -9,6 +9,7 @@ import { formatBytes as formatSize } from "../format";
 import { storageStateLabel } from "../storageDisplay";
 import { attemptFailureText, isProductMessage, runtimeFailureText } from "../runtimeFailure";
 import { reasonWithFirst, scheduleText } from "./deploy/deploySchedule";
+import { productMessageText } from "../apiError";
 
 export const instanceEventCodes = [
   "INSTANCE_CREATED",
@@ -93,7 +94,9 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     component: paramText(event, "component"),
     model: paramText(event, "model"),
     fields: paramText(event, "fields"),
-    count: numberParam(event, "count") ?? "",
+    // An entry's own count, else its failed attempts: what a text that names
+    // them takes its number form by (one failed attempt, three failed attempts).
+    count: numberParam(event, "count") ?? numberParam(event, "attempts") ?? "",
     apply: paramText(event, "apply") ? t(`instance.editApply.${paramText(event, "apply")}`, { defaultValue: paramText(event, "apply") }) : "",
     state: storageStateLabel(t as unknown as TFunction, paramText(event, "state")),
     priorityReason: priorityReasonText(tCommon, event),
@@ -231,6 +234,9 @@ function eventBodyText(
   if (isNodeReplacementEvent(code)) return nodeReplacementEventText(t, event, code);
   if (isAutomationEvent(code)) return automationEventText(t, event, code, deploymentLabel);
   if (code === "DEPLOYMENT_UNSCHEDULABLE") return unschedulableEventText(t, event) || scheduleActionText(t, code);
+  // A notice about the collection of the instance's log carries the code and
+  // parameters of the live log's end, and reads the same.
+  if (event.kind === "log") return productMessageText(tCommon, { code, params: event.params, message: event.message?.trim() || code });
   if (!knownInstanceEventCodes.has(code)) return scheduleActionText(t, code) || event.message?.trim() || code;
 
   const rawState = paramText(event, "state");

@@ -68,6 +68,8 @@ func (s *State) enqueue(ctx context.Context, o *op) error {
 // so none pushes onto the state an earlier term on another member left
 // behind. Run may run again, for the member's next term.
 func (s *State) Run(ctx context.Context, resumed func()) error {
+	s.readBack.Store(false)
+	defer s.readBack.Store(false)
 	if !s.resume(ctx) {
 		s.refuseQueued(context.Canceled)
 		return nil
@@ -130,6 +132,7 @@ func (s *State) resume(ctx context.Context) bool {
 			s.mu.Lock()
 			holds, features := s.installLocked(l)
 			s.mu.Unlock()
+			s.readBack.Store(true)
 			s.effects(holds, false, features)
 			s.poke()
 			return true
@@ -401,6 +404,10 @@ func (s *State) applyLocked(b *pstate.Batch, w *tickWork, res pstate.Result, err
 		if errors.Is(err, pstate.ErrTermEnded) {
 			refuse = termEnded
 			s.log.Warn("pushed state not written: this server's leadership term ended", "code", messages.ErrorPluginStateTermEnded, "err", err, "pushes", len(w.pushes), "ops", len(w.ops))
+		} else if errors.Is(err, pstate.ErrMemberStopping) {
+			// What a stop without a majority is expected to do to its last
+			// writes (ADR 0112 decision 9); the store logged which write.
+			s.log.Warn("pushed state not written: this member is stopping and gave the write up", "code", messages.ErrorPluginStateNotSaved, "err", err, "pushes", len(w.pushes), "ops", len(w.ops))
 		} else {
 			s.log.Error("commit pushed state", "err", err, "pushes", len(w.pushes))
 		}

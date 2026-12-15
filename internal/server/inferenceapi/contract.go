@@ -37,11 +37,8 @@ type Operation struct {
 	Type            string         `yaml:"type" json:"type"`
 	Endpoint        string         `yaml:"endpoint,omitempty" json:"endpoint,omitempty"`
 	Mode            string         `yaml:"mode,omitempty" json:"mode,omitempty"`
-	// ExampleInput is a working value for a text primary input (prompt,
-	// input, query) of a model that needs a particular format, such as
-	// PLaMo 2 Translate's tagged prompt. It only shapes the generated usage
-	// example and what the Playground starts with; requests are never
-	// changed by it.
+	// ExampleInput supplies usage examples for text primary inputs and
+	// declared inputs. Examples never rewrite actual requests.
 	ExampleInput map[string]string `yaml:"example_input,omitempty" json:"example_input,omitempty"`
 	// MaxReferenceImages is how many reference images an image edit accepts,
 	// each sent as one more "image" part of the multipart request. Only
@@ -83,16 +80,28 @@ func EffectiveContract(explicit *Contract, input DefaultsInput) (Contract, error
 	return Contract{HealthEndpoint: "/health", Operations: []Operation{}}, nil
 }
 
-// CheckOperation is the operation the server's health check of a deployment
-// with this contract asks (internal/server/healthcheck): chat when it serves
-// chat, else text completion, else embeddings, else a System One decision;
-// false when it serves none.
+// CheckOperation selects the operation for a deployment's health check.
+// Prefer rerank over chat because a reranker's chat template can require
+// both a query and a document. Without chat, keep the usual priority.
 func (c Contract) CheckOperation() (Operation, bool) {
-	for _, want := range []string{OperationChat, OperationCompletions, OperationEmbeddings, OperationDecide} {
-		for _, op := range c.Operations {
-			if op.Type == want {
-				return op, true
-			}
+	if chat, ok := c.operation(OperationChat); ok {
+		if rerank, ok := c.operation(OperationRerank); ok {
+			return rerank, true
+		}
+		return chat, true
+	}
+	for _, want := range []string{OperationCompletions, OperationEmbeddings, OperationDecide, OperationRerank} {
+		if op, ok := c.operation(want); ok {
+			return op, true
+		}
+	}
+	return Operation{}, false
+}
+
+func (c Contract) operation(kind string) (Operation, bool) {
+	for _, op := range c.Operations {
+		if op.Type == kind {
+			return op, true
 		}
 	}
 	return Operation{}, false

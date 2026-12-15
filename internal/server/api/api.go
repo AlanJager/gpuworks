@@ -18,7 +18,7 @@ func Router(d Deps, policies ...auth.SessionPolicy) http.Handler {
 	return routerAt(d, time.Now, policies...)
 }
 
-// routerAt is Router whose public route limits read the time from now.
+// routerAt is Router whose clock (public route limits, sign-in codes) is now.
 func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http.Handler {
 	policy := auth.SessionPolicy{}.Normalized()
 	if len(policies) > 0 {
@@ -28,7 +28,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	// One limiter for every route anyone may call (the core's sign-in
 	// routes and the extensions' AccessPublic routes), made before any
 	// request: a handler never creates it.
-	a.publicLimits, a.publicNow = newPublicLimiter(publicLimiterCapacity), now
+	a.publicLimits, a.clock = newPublicLimiter(publicLimiterCapacity), now
 	a.slurm = slurmcluster.New()
 	a.kubeConflicts = newKubeConflictTracker(now)
 
@@ -80,6 +80,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		var r chi.Router = coreRoutes{Router: sub, prefix: "/api/v1"}
 		r.Get("/readyz", a.ready)
 		r.Post("/auth/login", a.login)
+		a.mfaRoutes(r) // second factors, their own auth per route (auth_mfa.go)
 		// A Kubernetes node's agent authenticates with the enrollment token.
 		r.Post("/kube/enroll", a.kubeEnroll)
 		r.Post("/kube/conflict", a.kubeReportConflict)
@@ -119,15 +120,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/users/{id}/identities", a.linkUserIdentity)
 			r.Delete("/users/{id}/identities/{identityID}", a.unlinkUserIdentity)
 		})
-		// Tenants (ADR 0136 decision 11): tenants.manage, a platform
-		// administrator's, from a login session like the accounts.
-		r.Group(func(r chi.Router) {
-			r.Use(a.managementAuth, sessionOnly)
-			r.Get("/tenants", a.listTenants)
-			r.Post("/tenants", a.createTenant)
-			r.Get("/tenants/{id}", a.getTenant)
-			r.Patch("/tenants/{id}", a.renameTenant)
-		})
+		r.Group(func(r chi.Router) { a.tenantRoutes(r) })
 		// Platform tokens are managed from a login session only, so no token
 		// can mint itself a wider one.
 		r.Group(func(r chi.Router) {
@@ -303,6 +296,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/inference-templates/index", a.listInferenceTemplateIndex)
 			r.Get("/inference-templates/organizations", a.listInferenceTemplateOrganizations)
 			r.Get("/inference-templates/chips", a.listTemplateChips)
+			r.Get("/inference-templates/chips/resolve", a.resolveTemplateChip)
 			r.Get("/inference-templates/my-chips", a.listDetectedTemplateChips)
 			r.Get("/inference-templates/schema", a.inferenceTemplateSchema)
 			r.Get("/inference-templates/summary", a.summarizeInferenceTemplates)

@@ -120,7 +120,10 @@ func TestCollectorScrapesTheMetricsPortFromTheDesiredStateOnTheWire(t *testing.T
 		return nil
 	})
 	n.journal = NoNodeLogs
-	n.StartBackground(t.Context(), "node-metrics-port")
+	// The test's context ends before its cleanups run; the state directory
+	// (the TempDir) is removed only once the background work has let go of it.
+	stopped := n.StartBackground(t.Context(), "node-metrics-port")
+	t.Cleanup(func() { <-stopped })
 	var batch proto.MetricBatch
 	select {
 	case batch = <-batches:

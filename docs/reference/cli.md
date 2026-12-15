@@ -168,12 +168,12 @@ gpuworks restarted (systemd)
 - 本地构建（`dev` 或 `-dirty`）不加 `--force` 会被拒绝。
 - 版本类型（edition）不变：发布通道只接受本版本类型的签名索引（索引不写版本类型即社区版）；下载或解出的新二进制在停服前用 `edition` 子命令问一遍版本类型（不认识该子命令的旧版本算社区版），与已安装的二进制不同就拒绝、不做任何修改，加 `--allow-edition-change` 才安装，并提示之后再跑一次新二进制的 `install` 补上它自己的安装步骤。控制台升级没有这个开关，遇到不同版本类型一律拒绝（`SERVER_EDITION_MISMATCH`）。
 - `--source`、`--base-url`、`--archive` 三者互斥；`--channel` 只能与发布通道（默认或 `--source`）一起用。
-- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。迁移只向前：数据库里有目标版本不认识的核心版本标记（如账号带租户之后的 `tenancy`，账号可以锁定之后的 `account_states`：库里可能有被锁定的账号，不认识它的版本会让这些账号照常登录）时，目标版本以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，探活失败后自动回滚；降级按[升级与兼容的回滚](../how-to/upgrade-and-compatibility.md#回滚)恢复快照。存在过第二个租户（`tenancy` 版本 2 及以上）之后，目标早于 v26.12.0 时（nightly 构建按构建时间，早于 2026-11-26）不读标记的旧版本会照常启动，所以在停服之前就拒绝（`SERVER_RELEASE_TOO_OLD_FOR_DATA`），`--force`、`--check` 同样；读不出数据库的标记时同样拒绝（单成员副本库在服务运行时读不出，先 `./gpuworks stop`），数据库不存在时不拒绝。带集群运行时的构建服务的是副本库，它升级仍在 SQLite 上的单机时，版本标记从这份 SQLite 文件只读读取，这份文件正是这次升级要转换的；这份文件 SQLite 读不了时按读不出标记处理，同样拒绝，不当作没有标记。
+- 渠道里的版本比当前构建旧时（例如从 nightly 切到 release）不降级，打印提示并以 0 退出；加 `--force` 才安装。迁移只向前：数据库里有目标版本不认识的核心版本标记（如账号带租户之后的 `tenancy`，账号可以锁定之后的 `account_states`：库里可能有被锁定的账号，不认识它的版本会让这些账号照常登录；租户可以停用之后它是版本 2，只认识版本 1 的版本同样拒绝；账号可以绑定两步验证之后的 `mfa`：不认识它的版本会让已绑定的账号只凭密码登录）时，目标版本以 `PLUGIN_STATE_TOO_NEW` 拒绝启动，探活失败后自动回滚；降级按[升级与兼容的回滚](../how-to/upgrade-and-compatibility.md#回滚)恢复快照。存在过第二个租户（`tenancy` 版本 2 及以上）之后，目标早于 v26.12.0 时（nightly 构建按构建时间，早于 2026-11-26）不读标记的旧版本会照常启动，所以在停服之前就拒绝（`SERVER_RELEASE_TOO_OLD_FOR_DATA`），`--force`、`--check` 同样；读不出数据库的标记时同样拒绝（单成员副本库在服务运行时读不出，先 `./gpuworks stop`），数据库不存在时不拒绝。带集群运行时的构建服务的是副本库，它升级仍在 SQLite 上的单机时，版本标记从这份 SQLite 文件只读读取，这份文件正是这次升级要转换的；这份文件 SQLite 读不了时按读不出标记处理，同样拒绝，不当作没有标记。
 - 发布通道：同时请求所有源的 `<channel>/index.json`，用第一个签名校验通过的（ed25519，公钥编在二进制里，源本身不需要可信）；压缩包先从该源下载，失败或 30 秒没有新数据就换下一个源并用 Range 续传，最后按索引里的大小与 sha256 校验。输出里写明来自哪个源。内置源是阿里云 OSS（`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`）、华为云 OBS（`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`）与 Cloudflare R2（`https://dl.gpuworks.ai`）。社区版以外的版本类型没有配置自己的源时没有发布通道：不加 `--source` 的升级不请求任何源，报错并提示改用 `--archive` 或 `--source`。
 - `--base-url`：发布站的清单不签名，信任来自站点的 TLS，压缩包按清单里的 sha256 校验；用于内网发布站。
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
 - 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库（SQLite 那一组文件，或单成员副本库目录 `gpuworks.db.dqlite` 整体）、`master.key`、`server.yaml`、数据库辅助程序 `gpuworks-dqlite`（二进制旁边有时）和二进制；回滚时辅助程序与二进制一起放回。停服前核对快照放得下（副本库按目录里文件的大小累加）；副本库只在服务及数据库辅助程序都停下、两把锁都取得之后拷贝。回滚先停掉起不来的新版本再恢复，停不掉时不恢复、不启动。
-- 上一次回滚恢复副本库时被打断，数据目录里留下恢复记录 `.restore-in-progress`：`upgrade` 不升级，先按记录做完恢复、交还属主、启动服务，然后退出。
+- 上一次回滚恢复副本库时被打断，数据目录里留下恢复记录 `.restore-in-progress`：`upgrade` 不升级，先按记录做完恢复、交还属主、启动服务，然后退出。服务账户启动时也会做完恢复；但安装目录是旧的共享根目录（`/opt/gpuworks`，二进制与目录仍属 root）时服务账户做不了最后一步，启动以非零退出，要由 root 执行 `sudo <安装目录>/gpuworks upgrade --dir <安装目录>` 做完。磁盘上的二进制若是不认识恢复记录的旧版本（命令行 `upgrade` 不检查目标版本），它会拒绝启动但不会做完恢复，要用认识恢复记录的版本的二进制执行这条命令。
 - 回滚还原的是升级前快照，升级窗口内的写入会丢；回滚后仍打印备份路径。每次安装/升级追加一行审计到 `<data>/install-history.jsonl`；写入失败只告警，不影响升级结果。
 - 只升级控制面；节点上的 agent 不会随之自动升级。
 
@@ -209,13 +209,22 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 卸载前先用 `--dry-run --json` 查看 `checklist`。每项包含稳定的 `id`、`status`、说明、证据细节和处理建议；状态为 `pass`、`warn`、`blocked` 或 `unknown`。预览完成不表示所有检查通过。
 
-`server.database` 为 `unknown` 时，有的还带 `code`，脚本按它区分原因，不解析说明文字：
+`server.database` 为 `unknown` 时带 `code`，有的还带 `params`（上限、次数等数值），原因写在 `details` 里；脚本按 `code` 区分原因，不解析说明文字。文本输出把 `code` 写在检查项 id 后面的括号里：
 
 | `code` | 含义 |
 |---|---|
 | `UNINSTALL_DATABASE_IN_USE` | 主库是副本库，正被运行中的 server 占用。先 `gpuworks stop --dir <安装目录>` 再卸载，或明确带 `--keep-resources`；`uninstall` 不会为了读清单自己停服 |
 | `UNINSTALL_DATABASE_NEEDS_CLUSTER_RUNTIME` | 主库是副本库，执行的这个构建读不了，要用已安装的（带集群运行时的）`gpuworks` 执行 |
-| `UNINSTALL_DATABASE_NOT_READ` | 副本库因其他原因读不出来，原因见 `details` |
+| `UNINSTALL_DATABASE_CHANGING` | 主库是 SQLite，复制它的 `params.attempts` 次尝试里每次都碰上写入：运行中的 server 一直在写。先 `gpuworks stop --dir <安装目录>` 再卸载，或明确带 `--keep-resources` |
+| `UNINSTALL_DATABASE_ROLLBACK_JOURNAL` | SQLite 主库旁有回滚日志（一次写入没有结束），此时复制出来的数据不一致。等写入结束，或把 server 启动再停止一次后重试 |
+| `UNINSTALL_DATABASE_TOO_LARGE` | SQLite 主库文件本身（`params.size_mib`）超过只读快照的上限（`params.limit_mib`）。停 server 不会让它变小：先在控制台或用接口列出部署、节点和云账号，再明确带 `--keep-resources` |
+| `UNINSTALL_DATABASE_WAL_TOO_LARGE` | SQLite 主库的 WAL 文件（`params.size_mib`）超过只读快照的上限（`params.limit_mib`）。先停 server（停止时 WAL 会写回主库）再卸载 |
+| `UNINSTALL_DATABASE_SNAPSHOT_TIMEOUT` | 没能在允许的时间（`params.seconds` 秒）内复制并读出 SQLite 主库。主机或磁盘不忙时重试，或先停 server |
+| `UNINSTALL_DATABASE_NOT_READ` | 主库因其他原因读不出来（文件不存在、没有读权限、临时目录写不了等），原因见 `details` |
+| `UNINSTALL_DATABASE_NOT_INSPECTED` | 这次卸载没有读主库的途径，资源未检查 |
+| `UNINSTALL_DATABASE_NO_OBSERVATIONS` | 读主库没有返回任何检查项，这不等于没有资源 |
+
+SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库文件；快照的上限是主库或 WAL 单个文件 256 MiB、全程 10 秒。server 还在运行时，复制期间偶尔会碰上一次写入（心跳、checkpoint）：这时隔一小段时间重新复制，最多 5 次，都在这 10 秒之内；只有每次都碰上才报 `UNINSTALL_DATABASE_CHANGING`。
 
 清单区分本机服务及自启、监听端口、安装/数据/备份/日志目录与保留项，以及数据库记录中的部署、实例、节点和云资源。数据库记录是持久化状态，不能证明远端进程已停止、GPU 已释放或租机已停止计费。默认遇到活动负载或关键资源信息无法确认时，在停服和删除前拒绝卸载；`--yes` 只跳过交互，不跳过资源检查。确认后、实际停服前还会重新检查资源。
 
@@ -295,6 +304,7 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 - 不给 `--data` 时依次取：二进制同目录 `server.yaml` 的 `data_dir`、默认安装（`/opt/gpuworks/server/server.yaml`，macOS 上 `~/gpuworks/server/server.yaml`）的 `data_dir`、`./data`，与当前工作目录无关地找到安装的数据库。
 - 数据库文件必须已存在：不存在时报出所用路径及其来源并退出，不会新建空库。
+- 同时清除该用户的全部[两步验证](api.md#两步验证)方法（丢了身份验证器时的恢复途径），之后只用新密码登录，需要时重新绑定。
 - 用户是管理员时同时恢复它的本地管理员兜底（`users.local_admin`，见[可安装扩展](../dev/extensions.md#本地管理员兜底)），即使所有插件都掉线也能登录并管理插件；普通用户的标记不变。
 - 成功后，若数据库旁的 `initial-credentials` 记录的正是该用户，尝试删除它（其中的密码已失效）；删除失败只打告警，不影响重置结果。
 - SQLite 主库：以操作员身份运行、不需要 `sudo`；数据库权限不足时按其自身的权限错误失败。副本库见[副本库上的维护命令](#副本库上的维护命令)：要停服，并以 `sudo` 或服务账户执行。

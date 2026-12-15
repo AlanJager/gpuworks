@@ -402,6 +402,7 @@ check-tagged-build:
 	CGO_ENABLED=0 $(GO) vet -tags='dqlite,nosqlite3,hamatrix' ./internal/server/cli
 	CGO_ENABLED=0 $(GO) test -tags='docker' ./test/l3 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='kind' ./test/l3kind -run '^$$'
+	CGO_ENABLED=0 $(GO) test -tags='l4' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,runpod' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,compshare' ./test/l4 -run '^$$'
 	CGO_ENABLED=0 $(GO) test -tags='cloudgpu,aliyun' ./test/l4 -run '^$$'
@@ -550,6 +551,14 @@ test-fleet-log-scale-processes:
 ## budgets: GPUWORKS_BENCH_* (see the test's doc comment).
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
+
+.PHONY: test-residency-overlap-scale
+## test-residency-overlap-scale: the residency arbiter's look at the cards
+## charged more than they hold, every tick over 1000 nodes and 3000 instances
+## of deployments that share cards, in process: asserts what a tick reads and
+## its CPU, allocation and peak RSS budgets (see the test's doc comment).
+test-residency-overlap-scale:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -timeout 20m ./internal/server/app/ -run '^TestTheOverlapLookOfASharingFleetAtScale$$'
 
 ## test-fleet-gateway-load-processes: the /v1 data plane under load - the
 ## server, a fleet of real agents with streaming fake engines, and a client
@@ -850,6 +859,11 @@ test-l3-kind:
 	$(MAKE) agent-image AGENT_IMAGE=$(KIND_AGENT_IMAGE)
 	$(MAKE) fake-engine-image
 	GPUWORKS_KIND_AGENT_IMAGE=$(KIND_AGENT_IMAGE) CGO_ENABLED=0 $(GO) test -count=1 -v -tags=kind -timeout=30m ./test/l3kind/
+
+.PHONY: test-l4-metax-pool-inventory-processes
+## test-l4-metax-pool-inventory-processes: read-only MetaX inventory, processes and metrics; requires GPUWORKS_REAL_METAX=1 on an authorized host
+test-l4-metax-pool-inventory-processes:
+	GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 $(GO) test $(GO_TEST_FLAGS) -v -count=1 -tags=l4 -run '^TestL4MetaXPoolInventoryProcesses$$' -timeout=5m ./test/l4
 
 .PHONY: test-l4-runpod-node-onboarding
 test-l4-runpod-node-onboarding: cross-agents

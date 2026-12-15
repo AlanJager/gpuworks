@@ -16,8 +16,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 
-	"gpuworks.ai/gpuworks/internal/server/api/dto"
-
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -37,19 +35,6 @@ func (a *apiHandlers) getBenchmarkMeta(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, benchmarkMetaDTO{Meta: benchmeta.Dictionary(), QueueMaxWaitS: a.d.Store.BenchmarkQueuePolicy().MaxWaitSeconds})
 }
 
-func (a *apiHandlers) listBenchmarks(w http.ResponseWriter, r *http.Request) {
-	runs, err := a.inTenant(r).ListBenchmarkRuns()
-	if err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	out, err := a.benchmarkDTOs(runs, false)
-	if err != nil {
-		writeErr(w, 500, err)
-		return
-	}
-	writeJSON(w, http.StatusOK, dto.NewList(out))
-}
 func (a *apiHandlers) getBenchmark(w http.ResponseWriter, r *http.Request) {
 	run, err := a.inTenant(r).GetBenchmarkRun(parseUint(chi.URLParam(r, "id")))
 	if errors.Is(err, store.ErrNotFound) {
@@ -304,6 +289,9 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	var conflict *store.BenchmarkConflictError
 	if errors.As(err, &conflict) {
 		writeBenchmarkConflict(w, req.LoadOrigin, conflict)
+		return
+	}
+	if writeTenantDisabled(w, err) {
 		return
 	}
 	if errors.Is(err, store.ErrPriorityClassGone) {

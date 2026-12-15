@@ -1,8 +1,10 @@
 package store
 
 import (
+	"cmp"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -75,6 +77,12 @@ func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConf
 				return err
 			}
 			if !recorded {
+				// A disabled tenant starts no new run (ADR 0100 decision
+				// 5); the ones queued before end at their admission
+				// (benchexec), and the ones running keep running.
+				if err := tenantRefusalTx(tx, t.id); err != nil {
+					return err
+				}
 				if err := admitNewBenchmarkRun(tx, run, policy); err != nil {
 					return err
 				}
@@ -106,11 +114,75 @@ func (t *TenantStore) GetBenchmarkRun(id uint) (*BenchmarkRun, error) {
 	return &r, err
 }
 
-// ListBenchmarkRuns lists the tenant's runs newest first, by
-// idx_benchmark_runs_tenant.
-func (t *TenantStore) ListBenchmarkRuns() ([]BenchmarkRun, error) {
-	var out []BenchmarkRun
-	return out, t.benchmarkRuns(t.db()).Order("id desc").Find(&out).Error
+// BenchmarkRunFilter narrows a page of runs: a run matches when its state is
+// one of States, an empty list matching every state. Only what an index of
+// (tenant_id, …) answers is a filter here: counting the matches of any other
+// column would read the tenant's whole history on every poll of the list.
+type BenchmarkRunFilter struct {
+	States []string
+}
+
+// BenchmarkRunPage reads limit of the tenant's runs matching filter, newest
+// first, after skipping offset of them, and counts every match.
+//
+// Every statement is an equality walk of idx_benchmark_runs_tenant or
+// idx_benchmark_runs_tenant_state in id order, cut by LIMIT, so the rows a
+// page reads do not depend on how long the history is. Several states are
+// never one "state IN (…)" query: with no planner statistics (the store
+// gathers none) SQLite answers that by walking the tenant's index and
+// testing every row's state, which reads the whole history when the states
+// are rare. Instead each state's newest offset+limit ids are read off the
+// state index, merged, and only the page's rows are fetched by id.
+//
+// The count is the one cost that grows with the history: it reads no table
+// row, but it does read one index entry per matching run.
+func (t *TenantStore) BenchmarkRunPage(filter BenchmarkRunFilter, offset, limit int) ([]BenchmarkRun, int64, error) {
+	states := slices.Compact(slices.Sorted(slices.Values(filter.States)))
+	out := []BenchmarkRun{}
+	if len(states) == 0 {
+		var total int64
+		if err := t.benchmarkRuns(t.reader()).Count(&total).Error; err != nil {
+			return nil, 0, err
+		}
+		if limit <= 0 || int64(offset) >= total {
+			return out, total, nil
+		}
+		return out, total, t.benchmarkRuns(t.reader()).Order("id desc").Offset(offset).Limit(limit).Find(&out).Error
+	}
+	var total int64
+	for _, state := range states {
+		var n int64
+		if err := t.benchmarkRuns(t.reader()).Where("state = ?", state).Count(&n).Error; err != nil {
+			return nil, 0, err
+		}
+		total += n
+	}
+	if limit <= 0 || int64(offset) >= total {
+		return out, total, nil
+	}
+	// The page lies within the newest offset+limit matches, and so within
+	// the newest offset+limit of each state.
+	var ids []uint
+	for _, state := range states {
+		var newest []uint
+		if err := t.benchmarkRuns(t.reader()).Where("state = ?", state).Order("id desc").Limit(offset+limit).Pluck("id", &newest).Error; err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, newest...)
+	}
+	slices.SortFunc(ids, func(a, b uint) int { return cmp.Compare(b, a) })
+	if offset >= len(ids) {
+		// Runs left these states between the count and the walk.
+		return out, total, nil
+	}
+	ids = ids[offset:min(offset+limit, len(ids))]
+	if err := t.benchmarkRuns(t.reader()).Where("id IN ?", ids).Find(&out).Error; err != nil {
+		return nil, 0, err
+	}
+	// A run may have changed state since its id was read; it stays on the
+	// page it was found for, in id order.
+	slices.SortFunc(out, func(a, b BenchmarkRun) int { return cmp.Compare(b.ID, a.ID) })
+	return out, total, nil
 }
 
 // CountActiveBenchmarkRuns counts the tenant's runs admitted and not yet
