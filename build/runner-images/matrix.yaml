@@ -205,12 +205,23 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:2ec2bc0152d3bc0bf7ea4055b6bab3bf0a9cf87cf65ba18dae420bf00e0bd8e6
     platforms: [linux/amd64, linux/arm64]
   - id: hggc13.0-sglang0.5.23
-    revision: r1
+    revision: r5
     backend: hggc
-    builder: prebuilt
-    registry_sources: []
-    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3
+    engine: sglang
+    manual_only: true
     platforms: [linux/amd64]
+    base: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+    base_note: HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x)
+    args:
+      SGLANG_VERSION: "0.5.23"
+    requires: [engine, overlays]
+    note: >-
+      T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 高性能与稳定性修复档（手动选用，面向 DeepSeek-V4.1-Flash /
+      Qwen4 等大 MoE 模型）。内置 Engram shmem_alloc_page Host OOM 与多 DP posix_fadvise 锁竞争防护、
+      v4 无损全词表 lm_head 同步（消除 TP=8 Rank-4 放大导致的 ¾/½/¼ 与 MCP 非数字故障，覆盖 DSPARK TARGET_VERIFY）、
+      1M 上下文稀疏预填充 deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → <=768 MiB）、
+      1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型），
+      以及 28 个按 device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc

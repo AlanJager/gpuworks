@@ -76,3 +76,15 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
    - Live KV Prefix Cache Hit Rate sweep (`4K → 256, c=256`): `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s` (`2.05×`, `-62%` TTFT, `-73%` P99 ITL)**.
 4. **`DeepSeek-V4.1-Flash-1214 / 1215` Day-0 Compatibility:** `1214 / 1215` shares the identical `config.json` with `1017`; keep `/dg_cache` and ALINPU `rtccache` additive (content-addressed by kernel signature & shape) so both `1017` and `1214/1215` hit caches out of the box without breaking other models.
 
+## 5. `r5` Additions — 1M-Context Prefill OOM Fix & `1214/1215` Track B `[32, 32]` FP8 Acceleration
+
+1. **Fix 3 — 1M-Context Sparse Prefill OOM Protection (`deep_select.py`, ON by default):**
+   - **Root cause:** `environ.py` defaults `SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=4096` (`4 GiB` BF16 tile), and PPU's `deep_select.py` `_fallback_fp32_scores` copied the entire tile to FP32 (`+8 GiB` = `12 GiB` peak scratch), triggering CUDA OOM at `~392K` prompt tokens under `--context-length 1048576` and `MEM_FRAC=0.80`.
+   - **Fix:** Row-chunk `_rank_fp32` and `_paged_fp32` in `deep_select.py` capped by `SGLANG_DEEPSELECT_FP32_CHUNK_MB` (default `256 MiB`) paired with `SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=512` in launch configs (`12 GiB → <= 768 MiB`, `16×` lower peak scratch).
+   - **Regression suite (`test_long_context_oom_regression.py`):** Verified `3/3` PASS on `8× Ali ZW-M890P` (`400,008` tok `15.88 s / 25,182 tok/s`, `800,015` tok `66.52 s / 12,026 tok/s`, and full **`1,027,066` tok `99.41 s / 10,332 tok/s`** — 100% needle recall, `0` OOM).
+2. **Fix 4 & 4B — Load-Time `[32, 32]` FP8 Acceleration (`fp8.py` + `dspark_draft_model.py`, opt-in via `SGLANG_PPU_BLOCK32_MODE=channelwise|bf16`, default `""`):**
+   - Official `DeepSeek-V4.1-Flash-1214` uses `[32, 32]` block-FP8 on 355 non-expert dense projections, which falls back to slow `BLOCK_SIZE_K=32` Triton GEMM on PPU.
+   - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for bit-exact lossless dequantization.)
+   - **Live `8× Ali ZW-M890P` Track B (`1214`) results:** `dial_c1` **`196.9 tok/s`** (`+18.5%` vs Track A), `dial_c16` **`1,489.9`**, `dial_c256` **`6,711.8` (Peak `16,915`)**, `long_209k` **`18,432 tok/s/card`** (`+49.1%` vs `1214` baseline), `gsp_c2048_o2048` **`24,641.5 sustained / 34,366 peak tok/s`** (`98.6× / 137.5×` vs `250` baseline, `accept_len=4.98`), with `0/100` `repro_057`, `16/16` decimal/MCP, and `2/2` parallel tool calls.
+3. **High-Performance `8× Ali ZW-M890P` Seed Catalog Templates:** Added `fp8-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash`) and `fp4-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash-1017`) pointing to `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`.
+

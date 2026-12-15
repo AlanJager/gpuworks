@@ -17,6 +17,7 @@ FIX_DIR = ROOT / "hggc" / "sglang-fixes"
 INSTALLER = FIX_DIR / "install_hggc_sglang_fixes.py"
 REPRO = FIX_DIR / "repro_057.py"
 BENCH_2K = FIX_DIR / "bench_2k_c8_regression.py"
+LONGCTX_TEST = FIX_DIR / "test_long_context_oom_regression.py"
 
 ENGRAM_R1 = """\
 import mmap
@@ -123,13 +124,79 @@ class LogitsProcessor:
         return hidden_states, hidden_states
 """
 
+DEEP_SELECT_HGGC = """\
+def _rank_fp32(input, topk, *, end, output_idx, output_idx_offset, idx_oob_fill_value):
+    warn_no_backend()
+    rows, width = input.shape
+    scores = input.float()
+    lens = (
+        end.reshape(-1).to(torch.int32)
+        if end is not None
+        else torch.full((rows,), width, dtype=torch.int32, device=input.device)
+    )
+    if lens.stride(0) != 1:
+        lens = lens.contiguous()
+    offsets = (
+        output_idx_offset.reshape(-1).to(torch.int32)
+        if output_idx_offset is not None
+        else torch.zeros(rows, dtype=torch.int32, device=input.device)
+    )
+    if offsets.stride(0) != 1:
+        offsets = offsets.contiguous()
+    out = (
+        output_idx
+        if output_idx is not None
+        else torch.empty((rows, topk), dtype=torch.int32, device=input.device)
+    )
+    topk_transform_ragged_v2(scores, lens, out_offsets=offsets, out_indices=out)
+    return None, out
+
+def _paged_fp32(input, topk, *, page_table, page_size, end, output_idx, idx_oob_fill_value):
+    rows, width = input.shape
+    topk_transform_paged(input.float(), lens, page_table, out, page_size)
+    return out
+"""
+
+DEEP_SELECT_SAIL = DEEP_SELECT_HGGC.replace("input.float()", "_fallback_fp32_scores(input)")
+
+FP8_HGGC = """\
+class Fp8LinearMethod:
+    def process_weights_after_loading_block_quant(self, layer):
+        if True:
+            if True:
+                layer._derived_weight_cache_error = (
+                    "Online weight updates are not supported while Hopper FP8 "
+                    "BF16 weight caches are active: captured CUDA graphs retain "
+                    "these derived weights. Restart with "
+                    "SGLANG_OPT_HOPPER_BLOCK_FP8_BF16=0 to allow online updates."
+                )
+        if self.block_fp8_as_mxfp8:
+            pass
+
+    def apply(self, layer, x, bias=None):
+        if self.block_quant:
+            if use_intel_amx_backend(layer):
+                return x
+            return x
+"""
+
+DSPARK_DRAFT = """\
+def commit_kv_proj_fused(*, main_x, wkv_linears, allow_strided_output=False):
+    num_stages = len(wkv_linears)
+    stacked = _stacked_wkv_weight(wkv_linears=wkv_linears)
+    return []
+"""
+
 
 class HggcSglangFixesTest(unittest.TestCase):
-    def _write_tree(self, root: Path, engram_src: str) -> None:
+    def _write_tree(self, root: Path, engram_src: str, deep_select_src: str = DEEP_SELECT_HGGC) -> None:
         files = {
             "srt/layers/engram.py": engram_src,
             "srt/models/deepseek_v4.py": DEEPSEEK_V4,
             "srt/layers/logits_processor.py": LOGITS_PROCESSOR,
+            "kernels/ops/attention/deep_select.py": deep_select_src,
+            "srt/layers/quantization/fp8.py": FP8_HGGC,
+            "kernels/ops/speculative/dspark/dspark_draft_model.py": DSPARK_DRAFT,
         }
         for rel, content in files.items():
             p = root / rel
@@ -175,10 +242,16 @@ class HggcSglangFixesTest(unittest.TestCase):
     def test_patches_per_node_variant(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
-            self._write_tree(root, ENGRAM_PER_NODE)
+            self._write_tree(root, ENGRAM_PER_NODE, deep_select_src=DEEP_SELECT_SAIL)
             self._run_installer(root)
             engram = (root / "srt/layers/engram.py").read_text(encoding="utf-8")
+            ds = (root / "kernels/ops/attention/deep_select.py").read_text(encoding="utf-8")
+            fp8 = (root / "srt/layers/quantization/fp8.py").read_text(encoding="utf-8")
+            dspark = (root / "kernels/ops/speculative/dspark/dspark_draft_model.py").read_text(encoding="utf-8")
             self.assertIn("is_shared=per_node", engram)
+            self.assertIn("SGLANG_DEEPSELECT_FP32_CHUNK_MB", ds)
+            self.assertIn("SGLANG_PPU_BLOCK32_MODE", fp8)
+            self.assertIn("_ppu_block32_is_cw", dspark)
 
     def test_allow_missing_skips_older_sglang_cleanly(self):
         with tempfile.TemporaryDirectory() as d:
@@ -230,7 +303,7 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertEqual(other.read_text(encoding="utf-8"), '{"sentinel": true}')
 
     def test_python36_compatibility(self):
-        for script in (INSTALLER, REPRO, BENCH_2K):
+        for script in (INSTALLER, REPRO, BENCH_2K, LONGCTX_TEST):
             src = script.read_text(encoding="utf-8")
             tree = ast.parse(src, filename=str(script), feature_version=(3, 6))
             for node in ast.walk(tree):

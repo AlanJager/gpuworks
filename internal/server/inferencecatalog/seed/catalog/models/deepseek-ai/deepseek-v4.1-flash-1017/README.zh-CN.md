@@ -185,3 +185,15 @@ DSpark 也可以在 1M 上下文下启动，但要把 `--max-running-requests` �
 - **零缓存冷启 Prefill（4K–64K，`chunk=8192`）**：单路 4K / 8K / 16K / 32K / 64K 达 **2,295 / 2,631 / 2,779 / 2,845 / 2,782 tok/s**（相对 `chunk=4096` 提速 **+31%–+37%**，68K 首字耗时从 32.82 s 降至 **24.60 s**）；DP8 并发预填充 8K×8 达 **15,432 tok/s**（+19.9%）、16K×8 达 **17,264 tok/s**（+23.6%，零错误）；
 - DSPARK 平均接受长度 **4.25–5.05 tokens/step**；NIAH 4K–30K 冷启动 **5/5 一字不差**（`r3` + `chunk=8192` 复测数学 3/3 + 16K NIAH 全过），30K 同 rank 多轮热复用命中 **99.6%**（端到端耗时从 15,038 ms 降至 **643 ms**，提速 **23.4 倍**）；可执行 Python 代码测试 **3/3**、思考模式（`chat_template_kwargs.thinking=true`）与单/并行工具调用全部通过；
 - **容器运行时建议**：该权重体量（458.8 GiB + 189.1 GiB Engram 主机卸载）在 8 rank 并发加载分片时会放大无特权 `runveil`（PRoot ptrace）的系统调用开销，生产环境推荐使用标准 Docker 或 containerd 运行时（冷启动就绪约 8.5 分钟）。
+
+## 阿里 PPU ZW-M890P 高性能档（8 × 144 GiB，DP8+EP8 + DSPARK + L2 HiCache + 1M 上下文）
+
+`fp4-sglang-ppu-m890p-dp8-dspark-1m` 面向单机 8 × 144 GiB 阿里 PPU ZW-M890P（`sm_89`，推荐 ≥ 1 TiB 主机内存以承载 189 GiB Engram 表与 L2 DRAM HiCache），使用镜像 `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`。
+
+该模板采用 DP8+EP8 + DP-LM-Head + FlashMLA Mega + MXFP4 MegaMoE + DSPARK（`block_size=5`）+ L2 DRAM HiCache（`--hicache-ratio 1.0`），内置 v4 无损全词表 `lm_head` 同步（`0/300` Rank-4 异常、`16/16` 小数/MCP、`2/2` 并行工具调用）、28 个 ZW-M890P FP8 GEMM 调优配置，以及 1M 上下文稀疏预填充防 OOM 保护（`--mem-fraction-static 0.76`、`SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=512`、`SGLANG_DEEPSELECT_FP32_CHUNK_MB=256`）。
+
+实测于 8 × 阿里 ZW-M890P 144 GiB（驱动 `2.2.1`，1.5 TiB RAM，`DeepSeek-V4.1-Flash-1017-MXFP4-FP8`）：
+- **单路（`c=1`）**：**200.2–214.4 tok/s**（中位 TPOT `3.5 ms`）；**OASST 对话（`c=64`）**：**3,319.7 tok/s**（TPOT `13.3 ms`）；**`c=256`**：**6,429 tok/s**（峰值 13,237）；
+- **高并发极限（`c=2048, o=2048`）**：**24,921–25,226 tok/s 持续 / 33,650–34,075 tok/s 峰值**（相对 250 tok/s 基线约 100×）；
+- **L2 HiCache KV 前缀命中率扫描（`4K→256, c=256`）**：`0%` 命中 `2,879 输出 / 50,010 总` → `50%` 命中 `4,267 输出 / 74,040 总` → **`90%` 命中 `5,900 输出 / 102,510 总 tok/s`**（`2.05×`，TTFT `-62%`，P99 ITL `-73%`）；
+- **热启动与容量**：热启动约 `7.6–10.7 分钟`，单卡 HBM KV 容量 `2,413 万` tokens + L2 DRAM `2,413 万` tokens。

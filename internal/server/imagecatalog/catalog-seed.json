@@ -1,7 +1,7 @@
 {
   "schema_version": 7,
-  "catalog_version": "2026-12-12.2147de23",
-  "sha256": "e24702be7b864023232d5a101b7f64a3d157bd3c1a7abc589eb52d65009cc1a8",
+  "catalog_version": "2026-12-15.8e16f472",
+  "sha256": "b968f7e1313f50d6d89ba38fbaf9d132e41c2084ed9195946eb482d38c5e053d",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -271,16 +271,20 @@
             "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3",
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.13-r3"
           ],
-          "auto_select": "manual",
           "notes": "PPU 的 sglang 档。与 vllm 档同一 vanilla、同一 rootfs，只有 label 与引擎标识 不同，因此两档共享 base 的全部层（前提是 base 只压一次，见本线说明）。 r3 加 PPU 同机 PD 补丁（hggc/ppu-pd，pdmode sglang-ppu-ipc），只在 PD 的 环境变量打开时生效；r2 → r3 只多这一层，r2 的部署照常可用。\nrequires: engine, diffusion, overlays, ppu_pd"
         },
         {
-          "name": "hggc13.0-sglang0.5.23-r1",
-          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1",
+          "name": "hggc13.0-sglang0.5.23-r5",
+          "image_ref": "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5",
           "engine_version": "0.5.23",
           "framework_version": "13.0",
           "arch": "amd64",
-          "registry_digest": "sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3"
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5"
+          ],
+          "auto_select": "manual",
+          "notes": "T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 高性能与稳定性修复档（手动选用，面向 DeepSeek-V4.1-Flash / Qwen4 等大 MoE 模型）。内置 Engram shmem_alloc_page Host OOM 与多 DP posix_fadvise 锁竞争防护、 v4 无损全词表 lm_head 同步（消除 TP=8 Rank-4 放大导致的 ¾/½/¼ 与 MCP 非数字故障，覆盖 DSPARK TARGET_VERIFY）、 1M 上下文稀疏预填充 deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → \u003c=768 MiB）、 1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型）， 以及 28 个按 device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。\nrequires: engine, overlays"
         }
       ]
     },

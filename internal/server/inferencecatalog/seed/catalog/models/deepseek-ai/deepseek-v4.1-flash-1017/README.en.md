@@ -189,3 +189,15 @@ Measured on 2026-12-11 / 2026-12-12 (8 × Hygon BW1000 64 GiB, driver `6.3.31-V1
 - **Zero-cache cold Prefill (4K–64K, `chunk=8192`)**: single-stream reaches **2,295 / 2,631 / 2,779 / 2,845 / 2,782 tok/s** across 4K / 8K / 16K / 32K / 64K (**+31%–+37%** vs `chunk=4096`, cutting 68K TTFT from 32.82 s to **24.60 s**); concurrent DP8 prefill reaches **15,432 tok/s** (8K×8, +19.9%) and **17,264 tok/s** (16K×8, +23.6%, 0 errors).
 - DSPARK mean accept length **4.25–5.05 tokens/step**; NIAH 4K–30K cold **5/5 exact match** (math 3/3 + 16K NIAH re-verified on `r3` + `chunk=8192`) and 30K same-rank hot reuse **99.6% cached** (15,038 ms -> **643 ms**, **23.4x** speedup); executable Python code **3/3**, thinking mode (`chat_template_kwargs.thinking=true`), and single/parallel tool calling all verified.
 - **Container runtime note**: loading 458.8 GiB of safetensors shards plus 189.1 GiB of host Engram tables across 8 ranks saturates single-threaded PRoot ptrace under `runveil`; standard Docker or containerd is recommended for production (~8.5 min cold start).
+
+## Ali PPU ZW-M890P High-Performance (`8× 144 GiB`, DP8+EP8 + DSPARK + L2 HiCache + 1M Context)
+
+`fp4-sglang-ppu-m890p-dp8-dspark-1m` targets a single node with 8 × 144 GiB Ali PPU ZW-M890P (`sm_89`, >= 1 TiB host RAM recommended for 189 GiB host Engram tables + L2 DRAM HiCache) running `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`.
+
+It combines DP8+EP8 + DP-LM-Head + FlashMLA Mega + MXFP4 MegaMoE + DSPARK (`block_size=5`) + L2 DRAM HiCache (`--hicache-ratio 1.0`) with v4 lossless full-vocabulary `lm_head` sync (`0/300` Rank-4 fraction errors, `16/16` decimal/MCP, `2/2` parallel tool calls), 28 device-keyed ZW-M890P FP8 GEMM autotune configs, and 1M-context sparse prefill OOM protection (`--mem-fraction-static 0.76`, `SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=512`, `SGLANG_DEEPSELECT_FP32_CHUNK_MB=256`).
+
+Measured on 8 × Ali ZW-M890P 144 GiB (Driver `2.2.1`, 1.5 TiB RAM, `DeepSeek-V4.1-Flash-1017-MXFP4-FP8`):
+- **Single stream (`c=1`)**: **200.2–214.4 tok/s** (`3.5 ms` median TPOT); **OASST dialogue (`c=64`)**: **3,319.7 tok/s** (`13.3 ms` TPOT); **`c=256`**: **6,429 tok/s** (Peak 13,237).
+- **Peak concurrency (`c=2048, o=2048`)**: **24,921–25,226 tok/s sustained / 33,650–34,075 tok/s peak** (~100× vs 250 tok/s baseline).
+- **L2 HiCache KV prefix hit sweep (`4K→256, c=256`)**: `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s`** (`2.05×`, `-62%` TTFT, `-73%` P99 ITL).
+- **Warm boot**: `~7.6–10.7 min` (189 GiB Engram in 2 MiB HugePages, `24.13M` HBM + `24.13M` L2 DRAM KV token capacity per card).
