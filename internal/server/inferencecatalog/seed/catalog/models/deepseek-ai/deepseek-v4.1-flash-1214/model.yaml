@@ -384,22 +384,22 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # Eight T-Head PPU-ZW810E (96 GiB HBM3, SM 8.0) on one node with official
-# FP8+MXFP4 weights, 189 GiB Engram tables in host memory, load-time BF16 dense
+# FP8+MXFP4 weights on gpuworks-runner:hggc13.0-sglang0.5.23-r5, 189 GiB Engram
+# tables in host memory (auto-parallel registration), load-time BF16 dense
 # dequantization + MSE-clipped per-channel INT4 W4A8 MoE (PPU DeepGEMM
 # INT8xINT4, up to 225 TFLOPS), small-batch G=1 wo_a F.linear projection, and
-# DSpark (block size 5) with DSV4.1 graph-overlap and sparse-indexer tuning.
-# Capping --max-running-requests 64 matches the captured
-# --cuda-graph-max-bs-decode 64 ceiling so overload queues cleanly instead of
+# DSpark (block size 5) with DSV4.1 graph-overlap, mHC/prenorm/FlashMLA sparse
+# prefill fusions, and 1M sparse-indexer OOM guard.
+# Sparse 13-bucket decode CUDA Graphs up to --cuda-graph-max-bs-decode 256
+# matched with --max-running-requests 256 keep 10.27M pure-HBM KV tokens and
+# 9.39 GB/card free headroom while queueing up to C=2048 bursts cleanly without
 # falling back to eager decode.
 - name: w4a8-sglang-ppu-810e-tp8-dspark
   display_name_zh_cn: PPU 810E · 实时 W4A8 · 8 卡 · Engram 卸载 · DSPARK
   display_name_en: PPU 810E · Load-time W4A8 · 8 cards · Engram offload · DSPARK
   scenario: balanced
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
-  image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
-  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
   weights:
     quantization: fp4
     sources:
@@ -439,15 +439,35 @@ specs:
   - --speculative-dspark-block-size
   - '5'
   - --mem-fraction-static
-  - '0.80'
+  - '0.82'
   - --context-length
   - '262144'
   - --chunked-prefill-size
   - '8192'
   - --cuda-graph-max-bs-decode
+  - '256'
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '8'
+  - '16'
+  - '24'
+  - '32'
+  - '48'
   - '64'
+  - '96'
+  - '128'
+  - '192'
+  - '256'
   - --max-running-requests
-  - '64'
+  - '256'
+  - --tokenizer-worker-num
+  - '2'
+  - --detokenizer-worker-num
+  - '2'
+  - --stream-interval
+  - '16'
   - --reasoning-parser
   - auto
   - --tool-call-parser
@@ -477,7 +497,12 @@ specs:
     SGLANG_OPT_DSV41_TARGET_VERIFY_METADATA_GLUE: '1'
     SGLANG_OPT_DSV41_TARGET_METADATA_EARLY: '1'
     SGLANG_OPT_SKIP_GLUED_REPLAY_VIEW: '1'
-    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '2048'
+    SGLANG_OPT_FUSE_MHC_POST_PRE: '1'
+    SGLANG_OPT_DEEPGEMM_HC_PRENORM: '1'
+    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
+    SGLANG_ENABLE_MLP_SYNC_METADATA_FILL: '1'
+    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
+    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
     SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
     NCCL_IB_DISABLE: '1'
     SGLANG_LOGGING_CONFIG_PATH: ''
@@ -486,8 +511,8 @@ specs:
     resolver: |
       # Each PPU-ZW810E holds ~43.8 GB (~40.8 GiB) of backbone + DSpark weights
       # while the ~189 GiB Engram tables live in host memory. Reserve 64 GiB per
-      # card for startup weights, target/draft CUDA graphs, and baseline KV
-      # headroom inside the 0.80 mem-fraction-static ceiling (76.8 GiB on 96 GiB).
+      # card for startup weights, target/draft CUDA graphs (up to bs=256), and
+      # baseline KV headroom inside the 0.82 mem-fraction-static ceiling (78.7 GiB on 96 GiB).
       def resolve(gpu):
           if gpu.count != 8 or gpu.nnodes != 1:
               return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
@@ -502,16 +527,14 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # Native MXFP4 W4A16 on eight PPU-ZW810E cards with full 1M context and no
-# speculative decoding: 40.87 GB/card weights, 15.35M-token KV cache pool.
+# speculative decoding on gpuworks-runner:hggc13.0-sglang0.5.23-r5:
+# 40.87 GB/card weights, 15.35M-token KV cache pool, and 1M sparse-prefill OOM guard.
 - name: fp4-sglang-ppu-810e-tp8-1m
   display_name_zh_cn: PPU 810E · 原生 FP4 · 8 卡 · Engram 卸载 · 1M 上下文
   display_name_en: PPU 810E · Native FP4 · 8 cards · Engram offload · 1M context
   scenario: throughput
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
-  image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
-  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
   weights:
     quantization: fp4
     sources:
@@ -563,6 +586,9 @@ specs:
     GPUWORKS_PPU_SM80_W4A8_MOE: '0'
     SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE: '1'
     SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16: '1'
+    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
+    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
+    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
     SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
     NCCL_IB_DISABLE: '1'
     SGLANG_LOGGING_CONFIG_PATH: ''

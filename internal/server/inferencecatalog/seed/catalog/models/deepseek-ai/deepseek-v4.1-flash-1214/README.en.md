@@ -13,7 +13,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | Hygon BW1000 (64 GiB) × 8, single node | SGLang 0.5.23 (`dtk26.04-sglang0.5.23-r4`): W4A8 weights (`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`), 189 GiB Engram host offload, DP8+EP8 DeepEP/DeepGEMM + DSPARK block 5, 4 zero-extra-VRAM fused Triton kernels + pure single-stream graph folding, Radix prefix cache; see measurements below |
-| `w4a8-sglang-ppu-810e-tp8-dspark` | T-Head PPU-ZW810E (96 GB) × 8 | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r1`): loads the official FP8/FP4 weights directly, uses the bundled SM 8.0 asset to dequantize `[32,32]` MXFP8 dense layers to BF16, convert routed experts at load time via MSE-optimal per-channel clipping to INT4 W4A8 (PPU DeepGEMM INT8×INT4), and optimize small-batch `wo_a` projections, Engram in host memory, DSpark (block 5) + graph-overlap & sparse-indexer tuning (`--chunked-prefill-size 8192`), 256K context, ~16.23M KV tokens |
+| `w4a8-sglang-ppu-810e-tp8-dspark` | T-Head PPU-ZW810E (96 GB) × 8 | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r5`): loads the official FP8/FP4 weights directly, uses the bundled SM 8.0 asset to dequantize `[32,32]` MXFP8 dense layers to BF16, convert routed experts at load time via MSE-optimal per-channel clipping to INT4 W4A8 (PPU DeepGEMM INT8×INT4), and optimize small-batch `wo_a` projections, Engram in host memory (`auto` registration), DSpark (block 5) + graph-overlap & mHC/FlashMLA sparse-prefill fusions (`--chunked-prefill-size 8192`), 13-bucket sparse decode CUDA Graphs up to `bs=256`, 256K context, ~10.27M pure-HBM KV tokens |
 | `fp4-sglang-ppu-810e-tp8-1m` | T-Head PPU-ZW810E (96 GB) × 8 | Same image and official weights, keeps native MXFP4 W4A16 routed experts without speculative decoding, full 1M context, ~15.35M KV tokens |
 
 The recipes that keep Engram in host memory need at least ~200–256 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000; PPU recipes also request 256 GiB `/dev/shm` and `memlock_unlimited`). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
@@ -52,34 +52,34 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 - Thinking: SGLang does not think by default; send `chat_template_kwargs: {"thinking": true}` to turn it on, and the reasoning comes back in `reasoning_content`. vLLM thinks by default; `{"thinking": false}` turns it off, and the reasoning comes back in the `reasoning` field.
 - Tool calls: both engines use the DeepSeek-V4.1 tool parser. "What's the weather in Beijing and Shanghai right now?" returns two parallel calls in one response, and the model summarizes both results after they are filled in.
 
-## T-Head PPU-ZW810E measurements (2026-12-14)
+## T-Head PPU-ZW810E measurements (2026-12-15)
 
-Measured on 8 × PPU-ZW810E (96 GiB HBM3 each, single CPU socket ICN fabric, driver 1.6.1, official public `hggc13.0-sglang0.5.23-r1` runner) directly on the official `DeepSeek-V4.1-Flash-1214` checkpoint:
+Measured on 8 × PPU-ZW810E (96 GiB HBM3 each, single CPU socket ICN fabric, driver 1.6.1, unified `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5` runner) directly on the official `DeepSeek-V4.1-Flash-1214` checkpoint (warm startup ready in **6.18 min / 371 s** with `auto` Engram registration):
 
-**Decode, concurrency, and hot-cache workloads**
+**Decode, concurrency, and ultra-high concurrency workloads**
 
-| Workload | `fp4-sglang-ppu-810e-tp8-1m` (Native FP4, 1M) | `w4a8-sglang-ppu-810e-tp8-dspark` (Load-time W4A8 + DSpark) |
+| Workload | `fp4-sglang-ppu-810e-tp8-1m` (Native FP4, 1M) | `w4a8-sglang-ppu-810e-tp8-dspark` (Load-time W4A8 + DSpark, `bs=256`) |
 | --- | ---: | ---: |
-| Cold single-stream coding (1024 out) | 61.3 tok/s (TPOT 16.3 ms) | **182.4–199.8 tok/s (peak 219.6, TPOT 5.01 ms)** |
+| Cold single-stream coding (1024 out) | 61.3 tok/s (TPOT 16.3 ms) | **199.8–201.2 tok/s (TPOT 4.97 ms, peak 220.1 tok/s, TTFT 0.19 s)** |
 | Single-stream coding (thinking on) | 61.3 tok/s (TPOT 16.3 ms) | **173.8 tok/s (TPOT 5.75 ms)** |
 | Hot agent code edit (B=1 / B=8 / B=32) | — | **171.7 / 754.6 (TTFT 436 ms) / 1,542.8 tok/s (E2E 1,243.9 tok/s)** |
-| Real-text C=16 / C=32 (512 out) | 381.4 / 600.3 tok/s | **801.9 / 1,092.5 tok/s** (TTFT 0.59 / 1.02 s) |
-| Real-text C=64 (512 out) | — | **1,380–1,391 tok/s** (TTFT 1.42 s, TPOT 36.8 ms) |
+| Code generation C=16 / C=64 (512 out) | 381.4 / — tok/s | **1,091.9 (peak 1,394.2, TPOT 13.25 ms) / 1,839.9 tok/s (peak 2,360.7, TTFT 0.83 s)** |
+| High-concurrency C=256 (512 out) | — | **2,587.6 tok/s (peak 3,074.2, TTFT 2.92 s, 256/256 OK)** |
+| Ultra-high concurrency C=2048 (512 out, 1.05M tok) | — | **2,448.2 tok/s sustained (peak 3,090.7, 2048/2048 HTTP 200, 0 OOM)** |
 | Built-in OASST1 multi-turn (C=1 / 16 / 32 / 64, natural EOS) | — | **103.6 / 419.6 / 615.3 / 822.9 tok/s** (peak 1,019.8, C=64 TPOT P50 61.9 ms, 427/427 OK) |
-| Random 2048/512 · C=64 | 768.8 tok/s (3,196 total tok/s) | 731.0 tok/s (3,039 total tok/s) |
-| Accuracy & feature verification | Thinking, 3-city parallel tools, `carrots.jpeg` pass | **GSM8K-20 20/20 (100%)**, **NIAH 12/12 (1K–256K)**, non-greedy `temp=1.0` 16/16, thinking, parallel tools, vision pass |
+| Accuracy & feature verification | Thinking, 3-city parallel tools, `carrots.jpeg` pass | **GSM8K-20 20/20 (100%)**, **NIAH 1K–256K 100% pass**, non-greedy `temp=1.0` C=16 **32/32**, `2K c=8` `decimal_csv` / `mcp_numeric` 0 bad chars, thinking, parallel tools, vision pass |
 
-**Prefill and long-context workloads (`w4a8-sglang-ppu-810e-tp8-dspark`, 16.23M KV tokens, 0 OOM)**
+**Prefill and long-context workloads (`w4a8-sglang-ppu-810e-tp8-dspark`, 10.27M pure-HBM KV tokens + 9.39 GB/card headroom at `bs=256`, 0 OOM)**
 
 | Long-context / Prefill workload | Measured |
 | --- | ---: |
-| 1K–256K cold prefill + NIAH (12/12 100% pass) | 8K **1.09 s (7,672 tok/s)**; 32K **3.80 s (8,827 tok/s)**; 64K **7.57 s (8,870 tok/s)** |
-| 128K / 256K cold prefill & decode | 128K **16.04 s (8,413 tok/s, decode 160.1 tok/s)**; 256K **32.36 s (7,954 tok/s, cold decode 150.6 / hot decode 169.2 tok/s)** |
+| 32K / 64K cold prefill + NIAH (100% pass) | 32K **3.27 s (9,811.3 tok/s, decode 194.1 tok/s)**; 64K **6.33 s (10,116.9 tok/s, decode 196.1 tok/s)** |
+| 128K / 245K cold prefill + NIAH (100% pass) | 128K **13.20 s (9,704.4 tok/s, decode 193.8 tok/s)**; 245K **27.05 s (8,967.0 tok/s, decode 183.8 tok/s)** |
 | Concurrent cold prefill (`8K×16` / `16K×8`) | **6,894 tok/s** / **8,377 tok/s** |
 | 5×5 long-context × concurrency matrix (1K–128K × B=1–32, 25/25 pass) | 128K retention **95.4%–104.4%**; **128K B=32** stream agg **1,045.9 tok/s** (E2E **709.5 tok/s**, **99.9%** prefix cache hit) |
 | `fp4-sglang-ppu-810e-tp8-1m` 29.6K / 98.7K TTFT | 7.72 s / **9.20 s (10,732 tok/s)** |
 
-- Both PPU-ZW810E recipes set `--max-running-requests 64` to match `--cuda-graph-max-bs-decode 64`, avoiding eager-mode fallback under heavy concurrency.
+- `w4a8-sglang-ppu-810e-tp8-dspark` sets `--max-running-requests 256` to match its 13-bucket sparse `--cuda-graph-bs-decode` ceiling (`256`), queueing overload bursts up to `C=2048` cleanly without falling back to eager decode.
 - Place all 8 cards within a single CPU socket's ICN domain when deploying on 16-card hosts.
 
 ## T-Head PPU ZW-M890P (8 × 144 GiB · TP8+CP8 Low-TTFT & DP8 High-Throughput)
