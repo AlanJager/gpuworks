@@ -35,6 +35,8 @@ Before committing, also run `go test -race` for relevant packages, perform compi
 `make vet` and `git diff --check`. Only ordinary tests may use `t.Skip` when external capabilities are unavailable;
 with `GPUWORKS_TEST_STRICT=1`, missing critical dependencies must cause a failure.
 
+A case of the default suite that holds a wall-clock budget has that budget set for a build without the race detector. The race detector's instrumentation slows the same code several times over, up to tens of times, so a build with `-race` checks only results and structure (row counts, write counts, caps) and writes the time to the log without comparing it to the budget (unless the case sets a budget of its own for race builds, which is checked as usual); a package tells the two builds apart with a constant behind a pair of `race` / `!race` build tags. Without `-race` the budget applies as before and is not raised for this.
+
 Three kinds of request of a server started by `internal/testenv` stay on the machine: the distribution channel (update checks, notices, catalog updates), the
 usage report of the user experience improvement program and the community image browser all go through the harness's own transport
 (`testenv.Outside`, injected as `app.Config.OutsideTransport`); what else the server may ask outside (model metadata, the benchmark executor and so on) does not go through it. It serves, in process and the way an object store's public endpoint does, a
@@ -567,7 +569,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: cf050f579f9e11e63a486c32979a02668bea0ac21fb42e608532ae0ac54cee5b # Testing Guide -->
 
-<!-- translation-source-sha256: 645b708a2a61f7abb5d75613d90d9f832bfe2aee8e360d6e324f8dc7e2ceafe4 ## L1–L4 -->
+<!-- translation-source-sha256: 02f2b397c4ce4238efbf7a00be1cbd5c68ad66fda04c79f51a24ed57dc1e137d ## L1–L4 -->
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 

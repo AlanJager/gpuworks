@@ -35,6 +35,8 @@ make test-coverage-report
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。
 
+默认测试集里带墙钟时间预算的用例，预算按不带 race detector 的构建定。race detector 的插桩会把同一段代码放慢到数倍乃至数十倍，所以带 `-race` 的构建只检查结果和结构（行数、写入次数、上限），把用时写进日志，不拿它和预算比（用例为 race 构建另定了一份预算的除外，那份预算照常检查）；包里用一对 `race` / `!race` 构建标签的常量区分两种构建。不带 `-race` 时预算照常生效，不因此调高。
+
 `internal/testenv` 起的 server 有三类请求不出本机：发布通道（更新检查、公告、目录更新）、用户体验改进计划的上报和社区镜像浏览，都走
 harness 自己的传输（`testenv.Outside`，经 `app.Config.OutsideTransport` 注入）；server 其他会向外发的请求（模型元数据、评测执行器等）不经它。它在进程内按对象存储公开端点的样子提供一个用测试密钥
 签名的发布通道（`Env.Outside()` 可以往里发布目录）；发往其他任何主机的请求一律拒绝并记下地址，用例收尾时据此判失败。
