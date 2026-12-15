@@ -122,6 +122,12 @@ Residual risks (recorded as they are):
 
 Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREFLIGHT_FAILED`, 400). Its text says the upgrade was not run and the server keeps running, and gives the cause the new release printed. `gpuworks console-upgrade-protocol` answers 3.
 
+## Proposed amendment (2026-12-14) for importing one inference spec across channels
+
+- **Channels and permissions (decisions 4 and 5)** Members with `templates.read` can explicitly browse any known channel. Importing requires `templates.manage`. It saves the user spec, its dependencies and origin while preserving the installation channel and the official catalog.
+- **Checks (decision 6)** `auto_check_updates` controls automatic checks only. Explicit browsing is throttled independently per channel, sends no fleet report and leaves system update times and results unchanged. Import verifies the signature again. A changed digest requires renewed confirmation.
+- **Downloads (decision 6)** Viewing or copying links uses local metadata. The browser contacts the publisher only when a user opens a link.
+
 <!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
 
 <!-- translation-source-sha256: 4c311a14c6fc75216b276b75d161202938f8b6d5fc2244f1d8d200f272d6c489 ## Context -->
@@ -140,4 +146,6 @@ Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREF
 
 <!-- translation-source-sha256: 009d3431f96d5ecb82fde3c107d546a573de5bcb2c5fcfa1fc1ff7294c76a8c2 ## Supplement (2026-12-02): A Profile Without Sources Has No Online Channel -->
 
-<!-- translation-source-sha256: d24e345bda5723d7e53385824b084d56e2f999e947fcd38d96a4e9107992a805 ## Supplement (2026-12-09): A Console Upgrade Preflights the New Release's Start Before It Stops the Service -->
+<!-- translation-source-sha256: d1f8cefd78039cc572062cff960f04af0968e43a4e82a918164f467307eab2e7 ## Supplement (2026-12-09): A Console Upgrade Preflights the New Release's Start Before It Stops the Service -->
+
+<!-- translation-source-sha256: f0d7a25c2ceb77cbe18b03c35a639ea6d88b1e5ff37dc7f0fa933f86a972127b ## Proposed amendment (2026-12-14) for importing one inference spec across channels -->

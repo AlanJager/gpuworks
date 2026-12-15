@@ -320,7 +320,7 @@ callable 的命令行归模板，平台事实以模板变量给出
 
 [决策原文](0040-signed-multi-source-distribution.md) · 2026-10-11
 
-**状态** 已接受
+**状态** 已接受，2026-12-14 跨渠道导入修订提议中
 
 ## ADR 0041
 
@@ -1105,6 +1105,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 [决策原文](0143-multi-factor-sign-in.md) · 2026-12-13
 
 **状态** 已接受
+
+## ADR 0144
+
+推理档位按整体保存多机布局与 PD 策略
+
+[决策原文](0144-template-layout-storage.md) · 2026-12-14
+
+**状态** 提议中
 
 ## 编号沿革
 

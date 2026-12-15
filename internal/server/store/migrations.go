@@ -1432,6 +1432,19 @@ var migrations = []migration{
 	{Version: 316, Name: "node_host_system_uuid_index", Apply: addNodeHostSystemUUIDIndex},
 	{Version: 317, Name: "pushed_state_tenant_capacity", Apply: createTenantCapacityTable},
 	{Version: 319, Name: "mfa", Apply: addMFA},
+	{Version: 320, Name: "inference_spec_multi_node", Apply: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&InferenceSpecRow{}) || db.Migrator().HasColumn(&InferenceSpecRow{}, "MultiNode") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&InferenceSpecRow{}, "MultiNode")
+	}},
+	{Version: 321, Name: "inference_spec_pd_policy", Apply: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&InferenceSpecRow{}) || db.Migrator().HasColumn(&InferenceSpecRow{}, "PDPolicy") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&InferenceSpecRow{}, "PDPolicy")
+	}},
+	{Version: 322, Name: "inference_spec_catalog_origin", Apply: addInferenceSpecCatalogOrigin},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

@@ -218,6 +218,9 @@
     }
   },
   "detail": {
+    "builtinTemplateSource": "内置模板",
+    "savedTemplateSource": "用户模板",
+    "onlineOrigin": "{{model}} / {{spec}} · {{channel}} · {{version}}",
     "serviceOverview": "服务概览",
     "modelAndEngine": "模型与引擎",
     "configuredRuntime": "引擎 / 配置镜像",
@@ -1197,10 +1200,12 @@
     },
     "reason": {
       "not_running": "部署没有在运行，或没有运行中的实例。先启动它，再另存为模板。",
+      "topology_incomplete": "请等待所有节点上的实例就绪。PD 分离部署还需要 Prefill 和 Decode 两个角色都就绪。",
+      "role_shape_mismatch": "同一个 PD 角色的各个实例跨越的节点数不同，当前模板格式无法保存这种布局。",
       "distributed": "多机部署暂不支持另存为模板。",
       "pd": "PD 分离部署暂不支持另存为模板。",
       "no_gpu_facts": "运行中的实例没有绑定到具体的卡，不知道它是在哪种卡上测的。",
-      "template_assets": "源模板带随包文件，单个 YAML 装不下。请在模板编辑器里修改模板。",
+      "template_assets": "无法读取或校验部署使用的原始附件。请确认源模板包及附件仍然可用。",
       "components": "源模板使用了组件模型，单个 YAML 无法解析。请在模板编辑器里修改模板。",
       "weights_not_public": "当前权重来源不支持另存为模板。请使用已注册的本地模型，或 Hugging Face、ModelScope 仓库。",
       "revision_unpinned": "权重版本是分支名而不是 commit。把模型固定到一个 commit 后重新部署。",
@@ -1221,6 +1226,8 @@
     "rebuild": "重新生成",
     "yaml": "模板 YAML",
     "download": "下载 YAML",
+    "downloadPackage": "下载模板包",
+    "packaged": "此部署使用随包附件。下载和保存都包含附件，以下 YAML 仅供预览。",
     "copyEvidence": "复制测试记录",
     "evidenceCopied": "测试记录已复制",
     "save": "保存到目录",

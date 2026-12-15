@@ -235,6 +235,7 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/inference-templates/summary":             auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/weight-models":       auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/weight-source-probe": auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/export":              auth.ActionTemplatesManage,
 	"GET /api/v1/inference-templates/export/{digest}":     auth.ActionTemplatesManage,
 	"GET /api/v1/inference-templates/model/*":             auth.ActionTemplatesRead,
 	"GET /api/v1/inference-templates/yaml":                auth.ActionTemplatesRead,
@@ -245,6 +246,12 @@ var coreRouteActions = map[string]auth.Action{
 	"DELETE /api/v1/inference-templates/spec":             auth.ActionTemplatesManage,
 	"POST /api/v1/inference-templates/sync":               auth.ActionTemplatesManage,
 	"POST /api/v1/inference-templates/official":           auth.ActionTemplatesManage,
+
+	// Online catalogs.
+	"GET /api/v1/inference-templates/channels":                auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/channels/{channel}":      auth.ActionTemplatesRead,
+	"GET /api/v1/inference-templates/channels/{channel}/spec": auth.ActionTemplatesRead,
+	"POST /api/v1/inference-templates/channels/{channel}":     auth.ActionTemplatesManage,
 
 	// Deployments.
 	"GET /api/v1/deployments":                        auth.ActionDeploymentsRead,

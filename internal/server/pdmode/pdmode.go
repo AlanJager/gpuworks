@@ -335,6 +335,12 @@ func (m Mode) ConnectorRole(role string) string {
 	return m.ConnectorRoles[role]
 }
 
+// Policies are the gateway and engine failure choices carried by a saved PD template.
+type Policies struct {
+	Fallback      string `json:"fallback,omitempty" yaml:"fallback,omitempty"`
+	KVLoadFailure string `json:"kv_load_failure,omitempty" yaml:"kv_load_failure,omitempty"`
+}
+
 // Fallbacks lists the gateway fallbacks the mode allows, its default first:
 // a mode whose decoder serves alone may fall back to it, any mode may fail.
 func (m Mode) Fallbacks() []string {
