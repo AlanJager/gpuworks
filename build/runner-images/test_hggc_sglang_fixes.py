@@ -5,6 +5,7 @@ Runs without PyTorch or PPU hardware, following build/runner-images test convent
 
 import ast
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -197,6 +198,21 @@ class HggcSglangFixesTest(unittest.TestCase):
             parsed = json.loads(cfg.read_text(encoding="utf-8"))
             self.assertIsInstance(parsed, dict)
             self.assertGreater(len(parsed), 0)
+            bm = re.search(r"block_shape=\[(\d+),\s*(\d+)\]", cfg.name)
+            if bm:
+                group_k = int(bm.group(2))
+                for m_key, params in parsed.items():
+                    bk = int(params["BLOCK_SIZE_K"])
+                    self.assertLessEqual(
+                        bk,
+                        group_k,
+                        f"{cfg.name} M={m_key}: BLOCK_SIZE_K={bk} > group_k={group_k} corrupts _w8a8_block_fp8_matmul scale stepping",
+                    )
+                    self.assertEqual(
+                        group_k % bk,
+                        0,
+                        f"{cfg.name} M={m_key}: group_k={group_k} not divisible by BLOCK_SIZE_K={bk}",
+                    )
 
         with tempfile.TemporaryDirectory() as d:
             root = Path(d)
