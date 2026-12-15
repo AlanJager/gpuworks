@@ -744,7 +744,7 @@ In a control-plane cluster a key file the database references becomes a requirem
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) proposed
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented
 
 ## ADR 0096
 
@@ -836,11 +836,11 @@ In a control-plane cluster a member that does not lead, observes a leader, and h
 
 ## ADR 0107
 
-Commands that open the main database outside serve (`migrate`, `reset-password`, the `plugin` subcommands, extra commands, the uninstall checklist) open it with the backend the build serves (`app.ServingBackend`): a replicated database only as an existing single member, never a new one, refused while the server runs, and with root dropping only the database process to the database's owner; `store.OpenWith` never creates a SQLite file beside a replicated database; three reason codes for the uninstall checklist
+Commands that open the main database outside serve (`migrate`, `reset-password`, the `plugin` subcommands, extra commands, the uninstall checklist) open it with the backend the build serves (`app.ServingBackend`): a replicated database only as an existing single member, never a new one, refused while the server runs, and with root dropping only the database process to the database's owner; `store.OpenWith` never creates a SQLite file beside a replicated database; a `server.database` the uninstall checklist cannot read always carries a reason code
 
 [Decision record](0107-maintenance-commands-open-the-served-backend.md) · 2026-12-02
 
-**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653)
+**Status** Proposed, implemented 2026-12-02; 2026-12-03 `support-bundle` opens with the serving backend too (GWKS-653); amended (2026-12-12): the SQLite checklist snapshot is retried within its 10-second limit when it meets a write (up to 5 times), every `unknown` of `server.database` carries a code, and the values go in the item's `params` (GWKS-1056)
 
 ## ADR 0108
 
@@ -888,7 +888,7 @@ Management API request bodies are decoded strictly through one entry point: an u
 
 [Decision record](0114-management-request-body-contract.md) · 2026-12-03
 
-**Status** Accepted, implemented; 2026-12-04 amendment (GWKS-720) not yet implemented
+**Status** Accepted, implemented
 
 ## ADR 0115
 
@@ -988,11 +988,11 @@ Businesses answered by the control plane alone (the model list and gateway authe
 
 ## ADR 0127
 
-A peer transfer (image or model) is held by the process or term that coordinates it, and being held is being alive; `updated_at` is no longer evidence of liveness (replacing "reuse it if it made progress within two minutes"); when the coordinator is gone, the server holding the target node's session takes it over (the leader in a cluster): images on reconnect, on the stall watch and on an operator's start, models when the term starts, when the routing tick sees an awaited node come back, and on an operator's start; a takeover does not stop the original transfer: it checks whether the result already arrived, then starts again from the original source at the original rate, keeps an image receiver only when its id equals the original transfer id, and resumes a model under the original id with a conditional write; a kept receiver is judged alive by its progress and, after a whole confirmation wait without progress, is stopped and ends with the new code `PEER_TRANSFER_INTERRUPTED`; a source that does not return within 1 minute ends it with the same code (image `failed`, model `download_required`), retryable; an ended term forgets all its runs and neither writes nor starts a transfer, and an image coordinator whose session epoch ended writes nothing either (GWKS-778, GWKS-779)
+A peer transfer (image or model) is held by the process or term that coordinates it, and being held is being alive; `updated_at` is no longer evidence of liveness (replacing "reuse it if it made progress within two minutes"); when the coordinator is gone, the server holding the target node's session takes it over (the leader in a cluster): images on reconnect, on the stall watch and on an operator's start, models when the term starts, when the routing tick sees an awaited node come back, and on an operator's start; a takeover does not stop the original transfer: it checks whether the result already arrived, then starts again from the original source at the original rate, keeps an image receiver only when its id equals the original transfer id, and resumes a model under the original id with a conditional write; a kept receiver is judged alive by its progress and, after a whole confirmation wait without progress, is stopped and ends with the new code `PEER_TRANSFER_INTERRUPTED`; a source that does not return within 1 minute ends it with the same code (image `failed`, model `download_required`), retryable; an ended term forgets all its runs and neither writes nor starts a transfer, and an image coordinator whose session epoch ended writes nothing either; the one exception is the conditional update that records a source's account of a failure of its own copy (decision 5, 2026-12-12 amendment, GWKS-1060), which ends with the server's session work (GWKS-778, GWKS-779)
 
 [Decision record](0127-peer-copy-ownership.md) · 2026-12-05
 
-**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented 2026-12-11
+**Status** Accepted (by the product owner on 2026-12-07; GWKS-778, GWKS-779), implemented; 2026-12-09 amendment to decision 5 (the other endings use other codes, GWKS-1016) implemented; 2026-12-10 amendment to decision 5 (failures the target node reports, and its refusals, carry codes too, GWKS-1048) proposed, implemented 2026-12-11; 2026-12-12 amendment to decisions 5 and 6 (a source that could not finish sending because of its own copy carries a code too, and the conditional update that records it is an exception to decision 6, GWKS-1060) proposed, implemented with the fix
 
 ## ADR 0128
 
@@ -1296,7 +1296,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: dd50a908b0c2406f5f3a5b36edcaa96022f7cd1241802f252074090f672b5a2d ## ADR 0095 -->
+<!-- translation-source-sha256: 8ec7823e1505104373623589424920d3c813ce511f6fdaad99940bf62f6c61ed ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
@@ -1320,7 +1320,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 2b126ce8d86453cc8fa75012b392a4a8a622e5c288a4b66a303ac4090cc95c0e ## ADR 0106 -->
 
-<!-- translation-source-sha256: 8121de19d05b29d05c8682deafdcef3dbbba0bc8363a2490406b90572877b1f5 ## ADR 0107 -->
+<!-- translation-source-sha256: 78eb543a708e350d382a4eefa9e1223d4bd6ab91097557ae58e843c78cb4e87b ## ADR 0107 -->
 
 <!-- translation-source-sha256: adfbb851eaaaceecce6fff5b2bd9172d88d92fc9648214749755684482fd4417 ## ADR 0108 -->
 
@@ -1332,7 +1332,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
 
-<!-- translation-source-sha256: 2ab6761042e26ae0349da50df8206c7353a7c959b0721ec2d60d7cc3789103a5 ## ADR 0114 -->
+<!-- translation-source-sha256: 512e8a7e64f9117cc24f9f6f66baa490b3e808566d58a774946f8c698499e172 ## ADR 0114 -->
 
 <!-- translation-source-sha256: 56d9667d04f643906be7a793831e30be0f755860d168a3e976142ead0253728a ## ADR 0115 -->
 
@@ -1358,7 +1358,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 091b601d6d51dd0e6f2fc7f62fc938f29b7efb3a6194db35de83dfa646765353 ## ADR 0126 -->
 
-<!-- translation-source-sha256: fd79985e79de1ba5fbd331e2ec82cf7032e4aa6a152a6952b8baa7174f65d1d1 ## ADR 0127 -->
+<!-- translation-source-sha256: 6f6bd9fc70353e71f051a8309329e324b070f80684702a349d0f9d98be70835d ## ADR 0127 -->
 
 <!-- translation-source-sha256: 23dc2dbb5c0130709308249369dab1c2bb203046bcdda281851789787073e289 ## ADR 0128 -->
 

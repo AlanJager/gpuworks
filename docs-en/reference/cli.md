@@ -209,13 +209,22 @@ gpuworks uninstall --dir /opt/gpuworks/server --purge --dry-run --json
 
 Before uninstalling, use `--dry-run --json` to inspect the `checklist`. Each item has a stable `id`, a `status`, a summary, evidence details, and a suggested action. Statuses are `pass`, `warn`, `blocked`, or `unknown`. Completing a preview does not mean that every check passed.
 
-When `server.database` is `unknown`, some items also carry a `code`. Scripts tell the reasons apart by it rather than by parsing the summary:
+When `server.database` is `unknown` it carries a `code`, some with `params` (a limit, a count), and the reason in `details`; scripts tell the reasons apart by the `code` rather than by parsing the summary. The text output writes the `code` in brackets after the item's id:
 
 | `code` | Meaning |
 |---|---|
 | `UNINSTALL_DATABASE_IN_USE` | The main database is replicated and a running server holds it. Run `gpuworks stop --dir <installation>` and uninstall again, or pass `--keep-resources` explicitly; `uninstall` does not stop the server to read the checklist |
 | `UNINSTALL_DATABASE_NEEDS_CLUSTER_RUNTIME` | The main database is replicated and the build being run cannot read it; run the installed `gpuworks`, built with the cluster runtime |
-| `UNINSTALL_DATABASE_NOT_READ` | The replicated database could not be read for another reason, given in `details` |
+| `UNINSTALL_DATABASE_CHANGING` | The main database is SQLite and every one of the `params.attempts` attempts to copy it met a write: a running server keeps writing to it. Run `gpuworks stop --dir <installation>` and uninstall again, or pass `--keep-resources` explicitly |
+| `UNINSTALL_DATABASE_ROLLBACK_JOURNAL` | A rollback journal lies beside the SQLite database (a write did not finish), so a copy of it would not be consistent. Let the write finish, or start and stop the server once, and try again |
+| `UNINSTALL_DATABASE_TOO_LARGE` | The SQLite database file itself (`params.size_mib`) is over the limit of the read-only snapshot (`params.limit_mib`). Stopping the server does not make it smaller: list the deployments, nodes and cloud accounts in the console or through the API first, then pass `--keep-resources` explicitly |
+| `UNINSTALL_DATABASE_WAL_TOO_LARGE` | The SQLite database's WAL file (`params.size_mib`) is over the limit of the read-only snapshot (`params.limit_mib`). Stop the server (which writes the WAL back into the database) and uninstall again |
+| `UNINSTALL_DATABASE_SNAPSHOT_TIMEOUT` | The SQLite database was not copied and read in the time allowed (`params.seconds` seconds). Try again when the host or its disk is less busy, or stop the server first |
+| `UNINSTALL_DATABASE_NOT_READ` | The main database could not be read for another reason (no such file, no read permission, a temporary directory that cannot be written, and so on), given in `details` |
+| `UNINSTALL_DATABASE_NOT_INSPECTED` | This uninstall had no way to read the main database, so its resources were not checked |
+| `UNINSTALL_DATABASE_NO_OBSERVATIONS` | Reading the main database returned no checklist item at all, which is not the same as no resources |
+
+The checklist of a SQLite database is read from a private copy; the database files of the installation are not touched. The snapshot's limits are 256 MiB for the database or the WAL file and 10 seconds in all. While the server is still running, a copy now and then meets one write (a heartbeat, a checkpoint): it is then taken again after a short pause, up to 5 times and all within those 10 seconds; only meeting a write every time is reported as `UNINSTALL_DATABASE_CHANGING`.
 
 The checklist distinguishes local services and autostart, listening ports, installation/data/backup/log paths and retained items, and deployment, instance, node, and cloud records in the database. Persisted records do not prove that remote processes stopped, GPUs were released, or cloud billing ended. By default, active workloads or unavailable critical resource evidence block uninstallation before services stop or files are deleted. `--yes` skips interaction, not resource checks. Resources are checked again after confirmation and before stopping the service.
 
@@ -704,7 +713,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
-<!-- translation-source-sha256: f59aea9ba0fb73d5c7aa3e7b0ec67c9c183cbaee100b9ad0a4e6a776cdefa42b ## gpuworks uninstall -->
+<!-- translation-source-sha256: f0463666dab9395a30709e6e7bca76932d1ae78d72d0be0eb0ec148ca132445b ## gpuworks uninstall -->
 
 <!-- translation-source-sha256: 79661a67f302a7a9b9e9329d2a0612cda8bd0b8f999fe7181b7c232ade5603a6 ## gpuworks stop -->
 

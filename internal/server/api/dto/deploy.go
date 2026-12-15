@@ -532,8 +532,7 @@ type DeployRequest struct {
 	// CPU and memory limits (ADR 0121). Absent on create inherits both; absent
 	// on an edit keeps what the deployment states.
 	ContainerResources *ContainerResourcesRequest `json:"container_resources,omitempty"`
-	// HealthCheck turns the server's health check of the deployment on or
-	// off; absent, it is on when the model serves chat or embeddings.
+	// HealthCheck defaults to on when the deployment has a supported operation.
 	HealthCheck *bool `json:"health_check,omitempty"`
 	// HealthCheckThresholdSec is how long a check waits for its reply,
 	// 1–600 seconds; 0 (or absent) is 60.

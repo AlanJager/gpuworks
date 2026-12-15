@@ -788,6 +788,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `instance_transitions.go` `requestRollingRestartTx`（c）：按 id 开始滚动重启。
 - `instance_transitions.go` `restartDeploymentNowTx`（c）：按 id 立即重启部署。
 - `instance_transitions.go` `transitionInstances`（c）：按部署改实例状态。
+- `kept_instances.go` `SharingInstancesKept`（c）：驻留仲裁每轮读共卡部署的实例，只重读版本变了的行；卡由所有租户共用，部署来自 `SharingDeployments`。
 - `kube_cluster_instance_ops.go` `KubeClusterInstancePorts`（c）：Kubernetes 集群的端口转发读它的节点上的实例。
 - `kube_cluster_instance_ops.go` `stopInstancesOnNodesTx`（c）：Kubernetes 节点离开时停掉它上面所有租户的实例。
 - `kube_cluster_instances.go` `KubeNodesWithInstances`（c）：删除 Kubernetes 集群前看它的节点上的实例。
@@ -1136,10 +1137,14 @@ grep -rnE '^[[:space:]]+go (a\.|func)' internal/server/api --include='*.go' | gr
 
 ```sh
 grep -rn 'json\.NewDecoder(' internal/server/api --include='*.go' | grep -v '_test\.go' \
-  | grep -v '^internal/server/api/request_body\.go:' | grep -c .
+  | grep -v '^internal/server/api/request_body\.go:' \
+  | grep -v '^internal/server/api/dto/request_fields\.go:' | grep -c .
 ```
 
-排除：`*_test.go`；`request_body.go`（helper 自身）。剩下的 4 处都不是逐字段读管理请求体：
+排除：`*_test.go`；`request_body.go` 与 `dto/request_fields.go`（helper 自身：GWKS-720 起，按路径报字段问题的严格读取
+搬到请求类型旁边的 `dto/request_fields.go`，`deployment` 用同一份读 `container_overrides`；`request_body.go` 仍是 handler
+的唯一入口。这是 helper 换了文件，不是多了一个手写解码器，限额不变。只点名这一个文件：`dto` 下别的文件，包括
+`request_fields_*.go`，写 `json.NewDecoder` 照常计数）。剩下的 4 处都不是逐字段读管理请求体：
 `benchmark_validation.go` 严格解码请求里已经读出的不透明 `dataset` / `search` 文档；
 `cluster_enrollment.go` 两处是集群注册监听器的证书请求（先读出一个值、再严格解码，错误统一回
 `CLUSTER_REQUEST_INVALID`）；`server_versions.go` 读升级选择，自带键白名单。目标保持不升；

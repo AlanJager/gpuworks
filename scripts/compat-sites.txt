@@ -19,6 +19,10 @@ internal/server/hub/rpc_remote_error.go storageFilesLegacyPrefix
 internal/server/hub/rpc_remote_error.go legacyRPCError
 internal/server/hub/rpc_remote_error.go legacyUpgradeStatusCode
 
+# The server reads a peer copy's failure report from agents that predate
+# coded target reports (ADR 0127 decision 5).
+internal/server/store/peer_transfer_owner.go uncodedPeerFailureReportCode
+
 # Benchmarks on agents without a configurable request timeout.
 internal/server/api/benchmark_load.go legacyAgentRequestTimeout
 

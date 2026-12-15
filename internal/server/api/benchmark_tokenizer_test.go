@@ -487,7 +487,7 @@ func TestCreateBenchmarkTokenizerSourceContract(t *testing.T) {
 	// finished before the next create can be admitted.
 	settle := func(t *testing.T) {
 		t.Helper()
-		runs, err := f.admission.store.InTenant(store.DefaultTenantID).ListBenchmarkRuns()
+		runs, _, err := f.admission.store.InTenant(store.DefaultTenantID).BenchmarkRunPage(store.BenchmarkRunFilter{}, 0, 200)
 		if err != nil {
 			t.Fatal(err)
 		}

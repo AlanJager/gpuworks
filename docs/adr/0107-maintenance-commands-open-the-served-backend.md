@@ -3,6 +3,7 @@
 日期：2026-12-02 · 状态：提议中，2026-12-02 已实施（GWKS-603、GWKS-604；落实 [ADR 0093](0093-install-steps-with-the-service-stopped.md)「后果」第 1 条；与 [ADR 0080](0080-cluster-engine-behind-a-runtime-seam.md) 的方向一致）。
 
 - 2026-12-03（GWKS-653）：`support-bundle` 也按服务后端打开主库。
+- 2026-12-12（GWKS-1056）：SQLite 主库的清单快照碰上写入时在上限内重试，`server.database` 的每种 `unknown` 都带码和参数，见决策之后的 2026-12-12 修订。
 
 ## 背景
 
@@ -64,6 +65,22 @@
 8. **`plugin compat` 不再把读不到当作通过。** 按服务后端读版本标记；社区构建遇到副本库目录时以 `ReplicatedDatabaseError` 拒绝。本 ADR 之前的旧二进制仍会报「兼容」，所以在副本库上降级前，`compat` 要用含本 ADR 的版本执行（命令行参考写明）。
 
 9. **安装匹配按数据目录。** 维护命令认作某个安装、套用它的权限策略，按 `--db` 所在的数据目录匹配，不看 `gpuworks.db` 这个文件在不在。
+
+## 修订（2026-12-12）：SQLite 主库的清单在上限内重试，读不出来时同样带码
+
+决策 6 写的「SQLite：不变」沿用了当时的实现：清单读一份私有副本，复制后再读一遍比对，不一致就放弃；所有失败折成一条不带 `code` 的 `unknown`。单机 server 还在运行时，这一次比对之间落进一次写入（心跳、checkpoint）就会让 `uninstall --purge` 被拒，重跑又能过（GWKS-1056）；用户和脚本也分不清是库在变、有回滚日志、超出上限还是文件读不了，这与决策 6 自己说的「`--json` 的脚本不该靠解析文字区分」和 ADR 0067 决策 1 不符。
+
+1. **比对不一致时重新复制。** 最多 5 次，两次之间等 0.2 秒起、逐次加倍（合计 3 秒），全部在清单原有的 10 秒上限之内；到了上限就停，不等完。每次都不一致才判 `unknown`。其他失败（回滚日志、超出大小上限、读不了文件）不重试：等也不会变。副本库的读法不变。
+2. **`server.database` 的 `unknown` 都带码**，原因写进 `details`，文案要用的数值（次数、上限）放进检查项新增的 `params`，不写死在 en/zh 文案里；文本输出把码写在检查项 id 后面：
+   - `UNINSTALL_DATABASE_CHANGING`：每次复制都碰上写入（`attempts`）；
+   - `UNINSTALL_DATABASE_ROLLBACK_JOURNAL`：库旁有回滚日志；
+   - `UNINSTALL_DATABASE_TOO_LARGE`：主库文件本身超过快照的大小上限（`size_mib`、`limit_mib`），停服不会变小，建议是另行列出资源后带 `--keep-resources`；
+   - `UNINSTALL_DATABASE_WAL_TOO_LARGE`：WAL 超过上限（同样的参数），建议是先停服；
+   - `UNINSTALL_DATABASE_SNAPSHOT_TIMEOUT`：没能在允许的时间内完成（`seconds`，清单自己的上限，或调用方更短的期限）；
+   - `UNINSTALL_DATABASE_NOT_READ`：其余读不了的情况。这个码原先只用于副本库，现在两种后端共用，文案不再写「副本库」；
+   - `UNINSTALL_DATABASE_NOT_INSPECTED`、`UNINSTALL_DATABASE_NO_OBSERVATIONS`：卸载没有读主库的途径，或读了却没有返回任何检查项（原先这两种也不带码）。
+   决策 6 列的三个码、决策 7 说的「清单的三个原因码」随之是这十个；每个码带哪些参数由 `messages.UninstallDatabaseCodes` 列出，覆盖测试检查文案只插这些参数、并且都用上。
+3. 一份变化中的库仍然绝不当作清单：重试之后读到的是最后一次复制、且比对一致的那份。`uninstall` 仍不为了读清单而停服。
 
 ## 扩展等级
 

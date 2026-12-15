@@ -82,6 +82,10 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 		return err
 	}
 	deployment.insts = insts
+	for _, inst := range insts {
+		// What a refusal later in the pass is compared with (placedSince).
+		c.pool.notePlaced(dep.ID, inst.CreatedAt)
+	}
 	if waiting, err := c.settleRetiring(ctx, dep, insts); err != nil || waiting {
 		return err
 	}

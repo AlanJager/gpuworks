@@ -4,6 +4,7 @@
 
 - 2026-12-09 修订决策 5：其余结局用别的码，不再不带码（GWKS-1016），产品负责人选定，已实施。
 - 2026-12-10 修订决策 5：目标节点上报的失败与它的拒绝同样带码（GWKS-1048），提议中，2026-12-11 已实施。
+- 2026-12-12 修订决策 5 与决策 6：源节点因自己的副本没能发完时同样带码，直连发送不论先到后到都以源的说法结束；为此做的条件更新是决策 6 的例外（GWKS-1060），提议中，随修复实施。
 
 ## 背景
 
@@ -37,11 +38,15 @@
    - `PEER_SOURCE_DISCONNECTED` 与 `PEER_SOURCE_UNAVAILABLE` 以源有没有开始发送为界：传输开始后源节点与协调它的 server 的会话结束，是前者；源在选定或开始之前已经离线、没有完整副本、与目标没有存储同步网络，或在中继忙的两次尝试之间不见了，是后者。接手时源不在线仍记 `PEER_TRANSFER_INTERRUPTED`；两次尝试之间目标节点离线，目标的行记 `NODE_OFFLINE`。
    - server 写下的每一种节点间传输结局都带码，英文原文只作 fallback（[ADR 0067](0067-runtime-outcomes-as-codes.md)）；意料之外的失败记兜底码 `PEER_TRANSFER_FAILED`，英文原文就是它的原因。
    - 目标节点上报的失败与它 listen 时的拒绝同样带码（2026-12-10 修订）。这些码由 agent 与 server 共用，定义在 `internal/proto`，目标在出事的地方分类：`PEER_RECEIVE_INTERRUPTED`（归档没有完整到达：连接断开或提前结束，或接收端在源连上之前过期）、`PEER_TARGET_DISK_FULL`（目标空间不够）、`PEER_COPY_INVALID`（收到的归档解不开，或收完的模型目录校验不过）、`PEER_TARGET_STORAGE_UNAVAILABLE`（目标存储没就绪、没挂载或不应答）、`PEER_TARGET_UNSUPPORTED`（目标运行时不能载入镜像归档）、`PEER_ARCHIVE_TOO_LARGE`（超过节点间传输的大小上限）、`IMAGE_ARCHIVE_LOAD_FAILED`（镜像归档到了，载入失败），其余是 `PEER_TRANSFER_FAILED`。server 记下目标给的码，节点的原文是它的原因。
-   - 码的先后：server 的兜底码 `PEER_TRANSFER_FAILED` 与 `PEER_TARGET_UNCONFIRMED` 表示 server 不知道原因，先到后到都让位于目标的码；server 知道原因的码（如 `PEER_SOURCE_DISCONNECTED`、取消、中继忙）仍是结局。不带码的失败上报来自更早的 agent，记 `PEER_TRANSFER_FAILED`（兼容代码，[ADR 0122](0122-compat-code-support-window.md)）。源节点发送中途读源副本失败还不带码，另行处理。
+   - 码的先后：server 的兜底码 `PEER_TRANSFER_FAILED` 与 `PEER_TARGET_UNCONFIRMED` 表示 server 不知道原因，先到后到都让位于目标的码；server 知道原因的码（如 `PEER_SOURCE_DISCONNECTED`、取消、中继忙）仍是结局。不带码的失败上报来自更早的 agent，记 `PEER_TRANSFER_FAILED`（兼容代码，[ADR 0122](0122-compat-code-support-window.md)）。
+   - 源节点的发送以拒绝结束时同样带码（2026-12-12 修订；原文是「源节点发送中途读源副本失败还不带码，另行处理」）。原因出在源自己的副本上时由源在出事的地方分类，按文件系统与运行时返回的错误区分，不看文本：被要求发送时没有完整副本（模型目录不在或没下完、运行时里没有这个镜像、运行时不能保存镜像），记 `PEER_SOURCE_UNAVAILABLE`；副本在但读不出（发送前的检查读失败，或发送开始后文件缺失、读错误、镜像保存失败），记新码 `PEER_SOURCE_READ_FAILED`，源的原文是它的原因。归档的写出失败或发送被停止，不算源副本的失败；源的其余拒绝记 `PEER_TRANSFER_FAILED`，原因仍由目标的上报给出。更早的 agent 的发送拒绝不带码，仍记 `PEER_TRANSFER_FAILED`。
+   - 源的说法与目标的上报：只有源的拒绝里带的码才算源的说法，server 自己判定的 `PEER_SOURCE_UNAVAILABLE` 不改已经结束的行。目标对同一次尝试只报得出 `PEER_RECEIVE_INTERRUPTED`、兜底码或不带码时，直连发送不论哪一方先到，行都记源的码和原因，状态也相同（模型 `download_required`，镜像 `failed`）。目标也报出自己知道的原因时，两个原因没有哪个更真：码和原因是 server 先处理到的那一方的，源的码不替换目标的原因；这时模型行的状态取决于由哪条路结束它，复制自己的结局写入时是 `download_required`，复制已被取消时仍是 `failed`。
+   - 模型的目标上报先到时，协调者照旧立即取消这次复制，不等待也不多记状态。源的说法由持有源节点会话的 server 用一条条件更新记下：只改同一次尝试、目标已报失败且没有自己原因的行，改成 `download_required` 加源的码和原因，条件都在这一条更新里判定，不读库。它在两处做：复制把源的拒绝交回时；取消之后再听源的应答一段有界的时间、应答是源对自己副本的拒绝时。取消之后的其他应答一律丢弃：不转中继，不把行改回等待，不确认迟到的成功。经中继的发送在取消之后不再听（不多占中继）：源的拒绝在中继的调用交回它时记下，取消时源还没应答的不记。自动选源的复制，源的拒绝先回到协调者时照旧改走公共下载；由这条条件更新结束时停在 `download_required`，不启动下载。
 
 6. **结束了的协调者什么都不写，也不再开始新的传输。**
    - 模型：任期结束时取消并忘掉本任期的全部传输，并记下本任期已结束；它留下的计时器不能让下一任期以同一 transfer id 续传的传输失败，运维的发起在任期结束之后同样登记不了。
    - 镜像：会话代际结束（例如 leader 让位）时传输被取消，协调者不写失败，留给下一个持有目标会话的 server 接手；运维的取消照旧写自己的结局。
+   - 例外（2026-12-12 修订）：决策 5 里记下源的说法的条件更新。任期在取消之后结束时它仍可能落下，但只落在同一次尝试、目标已报失败且没有自己原因的行上，把 `failed` 改成同样可重试的 `download_required`；下一任期不接手 `failed` 的行，新的尝试换了 transfer id，都不受影响。它算 server 的会话工作：停止会话工作之后不再写，正在写的那一条由停止等它做完。
 
 7. **新码 `PEER_TRANSFER_INTERRUPTED`**，en/zh 文案同一改动补齐，API 参考的镜像错误码表列出它。
 

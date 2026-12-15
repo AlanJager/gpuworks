@@ -237,6 +237,20 @@ func (a *Agent) Run(ctx context.Context) error {
 
 	// Start metrics/log background loops once the node identity is known.
 	var bgOnce sync.Once
+	// Run returns only once the background work that writes the state
+	// directory as the agent stops has finished (StartBackground), so that
+	// a stopped agent writes nothing more there. A Run that ends for another
+	// reason than its context leaves that work running, as before.
+	var bgMu sync.Mutex
+	var bgStopped <-chan struct{}
+	defer func() {
+		bgMu.Lock()
+		stopped := bgStopped
+		bgMu.Unlock()
+		if ctx.Err() != nil && !waitStopped(stopped, backgroundStopWait) {
+			a.log.Warn("agent stopped before its node log follower did; the node log position may not be saved", "waited", backgroundStopWait)
+		}
+	}()
 	ownerStateDir := a.cfg.StateDir
 	if abs, err := filepath.Abs(ownerStateDir); err == nil {
 		ownerStateDir = abs
@@ -252,7 +266,12 @@ func (a *Agent) Run(ctx context.Context) error {
 	startBG := func(uuid string) {
 		setOwner(uuid)
 		if uuid != "" {
-			bgOnce.Do(func() { node.StartBackground(ctx, uuid) })
+			bgOnce.Do(func() {
+				stopped := node.StartBackground(ctx, uuid)
+				bgMu.Lock()
+				bgStopped = stopped
+				bgMu.Unlock()
+			})
 		}
 	}
 	var nodeUUID string

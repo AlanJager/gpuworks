@@ -1,0 +1,74 @@
+# DeepSeek-V4.1-Flash-1214
+
+DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V4.1-Flash-1017](../deepseek-v4.1-flash-1017/README.zh-CN.md) 完全相同（`config.json` 一致）：748B 参数（552B 主干 + 196B Engram），1M 上下文，文本与图片输入，MIT 许可。相比 1017，1214 主要改进智能体编码与长程任务，支持并行工具调用，减少工具往返。官方推荐采样参数 `temperature=1.0`、`top_p=1.0`。
+
+权重为原始混合 FP8/FP4，48 个分片共 510.3 GB；Hugging Face（`8108c1f`）与 ModelScope（`71adb74`）两个来源大小一致，模板两者都写了。
+
+## 配方
+
+| 配方 | 硬件 | 说明 |
+| --- | --- | --- |
+| `fp4-vllm-nvidia-b300-tp2` | B300 × 2 | vLLM 0.34（`cuda13.0-vllm0.34.0-r1`）：TP2，Engram 表放主机内存（`--engram-config {"cpu_offload":true}`），FP8 KV，1M 上下文，最多 256 个并发序列；每卡约 141 GiB 权重，放置脚本声明每卡 166 GiB |
+| `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`（镜像 `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`）：上游 Blackwell 低延迟命令，EP4，DSpark 投机解码（block 5），1M 上下文 |
+| `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
+| `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
+| `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
+
+Engram 放主机内存的配方需要约 200 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
+
+## 实测（2026-12-14，平台评测）
+
+容器节点（RunPod / Vast，无 docker，udocker 运行时），server 与 agent 同机，评测从节点本机直连实例。tokenizer 用模型原版。长输入单路、输出自然结束；对话用内置 OASST 多轮数据；随机负载为 4K 随机输入、输出自然结束。每个点只跑平台允许的最少请求数，都是单次观测。全部请求成功（PRO 6000 的 128K 以上请求超出配方上下文，见下）。
+
+**长输入首 token 时间（单路）**
+
+| 配方 | 33.5K | 134K | 209.5K | TPOT |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 0.46 s | 1.87 s | **3.04 s** | 4.6 ms |
+| B300 × 4 · SGLang + DSpark | 1.13 s | 4.62 s | 7.28 s | 3.1 ms |
+| H200 × 4 · vLLM 0.34 | 0.93 s | 3.42 s | 5.57 s | 7.2 ms |
+| RTX PRO 6000 × 4 · SGLang | 2.5 s | 超出 128K 上下文 | 超出 128K 上下文 | 10.4 ms |
+
+**多轮对话（OASST）输出吞吐**
+
+| 配方 | 1 路 | 16 路 | 64 路 | 64 路 TPOT P50 |
+| --- | ---: | ---: | ---: | ---: |
+| B300 × 2 · vLLM 0.34 | 210 tok/s | 1,571 tok/s | **3,360 tok/s** | 17.0 ms |
+| B300 × 4 · SGLang + DSpark | **294 tok/s** | 1,570 tok/s | 2,889 tok/s | 19.8 ms |
+| H200 × 4 · vLLM 0.34 | 137 tok/s | 1,174 tok/s | 2,756 tok/s | 20.7 ms |
+| RTX PRO 6000 × 4 · SGLang（两对 PIX） | 90 tok/s | 494 tok/s | 1,025 tok/s | 56.6 ms |
+
+**4K 随机输入，64 路**：B300 × 2 vLLM 总吞吐 35,257 tok/s，B300 × 4 SGLang 27,456 tok/s，H200 × 4 vLLM 23,333 tok/s。
+
+- KV 容量：B300 × 2 vLLM 5,124 万 token（1M 请求可并发 48.9 个）；B300 × 4 SGLang 4,768 万；H200 × 4 vLLM 1,363 万。
+- 启动到就绪：B300 × 4 SGLang 约 13 分钟，B300 × 2 vLLM 约 17 分钟，H200 × 4 vLLM 约 30 分钟（udocker 下编译较慢），PRO 6000 约 13 分钟。vLLM 配方把 `VLLM_ENGINE_READY_TIMEOUT_S` 设为 3600。
+- 选型：同样 Blackwell，vLLM 两卡的 prefill 和高并发吞吐都更好，SGLang 四卡的 DSpark 单路最快。Hopper 上用 vLLM。
+- RTX PRO 6000 的并发吞吐取决于卡间拓扑：上表来自 4 张卡两两挂在同一 PCIe 交换芯片下（`nvidia-smi topo -m` 显示 PIX）的机器；卡各自直连 CPU（NODE）或跨 CPU（SYS）的机器上，16 路只有约 190–220 tok/s。选机器时先看拓扑。
+
+## 功能
+
+- 思考：SGLang 默认不思考，请求带 `chat_template_kwargs: {"thinking": true}` 开启，思考内容在 `reasoning_content`；vLLM 默认思考，`{"thinking": false}` 关闭，思考内容在 `reasoning` 字段。
+- 工具调用：两个引擎都用 DeepSeek-V4.1 的工具解析器，「北京和上海现在天气怎么样？」一次返回两个并行调用，回填结果后正确汇总。
+
+## 注意
+
+- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
+- 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
+- vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
+
+## 海光 BW1000（8 卡 W4A8 + Engram 卸载 + DSPARK）
+
+`w4a8-sglang-hygon-bw-dp8-dspark` 面向单机 8 × 64 GiB 海光 BW1000（`gfx936`，全互联 HSW，主机内存建议 ≥ 384 GiB），使用已发布至 ModelScope 的 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`（492.60 GB / 458.77 GiB，其中 189.13 GiB Engram 表卸载至主机内存，每卡驻留 48.34 GiB 主干权重 + 1.68 GiB DSPARK 草稿权重）。镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4` 在 `r3` 基础上内置了 4 个零额外显存的定制 Triton 融合算子（BF16 extra-KV fold、`wo_a`/`lm_head`/`markov_head` INT8 投影、逆向 RoPE + INT8 量化融合、SwiGLU-clamp + INT8 量化融合）并配合纯单流 DSPARK 图折叠与 `--mem-fraction-static 0.87 --max-total-tokens 458752` 显存平衡配置（每卡稳定保留 2.0–2.2 GiB 空闲显存，整机 367 万 KV tokens）。
+
+实测于 2026-12-14（8 × 海光 BW1000 64 GiB，驱动 `6.3.31-V1.5.3.beta`，503 GiB 主机内存）：
+
+| 场景 | 指标 | 实测结果 | 相对 `r3` 基线 |
+| --- | --- | ---: | ---: |
+| 单流对话 / 代码 / 数学 / 长数学（256 输出，开思考） | 单路解码速度 | **79.7 / 103.3 / 107.0 / 111.9 tok/s** | +19.7% – +41.7% |
+| 16 并发 / 32 并发 / 64 并发（256 输出） | 聚合输出吞吐 | **1,132.4 / 1,695.5 / 2,570.2 tok/s** | +49.1% – +70.2% |
+| 64 并发稳态（512 输出） | 聚合吞吐 / 单用户解码 P50 / TTFT P99 | **2,750.5 tok/s** / 47.5 tok/s / 800.8 ms | **+31.5%** |
+| 冷启单路 Prefill（4K / 8K / 16K / 32K / 64K） | Prefill 速率 | **3,323 / 3,689 / 3,751 / 3,783 / 3,765 tok/s** | **+31.5% – +32.6%** |
+| 冷启并发 Prefill（8K×16 / 16K×8） | 聚合 Prefill 速率 | **21,909 / 21,886 tok/s**（0 错误） | **+24.6% – +28.8%** |
+
+- 精度与功能全部验证通过：GSM8K 前 100 题（32 并发，开思考，贪心）人工核对 **99/100（99.0%）**；NIAH 4K–30K 冷启动 **5/5 一字不差**，30K 热缓存命中 **99.52%**（TTFT 7,651 ms → **335.3 ms**，**22.8×**）；1214 并行工具调用 3/3、可执行 Python 3/3、推理思考 3/3 全部通过。
+- 容器运行时建议：8 卡并发加载 458.8 GiB 分片与 189.1 GiB Engram 表时，标准 Docker/containerd 运行时冷启动最快；无特权 `runveil` 运行时同样兼容，但权重加载时间会因 PRoot 系统调用开销略长。
