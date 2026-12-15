@@ -61,7 +61,7 @@ type Cause struct {
 	Device      int
 	NeededBytes int64
 	LimitBytes  int64
-	// RequestedBytes is the allocation size reported by the Ascend quota ledger.
+	// RequestedBytes is the allocation size reported by the Ascend or PPU quota ledger.
 	RequestedBytes int64
 
 	// NativeCode is the runtime diagnostic for a failed pinned host allocation.
@@ -104,10 +104,14 @@ func (c Cause) Fallback() string {
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
 	case CodeDGPUMemoryLimit:
+		text := "dGPU memory limit reached"
+		if c.Device >= 0 {
+			text += " on GPU " + strconv.Itoa(c.Device)
+		}
 		if c.LimitBytes > 0 && c.NeededBytes > c.LimitBytes && c.RequestedBytes > 0 && c.NeededBytes >= c.RequestedBytes {
 			shortfall := c.NeededBytes - c.LimitBytes
 			available := max(0, c.RequestedBytes-shortfall)
-			return "dGPU memory limit reached: requested " + allocationSize(c.RequestedBytes) +
+			return text + ": requested " + allocationSize(c.RequestedBytes) +
 				" with " + allocationSize(available) + " available under the " + allocationSize(c.LimitBytes) +
 				" quota (short by " + allocationSize(shortfall) + ")"
 		}
@@ -119,10 +123,6 @@ func (c Cause) Fallback() string {
 		}
 		if c.NeededBytes != c.LimitBytes && gib(c.NeededBytes) == gib(c.LimitBytes) {
 			decimals = 2
-		}
-		text := "dGPU memory limit reached"
-		if c.Device >= 0 {
-			text += " on GPU " + strconv.Itoa(c.Device)
 		}
 		if c.NeededBytes <= 0 {
 			return text + ": the engine could not get the memory it needs within its " + gib(c.LimitBytes) + " limit"
@@ -175,12 +175,15 @@ var signatures = []signature{
 		// would take the instance past its memory limit. HAMi-core (NVIDIA):
 		// "Device <cuda index> OOM <bytes it would hold> / <limit>". vCANN
 		// (Ascend): "Out of memory! Request:<bytes> B, accounted:<bytes held>
-		// B, quota:<limit> B.", which names no device. The engine's own report
+		// B, quota:<limit> B.", which names no device. PPU includes both the
+		// device ordinal and the exact ledger and request sizes. The engine's own report
 		// of the refusal is a generic error raised far from it (on Ascend an
 		// allocator error code), so without this the failure names a symptom,
 		// not the limit.
-		code:  CodeDGPUMemoryLimit,
-		match: regexp.MustCompile(`HAMI-core ERROR[^\n]*?Device (\d+) OOM (\d+) / (\d+)|\[vCANN_RT\][^\n]*?Out of memory! Request:(\d+) B, accounted:(\d+) B, quota:(\d+) B`),
+		code: CodeDGPUMemoryLimit,
+		match: regexp.MustCompile(`HAMI-core ERROR[^\n]*?Device (\d+) OOM (\d+) / (\d+)` +
+			`|\[vCANN_RT\][^\n]*?Out of memory! Request:(\d+) B, accounted:(\d+) B, quota:(\d+) B` +
+			`|\[vppu\] DENIED hgMem(?:Alloc\w*|Create) device=(\d+) request=(\d+) accounted=(\d+) quota=(\d+)`),
 		params: func(m []string, c *Cause) bool {
 			if m[1] != "" {
 				c.Device, _ = strconv.Atoi(m[1])
@@ -188,13 +191,23 @@ var signatures = []signature{
 				c.LimitBytes, _ = strconv.ParseInt(m[3], 10, 64)
 				return true
 			}
-			request, requestErr := strconv.ParseInt(m[4], 10, 64)
-			accounted, accountedErr := strconv.ParseInt(m[5], 10, 64)
-			quota, quotaErr := strconv.ParseInt(m[6], 10, 64)
+			device := DeviceUnknown
+			sizes := m[4:7]
+			if m[7] != "" {
+				var err error
+				device, err = strconv.Atoi(m[7])
+				if err != nil {
+					return false
+				}
+				sizes = m[8:11]
+			}
+			request, requestErr := strconv.ParseInt(sizes[0], 10, 64)
+			accounted, accountedErr := strconv.ParseInt(sizes[1], 10, 64)
+			quota, quotaErr := strconv.ParseInt(sizes[2], 10, 64)
 			if requestErr != nil || accountedErr != nil || quotaErr != nil || request == 0 || quota == 0 || accounted > math.MaxInt64-request {
 				return false
 			}
-			c.Device = DeviceUnknown
+			c.Device = device
 			c.RequestedBytes = request
 			c.NeededBytes = accounted + request
 			c.LimitBytes = quota

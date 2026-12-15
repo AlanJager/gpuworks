@@ -142,7 +142,7 @@ func (e *Engine) deadEngineFailure(ctx context.Context, spec proto.InstanceDesir
 	if stopped {
 		// A stopped container keeps its OOM flag, so exitedFailure tells an
 		// OOM kill from another exit.
-		return e.exitedFailure(ctx, name, st, spec.VRAMLimitBytes, phase,
+		return e.exitedFailure(ctx, name, st, spec, phase,
 			fmt.Sprintf("container OOM-killed during the %s (code %d)", what, st.ExitCode),
 			fmt.Sprintf("container exited during the %s (code %d)", what, st.ExitCode))
 	}

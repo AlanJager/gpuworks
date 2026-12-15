@@ -30,6 +30,10 @@ The image catalog declares that `cann9.2-910b-vllm0.32.0rc1-r1` does not support
 
 Instances already running continue to serve after the catalog update. A restart, recovery, scale-out, or edit that needs a new instance fails with `DGPU_QUOTA_IMAGE_UNSUPPORTED` if the image and quota still apply. Choose another image or disable the quota before creating new instances. The same image remains available for full-device deployments.
 
+On a PPU, `GPU 0` in the container log refers to the first device visible inside that container. When troubleshooting memory errors, check the device UUID against the host PPU index assigned to the instance. The numeric suffix of the device file can also differ from the host index.
+
+With HGGC 13, check both the probe result and the total in the vLLM startup log entry `Free memory on device`. For example, a worker assigned an 8 GiB slice of a 96 GiB card should see 8 GiB in total. If it still sees the entire card, upgrade the compute node agent and recreate the instance so that new processes load the updated slicing library.
+
 ## Quota Changes: Immediate on the Platform, Engine-Dependent in Use
 
 HAMi reads the current limit from the instance's shared area on every allocation and every query for total GPU memory. Platform quota changes therefore take effect immediately: the instance's desired state and scheduling accounting
@@ -55,7 +59,7 @@ If one is specified, only that backend can be used. Automatic placement does not
 With automatic placement, the deployment form determines whether dGPU can be enabled from the backends available on candidate nodes, not from the node chosen by the scheduler:
 when every GPU already has an instance, full GPU deployment cannot find a node, which is exactly when partitioning is needed most.
 
-<!-- translation-source-sha256: 7c6914f2a3fcb5ce8498f1b266213ee57f56976a22770e81d0799dfc6914c446 # What dGPU Is and Is Not -->
+<!-- translation-source-sha256: d3f7141d94bc3e9540b25272ab43dcd0877bee0317bd5a7ac65f418055cc06cb # What dGPU Is and Is Not -->
 
 <!-- translation-source-sha256: 543be05d41f0c90eb1a9a4a2f57ddeac69a700a145fdaccd7a69bb56a34eac9d ## Quota Changes: Immediate on the Platform, Engine-Dependent in Use -->
 
