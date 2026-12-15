@@ -7,7 +7,7 @@
 - You can change console settings as an administrator.
 - You have an inference deployment that accepts requests and know its service name (`served_name`), and you have created an inference service token. See [Create an Inference Token and Send Requests](../tutorials/getting-started.md) in the getting-started tutorial.
 - Prepare an endpoint that accepts OTLP/HTTP (an OpenTelemetry Collector or a tracing backend that supports the protocol). The server must be able to reach its OTLP/HTTP port (4318 by default). If you export only gateway traces, nodes do not need to reach it. If you do not yet have an endpoint, start a trial instance as described in section 1.
-- Endpoints on ordinary private networks or the server's local loopback addresses need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the target host under **Settings → Security & access → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [Outbound Access Configuration](../reference/configuration.md#server-配置文件-serveryaml).
+- Endpoints on ordinary private networks or the server's local loopback addresses need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the target host under **Settings → Network & security → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [Outbound Access Configuration](../reference/configuration.md#server-配置文件-serveryaml).
 
 **What you get**: For every forwarded `/v1` or Playground request, the gateway sends a span after the request ends. It includes the model, caller, deployment and replica; input, output, cache-hit and reasoning tokens; sampling parameters; time to first token; time spent in the gateway, queue, prefill, reasoning and answer phases; and the result (completed, truncated, client disconnected, or error). If the upstream request includes `traceparent`, this span becomes a child of the upstream span. Prompts and replies are not exported, and the platform itself does not store them. See the [appendix](#附录span-字段) for the fields.
 
@@ -191,7 +191,7 @@ Only spans with platform-side failures (`error`, `interrupted`) have Error statu
 
 Prompts and replies are **not exported**, and the platform itself does not store them.
 
-<!-- translation-source-sha256: 9e89ef83343678079720b4f353fa9f7cc83990d55189ccbf018ef9331542b96f # Export Request Traces to OpenTelemetry -->
+<!-- translation-source-sha256: 78dbdadcd302792e47c213e29a3fc945dd52dccc4c0d81800f9acd29d4c9155b # Export Request Traces to OpenTelemetry -->
 
 <!-- translation-source-sha256: 31d2c80f1e002158bf3f9ab59578aa9d8a6a5b8bd88961993f90e3ad1a74afb0 ## 1. View Your First Trace in Jaeger -->
 

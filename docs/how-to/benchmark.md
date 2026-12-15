@@ -19,7 +19,7 @@
    | **托管实例**：**发压点**选某个节点 | 直接访问该节点上的实例；PD 选择 decode，不能作为 PD 端到端结果 | 该节点上必须有该部署可服务、未休眠的 rank 0，且 agent 支持评测 |
    | **外部端点**：填写地址、API key，选择**发压点**后点**探测**并选模型 | 从所选发压点访问该外部端点 | 默认从 `Server` 发压，也可选择支持评测的在线节点；网络与鉴权必须从所选位置可用 |
 
-   从 `Server` 测试普通内网或本机回环的外部端点，默认无需白名单；仅当开启严格模式时才需要白名单；平台管理员可在**设置 → 安全与访问 → 出站访问策略**管理，或由主机管理员直接编辑 `server.yaml` 的 `outbound_restrict_private_hosts` 和 `outbound_allow_private_hosts` 授权目标主机。两个字段保存后下一次请求生效，无需重启 server，
+   从 `Server` 测试普通内网或本机回环的外部端点，默认无需白名单；仅当开启严格模式时才需要白名单；平台管理员可在**设置 → 网络与安全 → 出站访问策略**管理，或由主机管理员直接编辑 `server.yaml` 的 `outbound_restrict_private_hosts` 和 `outbound_allow_private_hosts` 授权目标主机。两个字段保存后下一次请求生效，无需重启 server，
    见[出站访问配置](../reference/configuration.md#server-配置文件-serveryaml)。
 
    API 可通过 `instance_uuid` 指定某个实例，此时必须由实例所在节点直连；可服务条件同样要求运行且未休眠。
@@ -32,6 +32,7 @@
    目标机上已有的 `tokenizer.json` 或 `tiktoken.model`，随后使用模板明确声明的 Tokenizer 仓库；未声明时使用权重仓库。
    GGUF 权重仓库可能不含独立 Tokenizer 文件；例如 Strata 模板通过固定版本的 `api.tokenizer_ref` 指向基础模型的 Tokenizer。
    评测保存解析后的引用；手动指定的来源不会被模板覆盖。外部端点的**自动**只用端点自己的分词接口。
+   **自动**在推理服务的分词接口不可用时改用后面的来源，这时评测带 `BENCHMARK_TOKENIZER_ENGINE_FALLBACK` 提示，本地 token 计数来自后备 Tokenizer；每个测点的证据分开记配置的 Tokenizer（`tokenizer_source`）和实际加载的那个（`tokenizer_loaded`：`engine` 是推理服务自己的，`none` 是没有 Tokenizer、按字符估算，其余是加载的引用），旧评测没有记录后者，显示未知。
    也可以只用**推理服务 (de)tokenize 接口**（不可用时在推理前终止，不改用其他来源）、指定模型仓库（填 `org/repo`），
    或上传 `tokenizer.json` / `tiktoken.model`。上传与自动取回的文件按内容命名，返回的引用是 `artifact://<文件名>`，在控制面集群的任一成员上都指同一个文件：执行评测的成员还没收到它时，先从持有它的成员取回。经接口创建、由 server 发压时，文件只能是 `POST /api/v1/benchmarks/tokenizers/import` 返回的引用（或本 server 评测物料目录里已有的上传文件），其他 server 路径回 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；由节点发压时可以填该节点上的绝对路径，`artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`，因为节点读不到 server 保存的文件。
 4. 检查**高级设置**中的预热、单请求超时、输出策略、体验门槛和逐请求明细。若要在报告里查看逐条时间线，开启**保留逐请求明细**并设置容量。

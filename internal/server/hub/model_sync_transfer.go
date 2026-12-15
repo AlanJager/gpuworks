@@ -110,7 +110,7 @@ func coordinateModelCopy(ctx context.Context, req proto.ModelSyncCopyRequest, to
 	}, true, req.AllowRelay, call, relays)
 	if err != nil {
 		stop()
-		return proto.ModelSyncCopyResult{TransferID: req.TransferID}, fmt.Errorf("send peer model archive: %w", messages.PeerRemountRefused(false, err))
+		return proto.ModelSyncCopyResult{TransferID: req.TransferID}, fmt.Errorf(modelSendFailedPrefix+": %w", messages.PeerRemountRefused(false, err))
 	}
 	var sent proto.ModelSyncTransferResult
 	if err := json.Unmarshal(sendRaw, &sent); err != nil {

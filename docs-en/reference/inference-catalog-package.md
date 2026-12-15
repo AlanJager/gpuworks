@@ -56,7 +56,7 @@ See [ADR 0009](../adr/0009-flat-spec-catalog.md) and [ADR 0010](../adr/0010-exec
 The Web UI provides two types of entry points:
 
 - Custom templates: **Inference Templates → Import Templates**, which calls `POST /api/v1/inference-templates/import`.
-- Official catalog packages: the upload entry point under **Settings → Version and updates**, which calls `POST /api/v1/inference-templates/official`.
+- Official catalog packages: the upload entry point under **Settings → Version & updates**, which calls `POST /api/v1/inference-templates/official`.
 
 The custom template file picker accepts `.yaml`, `.yml`, `.json`, `.tar.gz`, and `.tgz`. When calling the import API, send the **raw file bytes** directly as the request body, without multipart. Add `?overwrite=true` to overwrite existing templates.
 

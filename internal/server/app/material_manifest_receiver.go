@@ -185,7 +185,7 @@ func checkReceivedMaterialRows(ctx context.Context, st *store.Store, receiver *m
 			if nothingAtCanonicalPaths(receiver, missing) {
 				return fmt.Errorf("%w: material replica index is missing an expected digest", errMaterialNeverReceived)
 			}
-			return errors.New("material replica index is missing an expected digest")
+			return errMaterialIndexPending
 		}
 	}
 	return nil

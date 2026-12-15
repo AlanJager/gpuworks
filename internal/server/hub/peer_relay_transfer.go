@@ -17,8 +17,9 @@ func relayEnabled(allowed bool, relays []archiveRelay) bool {
 // sendPeerArchive asks the source to send and is where a failed send gets
 // its outcome code (messages.PeerTransferFailureCode reads it): the source's
 // session ending is PEER_SOURCE_DISCONNECTED, and a source that could not
-// dial the target and was not relayed is PEER_DIRECT_CONNECT_FAILED. Other
-// failures carry no code.
+// dial the target and was not relayed is PEER_DIRECT_CONNECT_FAILED. A
+// refusal the source answers with carries the source's own code
+// (PEER_SOURCE_UNAVAILABLE, PEER_SOURCE_READ_FAILED, or its fallback).
 func sendPeerArchive(ctx context.Context, source, method, transferID string, params any, long, allowed bool, call modelSyncCall, relays []archiveRelay) (json.RawMessage, string, error) {
 	raw, transport, err := sendPeerArchiveVia(ctx, source, method, transferID, params, long, allowed, call, relays)
 	var ended *sessionEndedError

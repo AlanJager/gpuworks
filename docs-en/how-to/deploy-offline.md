@@ -124,7 +124,7 @@ If the archive contains only the replica address tag, the platform does not reco
 
 For udocker (runveil) nodes, or when logging in to a node is inconvenient, import through the console. The node must remain connected to the server. Even if the node cannot access the archive source, the server can relay it.
 
-Before starting, confirm that the server can read the archive. Ordinary private sources and the local loopback address below need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the source under **Settings → Security & access → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [HTTP Import Prerequisites](import-from-http.md).
+Before starting, confirm that the server can read the archive. Ordinary private sources and the local loopback address below need no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the source under **Settings → Network & security → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server. See [HTTP Import Prerequisites](import-from-http.md).
 
 1. Place the archive at an HTTP URL accessible to the control plane node. The simplest approach is to copy it to that node and start a temporary file server there:
 
@@ -143,7 +143,7 @@ Docker and udocker nodes can use `.tar.gz` directly. For nerdctl nodes, extract 
 For many nodes, long-term offline operation, or frequent image updates, sync images into a private registry (such as Harbor). After a one-time configuration, deployments pull automatically just as they do online:
 
 1. Keep the original repository path when syncing images, for example, `registry.corp.example/gpuworks/gpuworks-runner:<tag>`.
-2. Under Settings → Image & model pulls → Source rules, add a rule from `gpuworks/` to `registry.corp.example/gpuworks/` and disable “Allow upstream” so nodes no longer pull from the public internet.
+2. Under Settings → Online pulls → Source rules, add a rule from `gpuworks/` to `registry.corp.example/gpuworks/` and disable “Allow upstream” so nodes no longer pull from the public internet.
    If the registry requires authentication, configure [Credentials](configure-pull-settings.md#凭据). For rule syntax, see [Source Rules](configure-pull-settings.md#来源规则).
 
 ### Agent Image for Kubernetes Clusters
@@ -191,7 +191,11 @@ For images, the equivalent is a source rule with “Allow upstream” disabled.
 
 ### Update the Image Catalog and Inference Templates
 
-To use system image and inference template catalogs newer than those embedded in the server, download the file at `image_catalog_v7.path` in the signed index (use `image_catalog_v6.path` for schema 6, `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` for a server of v26.12.0 or earlier, and `<channel>/manifest.json` for an older one)
+Open **View template package download links** on the Inference Templates page or in the inference template catalog row under Settings → Version and updates. Choose Release or Nightly and copy the URL and SHA-256. Download and verify the archive on a connected computer, then transfer it to the offline system. The displayed compatible version is known locally and may lag behind the publisher. Opening the links contacts no external service and leaves the update channel unchanged. For a custom distribution source, the server shows only links known for that source and excludes URLs containing a username or password.
+
+Administrators can use **Upload catalog package** under Version and updates to replace the built-in catalog while retaining user specs. For a model or spec exported separately by another cluster, choose **Import Templates → Local file** under Inference Templates.
+
+To use system image and inference template catalogs newer than those embedded in the server, download the file at `image_catalog_v8.path` in the signed index (use `image_catalog_v7.path` for schema 7, `image_catalog_v6.path` for schema 6, `image_catalog_v5.path` for schema 5, `image_catalog_v4.path` for a server of v26.12.0 or earlier, and `<channel>/manifest.json` for an older one)
 and the `catalog/templates/<sha256>.tar.gz` listed in `<channel>/index.json` from any release source (such as `https://dl.gpuworks.ai`) on the online machine. Under “Version and updates” on the Settings page, click “Upload manifest” and “Upload catalog package.”
 For the rules, see [Image Catalog](../reference/image-families.md#更新目录). In an offline environment, “Check for updates” returns 502 `UPDATE_SOURCES_UNAVAILABLE` because release sources cannot be reached; the database is unchanged.
 
@@ -227,9 +231,9 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 1b90763075bd7d71d68f40040f66f17faada339096386b4d1535817ba22c32d4 ### Export Images with Docker -->
 
-<!-- translation-source-sha256: 44985efd079b7649b659276a3dcad6347ce8699f4b9892f629fd087f30b11638 ### Import Images Through the Control Plane Node -->
+<!-- translation-source-sha256: f601286d83f9667a1ca072a4f996fccabffb2a8bf61bc9dc0b8d8450e9e58c97 ### Import Images Through the Control Plane Node -->
 
-<!-- translation-source-sha256: 01c2500d06faeca3f771e63b3c6d219a45a3970c388302c1c419ceb3798f6497 ### Use a Private Registry -->
+<!-- translation-source-sha256: f870e232b9112b9912781212bbf6d88bb593ff952676eda1f5e93de412ec4649 ### Use a Private Registry -->
 
 <!-- translation-source-sha256: cfc41378f115c732b9e67007f3b56c6af9a83e5d12b84b399e6a59ae976fc753 ### Agent Image for Kubernetes Clusters -->
 
@@ -239,7 +243,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 2b52ee21896a93065c94e0d039ec0f784fb9abc4ba4a9d37c828086bfd5e0aa9 ### Immediately Report Why an Image or Model Is Missing -->
 
-<!-- translation-source-sha256: 71633aae75314f88b052808289e2ab720cb07b49d246c9419b458490e5ba64c5 ### Update the Image Catalog and Inference Templates -->
+<!-- translation-source-sha256: e5aaf50ceb1d8e93d5f05b7e87d35d99ad6173193406654d1dd3e3ae531c77ec ### Update the Image Catalog and Inference Templates -->
 
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 

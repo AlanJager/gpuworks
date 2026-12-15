@@ -96,3 +96,8 @@ vLLM 原生 KV 卸载有内存层（`kv_offloading_size`）和磁盘层（`kv_di
 1. `build/runner-images/matrix.yaml` 里，一档镜像能做什么、不能做什么，只写在该档的 `capabilities` 下：`dgpu`、`vllm_omni`、`kv_offload` 三项。原来写在档顶层的 `vllm_omni` 和 `kv_offload` 块挪进 `capabilities`，取值和含义不变。决策 1 里“每一档的 `kv_offload` 块”指 `capabilities.kv_offload`。
 2. 只改矩阵这个构建输入。镜像目录（`catalog-seed.json`）的字段位置、schema 版本、各级投影和 `images` 表都不变：生成器把 `capabilities.vllm_omni`、`capabilities.kv_offload` 写回版本上原来的 `vllm_omni`、`kv_offload`，`capabilities.dgpu` 仍写进版本的 `capabilities`。迁移前后生成的目录逐字节相同。
 3. 生成器严格解码矩阵：`capabilities` 之外的能力键、`capabilities` 下未声明的键都报错。新增一项镜像能力，先在本 ADR 写修订，再在生成器的 `matrixCapabilities` 里声明，不在档顶层另起任何能力键。
+
+## 2026-12-14 修订 Mooncake 传输引擎校验
+
+1. `capabilities.mooncake` 声明镜像是否包含 Mooncake 传输引擎。迁移 320 新增可空列 `images.mooncake_supported`。只有显式 `false` 才拦截使用该传输引擎的 PD 模式。评估和创建返回 `PD_MOONCAKE_IMAGE_UNSUPPORTED`，已有部署在调度时也能看到拒绝原因。未声明时保持原行为。
+2. 签名索引通过 `image_catalog_v8` 发布 schema 8。schema 7 投影只去掉 `mooncake`，保留 `dgpu`。各级投影分别计算完整性哈希。

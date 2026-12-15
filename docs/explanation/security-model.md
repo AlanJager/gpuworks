@@ -42,7 +42,7 @@ agent token 必须传给 agent 进程，它记在 state 目录的 `gpuworks-agen
 
 试验场里 HTML 代码块的预览运行模型输出，按不可信代码对待：iframe 是不透明源 sandbox（不加
 `allow-same-origin`），拿不到控制台的会话；默认还用 CSP 禁止它从查看者浏览器发起网络请求，
-管理员可在「设置 → 安全」放开网络，但 sandbox 不变。残留风险（自我导航、WebRTC、经图片地址
+管理员可在「设置 → 网络与安全 → 安全」放开网络，但 sandbox 不变。残留风险（自我导航、WebRTC、经图片地址
 外泄内容）见 [ADR 0037](../adr/0037-playground-html-preview-isolation.md)。
 
 ## 终端与实例

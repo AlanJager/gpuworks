@@ -68,6 +68,7 @@ var modes = map[string]Mode{
 		AddressEnv:           append([]string{"VLLM_HOST_IP"}, ascendCards.AddressEnv...),
 		InterfaceEnv:         append(append([]string(nil), ascendCards.InterfaceEnv...), "GLOO_SOCKET_IFNAME", "TP_SOCKET_IFNAME"),
 		Transport:            TransportHCCL,
+		RequiresMooncake:     true,
 		ConnectorPortKey:     "kv_port",
 		ConnectorParallelism: true,
 	},
@@ -122,6 +123,7 @@ var modes = map[string]Mode{
 		FirstRequestCompiles: true,
 		PeerMemory:           true,
 		Transport:            TransportMooncakeRDMA,
+		RequiresMooncake:     true,
 	},
 	// vLLM's MooncakeConnector on T-Head PPU over RDMA, as sglang-ppu-mooncake.
 	// The prefill engine answers its one-token copy without kv_transfer_params;
@@ -147,6 +149,7 @@ var modes = map[string]Mode{
 		SynthesizedHandoff:  true,
 		PeerMemory:          true,
 		Transport:           TransportMooncakeRDMA,
+		RequiresMooncake:    true,
 	},
 	// vLLM's MooncakeConnector on Hygon DCU: the Hygon vLLM 0.21 image runs it
 	// on a Mooncake transfer engine built for DTK (TCP, RDMA and an intra-host
@@ -188,6 +191,7 @@ var modes = map[string]Mode{
 		ExtraPortsFixed:      map[string]int{RolePrefill: 1},
 		SynthesizedHandoff:   true,
 		Transport:            TransportMooncake,
+		RequiresMooncake:     true,
 		HybridKVCacheManager: true,
 	},
 	// SGLang on Hygon DCU with Mooncake's RDMA transport between the hosts'
@@ -214,8 +218,9 @@ var modes = map[string]Mode{
 		Unverified:                 true,
 		// A generating health check queues a fake request on the prefill
 		// side, and a large model's first requests are slow to answer.
-		Env:       map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
-		Transport: TransportMooncakeRDMA,
+		Env:              map[string]string{"SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION": "0"},
+		Transport:        TransportMooncakeRDMA,
+		RequiresMooncake: true,
 	},
 	// SGLang on T-Head PPU with the mooncake backend: Mooncake's NVLink
 	// transport over legacy IPC handles copies the KV card to card inside one
@@ -255,5 +260,6 @@ var modes = map[string]Mode{
 		EngineArgs:           []string{"--disable-overlap-schedule"},
 		FirstRequestCompiles: true,
 		Transport:            TransportIPC,
+		RequiresMooncake:     true,
 	},
 }

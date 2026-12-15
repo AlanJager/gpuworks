@@ -6,7 +6,7 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 `/v1` 默认要求 API key：请求不带 `Authorization: Bearer <key>`，或带的 key 不存在、已吊销，都返回 401。
 
-唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
+唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 网络与安全 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
 
 - 关闭（默认）：每个请求都要带有效 key。库里没有任何 key 时也一样：新装的 server 不再自动创建 `default` 令牌，在操作员创建第一个 key 之前，`/v1` 拒绝所有请求。
 - 打开：不带 key 的请求被匿名接受，能访问全部已部署模型；带了 key 的请求仍照常校验，key 无效照样返回 401。此时任何能访问这个监听地址的人都能调用已部署模型、占用它们的 GPU。
@@ -317,6 +317,7 @@ PD 分离将输入提示词计算和后续生成交给不同实例。vLLM 顺序
 | `DISTRIBUTED_LEADER_OFFLINE` | 503 | `server_error` | — | 多机部署的 rank 0 所在节点离线 |
 | `PD_PLACEMENT_UNREADABLE` | 503 | `server_error` | — | PD 部署的放置信息无法读取 |
 | `PD_PREFILL_UNAVAILABLE` | 503 | `server_error` | — | 没有 prefill 实例能接收请求（`params.reason`），带 `Retry-After: 2` |
+| `PD_DECODE_UNAVAILABLE` | 503 | `server_error` | — | PD 部署有 prefill 实例能接收请求（运行中、未休眠、所在节点已连接，且不在两种排空之中：放置里已没有它的单元、等待移除的排空，以及休眠前网关的排空），而 decode 单元都已用完重试次数、没有实例：不会再有 decode 实例启动，查看该部署的 decode 实例并重试。decode 实例还没创建（如节点仍在接收模型）、处在两次重试之间或正在启动时回 `MODEL_NOT_READY`，在休眠或唤醒中回 `MODEL_ASLEEP`。有多个 prefill 实例时，只要有一个能接收请求就按上面判断，其余的离线不影响；没有 prefill 实例在已连接的节点上时回 `MODEL_NODE_OFFLINE`；唯一的 prefill 实例在排空时回 `MODEL_NOT_READY` |
 | `WAKE_REQUEST_ENDED` | 503 | `server_error` | — | 等待唤醒期间客户端断开 |
 | `SERVER_RESTARTING` | 503 | `server_error` | — | server 正在停止，带 `Retry-After: 10`，重发即可 |
 | `SERVICE_UNAVAILABLE` | 503 | `server_error` | — | 请求带了 key，但 server 此刻读不到 key 的记录（如控制面数据库正在换 leader），无法校验；key 可能有效，带 `Retry-After: 2`，重发即可，见[认证](#认证) |

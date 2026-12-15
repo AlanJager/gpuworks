@@ -119,7 +119,7 @@ server 版本、系统镜像目录与内置推理模板目录通过同一个发�
 |---|---|
 | `<channel>/index.json` | ed25519 签名信封，即带签名的发布索引；正文列出 server 各平台压缩包、镜像目录与推理模板目录包，每个文件带路径、大小与 sha256 |
 | `<channel>/latest` | release id 纯文本，供首次下载定位版本 |
-| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
+| `<channel>/manifest.json` | schema 3 离线目录，匹配签名索引中的 `image_catalog`。新版 server 使用 `image_catalog_v8.path`，读 schema 7 的服务使用 `image_catalog_v7.path`，读 schema 6 的服务使用 `image_catalog_v6.path`，读 schema 5 的服务使用 `image_catalog_v5.path`，v26.12.0 及之前的 server 使用 `image_catalog_v4.path`（schema 4 投影） |
 | `releases/<release_id>/` | server 压缩包与 `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | 按内容摘要标识的镜像目录 |
 | `catalog/templates/<sha256>.tar.gz` | 按内容摘要标识的推理模板目录包 |
@@ -247,6 +247,12 @@ tag 是运行环境版本（`build/agent-image/REVISION`，如 `r1`），也就�
 [dGPU 支持矩阵](../reference/support-matrix.md)。
 
 ## 数据库与目录包
+
+发布新构建前，`scripts/publish_dist.sh` 运行 `go run ./scripts/templatedownloads -check`，下载并校验内嵌链接指向的各渠道模板包。复用已发布制品时跳过检查。
+
+**离线下载链接的发布策略（GWKS-841）**　正式发布时，校验失败会中止发布。Nightly 每次构建都校验，失败时告警并继续，以免已发布的旧包暂时不可用就阻断新预览版。两条渠道仍须校验新制品和签名索引。待构建能从本次发布制品生成离线链接并在切换索引前验证时，恢复 Nightly 的阻断检查。
+
+收到告警后先检查发布源。若包已下线，执行 `go generate ./internal/server/distribution` 从签名索引刷新 `template_downloads.json`，提交后重新构建。
 
 server 启动会执行版本化迁移；发布前必须验证 migration marker（记录迁移版本的标记）、重复执行的幂等性和事务回滚。
 内置推理目录是内容寻址包，即以内容摘要标识包；发布构建应对包做同一套 schema、路径和摘要校验。系统镜像目录

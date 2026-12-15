@@ -305,6 +305,8 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/test_layout.py
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910c -p 'test_*.py'
 	python3 -B -m unittest discover -s build/inference-templates/glm53-910b -p 'test_*.py'
+	python3 -B -m unittest discover -s build/inference-templates/deepseek-v41-ppu-810e -p 'test_*.py'
+	python3 -B build/inference-templates/deepseek-v41-ppu-810e/build.py --check
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
 .PHONY: test-strata-queue-assets
@@ -552,6 +554,14 @@ test-fleet-log-scale-processes:
 ## budgets: GPUWORKS_BENCH_* (see the test's doc comment).
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
+
+.PHONY: test-residency-overlap-scale
+## test-residency-overlap-scale: the residency arbiter's look at the cards
+## charged more than they hold, every tick over 1000 nodes and 3000 instances
+## of deployments that share cards, in process: asserts what a tick reads and
+## its CPU, allocation and peak RSS budgets (see the test's doc comment).
+test-residency-overlap-scale:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -timeout 20m ./internal/server/app/ -run '^TestTheOverlapLookOfASharingFleetAtScale$$'
 
 ## test-fleet-gateway-load-processes: the /v1 data plane under load - the
 ## server, a fleet of real agents with streaming fake engines, and a client

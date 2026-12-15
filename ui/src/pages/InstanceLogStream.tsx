@@ -1,18 +1,19 @@
 import { logColors, logSurfaceStyle, logEventStyle } from "../theme/terminalTheme";
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
-import { api, type InstanceEvent, type LogEntry } from "../api";
+import { api, useEventPayload, type InstanceEvent, type LogEntry } from "../api";
 import { ansiToSegments, decodeLogEvent, ReplayOverlap } from "./logStream";
 import { openLiveStream, type LiveStreamEnd, type LiveStreamState } from "../liveStream";
-import { apiResponseError, productMessageText } from "../apiError";
+import { APIError, apiErrorText, apiResponseError, isGenericAPIErrorCode, productMessageText } from "../apiError";
 import { formatTimeShort } from "../i18n/datetime";
 import { instanceEventText, phaseSummaryText } from "./instanceEvents";
 import { mergeLiveSystemLines, mergeSystemLines, type TimelineLogInput } from "./instanceTimeline";
 import type { EventTimelineState } from "./useInstanceEvents";
 import type { TimeRangeValue } from "../components/TimeRangePicker";
 import { quickRange } from "../timeRange";
+import { createRefreshCoalescer } from "./evaluations/evaluationRefresh";
 
 // The persisted viewer's window: 2000 lines matches the upstream tail the
 // instance drawer reads (upstream behavior kept through the console rewrite).
@@ -62,6 +63,20 @@ export function LogStream({
   // never looks like an idle one.
   const [streamState, setStreamState] = useState<LiveStreamState>("open");
   const [streamEnd, setStreamEnd] = useState<LiveStreamEnd | undefined>();
+  // The server's own reason for refusing the stream, when it named one.
+  const [streamRefusal, setStreamRefusal] = useState<APIError | undefined>();
+  // The server stopped the stream because the instance's node is offline;
+  // held until the stream opens again, across the attempts in between, so
+  // the listener for node changes is subscribed once.
+  const [nodeOffline, setNodeOffline] = useState(false);
+  useEffect(() => setNodeOffline(false), [uuid]);
+  // Called once the attempt a node change asked for has its answer.
+  const attemptAnswered = useRef<(() => void) | undefined>(undefined);
+  const askAgain = useCallback(() => new Promise<void>((resolve) => {
+    attemptAnswered.current?.();
+    attemptAnswered.current = resolve;
+    setStreamAttempt((attempt) => attempt + 1);
+  }), []);
   const [streamAttempt, setStreamAttempt] = useState(0);
   const preRef = useRef<HTMLPreElement>(null);
   const uuidRef = useRef(uuid);
@@ -181,8 +196,26 @@ export function LogStream({
       onState: (state, refusal, end) => {
         setStreamState(state);
         if (state !== "open") setStreamEnd(end);
-        // A refusal for a lost login signs the console out like any other answer.
-        if (refusal) void apiResponseError(refusal, "");
+        setStreamRefusal(undefined);
+        const answered = (offline: boolean) => {
+          // Only the server saying the node is offline keeps the panel
+          // listening for node changes; any other answer ends that.
+          setNodeOffline(offline);
+          attemptAnswered.current?.();
+          attemptAnswered.current = undefined;
+        };
+        if (!refusal || state !== "failed") {
+          answered(false);
+          // A refusal for a lost login signs the console out like any other answer.
+          if (refusal) void apiResponseError(refusal, "");
+          return;
+        }
+        // A refusal the server gave a reason of its own for is shown with it.
+        void apiResponseError(refusal, "").then((err) => {
+          const named = refusal.status !== 401 && err instanceof APIError && !isGenericAPIErrorCode(err.code) ? err : undefined;
+          setStreamRefusal(named);
+          answered(named?.code === "NODE_OFFLINE");
+        });
       },
     });
     return () => {
@@ -264,10 +297,13 @@ export function LogStream({
             {"\n"}
           </>
         )}
+        {!historical && nodeOffline && (
+          <ResumeOnNodeChange ask={askAgain} />
+        )}
         {!historical && streamState !== "open" && (
           <>
             <SystemLine>
-              {streamStatusText(t, tCommon, streamState, streamEnd)}
+              {streamStatusText(t, tCommon, streamState, streamEnd, streamRefusal)}
               {(streamState === "failed" || streamState === "ended") && (
                 <>
                   {" "}
@@ -331,6 +367,35 @@ function systemLineText(event: InstanceEvent, t: TFunction<"deployments">, tComm
   return summary ? `${text} · ${summary}` : text;
 }
 
+// NODE_STATE_CHANGE starts the reason of a node event that says a node went
+// online or offline (the server's "state:<state>").
+const NODE_STATE_CHANGE = "state:";
+// SESSION_RESTORED is the reason of the event the console hands a listener
+// when it has signed in again (useEventPayload): the changes of the time in
+// between were not heard, so the log is asked for once.
+const SESSION_RESTORED = "session-restored";
+// How long node changes are gathered into one request for the log.
+const NODE_CHANGE_QUIET_MS = 1000;
+
+// ResumeOnNodeChange is mounted while the live log is stopped because the
+// server said the instance's node is offline. The console's change stream
+// says when a node went online or offline (not which node, for every
+// account); the log is then asked for once more, and the server answers as
+// before if it was another node. A fleet can change state all at once (a
+// leader change), so the changes of a quiet interval are one request, and
+// those that arrive while a request has no answer yet are one more after it:
+// an attempt in flight is never cut for a newer event.
+function ResumeOnNodeChange({ ask }: { ask: () => Promise<void> }) {
+  const askRef = useRef(ask);
+  askRef.current = ask;
+  const coalesced = useMemo(() => createRefreshCoalescer(() => askRef.current(), NODE_CHANGE_QUIET_MS), []);
+  useEffect(() => () => coalesced.dispose(), [coalesced]);
+  useEventPayload("node", (event) => {
+    if (event.reason?.startsWith(NODE_STATE_CHANGE) || event.reason === SESSION_RESTORED) coalesced.trigger();
+  });
+  return null;
+}
+
 function SystemLine({ children }: { children: React.ReactNode }) {
   return (
     <span style={logEventStyle}>
@@ -341,8 +406,8 @@ function SystemLine({ children }: { children: React.ReactNode }) {
 
 // streamStatusText says what the live stream is doing, with the reason the
 // server gave for ending it when there is one.
-function streamStatusText(t: TFunction<"deployments">, tCommon: TFunction<"common">, state: LiveStreamState, end: LiveStreamEnd | undefined): string {
-  if (state === "failed") return t("instance.log.streamFailed");
+function streamStatusText(t: TFunction<"deployments">, tCommon: TFunction<"common">, state: LiveStreamState, end: LiveStreamEnd | undefined, refusal: APIError | undefined): string {
+  if (state === "failed") return refusal ? t("instance.log.streamEnded", { reason: apiErrorText(tCommon, refusal) }) : t("instance.log.streamFailed");
   if (!end) return t("instance.log.streamRetrying");
   const reason = productMessageText(tCommon, { code: end.code, params: end.params, message: end.error });
   return t(state === "ended" ? "instance.log.streamEnded" : "instance.log.streamRetryingBecause", { reason });

@@ -525,10 +525,13 @@ func TestBenchmarkListIncludesOnlyPersistedBestPointSummary(t *testing.T) {
 	r.Header.Set("Authorization", "Bearer "+token)
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
-	var body []benchmarkDTO
-	if err := unmarshalList(w.Body.Bytes(), &body); err != nil {
+	var page struct {
+		Items []benchmarkDTO `json:"items"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &page); err != nil {
 		t.Fatal(err)
 	}
+	body := page.Items
 	if w.Code != http.StatusOK || len(body) != 1 || body[0].BestPoint == nil || body[0].BestPoint.Seq != 2 || body[0].BestPoint.OutputTput != 25 {
 		t.Fatalf("status=%d body=%s parsed=%+v", w.Code, w.Body.String(), body)
 	}

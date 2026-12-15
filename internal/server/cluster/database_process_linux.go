@@ -147,7 +147,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		}, nil)
 		stopQuery()
 		<-queried
-		return stopDatabaseNode(process, helperStopWait)
+		return stopDatabaseNode(process, cfg.stopWait())
 	}}
 	go func() {
 		defer close(queried)

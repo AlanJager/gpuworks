@@ -57,3 +57,22 @@ Each number is the end-to-end time of one request producing H.264 with an audio 
 - A 768-pixel short edge may run out of memory during the final VAE decode.
 - TP8 caused excessive host-memory pressure before weight sharding and is not published as a supported profile.
 - The template downloads only the required `FL2VA` repository directory. If the same revision of the complete repository is already cached on the node, GPUWorks reuses it.
+
+## GPUWorks benchmark results
+
+### Ampere+ · BF16 · 2 GPUs · Turbo 4-step (`bf16-vllm-nvidia-2x-turbo4`) · GeForce RTX 3090 × 2 (24.0 GiB per device)
+
+Measurement recorded on 2026-12-08 (UTC+8). Engine `vllm` (framework version unlabelled by the image), image `vllm/vllm-omni:minimax-h3-image`. Deployment parallelism was `TP=2`. Profile launch options include `--tensor-parallel-size 2`, `--enforce-eager`, `--gpu-memory-utilization 0.98`.
+
+Weights came from `MiniMax/MiniMax-H3` on ModelScope. The recorded weight revision was `57559a6720dd`. Requests went through the GPUWorks gateway. A successful probe preceded the per-point warm-ups (1 at concurrency 1).
+
+Video generation (including polling and artifact retrieval)
+Requested resolution `1344x768`, Requested video duration (s) `5`, Requested aspect ratio `16:9`.
+
+| Client concurrency | Valid requests | End-to-end latency p50 | End-to-end throughput | Mean end-to-end latency | Max end-to-end latency | Batch wall time |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | 3 | 176.415 s | 0.006 req/s | 176.230 s | 176.621 s | 528.695 s |
+
+In the measurement, concurrency 1 submitted 3 and kept 3. All measured requests succeeded. P50 summarizes the small samples shown in the table.
+
+The mounted Turbo LoRA was `minimax_h3_fl2v_turbo_4step_v1.3_768p_bf16.safetensors` from Hugging Face `lightx2v/Minimax-h3-Turbo` at pin `30f485ed874a`. Its SHA-256 was verified.

@@ -19,7 +19,7 @@ For external endpoints, prepare the address, model name, and required API key. S
    | **Managed Instance**: select a node as the **Load Origin** | Direct access to an instance on that node; PD selects decode, so this is not an end-to-end PD result | The node must have a running, awake rank 0 for that deployment that can serve requests, and its agent must support evaluations |
    | **External Endpoint**: enter the address and API key, select the **Load Origin**, click **Probe**, and select a model | Access to the external endpoint from the selected load origin | Load originates from `Server` by default; you can also select an online node that supports evaluations. Network access and authentication must work from the selected location |
 
-   Testing an ordinary private or local loopback external endpoint from `Server` needs no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the target host under **Settings → Security & access → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server.
+   Testing an ordinary private or local loopback external endpoint from `Server` needs no allowlist by default. An allowlist is needed only in strict mode. Platform administrators can authorize the target host under **Settings → Network & security → Outbound access policy**; host administrators can also edit `outbound_restrict_private_hosts` and `outbound_allow_private_hosts` directly in `server.yaml`. Changes to either field apply to the next request after saving, without restarting the server.
    See [Outbound Access Configuration](../reference/configuration.md#server-配置文件-serveryaml).
 
    The API can select a specific instance through `instance_uuid`, which requires a direct connection from the node hosting that instance. It must likewise be running, awake, and able to serve requests.
@@ -32,6 +32,7 @@ For external endpoints, prepare the address, model name, and required API key. S
    the `tokenizer.json` or `tiktoken.model` already on the target machine, then the tokenizer repository explicitly declared by the template; without that declaration, it uses the weight repository.
    A GGUF weight repository may lack independent tokenizer files. For example, the Strata template uses a commit-pinned `api.tokenizer_ref` to name the base model's tokenizer.
    The evaluation saves the resolved reference; a template never overrides a manually selected source. For an external endpoint, **Automatic** uses only the endpoint's own tokenize endpoints.
+   When the inference service's tokenize endpoints are unavailable, **Automatic** uses the later sources; the evaluation then carries the `BENCHMARK_TOKENIZER_ENGINE_FALLBACK` warning and its local token counts come from the fallback tokenizer. Each point's evidence records the configured tokenizer (`tokenizer_source`) apart from the one that was loaded (`tokenizer_loaded`: `engine` is the inference service's own, `none` is no tokenizer and character estimates, anything else is the reference that was loaded); older evaluations did not record the latter and show it as unknown.
    You can also use only the **Inference service (de)tokenize endpoints** (if it is unavailable the evaluation stops before inference rather than switching sources), name a model repository (`org/repo`),
    or upload `tokenizer.json` / `tiktoken.model`. Uploaded and automatically fetched files are named by their content, and the reference answered is `artifact://<file name>`, which means the same file on every member of a control-plane cluster: a member that runs the benchmark before it has received the file fetches it from a member that holds it first. When a run created through the API is sent from the server, the file can only be the reference `POST /api/v1/benchmarks/tokenizers/import` answered (or an uploaded file already in this server's benchmark artifact directory); any other server path answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`. A run sent from a node may name an absolute path on that node; an `artifact://` reference answers 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`, since a node cannot read the files the server keeps.
 4. Review warmup, request timeout, output policy, experience thresholds, and per-request details in **Advanced Settings**. To view individual timelines in the report, enable **Keep per-request details** and set the capacity.
@@ -160,10 +161,17 @@ Information that cannot be obtained automatically from external endpoints, such 
 images, and startup arguments. Configuration values cannot substitute for logs or profiler evidence of the kernel actually running.
 
 <!-- translation-source-sha256: f9739b38f9f61cd86aadbd5a826ad69c9d2be2d06af88ef48c6ce0da975faf06 # Run Evaluations and Interpret Reports -->
-<!-- translation-source-sha256: 5569252d93440180eed17d58cf8fbd922c1124d6151253e5e3285c8044d7847f ## Create and Complete an Evaluation Run -->
+
+<!-- translation-source-sha256: 03db4ccbafa7a24d92c8d054ccb474c73ab6659c8de829c982450a4af7c55149 ## Create and Complete an Evaluation Run -->
+
 <!-- translation-source-sha256: 31e536c2a0ab236e8edb522663d6ea858d86f46947b21739891a061b81312a0e ## Metric Definitions -->
+
 <!-- translation-source-sha256: 871cc2986b1a6760bc8e1ecc6f88d9a205d64ae4ead29ea543600667846329a3 ## Advanced Settings -->
+
 <!-- translation-source-sha256: ccc5f7a7ffa359583469d7f8fbb4edb89fc3eb27359ca9031ad7ce3825f316ba ### Choose a Load Mode -->
+
 <!-- translation-source-sha256: c5b36f04f4e5e599581d9aab784a1b91ed28bd76d637cf34e519a5fcbbb50973 ### Set Experience Thresholds -->
+
 <!-- translation-source-sha256: c3b231348f08f97ababe242abec0e4617299abc20e50ce15ffeb73d2ea31f888 ## Request and Session Evidence -->
+
 <!-- translation-source-sha256: bf8205bb60e59f34d9b5606ead5d639917299324a16464051faba4898933ccc2 ## Export and Compare -->

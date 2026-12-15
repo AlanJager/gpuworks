@@ -65,7 +65,8 @@ type Image struct {
 	// VLLMOmni is system catalog evidence. NULL means unknown.
 	VLLMOmni *bool `gorm:"column:vllm_omni"`
 	// DGPUSupported is system catalog evidence. NULL means unknown.
-	DGPUSupported *bool `gorm:"column:dgpu_supported"`
+	DGPUSupported     *bool `gorm:"column:dgpu_supported"`
+	MooncakeSupported *bool `gorm:"column:mooncake_supported"`
 
 	// KVMemoryTier, KVDiskTier, KVNeedsHMAOff and KVDiskMinKernel are what the
 	// image's engine build declares about the engine's native KV offload

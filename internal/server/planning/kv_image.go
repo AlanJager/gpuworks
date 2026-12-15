@@ -81,8 +81,9 @@ func (l *catalogImageLookup) capabilities() deploy.ImageCapabilities {
 		return deploy.ImageCapabilities{}
 	}
 	return deploy.ImageCapabilities{
-		KVOffload:     l.kvOffload(),
-		DGPUSupported: l.image.DGPUSupported,
-		Vendor:        accelerator.VendorBrand(accelerator.FrameworkVendor(l.image.Framework)),
+		KVOffload:         l.kvOffload(),
+		DGPUSupported:     l.image.DGPUSupported,
+		MooncakeSupported: l.image.MooncakeSupported,
+		Vendor:            accelerator.VendorBrand(accelerator.FrameworkVendor(l.image.Framework)),
 	}
 }

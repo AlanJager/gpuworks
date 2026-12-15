@@ -6,7 +6,13 @@
     "json_array_invalid": "text starting with [ must be a JSON array of strings",
     "empty": "the command is empty"
   },
+  "utilizationBudgetCause": {
+    "true": "Weights fit but startup overhead exceeds the remaining budget",
+    "false": "Weights exceed the budget"
+  },
   "apiError": {
+    "GPU_MEMORY_UTILIZATION_TOO_LOW": "At utilization {{gpu_memory_utilization}}, a {{card_gib}} GiB GPU has a budget of {{available_gib}} GiB for {{weights_gib}} GiB of weights and {{required_gib}} GiB total startup. $t(deploy:utilizationBudgetCause.{{weights_fit}}). Increase utilization and re-evaluate.",
+    "PD_MOONCAKE_IMAGE_UNSUPPORTED": "Image {{image}} lacks the Mooncake transfer engine required by {{mode}}. Choose an image with Mooncake or disable PD disaggregation.",
     "DGPU_QUOTA_IMAGE_UNSUPPORTED": "Image {{image}} does not support dGPU memory quotas. Select another image or disable the quota."
   },
   "noOperations": {
@@ -179,7 +185,9 @@
     "storage_not_found": "Storage {{storage}}, which the deployment is limited to, no longer exists. Change the deployment’s storage node condition."
   },
   "schedule": {
+    "gpu_memory_utilization_too_low": "$t(deploy:apiError.GPU_MEMORY_UTILIZATION_TOO_LOW)",
     "dgpu_startup_budget_exceeded": "Estimated startup needs {{required_gib}} GiB per GPU. The {{quota_gib}} GiB dGPU slice gives it a {{budget_gib}} GiB budget. Increase the available budget or choose a model that uses less memory.",
+    "pd_mooncake_image_unsupported": "$t(deploy:apiError.PD_MOONCAKE_IMAGE_UNSUPPORTED)",
     "dgpu_quota_image_unsupported": "$t(deploy:apiError.DGPU_QUOTA_IMAGE_UNSUPPORTED)",
     "dgpu_startup_memory": "Deployment was refused at {{utilization}}: Decode graph capture needs more headroom in this {{quota_gib}} GiB dGPU slice. Use {{max_utilization}} or lower.",
     "runtime_unavailable": "The node has no available container runtime; install and start Docker (with NVIDIA Container Toolkit for NVIDIA GPUs). The built-in runveil needs a Linux node on x86_64 or arm64.",
@@ -222,8 +230,8 @@
     "model_unavailable": "Model {{model}} could not be acquired on node {{node}}, or waits for a source to be chosen, so no replica starts there. Retry the sync for that node on the models page, or use the public download instead.",
     "image_delivery_waiting": "Waiting for image {{image}} to arrive on node {{node}}.",
     "image_delivery_failed": "Pre-pulling image {{image}} on node {{node}} failed, so the multi-node deployment cannot start. The platform keeps retrying; check the reason on the images page or review the pull settings.",
-    "image_source_forbidden": "The pull source rules that apply to node {{node}} forbid every source of image {{image}} (no endpoint and pulling from its own registry is off), so the replica cannot start. Adjust them under Settings → Pull settings → Source rules.",
-    "weights_fetch_forbidden": "Source rules forbid every address node {{node}} could download model {{model}} from, and no peer or shared storage has it; adjust them under Settings → Pull settings → Source rules, register the model's path on a node that has it, or put it on shared storage.",
+    "image_source_forbidden": "The source rules for node {{node}} forbid every source of image {{image}} (no endpoint, and its own registry is off), so the replica cannot start. Adjust them under Settings → Online pulls → Source rules.",
+    "weights_fetch_forbidden": "Source rules forbid every address node {{node}} could download model {{model}} from, and no peer or shared storage has it; adjust them under Settings → Online pulls → Source rules, register the model's path on a node that has it, or put it on shared storage.",
     "filters_passed": "The node passed the runtime, precision compatibility, and disk checks.",
     "no_fit": "Startup fixed requirement does not fit: {{gpus}} GPU(s) needed (TP {{tp}} × PP {{pp}}), {{gpu_count}} candidate GPU(s); {{required_gib}} GiB required per GPU versus {{available_gib}} GiB available at the selected utilization.",
     "sleep_residue_blocks_startup": "The engine cannot start while sleeping residue remains: startup reservation is {{startup_gib}} GiB, but only {{available_gib}} GiB is free after keeping {{sleeping_gib}} GiB resident.",

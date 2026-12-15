@@ -83,14 +83,22 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 63 {
-		t.Fatalf("versions = %d, want 63", len(versions))
+	if len(versions) != 66 {
+		t.Fatalf("versions = %d, want 66", len(versions))
 	}
 	if v, ok := versions["dtk26.04-sglang0.5.23-r3"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("dtk26.04-sglang0.5.23-r3 = %+v (ok=%v), want manual catalog entry", v, ok)
 	}
 	if v, ok := versions["dtk26.04-sglang0.5.12-r2"]; !ok || v.AutoSelect != "" {
 		t.Fatalf("dtk26.04-sglang0.5.12-r2 = %+v (ok=%v), want automatic default catalog entry", v, ok)
+	}
+	for name, want := range map[string]bool{
+		"dtk26.04-vllm0.18.1-r2": false,
+		"dtk26.04-vllm0.21.0-r4": true,
+	} {
+		if got := versions[name].Capabilities.Mooncake; got == nil || *got != want {
+			t.Errorf("%s: want explicit capabilities.mooncake=%t", name, want)
+		}
 	}
 	for name, version := range versions {
 		dgpu := version.Capabilities.DGPU

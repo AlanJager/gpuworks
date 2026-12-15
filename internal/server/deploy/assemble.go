@@ -393,6 +393,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if err := validateKVBackendLaunch(input.Engine, params); err != nil {
 		return ResolvedLaunch{}, nil, err
 	}
+	if err := ValidateImageMooncake(input.Image, params.ImageCapabilities, params.PD); err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	if err := ValidateImageDGPUMemoryQuota(input.Image, params.ImageCapabilities, params.VRAMLimitBytes); err != nil {
 		return ResolvedLaunch{}, nil, err
 	}

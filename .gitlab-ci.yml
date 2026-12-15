@@ -643,7 +643,13 @@ core-lint:
     # run) from exposing a half-written tar.
     - |
       dind="ci-gpuworks-docker-core-dind-$CI_JOB_ID"
-      for image in "$GPUWORKS_L3_SHELL_BASE_IMAGE" "$GPUWORKS_L3_RUNTIME_BASE_IMAGE" "$GPUWORKS_L3_NO_PYTHON_IMAGE" "$GPUWORKS_L3_REGISTRY_IMAGE"; do
+      haproxy_image=""
+      if [ -n "${GPUWORKS_L3_HAPROXY_REPOSITORY:-}" ]; then
+        # Keep the digest in the fixture so the test and the cache change together.
+        pinned=$(cat test/l3/testdata/haproxy.image)
+        haproxy_image="$GPUWORKS_L3_HAPROXY_REPOSITORY@${pinned#*@}"
+      fi
+      for image in "$GPUWORKS_L3_SHELL_BASE_IMAGE" "$GPUWORKS_L3_RUNTIME_BASE_IMAGE" "$GPUWORKS_L3_NO_PYTHON_IMAGE" "$GPUWORKS_L3_REGISTRY_IMAGE" "$haproxy_image"; do
         [ -n "$image" ] || continue
         cache_file="$DOCKER_HOST_CACHE/images/$(echo "$image" | tr -c 'A-Za-z0-9._-' '_').tar"
         if [ -f "$cache_file" ]; then
@@ -710,6 +716,7 @@ core-lint:
       -e GPUWORKS_L3_RUNTIME_BASE_IMAGE="$GPUWORKS_L3_RUNTIME_BASE_IMAGE"
       -e GPUWORKS_L3_SHELL_BASE_IMAGE="$GPUWORKS_L3_SHELL_BASE_IMAGE"
       -e GPUWORKS_L3_NO_PYTHON_IMAGE="$GPUWORKS_L3_NO_PYTHON_IMAGE"
+      -e GPUWORKS_L3_HAPROXY_REPOSITORY
       "$DOCKER_GO_IMAGE"
       sh -c "$DOCKER_TEST_COMMAND"
   after_script:
@@ -806,6 +813,7 @@ core-l3:
   # Same rationale as core-l2: single retry for container-timing flakes.
   retry: 1
   variables:
+    GPUWORKS_L3_HAPROXY_REPOSITORY: "docker.m.daocloud.io/library/haproxy"
     DOCKER_TEST_COMMAND: "make test-l3 GO_TEST_FLAGS=-v COVERPROFILE=coverage-l3.out"
     # In-process server and agent logs of each failed case (see .docker-core).
     GPUWORKS_TESTENV_FAILURE_LOG_DIR: "$CI_PROJECT_DIR/failure-evidence/cases"
@@ -827,7 +835,9 @@ core-l3:
 # under 1000 streaming clients with a budget on the server's CPU per request
 # (set for the slowest runner CPU, a 2.2 GHz Xeon Silver 4210, with the
 # server held to 20 Go processors so a many-core runner reads the same: a
-# faster runner only reads lower). All are measurements of
+# faster runner only reads lower), and the residency arbiter's look over a
+# fleet of deployments that share cards, in process, under its CPU, allocation
+# and RSS budgets. All are measurements of
 # a loaded host and need no Docker and no GPU. Strict mode turns a too-low descriptor
 # limit into a failure instead of a skip that would read as green.
 l2-fleet-redeploy-churn:
@@ -853,6 +863,8 @@ l2-fleet-redeploy-churn:
     - cat fleet-benchmark.log
     - GPUWORKS_GATEWAY_MAX_SERVER_CPU_US_PER_REQUEST=5500 make test-fleet-gateway-load-processes > fleet-gateway-load.log 2>&1 || status=$?
     - cat fleet-gateway-load.log
+    - make test-residency-overlap-scale > residency-overlap-scale.log 2>&1 || status=$?
+    - cat residency-overlap-scale.log
     - exit "$status"
   # The per-process logs are 40 files and the upload failed with 413 Request
   # Entity Too Large even on green runs, so they ship as one compressed
@@ -864,7 +876,7 @@ l2-fleet-redeploy-churn:
         find "$GPUWORKS_FLEET_WORK_DIR" -name '*.log' -print0 | tar --null -T - -czf fleet-process-logs.tar.gz || true
         rm -rf "$GPUWORKS_FLEET_WORK_DIR"
       fi
-      gzip -f fleet-redeploy-churn.log fleet-log-scale.log fleet-benchmark.log fleet-gateway-load.log 2>/dev/null || true
+      gzip -f fleet-redeploy-churn.log fleet-log-scale.log fleet-benchmark.log fleet-gateway-load.log residency-overlap-scale.log 2>/dev/null || true
       true
   artifacts:
     when: always
@@ -873,6 +885,7 @@ l2-fleet-redeploy-churn:
       - fleet-log-scale.log.gz
       - fleet-benchmark.log.gz
       - fleet-gateway-load.log.gz
+      - residency-overlap-scale.log.gz
       - fleet-process-logs.tar.gz
     expire_in: 14 days
   rules:

@@ -62,6 +62,7 @@ Scan again after the library changes. New directories are marked **New**; import
 #### Check Formats and File Completeness
 
 - Recognized formats include Transformers safetensors/bin (including indexed shards), Sentence Transformers, Diffusers pipelines, ModelScope standard configurations and weights, native Mistral format, and GGUF.
+- For native Wan2.2-T2V-A14B, select the root containing both denoising experts, text encoder, VAE, and tokenizer. The high- and low-noise experts belong to that model.
 - ONNX currently requires `config.json` and `model.onnx` in the same directory. SavedModel requires `saved_model.pb` and `variables/variables.index`.
 - GGUF distinguishes models from mmproj/controlvector components and groups shards that use standard names. Different quantizations in separate subdirectories are listed separately. Multiple independent models in one directory prompt you to import from separate directories; they are not combined into one model.
 
@@ -250,7 +251,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: a9160f16b80a6cd23e0c4d59a8eab9ddfe4359f66dab1dcebbf3aef550121cf8 ## Import an Existing Model Library -->
 
-<!-- translation-source-sha256: 7e84339928f088068ae3629724f458d8778d821c3f1c7409d1d1a427cbb074a3 ### Recognized Formats, Task Types, and Import Boundaries -->
+<!-- translation-source-sha256: 7f0f7ac67d2775707d2d118dd27a69ca244feaa08c9c0ca78f7adbace232d9d1 ### Recognized Formats, Task Types, and Import Boundaries -->
 
 <!-- translation-source-sha256: a9f079a18e435b3829016e5e8c8c9e0a8c84c3bf1552a3b85e873faf5cb21292 ## Select Storage for a Deployment -->
 

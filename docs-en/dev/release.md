@@ -121,7 +121,7 @@ and `<sha256>` is the content digest of the corresponding catalog file:
 |---|---|
 | `<channel>/index.json` | An ed25519 signature envelope containing the signed release index; the body lists server archives for each platform, the image catalog, and the inference template catalog package, with a path, size, and sha256 for each file |
 | `<channel>/latest` | The release id as plain text, used to locate the version for the initial download |
-| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
+| `<channel>/manifest.json` | Offline schema 3 catalog matching the signed `image_catalog` entry. Current servers use `image_catalog_v8.path`; schema 7 servers use `image_catalog_v7.path`; schema 6 servers use `image_catalog_v6.path`; schema 5 servers use `image_catalog_v5.path`; servers of v26.12.0 and earlier use `image_catalog_v4.path` (the schema 4 projection) |
 | `releases/<release_id>/` | Server archives and `SHA256SUMS` |
 | `catalog/images/<sha256>.json` | The image catalog identified by its content digest |
 | `catalog/templates/<sha256>.tar.gz` | The inference template catalog package identified by its content digest |
@@ -256,6 +256,12 @@ Each vendor's release assets support only the declared platform combinations (PP
 
 ## Database and Catalog Packages
 
+Before publishing a new build, `scripts/publish_dist.sh` runs `go run ./scripts/templatedownloads -check` to download and verify the packages referenced by the embedded links for every channel. Reusing a previously published archive skips this check.
+
+**Offline download links (GWKS-841)** A failed check stops a formal release. Every Nightly build runs the check and warns on failure so that a temporary outage affecting an older package does not block a new preview. Both channels still verify the new artifacts and signed index. Reinstate blocking for Nightly when the build can generate links from its own release artifacts and verify them before switching the index.
+
+On a warning, check the sources first. If a package has expired, run `go generate ./internal/server/distribution` to refresh `template_downloads.json` from signed indexes, commit the change and rebuild.
+
 The server runs versioned migrations at startup. Before release, verify migration markers (which record migration versions), idempotency on repeated execution, and transaction rollback.
 The built-in inference catalog is a content-addressed package, meaning it is identified by its content digest. Release builds must apply the same schema, path, and digest checks to the package. The system image catalog's
 embedded seed is generated from the gpuworks-runner build matrix by `make image-manifest` and enters the [distribution channel](#发布通道) with every release; see the
@@ -279,7 +285,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: fc2dff203b35d4781733d06702a4eea5c1e4ac20d039d4796bb3f544a0ee9715 ## Version Numbers -->
 
-<!-- translation-source-sha256: 82af2d603d048bfee201f0c54fce2137ce21e6d9d2900929182385e7510224b0 ## Distribution Channel -->
+<!-- translation-source-sha256: a7f164b194d2b3c6e115bb8ad27635d68d28ed44f78ef4ea83a07f91eb24c331 ## Distribution Channel -->
 
 <!-- translation-source-sha256: a2bb79fc83b34947f15daf5e4ab69f3fcbbee29e61de817826cedb8f961a7ef9 ### GitHub Actions Releases -->
 
@@ -287,7 +293,7 @@ embedded seed is generated from the gpuworks-runner build matrix by `make image-
 
 <!-- translation-source-sha256: 28162a8691fe3e14460cdf3b97b977de5713069ca949be433af79bd0c0473b36 ## Embedded Native Assets -->
 
-<!-- translation-source-sha256: a6733565856202d23003d644b735bd8ce7dce418fb278199d5e2dd49c202561d ## Database and Catalog Packages -->
+<!-- translation-source-sha256: f43c6a8d20fa040d13f93766e8f7855b59fa7b879b448640ae17d3b146c96ca1 ## Database and Catalog Packages -->
 
 <!-- translation-source-sha256: 3027f836a7754e1a3e7900b93c5102a75164ef89c3a9c1e20e9bcc2541175d09 ## Upgrade and Rollback -->
 

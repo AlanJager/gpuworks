@@ -35,6 +35,16 @@ make test-coverage-report
 `make vet` 和 `git diff --check`。缺少外部能力时普通测试才可 `t.Skip`；
 `GPUWORKS_TEST_STRICT=1` 下关键依赖缺失应失败。
 
+默认测试集里带墙钟时间预算的用例，预算按不带 race detector 的构建定。race detector 的插桩会把同一段代码放慢到数倍乃至数十倍，所以带 `-race` 的构建只检查结果和结构（行数、写入次数、上限），把用时写进日志，不拿它和预算比（用例为 race 构建另定了一份预算的除外，那份预算照常检查）；包里用一对 `race` / `!race` 构建标签的常量区分两种构建。不带 `-race` 时预算照常生效，不因此调高。
+
+`internal/testenv` 起的 server 有三类请求不出本机：发布通道（更新检查、公告、目录更新）、用户体验改进计划的上报和社区镜像浏览，都走
+harness 自己的传输（`testenv.Outside`，经 `app.Config.OutsideTransport` 注入）；server 其他会向外发的请求（模型元数据、评测执行器等）不经它。它在进程内按对象存储公开端点的样子提供一个用测试密钥
+签名的发布通道（`Env.Outside()` 可以往里发布目录）；发往其他任何主机的请求一律拒绝并记下地址，用例收尾时据此判失败。
+`internal/server/api` 的测试直接构造 `Deps`：没有设置 `Outside` 时回落到的默认通道和默认社区浏览器，在该包的 `TestMain` 里换成
+拒绝并记录的传输，任何用例碰到它们，整个包失败并列出地址（经 `newTokenRig` 的用例还带上用例名）；要读通道的用例用 `newTestChannel` 提供本机通道。
+`internal/server/app` 的测试自己用 `Config` 起 server，走的是真实传输：该包的 `TestMain` 把测试进程的代理环境变量指向一个本机的记录型代理（一律回 502），
+并把默认解析器换成拒绝并记录的解析器。它拦的是经代理环境变量出去的 HTTP 请求和 DNS 查询：任何用例发出其中一种，整个包失败并列出请求；不理会代理环境变量、直接拨 IP 字面地址的传输不在其内。带集群运行时（`dqlite` 标签）的构建不加这道守门，但同样没有默认的上报端点（`usage_endpoints_test.go`）。
+
 `internal/testenv` 起的 server/agent 日志默认丢弃。`GPUWORKS_TESTENV_LOG=<path>` 全量写入文件；
 `GPUWORKS_TESTENV_FAILURE_LOG_DIR=<dir>` 只保留失败用例的日志：每个用例在内存里留最后 1 MiB，失败时写成
 `<dir>/<用例名>.log`，通过就丢弃。GitLab 的 `core-l3` 开启后者；`core-l2`/`core-l3` 失败时还把内层 dockerd
@@ -54,7 +64,7 @@ make test-coverage-report
 
 这些用例测量实际经过的时间（墙钟时间）和资源消耗，默认测试集（suite）不跑，`GPUWORKS_TEST_PERF=1` 显式开启。
 下文的 fleet 是批量运行 agent 的测试集群；churn 指反复执行部署、拉镜像、进入 running、删除的循环。
-CI 引用的两个多进程用例有 Make target；其余直接用 `go test` 跑，完整命令（含 `-tags`、`-timeout`、缩放变量）写在各测试函数的注释里：
+CI 引用的用例有 Make target；其余直接用 `go test` 跑，完整命令（含 `-tags`、`-timeout`、缩放变量）写在各测试函数的注释里：
 
 | 入口 | 用例 | 测什么 |
 |---|---|---|
@@ -65,6 +75,7 @@ CI 引用的两个多进程用例有 Make target；其余直接用 `go test` 跑
 | `go test`（见测试注释） | `internal/server/store` 的 `TestDeleteModelsAtTheLimitHoldsTheWriterBriefly` | 200 条模型的批量删除在并发心跳下：每一轮事务占用写连接的时间（BEGIN 到 COMMIT）不超过批量操作规约的 100 ms，心跳耗时不超过 100 ms 加上无批量时的心跳耗时；数据库写入磁盘 |
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | 同一日志中心负载，server 与 fleet 分进程 |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` 数据面：server 进程 + 多卡 fleet（流式 fake 引擎）+ 流式客户端群，报告 req/s、TTFT/E2E、server 核数与内存、每请求 server CPU、副本分布；make 目标默认 1000 路客户端跑 30 s，`GPUWORKS_GATEWAY_*` 调形态，基线见 `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
+| `make test-residency-overlap-scale` | `internal/server/app` 的 `TestTheOverlapLookOfASharingFleetAtScale` | 驻留仲裁每个 tick 对「占用超过容量的卡」的检查，进程内：1000 节点、3000 个共卡部署、3000 个实例，120 个 tick。断言每个 tick 读进 Go 的行数（没有写入时为 0），以及这些检查的 CPU（20 s）、无写入 tick 的分配（8 MiB）和进程峰值 RSS（200 MiB）预算；每五分钟一次的全量重读没有在用例里触发，按第一次检查（同样读全部行）给它的开销设上限（2 s CPU、70 MiB） |
 
 fleet 用例默认 1000 个 agent，其中一半循环执行 部署→拉镜像→running→删除。数据库写入磁盘，
 以测量真实写入代价；`:memory:` 不执行 fsync（把数据同步到磁盘），测不出这部分开销。用例断言：

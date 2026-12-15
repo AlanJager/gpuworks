@@ -141,6 +141,7 @@ GET /api/v1/analytics/usage [action=usage.read]
 GET /api/v1/apikeys [action=apikeys.read]
 GET /api/v1/auth/complete
 GET /api/v1/auth/me
+GET /api/v1/auth/mfa
 GET /api/v1/auth/sign-in-options
 GET /api/v1/auth/sign-in/start
 GET /api/v1/batches [action=batches.read]
@@ -185,8 +186,12 @@ GET /api/v1/images/nodes/{uuid}/runtime-images [action=images.manage]
 GET /api/v1/images/versions [action=images.read]
 GET /api/v1/images/{id} [action=images.read]
 GET /api/v1/inference-templates [action=templates.read]
+GET /api/v1/inference-templates/channels [action=templates.read]
+GET /api/v1/inference-templates/channels/{channel} [action=templates.read]
+GET /api/v1/inference-templates/channels/{channel}/spec [action=templates.read]
 GET /api/v1/inference-templates/chips [action=templates.read]
 GET /api/v1/inference-templates/chips/resolve [action=templates.read]
+GET /api/v1/inference-templates/export [action=templates.manage]
 GET /api/v1/inference-templates/export/{digest} [action=templates.manage]
 GET /api/v1/inference-templates/index [action=templates.read]
 GET /api/v1/inference-templates/model/* [action=templates.read]
@@ -353,7 +358,11 @@ POST /api/v1/ai/configs/test [action=ai.configure]
 POST /api/v1/apikeys [action=apikeys.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
+POST /api/v1/auth/login/mfa
 POST /api/v1/auth/logout
+POST /api/v1/auth/mfa/totp
+POST /api/v1/auth/mfa/totp/enrollment
+POST /api/v1/auth/mfa/{method}/remove
 POST /api/v1/auth/password
 POST /api/v1/batches [action=batches.create]
 POST /api/v1/batches/{id}/cancel [action=batches.cancel]
@@ -392,6 +401,7 @@ POST /api/v1/images/{id}/nodes/{uuid}/inspect [action=images.manage]
 POST /api/v1/images/{id}/nodes/{uuid}/sync [action=images.distribute]
 POST /api/v1/images/{id}/nodes/{uuid}/sync/probe [action=images.distribute]
 POST /api/v1/images/{id}/nodes/{uuid}/sync/retry [action=images.distribute]
+POST /api/v1/inference-templates/channels/{channel} [action=templates.manage]
 POST /api/v1/inference-templates/clone [action=templates.manage]
 POST /api/v1/inference-templates/evaluate [action=templates.manage]
 POST /api/v1/inference-templates/import [action=templates.manage]
@@ -498,6 +508,7 @@ POST /api/v1/users/{id}/enable [action=users.manage]
 POST /api/v1/users/{id}/grant-admin [action=users.manage]
 POST /api/v1/users/{id}/identities [action=users.manage]
 POST /api/v1/users/{id}/lock [action=users.manage]
+POST /api/v1/users/{id}/mfa/reset [action=users.manage]
 POST /api/v1/users/{id}/password [action=users.manage]
 POST /api/v1/users/{id}/revoke-admin [action=users.manage]
 POST /api/v1/users/{id}/revoke-api-keys [action=users.manage]

@@ -267,6 +267,9 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if (current.TransferErrorCode == "PEER_RELAY_BUSY" || current.TransferErrorCode == "PEER_TRANSFER_CANCELED") && !proto.ModelFileStateReady(st.State) {
 		return nil
 	}
+	if modelSourceAccountStands(current, st) {
+		return nil
+	}
 	// A node that looked for a ready copy on its own disk and did not find
 	// it takes the row back; while the row is not ready, the same report is
 	// a task's check that ran ahead of the transfer filling the directory.
@@ -304,6 +307,8 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquirePeer &&
 		st.TransferID != "" && st.TransferID == current.TransferID && peerTargetReportReplaces(current.TransferErrorCode) {
 		updates["transfer_error_code"] = peerTargetFailureCode(st.TransferErrorCode)
+	} else if modelSourceAccountEnded(current, st) {
+		delete(updates, "message") // the source's reason stays with its code
 	}
 	if st.State == proto.MFFailed && current.Acquisition == proto.ModelAcquireDownload &&
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsModelDownloadErrorCode(st.TransferErrorCode) {

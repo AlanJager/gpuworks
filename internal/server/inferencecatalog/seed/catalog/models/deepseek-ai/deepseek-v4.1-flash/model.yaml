@@ -415,9 +415,9 @@ specs:
 # prefix cache) + PDI=4 fair prefill/decode interleaving + DSPARK (block size 5) + L2 DRAM
 # HiCache + 1M context on gpuworks-runner:hggc13.0-sglang0.5.23-r5.
 # Benchmarked on real 100-req long-context production replay (p90=66K, max=737K, c=8):
-# 5.43x faster total wall (564.4s -> 103.9s), 12.0x lower TTFT p50 (15.27s -> 1.27s),
-# 7.17x lower TTFT p90 (73.07s -> 10.19s), 4.72x faster 917K cold prefill (18.42s),
-# and 1.83x-2.14x faster real-workload per-request decode (p50 83.8 tok/s).
+# 5.68x faster total wall (564.4s -> 99.3s), 9.98x lower TTFT p50 (15.27s -> 1.53s),
+# 6.79x lower TTFT p90 (73.07s -> 10.76s), 4.57x faster 917K cold prefill (19.04s),
+# and 1.62x-2.08x faster real-workload per-request decode (p50 74.4 / p90 126.9 tok/s).
 - name: fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m
   display_name_zh_cn: PPU ZW-M890P · FP8 · 8 卡 TP8+CP8 · 低首字 · DSPARK · 1M
   display_name_en: PPU ZW-M890P · FP8 · 8 GPUs TP8+CP8 · Low-TTFT · DSPARK · 1M

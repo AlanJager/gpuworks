@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert, AlertTitle, AlertAction } from "../components/ui/alert";
 import { Button } from "../components/ui/button";
-import { Tooltip } from "../components/ui/tooltip";
 import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../components/ui/accordion";
 import { Input } from "../components/ui/input";
 import { Spinner } from "../ui-kit/Spinner";
@@ -19,6 +18,11 @@ import { fetchAllPages } from "../pagedList";
 import PageHeader from "../components/PageHeader";
 import { TemplateCatalogTable } from "./inferenceTemplates/TemplateCatalogTable";
 import { TemplateHardwareFilters } from "./inferenceTemplates/TemplateHardwareFilters";
+import { Tooltip } from "../components/ui/tooltip";
+import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
+import { MenuItem } from "../components/ui/menu-item";
+import TemplateDownloadLinks from "./inferenceTemplates/TemplateDownloadLinks";
+import OnlineTemplatePicker from "./inferenceTemplates/OnlineTemplatePicker";
 import { TemplateChipPicker } from "./inferenceTemplates/TemplateChipPicker";
 import { chipDisplayLabel, chipKey, normalizeCatalogChip, reconcileWatchedChips, resolveChipURLParam } from "./inferenceTemplateFlat.ts";
 import { operationLabelKey, operationTypes } from "../modelInference";
@@ -104,6 +108,7 @@ export default function InferenceTemplatesPage() {
   const selectedChipRef = useRef(selectedChip);
   selectedChipRef.current = selectedChip;
   const [sharedChipMissing, setSharedChipMissing] = useState(false);
+  const [showOnline, setShowOnline] = useState(false);
   const [addingChip, setAddingChip] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [importWarnings, setImportWarnings] = useState<InferenceTemplateIssue[]>([]);
@@ -334,7 +339,16 @@ export default function InferenceTemplatesPage() {
     <PageHeader title={t("page.title")} description={t("flat.description")} extra={<div className="flex flex-wrap items-center gap-2">
       <input ref={fileRef} aria-label={t("flat.importTemplates")} hidden type="file" accept={inferenceCatalogFileAccept} onChange={(event) => { const file = event.target.files?.[0]; if (file) void importCatalog(file); event.target.value = ""; }} />
       <Button variant="tertiary" onClick={() => setAddingChip(true)}>{t("chips.edit")}</Button>
-      <Tooltip content={t("flat.importHint")}><Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => fileRef.current?.click()}>{t("flat.importTemplates")}</Button></Tooltip>
+      <TemplateDownloadLinks />
+      <DropdownMenu>
+        <Tooltip content={t("online.importHint")}>
+          <DropdownTrigger render={<Button variant="primary" leadingIcon={ConsoleIcon.add} trailingIcon={ConsoleIcon.chevronDown}>{t("flat.importTemplates")}</Button>} />
+        </Tooltip>
+        <DropdownContent align="end">
+          <MenuItem index={0} label={t("online.browse")} onSelect={() => { setShowOnline(true); }} />
+          <MenuItem index={1} label={t("online.local")} title={t("flat.importHint")} onSelect={() => fileRef.current?.click()} />
+        </DropdownContent>
+      </DropdownMenu>
     </div>} />
     {sharedChipMissing && <Alert status="info" className="mb-3"><AlertTitle>{t("chips.sharedChipMissing")}</AlertTitle><AlertAction><Button variant="ghost" size="sm" onClick={() => setSharedChipMissing(false)}>{t("actions.close", { ns: "common" })}</Button></AlertAction></Alert>}
     <TemplateWarnings warnings={importWarnings} onClose={() => setImportWarnings([])} />
@@ -389,6 +403,7 @@ export default function InferenceTemplatesPage() {
         </>}</main>
       </div>}
     </section>
+    {showOnline && <OnlineTemplatePicker onClose={() => { setShowOnline(false); }} onImported={() => void reload()} />}
     {addingChip && <TemplateChipPicker catalog={catalogChips} existing={chips} customChips={savedCustomChips} detectedKeys={detectedKeys} onClose={() => setAddingChip(false)} onApply={applyHypothetical} />}
 
   </div>;

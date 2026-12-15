@@ -24,6 +24,9 @@ var tablesNoDeletionOwns = map[string]string{
 	"data_steps":             "migration bookkeeping, never deleted",
 	"debug_session_records":  "a debug session as every member reads it: it names no node, deployment or instance, and only its writer drops rows (OpenDebugSession keeps the last debugSessionRecordsKept)",
 	"pstate_count_limit":     "an owner's count limits per tenant: only pushed state writes and deletes them (a push replaces or clears them, deleteCountLimitEntries and clearPushedTable; the owner's uninstall deletes them, deleteOwnerRows), and tenants are never deleted",
+	"mfa_factors":            "an account's second factors (ADR 0143): accounts are disabled, never deleted; a factor goes only when it is removed or reset (deleteFactorsTx, with its method's material)",
+	"mfa_totp_factors":       "what a TOTP factor keeps, keyed by the factor: deleted with its factor (deleteTOTPMaterial through deleteFactorsTx), never on its own",
+	"mfa_challenges":         "a sign-in waiting for its second factor: deleted when used, at its attempt limit, or swept once expired (BeginMFAChallenge); it names an account, and accounts are never deleted",
 	"pstate_tenant_capacity": "an owner's tenant capacity, one row per owner: only pushed state writes and deletes it (a push replaces or clears it, clearPushedTable; the owner's uninstall deletes it, deleteOwnerRows); it names no resource",
 }
 
