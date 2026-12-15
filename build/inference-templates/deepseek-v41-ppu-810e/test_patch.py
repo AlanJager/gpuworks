@@ -213,6 +213,107 @@ class PatchTests(unittest.TestCase):
         self.assertEqual(ep_mod.grouped_gemm_nt_bf16i4bf16_nopad(lhs2, rhs_w4a16, None, None), "orig_n")
         self.assertEqual(calls, {"orig_masked": 1, "orig_nopad": 1, "a8w4_masked": 1, "a8w4_nopad": 1})
 
+    def test_dsv4_wo_a_routes_small_batch_g1_to_linear_and_falls_back(self):
+        fake_torch = _FakeTorch(capability=(8, 0))
+        orig_calls = []
+        linear_calls = []
+
+        class _T:
+            def __init__(self, shape, dtype="bf16", contiguous=True):
+                self.shape = shape
+                self.ndim = len(shape)
+                self.dtype = dtype
+                self._contiguous = contiguous
+
+            def is_contiguous(self):
+                return self._contiguous
+
+            def reshape(self, *s):
+                return _T(s, self.dtype, self._contiguous)
+
+            def squeeze(self, dim):
+                self.assert_dim = dim
+                new_shape = tuple(v for i, v in enumerate(self.shape) if not (i == dim and v == 1))
+                return _T(new_shape, self.dtype, self._contiguous)
+
+            def unsqueeze(self, dim):
+                s = list(self.shape)
+                s.insert(dim, 1)
+                return _T(tuple(s), self.dtype, self._contiguous)
+
+        def orig_wo_a(o, wo_a, fuse_mxfp8_quant=False, emit_fp8=False):
+            orig_calls.append((o.shape, wo_a.shape, fuse_mxfp8_quant, emit_fp8))
+            return "orig_wo_a"
+
+        def fake_linear(x, w):
+            linear_calls.append((x.shape, w.shape))
+            return _T((x.shape[0], w.shape[0]), x.dtype)
+
+        dsv4_mod = types.SimpleNamespace(_apply_wo_a_bf16_matmul=orig_wo_a)
+        fake_functional = types.SimpleNamespace(linear=fake_linear)
+
+        self.assertTrue(
+            self.patch_mod.patch_dsv4_wo_a(
+                dsv4_mod, torch_mod=fake_torch, functional_mod=fake_functional
+            )
+        )
+        # Idempotent second call.
+        self.assertFalse(
+            self.patch_mod.patch_dsv4_wo_a(
+                dsv4_mod, torch_mod=fake_torch, functional_mod=fake_functional
+            )
+        )
+
+        # Fast path: G=1, T=64, bf16, contiguous, no fuse/emit_fp8.
+        out = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((64, 1, 512), "bf16"), _T((1, 2048, 512), "bf16")
+        )
+        self.assertEqual(out.shape, (64, 1, 2048))
+        self.assertEqual(linear_calls, [((64, 512), (2048, 512))])
+        self.assertEqual(orig_calls, [])
+
+        # Fallback: G > 1.
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((16, 2, 512), "bf16"), _T((2, 2048, 512), "bf16")
+        )
+        self.assertEqual(res, "orig_wo_a")
+
+        # Fallback: T > 64.
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((65, 1, 512), "bf16"), _T((1, 2048, 512), "bf16")
+        )
+        self.assertEqual(res, "orig_wo_a")
+
+        # Fallback: fuse_mxfp8_quant=True (keyword and positional).
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((16, 1, 512), "bf16"),
+            _T((1, 2048, 512), "bf16"),
+            fuse_mxfp8_quant=True,
+        )
+        self.assertEqual(res, "orig_wo_a")
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((16, 1, 512), "bf16"),
+            _T((1, 2048, 512), "bf16"),
+            True,
+        )
+        self.assertEqual(res, "orig_wo_a")
+
+        # Fallback: emit_fp8=True and non-contiguous wo_a.
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((16, 1, 512), "bf16"),
+            _T((1, 2048, 512), "bf16"),
+            emit_fp8=True,
+        )
+        self.assertEqual(res, "orig_wo_a")
+        res = dsv4_mod._apply_wo_a_bf16_matmul(
+            _T((16, 1, 512), "bf16"),
+            _T((1, 2048, 512), "bf16", contiguous=False),
+        )
+        self.assertEqual(res, "orig_wo_a")
+
+        self.assertEqual(len(linear_calls), 1)
+        self.assertEqual(len(orig_calls), 6)
+
 
 if __name__ == "__main__":
     unittest.main()

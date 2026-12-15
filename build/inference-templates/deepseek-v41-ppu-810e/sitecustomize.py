@@ -1,6 +1,6 @@
 """Lazy import hooks for PPU-ZW810E (SM 8.0) DeepSeek-V4.1-Flash in SGLang.
 
-Provides two opt-in/auto-scoped adapters for T-Head PPU-ZW810E (compute
+Provides opt-in/auto-scoped adapters for T-Head PPU-ZW810E (compute
 capability 8.0) running official upstream FP8+MXFP4 DeepSeek-V4.1 checkpoints:
 
 1. ``GPUWORKS_PPU_SM80_BF16_DENSE`` (default ``1``):
@@ -20,6 +20,12 @@ capability 8.0) running official upstream FP8+MXFP4 DeepSeek-V4.1 checkpoints:
    INT8xINT4 W4A8 kernels (``m_grouped_gemm_int8_int4_bf16_nt_{masked,nopad}``)
    with online per-token INT8 activation quantization
    (``deep_gemm.per_token_cast_to_int8``).
+
+3. ``GPUWORKS_PPU_SM80_WO_A_LINEAR`` (default ``0``):
+   When enabled, wraps ``sglang.srt.models.deepseek_v4._apply_wo_a_bf16_matmul``
+   so contiguous ``G=1``, ``T<=64`` BF16 decode projections execute via
+   ``torch.nn.functional.linear`` instead of transposed ``torch.bmm`` (zero
+   extra VRAM, zero JIT overhead).
 """
 
 import importlib.abc
@@ -31,6 +37,7 @@ _FP8_TARGET = "sglang.srt.layers.quantization.fp8"
 _MXFP4_TARGET = "sglang.srt.layers.quantization.mxfp4"
 _DG_ENTRYPOINT_TARGET = "sglang.srt.layers.deep_gemm_wrapper.entrypoint"
 _DG_RUNNER_TARGET = "sglang.srt.layers.moe.moe_runner.deep_gemm"
+_DSV4_TARGET = "sglang.srt.models.deepseek_v4"
 
 _PATCHED_MODULES = set()
 
@@ -441,6 +448,48 @@ def patch_deep_gemm_runner(runner_mod, torch_mod=None):
     return True
 
 
+def patch_dsv4_wo_a(dsv4_mod, torch_mod=None, functional_mod=None):
+    """Route contiguous G=1, T<=64 BF16 ``_apply_wo_a_bf16_matmul`` calls to ``F.linear``."""
+    if torch_mod is None:
+        import torch as torch_mod
+    if functional_mod is None:
+        import torch.nn.functional as functional_mod
+
+    orig_fn = getattr(dsv4_mod, "_apply_wo_a_bf16_matmul", None)
+    if orig_fn is None or getattr(dsv4_mod, "_gw_sm80_wo_a_patched", False):
+        return False
+
+    def _patched_wo_a_bf16_matmul(o, wo_a, *args, **kwargs):
+        fuse_mxfp8_quant = kwargs.get(
+            "fuse_mxfp8_quant", args[0] if len(args) > 0 else False
+        )
+        emit_fp8 = kwargs.get(
+            "emit_fp8", args[1] if len(args) > 1 else False
+        )
+        if (
+            wo_a.ndim == 3
+            and wo_a.shape[0] == 1
+            and o.dtype == wo_a.dtype == torch_mod.bfloat16
+            and o.shape[0] <= 64
+            and not fuse_mxfp8_quant
+            and not emit_fp8
+            and wo_a.is_contiguous()
+        ):
+            return functional_mod.linear(
+                o.reshape(o.shape[0], o.shape[-1]), wo_a.squeeze(0)
+            ).unsqueeze(1)
+        return orig_fn(o, wo_a, *args, **kwargs)
+
+    dsv4_mod._apply_wo_a_bf16_matmul = _patched_wo_a_bf16_matmul
+    dsv4_mod._gw_sm80_wo_a_patched = True
+    print(
+        "[gpuworks-ppu-sm80] Patched deepseek_v4._apply_wo_a_bf16_matmul: "
+        "G=1 T<=64 BF16 decode -> F.linear",
+        flush=True,
+    )
+    return True
+
+
 def _enabled_targets():
     targets = {}
     if os.environ.get("GPUWORKS_PPU_SM80_BF16_DENSE", "1") != "0":
@@ -449,6 +498,8 @@ def _enabled_targets():
     if os.environ.get("GPUWORKS_PPU_SM80_W4A8_MOE", "0") == "1":
         targets[_MXFP4_TARGET] = patch_mxfp4_module
         targets[_DG_ENTRYPOINT_TARGET] = patch_deep_gemm_entrypoint
+    if os.environ.get("GPUWORKS_PPU_SM80_WO_A_LINEAR", "0") == "1":
+        targets[_DSV4_TARGET] = patch_dsv4_wo_a
     return targets
 
 

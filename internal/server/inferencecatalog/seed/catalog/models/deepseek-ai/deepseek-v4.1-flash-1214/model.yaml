@@ -381,8 +381,9 @@ specs:
 # Eight T-Head PPU-ZW810E (96 GiB HBM3, SM 8.0) on one node with official
 # FP8+MXFP4 weights, 189 GiB Engram tables in host memory, load-time BF16 dense
 # dequantization + MSE-clipped per-channel INT4 W4A8 MoE (PPU DeepGEMM
-# INT8xINT4, up to 225 TFLOPS) and DSpark (block size 5) with 11 DSV4.1 graph
-# overlap optimizations. Capping --max-running-requests 64 matches the captured
+# INT8xINT4, up to 225 TFLOPS), small-batch G=1 wo_a F.linear projection, and
+# DSpark (block size 5) with DSV4.1 graph-overlap and sparse-indexer tuning.
+# Capping --max-running-requests 64 matches the captured
 # --cuda-graph-max-bs-decode 64 ceiling so overload queues cleanly instead of
 # falling back to eager decode.
 - name: w4a8-sglang-ppu-810e-tp8-dspark
@@ -415,8 +416,8 @@ specs:
   start_timeout_sec: 3600
   assets:
   - file: assets/dsv41-ppu-sm80.tar.gz
-    sha256: 3ff3695efc39c00dd2a789f0cc0bb7d623de9bd8181b28bbefd7f0dba1c61e05
-    size_bytes: 5074
+    sha256: 962686e3aba107716134702a7073e9c29a70691b09be7bd4c6b8dff4a75e9d35
+    size_bytes: 5588
     unpack_to: /opt/gpuworks/dsv41-ppu-sm80
   args:
   - --trust-remote-code
@@ -436,6 +437,8 @@ specs:
   - '0.80'
   - --context-length
   - '262144'
+  - --chunked-prefill-size
+  - '8192'
   - --cuda-graph-max-bs-decode
   - '64'
   - --max-running-requests
@@ -450,12 +453,15 @@ specs:
     PYTHONPATH: /opt/gpuworks/dsv41-ppu-sm80
     GPUWORKS_PPU_SM80_BF16_DENSE: '1'
     GPUWORKS_PPU_SM80_W4A8_MOE: '1'
+    GPUWORKS_PPU_SM80_WO_A_LINEAR: '1'
     SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE: '1'
     SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING: '1'
     SGLANG_OPT_ENGRAM_EXTEND_HASH: '1'
     SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16: '1'
     SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
     SGLANG_DSPARK_DEFER_CONTEXT_KV: '1'
+    SGLANG_DSPARK_FUSED_ACCEPT_TAIL: '1'
+    SGLANG_OPT_CUDA_GRAPH_FILL_FAST_PATH: '1'
     SGLANG_OPT_DSV41_DSPARK_DRAFT_PREP_FORK: '1'
     SGLANG_OPT_DSV41_DSPARK_MID_FOLD: '1'
     SGLANG_OPT_DSV41_DSPARK_POST_FOLD: '1'
@@ -466,6 +472,7 @@ specs:
     SGLANG_OPT_DSV41_TARGET_VERIFY_METADATA_GLUE: '1'
     SGLANG_OPT_DSV41_TARGET_METADATA_EARLY: '1'
     SGLANG_OPT_SKIP_GLUED_REPLAY_VIEW: '1'
+    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '2048'
     SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
     NCCL_IB_DISABLE: '1'
     SGLANG_LOGGING_CONFIG_PATH: ''
@@ -520,8 +527,8 @@ specs:
   start_timeout_sec: 3600
   assets:
   - file: assets/dsv41-ppu-sm80.tar.gz
-    sha256: 3ff3695efc39c00dd2a789f0cc0bb7d623de9bd8181b28bbefd7f0dba1c61e05
-    size_bytes: 5074
+    sha256: 962686e3aba107716134702a7073e9c29a70691b09be7bd4c6b8dff4a75e9d35
+    size_bytes: 5588
     unpack_to: /opt/gpuworks/dsv41-ppu-sm80
   args:
   - --trust-remote-code
