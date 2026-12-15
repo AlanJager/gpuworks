@@ -586,5 +586,131 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Eight Ascend 910B (Atlas A2, 64 GiB HBM2e each, full HCCS interconnect)
+# running DP8 + TP1 + EP8 with DSpark speculative decoding (K=5), 1M context
+# (8.43M total KV cache tokens across 8 DP ranks), host-offloaded shared INT8
+# Engram tables (~189.4 GiB in host RAM), lm_head TP8 sharding, and the
+# reproducible dsv41-ascend-910b runtime hook asset (unlocks the A2 fused
+# Triton ENGRAM_ROTATED_GATE kernel, phase-aware ALLTOALL prefill / ALLGATHER
+# decode hybrid MoE with multistream_overlap_shared_expert, and automatic SysV
+# SHM fallback for containers with /dev/shm < 256 GiB). Verified on 8x 910B3:
+# 8,507.9 tok/s at C=256 (512 out), 4,034.5 tok/s at C=64 (dec_p50 77.8),
+# 5,555.0 tok/s Agent code-edit hot steady-state (B=64), 98/100 GSM8K-100,
+# and 100% NIAH recall from 4K to 285K tokens.
+- name: w4a8-vllm-ascend-910b-dp8-dspark
+  display_name_zh_cn: 昇腾 910B · W4A8 · 8 卡 · Engram 卸载 · DSPARK · 1M 上下文
+  display_name_en: Ascend 910B · W4A8 · 8 cards · Engram offload · DSPARK · 1M context
+  scenario: balanced
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  # Measured 51.23 GiB loaded backbone + DSpark weights per NPU across 8 cards;
+  # the ~189.42 GiB INT8 Engram tables live in host memory (shared across DP8).
+  runtime_weight_bytes: 440062331126
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: da1dcd1727d897ae02425635fb1208fd9b31f0c0e82d719b7e28fc0af15e1b94
+    size_bytes: 4100
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
+  pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
+    if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
+      . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
+    fi
+    for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+      if [ -f "$jemalloc" ]; then
+        export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+        break
+      fi
+    done
+  args:
+  - --api-server-count
+  - '2'
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '8'
+  - --tensor-parallel-size
+  - '1'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '1048576'
+  - --max-num-batched-tokens
+  - '4096'
+  - --max-num-seqs
+  - '32'
+  - --gpu-memory-utilization
+  - '0.96'
+  - --kv-cache-memory-bytes
+  - '4850000000'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --block-size
+  - '128'
+  - --async-scheduling
+  - --no-swa-bounded-replay
+  - --safetensors-load-strategy
+  - lazy
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":0,"enable_flashcomm1":false,"multistream_overlap_shared_expert":true,"multistream_engram_overlap":true,"finegrained_tp_config":{"lmhead_tensor_parallel_size":8}}'
+  env:
+    VLLM_USE_FASTOKENS: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+    HCCL_BUFFSIZE: '512'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    HCCL_OP_EXPANSION_MODE: AIV
+    HCCL_INTRA_ROCE_ENABLE: '1'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      # Each Ascend 910B holds ~51.23 GiB of W4A8 backbone + DSpark weights
+      # while the ~189.42 GiB INT8 Engram tables live in shared host RAM across
+      # all 8 DP ranks. Reserve 58,982 MiB (57.6 GiB) per card for weights,
+      # FULL_DECODE_ONLY ACL graphs, and 4.85 GB KV cache (1.05M tokens/rank,
+      # 8.43M tokens total).
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8:
+              return reject("this recipe requires exactly 8 Ascend 910B devices on one node")
+          if gpu.min_memory_gib < 60:
+              return reject("each NPU requires at least 64 GiB HBM")
+          return accept(gpu_memory_mib_per_device=58982)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md
