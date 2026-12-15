@@ -10,6 +10,9 @@
 | 沐曦 / MACA | mx-smi、PCI/sysfs | 暂不支持 | 不支持 | 只发现和监控；不自动进行宿主运行时检查，未验证容器隔离或推理 |
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
+| 天数智芯 / CoreX | `ixsmi`、`/dev/itrctl`、PCI/sysfs | Linux amd64、Docker（显式选卡并挂载宿主 `libcuda`/`libixml`，如 MR-V100） | 不支持 | 单机整卡部署；不开放多机、PD、PP、DP、sleep、KV 磁盘层与 CPU 权重卸载；需配套 CoreX 目录镜像 |
+| 摩尔线程 / MUSA | `mthreads-gmi -q --json`、PCI/sysfs（`mtgpu`）与逐卡运行时检查 | Linux amd64、Docker / nerdctl / runveil（显式注入 render 节点与 `/dev/mtgpu.*`） | 不支持 | 支持 `mthreads-gmi topo -m` 拓扑（MT# 与同卡双芯 INT 为高速互联）；已在 MTT S4000（`mp_22`）验证单机整卡、sleep/wake、PP 与 PD 分离（MooncakeConnector）；不开放多机、DP、KV 磁盘层与 CPU 权重卸载 |
+{.matrix .full-width}
 
 上表的 dGPU 能力状态由 server 的 partition capability（分区能力判定）推导：
 
@@ -44,8 +47,6 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Iluvatar | `corex` | `ixsmi` | `linux/amd64` | `docker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Moore Threads | `musa` | `mthreads-gmi -q --json` | `linux/amd64` | `docker`、`nerdctl`、`udocker` | `multi_node`、`kv_disk_tier`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 <!-- declared-support:end -->
-
-修改定义后用 `GPUWORKS_UPDATE_SUPPORT_MATRIX=1 go test -run TestSupportMatrixTableIsWrittenFromTheDefinitions ./internal/accelerator/` 重新生成，再用 `python3 docs-site/check_translations.py --write docs/reference/support-matrix.md` 记下本页新的来源哈希，否则翻译检查会报这一节已变。
 
 ## dGPU 能力对比
 
@@ -146,6 +147,8 @@ server 收到节点上报时把型号名规范化后再存（`accelerator.Normal
 | AMD | KFD `gfx_target_version`，如 `gfx90a`、`gfx942`、`gfx1151`；缺失时为空 | 暂不推导 |
 | Apple | SoC 名：`M1 Max`、`M4 Pro`（`ioreg` 的 model 去掉 `Apple`） | 芯片代际 `m1`…`m6` |
 | 昆仑芯 | `kl3`（原生探测的 product_architecture 转小写） | `kl3` |
+| 天数智芯 | 探针上报的原始架构标识（缺失时为空） | 暂不推导 |
+| 摩尔线程 | MUSA 架构标识，如 `mp_22`、`mp_31`；缺失时为空 | 与 `arch_id` 一致（`mp_22`、`mp_31` 等） |
 
 agent 探测不到任何加速卡（各厂商 CLI 都不应答、都没装、也没有厂商设备文件）时节点厂商为空，不再按 NVIDIA 上报。
 

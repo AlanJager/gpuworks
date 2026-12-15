@@ -38,7 +38,7 @@ markup:
     noClasses: false
 
 outputs:
-  home: [HTML, RSS, markdown, LLMS, handbook]
+  home: [HTML, RSS, markdown, LLMS, NAVJSON, handbook]
   page: [HTML, markdown]
   section: [HTML, RSS, print, markdown]
 

@@ -6,6 +6,8 @@
 
 ## 1. Open the Page
 
+![Usage analytics view showing token usage, service quality, GPU utilization, and GPU hours](../assets/screenshots/readme/usage.webp)
+
 Choose **Usage analytics** under **Overview** in the console sidebar. At the top, select a time range (**Today**, **Yesterday**, **Last 7 days**, **Last 30 days**, **This month**, **Last month**, or **Custom**) and a granularity (**By hour** or **By day**). Hourly views cover at most 7 days and are available only within the hourly data retention period, which defaults to 31 days. Earlier data is available only by day. Day boundaries follow the **Statistics time zone** under **Settings → Data retention**, which defaults to the server's time zone.
 
 The page has four tabs:
@@ -33,7 +35,7 @@ Under **Settings → Data retention**, configure hourly and daily retention sepa
 
 <!-- translation-source-sha256: d4a2cc2f3aa2b764d12baeb1a01e1402aa4ec08b45e3b713b2cfa3e1545cb4e2 # View Usage Analytics -->
 
-<!-- translation-source-sha256: b2e27906d2b2699ab62572a9ff60254f472a5a1dd7caa95cb8597e60a87fdf86 ## 1. Open the Page -->
+<!-- translation-source-sha256: c770fa07cbd1b59df6dc84c569a4efddb4464134f2d5730504eb883019cab3b1 ## 1. Open the Page -->
 
 <!-- translation-source-sha256: 7aca1a287c098397c0bf1999a944114ac3f68dd00aa9b4ad439218d9d7c057f0 ## 2. View Each Key's Usage on the API Tokens Page -->
 

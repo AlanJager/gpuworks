@@ -9,6 +9,8 @@ For external endpoints, prepare the address, model name, and required API key. S
 
 ## Create and Complete an Evaluation Run
 
+![Evaluation report view showing throughput and latency curves, Pareto plot, and request/session evidence](../assets/screenshots/readme/benchmark.webp)
+
 1. On the **Evaluations** page, click **New Evaluation**. In **Choose Question**, select parameter scan, saturation exploration, or SLA search.
    Parameter scan compares a specified set of concurrency levels or arrival rates; the other two progressively search concurrency levels according to the objective.
 2. In **Set Target**, select the target under test and the **Load Origin**. The load origin changes the request path, so select it before comparing results:
@@ -51,6 +53,17 @@ For external endpoints, prepare the address, model name, and required API key. S
 For command-line load generation, you can also use `gpuworks-agent bench`. Supply both `--url` and `--model`, and confirm endpoint reachability from the machine running the command.
 See the [CLI Reference](../reference/cli.md#gpuworks-agent-bench) for all options. This method tests the specified URL directly, with the request path determined by that URL.
 The evaluation itself does not pull images or start additional containers.
+
+**Minimal JSONL sample for importing a custom dataset**: each line can be `{"prompt": "..."}`, `{"messages": [...]}`, a message array, or plain text (file limit 5 MiB). Save as `sample.jsonl` and upload to verify quickly:
+
+```jsonl
+{"prompt": "Explain KV Cache in three sentences."}
+{"messages": [{"role": "system", "content": "You are a concise technical advisor."}, {"role": "user", "content": "Compare when to use vLLM versus SGLang."}]}
+{"messages": [{"role": "user", "content": "What is tensor parallelism?"}, {"role": "assistant", "content": "Tensor parallelism shards a layer's weights across multiple accelerators for parallel execution."}, {"role": "user", "content": "What interconnect requirements does it have?"}]}
+```
+
+> [!TIP]
+> Before scaling up, run a quick smoke check with a small sample set (10–20 lines) at low concurrency (such as `1` and `2`). Inspect request success rate, actual input/output lengths, and `finish_reason` under **Request and session evidence** to confirm there are no `BENCHMARK_DATASET_TOO_LARGE` or format issues before running full sweeps.
 
 ## Metric Definitions
 
@@ -162,7 +175,7 @@ images, and startup arguments. Configuration values cannot substitute for logs o
 
 <!-- translation-source-sha256: f9739b38f9f61cd86aadbd5a826ad69c9d2be2d06af88ef48c6ce0da975faf06 # Run Evaluations and Interpret Reports -->
 
-<!-- translation-source-sha256: 03db4ccbafa7a24d92c8d054ccb474c73ab6659c8de829c982450a4af7c55149 ## Create and Complete an Evaluation Run -->
+<!-- translation-source-sha256: 2b69628058eb31fa1f0cc757a93a56ed4cdfcb818771f61ea570a0de4254a7f9 ## Create and Complete an Evaluation Run -->
 
 <!-- translation-source-sha256: 31e536c2a0ab236e8edb522663d6ea858d86f46947b21739891a061b81312a0e ## Metric Definitions -->
 
@@ -175,3 +188,5 @@ images, and startup arguments. Configuration values cannot substitute for logs o
 <!-- translation-source-sha256: c3b231348f08f97ababe242abec0e4617299abc20e50ce15ffeb73d2ea31f888 ## Request and Session Evidence -->
 
 <!-- translation-source-sha256: bf8205bb60e59f34d9b5606ead5d639917299324a16464051faba4898933ccc2 ## Export and Compare -->
+
+<!-- translation-localized-code-block: 8292c62a1cbeb7d34d1918d8ee4051f919e91296daabc0607787c90ae033ab22 4b8320b1fdf2244238f28a75531707cc3f4aa6defd908459765c6fd982281714 -->

@@ -16,6 +16,40 @@ PD 分离把一个模型的推理拆成两组实例：prefill 实例只算提示
 一个部署、一个服务名，请求照常发给 `/v1`，由网关协调两组实例。设计与取舍见
 [ADR 0028](../adr/0028-pd-disaggregated-deployment.md)。
 
+```mermaid
+sequenceDiagram
+    participant C as "客户端"
+    participant G as "GPUWorks 网关"
+    participant P as "Prefill 实例"
+    participant D as "Decode 实例"
+
+    rect rgb(235, 244, 255)
+        note over C,D: "顺序交接（vLLM NIXL / Mooncake）"
+        C->>G: "POST /v1/chat/completions"
+        G->>P: "发送完整提示（max_tokens=1）"
+        P-->>G: "返回 kv_transfer_params"
+        G->>D: "转发请求并附带 kv_transfer_params"
+        D->>P: "经参数网络（RDMA / TCP）拉取 KV"
+        P-->>D: "返回 KV Cache"
+        D-->>G: "流式生成后续 token"
+        G-->>C: "流式返回最终响应"
+    end
+
+    rect rgb(240, 250, 240)
+        note over C,D: "并发交接（SGLang NIXL / Mooncake / IPC）"
+        C->>G: "POST /v1/chat/completions"
+        par 并发下发（带 bootstrap 信息）
+            G->>P: "下发请求（仅做 Prefill）"
+        and
+            G->>D: "下发请求（等待 KV 并 Decode）"
+        end
+        D->>P: "按 bootstrap 信息拉取 KV"
+        P-->>D: "传输 KV Cache"
+        D-->>G: "流式生成并返回 token"
+        G-->>C: "流式返回最终响应"
+    end
+```
+
 ## 何时值得用
 
 - 提示长（上千 token）、并发高，prefill 抢占 decode 导致输出不稳时收益最明显；提示很短时 KV 传输的开销可能超过
@@ -59,12 +93,25 @@ PD 分离把一个模型的推理拆成两组实例：prefill 实例只算提示
    P、D 各只有一个单节点实例且各固定一张卡时，实测不通会以 `PD_CARD_NETWORK_BLOCKED` 拒绝评估和创建。
    多卡、多实例等布局仍提示不通告警。缺少有效结果时，平台提示重测并允许提交。
 
+6. 预览按实例给出放置、显存与完整命令。KV Offload 只在 prefill 上生效，decode 不挂 KV 缓存层；不要在自定义参数里
+   写 `--kv-transfer-config` 或 `--kv-offloading-size`，平台会拒绝。
+
+7. 提交部署，在详情中确认 P、D 各角色达到期望的就绪数，再检查 prefill 实例时间线中的交接自检结果。
+   通过 Playground 或 `/v1/chat/completions` 发起请求，并在请求详情确认 prefill 实例与降级原因。
+   对顺序交接的 vLLM 模式，还能看到「PD Prefill」阶段；出现降级原因时，即使回复成功，也不能据此确认分离生效。
+{.steps}
+
+API 形式：`POST /api/v1/deployments` 的 `placement.pd`，字段见 [API 参考](../reference/api.md)。
+
 需要手写启动命令时，在命令预览点「编辑命令文本」：编辑框从服务端生成的脚本开始，prefill 与 decode 的命令放在按
 `${GPUWORKS_PD_ROLE}` 分支的 `case` 里，side channel 地址与端口等按实例才知道的值由变量或平台注入的环境变量给出。命令必须引用
 `${GPUWORKS_PD_ROLE}`（实例跨多机时还要引用 `${GPUWORKS_NODE_RANK}` 或 `${GPUWORKS_HEADLESS}`），否则评估与创建返回
 `MANUAL_COMMAND_RANK_BLIND`。详见[多机与 PD 的手工命令](../explanation/launch-config.md#多机与-pd-的手工命令)。
 
 ### 内核让 UCX 卡住
+
+> [!WARNING]
+> **部分 Linux 内核会导致 UCX/NIXL 在读取 IPv6 路由时永久阻塞**（实测 Ubuntu `5.15.0-198`、`-203`）。如果手动将 `vllm-nixl` / `sglang-nixl` 部署到受影响节点且未先关闭整机 IPv6，引擎会在初始化 NIXL 时挂住、单线程占满 CPU，实例一直无法启动。
 
 `vllm-nixl`、`sglang-nixl` 的 KV 经 NIXL 内置的 UCX 传输。UCX 1.20–1.22 在部分内核上（实测 Ubuntu 5.15.0-198、-203）读 IPv6
 路由时找不到结束标记而永久阻塞，引擎初始化 NIXL 时挂住、一个线程占满 CPU，实例一直起不来。agent 会探测这一点：
@@ -112,15 +159,6 @@ PD 分离把一个模型的推理拆成两组实例：prefill 实例只算提示
 - vLLM 的 MooncakeConnector 在 prefill 的回复里不带交接参数，网关按 prefill 实例的 KV 端点自己生成
   `kv_transfer_params`（`remote_engine_id`、`remote_bootstrap_addr` 和每个请求一个 `transfer_id`）交给 decode。
 - 两个模式都开启后不能休眠：KV cache 显存注册给网卡后醒来申请不回（`PD_SLEEP_RDMA_UNSUPPORTED`）。
-
-6. 预览按实例给出放置、显存与完整命令。KV Offload 只在 prefill 上生效，decode 不挂 KV 缓存层；不要在自定义参数里
-   写 `--kv-transfer-config` 或 `--kv-offloading-size`，平台会拒绝。
-
-7. 提交部署，在详情中确认 P、D 各角色达到期望的就绪数，再检查 prefill 实例时间线中的交接自检结果。
-   通过 Playground 或 `/v1/chat/completions` 发起请求，并在请求详情确认 prefill 实例与降级原因。
-   对顺序交接的 vLLM 模式，还能看到「PD Prefill」阶段；出现降级原因时，即使回复成功，也不能据此确认分离生效。
-
-API 形式：`POST /api/v1/deployments` 的 `placement.pd`，字段见 [API 参考](../reference/api.md)。
 
 ## 自动放置与手动放置
 
@@ -254,6 +292,8 @@ P 与 D 并发收到请求，网关不等 prefill，与 `sglang-nixl` 同一种�
 重试次数重新计算。默认逐个替换（其余实例照常服务，一个实例恢复后才换下一个）；选 **全部一起重启** 时停掉全部实例后一起重建，期间服务中断。
 
 ### 监控
+
+![PD 分离部署与交接监控视图](../assets/screenshots/readme/pd.zh.webp)
 
 服务页的 PD 卡片给出：
 

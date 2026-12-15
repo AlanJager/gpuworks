@@ -24,15 +24,31 @@ By default, nodes use local storage named `default`, with models stored under `/
 First determine which images you need: under “System Images” on the Images page, find the version for your engine (vLLM, SGLang, and so on) and accelerator, and note its tag, such as
 `cuda13.0-sglang0.5.21-r2` (the full reference is `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2`).
 
-Then download the corresponding archive from Aliyun Drive. You do not need Docker, and on poor networks this is more reliable than pulling from Docker Hub:
+> [!TIP]
+> **Prefer downloading offline archives directly from Aliyun Drive**: the online machine does not need Docker, downloads are more reliable than pulling from Docker Hub on poor networks, and each archive already carries its canonical image reference so no retagging is needed after import.
+>
+> Download link: <https://bj20013.apps.aliyunfile.com/disk/s/pweW8krgZfw?domainId=bj20013>
 
-<https://bj20013.apps.aliyunfile.com/disk/s/pweW8krgZfw?domainId=bj20013>
+Archives are organized by engine and framework, with filenames formatted as `gpuworks-runner_<tag>_linux-<architecture>.tar.gz` (choose `amd64` or `arm64` to match the compute node's CPU architecture; most Ascend servers use `arm64`, and `910b`, `a3`, `310p`, and `950` identify chip models):
 
-- Directories are organized by engine and framework: `vllm-cuda/`, `sglang-cuda/`, `vllm-omni-cuda/`, `vllm-cann/`, `sglang-cann/`, `vllm-omni-cann/`,
-  `vllm-dtk/`, `sglang-dtk/`, `vllm-hggc/`, `sglang-hggc/`, and `vllm-rocm/`; the System One decision model image is in `systemone-cuda/`.
-- Filenames use `gpuworks-runner_<tag>_linux-<architecture>.tar.gz`. Select `amd64` or `arm64` for the compute node's CPU architecture (most Ascend servers use `arm64`).
-  In Ascend filenames, `910b`, `a3`, `310p`, and `950` identify chip models.
-- Archives already contain canonical image references, so no retagging is needed after import. Aliyun Drive usually contains only the current version of each series. For other versions, see [Export Images with Docker](#用-docker-自己导出镜像).
+```filetree {title="Aliyun Drive Offline Image Archive Layout"}
+offline-images/
+├── vllm-cuda/          # NVIDIA CUDA · vLLM image archives
+├── sglang-cuda/        # NVIDIA CUDA · SGLang image archives
+├── vllm-omni-cuda/     # NVIDIA CUDA · vLLM-Omni multimodal archives
+├── systemone-cuda/     # System One decision model image archive
+├── vllm-cann/          # Ascend CANN · vLLM archives (910b / a3 / 310p / 950)
+├── sglang-cann/        # Ascend CANN · SGLang archives
+├── vllm-omni-cann/     # Ascend CANN · vLLM-Omni archives
+├── vllm-dtk/           # Hygon DTK · vLLM archives
+├── sglang-dtk/         # Hygon DTK · SGLang archives
+├── vllm-hggc/          # PPU HGGC · vLLM archives
+├── sglang-hggc/        # PPU HGGC · SGLang archives
+├── vllm-rocm/          # AMD ROCm · vLLM archives
+└── gpuworks-agent/     # Agent runtime image archives for Kubernetes DaemonSet
+```
+
+Aliyun Drive usually contains only the current version of each series. For other versions, see [Export Images with Docker](#用-docker-自己导出镜像).
 
 ### 4. Download Models on the Online Machine
 
@@ -57,24 +73,37 @@ For Kubernetes nodes, enter the file path on the worker host, such as `/data/run
 
 An administrator can expand a present node in Node Distribution, select **Replace from node file**, enter the new archive’s absolute path, and confirm. You can enter a new target tag when all reported tags resolve to the same image ID. If the archive contains different images, choose an existing tag. A transfer already active for that image on the node continues.
 
-For a new image, open **Custom → Add Custom Image** with **Load from a compute node file** selected by default. Select the online node that holds the archive and enter its absolute path. Click **Resolve** next to the path to read the tagged image reference from the archive on that node. The form also fills in the inference engine, engine version, framework, framework version, and host architecture when the image configuration declares them. Fill in any missing fields. Select a reference if there are several, or enter one manually if there are no tags. For a Docker archive containing a single untagged image, the node tags the image ID returned by this load with the reference you entered. Choosing **Replace from node file** moves the existing tag to the newly loaded image. The node verifies the ID before reporting **Present**. For an uncompressed tar, the node skips the image layers to reach the metadata. A gzip tar is read sequentially. If the one-minute preview times out, enter the reference manually. Confirm the reference, engine, framework, and framework version, then submit. The console registers the image and opens its **Node distribution** tab. If the catalog already records the image as present on that node, the console tells you the node already has it. Choose **Replace from node file** to overwrite it. Otherwise, follow the load progress in the tab. The path applies only to this import. If loading fails, you can retry from the registered version’s node distribution.
+**Add a custom image for the first time (load from a compute node file)**:
 
-**Register an image already on a node.** In **Custom → Add Custom Image**, choose **Import an existing image from a compute node** and select an online node. Pick a tagged image from the runtime inventory, review its engine, framework, versions and architecture, complete any required fields, and click **Add Image**. Docker registers the selected local image directly. With nerdctl, select the source namespace. Standalone nodes deploy from `gpuworks` and Kubernetes nodes deploy from kubelet’s `k8s.io`. An identical image in the target namespace can be registered immediately. When a copy is needed, the platform registers the version and the node copies its platform image in the background. Open **Node distribution** to see bytes copied or cancel the transfer. Closing the page leaves the task running. The node reports **Present** once it verifies the image. Select the node image again to retry after failure or cancellation. If the same tag already identifies a different image in the deployment namespace, the import reports a conflict and preserves the existing image.
+1. Open **Custom → Add Custom Image**, keep the default **Load from a compute node file**, select the online node holding the archive, and enter the file's absolute path.
+2. Click **Resolve** next to the path: the compute node reads the tagged image reference along with declared inference engine, engine version, framework, framework version, and host architecture from the archive and pre-fills the form. Uncompressed tar archives skip layers to read metadata; gzip tar archives are read sequentially (one-minute preview timeout; enter fields manually if it times out or fields are missing).
+3. Select a reference if the archive contains several; for a Docker archive containing a single untagged image, the node tags the loaded image ID with the reference you entered. Review the reference, engine, framework, and framework version, then submit.
+4. The console registers the image and opens its **Node distribution** tab to track load progress; the node reports **Present** after verifying the image ID. If the catalog already records the image as present on that node, the console informs you; choose **Replace from node file** to move the existing tag to the newly loaded image. The path applies only to this import, and if loading fails you can retry from **Node distribution**.
+
+**Register an image already on a node (import an existing image from a compute node)**:
+
+1. In **Custom → Add Custom Image**, select **Import an existing image from a compute node** and pick an online node.
+2. Select a tagged image from the runtime inventory to auto-fill its engine, framework, versions, and architecture; complete any required fields and click **Add Image**.
+3. Runtime behavior:
+   - **Docker nodes**: registers the selected local image directly.
+   - **nerdctl nodes**: choose the source namespace; standalone nodes deploy from `gpuworks` and Kubernetes nodes deploy from kubelet's `k8s.io`. An identical image already in the target namespace is registered immediately; when a cross-namespace copy is required, the platform registers the version and copies the platform image in the background—track copied bytes or cancel in **Node distribution** (closing the page leaves the task running), and wait for **Present** after verification. If the same tag already identifies a different image in the deployment namespace, the import reports a conflict and preserves the existing image.
+   - After failure or cancellation, select the node image again to retry.
 
 While a transfer for an image version and target node is active, concurrent node-file imports, URL imports, automatic pulls, or peer copies do not start duplicate transfers. You can submit a new request after cancellation; a late failure from an older attempt cannot overwrite the new one.
 
-Alternatively, log in to the node and import the archive into its container runtime:
+Alternatively, log in to the node and import the archive manually for your container runtime; after about one minute, the corresponding node on the Images page shows “Present”:
 
-```bash
-# Docker nodes
+```bash {tab="Docker" group="runtime" value="docker"}
 docker load -i gpuworks-runner_<tag>_linux-amd64.tar.gz
-# nerdctl nodes (common on Ascend): decompress first and use the gpuworks namespace so the platform can find the image
+```
+
+```bash {tab="nerdctl (common on Ascend)" value="nerdctl"}
+# Decompress first and specify -n gpuworks so the platform can find the image
 gunzip -c gpuworks-runner_<tag>_linux-arm64.tar.gz | nerdctl -n gpuworks load
 ```
 
-After about one minute, the corresponding node on the Images page shows “Present.” On udocker (runveil) nodes, import with the agent's own command, with `<image-ref>` set to the full image reference shown on the Images page:
-
-```bash
+```bash {tab="runveil (udocker)" value="runveil"}
+# Set <image-ref> to the full image reference shown on the Images page
 sudo gpuworks-agent runveil load -i gpuworks-runner_<tag>_linux-amd64.tar.gz <image-ref>
 ```
 
@@ -217,11 +246,11 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 479cebd2adf6224f7b3ef765f14f5c36e50e01ec8142e85e196bea49078b19c0 ### 2. Add Compute Nodes -->
 
-<!-- translation-source-sha256: d5a507dc03a999b52b01f6a0f5e67d339550bc4e740e6c33c044e58e0567a7a0 ### 3. Download Images on the Online Machine -->
+<!-- translation-source-sha256: f43bb75d5f8a62b3bcacecaa39073eee7f42f6b66f7e6f0fec0b4847f4aa26e4 ### 3. Download Images on the Online Machine -->
 
 <!-- translation-source-sha256: f5911ccb32c4812b04dce043ce7a574f4831e5dc771f26458f47a49fbb5dca82 ### 4. Download Models on the Online Machine -->
 
-<!-- translation-source-sha256: fc3e04d244b9b9fe161e824f6780977fd455d35e628d4e08ab84d6229df6b4ba ### 5. Import Images and Models -->
+<!-- translation-source-sha256: f35ffab753283be94877b37196b3fc677d52bcef90b549485a0f4eeef118bc44 ### 5. Import Images and Models -->
 
 <!-- translation-source-sha256: a99d6cc4a2377156c262eb7133b43c5a6e04ab8e4d1161c8f328a229e6dc240a ### 6. Deploy and Verify -->
 
@@ -249,8 +278,12 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->
 
+<!-- translation-localized-code-block: 9732d652b70b909ca7f5746771f76ba5a74f6a32004d650d9fe9f4bb8c9737c6 e88b054ac37f9bbed53b4c41c0a43a6b0ddd1e93bf808f273e514b26c00bb655 -->
+
 <!-- translation-localized-code-block: c717c0459f55443287bf882bfa1df2c29a02f63e677ed105a6b9f0cfa648769b fb1f692b5059c1a518bf7610bc04b414fbac8c14c412eb611037ff1567010f7c Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
 
-<!-- translation-localized-code-block: 02989a499c64fa46ffdb61c1d644c92435ac76da6d226fe734a210745b3e8a0a 0f5116535f0bd45f3e3eff27d33b8cf064e261a7dab15ef84c529acd212a8ccf Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
+<!-- translation-localized-code-block: 5fdd4da6fc8e6c20c3aba724918cf09c9d3174a08d217a6920313d92952d0336 e56b8d5f1b6c294441fc4e467df4aecfdcdaf66d278c2203ed5f7f93a2951d18 -->
+
+<!-- translation-localized-code-block: 877839443b506cf92121820b82008afb0e4791902b967e2b49624c897f2cd22d e3bd0dc787aa688794918e34c84d0afb2e187d18b38638b472396b803c368ab7 -->
 
 <!-- translation-localized-code-block: e0baf1bbf17d7510b11d7a5aa8e9e820fbea43761101fa63db5b2afc691e9ac2 053400b1c9f5dbf83f869d2d57b5498e3a982ac5ffa9457381f740b0c01dd791 Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->

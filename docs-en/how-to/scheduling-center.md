@@ -27,6 +27,8 @@ The **Scheduling policy** card in deployment details keeps these settings in one
 
 ## Scheduling Board
 
+![Scheduling Analysis board showing cluster GPU heatmap, scheduling activity, and shared deployments](../assets/screenshots/readme/scheduling.webp)
+
 Open **Scheduling Analysis** from the “Overview” group of the left menu (`/scheduling`, right below “Usage analytics”). The upper half shows the whole cluster, the lower half the queues and the history:
 
 - **Summary strip**: the total number of cards in the cluster; how many are serving, asleep, free, held by a process outside the platform, faulty, or on an offline node (six disjoint classes that add up to the total); and contention - wakes waiting for room, requests the gateway holds for a wake right now, yields in the last hour - plus the deployments waiting for placement and the schedule actions in the next 24 hours. These figures are computed by the server for the whole cluster and do not change with the filters below.
@@ -463,7 +465,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 500b04554c12cb8a4e7ef325340c3f601fcd51e757e700c8cf739af4b1d3b1e3 ## What Scheduling Analysis Does -->
 
-<!-- translation-source-sha256: 2a95b65b1d3ad7bf38c8d27b9d532d9f9acd880c0587d00ebbf22537b3271987 ## Scheduling Board -->
+<!-- translation-source-sha256: 78f4d7a981a1fc329ab732f453b5e6fe780a43440c4bf9817011924b61f6275d ## Scheduling Board -->
 
 <!-- translation-source-sha256: fbd5603cb0bd46bee2871c20ec703c42ab0f6428683b0834a1f07859ee15c2a8 ### Residency Timeline -->
 
