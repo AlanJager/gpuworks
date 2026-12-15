@@ -13,8 +13,10 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | Hygon BW1000 (64 GiB) × 8, single node | SGLang 0.5.23 (`dtk26.04-sglang0.5.23-r4`): W4A8 weights (`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`), 189 GiB Engram host offload, DP8+EP8 DeepEP/DeepGEMM + DSPARK block 5, 4 zero-extra-VRAM fused Triton kernels + pure single-stream graph folding, Radix prefix cache; see measurements below |
+| `w4a8-sglang-ppu-810e-tp8-dspark` | T-Head PPU-ZW810E (96 GB) × 8 | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r1`): loads the official FP8/FP4 weights directly, uses the bundled SM 8.0 asset to dequantize `[32,32]` MXFP8 dense layers to BF16 and convert routed experts at load time via MSE-optimal per-channel clipping to INT4 W4A8 (PPU DeepGEMM INT8×INT4), Engram in host memory, DSpark (block 5) + 11 graph-overlap flags, 256K context, ~9.18M KV tokens |
+| `fp4-sglang-ppu-810e-tp8-1m` | T-Head PPU-ZW810E (96 GB) × 8 | Same image and official weights, keeps native MXFP4 W4A16 routed experts without speculative decoding, full 1M context, ~15.35M KV tokens |
 
-The recipes that keep Engram in host memory need at least ~200 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
+The recipes that keep Engram in host memory need at least ~200–256 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000; PPU recipes also request 256 GiB `/dev/shm` and `memlock_unlimited`). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
 
 ## Measurements (2026-12-14, platform benchmarks)
 
@@ -49,6 +51,25 @@ Container nodes (RunPod / Vast, no docker, udocker runtime), server and agent on
 
 - Thinking: SGLang does not think by default; send `chat_template_kwargs: {"thinking": true}` to turn it on, and the reasoning comes back in `reasoning_content`. vLLM thinks by default; `{"thinking": false}` turns it off, and the reasoning comes back in the `reasoning` field.
 - Tool calls: both engines use the DeepSeek-V4.1 tool parser. "What's the weather in Beijing and Shanghai right now?" returns two parallel calls in one response, and the model summarizes both results after they are filled in.
+
+## T-Head PPU-ZW810E measurements (2026-12-14)
+
+Measured on 8 × PPU-ZW810E (96 GiB HBM3 each, single CPU socket ICN fabric, driver 1.6.1, official public `hggc13.0-sglang0.5.23-r1` runner) directly on the official `DeepSeek-V4.1-Flash-1214` checkpoint:
+
+| Workload | `fp4-sglang-ppu-810e-tp8-1m` (Native FP4, 1M) | `w4a8-sglang-ppu-810e-tp8-dspark` (Load-time W4A8 + DSpark) |
+| --- | ---: | ---: |
+| Single-stream coding (1024 out) | 61.3 tok/s (TPOT 16.3 ms) | **199.8 tok/s (peak 219.6, TPOT 5.01 ms)** |
+| Single-stream coding (thinking on) | 61.3 tok/s (TPOT 16.3 ms) | **173.8 tok/s (TPOT 5.75 ms)** |
+| Real-text C=16 (512 out) | 381.4 tok/s (TTFT 2.55 s) | **801.9 tok/s (TTFT 0.59 s, TPOT 15.4 ms)** |
+| Real-text C=32 (512 out) | 600.3 tok/s (TTFT 2.70 s) | **1,092.5 tok/s (TTFT 1.02 s, TPOT 22.7 ms)** |
+| Real-text C=64 (512 out) | — | **1,391.0 tok/s (TTFT 1.42 s, TPOT 36.8 ms)** |
+| Built-in OASST1 multi-turn (C=1 / 16 / 32 / 64, natural EOS) | — | **103.6 / 419.6 / 615.3 / 822.9 tok/s** (peak 1,019.8, C=64 TPOT P50 61.9 ms, 427/427 OK) |
+| Random 2048/512 · C=64 | 768.8 tok/s (3,196 total tok/s) | 731.0 tok/s (3,039 total tok/s) |
+| Long context 29.6K / 98.7K TTFT | 7.72 s / **9.20 s (10,732 tok/s)** | **3.31 s** / 10.46 s (**124.6 tok/s** decode) |
+| GSM8K-20 / tools / vision | Thinking, 3-city parallel tools, `carrots.jpeg` pass | **20/20 (100%)**, thinking, parallel tools, vision pass |
+
+- Both PPU-ZW810E recipes set `--max-running-requests 64` to match `--cuda-graph-max-bs-decode 64`, avoiding eager-mode fallback under heavy concurrency.
+- Place all 8 cards within a single CPU socket's ICN domain when deploying on 16-card hosts.
 
 ## Notes
 
