@@ -241,22 +241,23 @@ specs:
   memlock_unlimited: true
 # 8x Hygon BW1000 (64 GiB each, gfx936) DP8 + EP8 + DSPARK (block 5) + Engram
 # host offload using W4A8 converted weights and runner image
-# dtk26.04-sglang0.5.23-r4 (zero-extra-VRAM fused Triton kernels for BF16
-# extra-KV fold, wo_a/lm_head/markov_head INT8 projections, inverse RoPE + INT8
-# quant, and SwiGLU-clamp + INT8 quant, plus pure single-stream DSpark graph
-# folding). Setting --mem-fraction-static 0.87 and --max-total-tokens 458752
-# leaves ~2.1 GiB free VRAM/card after 64-conc decode/prefill, eliminating
-# sparse-indexer tile stalls and lifting 32K-64K cold prefill by +31%-33% and
-# 64-conc decode throughput to 2,750.5 tok/s (+31.5% vs r3 baseline).
+# dtk26.04-sglang0.5.23-r5 (zero-extra-VRAM Triton kernels: 1-warp VL
+# sqrtsoftplus MoE gate, non-power-of-2 D=2304 fused SwiGLU-clamp + INT8 quant
+# across all 43 shared-expert/draft layers, unlimited-M 358-370 TOPS wo_a and
+# tuned lm_head, BF16 extra-KV fold, inverse RoPE + INT8 quant, sparse MQA
+# prefill chunk guard, and 48-SM DeepEP config). Verified at 3,546.8 tok/s
+# sustained 64-conc decode, 3,750.1 tok/s Agent hot steady-state stream-sum
+# (B=32), 26,113.5 tok/s concurrent cold prefill (8K x 16), and 100% NIAH
+# recall up to 190K tokens.
 - name: w4a8-sglang-hygon-bw-dp8-dspark
   display_name_zh_cn: 海光 BW · W4A8 · 8 卡 · Engram 卸载 · DSPARK
   display_name_en: Hygon BW · W4A8 · 8 cards · Engram offload · DSPARK
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4
-  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r4
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5
   weights:
     quantization: w4a8
     sources:
@@ -291,13 +292,13 @@ specs:
   - --mem-fraction-static
   - '0.87'
   - --max-total-tokens
-  - '458752'
+  - '327680'
   - --chunked-prefill-size
-  - '8192'
+  - '16384'
   - --dist-timeout
   - '1800'
   - --max-running-requests
-  - '128'
+  - '64'
   - --cuda-graph-backend-prefill
   - disabled
   - --moe-runner-backend
@@ -306,6 +307,8 @@ specs:
   - deepep
   - --deepep-mode
   - auto
+  - --deepep-config
+  - /opt/gpuworks/deepep_48sm.json
   - --cuda-graph-max-bs-decode
   - '8'
   - --speculative-algorithm
@@ -347,9 +350,11 @@ specs:
     HSA_USERPTR_FOR_PAGED_MEM: '0'
     SGLANG_HCU_FUSED_MHC_BOUNDARY: '1'
     SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND: python
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
     GPUWORKS_HCU_FAST_BF16_FOLD: '1'
     GPUWORKS_HCU_FAST_DSV41_INT8: '1'
     GPUWORKS_HCU_FAST_FUSIONS: '1'
+    GPUWORKS_HCU_FAST_MOE_GATE: '1'
     SGLANG_ROCM_USE_MULTI_STREAM: '0'
     SGLANG_OPT_DSV41_SMALL_OP_FUSION: '1'
     SGLANG_USE_LIGHTOP_MOE_SUM_MUL_ADD: '1'
