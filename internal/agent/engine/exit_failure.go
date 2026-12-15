@@ -117,7 +117,7 @@ func (o exitOutput) attach(failure *proto.RuntimeFailure) {
 // runtimeCause maps a classified engine error to the cause carried by the agent report.
 func runtimeCause(c enginelog.Cause) proto.FailureCause {
 	cause := proto.FailureCause{Code: c.Code, Evidence: c.Lines(), GLIBC: c.GLIBC,
-		NeededBytes: c.NeededBytes, LimitBytes: c.LimitBytes, NativeCode: c.NativeCode}
+		NeededBytes: c.NeededBytes, LimitBytes: c.LimitBytes, RequestedBytes: c.RequestedBytes, NativeCode: c.NativeCode}
 	if c.Code == enginelog.CodeDGPUMemoryLimit && c.Device >= 0 {
 		device := c.Device
 		cause.Device = &device

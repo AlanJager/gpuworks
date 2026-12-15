@@ -175,7 +175,7 @@ func TestAscendInterposerRefusalIsTheLimit(t *testing.T) {
 		if !reflect.DeepEqual(c.Evidence, []Evidence{{Index: 1, Line: lines[1]}}) {
 			t.Fatalf("limit %d: evidence = %+v", limit, c.Evidence)
 		}
-		if want := "dGPU memory limit reached: the engine needed 8.2 GiB, its limit is 8.0 GiB"; c.Fallback() != want {
+		if want := "dGPU memory limit reached: requested 298 MiB with 118 MiB available under the 8192 MiB quota (short by 180 MiB)"; c.Fallback() != want {
 			t.Fatalf("fallback = %q, want %q", c.Fallback(), want)
 		}
 	}
@@ -183,6 +183,48 @@ func TestAscendInterposerRefusalIsTheLimit(t *testing.T) {
 		if got := MatchWithLimit([]string{ascendMallocLine}, limit); len(got) != 0 {
 			t.Errorf("allocator error alone, limit %d: causes = %+v, want none", limit, got)
 		}
+	}
+}
+
+func TestAscendQuotaShortfall(t *testing.T) {
+	for _, tc := range []struct{ line, want string }{
+		{"[vCANN_RT] Out of memory! Request:20971520 B, accounted:4280287232 B, quota:4294967296 B.", "dGPU memory limit reached: requested 20 MiB with 14 MiB available under the 4096 MiB quota (short by 6 MiB)"},
+		{"[vCANN_RT] Out of memory! Request:1048576 B, accounted:4294967296 B, quota:4294967296 B.", "dGPU memory limit reached: requested 1 MiB with 0 bytes available under the 4096 MiB quota (short by 1 MiB)"},
+		{"[vCANN_RT] Out of memory! Request:1048577 B, accounted:16105078784 B, quota:16106127360 B.", "dGPU memory limit reached: requested 1048577 bytes with 1 MiB available under the 15360 MiB quota (short by 1 byte)"},
+	} {
+		got := Match([]string{tc.line})
+		if len(got) != 1 {
+			t.Fatalf("line %q: causes = %v", tc.line, got)
+		}
+		if msg := got[0].Fallback(); msg != tc.want {
+			t.Errorf("line %q: got %q, want %q", tc.line, msg, tc.want)
+		}
+	}
+}
+
+func TestAscendQuotaNeedsEvidenceOfAnOverrun(t *testing.T) {
+	const refusal = "[vCANN_RT] Out of memory! Request:20971520 B, accounted:4280287232 B, quota:4294967296 B."
+	for _, line := range []string{
+		"[vCANN_RT] Out of memory! Request:14680064 B, accounted:4280287232 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:1048576 B, accounted:4280287232 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:9223372036854775808 B, accounted:0 B, quota:4294967296 B.",
+		"[vCANN_RT] Out of memory! Request:9223372036854775807 B, accounted:1 B, quota:4294967296 B.",
+	} {
+		if got := MatchWithLimit([]string{line, ascendMallocLine}, 4*testGiB); len(got) != 0 {
+			t.Errorf("unproven dGPU shortfall for %q: %+v", line, got)
+		}
+		got := Match([]string{refusal, line})
+		if len(got) != 1 || got[0].RequestedBytes != 20971520 || !reflect.DeepEqual(got[0].Lines(), []string{refusal}) {
+			t.Errorf("invalid ledger entry hid a valid refusal: %+v", got)
+		}
+	}
+}
+
+func TestLegacyQuotaShortfallBelowGiBPrecision(t *testing.T) {
+	const limit = 15 * testGiB
+	c := Cause{Code: CodeDGPUMemoryLimit, Device: DeviceUnknown, LimitBytes: limit, NeededBytes: limit + 1}
+	if msg := c.Fallback(); msg != "dGPU memory limit reached: the 15.00 GiB limit was exceeded by 1 byte" {
+		t.Fatalf("legacy report without the requested allocation: %q", msg)
 	}
 }
 

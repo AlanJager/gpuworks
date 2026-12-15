@@ -71,6 +71,7 @@ func TestStartFailureUnderADGPULimitIsReportedAsTheLimit(t *testing.T) {
 		limit       int64
 		wantDevice  *int
 		wantNeeded  int64
+		wantRequest int64
 		wantMessage string
 	}{
 		"NVIDIA vLLM startup check": {
@@ -82,8 +83,8 @@ func TestStartFailureUnderADGPULimitIsReportedAsTheLimit(t *testing.T) {
 			wantMessage: "headless worker exited (code 1): dGPU memory limit reached on GPU 0: the engine needed 1.02 GiB, its limit is 1.00 GiB",
 		},
 		"Ascend interposer refusal": {
-			logs: limitMallocLog, limit: 8 * gib, wantNeeded: 8466202624 + 312475648,
-			wantMessage: "headless worker exited (code 1): dGPU memory limit reached: the engine needed 8.2 GiB, its limit is 8.0 GiB",
+			logs: limitMallocLog, limit: 8 * gib, wantNeeded: 8466202624 + 312475648, wantRequest: 312475648,
+			wantMessage: "headless worker exited (code 1): dGPU memory limit reached: requested 298 MiB with 118 MiB available under the 8192 MiB quota (short by 180 MiB)",
 		},
 	}
 	for name, tc := range cases {
@@ -96,6 +97,9 @@ func TestStartFailureUnderADGPULimitIsReportedAsTheLimit(t *testing.T) {
 			c := f.Causes[0]
 			if c.Code != enginelog.CodeDGPUMemoryLimit || c.LimitBytes != tc.limit || c.NeededBytes != tc.wantNeeded || len(c.Evidence) != 1 || !strings.Contains(tc.logs, c.Evidence[0]+"\n") {
 				t.Fatalf("cause = %+v", c)
+			}
+			if c.RequestedBytes != tc.wantRequest {
+				t.Fatalf("reported request = %d, want %d", c.RequestedBytes, tc.wantRequest)
 			}
 			if (c.Device == nil) != (tc.wantDevice == nil) || (c.Device != nil && *c.Device != *tc.wantDevice) {
 				t.Fatalf("device = %v, want %v", c.Device, tc.wantDevice)
