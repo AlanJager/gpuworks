@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { afterEach, mock, test } from "node:test";
+import { promisify } from "node:util";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n } from "./helpers/dom.ts";
@@ -145,3 +147,15 @@ test("a console that has not read the manifest watches nothing", async () => {
   await settle();
   assert.equal(server.reads, 0);
 });
+
+for (const setup of ["shared", "standalone"]) {
+  test(`a manifest reader with a ${setup} DOM exits without --test-force-exit`, async () => {
+    // Run the reader directly so the suite's forced exit cannot hide a live timer or channel.
+    const env = { ...process.env };
+    delete env.NODE_TEST_CONTEXT;
+    const { stdout } = await promisify(execFile)(process.execPath, [
+      "--import", "tsx", "./tests/fixtures/consoleManifestReader.ts", setup,
+    ], { cwd: new URL("../", import.meta.url), env, timeout: 30_000 });
+    assert.match(stdout, /manifest loaded/);
+  });
+}
