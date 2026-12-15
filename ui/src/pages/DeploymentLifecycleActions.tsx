@@ -122,7 +122,7 @@ export function ReplicaRetryAlert({ dep, onChanged }: { dep: Deployment; onChang
   const reason = attemptFailureText(tCommon, exhausted.last_runtime_failure, exhausted.last_failure);
   return (
     <UnitRetryAlert
-      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, reason })}
+      message={t("detail.retry.exhausted", { attempts: exhausted.failed_attempts, count: exhausted.failed_attempts, reason })}
       retry={() => api.retryDeploymentUnit(dep.id, { role: "", index: exhausted.index })}
       onDone={onChanged}
       editHref={`/deploy?edit=${dep.id}`}

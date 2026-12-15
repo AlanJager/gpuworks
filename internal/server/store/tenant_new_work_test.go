@@ -115,7 +115,7 @@ func TestADisabledTenantStartsNoNewWork(t *testing.T) {
 	if _, err := tenant.GetBatch("batch_after"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("the refused batch = %v, want none written", err)
 	}
-	runs, err := tenant.ListBenchmarkRuns()
+	runs, _, err := tenant.BenchmarkRunPage(BenchmarkRunFilter{}, 0, 200)
 	if err != nil || len(runs) != 0 {
 		t.Fatalf("benchmark runs = %v %v, want none", runs, err)
 	}

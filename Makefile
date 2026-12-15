@@ -552,6 +552,14 @@ test-fleet-log-scale-processes:
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
 
+.PHONY: test-residency-overlap-scale
+## test-residency-overlap-scale: the residency arbiter's look at the cards
+## charged more than they hold, every tick over 1000 nodes and 3000 instances
+## of deployments that share cards, in process: asserts what a tick reads and
+## its CPU, allocation and peak RSS budgets (see the test's doc comment).
+test-residency-overlap-scale:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -timeout 20m ./internal/server/app/ -run '^TestTheOverlapLookOfASharingFleetAtScale$$'
+
 ## test-fleet-gateway-load-processes: the /v1 data plane under load - the
 ## server, a fleet of real agents with streaming fake engines, and a client
 ## population, each its own process - at the nightly shape (400 instances,

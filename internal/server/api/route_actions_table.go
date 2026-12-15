@@ -30,6 +30,7 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/users/{id}/enable":                    auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/lock":                      auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/unlock":                    auth.ActionUsersManage,
+	"POST /api/v1/users/{id}/mfa/reset":                 auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-api-keys":           auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/grant-admin":               auth.ActionUsersManage,
 	"POST /api/v1/users/{id}/revoke-admin":              auth.ActionUsersManage,

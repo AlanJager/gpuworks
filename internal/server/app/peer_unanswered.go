@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -73,4 +74,34 @@ func peerUnansweredReasonOf(err error) string {
 		return string(unanswered.reason)
 	}
 	return ""
+}
+
+// materialProofUnanswered ends a readiness proof whose remote step reached
+// no majority because every peer that did not vote gave no verdict, such as
+// a peer that holds no copy yet (decision 7 of docs/adr/0137); a step with
+// an unreachable peer among them does not end as this. The proof compared
+// nothing that speaks against this member. To the proof's callers it is an
+// expired deadline, the innermost error store.ProofUnanswered reads, so
+// readiness keeps its last state until the window ends as after any proof
+// without an answer. errors.Is(err, errMaterialPeerUnanswered) holds, and
+// peerUnansweredReasonOf names the reason of the first such peer in the
+// proof's peer order.
+type materialProofUnanswered struct {
+	peer *materialPeerUnanswered
+}
+
+func (e *materialProofUnanswered) Error() string {
+	return "no majority of members gave a verdict on this member's material: " + e.peer.Error()
+}
+
+func (e *materialProofUnanswered) Unwrap() error { return context.DeadlineExceeded }
+
+func (e *materialProofUnanswered) Is(target error) bool { return target == errMaterialPeerUnanswered }
+
+func (e *materialProofUnanswered) As(target any) bool {
+	peer, ok := target.(**materialPeerUnanswered)
+	if ok {
+		*peer = e.peer
+	}
+	return ok
 }

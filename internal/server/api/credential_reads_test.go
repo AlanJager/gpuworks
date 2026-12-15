@@ -32,7 +32,7 @@ type credentialWorld struct {
 
 func newCredentialWorld(t *testing.T) *credentialWorld {
 	t.Helper()
-	rig := newTokenRig(t, withEveryCoreMount, func(d *Deps) { d.Bus = bus.New() })
+	rig := newTokenRig(t, withEveryCoreMount, withPublishedChannel(t), func(d *Deps) { d.Bus = bus.New() })
 	t.Cleanup(func() { _ = rig.st.Close() })
 	box, err := auth.NewSecretbox("credential-reads")
 	if err != nil {
