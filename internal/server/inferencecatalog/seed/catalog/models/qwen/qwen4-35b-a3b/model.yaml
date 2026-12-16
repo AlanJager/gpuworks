@@ -1291,7 +1291,9 @@ specs:
   placement:
     language: starlark
     resolver: |
-      # About 68 GB resident after start plus the on-demand FP8 KV cache.
+      # The engine's own preflight plans 78.8 GiB at 1M context and 8
+      # sequences (43.9 weights, 11.1 FP8 KV, 4.0 drafters, the rest
+      # scratch, graphs and state); about 68 GB is resident right after start.
       def resolve(gpu):
           if gpu.count != 1 or gpu.nnodes != 1:
               return reject("ALDRISE runs Qwen4-35B-A3B on 1 GB10 / RTX Spark node")
