@@ -152,6 +152,7 @@ func copyCandidateProgressMaterials(t *testing.T, source, target *candidateRemot
 			t.Fatal("copied peer canonical bytes differ")
 		}
 	}
+	target.mirrorPublications(source)
 }
 
 func TestCandidateVerifiedProgressSlotWaitDoesNotStartClock(t *testing.T) {

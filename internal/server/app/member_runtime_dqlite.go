@@ -168,6 +168,12 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 		return err
 	}
 	a.enrollment = enrollment
+	// Writers hold their copies from the start, before the replication
+	// loop runs its first cleanup (ADR 0148 decision 1).
+	if enrollment != nil && enrollment.materialReceiver != nil {
+		a.materialHolders.Store(enrollment.materialReceiver.holders)
+		enrollment.materialReceiver.holders.setClosure(r.materialHolderClosure)
+	}
 	if r.holdScheduling {
 		state := BeginDisasterRecovery()
 		a.disaster = &state

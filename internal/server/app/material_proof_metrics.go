@@ -4,6 +4,8 @@ package app
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"sync"
 	"time"
@@ -24,35 +26,34 @@ type CandidateProofStage struct {
 // CandidateProofMetrics contains aggregate measurements for one on-demand
 // candidate proof. It deliberately contains no member IDs, paths or digests.
 type CandidateProofMetrics struct {
-	FailureStage       string
-	FailureClass       string
-	Total              CandidateProofStage
-	Enrollment         CandidateProofStage
-	MembershipGrant    CandidateProofStage
-	PointerCheck       CandidateProofStage
-	LocalHash          CandidateProofStage
-	RemoteGet          CandidateProofStage
-	RemoteBatch        CandidateProofStage
-	ConsumerReferences CandidateProofStage
-	InstalledPaths     CandidateProofStage
-}
-
-// checkCandidateMaterialConsumerReferences retains only a static diagnostic
-// when the readiness caller deliberately hides the consumer's original error.
-// The ordinary checker and its returned error remain the readiness authority.
-func checkCandidateMaterialConsumerReferences(ctx context.Context, st *store.Store, receiver *materialReceiver, manifest materialManifest) error {
-	err := checkMaterialConsumerReferences(ctx, st, receiver, manifest)
-	recordCandidateProofFailure(ctx, proofStageConsumerReferences, err)
-	return err
+	FailureStage    string
+	FailureClass    string
+	Total           CandidateProofStage
+	Enrollment      CandidateProofStage
+	MembershipGrant CandidateProofStage
+	PointerCheck    CandidateProofStage
+	LocalHash       CandidateProofStage
+	RemoteGet       CandidateProofStage
+	RemoteBatch     CandidateProofStage
+	InstalledPaths  CandidateProofStage
 }
 
 // verifyCandidateReceivedMaterialManifestBytes retains a fixed diagnostic while
-// preserving the receiver verifier's exact manifest and error. The recorded
-// cause names the pointer's source: the proof's first record of the step is
-// the one kept, and a join that waits says whose material it waits for.
-func verifyCandidateReceivedMaterialManifestBytes(ctx context.Context, st *store.Store, receiver *materialReceiver, expected store.ClusterIdentity, pointer store.MaterialManifestRecord) (materialManifest, error) {
+// preserving the receiver verifier's exact manifest and error. fetchErr is
+// why this proof could not fetch the manifest it lacked, if it could not; a
+// failure keeps the verifier's error and wraps the fetch's outcome too, so
+// a fetch with no verdict leaves the proof unanswered (ADR 0148 decision 8).
+// The recorded cause names the pointer's source: the proof's first record of
+// the step is the one kept, and a join that waits says whose material it
+// waits for.
+func verifyCandidateReceivedMaterialManifestBytes(ctx context.Context, st *store.Store, receiver *materialReceiver, expected store.ClusterIdentity, pointer store.MaterialManifestRecord, fetchErr error) (materialManifest, error) {
 	manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
-	if err != nil {
+	if err != nil && fetchErr != nil {
+		err = fmt.Errorf("%w (fetching it from the members that hold it: %w)", err, fetchErr)
+	}
+	// An earlier-version manifest is the caller's to judge: a proof leaves
+	// its source out, which is no failure (ADR 0148 decision 2).
+	if err != nil && !errors.Is(err, errMaterialManifestEarlierVersion) {
 		recordCandidateProofFailure(ctx, proofStageReceivedManifest, &materialOfSource{source: uint64(pointer.SourceMemberID), err: err})
 	}
 	return manifest, err
@@ -99,7 +100,6 @@ const (
 	proofLocalHash
 	proofRemoteGet
 	proofRemoteBatch
-	proofConsumerReferences
 	proofInstalledPaths
 )
 
@@ -135,8 +135,6 @@ func candidateProofObserve(ctx context.Context, stage candidateProofStage, start
 		target = &metrics.RemoteGet
 	case proofRemoteBatch:
 		target = &metrics.RemoteBatch
-	case proofConsumerReferences:
-		target = &metrics.ConsumerReferences
 	case proofInstalledPaths:
 		target = &metrics.InstalledPaths
 	default:

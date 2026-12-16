@@ -101,6 +101,11 @@ func readBackRefusalCase(t *testing.T, n int, answer func(http.ResponseWriter), 
 	peer.TLS = f.server.TLS.Clone()
 	peer.StartTLS()
 	defer peer.Close()
+	// A pass pushes its manifest before the files it lists; the receiver
+	// takes only those files from the sender (ADR 0148 decision 1). Only
+	// the files the pass sends count as its uploads.
+	pushMaterialManifestForTest(t, f.client, peer.URL, f.clusterID, 11, f.senderKey, items, 7)
+	uploads = 0
 
 	member := store.ClusterTransportMember{ID: 7, EnrollmentOrigin: peer.URL}
 	_, err := replicateMaterialInventoryToPeer(t.Context(), f.store, f.client, member, store.ClusterIdentity{}, f.senderKey, files, local, nil)

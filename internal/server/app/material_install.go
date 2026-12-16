@@ -12,125 +12,12 @@ import (
 	"os"
 	"path"
 	"path/filepath"
-	"sort"
 	"strings"
 
-	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
-	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 const materialStageDirectory = ".material-stages"
-
-// checkMaterialConsumerReferences refuses to acknowledge bytes whose current
-// database consumer would still read an old member's absolute path. Benchmark
-// references need a portable DB contract before cross-host installation can
-// succeed; merely copying the file does not make the API or tokenizer use it.
-// Current catalog package references must also occur in the verified snapshot.
-func checkMaterialConsumerReferences(ctx context.Context, st *store.Store, receiver *materialReceiver, manifest materialManifest) error {
-	if st == nil || receiver == nil {
-		return errors.New("material consumer references require a member store")
-	}
-	root := filepath.Join(filepath.Dir(receiver.root), "benchmark-artifacts")
-	paths := make(map[string]MaterialClass)
-	offlineFiles := make(map[string]materialManifestFile)
-	catalogPackages := make(map[string]bool)
-	for _, file := range manifest.Files {
-		if file.Class == MaterialBenchmarkInput || file.Class == MaterialBenchmarkDetail {
-			paths[file.Path] = file.Class
-		} else if file.Class == MaterialOfflineImage {
-			offlineFiles[file.Path] = file
-		} else if file.Class == MaterialCatalogPackage {
-			parts := strings.SplitN(file.Path, "/", 3)
-			if len(parts) != 3 || !validMaterialDigest(parts[1]) || !validMaterialConsumerPath(file.Class, file.Path) {
-				return errors.New("catalog material path has no valid package digest")
-			}
-			catalogPackages[parts[1]] = true
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		return err
-	}
-	// A row the material code leaves out for what it alone says is no verdict
-	// on this source's publication either (ADR 0095 decision 12); the
-	// source's inventory reports it.
-	digests, _, err := catalogPackageMaterialDigests(ctx, st)
-	if err != nil {
-		return err
-	}
-	for _, digest := range digests {
-		if !catalogPackages[digest] {
-			return errors.New("current catalog package reference is absent from the material manifest")
-		}
-	}
-	images, _, err := offlineImageMaterialRows(ctx, st)
-	if err != nil {
-		return err
-	}
-	referencedImages := make(map[string]bool, len(images))
-	for _, image := range images {
-		path := "images/" + image.OfflineBlobPath
-		file, ok := offlineFiles[path]
-		if !ok || file.SHA256 != image.OfflineBlobSHA256 || file.Bytes != image.OfflineBlobBytes {
-			return errors.New("offline image catalog reference differs from the current material manifest")
-		}
-		referencedImages[path] = true
-	}
-	if len(referencedImages) != len(offlineFiles) {
-		return errors.New("offline image material manifest contains unreferenced bytes")
-	}
-	// pending says a reference this manifest does not list binds only once
-	// its source publishes it (ADR 0095 decision 14): it is no verdict on this
-	// source's publication. What the manifest does list keeps every check.
-	// ref has the shape a writer stores: a managed tokenizer reference by
-	// benchrun.ManagedTokenizerRef, a detail by benchmarkDetailMaterialRows.
-	check := func(ref string, class MaterialClass, pending bool) error {
-		if filepath.IsAbs(ref) {
-			if filepath.Dir(ref) != root {
-				return errors.New("benchmark material reference still names another member's path")
-			}
-			ref = filepath.Base(ref)
-		}
-		listed, ok := paths["benchmark-artifacts/"+ref]
-		if !ok && pending {
-			return nil
-		}
-		if listed != class {
-			return errors.New("benchmark material reference is absent from the current manifest")
-		}
-		return nil
-	}
-	runs, err := benchmarkTokenizerMaterialRows(ctx, st)
-	if err != nil {
-		return err
-	}
-	for _, run := range runs {
-		// The same scope as the inventory: only a reference shaped like a
-		// tokenizer a server keeps is material, and it keeps every check
-		// below (ADR 0095, addendum of 2026-12-05).
-		file, named := benchrun.TokenizerFileRef(run.TokenizerRef)
-		if !named || !benchrun.ManagedTokenizerRef(file, run.LoadOrigin) {
-			continue
-		}
-		path := file
-		if name, ok := benchrun.ArtifactTokenizerName(file); ok {
-			path = name
-		}
-		if err := check(path, MaterialBenchmarkInput, false); err != nil {
-			return err
-		}
-	}
-	points, _, err := benchmarkDetailMaterialRows(ctx, st)
-	if err != nil {
-		return err
-	}
-	for _, point := range points {
-		if err := check(point.DetailPath, MaterialBenchmarkDetail, true); err != nil {
-			return err
-		}
-	}
-	return ctx.Err()
-}
 
 // materializeReceivedManifest publishes only shared business bytes. The
 // caller must have just verified the manifest against live membership and
@@ -181,40 +68,25 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 		defer target.Close()
 	}
 
-	packagesByDigest := make(map[string][]materialManifestFile)
-	catalogPaths := make(map[string]materialManifestFile)
 	var individual []materialManifestFile
 	for _, file := range manifest.Files {
 		if !validMaterialConsumerPath(file.Class, file.Path) || !validMaterialDigest(file.SHA256) || file.Bytes <= 0 || file.Bytes > maxMaterialReplicaBytes {
 			return errors.New("material installation received an invalid manifest entry")
+		}
+		// A manifest lists the trust roots only (ADR 0148 decision 2); the
+		// data-class files reach this member through the completion.
+		if tier, _ := memberdata.TierOf(file.Class); tier != memberdata.TierTrustRoot {
+			return fmt.Errorf("material installation received %s, which is not a trust root", file.Class)
 		}
 		receive, _ := memberdata.ReceiveOf(file.Class)
 		switch receive {
 		case memberdata.ReceiveCheckOnly, memberdata.ReceiveOwnIdentity:
 			// The target's master was checked against the manifest already.
 			// Member keys, certificate and listener config belong to this target.
-		case memberdata.ReceivePackage:
-			parts := strings.SplitN(file.Path, "/", 3)
-			if len(parts) != 3 || !validMaterialDigest(parts[1]) || parts[2] == "" {
-				return errors.New("catalog material path has no package digest")
-			}
-			packagesByDigest[parts[1]] = append(packagesByDigest[parts[1]], file)
-			catalogPaths[file.Path] = file
-		case memberdata.ReceiveInPackage:
-			// Runtime assets are already included in the catalog package tree.
 		case memberdata.ReceiveFile:
 			individual = append(individual, file)
 		default:
 			return fmt.Errorf("unknown material class %q", file.Class)
-		}
-	}
-	for _, file := range manifest.Files {
-		if receive, _ := memberdata.ReceiveOf(file.Class); receive != memberdata.ReceiveInPackage {
-			continue
-		}
-		catalog, ok := catalogPaths[file.Path]
-		if !ok || catalog.SHA256 != file.SHA256 || catalog.Bytes != file.Bytes {
-			return errors.New("runtime asset is absent from its catalog package")
 		}
 	}
 	if err := ensureMaterialParent(target, materialStageDirectory+"/stage"); err != nil {
@@ -223,32 +95,14 @@ func materializeReceivedManifestWithProgress(ctx context.Context, receiver *mate
 	if err := removeOrphanedMaterialStages(ctx, target, materialStageDirectory); err != nil {
 		return err
 	}
+	// Earlier versions installed catalog packages through the manifest and
+	// may have left a stage behind; none is made any longer.
 	if _, err := target.Lstat("catalog-packages"); err == nil {
 		if err := removeOrphanedMaterialPackageStages(ctx, target); err != nil {
 			return err
 		}
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
-	}
-	// Install complete packages before references such as logos and benchmark
-	// details. The package store validates the full staged tree and publishes a
-	// digest directory atomically, including assets and documentation.
-	digests := make([]string, 0, len(packagesByDigest))
-	for digest := range packagesByDigest {
-		digests = append(digests, digest)
-	}
-	sort.Strings(digests)
-	for _, digest := range digests {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		installErr := installReceivedPackageWithProgress(ctx, source, target, dataDir, digest, packagesByDigest[digest], progress)
-		if installErr != nil {
-			return fmt.Errorf("install catalog package %s: %w", digest, installErr)
-		}
-		if err := completedMaterialInstallationStage(ctx, progress); err != nil {
-			return err
-		}
 	}
 	cleanedParents := make(map[string]bool)
 	for _, file := range individual {
@@ -451,4 +305,19 @@ func completedMaterialInstallationStage(ctx context.Context, progress func() err
 		return err
 	}
 	return errors.Join(progress(), ctx.Err())
+}
+
+func checkMaterialDataRoot(dataDir string, root *os.Root) error {
+	named, err := os.Lstat(dataDir)
+	if err != nil {
+		return err
+	}
+	held, err := root.Stat(".")
+	if err != nil {
+		return err
+	}
+	if !named.IsDir() || named.Mode()&os.ModeSymlink != 0 || !os.SameFile(named, held) {
+		return errors.New("material consumer data root identity changed")
+	}
+	return nil
 }

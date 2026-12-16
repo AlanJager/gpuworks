@@ -259,6 +259,7 @@ func newAliasBootstrapMaterialFixture(t *testing.T, ctx context.Context, hosts [
 			t.Fatal(err)
 		}
 	}
+	f.openHolders(t)
 	return f, databasePort, enrollmentPort
 }
 

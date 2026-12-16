@@ -2,7 +2,26 @@
 
 package app
 
-import "gpuworks.ai/gpuworks/internal/server/store"
+import (
+	"slices"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+// sameMembersAsideFromRoles reports two observations of the same members,
+// in the same order, with the same IDs, addresses, keys and source
+// addresses, whatever database role each holds. The database chooses roles
+// itself (dqlite promotes a member that joins or a spare and demotes a voter
+// that stops answering), and the material majority is counted over members,
+// never by role (ADR 0095 decision 16).
+func sameMembersAsideFromRoles(previous, current []store.ClusterTransportMember) bool {
+	return slices.EqualFunc(previous, current, sameMemberAsideFromRole)
+}
+
+func sameMemberAsideFromRole(previous, current store.ClusterTransportMember) bool {
+	previous.Role, current.Role = "", ""
+	return previous == current
+}
 
 // observedMembersOnlyShrink reports a loss of previously observed members.
 // A shorter set whose IDs all came from the previous observation is not a new
@@ -27,7 +46,8 @@ func observedMembersOnlyShrink(previous, current []store.ClusterTransportMember)
 // observation: every previously observed member is still there with the same
 // record, and there are more. A member that joins holds no material yet and
 // publishes none that the proof read; it is no verdict on the proof
-// (ADR 0095 decision 16). A changed record of a known member is not growth.
+// (ADR 0095 decision 16). A changed record of a known member is not growth;
+// a changed role alone is no change of the record.
 func observedMembersOnlyGrow(previous, current []store.ClusterTransportMember) bool {
 	if len(previous) == 0 || len(current) <= len(previous) {
 		return false
@@ -37,7 +57,7 @@ func observedMembersOnlyGrow(previous, current []store.ClusterTransportMember) b
 		now[member.ID] = member
 	}
 	for _, member := range previous {
-		if seen, ok := now[member.ID]; !ok || seen != member {
+		if seen, ok := now[member.ID]; !ok || !sameMemberAsideFromRole(member, seen) {
 			return false
 		}
 	}

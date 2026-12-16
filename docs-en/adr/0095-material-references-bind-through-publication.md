@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented; decision 16 addendum on role changes (2026-12-13, GWKS-1137) proposed
 
 ## Background
 
@@ -200,6 +200,7 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 16. **A member list that changes during a pass, probe, self-check or proof is the next round's work, not a negative verdict.** The rule is the one between passes:
     - When the list read at the end still holds this member (the same ID and the same source address), the round's outcome is pending: it does not close the member, and the next round starts from the new list. When this member is absent from the list, or its source address changed, it still closes. A peer that leaves the list or changes its address or role during a pass is the next round's work as well. A member in the list with no HTTPS origin yet is treated as an unreachable member: not asked, no vote, still counted in the majority, and it does not close this member.
     - When a proof's closing grant finds every member it already observed unchanged and only new members added, or only a source that just published its first manifest beside unchanged pointers it already read, the proof is interrupted (no answer): no negative verdict, and the next proof reads the new list and pointers. A list that only shrank is still an interruption. A known member whose key changed, a replaced member, or a pointer already read that changed is still a negative verdict.
+    - Addendum (2026-12-13): two observations of the members that differ only in database role (between voter, stand-by and spare), with the same IDs, keys, addresses and source addresses, are the same member list: a proof's closing grant completes as usual, and a restart's self-check restores its scheduling as usual. Why: the closing grant protects that the trusted keys are still admitted, that the holders counted are still the whole membership, and that no pointer already read changed; a role enters none of these, and the material majority counts members, spares included.
     - A round's failure falls into a closed set of typed outcomes: seven pending outcomes (references newer than the publication, a skipped member that has not received the manifest, a checkpoint, an unreachable member, no verdict, a changed member list, and a configuration with other members none of which is bound, the last one from [ADR 0137](0137-membership-and-cluster-generation.md) decision 21) do not close; this member's absence from the list, the caller's cancellation, a typed negative verdict, and a failure nothing classifies close. A failure nothing classifies still closes (the safe default), but under its own outcome id `unclassified`, which is logged and no longer mixed with negative verdicts. A new kind of failure first gets an outcome in this set.
 
 17. **A join waits within its own deadline for its material; when the deadline passes while it still waits, the join fails with a code.** After the join sees its membership it checks its material, and when that is not ready:
@@ -220,7 +221,7 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 - When a join finishes, the new member has received the material of every source; when it cannot, the join fails and says which source it waited for and at which step.
 - Three new codes, `CLUSTER_JOIN_MATERIALS_PENDING`, `CLUSTER_JOIN_MATERIALS_CHECK_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
 
-<!-- translation-source-sha256: fd6af10af63cc4bec9ba2242a471b0a469e5f3ace36ccc149678a07072ffbcb5 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+<!-- translation-source-sha256: 31bd3e6cc54a72cb1d54f78d1e0b65d673f8727ab4ca1743ce3bfc8f6141725f # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 
@@ -240,4 +241,4 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 
 <!-- translation-source-sha256: 26927412e330efa5dbb26db93101eff8179316e5ca992233b8643a33b5e4ca4d ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
 
-<!-- translation-source-sha256: 607c8850a0cd034363e904c8fd8cec23a70b48b7d64ada7b58e6137159900cf4 ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->
+<!-- translation-source-sha256: fbeb40a99157d2ddf967f49e8ade1f443e7f69ba4e3dc4dba16f17ea2257f329 ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->

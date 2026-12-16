@@ -45,11 +45,9 @@ const (
 	proofStagePointers                   candidateProofFailureStage = "pointers"
 	proofStagePointerNotCovered          candidateProofFailureStage = "pointer_not_covered"
 	proofStageReceivedManifest           candidateProofFailureStage = "received_manifest"
-	proofStageConsumerReferences         candidateProofFailureStage = "consumer_references"
 	proofStageInstalledPaths             candidateProofFailureStage = "installed_paths"
 	proofStageRemoteQuorum               candidateProofFailureStage = "remote_quorum"
 	proofStageRecheckReceivedManifest    candidateProofFailureStage = "recheck_received_manifest"
-	proofStageRecheckConsumerReferences  candidateProofFailureStage = "recheck_consumer_references"
 	proofStageClosingGrant               candidateProofFailureStage = "closing_grant"
 	proofStagePointersChangedDuringProof candidateProofFailureStage = "pointers_changed"
 
