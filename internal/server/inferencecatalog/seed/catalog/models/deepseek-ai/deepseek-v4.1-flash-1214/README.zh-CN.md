@@ -152,7 +152,6 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 - **引擎与前端**：镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3` 内含两套引擎：Mia's AI Lab `DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks` v1.2（`2f87081`，16 个会话槽）与 Pico v2 spark-max Wave 12（bonellisystems `fa535b1`，126 个会话槽），前端都用 Mia 配方的 dsfront（1214 编码）。模板各档通过启动器的 `--profile` 选择：默认 `w12-lossless`，另有 `w12-max-speed`、`w12-turbo`，以及 Mia 原配方 `lossless`、`oea`。
 - **权重**：从官方 1214 检查点按 rank 转换，发布在 ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4`，每个 rank 一个子目录（`rank<r>/`：约 72.4 GiB 的权重文件与两个 Engram 分片，约 128.4 GB）；`rank0/` 另含 tokenizer 与 `vision/`（视觉塔 266 个张量与检查点自带的 `inference/vision.py`、`image_processor.py`、`config.json`，约 0.97 GB）。每个节点只下载自己那一份。
-- **权重上传中（2026-12-16）**：`gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4` 还在上传，传完后本节各档才能从 ModelScope 下载部署，届时模板会固定到该提交。
 - **图像**：rank 0 在容器内运行检查点自带视觉塔的编码器（PyTorch），单个请求最多 50 张图；编码器本身也能处理视频帧，但模型只声明了文本和图像输入，平台网关不接受视频；编码器异常退出时按 2 s、10 s、60 s、300 s、15 min 退避重启，期间图片请求返回 503，文本不受影响。首个图片请求约 8 秒（编码器预热），之后约 0.5 秒。
 - **自定义参数**：部署表单「自定义参数」里的参数由启动器分发：dsfront 的选项（如 `--thinking`、`--no-thinking`、`--effort N`、`--temperature`、`--top-p`、`--max-tokens`、`--encoding`、`--table-tokens`）给前端，并替换默认值；`--no-prediction` 去掉默认的 `--prediction`；其余参数（如 `--setenv DSGB10_OEA=4,12,9`、`--slots N`）追加给每个 rank 的引擎，后出现的生效；`--profile` 切换档位。由平台管理的选项（`--listen`、`--model-name`、`--tokenizer`、`--fleet`、`--rank` 等）会被拒绝并提示。环境变量里的 `DSGB10_*` 会覆盖模板中同名的 `--setenv`。
 - **节点前提**：四台在同一个「主机 RDMA」参数网络上（每台两条 RoCE rail）；docker 使用 cgroupfs 驱动；模型目录若在 loop 设备上，需开启 direct I/O（`losetup --direct-io=on`，重启失效）；首次部署前清一次页缓存（GB10 是统一内存，页缓存会挤占会话存储）。
@@ -179,7 +178,6 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 - **引擎**：镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/tensorfold-dsv41:mia1214-f0e2a37-r1` 是 Mia's AI Lab `DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`（`f0e2a37`）构建的 TensorFold 引擎（`83b5b7f1` + 74 个补丁，NVIDIA PyTorch 26.07），内置该配方为这份权重在 1M 上下文、4 或 8 个槽位下生成的运行资产（RoPE 表、token map、sm_121 Triton AOT 内核）和视觉编码器。启动器 `/opt/dsv41/serve.py` 按平台的 peers 文件设置配方的引擎环境变量，rank 0 运行 `tensorfold-dsv41 serve` 与图像编码器，rank 1 运行 `tf-dsv41 follow`。
 - **权重**：主权重是 `Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw`（212.95 GB，两台各一份，ModelScope 与 Hugging Face 都有）；Engram 表从官方 47/48 号分片按两个 rank 打包，发布在 ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2`，每个节点只下载自己那份（约 101 GB）。
-- **权重上传中（2026-12-16）**：`gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2` 的 rank 1 还在上传，传完后本档才能从 ModelScope 下载部署，届时模板会固定到该提交。
 - **首次启动**约 10 分钟（引擎写入 prepared 状态，存在托管目录 `/state`，之后复用）；之后约 6 分钟。
 - **默认开启思考**（`--reasoning-effort high`）；单个请求可用 `chat_template_kwargs.enable_thinking=false` 关闭。自定义参数原样追加给 rank 0 的 `tensorfold-dsv41 serve`；环境变量里的 `TF_*`、`NCCL_*` 覆盖配方的同名设置。
 
