@@ -77,7 +77,9 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
    - Live KV Prefix Cache Hit Rate sweep (`4K → 256, c=256`): `0%` hit `2,879 out / 50,010 total` → `50%` hit `4,267 out / 74,040 total` → **`90%` hit `5,900 out / 102,510 total tok/s` (`2.05×`, `-62%` TTFT, `-73%` P99 ITL)**.
 4. **`DeepSeek-V4.1-Flash-1214 / 1215` Day-0 Compatibility:** `1214 / 1215` shares the identical `config.json` with `1017`; keep `SGLANG_CACHE_DIR` (`deep_gemm`, `triton`, `inductor`, `tilelang`, `flashinfer`) and ALINPU `rtccache` (`PPU0010` / `PPU0015`) additive (content-addressed by arch, kernel signature, and sharded shapes) so topology changes (`TP` / `DP` / `EP`) auto-rebuild missing kernels cleanly without wiping.
 
-## 5. `r5` Additions — 1M-Context Prefill OOM Fix & `1214/1215` Track B `[32, 32]` FP8 Acceleration
+## 5. `r5` / `r6` Additions — 1M-Context Prefill OOM Fix & `1214/1215` Track B `[32, 32]` FP8 Acceleration
+
+> **Tag note:** `hggc13.0-sglang0.5.23-r5` was already published externally (`sha256:68d07007...`) from the earlier overlay build. Per the immutable-tag rule, the hardened `Dockerfile.sglang` build (modular installers, `hggc_sglang_fixes` `assert_requires.sh` gate, and `bf16` pre-quantized tuple + DSpark fixes) targets **`hggc13.0-sglang0.5.23-r6`**.
 
 1. **Fix 3 — 1M-Context Sparse Prefill OOM Protection (`deep_select.py`, ON by default):**
    - **Root cause:** `environ.py` defaults `SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=4096` (`4 GiB` BF16 tile), and PPU's `deep_select.py` `_fallback_fp32_scores` copied the entire tile to FP32 (`+8 GiB` = `12 GiB` peak scratch), triggering CUDA OOM at `~392K` prompt tokens under `--context-length 1048576` and `MEM_FRAC=0.80`.

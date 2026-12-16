@@ -3,7 +3,7 @@
 # 支持两档：
 #   - 0.5.13（base=asllm:2.0.0-vanilla，requires 含 diffusion 与 ppu_pd）：与 vllm 线同一 vanilla，
 #     必须配合 prepare-base.sh 先压 base history，安装 hggc/ppu-pd 同机 PD 补丁。
-#   - 0.5.23-r5（base=hggc13.0-sglang0.5.23-r1，requires 含 hggc_sglang_fixes）：严格安装
+#   - 0.5.23-r6（base=hggc13.0-sglang0.5.23-r1，requires 含 hggc_sglang_fixes）：严格安装
 #     hggc/sglang-fixes（不带 --allow-missing）与 28 个 ZW-M890P FP8 GEMM 配置，跳过 ppu-pd。
 ARG BASE_IMAGE=asllm:2.0.0-vanilla
 FROM ${BASE_IMAGE}
@@ -72,7 +72,7 @@ ENTRYPOINT [ "tini", "--" ]
 COPY overlays/ /opt/gpuworks/overlays/
 
 ## PPU 同机 PD（pdmode sglang-ppu-ipc）：仅对 0.5.13（且 REQUIRES 含 ppu_pd）启用；
-## 0.5.23-r5 等不声明 ppu_pd 的档直接跳过，不改写 sglang 源码。
+## 0.5.23-r6 等不声明 ppu_pd 的档直接跳过，不改写 sglang 源码。
 COPY hggc/ppu-pd/ /opt/gpuworks/ppu-pd/
 RUN <<EOF
     set -eux
