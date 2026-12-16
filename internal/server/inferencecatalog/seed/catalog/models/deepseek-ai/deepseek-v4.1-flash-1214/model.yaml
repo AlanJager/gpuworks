@@ -253,6 +253,7 @@ specs:
   image: gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
   image_sources:
   - docker.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
+  - quay.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
   - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
   entrypoint:
   - bash
@@ -324,6 +325,7 @@ specs:
   image: gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
   image_sources:
   - docker.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
+  - quay.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
   - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
   entrypoint:
   - bash
