@@ -52,6 +52,14 @@ type tokenWriter struct {
 	// rowSeen is whether a write succeeded since this process started, so
 	// its row existed (store.TokenFlush.RowSeen).
 	rowSeen bool
+	// finalGivenUp is set once a requested stop gave this writer's final
+	// write up as not sent (store.ErrStopWriteNotSent): the stop's later
+	// final flushes do not make it again (ADR 0112 decision 9). The store
+	// answers that error only once its stop has begun (store.StopBegun),
+	// which is never taken back, and a member whose store has begun to
+	// stop is refused another run, so the flag never outlives the stop it
+	// belongs to.
+	finalGivenUp bool
 }
 
 func newTokenWriter(st *store.Store) *tokenWriter {
@@ -99,10 +107,23 @@ func (o *opsStats) runTokenWrites(ctx context.Context) {
 // empty or not. A write that failed before its commit gives its delta back
 // to the accumulator; one whose outcome is unknown keeps it pending, for the
 // next write to add or leave out. final marks the writer done.
+//
+// A stop makes its final flush several times (the loop's end, the request
+// sinks' flush, the close). Once the stop gave a final write up as not sent,
+// the later ones return without a write: a stop does not make again a
+// write it gave up (ADR 0112 decision 9), and each would wait for a
+// database leader again. What the accumulator holds
+// then is lost with the process, as the given-up write's delta is. The
+// writer's lock orders final flushes that overlap, so the ones behind the
+// given-up write see it. Any other failure, and a final write that
+// succeeded, leave the next final flush to write.
 func (o *opsStats) flushUsage(ctx context.Context, final bool) error {
 	w := o.tokens
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	if final && w.finalGivenUp {
+		return nil
+	}
 	// The watermark follows when the delta was taken: a request that ends
 	// after this goes into the next one.
 	started := o.now()
@@ -126,6 +147,9 @@ func (o *opsStats) flushUsage(ctx context.Context, final bool) error {
 		}
 	case errors.Is(err, store.ErrTokenWriteRolledBack):
 		o.requests.GiveBackUsage(delta)
+		if final && errors.Is(err, store.ErrStopWriteNotSent) {
+			w.finalGivenUp = true
+		}
 	case len(delta) > 0:
 		if len(w.pending) == 0 {
 			w.pendingSince = started
