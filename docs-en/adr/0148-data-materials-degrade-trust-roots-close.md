@@ -91,7 +91,7 @@ The common design flaw: **"is the data complete" and "is the member trustworthy"
    - **Scale**: each pass reads only the rows changed since the last one (by each table's primary key and update time, with the watermarks kept in memory; a leader change, a restart or a failed derivation starts again from a complete read); a complete read runs at most once every 12 full passes, for cleanup and to catch what incremental reads missed. The deriving queries use indexes, and the implementation checks their `EXPLAIN QUERY PLAN`. The status endpoint reads the last result and never derives it in a request.
 
 5. **A consumer that reads a data-tier file this member lacks first fetches it from a holder within a deadline, and when it cannot, fails with a retryable code; the member keeps serving.**
-   - A new code `MATERIAL_NOT_ON_THIS_MEMBER`, params `class` and `digest` (the prefix for a tokenizer, the package digest for a package), written as 503 with `Retry-After`, with en/zh copy. It is returned through ADR 0147's retryable errors (proposed); the read paths of this ADR are implemented after 0147's writer is merged, and this step waits until then.
+   - A new code `MATERIAL_NOT_ON_THIS_MEMBER`, params `class` and `digest` (the prefix for a tokenizer, the package digest for a package), written as 503 with `Retry-After`, with en/zh copy. It is returned through the cluster boundary's retryable refusal (a separate proposed design, not in this release); the read paths of this ADR are implemented after that design's writer is merged, and this step waits until then.
    - The read paths:
      | Class | Read path | When the bytes are missing |
      |---|---|---|
@@ -177,7 +177,7 @@ Adding a data-tier file takes only: registering its path and class in the regist
 
 <!-- translation-source-sha256: 81da763041ebf11a72ef20c332797866a57026930d9c3bad6a3bf9b9dfc112aa ## Background -->
 
-<!-- translation-source-sha256: 62a1047b8752fb640aec5dc08c877dce46b15940f984c561a517529a880544bb ## Decision -->
+<!-- translation-source-sha256: cc1e450d6e86b82b5b33265137d8915135dc85e7e8c11a4034cc68b8b914ee98 ## Decision -->
 
 <!-- translation-source-sha256: fd4f0caf3ad2f256b5edb5a7b9ee5e6407f81ba77ecedc907f5b82f63b733522 ## Earlier decisions reversed or narrowed -->
 
