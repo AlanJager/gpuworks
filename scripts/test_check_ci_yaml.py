@@ -25,6 +25,19 @@ def change_job_needs(text, name, needs):
 
 
 class CIGateTests(unittest.TestCase):
+    def test_go_builders_use_the_module_version_and_same_image_digest(self):
+        # GOTOOLCHAIN=local makes each container responsible for shipping the required Go.
+        version = next(line.split()[1] for line in (ROOT / "go.mod").read_text().splitlines()
+                       if line.startswith("go "))
+        images = set()
+        for path in (".gitlab-ci.yml", ".github/workflows/ci.yml", "build/core-test-image/Dockerfile"):
+            refs = re.findall(r"""\bgolang:[^\s'"]+""", (ROOT / path).read_text())
+            self.assertTrue(refs, f"{path} has no Go builder image")
+            for ref in refs:
+                self.assertRegex(ref, rf"^golang:{re.escape(version)}@sha256:[0-9a-f]{{64}}$", path)
+            images.update(refs)
+        self.assertEqual(len(images), 1, f"Go builder images differ: {sorted(images)}")
+
     def core_test_command(self):
         text = (ROOT / ".gitlab-ci.yml").read_text()
         job = re.search(r"(?ms)^core-test:\n(.*?)(?=^[A-Za-z0-9_.-]+:|\Z)", text).group(1)
