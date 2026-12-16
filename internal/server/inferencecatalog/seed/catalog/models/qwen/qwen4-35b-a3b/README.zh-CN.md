@@ -51,6 +51,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
 | `nvfp4-atlas-nvidia-gb10-dflash2` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | [Atlas](https://github.com/Atlas-Inf/atlas)（`sha-9952656`，AGPL-3.0-only）：约 75 MB 纯 Rust + CUDA 引擎，零 Python 依赖（`ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`）。运行 `RadixArk/Qwen4-35B-A3B-NVFP4` 与挂在 `/models/draft` 的 `RadixArk/Qwen4-35B-A3B-Dflash2`，纯 BF16 KV cache、128K 上下文、最多 32 路并发，零环境变量自动启用 GB10 优化配置（分片预填让渡、CUDA graph、PLE 常驻）；冷启动约 20 秒 |
 | `nvfp4-atlas-nvidia-gb10` | 同上 | 同上 GB10 零环境变量配置，改用 Qwen4 原生 MTP 头（`--speculative --num-drafts 2`）：无需下载额外草稿权重，最多 32 路并发 |
+| `nvfp4-aldrise-nvidia-gb10` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | **有损加速**，单台 Spark 上最快的公开方案：[ALDRISE Engine V8.1](https://github.com/Aldrise/aldrise-qwen4-spark)（`c8e2537f`，Apache-2.0）C++/CUDA 引擎加上游的 Python HTTP 前端（OpenAI 与 Anthropic 接口、图像、工具调用），同一容器、经 Unix socket 通信（镜像 `gpuworks/aldrise-qwen4-spark:c8e2537f-r1`，Docker Hub / 华为 SWR）。预填用 `RadixArk/Qwen4-35B-A3B-NVFP4`；解码改用 ALDRISE 的侧车权重（挂在 `/cal`，ModelScope 镜像 `gpuworks/Qwen4-35B-A3B-ALDRISE-SM121` 只含本配方用到的 36 个文件、34.3 GiB）：OSAQ-295 QTIP 专家、K7 dense、4-bit PLE、PCA-32 lm-head 证书，思考阶段 Top-12 路由（预填与回答仍是 Top-8），FP8 KV，4 个 DSpark-24 草稿模型加 SAM/Spancast 投机。1M 上下文、8 路并发；启动约 100–220 秒，启动后常驻约 68 GB |
 | `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | 单台 AMD Ryzen AI Max（Strix Halo，`gfx1151`，64 GB 或 128 GB 统一内存，x86-64） | Atlas 自己发布的原生 HIP 镜像（`ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940`，压缩约 497 MB，零 Python 依赖）。按需分页读取 20B N-gram 表（`ATLAS_PLE_CACHE_GB=2`）并启用内存中性 MoE 布局，使 NVFP4 主干 + DFlash2 草稿（`/models/draft`）+ 40K BF16 KV cache 在 64 GB 与 128 GB 主机上均可运行；冷启动到 `/health` 约 19 秒 |
 | `nvfp4-atlas-amd-ryzen-ai-max` | 同上 | 同上原生 HIP 镜像，改用 Qwen4 原生 MTP 头（K=2，`--num-drafts 1`）、BF16 `lm_head`、FP8 GDN 解码并开启前缀缓存：最高精度档（BFCL ST-995 85.53），无需下载草稿模型；冷启动到 `/health` 约 18 秒 |
 
@@ -309,6 +310,25 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - MTP 在这套栈上是负收益（单流 66 → 43 tok/s 一个草稿 token、23 tok/s 三个），默认参数下还会在预热阶段段错误。抓图、草稿步重建 metadata、n-gram 表放主机内存三个猜测都用对照实验否掉了，原因尚未定位，所以本档不开投机解码。
 - 不要给这套栈换 int8 权重：同一镜像、同一两卡，W8A8（`Apsara-Stack/Qwen4-35B-A3B-INT8`）每卡权重从 34.2 GiB 降到 18.7 GiB、KV 池从 150 万涨到 274 万，但单流只有 27.1 tok/s、并发 256 只有 1,209 tok/s —— 比 BF16 慢一倍。这张卡是算力受限，量化省下的显存换不来速度，而且这条路还要补四处精确匹配的补丁（Dynamo 与 FlagGems 的 Triton 启动器冲突两处、int8 kernel 候选列表与平台守卫各一处）才跑得起来。海光的 SGLang 档位里 int8 快于 BF16，是因为那套栈的 BF16 底子差，不是这张卡偏爱 int8。
 - 预填吞吐偏低有已定位的原因：插件每次 QSA 预填的计时显示 `pack` 与 `post+scatter` 各约 1 s，真正的 flash-attention 调用只有 2 ms —— 开销在稀疏索引的打包与散回，不在注意力计算。
+
+## 实测（DGX Spark GB10，ALDRISE V8.1 与 Atlas 同机对比）
+
+2026-12-16，同一台 DGX Spark（GB10，128 GB 统一内存，驱动 580.173.02），同一份 `RadixArk/Qwen4-35B-A3B-NVFP4` 权重，先后各自独占整机运行：`nvfp4-aldrise-nvidia-gb10`（本模板镜像 `c8e2537f-r1`，参数与档位一致）和 `nvfp4-atlas-nvidia-gb10-dflash2`（`atlas-gb10:sha-9952656`，参数与档位一致）。客户端在节点本机直连引擎端口，流式请求、`temperature=0`、关思考，`completion_tokens` 取自服务端 usage；解码 tok/s =（输出 token − 1）/（最后一个 chunk − 第一个正文 chunk）。
+
+| 负载 | ALDRISE V8.1 | Atlas DFlash2 | 倍数 |
+| --- | ---: | ---: | ---: |
+| 代码，单路解码（3 条提示词，各 1,024 token） | 277.2 / 315.0 / 246.8 tok/s | 141.5 / 139.5 / 111.0 tok/s | 约 2.1× |
+| 散文，单路解码 | 157.6 tok/s | 81.4 tok/s | 1.9× |
+| 冷预填 10.5K / 42K / 84K token（随机词，开头带随机串，0 命中缓存） | 14,126 / 15,146 / 15,499 tok/s | 4,181 / 4,413 / 4,108 tok/s | 3.4–3.8× |
+| 并发 1 / 2 / 4 / 8，各 256 token，聚合 | 269 / 308 / 375 / 492 tok/s | 128 / 155 / 210 / 283 tok/s | 1.7–2.1× |
+| GSM8K 前 200 题（4 并发） | 96.0% | 95.0% | |
+| HumanEval 164 题（4 并发） | 93.3% | 92.7% | |
+
+- 有损的位置：解码时专家权重是 OSAQ-295 QTIP（低于 NVFP4 的比特数），dense 投影 K7，lm-head 先过 PCA-32 证书，KV 是 FP8，思考阶段改为 Top-12 专家。SparkModelBench 记录同一配置的提示词 NLL 为 0.9267（未改动权重的配置约 0.915–0.916）。上表关思考的题目里，GSM8K 与 HumanEval 没有低于 Atlas。
+- 这是 SparkModelBench 截至 2026-12-14 单台 Spark 最快的条目（RigMark 代码 276 tok/s、32K 冷预填 15,663 tok/s），本机复测与之一致。
+- 内存：启动后主机已用内存增加约 68 GB；KV 按需映射，单条 1M token 约再加 10 GB，模板按 80 GiB 准入。供应商把 `vm.min_free_kbytes` 设为 1 GiB、`watermark_scale_factor` 设为 200 时也能正常启动。
+- 启动：页缓存里已有权重时约 100 秒，冷读约 220 秒（加载 42.4 GiB 目标权重 120 秒）；就绪后启动器对权重文件做 `POSIX_FADV_DONTNEED`，把页缓存还给统一内存。
+- 平台的分词接口探测用不上 ALDRISE 的 `/tokenize`，评测会自动退回到节点上的 tokenizer 计数。
 
 ## 实测（DGX Spark GB10 与 AMD Ryzen AI Max，Atlas）
 
