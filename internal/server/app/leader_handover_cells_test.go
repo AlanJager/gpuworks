@@ -46,6 +46,7 @@ var leaderHandoverCells = map[string]handoverCells{
 	// A server-origin evaluation running at the event.
 	"benchmarks":                 handoverRows("K1"),
 	"debug_session":              handoverRows("T1"),
+	"metering":                   handoverRows("M1"),
 	"stale_nodes":                handoverGap("no row lets a node go stale across an event"),
 	"event_retention":            handoverGap("no row has events past the retention cutoff"),
 	"cluster_nodes":              handoverGap("the matrix runs no Kubernetes or Slurm entry"),

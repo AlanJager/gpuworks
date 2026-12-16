@@ -173,6 +173,7 @@ Database migrations run automatically when the server starts; no separate comman
 | `account_states` (v1) | Once accounts can be locked ([ADR 0100](../adr/0100-account-and-tenant-states.md) decision 9) | Releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and let locked accounts sign in again | Never removed even if no account remains locked |
 | `account_states` (v2) | Once tenants can be disabled (migration 318) | Releases that know only v1 refuse to start with `PLUGIN_STATE_TOO_NEW`, preventing disabled tenants' accounts from signing in or starting new work | Written on every database, whether or not a tenant was ever disabled |
 | `mfa` (v1) | Once accounts can enroll a second factor (migration 319, [ADR 0143](../adr/0143-multi-factor-sign-in.md)) | Releases that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and let enrolled accounts sign in with password alone | Written on every database regardless of enrollment, and never removed |
+| `metering` (v1) | Once metering facts are recorded ([ADR 0103](../adr/0103-metering-facts.md) decision 7) | Releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and add tokens to metering hours already closed | Written on every database, and never removed |
 {.full-width}
 
 Diagnostics and auxiliary database compatibility rules:
@@ -183,6 +184,8 @@ Diagnostics and auxiliary database compatibility rules:
   - Each records the main database's `tenancy` marker version it was written under. If the main database is restored to a snapshot from before that version, the server refuses to start with `DATA_FILE_AHEAD_OF_DATABASE` (parameters `file`, `version`, and `database_version`) so the restored database cannot reuse IDs belonging to another tenant.
   - Restoring a snapshot from after the second tenant was created keeps both sides on the same version and starts normally. On every startup, before recording requests or issuing IDs, the server reads the highest deployment, API key, and account IDs used in those two stores and raises the main database's next IDs above them automatically.
   - While only the default tenant exists, both stores retain their schema versions and earlier releases open them; once a second tenant has been created, their schema versions increase and earlier releases refuse them.
+
+After upgrading to a release that records metering facts ([ADR 0103](../adr/0103-metering-facts.md)), three things change even without any extension: every server process commits one write transaction to the main database each minute, also when there are no requests, to state which hours it has finished writing; card time is recorded a second time in the main database, even when the data retention settings switch card time statistics off, and is included in upgrade backups; and the database carries the core version marker `metering` (see the table above), so an older release that does not know it (for example after `gpuworks upgrade --force`) refuses to start, `upgrade` rolls back automatically after the health probe fails, and to downgrade you restore the pre-upgrade snapshot as described in [Rollback](#回滚). For now the metered card time and the metering periods in the main database are not managed by the data retention settings yet and keep growing over time (one row per deployment and card model each hour).
 
 ## If Problems Occur
 
@@ -258,7 +261,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: d50c098e8bd86b2f810ce3af5bb83c9ae3544718dab1e2e892996bc37ce51aa8 ## What Happens When Versions Differ -->
 
-<!-- translation-source-sha256: 5885c2b8c4cb69d6cd827487988801db4371edbff4106f349e8fa794343d2a8b ### Database Migrations and Core Version Markers -->
+<!-- translation-source-sha256: c323d982960214f2f1ca16eb0bc34ab2119885e1b6cc064338822c3f1c4fcaa5 ### Database Migrations and Core Version Markers -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 

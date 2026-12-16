@@ -808,7 +808,7 @@ Metering facts: token usage and a new `card_time_hourly` (per tenant, owning acc
 
 [Decision record](0103-metering-facts.md) · 2026-12-02
 
-**Status** Proposed; addendum (2026-12-04, ADR 0120) proposed, pending the owner's confirmation
+**Status** Accepted (2026-12-09, the owner answered Q0–Q7), partly implemented (steps 1–2, step 6 in part); addendum (2026-12-04, ADR 0120) confirmed; decision 2 amended on 2026-12-10, decisions 4 and 6 on 2026-12-13
 
 ## ADR 0104
 
@@ -932,11 +932,11 @@ Every member certificate lasts 365 days; once less than a third (about 122 days)
 
 ## ADR 0120
 
-Data written on only one member of a control-plane cluster is handled by class: batch files are replicated by ADR 0095's material model (new pending class `batch-file`, an addendum to 0095): an input reaches a majority over the member transfer before its file row is committed (receivers check their free space), results are replicated in segments sealed by 8 MiB or 60 seconds with the replicated offset derived from the segment list and `checkpoint_offset` keeping its meaning, dispatch slows past a bound, a leader without the bytes probes holders found by the receipts and fetches instead of holding the batch, existing files are adopted once the cluster upgrade finishes, and backups include them; a new benchmark tokenizer reference is the location-independent `artifact://<content name>` and the inventory takes `.tiktoken`, existing runs are not rewritten and old paths are resolved at execution, node-started loads are refused at creation, and the replication rule is left to ADR 0095 step 2; diagnostic bundles stay on their member, with the list read from every member and the download forwarded over the member route; raw logs, metrics and request records keep one copy per member, read from every member, merged and with gaps marked; service quality, GPU utilization and scheduling activity summaries move into the replicated database, with deltas that arrive with requests added by the receiving member and kept from counting twice on an unknown commit outcome by the strictly increasing `last_flush_ms` on ADR 0103's writer row (an addendum to 0103, pending its owner's confirmation), scheduling activity written in whole hours by the leader after replaying the replicated database's events at the start of every term, summary cleanup on the leader only, and existing data imported by class (scheduling activity within retention recomputed from events); card time belongs to ADR 0103; plugin packages are replicated as material, with processes on the leader provided by GWKS-705; business settings in `server.yaml` move into the replicated database on a cluster with automatic checks only announcing, and listen addresses and restart are refused on a cluster; the product owner decided the eight product questions on 2026-12-05, taking the recommendation on each (GWKS-712)
+Data written on only one member of a control-plane cluster is handled by class: batch files are replicated by ADR 0095's material model (new pending class `batch-file`, an addendum to 0095): an input reaches a majority over the member transfer before its file row is committed (receivers check their free space), results are replicated in segments sealed by 8 MiB or 60 seconds with the replicated offset derived from the segment list and `checkpoint_offset` keeping its meaning, dispatch slows past a bound, a leader without the bytes probes holders found by the receipts and fetches instead of holding the batch, existing files are adopted once the cluster upgrade finishes, and backups include them; a new benchmark tokenizer reference is the location-independent `artifact://<content name>` and the inventory takes `.tiktoken`, existing runs are not rewritten and old paths are resolved at execution, node-started loads are refused at creation, and the replication rule is left to ADR 0095 step 2; diagnostic bundles stay on their member, with the list read from every member and the download forwarded over the member route; raw logs, metrics and request records keep one copy per member, read from every member, merged and with gaps marked; service quality, GPU utilization and scheduling activity summaries move into the replicated database, with deltas that arrive with requests added by the receiving member and kept from counting twice on an unknown commit outcome by the strictly increasing `last_flush_ms` on ADR 0103's writer row (an addendum to 0103, confirmed by its owner on 2026-12-09), scheduling activity written in whole hours by the leader after replaying the replicated database's events at the start of every term, summary cleanup on the leader only, and existing data imported by class (scheduling activity within retention recomputed from events); card time belongs to ADR 0103; plugin packages are replicated as material, with processes on the leader provided by GWKS-705; business settings in `server.yaml` move into the replicated database on a cluster with automatic checks only announcing, and listen addresses and restart are refused on a cluster; the product owner decided the eight product questions on 2026-12-05, taking the recommendation on each (GWKS-712)
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum confirmed by 0103's owner on 2026-12-09)
 
 ## ADR 0121
 
@@ -1328,7 +1328,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: a759b027bc2a684c9362f55ce6fb54656eda43bc0dd62ab9205e8351af3dee74 ## ADR 0102 -->
 
-<!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
+<!-- translation-source-sha256: fe430e86d18a74d187828126fa8df9ef6ecc9926984e2eeaee9b8fd0d415d47f ## ADR 0103 -->
 
 <!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
 
@@ -1360,7 +1360,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f861305cc93078d504ef1c474d3199da13177b40226605560d69c77f6b4b25d9 ## ADR 0119 -->
 
-<!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
+<!-- translation-source-sha256: b3e1210bacccae47ea79e91330c5551480e574db8eb3cb1f35664c715ee4a2a2 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 

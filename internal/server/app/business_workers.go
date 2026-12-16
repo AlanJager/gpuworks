@@ -118,7 +118,8 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 	}
 	if a.obs != nil {
 		workers = append(workers,
-			leaderterm.Every("ops_statistics", "keeps this member's own stats.db (flushes, roll-ups, retention) and adds the token usage of the requests this member served, each member its own increments; the replicated roll-up and retention are usage_rollup's", a.ops.run),
+			leaderterm.Every("ops_statistics", "keeps this member's own stats.db (flushes, roll-ups, retention); the token usage this member served is usage_flush's, the replicated roll-up and retention usage_rollup's", a.ops.run),
+			leaderterm.Every("usage_flush", "adds the token usage of the requests this member served each minute as one metering writer, each member its own increments, so an hour closes once every member has written it", a.ops.runTokenWrites),
 			leaderterm.Every("ops_scheduling_replay", "rebuilds this member's in-memory scheduling activity from the event log", a.ops.replayScheduling),
 			// The server's own error-level slog records become searchable
 			// server-source logs instead of living only in the process's
@@ -129,6 +130,11 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 			leaderterm.Leader("usage_rollup",
 				leaderterm.Resumes("the finished days not yet rolled up (usage_rolled_days), looked for again from the retention's start by each term"),
 				a.ops.runUsageMaintenance),
+			// The minute's card time sample, metered and for stats.db, and
+			// the closing of metering hours (ADR 0103 decision 2).
+			leaderterm.Leader("metering",
+				leaderterm.Resumes("the periods' and writers' rows (metering_periods, metering_writers): each pass closes on from the last closed hour; a minute is written in transactions fenced by the scheduling generation; a minute the term cut is missing from its hour's card_samples, and stays counted in its partial_samples when it was cut part-way"),
+				a.ops.runMetering),
 			leaderterm.Leader("usage_backfill",
 				leaderterm.Resumes("the fill's progress (UsageRollupState); it reads the request log of the member that leads"),
 				a.ops.backfill),
@@ -201,6 +207,11 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 		// assembleBusiness refuses such a plan, so this is not reached; no
 		// worker runs without a placement.
 		a.log.Error("background workers not started", "err", err)
+	}
+	if a.obs != nil {
+		// This process's metering writer row, before the gateway takes a
+		// request: an hour stays open until this process has written it.
+		a.ops.startTokenWrites(ctx, a.localMemberID)
 	}
 	for _, worker := range plan.EveryMember() {
 		w.bg.start(func() { worker.Run(ctx) })

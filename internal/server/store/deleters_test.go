@@ -23,6 +23,8 @@ var tablesNoDeletionOwns = map[string]string{
 	"schema_migrations":      "migration bookkeeping, never deleted",
 	"data_steps":             "migration bookkeeping, never deleted",
 	"debug_session_records":  "a debug session as every member reads it: it names no node, deployment or instance, and only its writer drops rows (OpenDebugSession keeps the last debugSessionRecordsKept)",
+	"metering_periods":       "one row per metering hour: it names no node, deployment or instance, and only the metering writes change it (ADR 0103 decision 2)",
+	"metering_writers":       "one row per server process that writes metering facts: it names no node, deployment or instance, and only its writer and the closer, which forgets a silent one, change it (ADR 0103 decision 2)",
 	"pstate_count_limit":     "an owner's count limits per tenant: only pushed state writes and deletes them (a push replaces or clears them, deleteCountLimitEntries and clearPushedTable; the owner's uninstall deletes them, deleteOwnerRows), and tenants are never deleted",
 	"mfa_factors":            "an account's second factors (ADR 0143): accounts are disabled, never deleted; a factor goes only when it is removed or reset (deleteFactorsTx, with its method's material)",
 	"mfa_totp_factors":       "what a TOTP factor keeps, keyed by the factor: deleted with its factor (deleteTOTPMaterial through deleteFactorsTx), never on its own",
