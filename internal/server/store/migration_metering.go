@@ -33,6 +33,21 @@ func addMeteringFacts(db *gorm.DB) error {
 	return addMeteringFactsAt(db, time.Now().UTC())
 }
 
+// meteringAnchorMS is where metering begins for a migration that runs at
+// now: the first whole UTC hour after it.
+func meteringAnchorMS(now time.Time) int64 {
+	return now.UTC().Truncate(time.Hour).Add(time.Hour).UnixMilli()
+}
+
+// restampMeteringAnchor moves the anchor of a database just replayed from the
+// migrated-schema record (migrateInMemory) to the hour the migration would
+// pick now. The record is made once per process; replayed after an hour
+// boundary, its anchor would lie in the past, unlike any real migration's.
+// A freshly migrated database holds the anchor as its only period.
+func restampMeteringAnchor(tx *gorm.DB, now time.Time) error {
+	return tx.Exec(`UPDATE metering_periods SET hour_ms = ?`, meteringAnchorMS(now)).Error
+}
+
 // addMeteringFactsAt creates the metering tables (ADR 0103 decisions 1, 2
 // and 7) in one transaction with the metering marker:
 //
@@ -53,7 +68,7 @@ func addMeteringFactsAt(db *gorm.DB, now time.Time) error {
 	if err := db.AutoMigrate(&CardTimeHourly{}, &CardTimeDaily{}, &MeteringPeriod{}, &MeteringWriter{}); err != nil {
 		return err
 	}
-	anchor := now.UTC().Truncate(time.Hour).Add(time.Hour).UnixMilli()
+	anchor := meteringAnchorMS(now)
 	if err := db.Exec(`INSERT INTO metering_periods (hour_ms, card_samples) SELECT ?, 0 WHERE NOT EXISTS (SELECT 1 FROM metering_periods)`, anchor).Error; err != nil {
 		return err
 	}
