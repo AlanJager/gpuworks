@@ -244,12 +244,13 @@ func (t *TenantStore) UpsertBenchmarkPoint(p *BenchmarkPoint) error {
 	if _, err := t.GetBenchmarkRun(p.RunID); err != nil {
 		return err
 	}
-	return upsertBenchmarkPoint(t.db(), p)
+	return upsertBenchmarkPointResult(t.db(), p, true)
 }
 
-// upsertBenchmarkPoint is UpsertBenchmarkPoint on db, marked with the
-// tenant of p's run, which the caller read.
-func upsertBenchmarkPoint(db *gorm.DB, p *BenchmarkPoint) error {
+// upsertBenchmarkPointResult is UpsertBenchmarkPoint on db, marked with the
+// tenant of p's run, which the caller read. Without withDetail a point it
+// replaces keeps the detail reference it has (ADR 0118 decision 16).
+func upsertBenchmarkPointResult(db *gorm.DB, p *BenchmarkPoint, withDetail bool) error {
 	var existing BenchmarkPoint
 	err := pointsOf(db, p.RunID).Where("seq = ?", p.Seq).First(&existing).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -264,7 +265,11 @@ func upsertBenchmarkPoint(db *gorm.DB, p *BenchmarkPoint) error {
 	p.ID = existing.ID
 	p.CreatedAt = existing.CreatedAt
 	// Every column but the key and the run, which stay the point's.
-	return pointsOf(db, p.RunID).Where("id = ?", p.ID).Select("*").Omit("id", "run_id").Updates(p).Error
+	kept := []string{"id", "run_id"}
+	if !withDetail {
+		kept = append(kept, "detail_path")
+	}
+	return pointsOf(db, p.RunID).Where("id = ?", p.ID).Select("*").Omit(kept...).Updates(p).Error
 }
 
 // CancelBenchmarkRun ends one of the tenant's runs that has not finished

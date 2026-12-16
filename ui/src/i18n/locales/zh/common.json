@@ -627,6 +627,7 @@
     "STORAGE_IN_USE": "该存储正被部署或运行中的实例使用，请先停止或迁移它们。",
     "PROVIDER_IN_USE": "云账号下仍有关联的计算节点，或有未确认释放的资源租约。请先移除这些节点或等租约释放，再删除账号。",
     "BENCHMARK_ACTIVE": "评测尚未结束，请先取消再删除。",
+    "BENCHMARK_STATUS_NODE_MISMATCH": "评测 {{run}} 不在发来这条状态上报的节点上运行，上报已被拒绝，没有任何改动。",
     "CACHE_DELETION_PENDING": "有节点尚未确认删除缓存的模型副本。请先重试缓存清理，再重试此操作。",
     "STATE_CHANGED": "请求涉及的对象已被改动，请刷新后重试。",
     "STORAGE_CACHE_NOT_EMPTY": "{{nodes}} 个节点的缓存里还有 {{entries}} 项，其中 {{transferring}} 项正在传输。请等传输完成、停掉使用这些缓存的部署并清除 NFS 上没有副本的缓存，再重新切换。",

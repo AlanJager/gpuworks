@@ -63,9 +63,12 @@ func (a *apiHandlers) downloadBenchmarkDetail(w http.ResponseWriter, r *http.Req
 	}
 	for _, p := range points {
 		if uint(p.Seq) == seq && p.DetailPath != "" {
-			clean := filepath.Clean(p.DetailPath)
+			// The reference resolves to a name in this member's artifact
+			// directory whichever member wrote it; one that does not resolve
+			// is no detail (ADR 0118 decisions 13 and 14).
 			root := filepath.Clean(a.d.Benchmarks.ArtifactDir)
-			if root == "." || clean == "." || !strings.HasPrefix(clean, root+string(os.PathSeparator)) {
+			clean, ok := benchexec.ResolveDetail(root, p.DetailPath, runID, p.Seq)
+			if root == "." || !ok {
 				writeErr(w, 404, store.ErrNotFound)
 				return
 			}

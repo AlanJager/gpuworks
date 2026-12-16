@@ -80,7 +80,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	offlineSHA := materialTestDigest([]byte("offline image bytes"))
 	tokenizer := write("benchmark-artifacts/tokenizer-inventory.json", `{"model":{}}`)
 	unreferencedTokenizer := write("benchmark-artifacts/tokenizer-123.json", `{"model":{}}`)
-	detail := write("benchmark-artifacts/detail.jsonl.gz", "detail bytes")
+	detail := write("benchmark-artifacts/run-1-point-1.jsonl.gz", "detail bytes")
 	write("model-logos/logo.png", "logo bytes")
 	write("ssh-hostkeys.json", "trusted host bytes")
 	write("dl/gpuworks-agent-linux-amd64", "operator override bytes")
@@ -300,7 +300,7 @@ func TestRequiredMaterialInventoryFindsProductReferencesAndMissingBytes(t *testi
 	}
 	// A committed detail with nothing at its path has not been replicated
 	// here yet: it is pending, not missing (ADR 0095 decision 13).
-	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err != nil || !slices.Equal(partial.Pending, []string{"benchmark-artifacts/detail.jsonl.gz"}) || slices.ContainsFunc(partial.Files, func(file MaterialFile) bool { return file.Class == MaterialBenchmarkDetail }) {
+	if partial, err := InspectRequiredMaterials(t.Context(), root, st); err != nil || !slices.Equal(partial.Pending, []string{"benchmark-artifacts/run-1-point-1.jsonl.gz"}) || slices.ContainsFunc(partial.Files, func(file MaterialFile) bool { return file.Class == MaterialBenchmarkDetail }) {
 		t.Fatalf("absent committed detail = %+v %v, want it pending", partial, err)
 	}
 	// Every absent file is named, not only the first: whoever repairs the

@@ -95,9 +95,10 @@ func materialWantedAt(ctx context.Context, tx materialWantedSource) (materialWan
 	}
 	result.Faults = append(result.Faults, faults...)
 	for _, point := range points {
-		// An absolute reference names the writer's own directory; every
-		// member reads the file under its own by name.
-		name := filepath.Base(point.DetailPath)
+		// benchmarkDetailMaterialRows resolved the reference to this point's
+		// own file name, whichever member's directory it named (ADR 0118
+		// decision 13); every member reads the file under its own by name.
+		name := point.DetailPath
 		digest, ok := publishedDetailDigest(name)
 		if !ok {
 			result.Faults = append(result.Faults, MaterialRowFault{Class: MaterialBenchmarkDetail,

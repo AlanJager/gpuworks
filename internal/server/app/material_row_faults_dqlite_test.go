@@ -81,7 +81,7 @@ func TestNativeRowsWrongByThemselvesCloseNoMember(t *testing.T) {
 		{Class: MaterialCatalogPackage, Row: fmt.Sprintf("inference model %d", catalogModel.ID), Reason: "the package reference is not valid JSON or not a SHA-256"},
 		{Class: MaterialOfflineImage, Row: fmt.Sprintf("image %d", escaping.ID), Reason: "offline_blob_path is not a plain file name"},
 		{Class: MaterialOfflineImage, Row: fmt.Sprintf("image %d", undigested.ID), Reason: "the row has no valid offline blob digest and size"},
-		{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, run.ID), Reason: "the reference is not a plain file name"},
+		{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, run.ID), Reason: "the reference is not this point's detail file"},
 		{Class: MaterialModelLogo, Row: fmt.Sprintf("model %d", logo.ID), Reason: "the reference is not a plain file name"},
 	}
 	for i := range f.bundles {

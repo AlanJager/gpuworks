@@ -740,12 +740,16 @@ func TestDeleteBenchmarkRemovesArtifactAndRejectsActiveRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer st.Close()
-	dir := t.TempDir()
-	artifact := filepath.Join(dir, "detail.jsonl.gz")
-	if err := os.WriteFile(artifact, []byte("detail"), 0o600); err != nil {
+	// An earlier writer's absolute path in the artifact directory.
+	dir := filepath.Join(t.TempDir(), "benchmark-artifacts")
+	if err := os.MkdirAll(dir, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	done, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "done"}, store.BenchmarkConflictStart)
+	artifact := filepath.Join(dir, fmt.Sprintf("run-%d-point-1.jsonl.gz", done.ID))
+	if err := os.WriteFile(artifact, []byte("detail"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	_ = st.InTenant(store.DefaultTenantID).UpsertBenchmarkPoint(&store.BenchmarkPoint{RunID: done.ID, Seq: 1, DetailPath: artifact})
 	active, _ := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{LoadOrigin: "server", State: "running"}, store.BenchmarkConflictStart)
 	signer, _ := auth.NewTokenSigner("benchmark-delete-api", time.Hour)

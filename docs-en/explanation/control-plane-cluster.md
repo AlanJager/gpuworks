@@ -193,7 +193,7 @@ These are limits of this release.
 
 - **Backups are manual, and a restore stops the whole cluster**:
   - **Online backup and pre-archive verification**: a cluster never takes backups automatically. Any member can archive the complete database image, master key, cluster identity, database-referenced files (catalog packages, offline images, benchmark tokenizers and request details, model logos), SSH host pins, and agent override files at their member-readable paths while the cluster keeps serving. Before writing the archive, backup runs the same file verification a restore performs: missing referenced files fail with `CLUSTER_BACKUP_MATERIAL_MISSING` (listing all missing files) and unreadable/mismatched files fail with `CLUSTER_BACKUP_MATERIAL_INVALID`, leaving no partial archive (inspecting an archive therefore only verifies the manifest). Unreferenced SSH host pins and agent overrides are included and verified if present. Single-server `gpuworks upgrade` backups do not apply to clusters.
-  - **Offline restore and rejoin**: stop every member, rebuild the backing-up member's data directory from the archive at its original path (benchmark files are referenced by full path), and rejoin the other two members. Restore verifies every referenced file in the archive first, refusing cleanly on any mismatch; the restored member records only its own copies under its data directory (discarding prior replica records, receipts, and manifest publications), and peers republish and resync upon rejoining—so a non-seed member or different path works too. Corrupted replication copies in the archive are discarded and reported via `CLUSTER_RESTORE_REPLICA_COPY_DISCARDED` (check that member's disk). Writes and login sessions after the archive are lost.
+  - **Offline restore and rejoin**: stop every member, rebuild the backing-up member's data directory from the archive (at its original path or in another empty directory), and rejoin the other two members. Restore verifies every referenced file in the archive first, refusing cleanly on any mismatch; the restored member records only its own copies under its data directory (discarding prior replica records, receipts, and manifest publications), and peers republish and resync upon rejoining—so a non-seed member or different path works too. Corrupted replication copies in the archive are discarded and reported via `CLUSTER_RESTORE_REPLICA_COPY_DISCARDED` (check that member's disk). Writes and login sessions after the archive are lost.
 
 > [!CAUTION]
 > **After a restore, members' pre-restore data directories must never be used to start a member again**; delete them (or move them outside the service unit's path if retained).
@@ -412,7 +412,7 @@ Current limits:
 
 <!-- translation-source-sha256: 8a0cc52df5fecf148e34c403718f751521fc90c09c916f04c76b2d93b3a713ff ## Behaviour on Failure -->
 
-<!-- translation-source-sha256: ad6bd0a8d6dbeaade079fc6ad72dc1fcad2e4a731281c68a4d4e2ab10c7a9953 ## Limits -->
+<!-- translation-source-sha256: a158546086ca05dc2c8e1f12b0e2b76c02cb78dc52f1e01ef6d1c2ceb6aa255d ## Limits -->
 
 <!-- translation-source-sha256: 0822decb8c28ee3fca203345bde9569febe4070a743d05f4d4403b5aaf0c0963 ## Member Certificates -->
 

@@ -1,6 +1,6 @@
 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication
 
-Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented; decision 16 addendum on role changes (2026-12-13, GWKS-1137) proposed
+Date: 2026-12-01 · Status: Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) merged by the product owner on 2026-12-06 (accepted), implemented (#583); addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented; decision 16 addendum on role changes (2026-12-13, GWKS-1137) proposed; addendum (2026-12-11, GWKS-719) proposed
 
 ## Background
 
@@ -221,7 +221,11 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 - When a join finishes, the new member has received the material of every source; when it cannot, the join fails and says which source it waited for and at which step.
 - Three new codes, `CLUSTER_JOIN_MATERIALS_PENDING`, `CLUSTER_JOIN_MATERIALS_CHECK_PENDING` and `CLUSTER_JOIN_MATERIALS_NOT_READY`, each with en/zh text.
 
-<!-- translation-source-sha256: 31bd3e6cc54a72cb1d54f78d1e0b65d673f8727ab4ca1743ce3bfc8f6141725f # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
+## Addendum (2026-12-11): benchmark detail references resolve by name
+
+18. **A benchmark detail reference resolves by [ADR 0118](0118-benchmark-detail-publishes-only-whole-streams.md) decision 13, and the directory in it is no longer compared with the member's data directory.** Detail is named by content, and the directory only says which member wrote it; the rules of decisions 12 and 14 that reach a negative verdict from the directory a reference names no longer apply to benchmark detail. A reference that does not resolve is a row fault: it is reported, skipped, closes no member, and no longer keeps a file from the cleanup. A restore into another data directory than the backed-up member's is no longer refused because of a detail reference.
+
+<!-- translation-source-sha256: 92c3da94add08b54947f4b719d654dda69d6fd5310a1097aca6b7ae7f2095db4 # ADR 0095: A Key File the Database References Becomes a Requirement Once It Is Published; Before That It Is Pending Replication -->
 
 <!-- translation-source-sha256: 38e3b40c6707aa9c78f7ab01ddfd345c33de0eedc172b8c2978f5b873774988c ## Background -->
 
@@ -241,4 +245,6 @@ The first two are the same class of problem as decisions 1 and 7: normal pending
 
 <!-- translation-source-sha256: 26927412e330efa5dbb26db93101eff8179316e5ca992233b8643a33b5e4ca4d ## Addendum (2026-12-08): a source that is not the leader needs the leader's receipt to publish -->
 
-<!-- translation-source-sha256: fbeb40a99157d2ddf967f49e8ade1f443e7f69ba4e3dc4dba16f17ea2257f329 ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->
+<!-- translation-source-sha256: 743937951b6ceb45d897962ad816425b3d94ea665fe1825171c38f9d6619261e ## Addendum (2026-12-10): a member list that changes while a member joins is pending; a join waits for its material -->
+
+<!-- translation-source-sha256: 63b7c406436fa1ede7f90ab7a178bab095900f2a976494bdac521dd839c44f36 ## Addendum (2026-12-11): benchmark detail references resolve by name -->

@@ -15,11 +15,12 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// The inventory takes a detail with nothing at its path as pending, in the
-// absolute form the writer stores. Anything at the path, a dangling link
-// included, is not pending and stays a verdict. A path leaving the artifact
-// directory is a fault of the row alone: left out and reported, no verdict
-// (ADR 0095 decision 12, GWKS-792).
+// The inventory takes a detail with nothing under its name as pending, in
+// the plain name writers store and the absolute form earlier writers stored,
+// whichever member's directory it names (ADR 0095 decision 18). Anything
+// under the name, a dangling link included, is not pending and stays a
+// verdict. A reference that does not resolve is a fault of the row alone:
+// left out and reported, no verdict (ADR 0095 decision 12, GWKS-792).
 func TestInventoryTakesAnAbsentDetailAsPendingAndKeepsLinkAndEscapeVerdicts(t *testing.T) {
 	name := "run-1-point-1-" + strings.Repeat("d", 64) + ".jsonl.gz"
 	for _, tc := range []struct {
@@ -37,9 +38,9 @@ func TestInventoryTakesAnAbsentDetailAsPendingAndKeepsLinkAndEscapeVerdicts(t *t
 				t.Fatal(err)
 			}
 		}, want: "dangling"},
-		{name: "path leaving the artifact directory", detail: func(string) string { return "../" + name }, fault: "the reference is not a plain file name"},
-		{name: "absolute path in uncleaned form", detail: func(artifacts string) string { return artifacts + "/./" + name }, fault: "the reference is not in clean form"},
-		{name: "absolute path in another member's data directory", detail: func(string) string { return "/elsewhere/benchmark-artifacts/" + name }, want: "escapes its managed directory"},
+		{name: "path leaving the artifact directory", detail: func(string) string { return "../" + name }, fault: "the reference is not this point's detail file"},
+		{name: "absolute path in uncleaned form", detail: func(artifacts string) string { return artifacts + "/./" + name }, fault: "the reference is not this point's detail file"},
+		{name: "absolute path in another member's data directory", detail: func(string) string { return "/elsewhere/benchmark-artifacts/" + name }, pending: []string{"benchmark-artifacts/" + name}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dataDir := t.TempDir()
