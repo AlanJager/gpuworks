@@ -12,6 +12,8 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`（镜像 `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`）：上游 Blackwell 低延迟命令，EP4，DSpark 投机解码（block 5），1M 上下文 |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
+| `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
+| `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark（GB10）× 1 | 同上，镜像 `b9a630f0-r2`，设置 `DS41_RELAX_P=0.05`：temperature 0 时，目标模型给出概率 ≥ 5% 的草稿 token 也接受。写代码快约 25%，HumanEval 低 1–2 个点（有损）；temperature > 0 的请求不受影响 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
 | `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r1`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存，开启 DSpark（block 5）与图级重叠、稀疏索引显存优化，`--chunked-prefill-size 8192`，256K 上下文，KV 池约 1,623 万 token |
 | `fp4-sglang-ppu-810e-tp8-1m` | 平头哥 PPU-ZW810E（96 GB）× 8 | 同上镜像与原版权重，保留原生 MXFP4 W4A16 专家精度，不开投机解码，原生 1M 上下文，KV 池约 1,535 万 token |
@@ -122,3 +124,20 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 | 前缀缓存热命中（30K / 43K） | 命中率 / TTFT | **99.96% → 538 ms（12.4×）** / **99.89% → 582 ms（16.3×）** |
 
 - 精度与功能全回归通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–285K 共 9 档长度 100% 精准召回**；1214 并行工具调用 3/3、思维链分离、可执行 Python 生成 3/3、原生多模态图像理解全部通过。
+
+## DGX Spark 单机实测（2026-12-15）
+
+一台 DGX Spark（GB10，128 GB 统一内存，本地 NVMe），GPUWorks 部署，temperature 0、单路：
+
+| 项目 | `vq-ds4-nvidia-gb10-single` | `vq-ds4-nvidia-gb10-single-relaxed` |
+| --- | ---: | ---: |
+| prefill（8K–64K 上下文） | 约 1,800 tok/s，64K 输入首 token 约 37 s | 同左 |
+| decode：散文 / 长代码 | 约 32 / 45.3 tok/s | 散文同左 / 56.5–57.9 tok/s |
+| 平台评测：随机 1K / 4K 输入首 token、逐 token 耗时 | 1.28 s、31.8 ms / 2.57 s、29.7 ms | — |
+| GSM8K 前 200 题 | 98.5% | 98.0–98.5% |
+| HumanEval 164 题 | 94.5% | 92.1–93.3% |
+| 读图（211 / 794 个图像 token） | 首 token 1.31 / 3.58 s | — |
+
+- 首次部署会把 40 个 GGUF 分片拼成一个文件放进状态目录并核对 sha256，之后的启动直接用。
+- ds4-dfm-rs 启动前按空闲内存估算能否装下。出租方把 `vm.min_free_kbytes` 调到 1 GiB、`vm.watermark_scale_factor` 调到 200 的机器会少约 9 GB 可用内存，引擎会拒绝启动（`quote_overflow`），改回内核默认值（67584 / 10）即可。
+- ds4-dfm-rs 不理会 `ignore_eos`，随机 token 输入时输出会提前结束，平台评测的平均输出吞吐偏低，比较速度时看逐 token 耗时。

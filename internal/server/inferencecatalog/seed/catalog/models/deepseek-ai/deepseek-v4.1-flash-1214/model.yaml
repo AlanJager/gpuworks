@@ -239,6 +239,153 @@ specs:
       mode: stream
   start_timeout_sec: 5400
   memlock_unlimited: true
+# One DGX Spark (GB10, 128 GB unified memory) with ds4-dfm-rs (Rust host +
+# CUDA, b9a630f0) and the 1214 VQ GGUF: VQ-coded routed experts and Q4_K
+# non-experts (113.6 GB with the native MTP head) resident, the official
+# Engram tables read from NVMe, and the vision tower for image input. One
+# sequence at a time, DSpark-style MTP drafting; measured 45.3 tok/s on long
+# code generation, GSM8K-200 98.5%, HumanEval 94.5%.
+- name: vq-ds4-nvidia-gb10-single
+  display_name_zh_cn: DGX Spark (GB10) ×1 · VQ GGUF · ds4-dfm-rs · 图像
+  display_name_en: DGX Spark (GB10) ×1 · VQ GGUF · ds4-dfm-rs · vision
+  scenario: latency
+  engine: callable
+  image: gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
+  image_sources:
+  - docker.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
+  - quay.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1
+  entrypoint:
+  - bash
+  - /opt/ds4/serve.sh
+  args:
+  - ${GPUWORKS_MODEL_PATH}
+  - ${GPUWORKS_MODEL_PATH}
+  - ${GPUWORKS_API_HOST}
+  - ${GPUWORKS_API_PORT}
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  # The engine prices its context against this memory budget.
+  - --mem-budget-mb
+  - '110000'
+  weights:
+    quantization: hvq
+    sources:
+    # 40 GGUF parts (VQ routed experts, Q4_K non-experts, native MTP head), the
+    # vision tower sidecar and the two official 1214 Engram shards.
+    - huggingface:
+        repo_id: Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF
+        revision: bf762e520282a34c64be67432441b00fc9a6ed16
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF
+        revision: b3ea538c0bb029532f22e391c7a6bff39d1ca4d8
+  weight_bytes: 317602428967
+  # The assembled base GGUF is resident (mmap); the Engram tables stay on NVMe.
+  runtime_weight_bytes: 113556639424
+  gpus:
+    vendor: nvidia
+    name: (?:DGX[ _-]?Spark|GB10|RTX[ _-]?Spark)
+  memlock_unlimited: true
+  docker_args:
+  - --ipc=host
+  # The engine reads Engram rows with io_uring; Docker's default seccomp
+  # profile refuses io_uring_setup.
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      # The 113.6 GB GGUF, the vision tower, the KV and the CUDA workspace share
+      # the unified memory of one GB10; the engine is single-GPU. 108 GiB stays
+      # under the 0.9 share (109.5 GiB) callable engines are planned with, and
+      # the engine's own memory quote guards the rest.
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("ds4-dfm-rs serves DeepSeek-V4.1-Flash on one DGX Spark (1 GB10)")
+          return accept(gpu_memory_mib_per_device=110592, variables={"TP_SIZE": 1})
+  api:
+    # ds4-server has no /health and binds its port only once the model is
+    # resident, so any HTTP answer means ready.
+    health_endpoint: /v1/models
+    health_probe: responds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same deployment with relaxed draft acceptance: at temperature 0 a draft
+# token the target gives probability >= 0.05 is accepted even when it is not
+# the argmax. Long code 45.3 -> 56.5-57.9 tok/s, GSM8K-200 98.0-98.5%,
+# HumanEval 92.1-93.3% (two runs). Sampled requests (temperature > 0) keep
+# ordinary rejection sampling and are not affected.
+- name: vq-ds4-nvidia-gb10-single-relaxed
+  display_name_zh_cn: DGX Spark (GB10) ×1 · VQ GGUF · ds4-dfm-rs · 图像 · 有损加速
+  display_name_en: DGX Spark (GB10) ×1 · VQ GGUF · ds4-dfm-rs · vision · lossy speed-up
+  scenario: latency
+  engine: callable
+  image: gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
+  image_sources:
+  - docker.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
+  - quay.io/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r2
+  entrypoint:
+  - bash
+  - /opt/ds4/serve.sh
+  args:
+  - ${GPUWORKS_MODEL_PATH}
+  - ${GPUWORKS_MODEL_PATH}
+  - ${GPUWORKS_API_HOST}
+  - ${GPUWORKS_API_PORT}
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  # The engine prices its context against this memory budget.
+  - --mem-budget-mb
+  - '110000'
+  env:
+    DS41_RELAX_P: '0.05'
+  weights:
+    quantization: hvq
+    sources:
+    # 40 GGUF parts (VQ routed experts, Q4_K non-experts, native MTP head), the
+    # vision tower sidecar and the two official 1214 Engram shards.
+    - huggingface:
+        repo_id: Baekpica/DeepSeek-V4.1-Flash-1214-VQ-GGUF
+        revision: bf762e520282a34c64be67432441b00fc9a6ed16
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF
+        revision: b3ea538c0bb029532f22e391c7a6bff39d1ca4d8
+  weight_bytes: 317602428967
+  # The assembled base GGUF is resident (mmap); the Engram tables stay on NVMe.
+  runtime_weight_bytes: 113556639424
+  gpus:
+    vendor: nvidia
+    name: (?:DGX[ _-]?Spark|GB10|RTX[ _-]?Spark)
+  memlock_unlimited: true
+  docker_args:
+  - --ipc=host
+  # The engine reads Engram rows with io_uring; Docker's default seccomp
+  # profile refuses io_uring_setup.
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      # The 113.6 GB GGUF, the vision tower, the KV and the CUDA workspace share
+      # the unified memory of one GB10; the engine is single-GPU. 108 GiB stays
+      # under the 0.9 share (109.5 GiB) callable engines are planned with, and
+      # the engine's own memory quote guards the rest.
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("ds4-dfm-rs serves DeepSeek-V4.1-Flash on one DGX Spark (1 GB10)")
+          return accept(gpu_memory_mib_per_device=110592, variables={"TP_SIZE": 1})
+  api:
+    # ds4-server has no /health and binds its port only once the model is
+    # resident, so any HTTP answer means ready.
+    health_endpoint: /v1/models
+    health_probe: responds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # 8x Hygon BW1000 (64 GiB each, gfx936) DP8 + EP8 + DSPARK (block 5) + Engram
 # host offload using W4A8 converted weights and runner image
 # dtk26.04-sglang0.5.23-r5 (zero-extra-VRAM Triton kernels: 1-warp VL
