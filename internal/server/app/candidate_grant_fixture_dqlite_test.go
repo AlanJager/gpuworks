@@ -46,8 +46,9 @@ type candidateGrantFixture struct {
 	before func()
 	// served, when set, runs after a member's holder answered a batch read
 	// and before that answer reaches the caller: whatever it changes, the
-	// answer does not see, and the caller's next step does.
-	served func()
+	// answer does not see, and the caller's next step does. index is the
+	// member and answer the holder's answer.
+	served func(index int, answer *httptest.ResponseRecorder)
 	// intercept, when set, sees every request to a fixture's member
 	// endpoints first: index is the member, and an answer of true means it
 	// has handled the request.
@@ -267,7 +268,7 @@ func newCandidateGrantFixtureWithSourceID(t *testing.T, sourceID uint64) *candid
 				if served != nil {
 					answer := httptest.NewRecorder()
 					handler.ServeHTTP(answer, r)
-					served()
+					served(i, answer)
 					for key, values := range answer.Header() {
 						w.Header()[key] = values
 					}
@@ -392,8 +393,27 @@ func (f *candidateGrantFixture) put(t *testing.T, ctx context.Context, index int
 }
 
 func (f *candidateGrantFixture) prove(ctx context.Context) (bool, CandidateProofMetrics, error) {
+	proof := f.proveRecorded(ctx)
+	return proof.ready, proof.metrics, proof.err
+}
+
+// recordedProof is one candidate proof's outcome, with the step it stopped
+// at and that step's error.
+type recordedProof struct {
+	ready   bool
+	metrics CandidateProofMetrics
+	stage   candidateProofFailureStage
+	cause   error
+	err     error
+}
+
+func (p recordedProof) String() string {
+	return fmt.Sprintf("ready=%t grants=%d stage=%s cause=%v err=%v", p.ready, p.metrics.MembershipGrant.Calls, p.stage, p.cause, p.err)
+}
+
+func (f *candidateGrantFixture) proveRecorded(ctx context.Context) recordedProof {
 	recorder := &candidateProofRecorder{}
-	ctx = context.WithValue(ctx, candidateProofMetricsKey{}, recorder)
-	ready, err := checkJoinedStoreMaterialReadiness(ctx, f.stores[0], f.bundles[0], f.databases[0].ID, Config{DataDir: filepath.Dir(f.receivers[0].root)})
-	return ready, recorder.snapshot(), err
+	ready, err := checkJoinedStoreMaterialReadiness(context.WithValue(ctx, candidateProofMetricsKey{}, recorder), f.stores[0], f.bundles[0], f.databases[0].ID, Config{DataDir: filepath.Dir(f.receivers[0].root)})
+	stage, cause := recorder.failure()
+	return recordedProof{ready: ready, metrics: recorder.snapshot(), stage: stage, cause: cause, err: err}
 }
