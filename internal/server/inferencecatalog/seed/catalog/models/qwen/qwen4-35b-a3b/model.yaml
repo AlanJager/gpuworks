@@ -1206,6 +1206,110 @@ specs:
         atlas_time_to_first_token_seconds: ttft_seconds
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
+# Single-node NVIDIA GB10 (DGX Spark / RTX Spark N1X, 128 GB unified memory):
+# ALDRISE Engine V8.1 (Apache-2.0, Aldrise/aldrise-qwen4-spark c8e2537f), the
+# fastest single-Spark Qwen4-35B-A3B engine on SparkModelBench as of
+# 2026-12-14. It changes the arithmetic: RadixArk's NVFP4 checkpoint for
+# prefill; for decode the OSAQ-295 QTIP expert pair, K7 dense projections, a
+# 4-bit PLE table, a PCA-32 lm-head certificate and Top-12 routing while the
+# model reasons (Top-8 for prompts and answers); FP8 KV; four DSpark-24
+# drafters plus SAM/Spancast proposals. One C++/CUDA engine process and the
+# release's Python HTTP front end (OpenAI and Anthropic APIs, images, tools)
+# share a Unix socket in this container; 1M context, 8 sequences. Steady state
+# after start is about 68 GB; the KV cache is mapped on demand (about 10 GB
+# per 1M tokens). Measured on one DGX Spark (see README): 32K cold prefill
+# 15.1K tok/s, code decode 247-315 tok/s at concurrency 1.
+- name: nvfp4-aldrise-nvidia-gb10
+  display_name_zh_cn: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · 有损加速
+  display_name_en: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · lossy speed-up
+  scenario: latency
+  engine: callable
+  image: gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  image_sources:
+  - docker.io/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  - quay.io/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: RadixArk/Qwen4-35B-A3B-NVFP4
+        revision: 7d83fac3c8f038eebf69d6373e332853fb5001a7
+    - modelscope:
+        repo_id: RadixArk/Qwen4-35B-A3B-NVFP4
+        revision: bccb3d957c23761ea00833b7c3912af3de71a805
+  weight_bytes: 46909757337
+  gpus:
+    vendor: nvidia
+    name: (?:DGX[ _-]?Spark|GB10|RTX[ _-]?Spark)
+  memlock_unlimited: true
+  docker_args:
+  # The engine and the HTTP front end meet on a Unix socket under /dev/shm.
+  - --ipc=host
+  entrypoint:
+  - bash
+  - /opt/aldrise/serve.sh
+  args:
+  - ${GPUWORKS_MODEL_PATH}
+  - /cal
+  - ${GPUWORKS_API_HOST}
+  - ${GPUWORKS_API_PORT}
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: RadixArk/Qwen4-35B-A3B-NVFP4
+          revision: 7d83fac3c8f038eebf69d6373e332853fb5001a7
+      - modelscope:
+          repo_id: RadixArk/Qwen4-35B-A3B-NVFP4
+          revision: bccb3d957c23761ea00833b7c3912af3de71a805
+    weight_bytes: 46909757337
+    mount_path: /model
+  # ALDRISE's V8 sidecars. The ModelScope mirror holds the 36 files this
+  # launcher reads (osaq295 expert pair, PLE, K7 dense, PCA-32, the four
+  # DSpark-24 specialists), each matching the release's SHA256SUMS; the
+  # Hugging Face release also carries the osaq10/mip1 pairs and a BF16 dense
+  # copy (about 82 GB in all).
+  - name: sidecars
+    role: auxiliary
+    weights:
+      quantization: qtip
+      sources:
+      - modelscope:
+          repo_id: gpuworks/Qwen4-35B-A3B-ALDRISE-SM121
+          revision: 6c057d848c11bac688977713edf55bf65c1f38aa
+      - huggingface:
+          repo_id: ALDRISE/Qwen4-35B-A3B-ALDRISE-SM121
+          revision: c3ec3195aad055550da53d7508ea34936b79fd0b
+    weight_bytes: 36802566396
+    mount_path: /cal
+  start_timeout_sec: 1800
+  placement:
+    language: starlark
+    resolver: |
+      # About 68 GB resident after start plus the on-demand FP8 KV cache.
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("ALDRISE runs Qwen4-35B-A3B on 1 GB10 / RTX Spark node")
+          if gpu.min_memory_gib < 90:
+              return reject("needs a 128 GB unified-memory GB10 / RTX Spark node")
+          return accept(gpu_memory_mib_per_device=81920)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+      map:
+        q4_batch:active_requests: requests_running
+        q4_batch:waiting_requests: requests_waiting
 # T-Head PPU ZW810E (96 GB), the SGLang cookbook's PPU setting with its
 # SAIL image (SGLang 0.5.23+qwen4, PPU SDK 2.2.1): BF16 weights, the FA3
 # attention backend, 128K context, tensor parallel over the cards given (one
