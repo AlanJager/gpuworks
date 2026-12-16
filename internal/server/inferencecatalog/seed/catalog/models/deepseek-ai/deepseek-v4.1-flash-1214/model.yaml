@@ -404,6 +404,7 @@ specs:
     # vision/ (the vision tower and the checkpoint's inference/vision.py).
     - modelscope:
         repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
         subfolder: rank${GPUWORKS_NODE_RANK}
   weight_bytes: 129386717056
   gpus:
@@ -494,6 +495,7 @@ specs:
     # vision/ (the vision tower and the checkpoint's inference/vision.py).
     - modelscope:
         repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
         subfolder: rank${GPUWORKS_NODE_RANK}
   weight_bytes: 129386717056
   gpus:
@@ -583,6 +585,7 @@ specs:
     # vision/ (the vision tower and the checkpoint's inference/vision.py).
     - modelscope:
         repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
         subfolder: rank${GPUWORKS_NODE_RANK}
   weight_bytes: 129386717056
   gpus:
@@ -670,6 +673,7 @@ specs:
     # vision/ (the vision tower and the checkpoint's inference/vision.py).
     - modelscope:
         repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
         subfolder: rank${GPUWORKS_NODE_RANK}
   weight_bytes: 129386717056
   gpus:
@@ -831,6 +835,7 @@ specs:
       sources:
       - modelscope:
           repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2
+          revision: 17ed7a6b49820069d39911286e37875e8a62d007
           subfolder: rank${GPUWORKS_NODE_RANK}
     weight_bytes: 101379730627
     mount_path: /engram

@@ -16,24 +16,11 @@ import (
 
 var immutableCatalogRevision = regexp.MustCompile(`^[0-9a-f]{40,64}$`)
 
-// revisionPendingUpload names specs whose weights were still being uploaded to
-// ModelScope when the spec was added, so the repository had no commit holding
-// them yet. Such a spec may leave its revision empty, and only until the upload
-// is committed: an entry whose spec pins an immutable revision, or no longer
-// exists, fails the test, so each entry is removed together with the pin.
-var revisionPendingUpload = map[string]bool{
-	"deepseek-ai/deepseek-v4.1-flash-1214/fp8-pico-nvidia-gb10-tp4":           true,
-	"deepseek-ai/deepseek-v4.1-flash-1214/fp8-pico-nvidia-gb10-tp4-max-speed": true,
-	"deepseek-ai/deepseek-v4.1-flash-1214/fp8-pico-nvidia-gb10-tp4-turbo":     true,
-	"deepseek-ai/deepseek-v4.1-flash-1214/fp8-pico-nvidia-gb10-tp4-ring":      true,
-}
-
 func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 	catalog, err := Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
-	pending := map[string]bool{}
 	for _, model := range catalog.Models {
 		for _, spec := range model.Specs {
 			where := model.ModelID + "/" + spec.Name
@@ -47,10 +34,6 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 				t.Errorf("%s declares %s %s, which no image, asset, mount or start script of the spec supplies", where, flag, value)
 			}
 			for _, source := range spec.Weights.Sources {
-				if revisionPendingUpload[where] && source.Revision == "" {
-					pending[where] = true
-					continue
-				}
 				if !immutableCatalogRevision.MatchString(source.Revision) {
 					t.Errorf("%s has mutable %s revision %q", where, source.Provider, source.Revision)
 				}
@@ -148,11 +131,6 @@ func TestEveryEmbeddedSpecHasImmutableInputsAndOfflinePreview(t *testing.T) {
 					t.Errorf("%s callable argv %v never tells the adapter the platform port", where, launch.Argv)
 				}
 			}
-		}
-	}
-	for where := range revisionPendingUpload {
-		if !pending[where] {
-			t.Errorf("%s is listed in revisionPendingUpload but no longer has an empty revision; drop the entry", where)
 		}
 	}
 }
