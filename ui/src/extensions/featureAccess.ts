@@ -89,7 +89,6 @@ function subscribe(listener: () => void) {
  * rejects.
  */
 export function loadConsoleManifest(): Promise<boolean> {
-  watchManifest();
   const mine = ++generation;
   // Only a first read is "loading": a reread keeps the last answer, or the
   // failure, until it answers, so nothing it shows flickers while it reads.
@@ -169,7 +168,25 @@ function pageVisible(): boolean {
 }
 
 /**
- * watchManifest keeps the manifest fresh once something has read it: a read
+ * The browser root owns refresh across page changes. Wait for the first
+ * read and stop on sign-out. A reader on its own starts no background work.
+ */
+export function startConsoleManifestRefresh() {
+  const syncWatch = () => {
+    if (snapshot.status === "idle") stopWatching?.();
+    else watchManifest();
+  };
+  const unsubscribe = subscribe(syncWatch);
+  syncWatch();
+  return () => {
+    unsubscribe();
+    stopWatching?.();
+    forgetConsoleManifest();
+  };
+}
+
+/**
+ * watchManifest keeps the manifest fresh while the console is open: a read
  * when the page shows again, a read every MANIFEST_REFRESH_MS while it shows,
  * a read when another page of this browser says it changed what the server
  * makes available (refreshConsoleManifest), and a read when someone signs in,
@@ -202,7 +219,15 @@ function watchManifest() {
  */
 export function refreshConsoleManifest(): Promise<boolean> {
   return loadConsoleManifest().then((shown) => {
-    if (shown) channel?.postMessage("changed");
+    if (shown && typeof document !== "undefined" && typeof BroadcastChannel !== "undefined") {
+      // A one-off refresh outside the browser root still notifies other tabs.
+      const sender = channel ?? new BroadcastChannel(MANIFEST_CHANNEL);
+      try {
+        sender.postMessage("changed");
+      } finally {
+        if (!channel) sender.close();
+      }
+    }
     return shown;
   });
 }
