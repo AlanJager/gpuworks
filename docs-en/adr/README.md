@@ -1122,6 +1122,14 @@ Key files come in two tiers: trust roots (the master key, member identity and tr
 
 **Status** Proposed; decisions 1–4 partly implemented (2026-12-14); today no product path writes offline image files; until writers register new data-class files, a new file reaches every member, all online, within at most two full syncs, and within one once they do
 
+## ADR 0151
+
+In a cluster, the once-per-build and once-per-database start steps belong to the leader
+
+[Decision record](0151-start-steps-in-a-cluster.md) · 2026-12-16
+
+**Status** Proposed
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0141 (the node holds its own boundary when the server is compromised) and 0142 (tighter management-plane access) were withdrawn and moved out of the ADR directory as pending designs, to take new numbers when taken up; decisions 3 and 6 of 0142, on TOTP, are superseded by 0143. Numbers 0141 and 0142 are no longer used.
@@ -1407,5 +1415,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
 
 <!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
+
+<!-- translation-source-sha256: b47d020206543f39b1acff66af25950780261a252eca6bd1cdb66c9ac2d76374 ## ADR 0151 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->
