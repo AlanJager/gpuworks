@@ -83,8 +83,11 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 63 {
-		t.Fatalf("versions = %d, want 63", len(versions))
+	if len(versions) != 64 {
+		t.Fatalf("versions = %d, want 64", len(versions))
+	}
+	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r1"]; !ok || v.AutoSelect != "manual" {
+		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r1 = %+v (ok=%v), want manual catalog entry", v, ok)
 	}
 	if v, ok := versions["dtk26.04-sglang0.5.23-r3"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("dtk26.04-sglang0.5.23-r3 = %+v (ok=%v), want manual catalog entry", v, ok)
