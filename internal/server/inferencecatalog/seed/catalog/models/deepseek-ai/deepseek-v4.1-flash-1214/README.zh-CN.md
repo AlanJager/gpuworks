@@ -14,6 +14,11 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
 | `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark（GB10）× 1 | 同上，镜像 `b9a630f0-r2`，设置 `DS41_RELAX_P=0.05`：temperature 0 时，目标模型给出概率 ≥ 5% 的草稿 token 也接受。写代码快约 25%，HumanEval 低 1–2 个点（有损）；temperature > 0 的请求不受影响 |
+| `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | Pico v2 spark-max Wave 12 引擎（126 个会话槽、640 行宽步，本档输出逐位精确）+ Mia's AI Lab 1214 配方的前端（1214 编码、图像输入、Anthropic `/v1/messages`），1M 上下文；权重按 rank 预转换，见下文 |
+| `fp8-pico-nvidia-gb10-tp4-max-speed` | 同上 | 同一引擎与权重，Wave 12 的 max-speed 档：FP4/FP8 解码与预填充路径、OEA 与重新校准的门控；高并发吞吐约为默认档的 1.4–1.6 倍，输出不再逐位精确 |
+| `fp8-pico-nvidia-gb10-tp4-turbo` | 同上 | max-speed 再加放宽的草稿接受与验证行的 MoE 专家裁剪：单路约 1.6 倍，**有损**（单路 GSM8K 94.5%，默认档 99.0%） |
+| `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，**环形组网（无交换机）** | 默认档的引擎与权重，走环形组网（`--topology ring`）；**尚未在真机上验证** |
+| `exl3-tensorfold-nvidia-gb10-tp2` | DGX Spark（GB10）× 2，每节点 1 卡，RoCE | Mia's AI Lab 1214 双机配方（TensorFold `83b5b7f1` + 74 个补丁），Mia-AiLab EXL3 2.9bpw 权重，Engram 按 rank 打包，TP2，1M 上下文，8 个并发槽，图像输入，Anthropic `/v1/messages`；见下文 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
 | `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r1`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存，开启 DSpark（block 5）与图级重叠、稀疏索引显存优化，`--chunked-prefill-size 8192`，256K 上下文，KV 池约 1,623 万 token |
 | `fp4-sglang-ppu-810e-tp8-1m` | 平头哥 PPU-ZW810E（96 GB）× 8 | 同上镜像与原版权重，保留原生 MXFP4 W4A16 专家精度，不开投机解码，原生 1M 上下文，KV 池约 1,535 万 token |
@@ -86,7 +91,7 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 ## 注意
 
-- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico 及昇腾 910C/A3 档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
+- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico 及昇腾 910C/A3 档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来；DGX Spark 档位用 1214 重新转换的权重，见下文。
 - 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
 - vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
 
@@ -141,3 +146,54 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 - 首次部署会把 40 个 GGUF 分片拼成一个文件放进状态目录并核对 sha256，之后的启动直接用。
 - ds4-dfm-rs 启动前按空闲内存估算能否装下。出租方把 `vm.min_free_kbytes` 调到 1 GiB、`vm.watermark_scale_factor` 调到 200 的机器会少约 9 GB 可用内存，引擎会拒绝启动（`quote_overflow`），改回内核默认值（67584 / 10）即可。
 - ds4-dfm-rs 不理会 `ignore_eos`，随机 token 输入时输出会提前结束，平台评测的平均输出吞吐偏低，比较速度时看逐 token 耗时。
+## DGX Spark（GB10）× 4
+
+四台 DGX Spark 以 TP4 运行，每台一个 rank，rank 之间走 RoCE；rank 0 对外提供 OpenAI 兼容接口与 Anthropic `/v1/messages`，并运行图像编码器。
+
+- **引擎与前端**：镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3` 内含两套引擎：Mia's AI Lab `DeepSeek-V4.1-Flash-1214-4x-DGX-Sparks` v1.2（`2f87081`，16 个会话槽）与 Pico v2 spark-max Wave 12（bonellisystems `fa535b1`，126 个会话槽），前端都用 Mia 配方的 dsfront（1214 编码）。模板各档通过启动器的 `--profile` 选择：默认 `w12-lossless`，另有 `w12-max-speed`、`w12-turbo`，以及 Mia 原配方 `lossless`、`oea`。
+- **权重**：从官方 1214 检查点按 rank 转换，发布在 ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4`，每个 rank 一个子目录（`rank<r>/`：约 72.4 GiB 的权重文件与两个 Engram 分片，约 128.4 GB）；`rank0/` 另含 tokenizer 与 `vision/`（视觉塔 266 个张量与检查点自带的 `inference/vision.py`、`image_processor.py`、`config.json`，约 0.97 GB）。每个节点只下载自己那一份。
+- **权重上传中（2026-12-16）**：`gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4` 还在上传，传完后本节各档才能从 ModelScope 下载部署，届时模板会固定到该提交。
+- **图像**：rank 0 在容器内运行检查点自带视觉塔的编码器（PyTorch），单个请求最多 50 张图；编码器本身也能处理视频帧，但模型只声明了文本和图像输入，平台网关不接受视频；编码器异常退出时按 2 s、10 s、60 s、300 s、15 min 退避重启，期间图片请求返回 503，文本不受影响。首个图片请求约 8 秒（编码器预热），之后约 0.5 秒。
+- **自定义参数**：部署表单「自定义参数」里的参数由启动器分发：dsfront 的选项（如 `--thinking`、`--no-thinking`、`--effort N`、`--temperature`、`--top-p`、`--max-tokens`、`--encoding`、`--table-tokens`）给前端，并替换默认值；`--no-prediction` 去掉默认的 `--prediction`；其余参数（如 `--setenv DSGB10_OEA=4,12,9`、`--slots N`）追加给每个 rank 的引擎，后出现的生效；`--profile` 切换档位。由平台管理的选项（`--listen`、`--model-name`、`--tokenizer`、`--fleet`、`--rank` 等）会被拒绝并提示。环境变量里的 `DSGB10_*` 会覆盖模板中同名的 `--setenv`。
+- **节点前提**：四台在同一个「主机 RDMA」参数网络上（每台两条 RoCE rail）；docker 使用 cgroupfs 驱动；模型目录若在 loop 设备上，需开启 direct I/O（`losetup --direct-io=on`，重启失效）；首次部署前清一次页缓存（GB10 是统一内存，页缓存会挤占会话存储）。
+
+### 实测（2026-12-15，4 × DGX Spark，200G RoCE 交换机）
+
+直连 rank 0，代码类提示，`temperature=0`，每个请求输出 4096 token；合计吞吐（tok/s）：
+
+| 档位 | 1 路 | 4 路 | 8 路 | 16 路 | 32 路 | 64 路 |
+|---|---:|---:|---:|---:|---:|---:|
+| Mia 1214 原配方（`--profile lossless`，16 槽） | 135 | 211 | 246 | 297 | — | — |
+| `w12-lossless`（默认） | 133 | 196 | 235 | 324–348 | 444 | 607 |
+| `w12-max-speed` | 138 | 240 | 312 | 476–503 | 703 | 981 |
+| `w12-turbo` | 216 | — | — | 549 | — | — |
+
+精度（GSM8K 前 200 题 / HumanEval 164 题，贪心）：`w12-lossless` 99.0% / 97.6%（逐位精确，与并发无关）；`w12-max-speed` 并发 1 为 99.0% / 95.1%，并发 16 为 98.5–99.0% / 96.3%；`w12-turbo` 并发 1 为 94.5% / 96.3%。
+
+- turbo 的提速来自投机验证行只算少数专家：多路批量时影响小，**单路**精度损失明显（上表为并发 1 的结果），请按场景选择。
+- 首 token：短提示 0.13–0.15 s；16 路 4K 输出时 p50 0.3 s。
+
+## DGX Spark（GB10）× 2
+
+两台 DGX Spark 以 TP2 运行，每台一个 rank。
+
+- **引擎**：镜像 `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/tensorfold-dsv41:mia1214-f0e2a37-r1` 是 Mia's AI Lab `DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks`（`f0e2a37`）构建的 TensorFold 引擎（`83b5b7f1` + 74 个补丁，NVIDIA PyTorch 26.07），内置该配方为这份权重在 1M 上下文、4 或 8 个槽位下生成的运行资产（RoPE 表、token map、sm_121 Triton AOT 内核）和视觉编码器。启动器 `/opt/dsv41/serve.py` 按平台的 peers 文件设置配方的引擎环境变量，rank 0 运行 `tensorfold-dsv41 serve` 与图像编码器，rank 1 运行 `tf-dsv41 follow`。
+- **权重**：主权重是 `Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw`（212.95 GB，两台各一份，ModelScope 与 Hugging Face 都有）；Engram 表从官方 47/48 号分片按两个 rank 打包，发布在 ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2`，每个节点只下载自己那份（约 101 GB）。
+- **权重上传中（2026-12-16）**：`gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2` 的 rank 1 还在上传，传完后本档才能从 ModelScope 下载部署，届时模板会固定到该提交。
+- **首次启动**约 10 分钟（引擎写入 prepared 状态，存在托管目录 `/state`，之后复用）；之后约 6 分钟。
+- **默认开启思考**（`--reasoning-effort high`）；单个请求可用 `chat_template_kwargs.enable_thinking=false` 关闭。自定义参数原样追加给 rank 0 的 `tensorfold-dsv41 serve`；环境变量里的 `TF_*`、`NCCL_*` 覆盖配方的同名设置。
+
+### 实测（2026-12-15，2 × DGX Spark，200G RoCE）
+
+关闭思考，代码类提示，每个请求输出 4096 token：
+
+| 并发 | 合计 tok/s | 每路 p50 | 首 token p50 / max |
+|---:|---:|---:|---|
+| 1 | 85–89 | 85–89 | 0.23–0.27 s |
+| 2 | 119 | 63 | 0.35 / 0.47 s |
+| 4 | 142–144 | 36–38 | 0.6 / 0.9 s |
+| 8 | 160 | 21 | 1.1 / 1.9 s |
+
+GSM8K 前 200 题 98.5%，HumanEval 164 题 97.0%（4 并发，贪心）。8 个槽与 4 个槽占用的内存相同（KV 池 200 万 token 共享），加载后每台剩约 4–6 GiB。图像理解可用，文字识别偶有个别字母错误（2.9bpw 量化）。
+
+与 4 卡默认档相比：单路约 0.65 倍、4 路约 0.7 倍，并发上限 8（4 卡 126）；两台机器即可运行。
