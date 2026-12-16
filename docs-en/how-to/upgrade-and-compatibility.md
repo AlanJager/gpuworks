@@ -13,6 +13,9 @@ This guide covers console, command-line, and offline upgrades, along with limita
 
 ## Upgrade the Server
 
+> [!IMPORTANT]
+> **Upgrade order**: Always **upgrade the server first, then the agents**. If an agent upgrade batch still holds active slots or queued nodes, the console blocks server upgrades so the target version does not shift mid-rollout.
+
 Use the console or command line for an online upgrade. If the control plane cannot access the release source, use an offline package. Choose one of the following methods, then continue to [Upgrade the Agent](#升级-agent). If the server already runs the target version, check the agents directly.
 
 ### Upgrade Through the Console
@@ -75,6 +78,17 @@ You do not need to extract the release package. For verification commands, see [
 ## Upgrade the Agent
 
 Upgrading the control plane does not automatically update agents. Upgrades from the nodes page support Linux and macOS, and the installed version comes from the current server.
+
+```mermaid
+flowchart LR
+    Start["Start bulk Agent upgrade"] --> Canary["1. Canary first\nUpgrade 1 node and verify"]
+    Canary -->|Target version confirmed| Wave["2. Controlled concurrency\nMax 8 global slots / same-deployment mutex"]
+    Wave --> Drain["3. Preference drain\nUp to 60s when other replicas are awake"]
+    Drain --> Swap["4. In-place replace & restart Agent\n(inference containers usually stay up)"]
+    Swap -->|Reconnects on target| OK["Marked succeeded"]
+    Swap -->|Timeout| Unknown["Marked unknown outcome\n(5-min slot hold; Agent auto-rolls back)"]
+    Unknown -->|2 consecutive unknowns| Pause["Batch auto-pauses\nInvestigate then resume remaining"]
+```
 
 **When you upgrade nodes used for multi-node inference and PD disaggregation by hand with the install script or the offline package, upgrade them one at a time, waiting for each node to come back online; through the console, the system never upgrades nodes that serve the same deployment together (see below).** A multi-node deployment node being offline for more than 2 minutes fails the entire current generation of instances.
 
@@ -239,7 +253,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: 8cd0f224807fa6819be174b85d72455d526c1394a3c2701f29e2107922d2b2d7 ## Pre-Upgrade Checks -->
 
-<!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
+<!-- translation-source-sha256: 9217dd8a2a748c2bff60f62d9d98aaf57c5f7a068c8737e4150e32f67d94ff54 ## Upgrade the Server -->
 
 <!-- translation-source-sha256: 96c845eb42de685c28ce3bc5de13b6212c5866b95f21776d7805b05883cc5412 ### Upgrade Through the Console -->
 
@@ -247,7 +261,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: cf3b0d7c8b8d5435c83c056e86c28c334ef81e6ced530832cebe8414dc9020ac ### Upgrade With an Offline Package -->
 
-<!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
+<!-- translation-source-sha256: de835c2f3eba95307ebc29da8019517b44c037ba94828788320b79e96c70a7dd ## Upgrade the Agent -->
 
 <!-- translation-source-sha256: 708e4d867256804234fdd7c46dbcc4324b82c0c8045f232206a13a2c65e4b8b3 ### Upgrade Through the Console -->
 
@@ -272,3 +286,5 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 
 <!-- translation-localized-code-block: a55f0c19bcc94075a6148de522ad5e9559f13d4ecac8b070a5d0483f303608ab 853eb242efd6c57c33a48c52b2dee9bb32684441a0c5dd7ebbe8746ce3a92f39 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
+<!-- translation-localized-code-block: b2c1048706bee5d32e153e9ef36e3ce7b42189bca090523e1ed7c1b50d88da6c f3acaa01db464cba6c9dfff4136dad43ac4309fa6a45a601adc0e28bc3fec61c -->

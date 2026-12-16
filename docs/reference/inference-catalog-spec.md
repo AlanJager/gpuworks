@@ -11,6 +11,9 @@
 
 解析器（`ParseYAML`）的行为约定适用于全文档：
 
+> [!IMPORTANT]
+> **严格模式与小写归一**：`ParseYAML` 启用 `KnownFields(true)`，任何拼错或已退役的未知键都会直接拒绝导入；`model_id`、`source`、`engine`、`quantization`、`vendor` 等大小写不敏感字段统一转小写存储并在各自作用域内唯一。
+
 - **未知键直接拒绝**（`KnownFields(true)`），退役字段不可能静默存活于导入；
 - 一个文件恰好一个 YAML 文档；
 - 导出（`MarshalYAML`）同样先过校验，写出的文档一定能再导入；
@@ -18,6 +21,31 @@
   小写归一后存储，model_id、spec 名要求在各自范围内唯一。
 
 ## 总览
+
+```markmap
+# model.yaml (models[])
+## 模型级元数据
+- model_id (org/repo 唯一标识)
+- display_title / parameter_count / architecture
+- input_modalities (text / image / audio / video)
+- context_length / kv_bytes_per_token / model_config
+- readme_zh_cn / readme_en
+- unsupported[] (显式不可用声明与原因)
+## 档位规格 (specs[])
+- 基本信息: name / scenario / engine / image / image_sources
+- 权重与多组件
+  - weights (quantization + sources[])
+  - weight_bytes / components[] / assets[]
+- 硬件匹配 (gpus)
+  - vendor / cc / name 正则
+- 容器与启动控制
+  - args / env / entrypoint / pre_start_script
+  - shm_bytes / memlock_unlimited / start_timeout_sec
+  - cpu_limit_millis / memory_limit_bytes / docker_args
+- 可执行契约
+  - placement (Starlark resolver)
+  - api (health_endpoint / operations[] / routes[])
+```
 
 ```yaml
 models:                       # FlatCatalog：顶层只有一个 models 列表

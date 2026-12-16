@@ -38,6 +38,25 @@ Each copy has an independent rate limit. The API field `rate_limit_kib_s` uses K
 
 The server selects the network for each node pair according to the rules in [Configure Node Networks](configure-networks.md):
 
+```mermaid
+flowchart LR
+    Pair["Select source & target nodes"] --> Net{"Shared dedicated\nstorage-sync network?"}
+    Net -->|Yes| DirectOnly["Try direct transfer\nTLS 1.3 + one-time pin"]
+    Net -->|No| Mgmt{"Both allow management\nnetwork for storage sync?"}
+    Mgmt -->|No| NoPath["Error: NO_STORAGE_PATH\n(auto-sync falls back to pull)"]
+    Mgmt -->|Yes| DirectMgmt["Try direct over mgmt net\nTLS 1.3 + one-time pin"]
+    DirectOnly -->|TCP unreachable| RelayCheck{"Mgmt sync allowed &\ndata lane ready?"}
+    DirectMgmt -->|TCP unreachable| RelayCheck
+    RelayCheck -->|Yes| Relay["Server-relayed encrypted stream\n(no disk spool / 64 MiB/s cap)"]
+    RelayCheck -->|No| Fail["Direct failed -> fallback to pull"]
+    DirectOnly -->|OK| Done["Target verifies manifest / imports image"]
+    DirectMgmt -->|OK| Done
+    Relay -->|OK| Done
+```
+
+> [!NOTE]
+> **Relay budgets and failure cooldown**: Server relay never spools to disk, allows up to 1 active relay per node and 2 per server process, and shares a default 64 MiB/s aggregate budget. An auto-copy pair that ultimately fails enters a **3-hour** in-memory cooldown (cleared on restart); waiting for relay capacity never triggers cooldown.
+
 - A shared storage-sync network takes priority. Otherwise, the management network is used if both nodes allow it to carry storage-sync traffic.
 - The target receives only on its address on that network. The source initiates the connection from its own address on the same network and verifies the one-time certificate fingerprint.
 - If the nodes have no usable shared network, `NO_STORAGE_PATH` is reported. Automatic copying skips that source and the replica pulls or downloads the resource itself. Manually selecting that source returns the error. For images, use **Test transfer connection** first; for models, rely on the copy task's connection result.
@@ -85,10 +104,12 @@ The image dialog identifies the path used by its connection probe; actual sync s
 
 <!-- translation-source-sha256: 7f078c6c6591230a56eaff6d9b33d85c579c6e3d8a44f16bee134a1e6384fdbc ### Images -->
 
-<!-- translation-source-sha256: 8c70f5b6ba6267387e866f7183a0b57eec199abb871c7fad3fbb393f30328fa8 ## Which Network Is Used -->
+<!-- translation-source-sha256: 4f43779e8b308889db3cff44325dfdce5990e3dc7436b27294de476d1c39dabd ## Which Network Is Used -->
 
 <!-- translation-source-sha256: bb318d750bba6876a314ad087fc90b967100aacb1003a570a42a58b95eb8980d ## Relay Resource Budgets and Observations -->
 
 <!-- translation-source-sha256: 8bf7c0a05859949483b6bc26697d7ee10c4c3f1ec55b4d63f86d34a5f1371251 ## Sync Images Across Runtimes -->
 
 <!-- translation-source-sha256: 407be9c11c986add5b32ef0b21b1f09a4ee5cb39fe2f2bb3a18c3c8e42d10fee ## Retry and Recovery -->
+
+<!-- translation-localized-code-block: 92493a951264318a5c912018ab4fec6ad07a87c17144b70e510764618dab34b2 9040cac71eb8baf1869c3731215723ef5538d4a8efe0efcd877d7f55f59fc1e3 -->

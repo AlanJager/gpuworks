@@ -11,6 +11,9 @@ If the two documents conflict, the code takes precedence. When you find an incon
 
 The parser (`ParseYAML`) follows these rules throughout this document:
 
+> [!IMPORTANT]
+> **Strict validation and lowercase normalization**: `ParseYAML` enforces `KnownFields(true)`, rejecting any typo or retired field on import. Case-insensitive fields (`model_id`, `source`, `engine`, `quantization`, `vendor`) are normalized to lowercase and must be unique within their scope.
+
 - **Unknown keys are rejected outright** (`KnownFields(true)`); retired fields cannot silently survive import.
 - A file contains exactly one YAML document.
 - Export (`MarshalYAML`) also validates first, so every exported document can be imported again.
@@ -18,6 +21,31 @@ The parser (`ParseYAML`) follows these rules throughout this document:
   normalized to lowercase before storage. model_id and spec names must be unique within their respective scopes.
 
 ## Overview
+
+```markmap
+# model.yaml (models[])
+## Model Metadata
+- model_id (unique org/repo ID)
+- display_title / parameter_count / architecture
+- input_modalities (text / image / audio / video)
+- context_length / kv_bytes_per_token / model_config
+- readme_zh_cn / readme_en
+- unsupported[] (explicit unavailability rules & reasons)
+## Specs (specs[])
+- Identity & Runtime: name / scenario / engine / image / image_sources
+- Weights & Components
+  - weights (quantization + sources[])
+  - weight_bytes / components[] / assets[]
+- Hardware Matching (gpus)
+  - vendor / cc / name regex
+- Container & Launch Controls
+  - args / env / entrypoint / pre_start_script
+  - shm_bytes / memlock_unlimited / start_timeout_sec
+  - cpu_limit_millis / memory_limit_bytes / docker_args
+- Executable Contracts
+  - placement (Starlark resolver)
+  - api (health_endpoint / operations[] / routes[])
+```
 
 ```yaml
 models:                       # FlatCatalog: a single top-level models list
@@ -875,9 +903,9 @@ Warnings do not block import. A successful import response includes the same `wa
 - The image catalog (system image manifest) is a separate domain. For the format, see
   [Image Catalog and Inference Image Families](image-families.md#manifest-格式).
 
-<!-- translation-source-sha256: 987d33a952651d5b137a2c3a48aacfbf40b3efecfc00a4738e536304577ec69c # Inference Catalog model.yaml Syntax Reference -->
+<!-- translation-source-sha256: dc0c4964eb5c8dd06f357c008700466293c5a6c3016840750a5f8a700759f302 # Inference Catalog model.yaml Syntax Reference -->
 
-<!-- translation-source-sha256: 79a18bb26e45b993d195fe01087ba9566f53e634117deada735b9a7a0bcd2e6a ## Overview -->
+<!-- translation-source-sha256: bbb5b289ae22be1b58ec985de63b4f2945c762c102c6ce21b5f1efb32dc39aed ## Overview -->
 
 <!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
 
@@ -928,6 +956,8 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: 515ba8a77b40d4f5e932fc37eec50942028f131570481c4331a265f72fcc2dec ## Pre-Import Checks and Warnings -->
 
 <!-- translation-source-sha256: 439b1bcae33f36e507bd1217f4552947335ee6d22d0072b928a34e3ba1fbd9ac ## Validation Entry Points and Tools -->
+
+<!-- translation-localized-code-block: 3e5694a6529ca60afdc25493059eb0c8e8e71bdb9d0f46fd0424d00ded01e286 43b0a1c4a4f1e1a27284e8fc4fcad5773d4805262965453b6a8303852f9fb92e -->
 
 <!-- translation-localized-code-block: af007ac86b0112ecdaccb7a2ecf7dfb1426bdc6b3724cb644b7d4ac5188f6867 0ea2b12ae080ffebed1ecae5117c62853c7ecc31c89a9ad75bab6fba7eca6371 -->
 
