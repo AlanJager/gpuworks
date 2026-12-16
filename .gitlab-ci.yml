@@ -90,7 +90,7 @@ change-record:
   needs: []
   script:
     - ./scripts/check_ci_yaml.sh
-    - python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
+    - GPUWORKS_BUILDER_GOVERSION="$(GOTOOLCHAIN=local go env GOVERSION)" python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
     - python3 -B -m unittest discover -s scripts -p test_ci_disk_check.py
     - python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
     - CGO_ENABLED=0 go test -timeout 2m ./scripts/changerecord
