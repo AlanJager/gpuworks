@@ -423,8 +423,10 @@ func inspectMaterials(ctx context.Context, dataDir, served string, st *store.Sto
 		for _, point := range points {
 			// A detail file reaches the other members after its reference does,
 			// like a logo: absent here, it is pending replication (ADR 0095
-			// decision 13).
-			detail := reference(point.DetailPath)
+			// decision 13). The reference is the name it resolved to, read in
+			// this member's artifact directory also under restore staging
+			// (ADR 0095 decision 18).
+			detail := point.DetailPath
 			pending, err := pendingMaterialReference(root, artifactRoot, detail)
 			if err != nil {
 				return fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)

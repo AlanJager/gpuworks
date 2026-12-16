@@ -190,7 +190,7 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 	}
 	closed = true
 	// The operator moves the old data directory aside and restores into the
-	// same path: the database names benchmark files by their full path.
+	// same path.
 	if err := os.Rename(cfg.DataDir, cfg.DataDir+".before-restore"); err != nil {
 		t.Fatal(err)
 	}
@@ -217,14 +217,22 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 			nothingLeft(t)
 		})
 	}
+	// A benchmark detail reference resolves by name in the staged directory
+	// (ADR 0095 decision 18) and the tokenizer is artifact://, so no benchmark
+	// row ties the archive to the backed-up data directory any more.
 	t.Run("another data directory than the backed-up one", func(t *testing.T) {
 		elsewhere := filepath.Join(t.TempDir(), "data")
-		_, err := RestoreClusterMember(ctx, Config{DataDir: elsewhere}, backup.Path, options)
-		if !errors.Is(err, ErrClusterRestoreRefused) || !strings.Contains(err.Error(), "benchmark") {
-			t.Fatalf("restore elsewhere = %v, want it refused for the benchmark files the database names by path", err)
+		if _, err := RestoreClusterMember(ctx, Config{DataDir: elsewhere}, backup.Path, options); err != nil {
+			t.Fatalf("restore elsewhere = %v, want the benchmark files found by name", err)
 		}
-		if _, err := os.Lstat(elsewhere); !errors.Is(err, os.ErrNotExist) {
-			t.Fatalf("a refused restore left %s: %v", elsewhere, err)
+		restored, err := store.OpenRuntime(ctx, filepath.Join(elsewhere, "gpuworks.db"), bus.New(), store.ReplicatedBackend())
+		if err != nil {
+			t.Fatalf("the member restored elsewhere does not open: %v", err)
+		}
+		defer func() { _ = restored.Close() }()
+		inventory, err := InspectRequiredMaterials(ctx, elsewhere, restored)
+		if err != nil || len(inventory.Pending) != 0 || len(inventory.RowFaults) != 0 {
+			t.Fatalf("the member restored elsewhere: inventory pending=%v faults=%v err=%v", inventory.Pending, inventory.RowFaults, err)
 		}
 	})
 

@@ -93,7 +93,9 @@ func TestAgentBenchmarkMultiPointRunPersistsMetrics(t *testing.T) {
 		if p.DetailPath == "" {
 			t.Fatalf("agent detail path missing: %+v", p)
 		}
-		f, err := os.Open(p.DetailPath)
+		// The point references the published name in the server's artifact
+		// directory (ADR 0118 decision 12).
+		f, err := os.Open(filepath.Join(env.DataDir(), "benchmark-artifacts", p.DetailPath))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -186,7 +188,7 @@ func TestServerBenchmarkStoresBoundedDetailArtifact(t *testing.T) {
 		if p.DetailPath == "" {
 			t.Fatalf("missing detail path: %+v", p)
 		}
-		st, err := os.Stat(p.DetailPath)
+		st, err := os.Stat(filepath.Join(env.DataDir(), "benchmark-artifacts", p.DetailPath))
 		if err != nil || st.Size() == 0 {
 			t.Fatalf("detail path=%q stat=%v", p.DetailPath, err)
 		}

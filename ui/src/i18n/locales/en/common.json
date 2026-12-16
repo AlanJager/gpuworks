@@ -627,6 +627,7 @@
     "STORAGE_IN_USE": "The storage is in use by deployments or running instances. Stop or move them first.",
     "PROVIDER_IN_USE": "The cloud account still has linked compute nodes, or resource leases not confirmed released. Remove the nodes or wait until the leases are released, then delete the account.",
     "BENCHMARK_ACTIVE": "The evaluation has not finished. Cancel it before deleting it.",
+    "BENCHMARK_STATUS_NODE_MISMATCH": "Evaluation {{run}} does not run on the node that sent this status report, so the report was refused and changed nothing.",
     "CACHE_DELETION_PENDING": "A node has not yet confirmed deleting a cached model copy. Retry the cache cleanup, then try again.",
     "STATE_CHANGED": "What this request acts on changed meanwhile. Refresh and try again.",
     "STORAGE_CACHE_NOT_EMPTY": "Node caches on {{nodes}} node(s) still hold {{entries}} item(s), {{transferring}} of them transferring. Wait for the transfers, stop the deployments that use these caches and remove caches with no copy on the NFS, then switch again.",

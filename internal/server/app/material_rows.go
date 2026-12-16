@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -133,7 +134,10 @@ func catalogPackageMaterialDigests(ctx context.Context, st materialRowSource) ([
 }
 
 // benchmarkDetailMaterialRows lists the benchmark points whose detail
-// reference has the shape the writer stores (materialReferenceShapeFault).
+// reference resolves, with DetailPath set to the name it resolves to in this
+// member's artifact directory, whichever member's path the row names. A
+// reference that does not resolve is a row fault (ADR 0118 decision 13, ADR
+// 0095 decision 18).
 func benchmarkDetailMaterialRows(ctx context.Context, st materialRowSource) ([]store.BenchmarkPoint, []MaterialRowFault, error) {
 	rows, err := st.BenchmarkDetailRows(ctx)
 	if err != nil {
@@ -142,10 +146,12 @@ func benchmarkDetailMaterialRows(ctx context.Context, st materialRowSource) ([]s
 	kept := rows[:0]
 	var faults []MaterialRowFault
 	for _, point := range rows {
-		if reason := materialReferenceShapeFault(point.DetailPath); reason != "" {
-			faults = append(faults, MaterialRowFault{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, point.RunID), Reason: reason})
+		name, ok := benchexec.DetailReferenceName(point.DetailPath, point.RunID, point.Seq)
+		if !ok {
+			faults = append(faults, MaterialRowFault{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, point.RunID), Reason: "the reference is not this point's detail file"})
 			continue
 		}
+		point.DetailPath = name
 		kept = append(kept, point)
 	}
 	return kept, faults, nil
