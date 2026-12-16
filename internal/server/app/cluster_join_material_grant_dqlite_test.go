@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -51,7 +52,7 @@ func (f *candidateGrantFixture) joinThroughProofFaulting(t *testing.T, ctx conte
 	if fault != nil {
 		hook := func() { once.Do(func() { faulted <- fault() }) }
 		if answered {
-			f.served = hook
+			f.served = func(int, *httptest.ResponseRecorder) { hook() }
 		} else {
 			f.before = hook
 		}
