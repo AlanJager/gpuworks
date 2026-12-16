@@ -193,7 +193,7 @@ agent 程序本身由 server 下发和升级，平时升级 server 不用再导�
 
 在联网电脑上，从所用发布源（如 `https://dl.gpuworks.ai`）获取 Release 或 Nightly 渠道的签名索引 `<channel>/index.json`。
 
-**推理模板**　确认索引中的 `template_catalog.schema_version` 不高于目标 GPUWorks 支持的[目录包格式版本](../reference/inference-catalog-package.md)。从同一发布源下载 `template_catalog.path` 指向的 `catalog/templates/<sha256>.tar.gz`，用 `template_catalog.sha256` 校验后将文件带到离线环境。
+**推理模板**　从同一发布源下载 `template_catalog.path` 指向的 `catalog/templates/<sha256>.tar.gz`，用 `template_catalog.sha256` 校验后将文件带到离线环境。
 
 管理员在「设置 → 版本与更新」选择「上传目录包」导入整个官方目录。此操作会替换内置档位并保留用户档位。如果只想导入其他集群单独导出的模型或档位，请在「推理模板」选择「导入模板 → 本地文件」。
 
