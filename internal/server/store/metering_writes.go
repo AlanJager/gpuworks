@@ -109,11 +109,15 @@ type TokenFlushResult struct {
 //
 // An empty delta writes the row all the same: an hour no process served is
 // closed only because every writer says it is done with it. A failure before
-// the commit is wrapped in ErrTokenWriteRolledBack.
+// the commit is wrapped in ErrTokenWriteRolledBack. A final write is classed
+// as such for a stop that gives it up (stopCallFinalUsage).
 func (s *Store) FlushTokenUsage(ctx context.Context, f TokenFlush) (TokenFlushResult, error) {
 	var out TokenFlushResult
 	if f.Writer == "" {
 		return out, fmt.Errorf("%w: a token write names its writer", ErrTokenWriteRolledBack)
+	}
+	if f.Final {
+		ctx = withStopCallClass(ctx, stopCallFinalUsage)
 	}
 	committing := false
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
