@@ -3,8 +3,28 @@ package nerdctl
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"testing"
+	"time"
 )
+
+// The native projection was captured on nerdctl 1.7.6 and 2.x. Check the
+// arguments independently of the driver before returning any fixture rows.
+func installImageLookupCLI(t *testing.T, namespace, lookup, body string) {
+	t.Helper()
+	t.Setenv("LOOKUP_NS", namespace)
+	t.Setenv("LOOKUP_KEY", lookup)
+	installFakeNerdctl(t, `
+if [ "$3" = image ]; then
+  [ "$1 $2 $3 $4" = "-n $LOOKUP_NS image inspect" ] || exit 8
+  if [ "$#" -gt 5 ]; then
+    [ "$#" = 8 ] && [ "$5" = --mode=native ] && [ "$6" = --format ] && [ "$8" = "$LOOKUP_KEY" ] || exit 9
+    [ "$7" = '{{.Image.Name}} {{.Image.Target.Digest}} {{.ImageConfigDesc.Digest}}' ] || exit 10
+  fi
+fi
+`+body)
+}
 
 func TestImageExistsDistinguishesMissingFromRuntimeFailure(t *testing.T) {
 	// Missing tag response captured on nerdctl 1.7.6 with stderr redirected.
@@ -30,7 +50,7 @@ func TestImageExistsDistinguishesMissingFromRuntimeFailure(t *testing.T) {
 		{"empty failure", "exit 1", false, true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			installFakeNerdctl(t, `if [ "$5" = --mode=native ]; then echo 'docker.io/org/model:v1 `+testTargetDigest+` `+testImageDigest+`'; exit 0; fi
+			installImageLookupCLI(t, Namespace, "org/model:v1", `if [ "$5" = --mode=native ]; then echo 'docker.io/org/model:v1 `+testTargetDigest+` `+testImageDigest+`'; exit 0; fi
 `+tc.body)
 			got, err := New().ImageExists(context.Background(), "org/model:v1")
 			if got != tc.present || (err != nil) != tc.failure {
@@ -56,6 +76,34 @@ func TestImageExistsDistinguishesMissingFromRuntimeFailure(t *testing.T) {
 			t.Fatalf("exists=%v err=%v", got, err)
 		}
 	})
+}
+
+// A target with several tags on nerdctl 1.7.6 yields several Docker-compatible
+// objects for one digest. Only the warning is injected into the valid case.
+func TestImageExistsWithWarningsAndMultipleAliases(t *testing.T) {
+	const valid = `{"Id":"` + testImageDigest + `"}`
+	for _, tc := range []struct {
+		name, data string
+		want       bool
+	}{
+		{"one identity", "[" + valid + "," + valid + "," + valid + "]", true},
+		{"conflict", "[" + valid + `,{"Id":"` + testTargetDigest + `"}]`, false},
+		{"missing ID", "[" + valid + `,{"Id":""}]`, false},
+		{"malformed", `[{"Id":"bad"}]`, false},
+		{"empty", "[]", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("RESPONSE", tc.data)
+			installFakeNerdctl(t, `
+[ "$*" = '-n gpuworks image inspect `+testTargetDigest+`' ] || exit 1
+echo 'level=warning msg=unrelated' >&2
+printf '%s\n' "$RESPONSE"`)
+			ok, err := New().ImageExists(t.Context(), testTargetDigest)
+			if ok != tc.want || (err == nil) != tc.want {
+				t.Fatalf("present=%v err=%v", ok, err)
+			}
+		})
+	}
 }
 
 // With the last history timestamp absent, nerdctl 1.7.6 and 2.x panic
@@ -85,10 +133,9 @@ func TestImageExistsAfterInspectPanic(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("REF", tc.ref)
-			installFakeNerdctl(t, `
-[ "$1 $2 $3 $4" = "-n k8s.io image inspect" ] || exit 9
+			installImageLookupCLI(t, "k8s.io", tc.ref, `
 if [ "$5" = "$REF" ]; then echo '`+panicLine+`' >&2; exit 2; fi
-[ "$5" = "--mode=native" ] && [ "$8" = "$REF" ] || exit 8
+[ "$5" = "--mode=native" ] || exit 8
 `+tc.answer)
 			ok, err := NewInNamespace("k8s.io").ImageExists(t.Context(), tc.ref)
 			if ok != tc.present || (err != nil) != tc.failure {
@@ -119,15 +166,85 @@ func TestImageExistsResolvesOnlyUsablePinnedAliases(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("NATIVE", tc.answer)
-			installFakeNerdctl(t, `
+			installImageLookupCLI(t, tc.driver.ns, testTargetDigest, `
 case "$5" in
   '`+pin+`') printf '%s\n' 'level=fatal msg="1 errors:\nno such image: `+pin+`"' >&2; exit 1 ;;
-  --mode=native) [ "$8" = '`+testTargetDigest+`' ] || exit 8; printf '%s\n' "$NATIVE" ;;
+  --mode=native) printf '%s\n' "$NATIVE" ;;
   *) exit 9 ;;
 esac`)
 			got, err := tc.driver.ImageExists(t.Context(), pin)
 			if got != tc.want || err != nil {
 				t.Fatalf("exists=%v err=%v", got, err)
+			}
+		})
+	}
+}
+
+// In 2.x a missing digest and a skipped image can both produce zero rows
+// with exit status 0. The latter is logged by pkg/cmd/image.Inspect.
+func TestImageExistsEmptyNativePinWithDiagnostics(t *testing.T) {
+	const pin = "example/runner@" + testTargetDigest
+	for _, tc := range []struct {
+		name, diagnostic string
+		failure          bool
+	}{
+		{"unrelated warning", "level=warning msg=unrelated", false},
+		{"runtime trace", "gc 1 @0.008s 4%: 0.028+1.2+0.19 ms clock", false},
+		{"candidate failed", `level=error msg="failure inspecting image"`, true},
+		{"config unavailable", `level=warning msg="failed to inspect image config"`, true},
+		{"socket refused", "permission denied", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Setenv("DIAGNOSTIC", tc.diagnostic)
+			installImageLookupCLI(t, Namespace, testTargetDigest, `
+case "$5" in
+  '`+pin+`') echo "no such image: $5" >&2; exit 1 ;;
+  --mode=native) echo "$DIAGNOSTIC" >&2 ;;
+  *) exit 9 ;;
+esac`)
+			ok, err := New().ImageExists(t.Context(), pin)
+			if ok || (err != nil) != tc.failure {
+				t.Fatalf("present=%v err=%v", ok, err)
+			}
+		})
+	}
+}
+
+// The first inspect fails normally for a missing pin. Block only the retry
+// so an exec.ExitError from killing the subprocess cannot mask ctx.Err().
+func TestImageExistsCancellationDuringNativeLookup(t *testing.T) {
+	const pin = "example/runner@" + testTargetDigest
+	const expected = pin + "\n--mode=native\n"
+	for _, want := range []error{context.Canceled, context.DeadlineExceeded} {
+		t.Run(want.Error(), func(t *testing.T) {
+			log := filepath.Join(t.TempDir(), "calls")
+			t.Setenv("CALLS", log)
+			installImageLookupCLI(t, Namespace, testTargetDigest, `
+echo "$5" >> "$CALLS"
+case "$5" in
+  '`+pin+`') echo "no such image: $5" >&2; exit 1 ;;
+  --mode=native) exec sleep 10 ;;
+  *) exit 9 ;;
+esac`)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+			defer cancel()
+			if want == context.Canceled {
+				go func() {
+					for ctx.Err() == nil {
+						if calls, _ := os.ReadFile(log); string(calls) == expected {
+							cancel()
+							return
+						}
+						time.Sleep(5 * time.Millisecond)
+					}
+				}()
+			}
+			ok, err := New().ImageExists(ctx, pin)
+			if ok || !errors.Is(err, want) {
+				t.Fatalf("present=%v err=%v", ok, err)
+			}
+			if calls, err := os.ReadFile(log); err != nil || string(calls) != expected {
+				t.Fatalf("inspect calls=%q err=%v", calls, err)
 			}
 		})
 	}

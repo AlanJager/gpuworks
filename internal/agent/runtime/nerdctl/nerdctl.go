@@ -12,7 +12,6 @@ package nerdctl
 import (
 	"bufio"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -95,8 +94,8 @@ func (d *Driver) ImageExists(ctx context.Context, image string) (bool, error) {
 	if err != nil {
 		return d.checkImageFailure(ctx, image, string(out), stderr, err)
 	}
-	if stderr != "" && !cliImageHasID(out) {
-		return false, fmt.Errorf("nerdctl image inspect returned no image ID: %s", tailOutput(stderr, 400))
+	if stderr != "" && !cliImageHasConsistentID(out) {
+		return false, fmt.Errorf("nerdctl image inspect returned missing or inconsistent image IDs: %s", tailOutput(stderr, 400))
 	}
 	return true, nil
 }
@@ -127,29 +126,8 @@ func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageI
 // dockercompat mode converts this same selected config, so native mode does not
 // change the platform selection. A Run --platform override is not applied here.
 func (d *Driver) inspectImage(ctx context.Context, image string) (runtime.ImageInspection, string, error) {
-	out, err := d.output(ctx, 10*time.Second, "image", "inspect", "--mode=native", "--format", "{{json .}}", image)
+	raw, err := d.nativeImageConfig(ctx, image)
 	if err != nil {
-		if ctx.Err() == nil && cliAnswered(err) && cliNoSuchImage(out) {
-			return runtime.ImageInspection{}, "", fmt.Errorf("nerdctl image inspect: %w: %s", runtime.ErrImageNotFound, strings.TrimSpace(out))
-		}
-		if ctx.Err() == nil && cliAnswered(err) && cliPermissionDenied(out) {
-			return runtime.ImageInspection{}, "", fmt.Errorf("nerdctl image inspect: %w: %s", runtime.ErrPermissionDenied, strings.TrimSpace(out))
-		}
-		return runtime.ImageInspection{}, "", err
-	}
-	// nerdctl's `image inspect --format {{json .}}` prints one JSON object per
-	// matching image on its own line (not a JSON array like `docker image
-	// inspect`); take the first line for the requested reference.
-	line := strings.TrimSpace(out)
-	// nerdctl 2.x can return success with no formatted objects for a missing tag.
-	if line == "" {
-		return runtime.ImageInspection{}, "", runtime.ErrImageNotFound
-	}
-	if i := strings.IndexByte(line, '\n'); i >= 0 {
-		line = line[:i]
-	}
-	var raw nativeImageInspection
-	if err := json.Unmarshal([]byte(line), &raw); err != nil {
 		return runtime.ImageInspection{}, "", err
 	}
 	// nerdctl resolves image IDs against the target (manifest/index) digest.

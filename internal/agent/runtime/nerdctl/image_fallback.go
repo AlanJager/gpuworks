@@ -61,53 +61,77 @@ type localImage struct {
 	exact  bool
 }
 
-// Native inspect may list every alias of a target, including other registries.
-// Look up pins by their target (also works on nerdctl 1.x), then check the
-// requested repository before using an alias. The config ID is not a run ID.
-func (d *Driver) nativeImage(ctx context.Context, image string) (localImage, error) {
-	pin := imagePin(image)
-	lookup := image
-	if pin != "" {
-		lookup = pin
+// A named pin can be available only by target on nerdctl 1.x.
+func nativeLookupKey(image string) string {
+	if pin := imagePin(image); pin != "" {
+		return pin
 	}
+	return image
+}
+
+func (d *Driver) nativeImageRows(ctx context.Context, lookup, format string) ([]string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
-	out, stderr, err := d.imageInspectOutput(ctx, "--mode=native", "--format",
-		"{{.Image.Name}} {{.Image.Target.Digest}} {{.ImageConfigDesc.Digest}}", lookup)
+	out, stderr, err := d.imageInspectOutput(ctx, "--mode=native", "--format", format, lookup)
 	if ctx.Err() != nil {
-		return localImage{}, ctx.Err()
+		return nil, ctx.Err()
 	}
 	if err != nil {
-		if cliAnswered(err) && cliNoSuchImage(stderr) {
-			return localImage{}, runtime.ErrImageNotFound
+		if cliAnswered(err) && cliPermissionDenied(stderr) {
+			return nil, fmt.Errorf("nerdctl native image inspect: %w: %s", runtime.ErrPermissionDenied, tailOutput(stderr, 400))
 		}
-		return localImage{}, fmt.Errorf("nerdctl native image inspect: %w: %s", err, tailOutput(stderr, 400))
+		if cliAnswered(err) && cliNoSuchImage(stderr) {
+			return nil, runtime.ErrImageNotFound
+		}
+		return nil, fmt.Errorf("nerdctl native image inspect: %w: %s", err, tailOutput(stderr, 400))
 	}
 	rows := splitOutputLines(string(out))
 	if len(rows) == 0 {
-		if stderr != "" {
-			return localImage{}, fmt.Errorf("nerdctl native image inspect: %s", tailOutput(stderr, 400))
+		if cliImageInspectionFailed(stderr) {
+			return nil, fmt.Errorf("nerdctl native image inspect: %s", tailOutput(stderr, 400))
 		}
-		return localImage{}, runtime.ErrImageNotFound
+		return nil, runtime.ErrImageNotFound
 	}
-	return matchLocalImage(rows, image, pin)
+	return rows, nil
 }
 
-func matchLocalImage(rows []string, image, pin string) (localImage, error) {
-	var found localImage
-	want := runtime.CanonicalImageRef(image)
-	base, _, _ := strings.Cut(want, "@")
+type imageIdentity struct {
+	name, target, config string
+}
+
+func (d *Driver) nativeImage(ctx context.Context, image string) (localImage, error) {
+	rows, err := d.nativeImageRows(ctx, nativeLookupKey(image), "{{.Image.Name}} {{.Image.Target.Digest}} {{.ImageConfigDesc.Digest}}")
+	if err != nil {
+		return localImage{}, err
+	}
+	ids := make([]imageIdentity, 0, len(rows))
 	for _, row := range rows {
 		fields := strings.Fields(row)
 		if len(fields) != 3 {
 			return localImage{}, fmt.Errorf("nerdctl native image inspect: expected name, target and config digests, got %d fields", len(fields))
 		}
-		if !runtime.ValidImageDigest(fields[1]) || !runtime.ValidImageDigest(fields[2]) {
-			return localImage{}, fmt.Errorf("nerdctl native image inspect: invalid digest (target %d bytes, config %d bytes)", len(fields[1]), len(fields[2]))
+		ids = append(ids, imageIdentity{fields[0], fields[1], fields[2]})
+	}
+	return matchLocalImage(image, ids)
+}
+
+// Native inspect may list every alias of a target, including other registries.
+// Check the whole answer before trusting the selected platform's config.
+func matchLocalImage(image string, ids []imageIdentity) (localImage, error) {
+	var found localImage
+	want := runtime.CanonicalImageRef(image)
+	base, _, _ := strings.Cut(want, "@")
+	pin := imagePin(image)
+	for _, id := range ids {
+		if !runtime.ValidImageDigest(id.target) || !runtime.ValidImageDigest(id.config) {
+			return localImage{}, fmt.Errorf("nerdctl native image inspect: invalid digest (target %d bytes, config %d bytes)", len(id.target), len(id.config))
 		}
-		name, target := runtime.CanonicalImageRef(fields[0]), fields[1]
-		if (pin != "" && target != pin) || (found.target != "" && found.target != target) {
+		name, target := runtime.CanonicalImageRef(id.name), id.target
+		if (pin != "" && target != pin) || target != ids[0].target {
 			return localImage{}, fmt.Errorf("nerdctl returned a different target digest for %s", image)
+		}
+		if id.config != ids[0].config {
+			return localImage{}, fmt.Errorf("nerdctl returned conflicting config digests for %s", image)
 		}
 		_, encoded, _ := strings.Cut(target, ":")
 		if name == want || image == target || (image != "" && strings.HasPrefix(encoded, image)) {

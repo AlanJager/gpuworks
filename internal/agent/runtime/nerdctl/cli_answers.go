@@ -5,6 +5,8 @@ import (
 	"errors"
 	"os/exec"
 	"strings"
+
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 )
 
 // nerdctl uses the same exit status for missing images or containers and
@@ -44,13 +46,29 @@ func cliNoSuchContainer(out string) bool {
 	return strings.Contains(text, "no such container") || strings.Contains(text, "no such object") || strings.Contains(text, "not found")
 }
 
-// A warning alone does not imply absence. If the config blob is missing,
-// Docker-compatible inspect can exit zero with a warning and an empty Id.
-func cliImageHasID(out []byte) bool {
+// A missing config can yield an empty Id even on success. nerdctl 1.x
+// returns one object per alias when looking up a single target by ID.
+func cliImageHasConsistentID(out []byte) bool {
 	var images []struct {
 		ID string `json:"Id"`
 	}
-	return json.Unmarshal(out, &images) == nil && len(images) == 1 && images[0].ID != ""
+	if json.Unmarshal(out, &images) != nil || len(images) == 0 || !runtime.ValidImageDigest(images[0].ID) {
+		return false
+	}
+	for _, alias := range images[1:] {
+		if alias.ID != images[0].ID {
+			return false
+		}
+	}
+	return true
+}
+
+// nerdctl 2.x can log a failed candidate and still exit zero without
+// emitting a row. Unrelated warnings and runtime traces also use stderr.
+func cliImageInspectionFailed(stderr string) bool {
+	text := strings.ToLower(stderr)
+	return cliPermissionDenied(text) || strings.Contains(text, "level=error") ||
+		strings.Contains(text, "failure inspecting image") || strings.Contains(text, "failed to inspect image config")
 }
 
 // Go runtime panics print a separate line on stderr, even with the stack
