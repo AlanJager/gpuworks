@@ -16,7 +16,10 @@
     "arguments": "Launch arguments",
     "unavailable": {
       "summary": "Online templates are unavailable.",
-      "fix": "Check your connection and try again."
+      "fix": {
+        "connection": "Check that the management node can reach the release source and try again.",
+        "offline": "To update the official catalog offline, ask an administrator to select Upload package under Settings → Version and updates."
+      }
     },
     "diagnostics": "Show error details",
     "reload": "Reload catalog"

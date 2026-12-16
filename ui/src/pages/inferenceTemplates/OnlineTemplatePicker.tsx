@@ -132,7 +132,10 @@ export default function OnlineTemplatePicker({ onClose, onImported }: {
       {error && <Alert status="danger">
         <AlertTitle>{sourceError ? t("online.unavailable.summary") : error.message}</AlertTitle>
         {sourceError && <AlertDescription>
-          <p>{t("online.unavailable.fix")}</p>
+          <ul className="list-disc pl-4">
+            <li>{t("online.unavailable.fix.connection")}</li>
+            <li>{t("online.unavailable.fix.offline")}</li>
+          </ul>
           <details className="break-words">
             <summary>{t("online.diagnostics")}</summary>
             {error.message}
