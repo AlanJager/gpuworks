@@ -40,7 +40,9 @@ export interface ResourceColumnBase<T> {
   dataIndex?: string | number | readonly (string | number)[];
   // Method syntax: a caller narrows the value to the field it renders.
   render?(value: any, record: T, index: number): ReactNode;
-  align?: "left" | "right" | "center";
+  // No align option: every column, numbers included, is left-aligned like
+  // its header (whose title, sort and filter marks are a flex row that
+  // text-align does not move), so a header always sits over its values.
   /** Cells already end in an ellipsis on one line; true only restates it. */
   ellipsis?: boolean;
   className?: string;
@@ -318,7 +320,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
     : Math.max(widthOf(column, prefs), titleWidth(labelOf(column), !!table.getColumn(column.key)?.getCanSort(), !!column.filters)));
   const totalWidth = widths.reduce((sum, width) => sum + width, (rowSelection ? 48 : 0) + (expandable ? 36 : 0));
   const pinnedStyle = (column: ResourceColumn<T>, index: number): CSSProperties => ({
-    width: widths[index], minWidth: widths[index], textAlign: column.align,
+    width: widths[index], minWidth: widths[index],
     ...(column.role === "name" ? { position: "sticky", left: (rowSelection ? 48 : 0) + (expandable ? 36 : 0), zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
     ...(column.role === "actions" ? { position: "sticky", right: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" } : {}),
   });
