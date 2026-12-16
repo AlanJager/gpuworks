@@ -54,7 +54,7 @@ variables:
 
 .go-core:
   image:
-    name: &core_go_image golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
+    name: &core_go_image golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
   variables:
     # gpu3 cannot reach proxy.golang.org consistently. Keep direct fallback for
     # modules that have not reached the mainland mirrors yet.
@@ -69,7 +69,7 @@ variables:
     GOMODCACHE: "/host-go-cache/go-mod"
     GOCACHE: "/host-go-cache/go-build"
     GOFLAGS: "-modcacherw"
-    # The pinned image ships go1.26.11, exactly what go.mod requires; fail
+    # The pinned image ships go1.26.12, exactly what go.mod requires; fail
     # loudly instead of silently downloading a toolchain through GOPROXY.
     GOTOOLCHAIN: "local"
   needs:
@@ -90,7 +90,7 @@ change-record:
   needs: []
   script:
     - ./scripts/check_ci_yaml.sh
-    - python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
+    - GPUWORKS_BUILDER_GOVERSION="$(GOTOOLCHAIN=local go env GOVERSION)" python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
     - python3 -B -m unittest discover -s scripts -p test_ci_disk_check.py
     - python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
     - CGO_ENABLED=0 go test -timeout 2m ./scripts/changerecord
@@ -160,7 +160,7 @@ docs-build:
     - job: change-record
       artifacts: false
   image:
-    name: golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
+    name: golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
   variables:
     # Nothing in this job reaches a public host: the Hugo binary comes from
     # the rustfs mirror on mirror1 and the oink theme is cloned by
@@ -544,7 +544,7 @@ core-lint:
       artifacts: true
   variables:
     DOCKER_DIND_IMAGE: "docker:29-dind@sha256:12e683a161823b2a839aeea999b9d960e6e1f9a97b1679ad6b441982e2d9cf07"
-    DOCKER_GO_IMAGE: "golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e"
+    DOCKER_GO_IMAGE: "golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f"
     # Docker Hub is intermittently unreachable from the CI runner. Keep the
     # L3 fixtures reproducible while using a public mainland mirror for their
     # busybox/Python/Alpine base images. The registry image keeps the quay
@@ -1096,7 +1096,7 @@ release-agent-image:
   interruptible: false
   timeout: 30m
   variables:
-    DOCKER_GO_IMAGE: "golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e"
+    DOCKER_GO_IMAGE: "golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f"
     GPUWORKS_AGENT_IMAGE_REPOS: "docker.io/gpuworks/gpuworks-agent quay.io/gpuworks/gpuworks-agent swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-agent"
     # The runners time out on github.com; the script checks nerdctl's sha256
     # whichever of these serves it.
@@ -1171,7 +1171,7 @@ release-agent-image:
 # the environment's, so a new L4 job needs `action: prepare` too.
 .l4-cloud:
   image:
-    name: golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
+    name: golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
   interruptible: false
   retry: 0
   needs:
@@ -1446,7 +1446,7 @@ l4-ascend-pool-partition-inference:
       -e GPUWORKS_ASCEND_L4_CARD="$GPUWORKS_ASCEND_L4_CARD"
       -e GPUWORKS_ASCEND_NERDCTL_L4_IMAGE="$GPUWORKS_ASCEND_NERDCTL_L4_IMAGE"
       -e GPUWORKS_ASCEND_NERDCTL_L4_CARD="$GPUWORKS_ASCEND_NERDCTL_L4_CARD"
-      golang:1.26.11@sha256:7af425da11f4fc1a9308eb704369e3f6d1c44e35bac0f874a59ade3f20fdc07e
+      golang:1.26.12@sha256:5f240956f965ebed294243ca174e775f8357e25d3a7bce8923d69c0909b08f7f
       sh -c "apt-get update -qq && apt-get install -y -qq openssh-client >/dev/null && cp -a /run/gpuworks-ssh/. \$HOME/.ssh/ && chown -R \$RUNNER_UID:\$RUNNER_GID \$HOME/.ssh && if ! getent passwd \$RUNNER_UID >/dev/null; then getent group \$RUNNER_GID >/dev/null || groupadd --gid \$RUNNER_GID ci-runner; useradd --uid \$RUNNER_UID --gid \$RUNNER_GID --home-dir \$CI_PROJECT_DIR/.cache/l4-home --no-create-home --shell /bin/sh ci-runner; fi && pw_home=\$(getent passwd \$RUNNER_UID | cut -d: -f6) && { [ \"\$pw_home/.ssh\" = \"\$HOME/.ssh\" ] || { mkdir -p \"\$pw_home/.ssh\" && cp -a /run/gpuworks-ssh/. \"\$pw_home/.ssh/\" && chown -R \$RUNNER_UID:\$RUNNER_GID \"\$pw_home/.ssh\"; }; } && setpriv --reuid=\$RUNNER_UID --regid=\$RUNNER_GID --clear-groups -- make test-l4-ascend-pool-partition-inference"
   artifacts:
     when: always
