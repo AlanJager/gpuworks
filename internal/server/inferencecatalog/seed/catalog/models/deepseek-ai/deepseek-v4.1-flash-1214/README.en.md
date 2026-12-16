@@ -172,6 +172,19 @@ Accuracy (GSM8K first 200 / HumanEval 164, greedy): `w12-lossless` 99.0% / 97.6%
 - turbo's gain comes from computing only a few experts on speculative verify rows: the effect is small in multi-stream batches but **single-stream** accuracy drops noticeably (the figures above are at one stream); choose per workload.
 - Time to first token: 0.13–0.15 s for short prompts; p50 0.3 s with 16 streams of 4K outputs.
 
+**Prefill** (2026-12-16, through the gateway, random-content prompts that miss the prefix cache, `max_tokens=1`, so time to first token is the prefill time; measured after the deployment warmed up):
+
+| Input | `w12-lossless` TTFT | Speed | `w12-max-speed` TTFT | Speed |
+|---:|---:|---:|---:|---:|
+| 2K | 0.36 s | 5,400 tok/s | 0.35 s | 5,900 tok/s |
+| 8K | 0.85 s | 9,500 tok/s | 0.66 s | 11,900 tok/s |
+| 32K | 2.8 s | 11,300 tok/s | 2.1 s | 15,400 tok/s |
+| 128K | 10.7 s | 11,800 tok/s | 7.8 s | 16,300 tok/s |
+| 256K | 21.3 s | 11,900 tok/s | 15.4 s | 16,500 tok/s |
+| 8 × 8K at once | 1.0–6.9 s | 9,200 tok/s total | 0.8–5.3 s | 11,900 tok/s total |
+
+The first few long requests right after the deployment starts are noticeably slower (about 22 s at 128K); after that the figures hold.
+
 ## DGX Spark (GB10) × 2
 
 Two DGX Sparks run TP2, one rank per box.
@@ -193,5 +206,7 @@ Thinking off, code prompts, 4096 output tokens per request:
 | 8 | 160 | 21 | 1.1 / 1.9 s |
 
 GSM8K first 200 98.5%, HumanEval 164 97.0% (4 streams, greedy). Eight slots take the same memory as four (one shared 2M-token KV pool); about 4–6 GiB stays free per box after load. Images work; OCR occasionally drops a letter (2.9 bpw quantization).
+
+**Prefill** (measured the same way): 0.93 / 3.1 / 11.5 / 49.6 / 110 s to first token at 2K / 8K / 32K / 128K / 256K input, i.e. 2,100–2,800 tok/s; concurrent requests are prefilled one after another, so 8 requests of 8K arriving together total about 2,600 tok/s with 3.3–24.9 s to first token.
 
 Compared with the four-node default recipe: about 0.65× at one stream and 0.7× at four, with at most 8 concurrent streams (126 on four nodes); it needs only two boxes.
