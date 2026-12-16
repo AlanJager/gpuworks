@@ -10,11 +10,6 @@ import (
 
 func TestCatalogGCBarrierMigrationAtomicAndIdempotent(t *testing.T) {
 	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "migration.db"), nil)
-	pool, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 	verifyCatalogGCBarrierMigration(t, db)
 }
 
@@ -113,11 +108,6 @@ func TestFreshDatabaseHasTheCatalogGCBarrier(t *testing.T) {
 // neither the table nor the marker.
 func TestCatalogGCBarrierMigrationRollsBackAMidwayFailure(t *testing.T) {
 	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "midway.db"), nil)
-	pool, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer pool.Close()
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		t.Fatal(err)
 	}

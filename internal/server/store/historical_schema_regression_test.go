@@ -11,11 +11,6 @@ import (
 func historicalSchemaDB(t *testing.T, statements ...string) *gorm.DB {
 	t.Helper()
 	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "historical.db"), nil)
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	for _, statement := range statements {
 		if err := db.Exec(statement).Error; err != nil {
 			t.Fatal(err)

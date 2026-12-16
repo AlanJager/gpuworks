@@ -22,7 +22,6 @@ func tenantDatabaseAt317(t *testing.T) *gorm.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
 	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	t.Cleanup(func() { closeGorm(t, db) })
 	var through []migration
 	for _, m := range migrations {
 		if m.Version <= 317 {

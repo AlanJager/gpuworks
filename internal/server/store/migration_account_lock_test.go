@@ -60,7 +60,6 @@ func accountDatabaseAt260(t *testing.T) string {
 func accountLockDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	db := openTestSQLiteFile(t, accountDatabaseAt260(t), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	t.Cleanup(func() { closeGorm(t, db) })
 	return db
 }
 
@@ -241,7 +240,6 @@ var releasedUsersV257 = map[string]string{
 // and one that runs it now reach 261 with the same table.
 func TestTheFrozen257UsersShapeIsTheReleasedTable(t *testing.T) {
 	db := openTestSQLiteFile(t, accountDatabaseAt260(t), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	t.Cleanup(func() { closeGorm(t, db) })
 	got := map[string]string{}
 	for name, ddl := range accountSchema(t, db) {
 		if name == "users" || strings.HasPrefix(name, "idx_users_") {

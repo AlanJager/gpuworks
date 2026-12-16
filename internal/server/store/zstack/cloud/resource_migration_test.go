@@ -54,7 +54,10 @@ func TestCloudMigrationIsAtomicAndIdempotent(t *testing.T) {
 			if !strings.Contains(err.Error(), "injected Cloud marker failure") {
 				t.Fatal(err)
 			}
-			db := openCloudTestSQLiteFile(t, path, nil)
+			db, err := gorm.Open(sqlite.Open(path), &gorm.Config{})
+			if err != nil {
+				t.Fatal(err)
+			}
 			sqlDB, err := db.DB()
 			if err != nil {
 				t.Fatal(err)
@@ -95,28 +98,4 @@ func TestCloudMigrationIsAtomicAndIdempotent(t *testing.T) {
 			}
 		})
 	}
-}
-
-// openCloudTestSQLiteFile opens the SQLite file at path for a test with
-// synchronous=OFF on every connection and closes it when the test ends; see
-// openTestSQLiteFile in package store, which this package cannot import.
-func openCloudTestSQLiteFile(t testing.TB, path string, cfg *gorm.Config) *gorm.DB {
-	t.Helper()
-	if cfg == nil {
-		cfg = &gorm.Config{}
-	}
-	sep := "?"
-	if strings.Contains(path, "?") {
-		sep = "&"
-	}
-	db, err := gorm.Open(sqlite.Open(path+sep+"_pragma=synchronous(OFF)"), cfg)
-	if err != nil {
-		t.Fatal(err)
-	}
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
-	return db
 }

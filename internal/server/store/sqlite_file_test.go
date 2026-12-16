@@ -10,14 +10,14 @@ import (
 
 // openTestSQLiteFile opens the SQLite file at path for a test.
 //
-// The file keeps its real on-disk format, so a later Open of the same path
-// sees exactly what a release would have left. Only durability is dropped:
-// every connection runs with synchronous=OFF, because a test that migrates a
-// file through a few hundred schema versions otherwise waits on a disk flush
-// at every commit, and on a slow CI disk that alone took the package past its
-// timeout. The database is closed when the test ends, so a helper that hands
-// back only the path, or a caller that forgets to close, leaks neither the
-// pool nor its connection goroutines. Closing it earlier is fine: Close on a
+// The file keeps its on-disk schema and data, so a later Open of the same
+// path finds what the test built. Only durability is dropped: every
+// connection the pool opens runs with synchronous=OFF, because a test that
+// migrates a file through a few hundred schema versions otherwise waits on
+// a disk flush at every commit, and on a slow CI disk that alone took the
+// package past its timeout. Rollback still goes through the journal, so a
+// test of a migration that fails midway still sees it undone. The database
+// is closed when the test ends; closing it earlier is fine, since Close on a
 // closed *sql.DB returns nil.
 func openTestSQLiteFile(t testing.TB, path string, cfg *gorm.Config) *gorm.DB {
 	t.Helper()
@@ -47,21 +47,38 @@ func testSQLiteFileDSN(path string) string {
 }
 
 // A database that a test builds on disk with databaseThrough skips the
-// per-commit flush and is closed when the test that opened it ends. Before
-// openTestSQLiteFile, the file ran at the default synchronous=FULL and the
-// pool outlived the test, so the package piled up open databases and their
-// connection goroutines while waiting on hundreds of disk flushes per test.
+// per-commit flush on every connection of its pool, and is closed when the
+// test that opened it ends. Before openTestSQLiteFile, the file ran at the
+// default synchronous=FULL and the pool outlived the test, so the package
+// piled up open databases while waiting on hundreds of disk flushes per
+// test.
 func TestTestFileDatabasesAreUnsyncedAndClosedWithTheirTest(t *testing.T) {
 	var opened *gorm.DB
 	t.Run("build", func(t *testing.T) {
 		_, db := databaseThrough(t, 1)
 		opened = db
-		var synchronous int
-		if err := db.Raw("PRAGMA synchronous").Scan(&synchronous).Error; err != nil {
+		sqlDB, err := db.DB()
+		if err != nil {
 			t.Fatal(err)
 		}
-		if synchronous != 0 {
-			t.Fatalf("synchronous = %d, want 0 (OFF)", synchronous)
+		sqlDB.SetMaxOpenConns(2)
+		ctx := t.Context()
+		// Hold two connections at once, so the second is a new one and not
+		// the first handed back: a pragma run once with Exec would set only
+		// whichever connection ran it.
+		for i := range 2 {
+			conn, err := sqlDB.Conn(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer conn.Close()
+			var synchronous int
+			if err := conn.QueryRowContext(ctx, "PRAGMA synchronous").Scan(&synchronous); err != nil {
+				t.Fatal(err)
+			}
+			if synchronous != 0 {
+				t.Fatalf("connection %d: synchronous = %d, want 0 (OFF)", i, synchronous)
+			}
 		}
 	})
 	sqlDB, err := opened.DB()

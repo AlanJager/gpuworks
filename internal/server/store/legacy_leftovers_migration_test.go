@@ -84,11 +84,6 @@ func assertSchemaMatches(t *testing.T, got, want map[string]string) {
 func openSQLiteFile(t *testing.T, path string) *gorm.DB {
 	t.Helper()
 	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	return db
 }
 

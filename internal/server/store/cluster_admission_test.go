@@ -226,8 +226,6 @@ func TestClusterAdmissionRevokedKeyCannotResumeOrRejoin(t *testing.T) {
 
 func TestClusterAdmissionMigrationAtomicAndIdempotent(t *testing.T) {
 	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "migration.db"), nil)
-	pool, _ := db.DB()
-	defer pool.Close()
 	verifyClusterAdmissionMigration(t, db)
 }
 

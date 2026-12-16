@@ -11,11 +11,6 @@ import (
 func openUpgradeCompatibilityDB(t *testing.T, statements ...string) *gorm.DB {
 	t.Helper()
 	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "upgrade.db"), nil)
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = sqlDB.Close() })
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		t.Fatal(err)
 	}

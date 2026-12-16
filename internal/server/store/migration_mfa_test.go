@@ -21,7 +21,6 @@ func mfaFactorsDB(t *testing.T) (*gorm.DB, string) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
 	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	t.Cleanup(func() { closeGorm(t, db) })
 	m := migrationByName(t, "mfa")
 	var before []migration
 	for _, each := range migrations {
