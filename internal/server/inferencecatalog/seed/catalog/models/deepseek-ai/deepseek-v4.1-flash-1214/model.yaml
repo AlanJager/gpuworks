@@ -384,22 +384,22 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # Eight T-Head PPU-ZW810E (96 GiB HBM3, SM 8.0) on one node with official
-# FP8+MXFP4 weights on gpuworks-runner:hggc13.0-sglang0.5.23-r5, 189 GiB Engram
-# tables in host memory (auto-parallel registration), load-time BF16 dense
+# FP8+MXFP4 weights, 189 GiB Engram tables in host memory, load-time BF16 dense
 # dequantization + MSE-clipped per-channel INT4 W4A8 MoE (PPU DeepGEMM
 # INT8xINT4, up to 225 TFLOPS), small-batch G=1 wo_a F.linear projection, and
-# DSpark (block size 5) with DSV4.1 graph-overlap, mHC/prenorm/FlashMLA sparse
-# prefill fusions, and 1M sparse-indexer OOM guard.
-# Sparse 13-bucket decode CUDA Graphs up to --cuda-graph-max-bs-decode 256
-# matched with --max-running-requests 256 keep 10.27M pure-HBM KV tokens and
-# 9.39 GB/card free headroom while queueing up to C=2048 bursts cleanly without
+# DSpark (block size 5) with DSV4.1 graph-overlap and sparse-indexer tuning.
+# Capping --max-running-requests 64 matches the captured
+# --cuda-graph-max-bs-decode 64 ceiling so overload queues cleanly instead of
 # falling back to eager decode.
 - name: w4a8-sglang-ppu-810e-tp8-dspark
   display_name_zh_cn: PPU 810E · 实时 W4A8 · 8 卡 · Engram 卸载 · DSPARK
   display_name_en: PPU 810E · Load-time W4A8 · 8 cards · Engram offload · DSPARK
   scenario: balanced
   engine: sglang
-  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
   weights:
     quantization: fp4
     sources:
@@ -439,35 +439,15 @@ specs:
   - --speculative-dspark-block-size
   - '5'
   - --mem-fraction-static
-  - '0.82'
+  - '0.80'
   - --context-length
   - '262144'
   - --chunked-prefill-size
   - '8192'
   - --cuda-graph-max-bs-decode
-  - '256'
-  - --cuda-graph-bs-decode
-  - '1'
-  - '2'
-  - '4'
-  - '8'
-  - '16'
-  - '24'
-  - '32'
-  - '48'
   - '64'
-  - '96'
-  - '128'
-  - '192'
-  - '256'
   - --max-running-requests
-  - '256'
-  - --tokenizer-worker-num
-  - '2'
-  - --detokenizer-worker-num
-  - '2'
-  - --stream-interval
-  - '16'
+  - '64'
   - --reasoning-parser
   - auto
   - --tool-call-parser
@@ -497,12 +477,7 @@ specs:
     SGLANG_OPT_DSV41_TARGET_VERIFY_METADATA_GLUE: '1'
     SGLANG_OPT_DSV41_TARGET_METADATA_EARLY: '1'
     SGLANG_OPT_SKIP_GLUED_REPLAY_VIEW: '1'
-    SGLANG_OPT_FUSE_MHC_POST_PRE: '1'
-    SGLANG_OPT_DEEPGEMM_HC_PRENORM: '1'
-    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
-    SGLANG_ENABLE_MLP_SYNC_METADATA_FILL: '1'
-    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
-    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
+    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '2048'
     SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
     NCCL_IB_DISABLE: '1'
     SGLANG_LOGGING_CONFIG_PATH: ''
@@ -511,8 +486,8 @@ specs:
     resolver: |
       # Each PPU-ZW810E holds ~43.8 GB (~40.8 GiB) of backbone + DSpark weights
       # while the ~189 GiB Engram tables live in host memory. Reserve 64 GiB per
-      # card for startup weights, target/draft CUDA graphs (up to bs=256), and
-      # baseline KV headroom inside the 0.82 mem-fraction-static ceiling (78.7 GiB on 96 GiB).
+      # card for startup weights, target/draft CUDA graphs, and baseline KV
+      # headroom inside the 0.80 mem-fraction-static ceiling (76.8 GiB on 96 GiB).
       def resolve(gpu):
           if gpu.count != 8 or gpu.nnodes != 1:
               return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
@@ -527,14 +502,16 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 # Native MXFP4 W4A16 on eight PPU-ZW810E cards with full 1M context and no
-# speculative decoding on gpuworks-runner:hggc13.0-sglang0.5.23-r5:
-# 40.87 GB/card weights, 15.35M-token KV cache pool, and 1M sparse-prefill OOM guard.
+# speculative decoding: 40.87 GB/card weights, 15.35M-token KV cache pool.
 - name: fp4-sglang-ppu-810e-tp8-1m
   display_name_zh_cn: PPU 810E · 原生 FP4 · 8 卡 · Engram 卸载 · 1M 上下文
   display_name_en: PPU 810E · Native FP4 · 8 cards · Engram offload · 1M context
   scenario: throughput
   engine: sglang
-  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+  - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
   weights:
     quantization: fp4
     sources:
@@ -586,9 +563,6 @@ specs:
     GPUWORKS_PPU_SM80_W4A8_MOE: '0'
     SGLANG_ENABLE_DSV41_ENGRAM_HOST_TABLE: '1'
     SGLANG_SAIL_DEEPGEMM_MXFP4_W4A16: '1'
-    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
-    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
-    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
     SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
     NCCL_IB_DISABLE: '1'
     SGLANG_LOGGING_CONFIG_PATH: ''
@@ -612,321 +586,126 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-# Eight Ali PPU ZW-M890P (144 GiB HBM3e/card, sm_89, >= 1 TiB host RAM recommended)
-# low-TTFT & long-context interactive recipe for DeepSeek-V4.1-Flash-1214:
-# TP8+EP8 + Prefill CP8 (no DP, unified Radix prefix cache) + PDI=4 fair prefill/decode
-# interleaving + Track B load-time channelwise FP8 for [32,32] block-FP8 dense projections +
-# DSPARK (block size 5) + L2 DRAM HiCache + 1M sparse-prefill OOM fix on
-# gpuworks-runner:hggc13.0-sglang0.5.23-r5.
-# Benchmarked on real 100-req long-context production replay (tiygate-59, p90=66K, max=737K, c=8):
-# 5.68x faster total wall (564.4s -> 99.3s), 9.98x lower TTFT p50 (15.27s -> 1.53s),
-# 6.79x lower TTFT p90 (73.07s -> 10.76s), 4.57x faster 917K cold prefill (19.04s, 48.1K tok/s),
-# and 1.62x-2.08x faster real-workload per-request decode (p50 74.4 / p90 126.9 tok/s).
-- name: fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m
-  display_name_zh_cn: PPU ZW-M890P · FP8 · 8 卡 TP8+CP8 · 低首字 · DSPARK · 1M
-  display_name_en: PPU ZW-M890P · FP8 · 8 GPUs TP8+CP8 · Low-TTFT · DSPARK · 1M
+# Eight Ascend 910B (Atlas A2, 64 GiB HBM2e each, full HCCS interconnect)
+# running DP8 + TP1 + EP8 with DSpark speculative decoding (K=5), 1M context
+# (8.43M total KV cache tokens across 8 DP ranks), host-offloaded shared INT8
+# Engram tables (~189.4 GiB in host RAM), lm_head TP8 sharding, and the
+# reproducible dsv41-ascend-910b runtime hook asset (unlocks the A2 fused
+# Triton ENGRAM_ROTATED_GATE kernel, phase-aware ALLTOALL prefill / ALLGATHER
+# decode hybrid MoE with multistream_overlap_shared_expert, and automatic SysV
+# SHM fallback for containers with /dev/shm < 256 GiB). Verified on 8x 910B3:
+# 8,507.9 tok/s at C=256 (512 out), 4,034.5 tok/s at C=64 (dec_p50 77.8),
+# 5,555.0 tok/s Agent code-edit hot steady-state (B=64), 98/100 GSM8K-100,
+# and 100% NIAH recall from 4K to 285K tokens.
+- name: w4a8-vllm-ascend-910b-dp8-dspark
+  display_name_zh_cn: 昇腾 910B · W4A8 · 8 卡 · Engram 卸载 · DSPARK · 1M 上下文
+  display_name_en: Ascend 910B · W4A8 · 8 cards · Engram offload · DSPARK · 1M context
   scenario: balanced
-  engine: sglang
-  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
+  engine: vllm
+  image: quay.io/ascend/vllm-ascend@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
+  image_sources:
+  - quay.nju.edu.cn/ascend/vllm-ascend@sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e
   weights:
-    quantization: fp8
+    quantization: w4a8
     sources:
     - modelscope:
-        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
-        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
-    - huggingface:
-        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
-        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
-  weight_bytes: 510296712944
-  # 189.1 GiB Engram tables live in host RAM; ~321 GiB backbone + experts + draft span 8 cards.
-  runtime_weight_bytes: 321166712944
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  # Measured 51.23 GiB loaded backbone + DSpark weights per NPU across 8 cards;
+  # the ~189.42 GiB INT8 Engram tables live in host memory (shared across DP8).
+  runtime_weight_bytes: 440062331126
   gpus:
-    vendor: ppu
-    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)
-  shm_bytes: 68719476736
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
   memlock_unlimited: true
   start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: da1dcd1727d897ae02425635fb1208fd9b31f0c0e82d719b7e28fc0af15e1b94
+    size_bytes: 4100
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
+  pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
+    if [ -f /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh ]; then
+      . /usr/local/Ascend/cann-9.3.0/share/info/ascendnpu-ir/bin/set_env.sh
+    fi
+    for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so; do
+      if [ -f "$jemalloc" ]; then
+        export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+        break
+      fi
+    done
   args:
-  - --trust-remote-code
-  - --context-length
-  - '1048576'
-  - --engram-config
-  - '{"placement":"cpu","replication":"per_node"}'
-  - --cuda-graph-backend-prefill
-  - disabled
-  - --disable-prefill-cuda-graph
-  - --tp-size
-  - '${TP_SIZE}'
-  - --ep-size
-  - '8'
-  - --enable-prefill-cp
-  - --cp-strategy
-  - interleave
-  - --attn-cp-size
-  - '8'
-  - --moe-a2a-backend
-  - megamoe
-  - --moe-dense-tp-size
-  - '1'
-  - --enable-w4a4-mxfp4-megamoe
-  - --enable-deepseek-v4-fp4-indexer
-  - --enable-decoder-swa-bounded-replay
-  - --dsv4-attn-backend
-  - flashmla_mega
-  - --kv-cache-dtype
-  - fp8_e4m3
-  - --enable-hierarchical-cache
-  - --hicache-ratio
-  - '1.0'
-  - --hicache-write-policy
-  - write_back
-  - --hicache-io-backend
-  - direct
-  - --chunked-prefill-size
-  - '32768'
-  - --max-prefill-tokens
-  - '32768'
-  - --prefill-decode-interval
-  - '4'
-  - --cuda-graph-max-bs-decode
-  - '128'
-  - --mem-fraction-static
-  - '0.76'
-  - --max-running-requests
-  - '128'
-  - --speculative-algorithm
-  - DSPARK
-  - --speculative-attention-mode
-  - decode
-  - --speculative-dspark-block-size
-  - '5'
-  - --disable-custom-all-reduce
-  - --disable-shared-experts-fusion
-  - --enable-cache-report
-  - --enable-metrics
-  - --decode-log-interval
-  - '40'
-  - --stream-interval
-  - '4'
-  - --reasoning-parser
-  - auto
-  - --tool-call-parser
-  - auto
-  - --limit-mm-data-per-request
-  - '{"image":20}'
-  - --dist-timeout
-  - '3600'
-  - --watchdog-timeout
-  - '3600'
-  env:
-    NCCL_CUMEM_ENABLE: '1'
-    SGLANG_WARMUP_TIMEOUT: '3600'
-    SGLANG_DSV4_KV_LAYOUT: auto
-    SGLANG_RAGGED_VERIFY_MODE: static
-    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
-    SGLANG_OPT_DSV41_MEGA_MHC_PREFILL: '1'
-    SGLANG_OPT_DSV41_MEGA_MHC_DECODE: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_GATE: '1'
-    SGLANG_OPT_DSV41_BF16_INDEX_LOGITS: '1'
-    SGLANG_ENABLE_JIT_DEEPGEMM: '1'
-    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
-    SGLANG_OPT_DEEPGEMM_HC_PRENORM: '1'
-    SGLANG_OPT_FUSE_MHC_POST_PRE: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_MOE_NUM_MAX_TOKENS_PER_RANK: '32768'
-    SGLANG_DSV4_SAFE_FINAL_NORM: '1'
-    SGLANG_DSV4_SAFE_NORM_BCAST: '0'
-    SGLANG_LOGITS_SYNC_HIDDEN: '1'
-    SGLANG_DISABLE_MULTIMEM_LOGITS_AG: '1'
-    SGLANG_PPU_DEEPINFER: '1'
-    SGLANG_PPU_BLOCK32_MODE: channelwise
-    SGLANG_ENABLE_NV_MEGA_RUNTIME_OPTIMIZATION: '1'
-    SGLANG_ENABLE_WEIGHT_LOADER_V2: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_MOE_LOCALIZE: '1'
-    SGLANG_OPT_FUSED_Q_A_RMSNORM_QUANT: '1'
-    SGLANG_OPT_FP8_WO_A_FUSED_INVROPE: '1'
-    SGLANG_OPT_ENGRAM_EXTEND_HASH: '1'
-    SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING: '1'
-    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
-    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
-  placement:
-    language: starlark
-    resolver: |
-      def resolve(gpu):
-          if gpu.count != 8 or gpu.nnodes != 1:
-              return reject("this M890P TP8+CP8 recipe requires exactly 8 GPUs on one node")
-          if gpu.min_memory_gib < 120:
-              return reject("each M890P card requires at least 144 GiB HBM")
-          return accept(gpu_memory_mib_per_device=122880, variables={"GPU_COUNT": 8, "TP_SIZE": 8, "SP_DEGREE": 1})
-  api:
-    health_endpoint: /health
-    operations:
-    - type: openai.chat
-      endpoint: /v1/chat/completions
-      mode: stream
-# Eight Ali PPU ZW-M890P (144 GiB HBM3e/card, sm_89, >= 1 TiB host RAM recommended)
-# ultra-high-concurrency throughput recipe for DeepSeek-V4.1-Flash-1214 (c=64..2048):
-# DP8+EP8 + DP-LM-Head + PDI=4, C=32K fairness + Track B channelwise FP8 + DSPARK + L2 HiCache + 1M.
-- name: fp8-sglang-ppu-m890p-dp8-dspark-1m
-  display_name_zh_cn: PPU ZW-M890P · FP8 · 8 卡 DP8 · 高并发 · DSPARK · 1M
-  display_name_en: PPU ZW-M890P · FP8 · 8 GPUs DP8 · High-Throughput · DSPARK · 1M
-  scenario: throughput
-  engine: sglang
-  image: gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5
-  weights:
-    quantization: fp8
-    sources:
-    - modelscope:
-        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
-        revision: 71adb740d3f5f40f41592fe20bbcd31683f811da
-    - huggingface:
-        repo_id: deepseek-ai/DeepSeek-V4.1-Flash-1214
-        revision: 8108c1f477ea07125394e8be834696f6f9b13cfe
-  weight_bytes: 510296712944
-  runtime_weight_bytes: 321166712944
-  gpus:
-    vendor: ppu
-    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?M890P([^A-Za-z0-9]|$)
-  shm_bytes: 68719476736
-  memlock_unlimited: true
-  start_timeout_sec: 3600
-  args:
-  - --trust-remote-code
-  - --context-length
-  - '1048576'
-  - --engram-config
-  - '{"placement":"cpu","replication":"per_node"}'
-  - --cuda-graph-backend-prefill
-  - disabled
-  - --disable-prefill-cuda-graph
-  - --tp-size
-  - '${TP_SIZE}'
-  - --ep-size
-  - '8'
-  - --attn-dp-size
-  - '8'
-  - --enable-dp-lm-head
-  - --enable-dp-attention-local-control-broadcast
-  - --load-balance-method
-  - total_requests
-  - --tokenizer-worker-num
-  - '8'
-  - --detokenizer-worker-num
-  - '8'
-  - --enable-http-worker-reuseport
-  - --moe-a2a-backend
-  - megamoe
-  - --moe-dense-tp-size
-  - '1'
-  - --enable-w4a4-mxfp4-megamoe
-  - --enable-deepseek-v4-fp4-indexer
-  - --enable-decoder-swa-bounded-replay
-  - --dsv4-attn-backend
-  - flashmla_mega
-  - --kv-cache-dtype
-  - fp8_e4m3
-  - --enable-hierarchical-cache
-  - --hicache-ratio
-  - '1.0'
-  - --hicache-write-policy
-  - write_back
-  - --hicache-io-backend
-  - direct
-  - --chunked-prefill-size
-  - '32768'
-  - --max-prefill-tokens
-  - '32768'
-  - --prefill-decode-interval
-  - '4'
-  - --cuda-graph-max-bs-decode
-  - '256'
-  - --cuda-graph-bs-decode
-  - '1'
+  - --api-server-count
   - '2'
-  - '4'
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
   - '8'
-  - '16'
-  - '24'
+  - --tensor-parallel-size
+  - '1'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '1048576'
+  - --max-num-batched-tokens
+  - '4096'
+  - --max-num-seqs
   - '32'
-  - '48'
-  - '64'
-  - '80'
-  - '96'
-  - '112'
+  - --gpu-memory-utilization
+  - '0.96'
+  - --kv-cache-memory-bytes
+  - '4850000000'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --block-size
   - '128'
-  - '160'
-  - '192'
-  - '224'
-  - '256'
-  - --mem-fraction-static
-  - '0.76'
-  - --max-running-requests
-  - '2048'
-  - --speculative-algorithm
-  - DSPARK
-  - --speculative-attention-mode
-  - decode
-  - --speculative-dspark-block-size
-  - '5'
-  - --disable-custom-all-reduce
-  - --disable-shared-experts-fusion
-  - --enable-cache-report
-  - --enable-metrics
-  - --decode-log-interval
-  - '40'
-  - --stream-interval
-  - '16'
+  - --async-scheduling
+  - --no-swa-bounded-replay
+  - --safetensors-load-strategy
+  - lazy
+  - --tokenizer-mode
+  - deepseek_v41
   - --reasoning-parser
-  - auto
+  - deepseek_v41
   - --tool-call-parser
-  - auto
-  - --limit-mm-data-per-request
-  - '{"image":20}'
-  - --dist-timeout
-  - '3600'
-  - --watchdog-timeout
-  - '3600'
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY"}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":0,"enable_flashcomm1":false,"multistream_overlap_shared_expert":true,"multistream_engram_overlap":true,"finegrained_tp_config":{"lmhead_tensor_parallel_size":8}}'
   env:
-    NCCL_CUMEM_ENABLE: '1'
-    SGLANG_WARMUP_TIMEOUT: '3600'
-    SGLANG_DSV4_KV_LAYOUT: auto
-    SGLANG_RAGGED_VERIFY_MODE: static
-    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
-    SGLANG_OPT_DSV41_MEGA_MHC_PREFILL: '1'
-    SGLANG_OPT_DSV41_MEGA_MHC_DECODE: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_GATE: '1'
-    SGLANG_OPT_DSV41_BF16_INDEX_LOGITS: '1'
-    SGLANG_ENABLE_JIT_DEEPGEMM: '1'
-    SGLANG_JIT_DEEPGEMM_PRECOMPILE: '0'
-    SGLANG_OPT_DEEPGEMM_HC_PRENORM: '1'
-    SGLANG_OPT_FUSE_MHC_POST_PRE: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_MOE_NUM_MAX_TOKENS_PER_RANK: '32768'
-    SGLANG_DSV4_SAFE_FINAL_NORM: '1'
-    SGLANG_DSV4_SAFE_NORM_BCAST: '0'
-    SGLANG_LOGITS_SYNC_HIDDEN: '1'
-    SGLANG_DISABLE_MULTIMEM_LOGITS_AG: '1'
-    SGLANG_PPU_DEEPINFER: '1'
-    SGLANG_PPU_BLOCK32_MODE: channelwise
-    SGLANG_ENABLE_NV_MEGA_RUNTIME_OPTIMIZATION: '1'
-    SGLANG_ENABLE_WEIGHT_LOADER_V2: '1'
-    SGLANG_OPT_DEEPGEMM_MEGA_MOE_LOCALIZE: '1'
-    SGLANG_OPT_FUSED_Q_A_RMSNORM_QUANT: '1'
-    SGLANG_OPT_FP8_WO_A_FUSED_INVROPE: '1'
-    SGLANG_OPT_ENGRAM_EXTEND_HASH: '1'
-    SGLANG_OPT_DSV41_ENGRAM_HOST_STAGING: '1'
-    SGLANG_ENABLE_DP_GATHER_FP8: '1'
-    SGLANG_OPT_MASK_DP_PAD_MOE: '1'
-    SGLANG_ENABLE_MLP_SYNC_METADATA_FILL: '1'
-    SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB: '512'
-    SGLANG_DEEPSELECT_FP32_CHUNK_MB: '256'
+    VLLM_USE_FASTOKENS: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+    HCCL_BUFFSIZE: '512'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    HCCL_OP_EXPANSION_MODE: AIV
+    HCCL_INTRA_ROCE_ENABLE: '1'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
   placement:
     language: starlark
     resolver: |
+      # Each Ascend 910B holds ~51.23 GiB of W4A8 backbone + DSpark weights
+      # while the ~189.42 GiB INT8 Engram tables live in shared host RAM across
+      # all 8 DP ranks. Reserve 58,982 MiB (57.6 GiB) per card for weights,
+      # FULL_DECODE_ONLY ACL graphs, and 4.85 GB KV cache (1.05M tokens/rank,
+      # 8.43M tokens total).
       def resolve(gpu):
-          if gpu.count != 8 or gpu.nnodes != 1:
-              return reject("this M890P high-performance recipe requires exactly 8 GPUs on one node")
-          if gpu.min_memory_gib < 120:
-              return reject("each M890P card requires at least 144 GiB HBM")
-          return accept(gpu_memory_mib_per_device=122880, variables={"GPU_COUNT": 8, "TP_SIZE": 8, "SP_DEGREE": 1})
+          if gpu.nnodes != 1 or gpu.count != 8:
+              return reject("this recipe requires exactly 8 Ascend 910B devices on one node")
+          if gpu.min_memory_gib < 60:
+              return reject("each NPU requires at least 64 GiB HBM")
+          return accept(gpu_memory_mib_per_device=58982)
   api:
     health_endpoint: /health
     operations:

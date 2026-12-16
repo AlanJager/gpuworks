@@ -42,6 +42,37 @@ flowchart TB
 
 所有调用方只与 server 交互：管理面接受管理会话（网页使用 HttpOnly Cookie，其他客户端可使用绑定会话的 JWT）及平台 API Token，`/v1` 数据面用 API key，请求由网关选出副本后经已建立的连接转发到节点上的实例。
 
+下面的交互式思维导图按模块展开整个平台的能力版图（点击节点可折叠/展开，支持缩放）：
+
+```markmap
+# GPUWorks 平台全景
+## 控制面（server 单二进制）
+- Web UI（中英双语 + 试验场 + AI 助手）
+- REST API 与 MCP 端点
+- OpenAI 兼容网关（/v1/* + 路由与优先级）
+- 调度器（显存估算 + 解释放置 + 出让策略）
+- 控制器（期望状态对账 + 扩缩容 + 故障转移）
+- 存储（SQLite · 指标 · 日志 · 请求追踪 · OTLP）
+## 节点端（gpuworks-agent）
+- 硬件探测（CLI / sysfs，零 NVML cgo）
+- 容器与本机运行时（Docker / nerdctl / runveil / host）
+- 双通道复用（ctrl 控制面 + data 数据面）
+- 模型与镜像同步（直连 peer sync + 中继回落）
+## 异构加速器支持
+- NVIDIA CUDA（整卡 / dGPU HAMi-core / Sleep / PD）
+- AMD ROCm（Instinct / Ryzen AI Max / dGPU / PD）
+- 华为昇腾 CANN（910B / 910C / 310P / dGPU / PD）
+- 平头哥 PPU（HGGC / dGPU / Sleep / PD）
+- 海光 DCU（DTK / 原生 vdev / Sleep / PD）
+- 昆仑芯 XRE · 摩尔线程 MUSA · 天数智芯 CoreX
+- Apple Silicon（vllm-metal / MLX / llama.cpp）
+## 算力来源与生态
+- 自有裸机与多机 RDMA / HCCS 网络
+- 公有云租机与私有云（阿里云 / RunPod / Vast / DO / AutoDL / CompShare / ZStack）
+- Kubernetes 与 Slurm（含 E-HPC）集群共存借卡
+- 内置 418 模型 × 1,337 规格目录与评测系统
+```
+
 ## 连接与流
 
 agent 主动连接 `wss://server/api/v1/agent/connect`，升级后通过 yamux 复用。默认使用**两条**独立的 WebSocket 加 yamux 通道：

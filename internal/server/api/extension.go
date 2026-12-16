@@ -11,7 +11,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
-	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
@@ -255,7 +254,7 @@ func (a *apiHandlers) mountExtensions(r chi.Router) {
 		return
 	}
 	m := &extensionMounter{a: a, r: r, seen: map[string]bool{}, actions: map[string][]string{}}
-	a.extensionEffects = map[string]aihelper.Effect{}
+	a.extensionRules = &extensionRules{actions: map[extensionActionKey]extensionRule{}}
 	names := map[string]bool{}
 	for _, e := range ext.Extensions {
 		name := e.Name()
@@ -330,8 +329,8 @@ func (m *extensionMounter) Handle(spec RouteSpec, h http.Handler) {
 		if act := extensionRouteAction(m.name, spec); !slices.Contains(m.actions[m.name], act) {
 			m.actions[m.name] = append(m.actions[m.name], act)
 		}
-		noteExtensionEffect(m.a.extensionEffects, m.name, spec)
 	}
+	m.a.extensionRules.note(m.name, spec)
 	m.r.Method(spec.Method, spec.Pattern, &extensionEndpoint{spec: spec, next: m.a.extensionChain(m.name, spec, h)})
 }
 

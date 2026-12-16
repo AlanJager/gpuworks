@@ -14,7 +14,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/aihelper"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
@@ -362,10 +361,10 @@ type apiHandlers struct {
 	// extensionNav are the extensions' console menu entries, checked once
 	// by Router (extension.go).
 	extensionNav []dto.NavContribution
-	// extensionEffects are what each compiled extension action's routes
-	// do at most, by "<extension> <action>", for a platform token's reach
-	// (token_reach.go); built by Router, read-only afterwards.
-	extensionEffects map[string]aihelper.Effect
+	// extensionRules are what each compiled extension action's routes ask
+	// of a credential, for a platform token's reach (token_reach.go);
+	// built by Router, read-only afterwards.
+	extensionRules *extensionRules
 	// publicRoutes are the extensions' AccessPublic routes by "METHOD
 	// /api/v1<pattern>", and publicLimits their rate per client address
 	// (extension_public.go), read at clock (time.Now; a fixed clock in

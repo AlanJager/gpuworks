@@ -13,7 +13,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | 海光 BW1000（64 GiB）× 8，单机 | SGLang 0.5.23（`dtk26.04-sglang0.5.23-r4`）：W4A8 量化权重（`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`），189 GiB Engram 主机内存卸载，DP8+EP8 DeepEP/DeepGEMM + DSPARK 块 5，内置 4 个零额外显存融合 Triton 算子与纯单流图折叠，支持 Radix 前缀缓存，见下文实测 |
-| `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r5`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存（`auto` 自适应并行注册），开启 DSpark（block 5）与图级重叠、mHC/FlashMLA 稀疏预填充融合（`--chunked-prefill-size 8192`），13 档稀疏 decode CUDA Graph 至 `bs=256`，256K 上下文，纯 HBM KV 池约 1,027 万 token |
+| `w4a8-sglang-ppu-810e-tp8-dspark` | 平头哥 PPU-ZW810E（96 GB）× 8 | SGLang 0.5.23（`hggc13.0-sglang0.5.23-r1`）：直接加载官方原版 FP8/FP4 权重，启动期通过内置资产将 `[32,32]` MXFP8 稠密层转为 BF16、将路由专家按 MSE 最优截断转为对称 INT4 W4A8（直通 PPU DeepGEMM INT8×INT4 内核）并优化小批量 `wo_a` 投影，Engram 表放主机内存，开启 DSpark（block 5）与图级重叠、稀疏索引显存优化，`--chunked-prefill-size 8192`，256K 上下文，KV 池约 1,623 万 token |
 | `fp4-sglang-ppu-810e-tp8-1m` | 平头哥 PPU-ZW810E（96 GB）× 8 | 同上镜像与原版权重，保留原生 MXFP4 W4A16 专家精度，不开投机解码，原生 1M 上下文，KV 池约 1,535 万 token |
 
 Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB；PPU 档位另声明 256 GiB `/dev/shm` 与 `memlock_unlimited`）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
@@ -52,50 +52,39 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 - 思考：SGLang 默认不思考，请求带 `chat_template_kwargs: {"thinking": true}` 开启，思考内容在 `reasoning_content`；vLLM 默认思考，`{"thinking": false}` 关闭，思考内容在 `reasoning` 字段。
 - 工具调用：两个引擎都用 DeepSeek-V4.1 的工具解析器，「北京和上海现在天气怎么样？」一次返回两个并行调用，回填结果后正确汇总。
 
-## 平头哥 PPU-ZW810E 实测（2026-12-15）
+## 平头哥 PPU-ZW810E 实测（2026-12-14）
 
-在单机 8 × PPU-ZW810E（96 GiB HBM3，同一 CPU Socket 的 8 卡 ICN 互联域，驱动 1.6.1，统一镜像 `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`）上直接加载 `DeepSeek-V4.1-Flash-1214` 官方原版权重实测（`auto` Engram 注册下热启动就绪 **6.18 分钟 / 371 s**）：
+在单机 8 × PPU-ZW810E（96 GiB HBM3，同一 CPU Socket 的 8 卡 ICN 互联域，驱动 1.6.1，官方公网镜像 `hggc13.0-sglang0.5.23-r1`）上直接加载 `DeepSeek-V4.1-Flash-1214` 官方原版权重实测：
 
-**解码、并发与超大并发场景**
+**解码、并发与热缓存场景**
 
-| 场景 | `fp4-sglang-ppu-810e-tp8-1m`（原生 FP4，1M） | `w4a8-sglang-ppu-810e-tp8-dspark`（实时 W4A8 + DSpark，`bs=256`） |
+| 场景 | `fp4-sglang-ppu-810e-tp8-1m`（原生 FP4，1M） | `w4a8-sglang-ppu-810e-tp8-dspark`（实时 W4A8 + DSpark） |
 | --- | ---: | ---: |
-| 单用户冷启代码生成（1024 输出） | 61.3 tok/s（TPOT 16.3 ms） | **199.8–201.2 tok/s（TPOT 4.97 ms，峰值 220.1 tok/s，TTFT 0.19 s）** |
+| 单用户冷启代码生成（1024 输出） | 61.3 tok/s（TPOT 16.3 ms） | **182.4–199.8 tok/s（峰值 219.6，TPOT 5.01 ms）** |
 | 单用户代码生成（开思考） | 61.3 tok/s（TPOT 16.3 ms） | **173.8 tok/s（TPOT 5.75 ms）** |
 | 热缓存 Agent 代码编辑（B=1 / B=8 / B=32） | — | **171.7 / 754.6（TTFT 436 ms） / 1,542.8 tok/s（E2E 1,243.9 tok/s）** |
-| 代码生成并发 C=16 / C=64（512 输出） | 381.4 / — tok/s | **1,091.9（峰 1,394.2，TPOT 13.25 ms） / 1,839.9 tok/s（峰 2,360.7，TTFT 0.83 s）** |
-| 高并发 C=256（512 输出） | — | **2,587.6 tok/s（峰 3,074.2，TTFT 2.92 s，256/256 全成功）** |
-| 超大并发 C=2048（512 输出，105 万 Token） | — | **2,448.2 tok/s 持续（峰 3,090.7，2048/2048 HTTP 200，0 OOM）** |
+| 真实文本并发 C=16 / C=32（512 输出） | 381.4 / 600.3 tok/s | **801.9 / 1,092.5 tok/s**（TTFT 0.59 / 1.02 s） |
+| 真实文本并发 C=64（512 输出） | — | **1,380–1,391 tok/s**（TTFT 1.42 s，TPOT 36.8 ms） |
 | 平台内置 OASST1 多轮对话（C=1 / 16 / 32 / 64，自然结束） | — | **103.6 / 419.6 / 615.3 / 822.9 tok/s**（峰值 1,019.8，C=64 TPOT P50 61.9 ms，427/427 全成功） |
-| 精度与功能验证 | 思考、3 城市并行工具调用、`carrots.jpeg` 全通过 | **GSM8K-20 20/20（100%）**、**NIAH 1K–256K 全通过**、非贪心 `temp=1.0` C=16 **32/32**、`2K c=8` 小数/MCP 零乱码、思考、并行工具调用、图像理解全通过 |
+| 随机负载 2048/512 · C=64 | 768.8 tok/s（总吞吐 3,196 tok/s） | 731.0 tok/s（总吞吐 3,039 tok/s） |
+| 精度与功能验证 | 思考、3 城市并行工具调用、`carrots.jpeg` 全通过 | **GSM8K-20 20/20（100%）**、**NIAH 12/12（1K–256K）**、非贪心 `temp=1.0` 16/16、思考、并行工具调用、图像理解全通过 |
 
-**Prefill 与长上下文实测（`w4a8-sglang-ppu-810e-tp8-dspark`，`bs=256` 下纯 HBM KV 池 1,027 万 token + 9.39 GB/卡余量，0 OOM）**
+**Prefill 与长上下文实测（`w4a8-sglang-ppu-810e-tp8-dspark`，KV 池 1,623 万 token，0 OOM）**
 
 | 长上下文 / Prefill 场景 | 实测结果 |
 | --- | ---: |
-| 32K / 64K 单路冷启 Prefill + NIAH（全通过） | 32K **3.27 s（9,811.3 tok/s，解码 194.1 tok/s）**；64K **6.33 s（10,116.9 tok/s，解码 196.1 tok/s）** |
-| 128K / 245K 单路冷启 Prefill + NIAH（全通过） | 128K **13.20 s（9,704.4 tok/s，解码 193.8 tok/s）**；245K **27.05 s（8,967.0 tok/s，解码 183.8 tok/s）** |
+| 1K–256K 单路冷启 Prefill + NIAH（12/12 100% 通过） | 8K **1.09 s（7,672 tok/s）**；32K **3.80 s（8,827 tok/s）**；64K **7.57 s（8,870 tok/s）** |
+| 128K / 256K 单路冷启 Prefill 与解码 | 128K **16.04 s（8,413 tok/s，解码 160.1 tok/s）**；256K **32.36 s（7,954 tok/s，冷解码 150.6 / 热解码 169.2 tok/s）** |
 | 冷启并发 Prefill（`8K×16` / `16K×8`） | **6,894 tok/s** / **8,377 tok/s** |
 | 5×5 长上下文 × 并发矩阵（1K–128K × B=1–32，25/25 全通过） | 128K 速度保持率 **95.4%–104.4%**；**128K B=32** 流式聚合 **1,045.9 tok/s**（E2E **709.5 tok/s**，前缀缓存命中 **99.9%**） |
 | `fp4-sglang-ppu-810e-tp8-1m` 长上下文 29.6K / 98.7K TTFT | 7.72 s / **9.20 s（10,732 tok/s）** |
 
-- `w4a8-sglang-ppu-810e-tp8-dspark` 将 `--max-running-requests` 设为 `256`，与 13 档稀疏 `--cuda-graph-bs-decode` 上限（`256`）对齐，面对 `C=2048` 突发洪峰可在调度层平滑排队而不跌出 CUDA Graph。
+- PPU-ZW810E 档位将 `--max-running-requests` 设为 `64`，与 `--cuda-graph-max-bs-decode 64` 对齐，避免超并发跌出 CUDA Graph 导致延迟劣化。
 - 多卡部署建议优先将 8 张卡分配在同一 CPU Socket 的 ICN 互联域内。
-
-## 平头哥 PPU ZW-M890P（8 卡 144 GiB · TP8+CP8 低首字 & DP8 高并发）
-
-面向单机 8 × 144 GiB 平头哥 **ZW-M890P**（`sm_89`，驱动 `2.2.1`，主机内存建议 ≥ 1 TiB），在统一镜像 `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5` 上直接运行官方原版 `DeepSeek-V4.1-Flash-1214`（零离线转权重，189.1 GiB Engram 表卸载至主机内存，内置 Track B 加载期 channelwise FP8、28 套 `ZW-M890P` FP8 GEMM 调优配置、v4 无损全词表 `lm_head` 同步与 1M 稀疏预填充防 OOM 补丁），提供两套互补档位：
-
-| 档位与场景 | 核心配置 | 实测表现（`8 × ZW-M890P`，冷 KV 起点） |
-| --- | --- | --- |
-| **`fp8-sglang-ppu-m890p-tp8-cp8-dspark-1m`**（`balanced`，推荐线上交互 / Agent / 长上下文 `c ≤ 64`） | `TP8 + EP8 + Prefill CP8`（无 DP，整机统一 Radix 缓存）+ `PDI=4, C=32K` + DSPARK + L2 HiCache + 1M | 真实 100 条长上下文线上回放（`tiygate-59`，`p90=66K / max=737K`，`c=8`）：总耗时 **`99.3 s`**（较 DP8 快 **`5.68×`**）、TTFT `p50 1.53 s`（降 `9.98×`）/ `p90 10.76 s`（降 `6.79×`）、实测单请求 Decode `p50 74.4 / p90 126.9 tok/s`；冷 Prefill **`73K: 1.38 s` (`53.0K/s`) / `459K: 8.34 s` (`55.0K/s`) / `917K: 19.04 s` (`48.1K/s`)**；单流编码 `183.5 tok/s`、`c=128` `2,842.3 tok/s` |
-| **`fp8-sglang-ppu-m890p-dp8-dspark-1m`**（`throughput`，推荐超高并发短/中文本 `c = 64–2048`） | `DP8 + EP8 + DP-LM-Head` + `PDI=4, C=32K`（消除 74.6 s 锁步冻屏至 912 ms）+ DSPARK + L2 HiCache + 1M | OASST 多轮对话 `c=1` **`196.9 tok/s`**（峰 309）、`c=16` **`1,489.9 tok/s`**、`c=64` **`3,084.9 tok/s`**（TPOT `14.92 ms`）；超高并发 `c=256` `6,712 tok/s`、`c=2048` 持续 **`24,642 tok/s`**（峰 **`34,366 tok/s`**） |
-
-- 正确性与 1M 门禁：`repro_057` 异常字符 **`0/100`**、`2K c=8` 小数/MCP 回归 **`24/24`**、并行工具调用 `2/2`、思考开关全通过，**`400K / 800K / 1,027,066` token 1M 大海捞针 `3/3`（100% 精确召回、0 OOM）**。
 
 ## 注意
 
-- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico、昇腾档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
+- 1214 模板只收录在 1214 权重上实测过的档位。1017 模板里的 H200 8 卡 SGLang、DeepInfer、Hyperflare、pico 及昇腾 910C/A3 档位依赖 1017 专用的转换权重或尚未在 1214 上验证，没有复制过来。
 - 在无 docker 的 udocker 节点上，8 个 rank 同时加载权重会被 PRoot 的系统调用开销拖慢（实测 8 卡 TP 30 分钟内加载不完），所以 H200 用 4 卡档位；标准 Docker 节点不受此限。
 - vLLM 0.31（`cuda12.9-vllm0.31.0-r2`）不含 B300（SM103）的 `cooperative_topk` 内核，在 B300 上启动报 `no kernel image is available`，请用 0.34 镜像。
 
@@ -116,3 +105,20 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 - 精度与功能全部验证通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–190K 全档位 100% 精准召回**，30K 热缓存命中 **99.52%**（TTFT 5,931 ms → **331.2 ms**，**17.9×**）；1214 并行工具调用 3/3、可执行 Python 3/3、推理思考 3/3 全部通过。
 - 容器运行时建议：8 卡并发加载 458.8 GiB 分片与 189.1 GiB Engram 表时，标准 Docker/containerd 运行时冷启动最快；无特权 `runveil` 运行时同样兼容，但权重加载时间会因 PRoot 系统调用开销略长。
+
+## 昇腾 910B（8 卡 W4A8 + Engram 卸载 + DSPARK + 1M 上下文）
+
+`w4a8-vllm-ascend-910b-dp8-dspark` 面向单机 8 × 64 GiB 昇腾 910B（Atlas A2，全互联 HCCS，主机内存建议 ≥ 384 GiB），使用已发布至 ModelScope 的昇腾 W4A8 量化权重 `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend`（492.49 GiB / 528.81 GB，基于 `msmodelslim` QuaRot + FlexAWQ-SSZ + FlexSmoothQuant 量化，其中 189.42 GiB INT8 Engram 表仅加载一份到共享主机内存供 8 个 DP 副本复用，每卡驻留 51.23 GiB 主干与 DSpark 草稿权重）。镜像直接采用上游多架构公网镜像 `quay.io/ascend/vllm-ascend:v0.34.0rc1`（CANN `9.3.0`、vLLM `0.34.0`，同步提供南大 `quay.nju.edu.cn` 同摘要镜像源），并通过可重现资产包 `assets/dsv41-ascend-910b.tar.gz`（源码见 `build/inference-templates/deepseek-v41-ascend-910b`）在启动时注入三项 A2 运行时优化：开启 A2 融合 Triton `ENGRAM_ROTATED_GATE` 算子、按阶段路由混合 MoE 通信（Prefill 走 `ALLTOALL`，Decode 走 `ALLGATHER` + `multistream_overlap_shared_expert`），以及在容器 `/dev/shm` 不足 256 GiB 时自动回退 SysV SHM。8 个 DP 副本共提供 843 万 HBM KV tokens（单副本 105 万，支持单请求满配 1M 上下文），配合 `--kv-cache-memory-bytes 4850000000`、`HCCL_BUFFSIZE=512`、`lmhead_tensor_parallel_size: 8`、`--no-swa-bounded-replay` 与 DSpark `K=5` ACL Graph（`FULL_DECODE_ONLY`）。
+
+实测于 2026-12-15（8 × 昇腾 910B3 64 GiB，aarch64，CANN `9.3.0.P257`，vLLM `0.34.0`，vLLM-Ascend `v0.34.0rc1`）：
+
+| 场景 | 指标 | 实测结果 |
+| --- | --- | ---: |
+| 64 / 128 / 192 / 256 并发稳态（512 输出） | 聚合输出吞吐 / 单用户解码 P50 | **4,034.5 / 6,090.2 / 7,392.3 / 8,507.9 tok/s**（77.8 / 58.6 / 46.4 / 38.8 tok/s/user） |
+| 64 并发（256 输出 / 512 输出） | 聚合输出吞吐 / TTFT P99 | **3,666.4 / 4,034.5 tok/s**（934 ms / 1,159 ms） |
+| Agent 代码编辑热稳态（B=1 / B=8 / B=32 / B=64） | 单流 / 聚合流吞吐（E2E） | **141.3 / 1,196.9 / 3,190.0 / 5,555.0 tok/s**（B=64 E2E **3,858.2**） |
+| 冷启单路 Prefill（4K–285K） | 预填速率 | **4,177–4,655 tok/s**（285K TTFT 68.3 s） |
+| 冷启并发 Prefill（4K×8 / 16K×8） | 聚合预填速率 | **13,250 / 12,527 tok/s**（0 错误） |
+| 前缀缓存热命中（30K / 43K） | 命中率 / TTFT | **99.96% → 538 ms（12.4×）** / **99.89% → 582 ms（16.3×）** |
+
+- 精度与功能全回归通过：GSM8K 前 100 题（32 并发，开思考，贪心）零报错、人工核对数学正确率 **98/100（98.0%）**；大海捞针冷启覆盖 **4K–285K 共 9 档长度 100% 精准召回**；1214 并行工具调用 3/3、思维链分离、可执行 Python 生成 3/3、原生多模态图像理解全部通过。

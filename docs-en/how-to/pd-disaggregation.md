@@ -16,6 +16,40 @@ PD disaggregation splits inference for one model into two instance groups: prefi
 one deployment with one service name. Send requests to `/v1` as usual; the gateway coordinates the two instance groups. For the design and tradeoffs, see
 [ADR 0028](../adr/0028-pd-disaggregated-deployment.md).
 
+```mermaid
+sequenceDiagram
+    participant C as "Client"
+    participant G as "GPUWorks Gateway"
+    participant P as "Prefill Instance"
+    participant D as "Decode Instance"
+
+    rect rgb(235, 244, 255)
+        note over C,D: "Sequential Handoff (vLLM NIXL / Mooncake)"
+        C->>G: "POST /v1/chat/completions"
+        G->>P: "Send full prompt (max_tokens=1)"
+        P-->>G: "Return kv_transfer_params"
+        G->>D: "Forward request with kv_transfer_params"
+        D->>P: "Pull KV over compute network (RDMA / TCP)"
+        P-->>D: "Return KV Cache"
+        D-->>G: "Stream generated tokens"
+        G-->>C: "Stream final response"
+    end
+
+    rect rgb(240, 250, 240)
+        note over C,D: "Concurrent Handoff (SGLang NIXL / Mooncake / IPC)"
+        C->>G: "POST /v1/chat/completions"
+        par Dispatch concurrently with bootstrap metadata
+            G->>P: "Dispatch request (Prefill only)"
+        and
+            G->>D: "Dispatch request (Wait for KV and Decode)"
+        end
+        D->>P: "Pull KV using bootstrap metadata"
+        P-->>D: "Transfer KV Cache"
+        D-->>G: "Stream generated tokens"
+        G-->>C: "Stream final response"
+    end
+```
+
 ## When to Use It
 
 - Benefits are greatest with long prompts (thousands of tokens) and high concurrency when prefill competes with decode and destabilizes output. For very short prompts, KV transfer overhead may outweigh
@@ -61,12 +95,25 @@ one deployment with one service name. Send requests to `/v1` as usual; the gatew
    If P and D each have one single-node instance with one pinned card, a measured unreachable pair blocks evaluation and creation with `PD_CARD_NETWORK_BLOCKED`.
    Layouts with multiple cards or instances still receive a warning. If valid results are missing, the platform prompts you to retest and allows submission.
 
+6. The preview shows placement, GPU memory, and complete commands for each instance. KV Offload applies only to prefill; decode does not attach a KV cache layer. Do not include
+   `--kv-transfer-config` or `--kv-offloading-size` in custom arguments; the platform rejects them.
+
+7. Submit the deployment. In its details, confirm that both P and D roles reach their desired ready counts, then check the handoff self-check result in the prefill instance timeline.
+   Send a request through Playground or `/v1/chat/completions`, then check the prefill instance and fallback reason in request details.
+   For the vLLM modes, which use sequential handoff, you can also see the “PD prefill” phase. If a fallback reason appears, a successful response does not confirm that disaggregation took effect.
+{.steps}
+
+API form: `placement.pd` in `POST /api/v1/deployments`. See the [API Reference](../reference/api.md) for fields.
+
 To write the launch command yourself, click **Edit Command Text** in the command preview. The editor starts from a script the server generates: the prefill and decode commands sit in a
 `case` that branches on `${GPUWORKS_PD_ROLE}`, and values known only per instance, such as the side channel address and port, come from variables or from environment variables the platform injects. The command must reference
 `${GPUWORKS_PD_ROLE}` (and `${GPUWORKS_NODE_RANK}` or `${GPUWORKS_HEADLESS}` when an instance spans several nodes); otherwise evaluation and creation return
 `MANUAL_COMMAND_RANK_BLIND`. See [Manual Commands for Multi-Node and PD Deployments](../explanation/launch-config.md#多机与-pd-的手工命令).
 
 ### Kernels that hang UCX
+
+> [!WARNING]
+> **Some Linux kernels cause UCX/NIXL to block indefinitely while reading IPv6 routes** (measured on Ubuntu `5.15.0-198` and `-203`). If you manually place `vllm-nixl` or `sglang-nixl` on an affected node without disabling IPv6 host-wide first, the engine hangs while initializing NIXL, spins one CPU thread at 100%, and the instance never starts.
 
 `vllm-nixl` and `sglang-nixl` move the KV over the UCX that NIXL bundles. On some kernels (measured on Ubuntu 5.15.0-198 and -203) UCX 1.20-1.22 cannot
 find the end of its IPv6 route dump and blocks for good: the engine hangs while initialising NIXL, one thread spins at 100% CPU, and the instance never starts.
@@ -116,15 +163,6 @@ The agent probes for this:
 - vLLM's MooncakeConnector answers the prefill without handoff parameters, so the gateway composes the decoder's
   `kv_transfer_params` itself from the prefill instance's KV endpoint (`remote_engine_id`, `remote_bootstrap_addr`, and one `transfer_id` per request).
 - Neither mode can be sleepable: KV cache memory registered with the NIC cannot be allocated again after waking (`PD_SLEEP_RDMA_UNSUPPORTED`).
-
-6. The preview shows placement, GPU memory, and complete commands for each instance. KV Offload applies only to prefill; decode does not attach a KV cache layer. Do not include
-   `--kv-transfer-config` or `--kv-offloading-size` in custom arguments; the platform rejects them.
-
-7. Submit the deployment. In its details, confirm that both P and D roles reach their desired ready counts, then check the handoff self-check result in the prefill instance timeline.
-   Send a request through Playground or `/v1/chat/completions`, then check the prefill instance and fallback reason in request details.
-   For the vLLM modes, which use sequential handoff, you can also see the “PD prefill” phase. If a fallback reason appears, a successful response does not confirm that disaggregation took effect.
-
-API form: `placement.pd` in `POST /api/v1/deployments`. See the [API Reference](../reference/api.md) for fields.
 
 ## Automatic and Manual Placement
 
@@ -259,6 +297,8 @@ retry count. By default, instances are replaced one at a time (other instances c
 
 ### Monitoring
 
+![PD disaggregation deployment and handoff monitoring view](../assets/screenshots/readme/pd.webp)
+
 The service page's PD card provides:
 
 - **PD Effectiveness**: The proportion of decode prompt tokens received through KV transfer. The denominator includes tokens from transfer, local computation, and cache hits.
@@ -309,15 +349,15 @@ By default, evaluations measure end-to-end performance through the gateway. If y
   if a container exits or disappears, it is treated as failed and the controller recreates it according to the retry policy. Use **Retry** when the retry limit is reached.
   This check is not continuous HTTP health probing. If the container is still running but the engine does not respond, check logs and request errors, then restart or replace the instance through role adjustment if necessary.
 
-<!-- translation-source-sha256: 69122557be7acdfbade63e93224dea60470f7006d4c1ed3391cfe5776ec120bf # PD Disaggregation Deployment -->
+<!-- translation-source-sha256: ba82b5a599177245074dc8fa56ffafeb29585a98601cd333c19b9434477a3082 # PD Disaggregation Deployment -->
 
 <!-- translation-source-sha256: b03f6bf81f3808d8b6642103e3de00052f5b11e134fe8f1626afd3e7717d98fd ## When to Use It -->
 
-<!-- translation-source-sha256: 5b5669b69eed1830a41de061748008a5861257888ef68a52f9870e3d5043284f ## Deploy -->
+<!-- translation-source-sha256: dd8993a0ae8958746cd0ef20015b81e48e9e2c00c99d639a8f99094f1ac76fae ## Deploy -->
 
-<!-- translation-source-sha256: 72b3aa78ce8c2b45b81847a3380244d1dcce9119a04e55d0f446f925def27c18 ### Kernels that hang UCX -->
+<!-- translation-source-sha256: b31760802bfed1ac6a84058e66c747ecce2b6a66a8a9812f0dba9523495d60b6 ### Kernels that hang UCX -->
 
-<!-- translation-source-sha256: 43407a1860da9324c4985dbf07b8821cf0ff3567a9d509c64a11ea0860181a3b ### PPU KV over RDMA -->
+<!-- translation-source-sha256: 95f8c790bb609772952d17b998d815275b7c5beb23fd981114353b12f86fb63b ### PPU KV over RDMA -->
 
 <!-- translation-source-sha256: c198b0420c795cc1fed41757a97ef4e9f847ecd308cfae3d52329aea58e15b4c ## Automatic and Manual Placement -->
 
@@ -345,12 +385,14 @@ By default, evaluations measure end-to-end performance through the gateway. If y
 
 <!-- translation-source-sha256: f5e207bec6507f5495eefa6966c166c63375644492cc5d68ff1ec4ea468df814 ### Restart -->
 
-<!-- translation-source-sha256: d8f8d26effedf71b85c357175ea09e7918306809d855da08a23c1d393ac0082c ### Monitoring -->
+<!-- translation-source-sha256: 0190efc8c18cc3bdfb431d4a5f8fb3f7ea16cc35ab726bedea0a913e51bc166b ### Monitoring -->
 
 <!-- translation-source-sha256: 46078be192bf133e63a30643569064ce0e8a61b26e548195f6cca3662784b8f9 ### Requests -->
 
 <!-- translation-source-sha256: 2d64e3b060f58d33f320efd2908da6eeecaee18d8b265d96a5b619dc5d86f5ad ### Evaluation -->
 
 <!-- translation-source-sha256: 6645c4523fc0f0b9c496037bc66a3fbb6550e820573fc2928aba32e6b8450042 ## Troubleshooting -->
+
+<!-- translation-localized-code-block: 869879b8688cc1ac780087271cc572c9788f5ff9ccd4f835fa082893d0642e88 da237097883d1aa06378b07d7d0d85e08ccd74e0d8a388d82692f5613b42eae0 -->
 
 <!-- translation-localized-code-block: 2513da8d7e22b4b434e5b388074c523ee6fe392dc62a5486c6f3b2e866546493 900283aac222ec81c58a9b790638cf4b5d10495895e866cd20adbc835c88153e Translate the inline shell comment. -->

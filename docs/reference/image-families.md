@@ -42,6 +42,49 @@ Agent 的周期 `status.node` 消息在 `images[]` 中上报以下字段（仅�
 
 ## 系统镜像
 
+当前内置推理目录共收录 **418 个模型、1,337 份启动规格**，覆盖 8 类加速卡架构，各厂商启动规格分布如下：
+
+```echarts {height="380px"}
+title:
+  text: "内置推理目录启动规格按加速器厂商分布（共 1,337 份）"
+  left: center
+  top: 4
+  textStyle:
+    fontSize: 14
+tooltip:
+  trigger: item
+  formatter: "{b}: {c} 份 ({d}%)"
+legend:
+  bottom: 0
+series:
+  - name: "启动规格数"
+    type: pie
+    radius: ["36%", "62%"]
+    center: ["50%", "55%"]
+    itemStyle:
+      borderRadius: 6
+      borderWidth: 2
+    label:
+      formatter: "{b}: {c}"
+    data:
+      - name: NVIDIA CUDA
+        value: 807
+      - name: 华为昇腾 CANN
+        value: 224
+      - name: 平头哥 PPU
+        value: 203
+      - name: 海光 DCU
+        value: 54
+      - name: AMD ROCm
+        value: 20
+      - name: Apple Silicon
+        value: 18
+      - name: 摩尔线程 MUSA
+        value: 9
+      - name: 昆仑芯 XRE
+        value: 2
+```
+
 内置目录 `internal/server/imagecatalog/catalog-seed.json` 由 [`gpuworks-image-manifest`](cli.md#gpuworks-image-manifest)
 从 gpuworks-runner 构建矩阵生成，当前 48 个版本，全部是 `gpuworks/gpuworks-runner:<id>-<revision>`，
 按引擎 × 框架分 16 个系列：

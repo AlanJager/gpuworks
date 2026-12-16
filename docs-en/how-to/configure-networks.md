@@ -23,6 +23,8 @@ The Attached to column shows names for up to five attachments. For larger sets, 
 
 ## Networks
 
+![Node network management and topology view](../assets/screenshots/readme/network.webp)
+
 1. Open **Compute → Networks**, click **New network**, enter a name, select the roles and type, and configure selectors as described below. A network can carry multiple roles; Accelerator RDMA and Accelerator HCCS can only carry the Compute role.
 2. Click **Save** to open the new network's details page. Attach it to the target nodes as described in [Attach to Nodes or Labels](#加载到节点或标签).
 3. In the node list on the details page, check the actual IP addresses and interfaces; for RDMA networks, also check the bootstrap addresses and HCAs. An orange exclamation mark indicates configuration that is not in effect or is unavailable. Check the reason and correct it first.
@@ -291,7 +293,7 @@ Click or press Enter to open a node pair: the full card matrix shows a source-ca
 
 <!-- translation-source-sha256: f86ca878e35d506706467b3701dd69cea29e7f8d9eb2cb5292bfe1c53eeef018 ## Listen Addresses and How Others Connect -->
 
-<!-- translation-source-sha256: 122f3ee7f865413c75fa818965a19469e6408d3d5f56954de59fd76e43d9453c ## Networks -->
+<!-- translation-source-sha256: 7a902fea823dfa7bf3756adebedb73fa287c58f53548d92e3967b6c41cba0837 ## Networks -->
 
 <!-- translation-source-sha256: e29db6c90ea54bf69cc9862576dd61beb68a020bc9f3e886444f89f88ad7ef9a ### RDMA Networks: Automatic Bootstrap and HCA Inference -->
 

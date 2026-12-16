@@ -63,6 +63,40 @@
 
 ## 网关如何写入优先级
 
+请求经过网关时，有效优先级判定、繁忙槽位检查与引擎方向映射按以下流程执行：
+
+```mermaid
+flowchart TD
+  Req["推理请求（可选头 X-GPUWorks-Priority-Class）"] --> Auth{"是否携带 API 令牌？"}
+  Auth -->|"否（匿名访问）"| DefaultCls["忽略请求头，使用默认类"]
+  Auth -->|"是"| CheckHeader{"请求头指定了类？"}
+  CheckHeader -->|"否"| KeyOwn["使用令牌绑定类（未绑定则用默认类）"]
+  CheckHeader -->|"是"| Valid{"类名存在？（不区分大小写）"}
+  Valid -->|"否"| Err400["直接返回 400 PRIORITY_CLASS_UNKNOWN（不转发、不唤醒）"]
+  Valid -->|"是"| Policy{"令牌策略"}
+  Policy -->|"上限内自选（默认）"| CapCeil["取 min(请求类, 上限)"]
+  Policy -->|"固定"| KeyOwn
+  Policy -->|"只降不升"| CapOwn["取 min(请求类, 令牌类)"]
+
+  DefaultCls --> Eff["确定有效优先级类 → 写入响应头 X-GPUWorks-Priority-Class"]
+  KeyOwn --> Eff
+  CapCeil --> Eff
+  CapOwn --> Eff
+
+  Eff --> Busy{"请求声明了繁忙婉拒？"}
+  Busy -->|"是"| SlotCheck["计算副本空位：开启优先级调度只计 ≥ 本优先级的在途请求；未开启计全部在途请求"]
+  Busy -->|"否"| Route["按部署路由策略选定副本"]
+  SlotCheck -->|"无空位"| RejectBusy["返回繁忙婉拒，供上游网关改投"]
+  SlotCheck -->|"有空位"| Route
+
+  Route --> TargetCheck{"目标实例已启用优先级调度且非辅助接口？"}
+  TargetCheck -->|"是"| Strip1["剥离客户端自带 priority 与 X-Vllm-Priority；响应头 X-GPUWorks-Priority-Scheduling: on"]
+  Strip1 --> Engine{"目标引擎"}
+  Engine -->|"vLLM"| VLLM["写入 body.priority = -类数值（数值小优先）"]
+  Engine -->|"SGLang"| SGLang["写入 body.priority = +类数值（数值大优先）"]
+  TargetCheck -->|"否（含 /v1/tokenize 等）"| Off["移除 X-Vllm-Priority，已有 body.priority 改写为 0；响应头 X-GPUWorks-Priority-Scheduling: off"]
+```
+
 网关先决定请求的类，在响应头 `X-GPUWorks-Priority-Class` 里写明，然后：
 
 - 目标实例实际是带着优先级调度启动的（看实例的启动命令；部署要求开启、但落在不允许的加速卡上的实例不算），且请求不是 `/v1/tokenize`、`/v1/detokenize` 这类辅助接口时，把类的数值按引擎方向写进请求体的 `priority`：vLLM 取反（数值小的先处理），SGLang 原值。

@@ -65,7 +65,10 @@ const (
 var ErrCursorInvalid = memberdata.ErrCursorInvalid
 
 // SearchLogs reads a page of lines across the members from cursor (""
-// is the first page). f's own CursorTS/CursorID, read when cursor is
+// is the first page). A member's page is ordered by the time stamped on
+// each line (logstore.Search), the order the merge takes the members'
+// lines in; a text search's member pages are by row within a day, so its
+// merged page is in time order only as far as each member's lines are. f's own CursorTS/CursorID, read when cursor is
 // empty, start every member at that position: exact on a single server,
 // where it is the client's last line.
 func (r *Reader) SearchLogs(ctx context.Context, f logstore.Filter, cursor string) (SearchResult, error) {

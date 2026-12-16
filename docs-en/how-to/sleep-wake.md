@@ -23,6 +23,30 @@ The KV cache stores keys and values for tokens in request history. Sleep discard
 
 L2 has no setting to choose which disk to use. Wake still reads the model directory mounted by the deployment. If NFS is unavailable, rereading may stall or fail.
 
+> [!WARNING] Host memory and model-directory availability requirements
+> - **L1 sleep** requires host RAM to hold offloaded weights (typically 1.4–1.9× weight size); if available memory is insufficient, the server returns `409 SLEEP_HOST_MEMORY_INSUFFICIENT` and you should use L2.
+> - **L2 sleep** reloads weights from the mounted model directory on wake; if NFS is offline or unmounted, wake can stall or fail.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Client / Operator
+  participant GW as Gateway & Controller
+  participant A as Node Agent
+  participant E as vLLM Instance
+  C->>GW: Issue sleep (L1/L2, wait/abort)
+  GW->>GW: Stop dispatching new traffic
+  GW->>A: Forward sleep command
+  A->>E: Drain in-flight requests and free VRAM (L1 to RAM / L2 discard)
+  E-->>GW: State becomes asleep (container stays running)
+  Note over C,E: When a new request arrives with wake-on-request enabled
+  C->>GW: POST /v1/chat/completions
+  GW->>A: Hold request and issue wake command
+  A->>E: Restore weights and KV cache (L1 ~2.5s / L2 reload from disk)
+  E-->>GW: Instance ready
+  GW->>E: Release held request and stream response
+```
+
 ## What Happens to In-Flight Requests During Sleep
 
 Choose an option in the sleep confirmation page:
@@ -190,7 +214,7 @@ When one instance fails to sleep, only its own desired state and any still-activ
 
 <!-- translation-source-sha256: 08c97b9f46bfe9a8b1db54975f8541a892d916a877caa6026374d2b158397abc # Sleep and Wake Operations -->
 
-<!-- translation-source-sha256: aee82febe4ad2bb01f40b34913247a7259ce9e47b7c8713a61fbe612d04287a6 ## Two Levels -->
+<!-- translation-source-sha256: 03e1d8ca71f273047770c7461ce469e2c2e37f70a4f4b87d58b814f517e96ead ## Two Levels -->
 
 <!-- translation-source-sha256: 57d4b8d83c57417d18ea01e14b781a6bf53fdd6c6d3a468d9117805d2d91389b ## What Happens to In-Flight Requests During Sleep -->
 
@@ -209,3 +233,5 @@ When one instance fails to sleep, only its own desired state and any still-activ
 <!-- translation-source-sha256: dd3bbc936eaa29ee801e3695cfe58ad7faa58d88355ebed4f67806765abd7564 ### Wait or Yield When It Does Not Fit -->
 
 <!-- translation-source-sha256: 3a1a8bf02970cc5000540d3a63c8a591f8a264eb111301e9e8ff3134170521ce ## Limitations -->
+
+<!-- translation-localized-code-block: 1659ebb39abe9fe48407ed374617ee63e8e070163ef3d65c2ea6a48fe4afcb00 5b4be8d28a1df0896d120cef699398ecd89b40e7473b79f7b438ee85a96645c5 -->
