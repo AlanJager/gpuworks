@@ -1,7 +1,7 @@
 {
   "schema_version": 8,
-  "catalog_version": "2026-12-15.466c5fa5",
-  "sha256": "abbb90e5e023900d7c8bfe68bfcec7f2d4c76916d2327b5d6194ca84fd8ebcef",
+  "catalog_version": "2026-12-16.64df2a5d",
+  "sha256": "89b3574ef93ed827d0e9fc3cf90d9e244ca413f9835d3cb5633e74621adc9893",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -767,6 +767,19 @@
           "framework_version": "9.1",
           "arch": "multi",
           "registry_digest": "sha256:7e9182487d316d539de555e106456d0513bac3f9deea389722c4bbee5ffc6565"
+        },
+        {
+          "name": "cann9.3-910b-vllm0.34.0rc1-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1",
+          "engine_version": "0.34.0rc1",
+          "framework_version": "9.3",
+          "arch": "multi",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1"
+          ],
+          "registry_digest": "sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e",
+          "auto_select": "manual",
+          "notes": "上游 quay.io/ascend/vllm-ascend:v0.34.0rc1 多架构原样发布（amd64 与 arm64）， 已同步至华为 SWR 与 quay.io 公网仓库及离线网盘，CANN 9.3.0，vLLM 0.34.0，不含 mooncake； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214 模板的 w4a8-vllm-ascend-910b-dp8-dspark 固定引用。 真机证据：2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257） 验证 DeepSeek-V4.1-Flash-1214 W4A8（DP8+EP8+DSpark K=5+1M 上下文）： 64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b"
         }
       ]
     },
