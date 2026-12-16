@@ -293,29 +293,46 @@ def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False) -> None:
                             if _xs.dtype == torch.uint8
                             else _xs.float()
                         )
-                        if _sf.ndim == _xf.ndim - 1 and _sf.shape == _xf.shape[:-1]:
-                            _sf = _sf.unsqueeze(-1)
+                        _wbs = getattr(self, "weight_block_size", None)
+                        _gk = int(_wbs[1]) if (_wbs and len(_wbs) >= 2 and int(_wbs[1]) > 0) else 0
+                        _exp_g = (_xf.shape[-1] // _gk) if (_gk > 0 and _xf.shape[-1] % _gk == 0) else 0
+                        if _sf.ndim == 0 or _sf.shape == (1,):
+                            _xf = _xf * _sf
+                        elif _sf.ndim == _xf.ndim - 1 and _sf.shape == _xf.shape[:-1]:
+                            _xf = _xf * _sf.unsqueeze(-1)
+                        elif _sf.ndim == _xf.ndim and _sf.shape[:-1] == _xf.shape[:-1]:
+                            if _sf.shape[-1] in (1, _xf.shape[-1]):
+                                _xf = _xf * _sf
+                            elif _exp_g > 0 and _sf.shape[-1] == _exp_g:
+                                _xf = (
+                                    _xf.reshape(*_xf.shape[:-1], _exp_g, _gk)
+                                    * _sf.unsqueeze(-1)
+                                ).reshape(_xf.shape)
+                            elif _exp_g == 0 and _sf.shape[-1] > 1 and _xf.shape[-1] % _sf.shape[-1] == 0:
+                                _g = _sf.shape[-1]
+                                _xf = (
+                                    _xf.reshape(*_xf.shape[:-1], _g, _xf.shape[-1] // _g)
+                                    * _sf.unsqueeze(-1)
+                                ).reshape(_xf.shape)
+                            else:
+                                raise RuntimeError(
+                                    f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)} (expected group_k={_gk})"
+                                )
                         elif (
                             _xf.ndim == 2
                             and _sf.ndim == 2
-                            and _sf.shape[1] == _xf.shape[0]
-                            and _sf.shape[0] != _xf.shape[0]
-                            and _sf.shape[0] > 0
-                            and _xf.shape[1] % _sf.shape[0] == 0
+                            and _exp_g > 0
+                            and _sf.shape == (_exp_g, _xf.shape[0])
                         ):
                             _sf = _sf.t()
-                        if _sf.ndim == _xf.ndim and _sf.shape[-1] > 1 and _sf.shape[-1] != _xf.shape[-1]:
-                            _g = _sf.shape[-1]
-                            if _xf.shape[-1] % _g != 0:
-                                raise RuntimeError(
-                                    f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)}"
-                                )
                             _xf = (
-                                _xf.reshape(*_xf.shape[:-1], _g, _xf.shape[-1] // _g)
+                                _xf.reshape(_xf.shape[0], _exp_g, _gk)
                                 * _sf.unsqueeze(-1)
                             ).reshape(_xf.shape)
                         else:
-                            _xf = _xf * _sf
+                            raise RuntimeError(
+                                f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)} (expected group_k={_gk})"
+                            )
                         x_in = _xf.to(layer.weight.dtype)
                     _out = torch.nn.functional.linear(x_in, layer.weight, bias)
                     return _out if (_out_dtype is None or _out.dtype == _out_dtype) else _out.to(_out_dtype)

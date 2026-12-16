@@ -213,13 +213,13 @@ items:
     registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3
     platforms: [linux/amd64]
-    note: >-
-      HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x),
-      retained for existing PPU-ZW810E 1214 templates pinned to r1; superseded by r5.
   - id: hggc13.0-sglang0.5.23
     revision: r5
     backend: hggc
     engine: sglang
+    # 尚未按 Dockerfile.sglang / build.sh 正式构建、复验并发布到公网仓库，暂不进系统镜像目录，
+    # 保持 r1 为默认档；完成构建、真机验收与公网发布后再移除 catalog: false。
+    catalog: false
     platforms: [linux/amd64]
     base: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
     base_note: HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x)

@@ -5,7 +5,7 @@
 Zero external dependencies (Python 3 stdlib only). Supports:
   1) --mode fixed   : 4 verbatim numeric/bash/JSON probes (fast sanity check)
   2) --mode chat    : N-request 60K-char long-context numeric stress test via /v1/chat/completions
-                      (mirrors Report 057: 3-4 hits / 100 reqs on unpatched ZW-M890P)
+                      (reproduces 3-4 hits / 100 reqs on unpatched ZW-M890P)
   3) --mode raw     : N-request bare /generate (raw input_ids/prompt, bypasses chat template & parser)
   4) --mode all     : fixed + chat (default)
 

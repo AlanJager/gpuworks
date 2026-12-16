@@ -56,7 +56,7 @@ Tested across 6 consecutive cold/warm rounds (`34` requests: `max_tokens=386` co
 | **`L1_B2 + L2a` (Final Lossless)** | **`14/14` (`248` tok, exact)** | **`12/12` (`157` tok, exact)** | **`0 / 0`** | **`0`** | **`164.2 tok/s (+12.9%)`** | **`32.0 tok/s (+1.6%)`** |
 
 ### Release Acceptance Gates (Functional + Performance)
-1. **Offline & Py3.6 AST:** `make test-runner-image-scripts` (`23/23` PASS).
+1. **Offline & Py3.6 AST:** `make test-runner-image-scripts` (all unit & behavioral gates PASS).
 2. **2K `c=8` Multi-Round Functional (`bench_2k_c8_regression.py`):** Run with `none` and `386` — require `empty_total_hits=0`, `first_bad_round=None`, `avg_out_tok` within ±5% of baseline, `16/16` 6dp CSV rows, and `0` non-digit MCP fields.
 3. **057 Long-Context Stress (`repro_057.py`):** `N=200`, `c=8` + bare `/generate` — require `0/200` hits and `0` errors.
 4. **Throughput & DSPARK (`sglang.benchmark.serving` offline GSP `c=8`):** DSPARK ON, output `>= 340 tok/s` (vs `348.82` baseline), DSPARK accept `>= 3.1`, mean TPOT `<= 22 ms`.
@@ -85,7 +85,7 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
    - **Regression suite (`test_long_context_oom_regression.py`):** Verified `3/3` PASS on `8× Ali ZW-M890P` (`400,008` tok `15.88 s / 25,182 tok/s`, `800,015` tok `66.52 s / 12,026 tok/s`, and full **`1,027,066` tok `99.41 s / 10,332 tok/s`** — 100% needle recall, `0` OOM).
 2. **Fix 4 & 4B — Load-Time `[32, 32]` FP8 Acceleration (`fp8.py` + `dspark_draft_model.py`, opt-in via `SGLANG_PPU_BLOCK32_MODE=channelwise|bf16`, default `""`):**
    - Official `DeepSeek-V4.1-Flash-1214` uses `[32, 32]` block-FP8 on 355 non-expert dense projections, which falls back to slow `BLOCK_SIZE_K=32` Triton GEMM on PPU.
-   - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for bit-exact lossless dequantization, supporting both plain tensors and pre-quantized `(x_q, x_scale)` tuples as well as DSpark `commit_kv_proj_fused`.)
+   - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for lossless weight dequantization, supporting plain tensors, exact `weight_block_size`-validated `(x_q, x_scale)` tuples, and DSpark `commit_kv_proj_fused`; for strictly bit-exact activation precision without upstream FP8 pre-quantization, set `SGLANG_OPT_FUSED_Q_A_RMSNORM_QUANT=0`.)
    - **Live `8× Ali ZW-M890P` Track B (`1214`) results:** `dial_c1` **`196.9 tok/s`** (`+18.5%` vs Track A), `dial_c16` **`1,489.9`**, `dial_c256` **`6,711.8` (Peak `16,915`)**, `long_209k` **`18,432 tok/s/card`** (`+49.1%` vs `1214` baseline), `gsp_c2048_o2048` **`24,641.5 sustained / 34,366 peak tok/s`** (`accept_len=4.98`), with `0/100` `repro_057`, `16/16` decimal/MCP, and `2/2` parallel tool calls.
 
 ## 6. Live `8× Ali PPU-ZW810E` (`sm_80`, `DeepSeek-V4.1-Flash-1214`) No-Regression, Speedup & Cache Auto-Rebuild Verification

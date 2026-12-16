@@ -924,6 +924,7 @@ class HggcSglangFixesTest(unittest.TestCase):
             method = ns["Fp8LinearMethod"]()
             method.block_quant = True
             method.cutlass_fp8_supported = True
+            method.weight_block_size = [2, 2]
 
             # Layer in bf16 mode: weight shape (N=2, K=4)
             layer_bf16 = type("Layer", (), {})()
@@ -954,6 +955,26 @@ class HggcSglangFixesTest(unittest.TestCase):
             x_blk_scale = _FakeTensor([[10.0, 2.0]], dtype="float32")
             out_blk = method.apply(layer_bf16, (x_q, x_blk_scale))
             self.assertEqual(out_blk.data, [[16.0, 28.0]])
+
+            # 4b) Square (M == G == 2) asymmetric block scale must NOT transpose
+            x_q_sq = _FakeTensor([[1.0, 2.0, 3.0, 4.0], [1.0, 1.0, 1.0, 1.0]], dtype="float8_e4m3fn")
+            sq_scale = _FakeTensor([[10.0, 2.0], [3.0, 5.0]], dtype="float32")
+            out_sq = method.apply(layer_bf16, (x_q_sq, sq_scale))
+            self.assertEqual(out_sq.data, [[16.0, 28.0], [8.0, 8.0]])
+
+            # 4c) Transposed column-major block scale (G=2, M=1) transposes cleanly to (M=1, G=2)
+            x_blk_scale_t = _FakeTensor([[10.0], [2.0]], dtype="float32")
+            out_blk_t = method.apply(layer_bf16, (x_q, x_blk_scale_t))
+            self.assertEqual(out_blk_t.data, [[16.0, 28.0]])
+
+            # 4d) Malformed or wrong-group scale shapes fail loudly instead of silently reshaping
+            for bad_scale in (
+                _FakeTensor([[1.0, 2.0, 3.0]], dtype="float32"),
+                _FakeTensor([[1.0], [2.0], [3.0], [4.0]], dtype="float32"),
+                _FakeTensor([[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]], dtype="float32"),
+            ):
+                with self.assertRaises(RuntimeError):
+                    method.apply(layer_bf16, (x_q, bad_scale))
 
             # 5) Pre-quantized 3-tuple with UE8M0 uint8 block scale (128 -> 2^1=2, 129 -> 2^2=4) + out_dtype
             # Row 0: [1, 2 | 3, 4] * [2, 2 | 4, 4] = [2, 4, 12, 16] -> [14, 20]
@@ -1415,7 +1436,7 @@ class HggcSglangFixesTest(unittest.TestCase):
     def test_python36_compatibility_size_and_identifier_hygiene(self):
         scripts = sorted(FIX_DIR.glob("*.py"))
         self.assertGreaterEqual(len(scripts), 7)
-        forbidden = ("tiy" + "gate-59", "sail" + "-qwen4", "sail" + "-b36", "b36e" + "2214")
+        forbidden = ("tiy" + "gate-59", "sail" + "-qwen4", "sail" + "-b36", "b36e" + "2214", "report " + "057")
         for script in scripts:
             src = script.read_text(encoding="utf-8")
             lines = src.splitlines()
