@@ -11,9 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
-	"gorm.io/gorm"
-
 	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
@@ -45,10 +42,7 @@ func restoreImageFixture(t *testing.T) string {
 // tag the tenant check is installed on it.
 func emptyRestoreTarget(t *testing.T) *Store {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "target.db")), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "target.db"), nil)
 	watchDatabase(db)
 	pool, err := db.DB()
 	if err != nil {

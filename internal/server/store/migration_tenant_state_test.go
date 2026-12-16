@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -22,10 +21,7 @@ import (
 func tenantDatabaseAt317(t *testing.T) *gorm.DB {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	t.Cleanup(func() { closeGorm(t, db) })
 	var through []migration
 	for _, m := range migrations {
@@ -214,10 +210,7 @@ func TestUpgradedAndNewDatabasesHaveTheSameTenantsTable(t *testing.T) {
 		t.Fatalf("tenants after 257\n  %v\nreleased\n  %v", got, releasedTenantsV257)
 	}
 	path := filepath.Join(t.TempDir(), "upgraded.db")
-	old, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	old := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	var through []migration
 	for _, m := range migrations {
 		if m.Version <= 317 {

@@ -7,7 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
@@ -34,10 +33,7 @@ func accountStatesMarkers(t *testing.T, db *gorm.DB) []PluginMarker {
 func accountDatabaseAt260(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
-	db, err := gorm.Open(sqlite.Open(path), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	var through []migration
 	for _, m := range migrations {
 		if m.Version <= 260 {
@@ -63,10 +59,7 @@ func accountDatabaseAt260(t *testing.T) string {
 // accountLockDB is accountDatabaseAt260, open.
 func accountLockDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	db, err := gorm.Open(sqlite.Open(accountDatabaseAt260(t)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, accountDatabaseAt260(t), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	t.Cleanup(func() { closeGorm(t, db) })
 	return db
 }
@@ -247,10 +240,7 @@ var releasedUsersV257 = map[string]string{
 // build built it from the entity: a database that ran 257 under a release
 // and one that runs it now reach 261 with the same table.
 func TestTheFrozen257UsersShapeIsTheReleasedTable(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(accountDatabaseAt260(t)), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, accountDatabaseAt260(t), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
 	t.Cleanup(func() { closeGorm(t, db) })
 	got := map[string]string{}
 	for name, ddl := range accountSchema(t, db) {

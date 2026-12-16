@@ -10,7 +10,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -226,10 +225,7 @@ func TestClusterAdmissionRevokedKeyCannotResumeOrRejoin(t *testing.T) {
 }
 
 func TestClusterAdmissionMigrationAtomicAndIdempotent(t *testing.T) {
-	db, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "migration.db")), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
+	db := openTestSQLiteFile(t, filepath.Join(t.TempDir(), "migration.db"), nil)
 	pool, _ := db.DB()
 	defer pool.Close()
 	verifyClusterAdmissionMigration(t, db)
