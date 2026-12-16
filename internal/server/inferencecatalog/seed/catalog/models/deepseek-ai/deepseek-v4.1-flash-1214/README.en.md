@@ -12,6 +12,8 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41` (image `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`): the upstream Blackwell low-latency command, EP4, DSpark speculative decoding (block 5), 1M context |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20 (141 GB) × 4 | vLLM 0.34: TP4, Engram tables in host memory, 1M context; about 79 GiB of weights per GPU. An 8-GPU machine can run two replicas |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
+| `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
+| `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark (GB10) × 1 | Same, image `b9a630f0-r2` with `DS41_RELAX_P=0.05`: at temperature 0 a draft token the target gives probability ≥ 5% is accepted too. About 25% faster on code, HumanEval 1–2 points lower (lossy); requests with temperature > 0 are not affected |
 | `w4a8-sglang-ppu-810e-tp8-dspark` | T-Head PPU-ZW810E (96 GB) × 8 | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r1`): loads the official FP8/FP4 weights directly, uses the bundled SM 8.0 asset to dequantize `[32,32]` MXFP8 dense layers to BF16, convert routed experts at load time via MSE-optimal per-channel clipping to INT4 W4A8 (PPU DeepGEMM INT8×INT4), and optimize small-batch `wo_a` projections, Engram in host memory, DSpark (block 5) + graph-overlap & sparse-indexer tuning (`--chunked-prefill-size 8192`), 256K context, ~16.23M KV tokens |
 | `fp4-sglang-ppu-810e-tp8-1m` | T-Head PPU-ZW810E (96 GB) × 8 | Same image and official weights, keeps native MXFP4 W4A16 routed experts without speculative decoding, full 1M context, ~15.35M KV tokens |
 
@@ -121,3 +123,20 @@ Measured on 2026-12-15 (8 × Ascend 910B3 64 GiB, aarch64, CANN `9.3.0.P257`, vL
 | Prefix cache hot hit (30K / 43K) | Hit rate / TTFT | **99.96% → 538 ms (12.4×)** / **99.89% → 582 ms (16.3×)** |
 
 - Verification: GSM8K first 100 problems (32 concurrent, thinking enabled, greedy) completed with 0 errors and **98/100 (98.0%)** audited math accuracy; cold NIAH passed **100% across 9 lengths from 4K to 285K tokens**; parallel tool calling (3/3), reasoning separation, executable Python generation (3/3), and native multimodal vision understanding all passed.
+
+## DGX Spark single-node measurements (2026-12-15)
+
+One DGX Spark (GB10, 128 GB unified memory, local NVMe) deployed through GPUWorks, temperature 0, one stream:
+
+| Item | `vq-ds4-nvidia-gb10-single` | `vq-ds4-nvidia-gb10-single-relaxed` |
+| --- | ---: | ---: |
+| Prefill (8K–64K context) | about 1,800 tok/s; first token after about 37 s at 64K input | same |
+| Decode: prose / long code | about 32 / 45.3 tok/s | prose same / 56.5–57.9 tok/s |
+| Platform benchmark: first token and per-token time, random 1K / 4K input | 1.28 s, 31.8 ms / 2.57 s, 29.7 ms | — |
+| GSM8K, first 200 | 98.5% | 98.0–98.5% |
+| HumanEval, 164 | 94.5% | 92.1–93.3% |
+| Image input (211 / 794 image tokens) | first token 1.31 / 3.58 s | — |
+
+- The first deployment joins the 40 GGUF parts into one file in the state directory and checks the published sha256; later starts reuse it.
+- ds4-dfm-rs checks free memory before it starts. Hosts whose `vm.min_free_kbytes` is raised to 1 GiB and `vm.watermark_scale_factor` to 200 have about 9 GB less available, and the engine refuses to start (`quote_overflow`); the kernel defaults (67584 / 10) fix it.
+- ds4-dfm-rs ignores `ignore_eos`, so random-token prompts end early and the platform benchmark's mean output throughput reads low; compare per-token time instead.
