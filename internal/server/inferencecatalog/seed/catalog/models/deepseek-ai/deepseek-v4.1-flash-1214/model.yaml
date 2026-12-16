@@ -386,6 +386,487 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Four DGX Spark (GB10) on one RoCE switch, TP4. The engine is Pico v2 spark-max
+# Wave 12 (126 session slots, 640-row wide steps; exact outputs in this profile)
+# behind the front end of Mia's AI Lab's 1214 recipe (1214 encoding, image/video
+# side-encoder on rank 0, Anthropic Messages), launched by picolaunch.
+- name: fp8-pico-nvidia-gb10-tp4
+  display_name_zh_cn: DGX Spark (GB10) ×4 · FP8 · TP4 · 图像 · 交换机组网
+  display_name_en: DGX Spark (GB10) ×4 · FP8 · TP4 · images · RoCE switch
+  scenario: balanced
+  engine: callable
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3
+  weights:
+    quantization: fp8
+    sources:
+    # Pre-converted per rank from the official 1214 checkpoint: rank<r>/ holds
+    # that rank's weight file and Engram shards; rank0/ adds the tokenizer and
+    # vision/ (the vision tower and the checkpoint's inference/vision.py).
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # The engine reads its Engram shards with io_uring (O_DIRECT, no fallback);
+  # Docker's default seccomp profile refuses io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: pico-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/pico/picolaunch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - w12-lossless
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over RoCE. Each rank holds its
+      # 72.4 GiB weight file and its Engram shards in the same unified memory;
+      # rank 0 also runs the image encoder (about 1.3 GiB).
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    # The per-rank weights repo has no root tokenizer and the front end has no
+    # /v1/tokenize, so benchmarks take the tokenizer from the model's own repo.
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        pico_requests_running: requests_running
+        pico_requests_waiting: requests_waiting
+        pico_session_store_usage_ratio: gpu_cache_usage_percent
+        pico_spec_drafts_verified_total: spec_draft_tokens_total
+        pico_spec_drafts_accepted_total: spec_accepted_tokens_total
+        pico_prompt_tokens_total: prompt_tokens_total
+        pico_generation_tokens_total: generation_tokens_total
+        pico_prefix_cache_queries_total: kv_queries_total
+        pico_prompt_cached_tokens_total: kv_hits_total
+        pico_requests_completed_total: requests_success_total
+        pico_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same deployment with Wave 12's max-speed profile: FP4/FP8 decode and prefill
+# paths, OEA and its recalibrated gate. Not bit-exact; measured on 1214 at 4,096-token
+# outputs: 16 / 32 / 64 streams 476-503 / 703 / 981 tok/s (lossless 324-348 / 444 / 607),
+# GSM8K 99.0% and HumanEval 95.1-96.3% (lossless 99.0% / 97.6%).
+- name: fp8-pico-nvidia-gb10-tp4-max-speed
+  display_name_zh_cn: DGX Spark (GB10) ×4 · FP8 · TP4 · 交换机组网 · 高吞吐（近无损）
+  display_name_en: DGX Spark (GB10) ×4 · FP8 · TP4 · RoCE switch · near-lossless throughput
+  scenario: throughput
+  engine: callable
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3
+  weights:
+    quantization: fp8
+    sources:
+    # Pre-converted per rank from the official 1214 checkpoint: rank<r>/ holds
+    # that rank's weight file and Engram shards; rank0/ adds the tokenizer and
+    # vision/ (the vision tower and the checkpoint's inference/vision.py).
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # The engine reads its Engram shards with io_uring (O_DIRECT, no fallback);
+  # Docker's default seccomp profile refuses io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: pico-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/pico/picolaunch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - w12-max-speed
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over RoCE. Each rank holds its
+      # 72.4 GiB weight file and its Engram shards in the same unified memory;
+      # rank 0 also runs the image encoder (about 1.3 GiB).
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    # The per-rank weights repo has no root tokenizer and the front end has no
+    # /v1/tokenize, so benchmarks take the tokenizer from the model's own repo.
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        pico_requests_running: requests_running
+        pico_requests_waiting: requests_waiting
+        pico_session_store_usage_ratio: gpu_cache_usage_percent
+        pico_spec_drafts_verified_total: spec_draft_tokens_total
+        pico_spec_drafts_accepted_total: spec_accepted_tokens_total
+        pico_prompt_tokens_total: prompt_tokens_total
+        pico_generation_tokens_total: generation_tokens_total
+        pico_prefix_cache_queries_total: kv_queries_total
+        pico_prompt_cached_tokens_total: kv_hits_total
+        pico_requests_completed_total: requests_success_total
+        pico_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# max-speed plus relaxed draft acceptance and MoE expert pruning on the verify rows
+# (picolaunch's w12-turbo). Lossy: one stream 216 tok/s (lossless 134), GSM8K 94.5%
+# and HumanEval 96.3% at one stream (lossless 99.0% / 97.6%).
+- name: fp8-pico-nvidia-gb10-tp4-turbo
+  display_name_zh_cn: DGX Spark (GB10) ×4 · FP8 · TP4 · 交换机组网 · 极速档（有损）
+  display_name_en: DGX Spark (GB10) ×4 · FP8 · TP4 · RoCE switch · max-speed (lossy)
+  scenario: latency
+  engine: callable
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3
+  weights:
+    quantization: fp8
+    sources:
+    # Pre-converted per rank from the official 1214 checkpoint: rank<r>/ holds
+    # that rank's weight file and Engram shards; rank0/ adds the tokenizer and
+    # vision/ (the vision tower and the checkpoint's inference/vision.py).
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # The engine reads its Engram shards with io_uring (O_DIRECT, no fallback);
+  # Docker's default seccomp profile refuses io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: pico-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/pico/picolaunch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - w12-turbo
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over RoCE. Each rank holds its
+      # 72.4 GiB weight file and its Engram shards in the same unified memory;
+      # rank 0 also runs the image encoder (about 1.3 GiB).
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    # The per-rank weights repo has no root tokenizer and the front end has no
+    # /v1/tokenize, so benchmarks take the tokenizer from the model's own repo.
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        pico_requests_running: requests_running
+        pico_requests_waiting: requests_waiting
+        pico_session_store_usage_ratio: gpu_cache_usage_percent
+        pico_spec_drafts_verified_total: spec_draft_tokens_total
+        pico_spec_drafts_accepted_total: spec_accepted_tokens_total
+        pico_prompt_tokens_total: prompt_tokens_total
+        pico_generation_tokens_total: generation_tokens_total
+        pico_prefix_cache_queries_total: kv_queries_total
+        pico_prompt_cached_tokens_total: kv_hits_total
+        pico_requests_completed_total: requests_success_total
+        pico_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same engine and weights on four Sparks cabled in a ring (no switch).
+- name: fp8-pico-nvidia-gb10-tp4-ring
+  display_name_zh_cn: DGX Spark (GB10) ×4 · FP8 · TP4 · 图像 · 环形组网（无交换机）
+  display_name_en: DGX Spark (GB10) ×4 · FP8 · TP4 · images · switchless ring
+  scenario: balanced
+  engine: callable
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:mia1214-2f87081-r3
+  weights:
+    quantization: fp8
+    sources:
+    # Pre-converted per rank from the official 1214 checkpoint: rank<r>/ holds
+    # that rank's weight file and Engram shards; rank0/ adds the tokenizer and
+    # vision/ (the vision tower and the checkpoint's inference/vision.py).
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # The engine reads its Engram shards with io_uring (O_DIRECT, no fallback);
+  # Docker's default seccomp profile refuses io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: pico-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/pico/picolaunch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - w12-lossless
+  - --topology
+  - ring
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over RoCE. Each rank holds its
+      # 72.4 GiB weight file and its Engram shards in the same unified memory;
+      # rank 0 also runs the image encoder (about 1.3 GiB).
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    # The per-rank weights repo has no root tokenizer and the front end has no
+    # /v1/tokenize, so benchmarks take the tokenizer from the model's own repo.
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        pico_requests_running: requests_running
+        pico_requests_waiting: requests_waiting
+        pico_session_store_usage_ratio: gpu_cache_usage_percent
+        pico_spec_drafts_verified_total: spec_draft_tokens_total
+        pico_spec_drafts_accepted_total: spec_accepted_tokens_total
+        pico_prompt_tokens_total: prompt_tokens_total
+        pico_generation_tokens_total: generation_tokens_total
+        pico_prefix_cache_queries_total: kv_queries_total
+        pico_prompt_cached_tokens_total: kv_hits_total
+        pico_requests_completed_total: requests_success_total
+        pico_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Two DGX Spark (GB10), TP2 over RoCE, one rank per Spark: Mia's AI Lab 1214 2x recipe
+# (MiaAI-Lab/DeepSeek-V4.1-Flash-1214-2x-DGX-Sparks @ f0e2a37: ashhart/TensorFold 83b5b7f1 with
+# the recipe's 74 patches) on Mia-AiLab's EXL3 mul1 2.9 bpw checkpoint, with the Engram tables
+# packed per rank. The launcher (/opt/dsv41/serve.py) sets the recipe's engine environment from
+# the peers file, runs `tensorfold-dsv41 serve` and the image/video side-encoder on rank 0 and
+# `tf-dsv41 follow` on rank 1. Measured on 1214 with 4,096-token outputs, thinking off: 85-89
+# tok/s at one stream, 142 at four; GSM8K 98.5%, HumanEval 97.0%.
+- name: exl3-tensorfold-nvidia-gb10-tp2
+  display_name_zh_cn: DGX Spark (GB10) ×2 · EXL3 2.9bpw · TP2 · 图像
+  display_name_en: DGX Spark (GB10) ×2 · EXL3 2.9bpw · TP2 · images
+  scenario: balanced
+  engine: callable
+  # Published on SWR only: its base layers are the NVIDIA PyTorch 26.07 layers of
+  # the GLM-5.3 TensorFold image already there.
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/tensorfold-dsv41:mia1214-f0e2a37-r1
+  weights:
+    quantization: exl3
+    sources:
+    - modelscope:
+        repo_id: Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+        revision: 3b8341b92043e730cc717d1744de137e6aec80d9
+    - huggingface:
+        repo_id: Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+        revision: d6b31baf100cc5952ca854a1111f7bbf0bf7545f
+  weight_bytes: 212950926380
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # The engine reads Engram rows with io_uring; Docker's default seccomp profile
+  # refuses io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  # prepared engine state (written on the first start, reused after), the
+  # session disk tier and the calibration/Triton caches
+  - name: tensorfold-state
+    mount_path: /state
+    limit_bytes: 274877906944
+  entrypoint:
+  - python3
+  - /opt/dsv41/serve.py
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --engram
+  - /engram/rank${GPUWORKS_NODE_RANK}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --master-port
+  - ${GPUWORKS_MASTER_PORT}
+  components:
+  - name: primary
+    role: primary
+    weights:
+      quantization: exl3
+      sources:
+      - modelscope:
+          repo_id: Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+          revision: 3b8341b92043e730cc717d1744de137e6aec80d9
+      - huggingface:
+          repo_id: Mia-AiLab/DeepSeek-V4.1-Flash-1214-EXL3-v3-2.9bpw
+          revision: d6b31baf100cc5952ca854a1111f7bbf0bf7545f
+    weight_bytes: 212950926380
+    mount_path: /model
+  # The Engram tables of the official checkpoint (shards 47 and 48), packed for
+  # two ranks with the recipe's tf-dsv41-engram-pack: rank<r>/ holds rank r's
+  # half (about 94 GiB).
+  - name: engram
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-engram-tensorfold-tp2
+          subfolder: rank${GPUWORKS_NODE_RANK}
+    weight_bytes: 101379730627
+    mount_path: /engram
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, two nodes, TP2 over RoCE. Each rank holds about
+      # 99 GiB of EXL3 weights and its 4.4 GiB share of the FP8 KV pool, and
+      # rank 0 the vision encoder, in the same unified memory; the recipe
+      # leaves 4-6 GiB free after load.
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=108544, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    # TensorFold's /metrics (dsv41 family), read off this deployment on two
+    # GB10. Its kv_cache_usage gauges are per stream, so they stay unmapped.
+    # tensorfold:generation_tokens_total only grows when a request finishes, so
+    # its rate jumps; the scheduler's decode-token counter grows while replies
+    # stream (12,276 against 12,290 after a 4- and an 8-stream run).
+    metrics:
+      map:
+        'tensorfold:requests_running': requests_running
+        'tensorfold:requests_waiting': requests_waiting
+        'tensorfold:prompt_tokens_total': prompt_tokens_total
+        'tensorfold:scheduler_tokens_total{mode="decode"}': generation_tokens_total
+        'tensorfold:mtp_drafted_total': spec_draft_tokens_total
+        'tensorfold:mtp_accepted_total': spec_accepted_tokens_total
+        'tensorfold:time_to_first_token_seconds': ttft_seconds
+        'tensorfold:request_latency_seconds': e2e_seconds
+        'tensorfold:request_time_per_output_token_seconds': tpot_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # 8x Hygon BW1000 (64 GiB each, gfx936) DP8 + EP8 + DSPARK (block 5) + Engram
 # host offload using W4A8 converted weights and runner image
 # dtk26.04-sglang0.5.23-r5 (zero-extra-VRAM Triton kernels: 1-warp VL
