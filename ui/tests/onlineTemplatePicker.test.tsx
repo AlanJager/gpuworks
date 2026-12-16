@@ -116,11 +116,15 @@ test("export supports the entire model and an exact user spec with the same name
 
 for (const copy of [
   {
-    language: "en", summary: "Online templates are unavailable.", fix: "Check your connection and try again.",
+    language: "en", summary: "Online templates are unavailable.",
+    connection: "Check that the management node can reach the release source and try again.",
+    offline: "To update the official catalog offline, ask an administrator to select Upload package under Settings → Version and updates.",
     diagnostics: "Show error details", reload: "Reload catalog", removed: "View template package download links",
   },
   {
-    language: "zh", summary: "暂时无法获取在线模板。", fix: "请检查网络连接后重试。",
+    language: "zh", summary: "暂时无法获取在线模板。",
+    connection: "请确认管理节点能访问发布源后重试。",
+    offline: "如需离线更新官方目录，请管理员在「设置 → 版本与更新」选择「上传目录包」。",
     diagnostics: "查看错误详情", reload: "重新加载目录", removed: "查看模板包下载链接",
   },
 ] as const) {
@@ -137,8 +141,8 @@ for (const copy of [
       show(undefined, language);
       const alert = await screen.findByRole("alert");
       assert.equal(alert.querySelector('[data-slot="alert-title"]')?.textContent, copy.summary);
-      const fix = screen.queryByText(copy.fix);
-      assert.equal(Boolean(fix?.closest('[data-slot="alert-description"]')), true, "missing recovery advice");
+      const fixes = Array.from(alert.querySelectorAll('[data-slot="alert-description"] li'), item => item.textContent);
+      assert.deepEqual(fixes, [copy.connection, copy.offline]);
       assert.equal(screen.queryAllByRole("button", { name: copy.removed }).length, 0);
       const user = userEvent.setup();
       const summary = screen.getByText(copy.diagnostics);
@@ -179,6 +183,7 @@ test("a failed import keeps the online list available for paging and a verified 
   assert.equal(screen.getAllByRole("listitem").length, 1);
   await user.click(screen.getByRole("button", { name: "Import" }));
   await screen.findByText("Catalog was replaced");
+  assert.equal(screen.queryAllByText(/update the official catalog offline/i).length, 0);
   assert.equal(screen.queryAllByRole("button", { name: "View template package download links" }).length, 0);
   await user.click(screen.getByRole("button", { name: "Reload catalog" }));
   await waitFor(() => assert.equal(screen.queryAllByRole("listitem").length, 6));
