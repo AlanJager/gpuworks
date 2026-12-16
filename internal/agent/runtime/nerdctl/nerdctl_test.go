@@ -36,7 +36,7 @@ func TestDetectAndImageExistsUseGPUWorksNamespace(t *testing.T) {
 printf '%s\n' "$*" >> '`+log+`'
 case "$3" in
   ps) exit 0 ;;
-  image) echo '`+testImageDigest+`' ;;
+  image) echo '[{"Id":"`+testImageDigest+`"}]' ;;
   *) exit 1 ;;
 esac`)
 	d := New()
@@ -49,7 +49,7 @@ esac`)
 		t.Fatalf("ImageExists=%v,%v", present, err)
 	}
 	data, _ := os.ReadFile(log)
-	if string(data) != "-n gpuworks ps\n-n gpuworks image inspect --mode=native --format {{.ImageConfigDesc.Digest}} img:test\n" {
+	if string(data) != "-n gpuworks ps\n-n gpuworks image inspect img:test\n" {
 		t.Fatalf("unexpected namespace or command: %s", data)
 	}
 }

@@ -19,7 +19,6 @@ import (
 	"log/slog"
 	"os"
 	"os/exec"
-	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -37,6 +36,9 @@ const Namespace = "gpuworks"
 // Driver runs containers via `nerdctl -n <namespace>`.
 type Driver struct {
 	ns string
+	// Only the standalone driver launches workloads itself. A delegated
+	// image store cannot substitute a digest in another launcher.
+	runsContainers bool
 	// authDir is where a pull's private registry login is written; "" is the
 	// system temp directory.
 	authDir string
@@ -46,11 +48,11 @@ type Driver struct {
 }
 
 // New returns a nerdctl driver pinned to the GPUWorks namespace.
-func New() *Driver { return &Driver{ns: Namespace} }
+func New() *Driver { return &Driver{ns: Namespace, runsContainers: true} }
 
 // NewInNamespace returns a driver pinned to another containerd namespace.
-// The Kubernetes runtime uses it for kubelet's "k8s.io" namespace, where the
-// images its pods run from must live. Local imports also inspect their source here.
+// The Kubernetes runtime and local imports use this as an image store.
+// Only the original reference is usable by an external launcher.
 func NewInNamespace(ns string) *Driver { return &Driver{ns: ns} }
 
 // WithAuthDir makes pulls write their private registry login under dir
@@ -86,46 +88,15 @@ func (d *Driver) Detect(ctx context.Context) (bool, error) {
 
 // ImageExists reports whether the image is present locally.
 func (d *Driver) ImageExists(ctx context.Context, image string) (bool, error) {
-	// Docker-compatible inspect can panic on a missing history timestamp.
-	// Use native output only for tags: for repo@digest nerdctl 2.x also
-	// returns images with that digest under unrelated repository names.
-	tagged := runtime.ValidLocalImageRef(image) && !runtime.ValidImageDigest(image)
-	args := []string{"-n", d.ns, "image", "inspect"}
-	if tagged {
-		args = append(args, "--mode=native", "--format", "{{.ImageConfigDesc.Digest}}")
-	}
-	args = append(args, image)
-	slog.Debug("runtime command", "runtime", "nerdctl", "args", commandlog.Argv(args))
-	var stderr strings.Builder
-	cmd := exec.CommandContext(ctx, "nerdctl", args...)
-	cmd.Stderr = &stderr
-	out, err := cmd.Output()
+	out, stderr, err := d.imageInspectOutput(ctx, image)
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
 	if err != nil {
-		detail := strings.TrimSpace(string(out) + "\n" + stderr.String())
-		if cliNoSuchImage(detail) {
-			return false, nil
-		}
-		return false, fmt.Errorf("nerdctl image inspect: %w: %s", err, detail)
+		return d.checkImageFailure(ctx, image, string(out), stderr, err)
 	}
-	if !tagged {
-		return true, nil
-	}
-	// Native inspect can print one digest per alias, or exit successfully
-	// with no output for a missing tag. A failed inspection can log only to stderr.
-	digests := splitOutputLines(string(out))
-	if len(digests) == 0 {
-		if detail := strings.TrimSpace(stderr.String()); detail != "" {
-			return false, fmt.Errorf("nerdctl image inspect: %s", detail)
-		}
-		return false, nil
-	}
-	for _, digest := range digests {
-		if !runtime.ValidImageDigest(digest) {
-			return false, errors.New("nerdctl image inspect returned an invalid config digest")
-		}
+	if stderr != "" && !cliImageHasID(out) {
+		return false, fmt.Errorf("nerdctl image inspect returned no image ID: %s", tailOutput(stderr, 400))
 	}
 	return true, nil
 }
@@ -383,14 +354,7 @@ func (d *Driver) RunningContainers(ctx context.Context) ([]string, error) {
 // runtime.DefaultRunTimeout fails the launch; its container is removed once the
 // CLI returns (see runtime.RunDetached).
 func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, error) {
-	_, target, err := d.inspectImage(ctx, spec.Image)
-	if err != nil {
-		// Observation is optional; a failed read must not prevent nerdctl from
-		// following its normal image lookup/pull and launch behavior.
-		slog.Warn("cannot record container image identity", "runtime", "nerdctl", "image", spec.Image, "err", err)
-	} else {
-		spec.DockerArgs = append(slices.Clone(spec.DockerArgs), "--label", imageTargetLabel+"="+target)
-	}
+	spec = d.prepareRunImage(ctx, spec)
 	return runtime.RunDetached(ctx, runtime.DetachedRun{
 		CLI: "nerdctl", Args: d.buildRunArgs(spec), Name: spec.Name, Remove: d.Remove,
 		Timeout: runTimeout, AbandonGrace: abandonGrace,
