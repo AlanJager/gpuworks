@@ -1227,7 +1227,6 @@ specs:
   image: gpuworks/aldrise-qwen4-spark:c8e2537f-r1
   image_sources:
   - docker.io/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
-  - quay.io/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
   - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
   weights:
     quantization: nvfp4
