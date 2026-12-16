@@ -86,18 +86,48 @@ func (d *Driver) Detect(ctx context.Context) (bool, error) {
 
 // ImageExists reports whether the image is present locally.
 func (d *Driver) ImageExists(ctx context.Context, image string) (bool, error) {
-	slog.Debug("runtime command", "runtime", "nerdctl", "args", commandlog.Argv([]string{"-n", d.ns, "image", "inspect", image}))
-	out, err := exec.CommandContext(ctx, "nerdctl", "-n", d.ns, "image", "inspect", image).CombinedOutput()
+	// Docker-compatible inspect can panic on a missing history timestamp.
+	// Use native output only for tags: for repo@digest nerdctl 2.x also
+	// returns images with that digest under unrelated repository names.
+	tagged := runtime.ValidLocalImageRef(image) && !runtime.ValidImageDigest(image)
+	args := []string{"-n", d.ns, "image", "inspect"}
+	if tagged {
+		args = append(args, "--mode=native", "--format", "{{.ImageConfigDesc.Digest}}")
+	}
+	args = append(args, image)
+	slog.Debug("runtime command", "runtime", "nerdctl", "args", commandlog.Argv(args))
+	var stderr strings.Builder
+	cmd := exec.CommandContext(ctx, "nerdctl", args...)
+	cmd.Stderr = &stderr
+	out, err := cmd.Output()
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	if err == nil {
+	if err != nil {
+		detail := strings.TrimSpace(string(out) + "\n" + stderr.String())
+		if cliNoSuchImage(detail) {
+			return false, nil
+		}
+		return false, fmt.Errorf("nerdctl image inspect: %w: %s", err, detail)
+	}
+	if !tagged {
 		return true, nil
 	}
-	if cliNoSuchImage(string(out)) {
+	// Native inspect can print one digest per alias, or exit successfully
+	// with no output for a missing tag. A failed inspection can log only to stderr.
+	digests := splitOutputLines(string(out))
+	if len(digests) == 0 {
+		if detail := strings.TrimSpace(stderr.String()); detail != "" {
+			return false, fmt.Errorf("nerdctl image inspect: %s", detail)
+		}
 		return false, nil
 	}
-	return false, fmt.Errorf("nerdctl image inspect: %w: %s", err, strings.TrimSpace(string(out)))
+	for _, digest := range digests {
+		if !runtime.ValidImageDigest(digest) {
+			return false, errors.New("nerdctl image inspect returned an invalid config digest")
+		}
+	}
+	return true, nil
 }
 
 // RemoveImage deletes a local image in the gpuworks namespace. containerd
