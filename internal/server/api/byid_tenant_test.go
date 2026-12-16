@@ -31,6 +31,7 @@ type byIDRoute struct {
 var byIDRoutes = []byIDRoute{
 	{"GET /deployments/{id}", func(h *apiHandlers) http.HandlerFunc { return h.getDeployment }, ""},
 	{"GET /deployments/{id}/draft", func(h *apiHandlers) http.HandlerFunc { return h.getDeploymentDraft }, ""},
+	{"GET /deployments/{id}/example", func(h *apiHandlers) http.HandlerFunc { return h.getDeploymentExample }, ""},
 	{"GET /deployments/{id}/candidates", func(h *apiHandlers) http.HandlerFunc { return h.deploymentCandidates }, ""},
 	{"GET /deployments/{id}/schedule", func(h *apiHandlers) http.HandlerFunc { return h.listSchedule }, ""},
 	{"GET /instances/{uuid}", func(h *apiHandlers) http.HandlerFunc { return h.getInstance }, ""},
@@ -146,6 +147,17 @@ func TestTenantByIDRoutesAnswerAnotherTenantsDeploymentAsMissing(t *testing.T) {
 	}
 	for _, inst := range []*store.Instance{{UUID: "mine-on-node", DeploymentID: mine.ID, NodeID: node.ID, State: "running"}, {UUID: "theirs-on-node", DeploymentID: theirs.ID, NodeID: node.ID, State: "running"}} {
 		if _, err := st.CreateInstance(inst); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A model that declares an operation, so each deployment's own request
+	// example answers 200.
+	model, err := st.UpsertModel(&store.Model{Source: "huggingface", SourceID: "org/byid", Revision: "main", Name: "byid", Operations: `[{"type":"openai.chat"}]`})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, dep := range []*store.Deployment{mine, theirs} {
+		if err := st.DB().Model(&store.Deployment{}).Where("id = ?", dep.ID).Update("model_id", model.ID).Error; err != nil {
 			t.Fatal(err)
 		}
 	}
