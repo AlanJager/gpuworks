@@ -15,6 +15,18 @@ The pull settings are in the “Image & model sources” group of **Settings**: 
 | Control which nodes automatically copy from each other and limit copy rates | Sync between nodes → [Sync groups](#同步组) |
 | Authenticate to private images or gated models | Online pulls → [Credentials](#凭据) |
 
+```mermaid
+flowchart LR
+    Need["Deployment needs model / image"] --> Local{"Complete copy in local\nor readable shared storage?"}
+    Local -->|Yes| Ready["Use directly"]
+    Local -->|No| Sync{"Online peer in same\nsync group holds copy?"}
+    Sync -->|Yes| Peer["Peer-to-peer sync\n(direct preferred for images)"]
+    Sync -->|No / Failed| Rules["Combine matching source rules by label\n(alternative addresses first)"]
+    Rules --> Upstream{"Every matching rule\nallows upstream?"}
+    Upstream -->|Yes| Fallback["Append template / catalog / upstream\n(parallel probe + 30-min cooldown)"]
+    Upstream -->|No| OnlyAlt["Try alternatives only\n(none left -> WEIGHTS_FETCH_FORBIDDEN)"]
+```
+
 When a deployment starts, scales out, or is rebuilt, it first uses complete copies in local or readable shared storage, then tries copying from nodes in the same group, and finally pulls or downloads according to the rules. **Download to…** on the Models page explicitly downloads from the model's registered source. To manually use an existing copy, choose **Copy to…**; see [Download and Sync Models](download-and-sync-models.md). Changing rules does not replace existing files.
 
 ## Behavior Without Configuration
@@ -35,6 +47,11 @@ Reachability and latency probes do not guarantee actual download speed. Use down
 - A pull message of `Progress output not understood, stall check off: …` means that the runtime output format is not recognized. Stall checks are disabled for this pull, and only the total time limit applies. The agent log retains the raw line.
 
 ## Source Rules
+
+![Online pulls source rules page](../assets/screenshots/en/pull-settings.png)
+
+> [!TIP]
+> **Non-invasive rewrites**: Source rules apply only to pulls initiated by the platform and **never modify `daemon.json` or containerd `hosts.toml`**. After pulling from an alternative registry, the agent retags the image back to its original reference automatically.
 
 1. Open **Settings → Online pulls → Source rules** and add a rule. A **Match** without a protocol is an image registry or image prefix. A match with `http://` or `https://` is a model site. Fill in the fields according to the corresponding table below.
 2. Select **Applies to nodes** and enter alternative addresses in order. Turn off **Allow upstream** if connections to the original site are not allowed. For model rules, also decide whether to enable **Used by the management node for model metadata**.
@@ -313,11 +330,11 @@ Behavior changes:
 - Models with directory URL sources previously connected directly without a proxy. They now download through the node proxy. Add internal file servers to `no_proxy`; otherwise, requests are sent through the proxy.
 - Model downloads previously retried the same address up to 16 times. They now switch addresses as described above when candidates remain; only the last address retains the 16-attempt limit.
 
-<!-- translation-source-sha256: ddbe38a469bc618c05ab2030ee90676d707642ae0fdda2cbe8cf7068500306e4 # Configure Image and Model Pulls: Source Rules, Proxies, Sync Groups, and Credentials -->
+<!-- translation-source-sha256: 4d380c0902247dbe85daea81d2d9658c9dfe253a7ebc55b5264e93ae90d7aba8 # Configure Image and Model Pulls: Source Rules, Proxies, Sync Groups, and Credentials -->
 
 <!-- translation-source-sha256: a026840d9ebadd62f96e0e996a0a996dbf9d22701282bbcf2c29bf6e39fdfa92 ## Behavior Without Configuration -->
 
-<!-- translation-source-sha256: d2408ba5c65f27f96a6182a9b2720cd9ccca35e56ec8d687d7740562d9c86698 ## Source Rules -->
+<!-- translation-source-sha256: 00d792ec969de5ba40b88563403c6e36e47ab8038847c13aea30b5ed0e11b077 ## Source Rules -->
 
 <!-- translation-source-sha256: 29fe09cad805358fe6694f3bfc90ba4a4811da6b304fbf2325ae632f3868c7a9 ### Image Rules -->
 
@@ -348,5 +365,7 @@ Behavior changes:
 <!-- translation-source-sha256: 1f5c4f11670d97521e84e7f5ba4e5d78fe0c4e2a5a41a3330484f830d7be18ff ## Estimates on the Deployment Page -->
 
 <!-- translation-source-sha256: 1eb299016a9a845b16895f992ee3c13f589a482cffd24853650a5cf1b6f69c94 ## Upgrade from Earlier Versions -->
+
+<!-- translation-localized-code-block: 1eb737e513b0e6469a162401ece44cf4c6b955834b0ded1e47cf9e451843a260 fab08a654e31dec1447f5a7301f822d5fcbe888a6bd1f9a3307fab9d7bee6569 -->
 
 <!-- translation-localized-code-block: cc414d43679c3ca4bb839fd237cd475e74be2c5c6d42c27abdf2bcf1101fe4e9 787bbac38ac38f3870567bcb2222c08d8463c6a1a327f386fb37b2909cf8c6fd Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->

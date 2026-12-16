@@ -146,6 +146,22 @@ flowchart LR
   | `material_probe_rejected`, `material_startup_rejected`, `material_check_rejected`, `material_pass_rejected` | A check of the trust-root key files ended on a negative finding: the probe of the published manifest, the first copy after start, the periodic check of the installed files, a copy pass |
   | `other` | A cause this table does not name |
 - **A short storage stall**:
+
+```mermaid
+stateDiagram-v2
+    [*] --> Serving: Membership & key-file proof valid
+    Serving --> Grace: Proof expires without negative verdict (storage stall)
+    note right of Grace
+        Keeps agent sessions & data lanes alive
+        New requests / readyz return 503 proof_expired
+        Window: standard 15s / slow-storage 29s
+    end note
+    Grace --> Serving: Renewal succeeds inside window (no reassembly)
+    Grace --> Withdrawn: Window expires / negative verdict / stop (5s drain -> 503)
+    Serving --> Withdrawn: Key-file mismatch / revoked (503 member_revoked)
+    Withdrawn --> Serving: Reassembles and passes proof once healthy
+```
+
   - **Proof renewal grace**: a member admits requests on its last confirmed membership, renewed in the background every few seconds so individual requests never wait on it. While renewals get no answer (storage stall, timeout, no database leader), the member keeps admitting requests as long as at least half of the other members still answer it, closing only after 4 proof windows (`standard` 60 s, `slow-storage` 116 s) since the last successful confirmation; a member cut off from peers closes after one window (15 s or 29 s; [ADR 0109](../adr/0109-member-serving-state.md) decision 11).
   - **Key-file synchronization and publication**: a copy pass that times out, sees no leader, or lacks a majority of peer answers does not close the member; only files that mismatch verified content, are missing, or cannot be read do. When a command rewrites a stopped member's key files (such as `gpuworks cluster-storage-tier --set` rewriting `cluster-enrollment/config.json`), the first check after restart closes on that negative finding, the same pass republishes (closing any proof made against the old publication on commit), and the next proof reopens business. Key files come in two tiers ([ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md)). The trust roots (the master key, member identities, the SSH host key pins and the agent overrides) are listed in their source's published manifest, and among key files only a negative finding about them closes a member: receiving new files, installing newly published files, or publishing a new manifest never closes it (new bytes are written beside confirmed ones without replacing them), and the other members' next proof checks the new publication.
   - **Data-tier files**: the data-tier files (offline images, catalog packages, benchmark tokenizers and request details, model logos and batch files) are not in any manifest and never close a member: on every full sync each member derives the files it should hold from the rows in the database and fetches the ones it lacks, by digest, from a member that holds them; a file it cannot get fails only the request that uses it and is tried again on the next pass. A file no row names any longer is removed once two derivations in a row did not want it and it was written more than one full sync interval ago.
@@ -208,6 +224,18 @@ These are limits of this release.
 ## Member Certificates
 
 Every connection between members is mutual TLS: replication between the database helpers, the server's connections to its database, the member channel, and the member routes on the enrollment listener. Each new connection checks the other side's member certificate against the current time, and an expired certificate does not get in. The decision is [ADR 0119](../adr/0119-member-certificate-renewal.md).
+
+```mermaid
+flowchart LR
+    Issued["Issued / Renewed\n365-day lifetime"] --> Renew["< 122 days left\nAuto-renew via leader"]
+    Renew --> Hot["Server hot-reloads cert\n(new connections use it)"]
+    Hot --> Restart["Rolling-restart each member before old cert expires\n(so database helper loads new cert)"]
+    Restart --> Backup["Take a fresh cluster backup"]
+    Renew -.->|Stopped past expiry| Expired["Expired: cannot renew\nRemove member and rejoin"]
+```
+
+> [!IMPORTANT]
+> **Restart each member once after renewal and refresh your backup**: The database helper currently reads its certificate only at startup. When you see `database process presents an earlier member certificate`, restart members one at a time before the old certificate expires (wait until three voters are active and ready before restarting the next), then take a new cluster backup.
 
 - **Lifetime**: every member certificate lasts 365 days, whether the first node issued it at initialization, a member got it on joining, or it was renewed.
 - **Renewal**: once less than 122 days (a third of a lifetime) are left, a member asks the database leader to renew its certificate, authenticating with the current one. The new certificate is for the same key and the same addresses and runs for a full 365 days again. The new certificate is written to `<data directory>/cluster-enrollment/server.pem` and to the database's own two copies. The server's own connections take it without a restart: connections opened afterwards present it, and connections already open are not affected.
@@ -317,6 +345,12 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 
 ## Storage Stall Warning
 
+> [!TIP]
+> **Warning threshold and action cheat sheet**: A warning fires when a member's log write or main-loop lag exceeds `election timeout ÷ 1.25` in 3 of the last 15 minutes (advisory only—does not affect readyz or auto-change tiers).
+> - `CLUSTER_STALLS_EXCEED_TIER`: Follow the suggested rolling tier step with `gpuworks cluster-storage-tier --set`, or stop all members and switch in one step via `--offline`.
+> - `CLUSTER_STALLS_TIER_RECORDED`: A slower tier is already recorded; restart the member to apply it.
+> - `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER`: Stalls exceed the 2.4 s ceiling; move to faster storage or reduce host I/O contention.
+
 A member judges from its own `health` role records whether its storage keeps up with the tier ([ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)). The database helper writes that minute's `health` when a log write reaches four fifths of the election timeout, the main loop runs a quarter of it late, or `ack_gap`/`leader_gap` reaches half of it (and once when this member steps down or starts or retries an election, with what it measured before); the server reads every one (including those past the 240-a-minute limit that are not logged) and takes this member's own two measures, the log write `log_write_max_ms` and the main loop's lateness `loop_late_max_ms`. When the larger is longer than the election timeout ÷ 1.25 (600 milliseconds on `slow-storage`), the minute is over. `ack_gap` and `leader_gap` measure the other members and do not count. The helper's log-write threshold is the server's threshold, so the server sees every minute whose log write passes it.
 
 - With 3 minutes over in the last 15 the warning stands and the server logs one `WARN` line, `cluster database storage stalls past the storage tier`; it clears only after 15 minutes in a row with none, with one `INFO` line, `cluster database storage stalls cleared`. The window is in the server's memory and a server restart empties it; a database process restarted in place keeps it.
@@ -410,17 +444,17 @@ Current limits:
 
 <!-- translation-source-sha256: dca923bc3b28c21e5a06bd2cab3e7862342b2661b154368a905a65d66aa7d562 ## Composition -->
 
-<!-- translation-source-sha256: 8a0cc52df5fecf148e34c403718f751521fc90c09c916f04c76b2d93b3a713ff ## Behaviour on Failure -->
+<!-- translation-source-sha256: 34b66dc8ce5f801bc0dae62a392ec7f661cfeac96a523152b3cd07378340286a ## Behaviour on Failure -->
 
 <!-- translation-source-sha256: a158546086ca05dc2c8e1f12b0e2b76c02cb78dc52f1e01ef6d1c2ceb6aa255d ## Limits -->
 
-<!-- translation-source-sha256: 0822decb8c28ee3fca203345bde9569febe4070a743d05f4d4403b5aaf0c0963 ## Member Certificates -->
+<!-- translation-source-sha256: d22c5062311f9aff26d4d9ba61b6f352beb625b6ff859e39dfe7b58c51ae9b1f ## Member Certificates -->
 
 <!-- translation-source-sha256: 3cfda84db05cd2c0215c81416e7d61d35166b3332fb767918d60b04ac49749fa ## Storage Tiers -->
 
 <!-- translation-source-sha256: 2cb66eb0338530514f2e8ca962bba586bc92bd664732b8d2e9d61eae611e49d2 ## Why the Database Leader Changed: Role Records -->
 
-<!-- translation-source-sha256: 1b37c47964aa8550027148da955a8398110b387f8ecf30113ad2ad6e1072e630 ## Storage Stall Warning -->
+<!-- translation-source-sha256: 5dd1aa12ac31d227bad04c31ff6e010584ed5ef83a8e9af780c4633cc6f5ca79 ## Storage Stall Warning -->
 
 <!-- translation-source-sha256: 10f3474db74a7f3807c7e38dfc2d98e707e3c568c15e163ddb49cf21e7ca4c60 ## Has a Member Caught Up: Raft Progress -->
 
@@ -429,5 +463,9 @@ Current limits:
 <!-- translation-source-sha256: afb464c5d2712efb1167a88c368a0870ec9f266068017acef2032a7154359087 ## Upgrading the Cluster's Schema -->
 
 <!-- translation-localized-code-block: 050f5168691e2c8ac1e090db5a1f37e1fc7eb0048899ba471b5f767016412275 b7879e22fb1e82920b4de9ee936bcb1f64d69b434a6a59ce3cedfe75ba239a31 -->
+
+<!-- translation-localized-code-block: b1cbc9573a7a57f4dd1b35d73586b2b4824237eba2b9c05de8742d810e8db231 ae26679717b8cae4e8b2cad91a84aa9ed01ac2f840243981b6000c8c52015cc4 -->
+
+<!-- translation-localized-code-block: ea25c90ace58890c30c336f3ffad37bb692d91ef1efe47f9fe666f9ab1fac13c 0c6797e07d3af0fc891099ee81045fd1a303e2a9772a92d52a33ad98fe8759e2 -->
 
 <!-- translation-localized-code-block: b47d2648d796f6969f185112ae68b31d1b1d8b9eb7b693c8e0751db11e209020 e7a4d1761b0df569a7f860bc88dc26e79c600cc8325a0437fb592290f6ff3ec9 -->

@@ -4,6 +4,17 @@ server 的 `/v1/*` 默认要求 API key 鉴权，规则见下文[认证](#认证
 
 ## 认证
 
+```mermaid
+flowchart LR
+    Req["推理请求\n/v1/* 或 /serve/<服务名>/*"] --> Auth{"鉴权与状态校验\n(gw-... / 租户 / 范围)"}
+    Auth -->|无效或缺失 key| E401["401 INVALID_API_KEY"]
+    Auth -->|账号或租户停用| E403["403 USER / TENANT_DISABLED"]
+    Auth -->|通过| Route["路由表选副本\n(least_request / prefix_affinity / failover)"]
+    Route -->|副本休眠中| Wake["触发自动唤醒（可重试 503）"]
+    Route -->|副本就绪| Tunnel["经 Agent 数据通道隧道转发至引擎端口"]
+    Tunnel -->|连接级失败且可重放| Route
+```
+
 `/v1` 默认要求 API key：请求不带 `Authorization: Bearer <key>`，或带的 key 不存在、已吊销，都返回 401。
 
 唯一例外由管理员显式打开，开关是安全设置里的 `inference_open_access`（默认 `false`），在控制台**设置 → 网络与安全 → 安全**的「安全」卡片里改，也可以用 `PATCH /api/v1/security/settings` 修改，见 [REST API 全量路由](api.md#settings--network-presets)。
@@ -65,6 +76,41 @@ key 本身有效、但它所属的账号已被停用时，返回 403 而不是 4
 | 路由不接受该方法 | 405，带 `Allow` 头 | `METHOD_NOT_ALLOWED` |
 
 `/serve/` 与 `/v1` 一样属于网关功能：按功能分开监听时，它只在网关地址上应答（见[配置](configuration.md)的 `listen.gateway`）。
+
+```bash {tab="curl" group="gateway-sdk" value="curl"}
+curl -sS "http://192.0.2.10:8800/v1/chat/completions" \
+  -H "Authorization: Bearer $GPUWORKS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen3","messages":[{"role":"user","content":"Hello!"}]}'
+```
+
+```python {tab="Python (OpenAI SDK)" value="python"}
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://192.0.2.10:8800/v1",  # 或 http://192.0.2.10:8800/serve/qwen3/v1
+    api_key="gw-...",
+)
+resp = client.chat.completions.create(
+    model="qwen3",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(resp.choices[0].message.content)
+```
+
+```javascript {tab="Node.js (OpenAI SDK)" value="node"}
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://192.0.2.10:8800/v1", // 或 http://192.0.2.10:8800/serve/qwen3/v1
+  apiKey: "gw-...",
+});
+const resp = await client.chat.completions.create({
+  model: "qwen3",
+  messages: [{ role: "user", content: "Hello!" }],
+});
+console.log(resp.choices[0].message.content);
+```
 
 ## 副本选择与重试
 

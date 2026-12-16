@@ -71,6 +71,22 @@
 
 默认独立目录不变。既有控制面若直接装在 `/opt/gpuworks`，修复安装或执行实际升级时，将配置迁移到 `/opt/gpuworks/server-config/server.yaml`，并保留 `/opt/gpuworks/server.yaml` 指向它的受控相对链接。服务使用实际配置路径；二进制、PID、升级锁、备份和相对路径的工作目录仍属于原安装目录。
 
+```filetree {title="/opt/gpuworks/ 共享根目录迁移后的权限边界"}
+/opt/gpuworks/                                 # root:root 0755（清除 setgid，服务账户不可写）
+├── gpuworks                                   # root:root 0755（仅由 root 经私有暂存目录替换）
+├── server.yaml -> server-config/server.yaml   # 受控相对兼容链接
+├── .upgrade-staging/                          # 0700 仅升级执行者私有（升级后删除）
+├── server-config/                             # 归服务账户（存放 server.yaml，支持网页原子保存）
+│   └── server.yaml
+├── tmp/ / backups/ / data/ / logs/            # 归服务账户（保留既有数据与审计历史）
+└── gpuworks-agent*                            # 同机 agent 外来条目原样保留并记录审计
+```
+
+> [!WARNING]
+> **共享根目录下的关键运维限制**
+> - **控制台不支持一键升级**：装在 `/opt/gpuworks` 的控制面在控制台显示为 `shared_root`，须执行 `sudo /opt/gpuworks/gpuworks upgrade`。新安装请使用默认的独立目录 `/opt/gpuworks/server`。
+> - **清除 setgid 须写四位八进制**：手工修正权限时必须写 `sudo chmod 00755 /opt/gpuworks`（GNU `chmod 0755` 对目录会保留 `2755`）。
+
 共享根目录保持 root 所有且普通服务不可写；只把专用配置目录交给控制面服务，网页设置仍以临时文件加原子替换保存，不向服务开放 agent 的二进制、辅助库或缓存目录。迁移保留既有配置注释和未管理的键。任意链接、冲突的私有文件或悬空链接会被拒绝，不会当作迁移入口。
 
 旧版安装器曾把整个 `/opt/gpuworks` 交给服务账户（属主 `gpuworks:gpuworks`、`2775`）。以 root 或可用 `sudo` 执行修复安装或实际升级时，按以下规则收敛目录权限：
@@ -111,6 +127,11 @@ macOS 若将控制面自定义安装到这个共享根目录，清理配置前�
 
 授权组固定为平台保留组 `gpuworks`，不跟随自定义服务账户的普通主组；systemd 单元显式写入 `Group=gpuworks`，文件实际 GID 必须与该组匹配。旧默认服务安装可保留已有 `gpuworks` 运维组授权；其他未知安装按仅所有者策略处理。回滚到未包含此修复的旧版本后，旧代码可能再次放宽文件权限，应重新升级修复版本。 预检发现旧文件需要收紧、但当前操作员没有所有者权限时，会在停服前拒绝安装或升级；以文件所有者或 root 重试。提权写入仅用于经过校验的可信目录，目录校验失败时也应以所有者或 root 运行完整命令。
 
+> [!IMPORTANT]
+> **敏感文件与 POSIX ACL 边界**
+> - 平台保留组 `gpuworks` 的成员拥有 `0660` 敏感文件（数据库、`master.key`、备份包）的访问权，请仅将受信任的运维账号加入该组；macOS 与独立运行默认严格 `0600`。
+> - Linux 共享数据库目录及敏感目录链**不接受**扩展或默认 POSIX ACL（防止经文件替换或 sidecar 继承泄漏权限）。若预检报 ACL 错误，请先用 `getfacl` / `setfacl -b` 清理多余 ACL 后重试。
+
 Linux 的组授权会先清理敏感文件上的 POSIX 扩展 ACL。为避免额外授权通过文件替换或 sidecar 继承生效，共享数据库目录、提权写入的可信目录，以及安装收尾将授予组权限的敏感目录链，不接受扩展或默认 POSIX ACL；若错误指出 ACL，应先检查并清理不必要的 ACL，再重试。
 
 ## 凭证文件
@@ -119,6 +140,21 @@ Linux 的组授权会先清理敏感文件上的 POSIX 扩展 ACL。为避免额
 
 ```json
 {"user": "admin", "password": "...", "created_at": "2026-09-10T09:00:00Z"}
+```
+
+```mermaid
+flowchart LR
+    CheckDB{"gpuworks.db 已存在?"}
+    CheckDB -->|是| Skip["跳过密码解析\n改用 gpuworks reset-password"]
+    CheckDB -->|否| P1["1. --password 参数"]
+    P1 -->|未提供| P2["2. GPUWORKS_ADMIN_PASSWORD"]
+    P2 -->|未提供| P3["3. 交互提问 / initial-credentials"]
+    P3 -->|回车或非交互| P4["4. 自动随机生成"]
+    P1 -->|已提供| Save["首启建 admin 并写入\ninitial-credentials"]
+    P2 -->|已提供| Save
+    P3 -->|已提供| Save
+    P4 --> Save
+    Save --> Cleanup["修改密码后自动删除凭证文件"]
 ```
 
 install 时的密码优先级：

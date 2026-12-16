@@ -3,6 +3,25 @@
 `/api/v1` 下的接口都遵守本文的约定。新增或修改接口时照此执行，`make check-api-conventions`
 （`scripts/apiconv`）会对能从类型上读出来的部分做检查。逐个接口的说明见 [api.md](api.md)。
 
+```mermaid
+flowchart LR
+    subgraph Mgmt["管理控制面 API (/api/v1/*)"]
+        M1["Web 控制台会话 Cookie"]
+        M2["登录 JWT (/api/v1/auth/login)"]
+        M3["平台 API 令牌 gwp_...（按 read / recoverable / write 限权）"]
+        M1 --> MAPI["节点 / 存储 / 模型 / 部署 / 评测管理"]
+        M2 --> MAPI
+        M3 --> MAPI
+    end
+    subgraph Infer["OpenAI 兼容推理网关 (/v1/* 与 /serve/<名称>/*)"]
+        I1["推理服务令牌 gw-...（绑定租户 / 部署范围 / 优先级类）"]
+        I1 --> IAPI["Chat / Embeddings / Rerank / Batch / Tokenize"]
+    end
+```
+
+> [!WARNING]
+> **两套凭据不可混用**：管理面 JWT 与平台令牌（`gwp_...`）仅用于 `/api/v1/*`，不能调用 `/v1/*` 推理网关；推理令牌（`gw-...`）仅用于 `/v1/*` 与 `/serve/*`，不能调用管理 API。
+
 ## 示例：登录并查询推理服务列表
 
 GPUWorks 把推理服务的配置和运行实例归在“部署”下。查询部署列表使用 `GET /api/v1/deployments`，

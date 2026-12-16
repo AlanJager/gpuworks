@@ -146,6 +146,22 @@ flowchart LR
   | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 信任根档关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
   | `other` | 表中没有的原因 |
 - **存储短暂卡顿**：
+
+```mermaid
+stateDiagram-v2
+    [*] --> Serving: 成员资格与关键文件证明有效
+    Serving --> Grace: 证明到期且无否定结论（存储卡顿 / 暂未答复）
+    note right of Grace
+        保留 agent 会话与数据通道
+        新业务 / readyz 回 503 proof_expired
+        窗口: standard 15s / slow-storage 29s
+    end note
+    Grace --> Serving: 窗口内续期成功（免重新装配）
+    Grace --> Withdrawn: 窗口用完 / 否定结论 / 成员停止（5s 排空 -> 503）
+    Serving --> Withdrawn: 关键文件不一致 / 成员被撤销（503 member_revoked）
+    Withdrawn --> Serving: 问题消除后重新装配并证明通过
+```
+
   - **资格续期宽限**：成员凭最近一次确认过的成员资格接纳请求，后台每隔几秒续期，单个请求不等待它，所以几秒卡顿不会拒绝或拖慢请求。续期得不到答复（卡顿、超时、找不到 leader）时，只要至少一半其他成员仍回答本成员，就继续接纳请求，满 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒）仍未续上才关闭；与其他成员都断开的成员在一个窗口（15 秒、29 秒）用完时关闭（[ADR 0109](../adr/0109-member-serving-state.md) 决策 11）。
   - **关键文件同步与发布**：向其他成员同步关键文件时，超时、找不到 leader 或一时得不到多数应答不关闭成员；仅当文件与已校验内容不一致、缺失或读不出时才关闭。停机时被命令改写本成员关键文件（如 `gpuworks cluster-storage-tier --set` 改写 `cluster-enrollment/config.json`）后，重启首次检查会按否定结论关闭，同一轮同步随即重新发布（提交时再关闭一次旧发布上的确认），下一次资格确认后即重新开放。关键文件分两档（[ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md)）。信任根（主密钥、成员身份、SSH 主机密钥固定、agent 覆盖程序）列在来源发布的清单里，关键文件方面只有它们的否定结论关闭成员：接收新文件、装上新发布或发布新清单都不关闭（新字节写在已确认字节旁边，不替换），其他成员的下一次资格确认按新的发布核对。
   - **数据档文件**：数据档文件（离线镜像、目录包、评测分词器与请求明细、模型图标、批处理文件）不进清单，也从不关闭成员：每个成员每次完整同步时按数据库里的行推导自己应有的文件，缺的按摘要向持有它的成员取回，取不到时只有用到它的请求失败，下一轮再取；行不再引用的文件在连续两次推导都不需要、且写下已超过一个完整同步间隔后删除。
@@ -208,6 +224,18 @@ flowchart LR
 ## 成员证书
 
 成员之间的每一条连接都是双向 TLS：数据库辅助程序之间的复制、server 对数据库的连接、成员通道、注册监听器上的成员路由。每次建立连接都按当前时间校验对方的成员证书，过期的证书连不进来。依据见 [ADR 0119](../adr/0119-member-certificate-renewal.md)。
+
+```mermaid
+flowchart LR
+    Issued["签发 / 续期\n有效期 365 天"] --> Renew["剩余不足 122 天\n自动向 leader 申请续期"]
+    Renew --> Hot["server 连接热生效\n（新连接立即可用）"]
+    Hot --> Restart["在旧证书到期前逐台重启成员\n（让数据库辅助程序加载新证书）"]
+    Restart --> Backup["重启完成后重做一次集群备份"]
+    Renew -.->|停机错过到期时间| Expired["证书过期无法续期\n移除成员并重新加入"]
+```
+
+> [!IMPORTANT]
+> **续期后必须逐台重启成员并重做备份**：当前版本的数据库辅助程序只在启动时读取成员证书。收到 `database process presents an earlier member certificate` 日志后，请在旧证书到期前逐台重启成员（每次重启一台，待集群恢复三个投票成员并就绪后再重启下一台），全部完成后重新做一次集群备份。
 
 - **有效期**：每个成员证书都是 365 天，首节点初始化、加入、续期都一样。
 - **续期**：剩余不足 122 天（三分之一个有效期）时，成员用当前证书向数据库 leader 申请续期，换来的新证书用同一个密钥，覆盖同样的地址，有效期重新算满 365 天。新证书写进 `<数据目录>/cluster-enrollment/server.pem` 以及数据库自己的两份副本。server 自己的连接不重启就换上新证书，之后建立的连接出示它，已经建立的连接不受影响。
@@ -316,6 +344,12 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 ```
 
 ## 存储停顿告警
+
+> [!TIP]
+> **告警判定与处置速查**：单成员在最近 15 分钟内有 3 分钟的日志落盘或主循环延迟超过 `选举超时 ÷ 1.25` 即触发告警（纯提示，不自动换档、不影响 readyz）。
+> - `CLUSTER_STALLS_EXCEED_TIER`：按建议用 `gpuworks cluster-storage-tier --set` 逐台滚动升档，或停全群后 `--offline` 一步到位。
+> - `CLUSTER_STALLS_TIER_RECORDED`：更慢档位已记录，重启成员生效。
+> - `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER`：停顿超过 2.4 秒上限，须升级磁盘或降低主机 I/O 负载。
 
 成员用自己的 `health` 角色记录判断本成员的存储是否跟得上档位（[ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)）。数据库辅助程序在日志写达到选举超时的五分之四、主循环晚到达到选举超时的四分之一、或 `ack_gap`/`leader_gap` 达到选举超时的一半时写出那一分钟的 `health`（本成员卸任 leader 或发起、重试选举时也写一条，带此前测得的值）；server 读每一条（包括超过每分钟 240 条上限、没写进日志的），取本成员自己的两项：日志写 `log_write_max_ms` 与主循环晚到 `loop_late_max_ms`，较大的一项超过选举超时 ÷ 1.25（`slow-storage` 是 600 毫秒）时，这一分钟算作超过。`ack_gap` 与 `leader_gap` 量的是别的成员，不计入。日志写的写出门槛与 server 的门槛相同，所以日志写超过门槛的每一分钟 server 都能看到。
 

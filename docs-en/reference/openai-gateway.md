@@ -4,6 +4,17 @@ The server's `/v1/*` endpoints require API key authentication by default; see [A
 
 ## Authentication
 
+```mermaid
+flowchart LR
+    Req["Inference Request\n/v1/* or /serve/<name>/*"] --> Auth{"Auth & Scope Check\n(gw-... / tenant / scope)"}
+    Auth -->|Missing or invalid key| E401["401 INVALID_API_KEY"]
+    Auth -->|Account or tenant disabled| E403["403 USER / TENANT_DISABLED"]
+    Auth -->|Allowed| Route["Select Replica\n(least_request / prefix_affinity / failover)"]
+    Route -->|Replica sleeping| Wake["Trigger auto-wake (retryable 503)"]
+    Route -->|Replica ready| Tunnel["Forward via Agent Data-Lane Tunnel to Engine Port"]
+    Tunnel -->|Connection error & replayable| Route
+```
+
 `/v1` requires an API key by default: a request without `Authorization: Bearer <key>`, or with a key that does not exist or was revoked, returns 401.
 
 The only exception is an explicit administrator switch: the `inference_open_access` security setting (default `false`), changed in the **Security** card under **Settings → Network & security → Security** or with `PATCH /api/v1/security/settings`; see [Complete REST API Routes](api.md#settings--network-presets).
@@ -65,6 +76,41 @@ Errors on a deployment address:
 | The route does not take the method | 405, with an `Allow` header | `METHOD_NOT_ALLOWED` |
 
 Like `/v1`, `/serve/` belongs to the gateway function: with listeners split by function it answers only on gateway addresses (see `listen.gateway` in [Configuration](configuration.md)).
+
+```bash {tab="curl" group="gateway-sdk" value="curl"}
+curl -sS "http://192.0.2.10:8800/v1/chat/completions" \
+  -H "Authorization: Bearer $GPUWORKS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"model":"qwen3","messages":[{"role":"user","content":"Hello!"}]}'
+```
+
+```python {tab="Python (OpenAI SDK)" value="python"}
+from openai import OpenAI
+
+client = OpenAI(
+    base_url="http://192.0.2.10:8800/v1",  # or http://192.0.2.10:8800/serve/qwen3/v1
+    api_key="gw-...",
+)
+resp = client.chat.completions.create(
+    model="qwen3",
+    messages=[{"role": "user", "content": "Hello!"}],
+)
+print(resp.choices[0].message.content)
+```
+
+```javascript {tab="Node.js (OpenAI SDK)" value="node"}
+import OpenAI from "openai";
+
+const client = new OpenAI({
+  baseURL: "http://192.0.2.10:8800/v1", // or http://192.0.2.10:8800/serve/qwen3/v1
+  apiKey: "gw-...",
+});
+const resp = await client.chat.completions.create({
+  model: "qwen3",
+  messages: [{ role: "user", content: "Hello!" }],
+});
+console.log(resp.choices[0].message.content);
+```
 
 ## Replica Selection and Retries
 
@@ -353,11 +399,11 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 
 <!-- translation-source-sha256: 146ba1db59f6915d93d5c0497a63492d4efae6d2c61d64e6ba4f34e24120be14 # OpenAI-Compatible Gateway -->
 
-<!-- translation-source-sha256: 47d916c9c5e307e635e91f8e0ea83cc1c1241349f1e457300cda5bd9ded7d665 ## Authentication -->
+<!-- translation-source-sha256: 162f20514c5645c8ce77655b0d0dc66352d58e875b031d5e76ce9be4b9cbd9c8 ## Authentication -->
 
 <!-- translation-source-sha256: a1d82b3b7936c69bd6c58445fd026a45ceb02ea5bb4fbe603a7fae0e52496afd ## Supported Operations -->
 
-<!-- translation-source-sha256: 7d360d20cc2c41977168ed665ac80327f0285a9e24d2c66b9266cd75ccec3c21 ## Deployment Addresses -->
+<!-- translation-source-sha256: 20b10d03f8d3cc7a60fbfcb6cf6412c46fffe75b2f5af5487fc6311e5d8c12de ## Deployment Addresses -->
 
 <!-- translation-source-sha256: 7bf01655b1c8196029d9b3ac65802f9f07b54314ee15dfcd83cb02319629c518 ## Replica Selection and Retries -->
 
@@ -390,3 +436,9 @@ Streaming SSE and binary responses (such as WAV) are forwarded with their origin
 <!-- translation-source-sha256: 8ae89817b16c25868b3a33ebd10d60695c312cb82bf517b25aef2b73b85182c8 ## Playground -->
 
 <!-- translation-source-sha256: 8ade21c3da1486c8a89255b0e812f65871b6aaeb328136c4c782e9201198ed5a ## Differences and Troubleshooting -->
+
+<!-- translation-localized-code-block: 9deec0ee96f669584c94684a2ae3bd92abafdbe7526342fe0aeaab86c6294bf1 ed97be5fdf8935102c7972bfe7300e1fcc6ba018ecd886bfda777ecc33e68241 -->
+
+<!-- translation-localized-code-block: cc05ceb0cc5b27a3e1f15a141f1cb4d2a27ce9c9481f5e2a9efd5e376a622e74 847e822ebb4c18ef76afd856e3a9c890927c0cfa569f2f25c9802e614332a2da -->
+
+<!-- translation-localized-code-block: 799f1239052de7ce760ddc66454b3d187782ea673da3ecc55cf15a0f6a8b2335 5695f4da867b19f2c5a942c581a965ead3144efbe62b9d4391324fabfc63a938 -->
