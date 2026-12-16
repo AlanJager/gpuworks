@@ -43,7 +43,7 @@ func (s *Store) migrateInMemory() error {
 	// The replay is the migrations' result: like them, it runs before the
 	// tenant check of ADR 0094 decision 5 applies.
 	return uncheckedDB(s.db).Transaction(func(tx *gorm.DB) error {
-		return replayMigratedSchema(tx, stmts, time.Now())
+		return replayMigratedSchema(tx, stmts, time.Now().UTC())
 	})
 }
 
