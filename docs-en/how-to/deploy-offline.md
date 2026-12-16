@@ -222,7 +222,7 @@ For images, the equivalent is a source rule with “Allow upstream” disabled.
 
 On a computer with internet access, obtain the signed index `<channel>/index.json` for the Release or Nightly channel from your distribution source (such as `https://dl.gpuworks.ai`).
 
-**Inference templates** Check that `template_catalog.schema_version` in the index does not exceed the [package format version](../reference/inference-catalog-package.md) supported by the target GPUWorks installation. Download the `catalog/templates/<sha256>.tar.gz` archive at `template_catalog.path` from the same source. Verify it against `template_catalog.sha256` before transferring it to the offline system.
+**Inference templates** Download the `catalog/templates/<sha256>.tar.gz` archive at `template_catalog.path` from the same source. Verify it against `template_catalog.sha256` before transferring it to the offline system.
 
 Administrators can select **Upload package** under **Settings → Version and updates** to replace the built-in catalog while retaining user specs. For a model or spec exported separately by another cluster, choose **Import Templates → Local file** under Inference Templates.
 
@@ -274,7 +274,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 2b52ee21896a93065c94e0d039ec0f784fb9abc4ba4a9d37c828086bfd5e0aa9 ### Immediately Report Why an Image or Model Is Missing -->
 
-<!-- translation-source-sha256: f8b102b432b0347926535163d681bff741c8a9a32d2d4f9d724717ec62742c71 ### Update the Image Catalog and Inference Templates -->
+<!-- translation-source-sha256: 365e66ecf137a955b75dd261a3292f015323814249d76f1f9d91116aa76d7ad1 ### Update the Image Catalog and Inference Templates -->
 
 <!-- translation-source-sha256: a3a925dcbbad8133b709314d36a4cc3ba4a8464bfa8cd5a3e7664bc959ffb4d4 ## Offline Boundaries -->
 
