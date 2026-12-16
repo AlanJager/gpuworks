@@ -2,7 +2,7 @@
 
 This directory packages production-hardening fixes for Ali PPU (HGGC) SGLang
 0.5.23 runner images (verified on both `gpuworks-runner:hggc13.0-sglang0.5.23-r1`
-and `0.5.23+qwen4` / `ZW-M890P` images) together with zero-dependency,
+and `ZW-M890P` SGLang `0.5.23` images) together with zero-dependency,
 Python 3.6+ reproduction and 2K `c=8` functional/performance regression suites.
 
 ## 1. What the Bugs Actually Are
@@ -24,13 +24,14 @@ Python 3.6+ reproduction and 2K `c=8` functional/performance regression suites.
 
 ## 2. How We Fix It (`install_hggc_sglang_fixes.py` v4 — Live-Proven `V4-1` Default ON)
 
-- **Fix 1 (`engram.py`, ON by default):** Drops stale checkpoint page cache on rank 0 (auto-skipped when `MemAvailable >= 2.5× nbytes`), enforces host `MemAvailable` + cgroup v1/v2 headroom check before `ftruncate`/pre-fault, pre-faults `memfd` in 64 MiB chunks on rank 0, and sets `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto` (rank-consistent static `MemTotal`/cgroup check: serializes `cudaHostRegister` on tight-RAM hosts `< 4× nbytes` and auto-parallelizes on large-RAM hosts `>= 4× nbytes`, eliminating the 16-minute 8-rank serialization bottleneck on 2 TiB hosts while keeping `SGLANG_ENGRAM_SHMEM_SAFE_REGISTER=1` active).
-- **Fix 2 — Lossless Full-Vocabulary v4 (`V4-1`, ON by default, set `=0` to opt out, 0 Hardcoded Token Bans):**
-  - **Fix 2A (`deepseek_v4.py`):** `SGLANG_DSV4_SAFE_FINAL_NORM=1` (FP32 final RMSNorm) + `SGLANG_DSV4_SAFE_NORM_BCAST=1` (CP/DP-safe TP Rank-0 broadcast covering both `is_decode_or_idle()` and `is_target_verify()`).
+- **Fix 1 (`engram.py`, ON by default):** Accounts for reclaimable cgroup file cache (`inactive_file` on cgroup v2, `total_inactive_file` on cgroup v1, capped at cgroup limit), drops stale checkpoint page cache on rank 0 BEFORE the final OOM check (auto-skipped when `MemAvailable >= 2.5× nbytes`), coordinates rank-0 OOM/registration errors across the TP group to prevent `group.barrier()` deadlocks, pre-faults `memfd` in 64 MiB chunks on rank 0 when RAM is tight, and sets `SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto` (rank-consistent static `MemTotal`/cgroup check: serializes `cudaHostRegister` on tight-RAM hosts `< 4× nbytes` and auto-parallelizes on large-RAM hosts `>= 4× nbytes`).
+- **Fix 2 — Lossless Full-Vocabulary v4.1 (`V4-1`, ON by default, set `=0` to opt out, 0 Hardcoded Token Bans):**
+  - **Fix 2A (`deepseek_v4.py`):** `SGLANG_DSV4_SAFE_FINAL_NORM=1` (FP32 final RMSNorm) + decoupled opt-in `SGLANG_DSV4_SAFE_NORM_BCAST=0` (set `=1` to also broadcast at `self.norm` for non-CP/non-DP `DECODE`/`TARGET_VERIFY`).
   - **Fix 2B (`logits_processor.py`):**
-    - `SGLANG_LOGITS_SYNC_HIDDEN=1` (default ON): universal Rank-0 hidden-state broadcast right before `_compute_lm_head()` (after `layernorm_sp` / CP / DP gather — covers `DECODE`, DSPARK `TARGET_VERIFY`, `DRAFT_EXTEND_V2`, `EXTEND`).
+    - `SGLANG_LOGITS_SYNC_HIDDEN=1` (default ON, independent of `SGLANG_DSV4_SAFE_NORM_BCAST`): universal Rank-0 hidden-state broadcast right before `_compute_lm_head()` (after `layernorm_sp` / CP / DP gather — covers `DECODE`, DSPARK `TARGET_VERIFY`, `DRAFT_EXTEND_V2`, `EXTEND`).
     - `SGLANG_DISABLE_MULTIMEM_LOGITS_AG=1` (default ON): disables `MultimemAllGatherer(skip_entry_sync=True)` → standard PCCL `all_gather`.
     - `SGLANG_FORCE_FP32_LM_HEAD=0` (opt-in, fixed `use_mm_out_dtype=False` bypass — not needed with `V4-1`).
+    - `SGLANG_DEBUG_057_PROBE=0` (opt-in, rank-consistent collective cadence via `_debug_057_probe_count`).
     - `SGLANG_BANNED_TOKEN_IDS=""` (default empty — ZERO hardcoded token bans).
 
 ## 3. Functional & Performance Regression Verification
@@ -84,9 +85,8 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
    - **Regression suite (`test_long_context_oom_regression.py`):** Verified `3/3` PASS on `8× Ali ZW-M890P` (`400,008` tok `15.88 s / 25,182 tok/s`, `800,015` tok `66.52 s / 12,026 tok/s`, and full **`1,027,066` tok `99.41 s / 10,332 tok/s`** — 100% needle recall, `0` OOM).
 2. **Fix 4 & 4B — Load-Time `[32, 32]` FP8 Acceleration (`fp8.py` + `dspark_draft_model.py`, opt-in via `SGLANG_PPU_BLOCK32_MODE=channelwise|bf16`, default `""`):**
    - Official `DeepSeek-V4.1-Flash-1214` uses `[32, 32]` block-FP8 on 355 non-expert dense projections, which falls back to slow `BLOCK_SIZE_K=32` Triton GEMM on PPU.
-   - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for bit-exact lossless dequantization.)
+   - `SGLANG_PPU_BLOCK32_MODE=channelwise` (Track B winner) converts those 355 weights at load time to ZW-M890P tuned channelwise FP8 with zero extra VRAM (`20.6 GiB/GPU` free at `MEM_FRAC=0.76`) and dispatches DSpark `commit_kv_proj_fused` cleanly via `lin(main_x)`. (`bf16` mode is also available for bit-exact lossless dequantization, supporting both plain tensors and pre-quantized `(x_q, x_scale)` tuples as well as DSpark `commit_kv_proj_fused`.)
    - **Live `8× Ali ZW-M890P` Track B (`1214`) results:** `dial_c1` **`196.9 tok/s`** (`+18.5%` vs Track A), `dial_c16` **`1,489.9`**, `dial_c256` **`6,711.8` (Peak `16,915`)**, `long_209k` **`18,432 tok/s/card`** (`+49.1%` vs `1214` baseline), `gsp_c2048_o2048` **`24,641.5 sustained / 34,366 peak tok/s`** (`accept_len=4.98`), with `0/100` `repro_057`, `16/16` decimal/MCP, and `2/2` parallel tool calls.
-3. **High-Performance `8× Ali ZW-M890P` Seed Catalog Templates:** Added `fp8-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash`) and `fp4-sglang-ppu-m890p-dp8-dspark-1m` (`deepseek-v4.1-flash-1017`) pointing to `gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5`.
 
 ## 6. Live `8× Ali PPU-ZW810E` (`sm_80`, `DeepSeek-V4.1-Flash-1214`) No-Regression, Speedup & Cache Auto-Rebuild Verification
 

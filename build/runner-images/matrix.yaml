@@ -75,6 +75,8 @@
 #                 hcu_patches       vllm-hcu-apply-patches 在 PATH 上（海光）
 #                 ppu_pd            sglang 装了 PPU 同机 PD 补丁（hggc/ppu-pd），
 #                                   且 mooncake 在位
+#                 hggc_sglang_fixes HGGC/PPU SGLang 0.5.23 稳定性与性能补丁（hggc/sglang-fixes）
+#                                   及 28 个 ZW-M890P FP8 GEMM 配置均已在位
 #                 mooncake_load_errors  vLLM 的 MooncakeConnector 把拉取失败的块上报给调度器
 #                                   （patches/vllm_dtk/001），且 mooncake 在位
 #                 mooncake_hybrid   GDN/Mamba 混合模型的 vllm-mooncake PD 补丁在位
@@ -205,6 +207,16 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:2ec2bc0152d3bc0bf7ea4055b6bab3bf0a9cf87cf65ba18dae420bf00e0bd8e6
     platforms: [linux/amd64, linux/arm64]
   - id: hggc13.0-sglang0.5.23
+    revision: r1
+    backend: hggc
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3
+    platforms: [linux/amd64]
+    note: >-
+      HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x),
+      retained for existing PPU-ZW810E 1214 templates pinned to r1; superseded by r5.
+  - id: hggc13.0-sglang0.5.23
     revision: r5
     backend: hggc
     engine: sglang
@@ -213,7 +225,9 @@ items:
     base_note: HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x)
     args:
       SGLANG_VERSION: "0.5.23"
-    requires: [engine, overlays]
+      PPU_SDK_VERSION: "2.2.x"
+      DIFFUSION_LABEL: "none"
+    requires: [engine, overlays, hggc_sglang_fixes]
     note: >-
       T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化档（已于 8× PPU-ZW810E 与 8× ZW-M890P
       双架构 DeepSeek-V4.1-Flash-1214 / 1017 实测无回归并通过 TP/DP/EP 缓存自动重建验证）。内置 Engram

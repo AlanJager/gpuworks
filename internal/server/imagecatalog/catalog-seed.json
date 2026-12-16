@@ -1,7 +1,7 @@
 {
   "schema_version": 8,
-  "catalog_version": "2026-12-15.18fc5a3a",
-  "sha256": "39159eabd5370dea7d0324519fe1cff00ec6cfc7090b198b70291103f6992981",
+  "catalog_version": "2026-12-16.e9629295",
+  "sha256": "d86ccd3e8ffa3a39c70815bd52f9cf672510c7c11b8b247a299c11e64cc1252e",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -312,7 +312,20 @@
             "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5",
             "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r5"
           ],
-          "notes": "T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化档（已于 8× PPU-ZW810E 与 8× ZW-M890P 双架构 DeepSeek-V4.1-Flash-1214 / 1017 实测无回归并通过 TP/DP/EP 缓存自动重建验证）。内置 Engram shmem_alloc_page Host OOM 防护、大内存自适应并发注册（SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto）与多 DP posix_fadvise 锁竞争防护、v4 无损全词表 lm_head 同步（消除 TP=8 Rank-4 放大导致的 ¾/½/¼ 与 MCP 非数字故障， 覆盖 DSPARK TARGET_VERIFY）、1M 上下文稀疏预填充 deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → \u003c=768 MiB）、 1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型）， 以及 28 个按 device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。\nrequires: engine, overlays"
+          "notes": "T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化档（已于 8× PPU-ZW810E 与 8× ZW-M890P 双架构 DeepSeek-V4.1-Flash-1214 / 1017 实测无回归并通过 TP/DP/EP 缓存自动重建验证）。内置 Engram shmem_alloc_page Host OOM 防护、大内存自适应并发注册（SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto）与多 DP posix_fadvise 锁竞争防护、v4 无损全词表 lm_head 同步（消除 TP=8 Rank-4 放大导致的 ¾/½/¼ 与 MCP 非数字故障， 覆盖 DSPARK TARGET_VERIFY）、1M 上下文稀疏预填充 deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → \u003c=768 MiB）、 1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型）， 以及 28 个按 device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。\nrequires: engine, overlays, hggc_sglang_fixes"
+        },
+        {
+          "name": "hggc13.0-sglang0.5.23-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1",
+          "engine_version": "0.5.23",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
+          ],
+          "registry_digest": "sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3",
+          "auto_select": "manual",
+          "notes": "HGGC SGLang 0.5.23 r1 prebuilt base (commit ba98b34, CUDA 13.0 / PPU SDK 2.2.x), retained for existing PPU-ZW810E 1214 templates pinned to r1; superseded by r5."
         }
       ]
     },

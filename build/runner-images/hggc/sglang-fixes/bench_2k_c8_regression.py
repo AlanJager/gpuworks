@@ -115,73 +115,80 @@ def _validate_case(kind: str, obj: dict) -> dict:
     ctrl_chars = [hex(ord(c)) for c in full_text if ord(c) < 32 and c not in "\n\r\t"]
     empty_total = (out_tok == 0) or (not full_text.strip())
     empty_content = (not content.strip()) and (not tcs)
-    issue = None
+    issues = []
     if empty_total:
-        issue = "EMPTY_TOTAL"
+        issues.append("EMPTY_TOTAL")
     elif empty_content:
-        issue = f"EMPTY_CONTENT(reason_len={len(reasoning)},fin={finish_reason})"
-    elif ctrl_chars:
-        issue = f"CTRL_CHARS:{ctrl_chars[:4]}"
+        issues.append(f"EMPTY_CONTENT(reason_len={len(reasoning)},fin={finish_reason})")
+    if ctrl_chars:
+        issues.append(f"CTRL_CHARS:{ctrl_chars[:4]}")
+    if bad_chars:
+        issues.append(f"BAD_CHARS:{bad_chars}")
 
-    if kind == "decimal_csv":
-        # Check we got 16 rows with 6-decimal numbers and no non-digit corruption
-        data_lines = [ln.strip() for ln in content.splitlines() if re.match(r"^\d+,", ln.strip())]
-        dec6 = re.findall(r"\b0\.\d{6}\b", content)
-        if len(data_lines) < 16:
-            issue = f"short_csv_rows:{len(data_lines)}/16"
-        elif len(dec6) < 16:
-            issue = f"short_decimal_precision:{len(dec6)}/16"
-    elif kind == "mcp_numeric":
-        expected = {
-            "port": 8642,
-            "timeout_sec": 15,
-            "offset": 6,
-            "limit": 200,
-            "threshold": 96.4125,
-            "sample_rate": 0.0625,
-        }
-        parsed = None
-        if tcs:
-            raw = (tcs[0].get("function") or {}).get("arguments")
-            if isinstance(raw, dict):
-                parsed = raw
-            elif isinstance(raw, str):
-                try:
-                    parsed = json.loads(raw)
-                except Exception as e:
-                    issue = f"mcp_invalid_json:{e}"
-        else:
-            # Fallback: see if model emitted raw JSON object in content
-            m = re.search(r"\{[^{}]+\}", content)
-            if m:
-                try:
-                    parsed = json.loads(m.group(0))
-                    issue = "mcp_no_tool_call_used_content_json"
-                except Exception:
-                    issue = "mcp_no_tool_call"
+    if not empty_total and not empty_content:
+        if kind == "decimal_csv":
+            # Check we got 16 rows with 6-decimal numbers and no non-digit corruption
+            data_lines = [ln.strip() for ln in content.splitlines() if re.match(r"^\d+,", ln.strip())]
+            dec6 = re.findall(r"\b0\.\d{6}\b", content)
+            if len(data_lines) < 16:
+                issues.append(f"short_csv_rows:{len(data_lines)}/16")
+            elif len(dec6) < 16:
+                issues.append(f"short_decimal_precision:{len(dec6)}/16")
+        elif kind == "mcp_numeric":
+            expected = {
+                "port": 8642,
+                "timeout_sec": 15,
+                "offset": 6,
+                "limit": 200,
+                "threshold": 96.4125,
+                "sample_rate": 0.0625,
+            }
+            parsed = None
+            if tcs:
+                raw = (tcs[0].get("function") or {}).get("arguments")
+                if isinstance(raw, dict):
+                    parsed = raw
+                elif isinstance(raw, str):
+                    try:
+                        parsed = json.loads(raw)
+                    except Exception as e:
+                        issues.append(f"mcp_invalid_json:{e}")
+                else:
+                    issues.append("mcp_invalid_arguments_type")
             else:
-                issue = "mcp_no_tool_call"
+                # Fallback: see if model emitted raw JSON object in content
+                m = re.search(r"\{[^{}]+\}", content)
+                if m:
+                    try:
+                        parsed = json.loads(m.group(0))
+                        issues.append("mcp_no_tool_call_used_content_json")
+                    except Exception:
+                        issues.append("mcp_no_tool_call")
+                else:
+                    issues.append("mcp_no_tool_call")
 
-        if parsed is not None:
-            bad_fields = []
-            for k, v_exp in expected.items():
-                if k not in parsed:
-                    bad_fields.append(f"missing:{k}")
-                    continue
-                v = parsed[k]
-                if isinstance(v, bool) or not isinstance(v, (int, float)):
-                    bad_fields.append(f"non_numeric:{k}={v!r}")
-                elif abs(float(v) - float(v_exp)) > 1e-6:
-                    bad_fields.append(f"wrong_val:{k}={v!r}")
-            if bad_fields:
-                issue = (issue + ";" if issue else "") + ",".join(bad_fields)
-    else:
-        # digit_seq: should contain 100283, 87971, and 80 lines 101..180
-        seq_lines = re.findall(r"(?m)^\s*(1\d\d)\s*:\s*\1\.125\b", content)
-        if "100283" not in full_text or "87971" not in full_text:
-            issue = "wrong_arithmetic"
-        elif len(seq_lines) < 75:
-            issue = f"short_digit_seq:{len(seq_lines)}/80"
+            if parsed is not None:
+                bad_fields = []
+                for k, v_exp in expected.items():
+                    if k not in parsed:
+                        bad_fields.append(f"missing:{k}")
+                        continue
+                    v = parsed[k]
+                    if isinstance(v, bool) or not isinstance(v, (int, float)):
+                        bad_fields.append(f"non_numeric:{k}={v!r}")
+                    elif abs(float(v) - float(v_exp)) > 1e-6:
+                        bad_fields.append(f"wrong_val:{k}={v!r}")
+                if bad_fields:
+                    issues.append(",".join(bad_fields))
+        else:
+            # digit_seq: should contain 100283, 87971, and 80 lines 101..180
+            seq_lines = re.findall(r"(?m)^\s*(1\d\d)\s*:\s*\1\.125\b", content)
+            if "100283" not in full_text or "87971" not in full_text:
+                issues.append("wrong_arithmetic")
+            elif len(seq_lines) < 75:
+                issues.append(f"short_digit_seq:{len(seq_lines)}/80")
+
+    issue = ";".join(issues) if issues else None
 
     return {
         "kind": kind,
@@ -189,6 +196,7 @@ def _validate_case(kind: str, obj: dict) -> dict:
         "out_tok": out_tok,
         "finish_reason": finish_reason,
         "bad_chars": bad_chars,
+        "ctrl_chars": ctrl_chars,
         "empty_total": empty_total,
         "empty_content": empty_content,
         "issue": issue,
@@ -197,14 +205,21 @@ def _validate_case(kind: str, obj: dict) -> dict:
     }
 
 
-def main():
-    base_url = sys.argv[1].rstrip("/")
-    label = sys.argv[2] if len(sys.argv) > 2 else "RUN"
-    model = sys.argv[3] if len(sys.argv) > 3 else "DeepSeek-V4.1-Flash"
-    concurrency = int(sys.argv[4]) if len(sys.argv) > 4 else 8
-    num_reqs = int(sys.argv[5]) if len(sys.argv) > 5 else 24
+def main(argv=None) -> int:
+    args = sys.argv[1:] if argv is None else list(argv)
+    if not args:
+        print(
+            "usage: bench_2k_c8_regression.py <base_url> [label] [model] [concurrency] [num_reqs] [max_tokens]",
+            file=sys.stderr,
+        )
+        return 2
+    base_url = args[0].rstrip("/")
+    label = args[1] if len(args) > 1 else "RUN"
+    model = args[2] if len(args) > 2 else "DeepSeek-V4.1-Flash"
+    concurrency = int(args[3]) if len(args) > 3 else 8
+    num_reqs = int(args[4]) if len(args) > 4 else 24
     # Optional 6th arg: max_tokens (e.g. "386" or "none" for unspecified)
-    max_tokens_arg = sys.argv[6].strip().lower() if len(sys.argv) > 6 else "none"
+    max_tokens_arg = args[5].strip().lower() if len(args) > 5 else "none"
     max_tokens_opt = None if max_tokens_arg in ("none", "", "0") else int(max_tokens_arg)
 
     cases = _build_cases(num_reqs)
@@ -241,6 +256,7 @@ def main():
                 "out_tok": 0,
                 "finish_reason": "error",
                 "bad_chars": [],
+                "ctrl_chars": [],
                 "empty_total": True,
                 "empty_content": True,
                 "issue": f"http_err:{exc}",
@@ -263,10 +279,22 @@ def main():
     tot_out = sum(r["out_tok"] for r in ok)
     out_lens = [r["out_tok"] for r in ok] or [0]
     bad_hits = sum(1 for r in ok if r["bad_chars"])
+    ctrl_hits = sum(1 for r in ok if r.get("ctrl_chars"))
     empty_total_hits = sum(1 for r in ok if r.get("empty_total"))
     empty_content_hits = sum(1 for r in ok if r.get("empty_content"))
     issues = [r for r in ok if r["issue"]]
-    bad_rounds = sorted(set(r["round"] for r in results if r.get("err") or r.get("bad_chars") or r.get("empty_total") or r.get("empty_content")))
+    bad_rounds = sorted(
+        set(
+            r["round"]
+            for r in results
+            if r.get("err")
+            or r.get("bad_chars")
+            or r.get("ctrl_chars")
+            or r.get("empty_total")
+            or r.get("empty_content")
+            or r.get("issue")
+        )
+    )
     by_round = {}
     for rnd in sorted(set(r["round"] for r in results)):
         sub = [r for r in results if r["round"] == rnd]
@@ -276,6 +304,7 @@ def main():
             "empty_total": sum(1 for r in sub if r.get("empty_total")),
             "empty_content": sum(1 for r in sub if r.get("empty_content")),
             "bad_chars": sum(1 for r in sub if r.get("bad_chars")),
+            "ctrl_chars": sum(1 for r in sub if r.get("ctrl_chars")),
             "issues": sum(1 for r in sub if r.get("issue")),
         }
     by_kind = {}
@@ -288,13 +317,24 @@ def main():
             "issues": [r["issue"] for r in sub if r["issue"]],
         }
 
+    errors = len(results) - len(ok)
+    passed = (
+        errors == 0
+        and bad_hits == 0
+        and ctrl_hits == 0
+        and empty_total_hits == 0
+        and empty_content_hits == 0
+        and len(issues) == 0
+        and (num_reqs == 0 or len(ok) > 0)
+    )
     summary = {
         "label": label,
+        "verdict": "PASS" if passed else "FAIL",
         "concurrency": concurrency,
         "num_reqs": num_reqs,
         "max_tokens": max_tokens_opt,
         "ok": len(ok),
-        "errors": len(results) - len(ok),
+        "errors": errors,
         "wall_s": round(wall_s, 2),
         "avg_in_tok": round(tot_in / max(len(ok), 1), 1),
         "avg_out_tok": round(statistics.mean(out_lens), 1),
@@ -305,6 +345,7 @@ def main():
         "empty_total_hits": empty_total_hits,
         "empty_content_hits": empty_content_hits,
         "bad_char_hits": bad_hits,
+        "ctrl_char_hits": ctrl_hits,
         "first_bad_round": bad_rounds[0] if bad_rounds else None,
         "issue_count": len(issues),
         "by_round": by_round,
@@ -316,7 +357,8 @@ def main():
         print(f"--- SAMPLE ISSUES ({len(issues)}) ---", flush=True)
         for r in issues[:6]:
             print(f"  [{r['kind']}] out={r['out_tok']} fin={r['finish_reason']} issue={r['issue']} | {r['snippet']!r}", flush=True)
+    return 0 if passed else 1
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())
