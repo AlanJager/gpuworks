@@ -1,6 +1,6 @@
 # ADR 0153: The Access Address Is a Replicated Platform Setting, Saved Only After It Passes a Check; Agents and the Console Converge on It; Entry Health Checks Read Three Kinds of readyz Answer
 
-Date: 2026-12-09, revised the same day after review · Status: Proposed (product decisions made 2026-12-09: all eight questions taken as recommended; the plain-HTTP entry question raised in review was decided the same day as "migrate only agents already on plain HTTP", see item 9 of "Product decisions"). Amends [ADR 0025](0025-server-holds-no-external-address.md) decisions 1 and 2 and the second item of its "Consequences"; amends [ADR 0051](0051-agent-launch-configuration-file.md) decision 2; amends [ADR 0109](0109-member-serving-state.md) decision 4 (one more row in the path table), decision 10 (the reference entry's health check) and decision 14 (the 503 while business reads are unavailable carries a refusal code). The cluster distribution's entry tooling (rendering and installing keepalived, the console expansion) is in the 2026-12-09 amendment of ADR 0046 of the cluster distribution.
+Date: 2026-12-09, revised the same day after review · Status: Accepted (by the product owner on 2026-12-17; product decisions made 2026-12-09: all eight questions taken as recommended; the plain-HTTP entry question raised in review was decided the same day as "migrate only agents already on plain HTTP", see item 9 of "Product decisions"). Amends [ADR 0025](0025-server-holds-no-external-address.md) decisions 1 and 2 and the second item of its "Consequences"; amends [ADR 0051](0051-agent-launch-configuration-file.md) decision 2; amends [ADR 0109](0109-member-serving-state.md) decision 4 (one more row in the path table), decision 10 (the reference entry's health check) and decision 14 (the 503 while business reads are unavailable carries a refusal code). The cluster distribution's entry tooling (rendering and installing keepalived, the console expansion) is in the 2026-12-09 amendment of ADR 0046 of the cluster distribution.
 
 ## Background
 
@@ -291,7 +291,7 @@ After the review, the product owner decided one more item on 2026-12-09:
 
 9. A plain `http` access address: agents whose current address is already `http` migrate (the entry proof verified over the current session, the token last), and agents on `https` never move to `http`; native TLS on the member VIP entry is a follow-up with its own open-source ADR, tracked by GWKS-1000 (decisions 2 and 8, "Threat model"). Product decisions 4 and 7 therefore hold on the member VIP entry.
 
-<!-- translation-source-sha256: fb53750c6c921eb841e498bc12125ced6679a1348380f963f73aef01bd4f3b3b # ADR 0153: The Access Address Is a Replicated Platform Setting, Saved Only After It Passes a Check; Agents and the Console Converge on It; Entry Health Checks Read Three Kinds of readyz Answer -->
+<!-- translation-source-sha256: 259405eb5f84da3918738fdb636fea32b42642d622882992d862de1107b2c20e # ADR 0153: The Access Address Is a Replicated Platform Setting, Saved Only After It Passes a Check; Agents and the Console Converge on It; Entry Health Checks Read Three Kinds of readyz Answer -->
 
 <!-- translation-source-sha256: 7e725024b64dd4385cc4f17e41cea270b3a9334a6e6ce740312ec11c7ad15bc0 ## Background -->
 
