@@ -79,7 +79,7 @@ All additions below are strictly **additive, device-keyed, and `--allow-missing`
 
 ## 5. `r5` / `r6` Additions — 1M-Context Prefill OOM Fix & `1214/1215` Track B `[32, 32]` FP8 Acceleration
 
-> **Tag note:** `hggc13.0-sglang0.5.23-r5` was already published externally (`sha256:68d07007...`) from the earlier overlay build. Per the immutable-tag rule, the hardened `Dockerfile.sglang` build (modular installers, `hggc_sglang_fixes` `assert_requires.sh` gate, and `bf16` pre-quantized tuple + DSpark fixes) targets **`hggc13.0-sglang0.5.23-r6`**.
+> **Tag note:** `hggc13.0-sglang0.5.23-r5` was already published externally (`sha256:68d07007...`) from the earlier overlay build. Per the immutable-tag rule, the hardened `Dockerfile.sglang` build (modular installers, `hggc_sglang_fixes` `assert_requires.sh` gate, `ENTRYPOINT ["tini", "--"]`, and `bf16` pre-quantized tuple + DSpark fixes) targets **`hggc13.0-sglang0.5.23-r6`** (OCI build verified on `r1`, manifest digest `sha256:b02f861e8c213598da18c73fc989e568c63bd99cda3cd21187be591b9cb6ba5d`).
 
 1. **Fix 3 — 1M-Context Sparse Prefill OOM Protection (`deep_select.py`, ON by default):**
    - **Root cause:** `environ.py` defaults `SGLANG_SPARSE_INDEXER_MAX_LOGITS_MB=4096` (`4 GiB` BF16 tile), and PPU's `deep_select.py` `_fallback_fp32_scores` copied the entire tile to FP32 (`+8 GiB` = `12 GiB` peak scratch), triggering CUDA OOM at `~392K` prompt tokens under `--context-length 1048576` and `MEM_FRAC=0.80`.
