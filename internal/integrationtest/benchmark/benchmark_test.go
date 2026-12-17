@@ -70,6 +70,13 @@ func TestAgentBenchmarkMultiPointRunPersistsMetrics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var progress struct {
+		State      string `json:"state"`
+		StopReason string `json:"stop_reason"`
+	}
+	if json.Unmarshal([]byte(run.Progress), &progress) != nil || progress.State != "done" || progress.StopReason != "grid_exhausted" {
+		t.Fatalf("finished run progress=%s", run.Progress)
+	}
 	points, err := env.Store().InTenant(store.DefaultTenantID).ListBenchmarkPoints(created.ID)
 	if err != nil {
 		t.Fatal(err)
