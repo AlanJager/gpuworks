@@ -868,7 +868,7 @@ serve 之外打开主库的命令（`migrate`、`reset-password`、`plugin` 各�
 
 ## ADR 0112
 
-server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 先排空请求、撤出成员，最后自己停数据库辅助程序，剩下的进程在 server 退出后由 systemd 以 SIGKILL 清理；修复集群成员与单成员副本库每次正常停止都以 `exit 1` 告终、优雅关闭被跳过的问题；不改「辅助程序意外退出 → server 退出」的规则；`TimeoutStopSec` 仍为 30 s，业务代际的停止时限改为 10 s，时限内停不完的停止仍以非零退出；存量安装由升级自动处理：`cluster upgrade` 在每台停服之前写 `kill-mode.conf` drop-in，没有单元的成员先停 server，单机由 `install` 与 `upgrade` 重写的单元得到，第一个默认使用副本库的发行版本必须包含本 ADR；停辅助程序时记 `database node stopped`；单元测试从钉「没有 `KillMode`」改为钉 `KillMode=mixed`
+server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 server 发 SIGTERM，server 先排空请求、撤出成员，最后自己停数据库辅助程序，剩下的进程在 server 退出后由 systemd 以 SIGKILL 清理；修复集群成员与单成员副本库每次正常停止都以 `exit 1` 告终、优雅关闭被跳过的问题；不改「辅助程序意外退出 → server 退出」的规则；`TimeoutStopSec` 仍为 30 s，业务代际的停止时限改为 10 s（慢于 `slow-storage` 的档位，停止中取决于存储的时限按决策 10 随档位放大），时限内停不完的停止仍以非零退出；存量安装由升级自动处理：`cluster upgrade` 在每台停服之前写 `kill-mode.conf` drop-in，没有单元的成员先停 server，单机由 `install` 与 `upgrade` 重写的单元得到，第一个默认使用副本库的发行版本必须包含本 ADR；停辅助程序时记 `database node stopped`；单元测试从钉「没有 `KillMode`」改为钉 `KillMode=mixed`
 
 [决策原文](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
@@ -876,11 +876,11 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0113
 
-卸载认得产品自己写的 drop-in：写入方经 `selfinstall.DropInOwner` 声明写过的 drop-in 名，单机（`host-identity`、企业版 `license-host-identity`）与成员（`kill-mode`、`license-host-identity`）各一个集合，`WriteDropIn` 写入时就核对，不另做记录；内容只能用封闭的允许清单（`[Service]`、`ExecStartPre=`、`KillMode=`、不含三个旧版环境设置的 `Environment=`）；卸载只认单元旁 `gpuworks.service.d/` 里名字在集合中、内容在清单内的文件，`RemoveUnit` 成功之后删除，钩子之后删空目录（内容被改过也删，不与预期内容比对），其余 `.conf` 照旧拒绝并逐个列出；中断重试只在单元文件不存在且 systemd 答 `not-found` 时清理；存量安装无需迁移；`uninstall` 在 `adoptLayout` 之后拒绝集群成员，并给出手工步骤；修复开源版与企业版 systemd 安装都卸载不掉（GWKS-610）
+卸载认得产品自己写的 drop-in：写入方经 `selfinstall.DropInOwner` 声明写过的 drop-in 名，单机（`host-identity`、企业版 `license-host-identity`）与成员（`kill-mode`、`license-host-identity`）各一个集合，`WriteDropIn` 写入时就核对，不另做记录；内容只能用封闭的允许清单（`[Service]`、`ExecStartPre=`、`KillMode=`、只取 1 到 4 位 `<正整数>s` 的 `TimeoutStopSec=`、不含三个旧版环境设置的 `Environment=`）；卸载只认单元旁 `gpuworks.service.d/` 里名字在集合中、内容在清单内的文件，`RemoveUnit` 成功之后删除，钩子之后删空目录（内容被改过也删，不与预期内容比对），其余 `.conf` 照旧拒绝并逐个列出；中断重试只在单元文件不存在且 systemd 答 `not-found` 时清理；存量安装无需迁移；`uninstall` 在 `adoptLayout` 之后拒绝集群成员，并给出手工步骤；修复开源版与企业版 systemd 安装都卸载不掉（GWKS-610）
 
 [决策原文](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**状态** 已接受，已实施；补充 0070、0092
+**状态** 已接受，已实施；补充 0070、0092；2026-12-12 修订决策 2（允许清单加 `TimeoutStopSec=`，GWKS-455），产品负责人 2026-12-17 接受
 
 ## ADR 0114
 
