@@ -1128,7 +1128,7 @@ In a cluster, the once-per-build and once-per-database start steps belong to the
 
 [Decision record](0151-start-steps-in-a-cluster.md) · 2026-12-16
 
-**Status** Proposed
+**Status** Accepted (by the product owner on 2026-12-17)
 
 ## Numbering history
 
@@ -1416,6 +1416,6 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
 
-<!-- translation-source-sha256: b47d020206543f39b1acff66af25950780261a252eca6bd1cdb66c9ac2d76374 ## ADR 0151 -->
+<!-- translation-source-sha256: 5a11795d90acf0589bed888004d5c35c4e441c135af4efc3e41fbb74165c59e8 ## ADR 0151 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

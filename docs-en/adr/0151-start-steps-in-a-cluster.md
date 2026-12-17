@@ -1,6 +1,6 @@
 # ADR 0151: In a cluster, the once-per-build and once-per-database start steps belong to the leader
 
-2026-12-16 · Proposed; decisions 1–4 take effect only together with the rule "a member that lacks a data-class file degrades instead of closing its business" (a separate proposal, not yet accepted), and until then a cluster replays neither catalog; decision 5 does not depend on that rule and takes effect on its own; amends ADR 0040 decision 5 and ADR 0120 decision 7.2 · GWKS-1179
+2026-12-16 · Accepted (by the product owner on 2026-12-17); decisions 1–4 take effect only together with the rule "a member that lacks a data-class file degrades instead of closing its business" (a separate proposal, not yet accepted), and until then a cluster replays neither catalog; decision 5 does not depend on that rule and takes effect on its own; amends ADR 0040 decision 5 and ADR 0120 decision 7.2 · GWKS-1179
 
 ## Background
 
@@ -35,7 +35,7 @@ A cluster upgrade comes in two kinds: one that changes the schema has a window i
 - The leader reads the recorded build once at the start of every term; while it differs from its own, it asks every member for its build periodically during the term until the replay is done. On the same build it writes nothing.
 - While removal is deferred, each change of build leaves one more catalog package on every member.
 
-<!-- translation-source-sha256: d01abddfd5e30beb9369109e65f5f0487ec3c5344b93f9c5a29a4653b65081cf # ADR 0151: In a cluster, the once-per-build and once-per-database start steps belong to the leader -->
+<!-- translation-source-sha256: 70a51630c5c67a3c8eae5318ea51c8eacc5f246cb6f9a9a7ac04a4ec3d06e99a # ADR 0151: In a cluster, the once-per-build and once-per-database start steps belong to the leader -->
 
 <!-- translation-source-sha256: af041319eb0c6d5fea8dd02a9aa47fb7b2298f060cad77b7d29613eec5b14015 ## Background -->
 
