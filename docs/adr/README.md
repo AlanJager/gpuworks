@@ -1128,7 +1128,7 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 [决策原文](0151-start-steps-in-a-cluster.md) · 2026-12-16
 
-**状态** 提议中
+**状态** 已接受（产品负责人 2026-12-17）
 
 ## 编号沿革
 
