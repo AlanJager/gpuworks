@@ -185,6 +185,42 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 
 部署刚启动后的头几个长请求明显更慢（128K 约 22 s），之后稳定在上表水平。
 
+## DGX Spark（GB10）× 4 · Hyperflare
+
+档位 `fp4-flare-nvidia-gb10-tp4`：用 NVIDIA Hyperflare（`flare` 0.7.5）运行 Local Inference Lab 为 4 台 DGX Spark 发布的 1214 签名运行包（Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE` 的 `gb10` 分支）。专家权重为 MXFP4，使用 DSpark 投机解码（每次最多 7 个草稿 token，自适应验证），32 个请求槽，1M 上下文，支持文本和图像输入。
+
+- **镜像**：`gpuworks-runner:cuda13.2-flare0.7.5-r1`，内容是官方 release 二进制，加上 NVIDIA 的 CUDA 13.2 forward-compat 用户态驱动（`cuda-compat-13-2` 595.58.03）和 RDMA 用户态库。
+  - DGX OS 自带的 580 驱动（CUDA 13.0）不认识运行包里 CUDA graph 的一个 kernel-node 属性，`flare run` 会在 “Prepare execution” 报 `CUDA_ERROR_INVALID_VALUE`。
+  - 镜像入口检测到宿主驱动低于 595 时，自动改用 compat 库；驱动为 595 或更新时使用宿主驱动。宿主机不需要升级驱动。
+- **权重**：上游运行包原样按 rank 分组，发布在 ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-FLARE-gb10-tp4`。每个 `rank<r>/` 含签名运行包（`model.safetensors`）、`publisher.json`，以及该 rank 的权重、内核、graph 和 Engram 分片，约 129.6 GB。每个节点只下载自己那一份。
+- **启动**：每个节点以 `flare run --rank <r> --rendezvous <rank0>:<port> --prestaged` 读取本节点的文件。Flare 每次启动都会校验运行包签名；模板用 `--dangerously-approve-key` 和 `--dangerously-accept-publisher` 只接受这个发布者（Local Inference Lab，公钥指纹 `937c0143…`），这同时表示接受模型的 MIT 许可。从容器创建到可以服务约 40 秒。
+- **节点前提**：四台在同一个「主机 RDMA」参数网络上（每台两条 RoCE rail）；Engram 表从磁盘用 io_uring 读取，所以模板带 `seccomp=unconfined`。
+
+### 实测（2026-12-17，4 × DGX Spark，200G RoCE 交换机）
+
+经平台网关，代码类提示，`temperature=0`，每个请求输出 4096 token，默认开启思考；合计吞吐（tok/s）：
+
+| 并发 | 合计 tok/s | 每路 p50 | 首 token p50 / max |
+|---:|---:|---:|---|
+| 1 | 107 | 107 | 0.23 s |
+| 4 | 189 | 56 | 0.89 / 1.69 s |
+| 16 | 323 | 22 | 2.97 / 5.21 s |
+| 32 | 480 | 17 | 1.96 / 3.87 s |
+
+精度（GSM8K 前 200 题 / HumanEval 164 题，贪心，16 并发）：95.0% / 96.3%。
+
+**Prefill**（经网关，随机内容的提示、不命中前缀缓存，`max_tokens=1`）：
+
+| 输入 | 首 token | 速度 |
+|---:|---:|---:|
+| 2K | 0.58 s | 3,600 tok/s |
+| 8K | 1.17 s | 6,800 tok/s |
+| 32K | 3.40 s | 9,300 tok/s |
+| 128K | 12.3 s | 10,300 tok/s |
+| 256K | 24.5 s | 10,400 tok/s |
+
+与 `fp8-pico-nvidia-gb10-tp4`（默认档）相比：单路约 0.8 倍，4 路和 16 路持平，32 路略高；prefill 稍低；最多 32 个请求槽（pico 为 126）。图像理解可用，一张约 400 token 的图片端到端约 1.4 s 出首 token。
+
 ## DGX Spark（GB10）× 2
 
 两台 DGX Spark 以 TP2 运行，每台一个 rank。
