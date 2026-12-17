@@ -465,6 +465,7 @@ function RunningBuild({ version, build, hasChannel }: { version: string; build?:
   const { t } = useTranslation("common");
   const info = build?.version === version ? build : undefined;
   const kind = info && ["stable", "prerelease", "development"].includes(info.kind) ? info.kind : "unknown";
+  const showKind = hasChannel || kind !== "unknown";
   const tone = { stable: "success", prerelease: "warning", development: "info", unknown: "neutral" } as const;
   const { t: settings } = useTranslation("settings");
   return <SettingsSection aria-label={settings("updates.currentBuild")} title={<span className="inline-flex items-center gap-1">{settings("updates.currentBuild")} <HelpTip content={settings("updates.serverHelp")} /></span>}>
@@ -472,9 +473,9 @@ function RunningBuild({ version, build, hasChannel }: { version: string; build?:
     <div className="gw-build-identity">
       <div className="gw-build-id">
         <strong>{version}</strong>
-        <Badge size="sm" status={tone[kind]}>{t(`buildInfo.kind.${kind}`)}</Badge>
+        {showKind && <Badge size="sm" status={tone[kind]}>{t(`buildInfo.kind.${kind}`)}</Badge>}
       </div>
-      <p>{t(`buildInfo.description.${kind}`)}</p>
+      {showKind && <p>{t(`buildInfo.description.${kind}`)}</p>}
     </div>
     <div className="gw-build-record">
       <dl className="gw-build-meta">
@@ -510,7 +511,7 @@ function UnavailableAlert({ status, channelName }: { status: UpdateStatus; chann
   const { t } = useTranslation("settings");
   switch (status.unavailable_reason) {
     case "no_channel":
-      return <p className="gw-channel-help">{t("updates.offlineHelp")}</p>;
+      return <p className="gw-channel-help">{t("updates.noChannelFix")}</p>;
     case "unpublished":
       return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHelp")}</Notice>;
     case "invalid":

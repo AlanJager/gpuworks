@@ -110,7 +110,10 @@ test("shows each item against the channel without naming the sources", async () 
     assert.equal(updateGroup.queryByRole("switch", { name: u.autoCheck }), null);
     assert.ok(within(container.querySelector<HTMLElement>(".gw-card-head")!).getByRole("switch", { name: u.autoCheck }));
     assert.ok(updateGroup.getByRole("button", { name: u.check }));
-    assert.ok(within(screen.getByRole("region", { name: u.currentBuild })).getByText(commonLocale.buildInfo.unmatched));
+    const build = within(screen.getByRole("region", { name: u.currentBuild }));
+    assert.ok(build.getByText(commonLocale.buildInfo.unmatched));
+    assert.ok(build.getByText(commonLocale.buildInfo.kind.unknown));
+    assert.ok(build.getByText(commonLocale.buildInfo.description.unknown));
     assert.deepEqual(s.refreshes, [false], "opening the page reuses the server's last check");
     assert.ok(!/oss-cn-shanghai|dl\.gpuworks\.ai|context deadline/.test(container.textContent ?? ""), "the page does not list distribution sources");
     assert.ok(within(row(u.server)).getByText(u.available));
@@ -896,11 +899,13 @@ test("a server without an online channel names the files that update it and offe
     const { container } = renderCard();
     const build = within(await screen.findByRole("region", { name: u.currentBuild }));
     assert.ok(build.getByText("release"));
+    assert.ok(!build.queryByText(commonLocale.buildInfo.kind.unknown), "an offline release has no index to verify its type");
+    assert.ok(!build.queryByText(commonLocale.buildInfo.description.unknown));
     assert.ok(!build.queryByText(u.buildFields.matched), "no release index was queried");
     assert.ok(!build.queryByText(commonLocale.buildInfo.unmatched), "an offline build is not an unmatched release");
     const updates = within(screen.getByRole("region", { name: u.updateGroup }));
-    assert.ok(updates.getByText(u.offlineHelp));
-    assert.ok(!updates.queryByRole("status"), "file updates are normal guidance, not a notification");
+    const guidance = updates.getByText(u.noChannelFix);
+    assert.ok(!guidance.closest('[role="status"], [role="alert"]'), "file updates are normal guidance, not a notification");
     for (const blame of [u.unavailable, u.unavailableHelp, u.invalidIndex, u.notChecked]) {
       assert.equal(screen.queryByText(blame), null, `the page also says ${blame}`);
     }
@@ -929,11 +934,26 @@ test("a server without an online channel names the files that update it and offe
   }
 });
 
+test("an offline build keeps the development label supplied by the server", async () => {
+  const s = stub([noChannelFixture({
+    current: "f62e36c0",
+    current_build: { version: "f62e36c0", kind: "development", build_channel: "release" },
+  })]);
+  try {
+    renderCard();
+    const build = within(await screen.findByRole("region", { name: u.currentBuild }));
+    assert.ok(build.getByText(commonLocale.buildInfo.kind.development));
+    assert.ok(build.getByText(commonLocale.buildInfo.description.development));
+  } finally {
+    s.restore();
+  }
+});
+
 test("a server without an online channel that cannot upgrade itself shows the archive command", async () => {
   const s = stub([noChannelFixture({ self_upgrade: false, self_upgrade_blocker: "not_writable", upgrade_command: "sudo gpuworks upgrade --archive <file>" })]);
   try {
     renderCard();
-    await screen.findByText(u.offlineHelp);
+    await screen.findByText(u.noChannelFix);
     assert.ok(within(row(u.server)).getByText("sudo gpuworks upgrade --archive <file>"));
     assert.equal(within(row(u.server)).queryByText("sudo gpuworks upgrade"), null, "the channel upgrade would fail");
     assert.equal(within(row(u.server)).queryByRole("button", { name: picker.browse }), null, "no versions to browse");
