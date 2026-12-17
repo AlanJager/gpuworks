@@ -157,6 +157,8 @@ jemalloc 预加载路径）没有带入。
 
 ## 海光 DCU · vLLM · BF16
 
+**待真机验证。** K100_AI、BW1000 和 BW1100 的单机八卡配置均采用[海光官方配方](https://github.com/HYGON-AI/inference-cookbook-das/blob/a6999b7c946c5ea224f82dea5aaed690196b30c6/docs/model-deployment/vllm/qwen3.8.md)。已核对 GPUWorks 生成的启动命令，尚未在这三种机型上完成八卡服务启动和对话推理验证。
+
 仅上报 BW 系列名的节点不会自动匹配。驱动需要上报 BW1000 或 BW1100 的具体型号。
 
-三个规格均使用海光 vLLM 0.28.1 / DTK 26.10、原版 BF16 权重和单机 TP8。K100_AI（64 GiB）使用 Triton MoE，上下文为 131072。BW1000（64 GiB）使用 AITER MoE 和 FP8 E5M2 KV。以上两档都将 PLE 嵌入表卸载到 CPU，需为锁页内存预留充足的主机内存。BW1100（96 GiB）使用 AITER MoE 和 Triton QSA，嵌入表保留在卡上。宿主驱动须兼容 DTK 26.10。当前已核对启动命令，GPUWorks 八卡推理待验证。[海光官方配方](https://github.com/HYGON-AI/inference-cookbook-das/blob/a6999b7c946c5ea224f82dea5aaed690196b30c6/docs/model-deployment/vllm/qwen3.8.md)
+三个规格均使用海光 vLLM 0.28.1 / DTK 26.10、原版 BF16 权重和单机 TP8。K100_AI（64 GiB）使用 Triton MoE，上下文为 131072。BW1000（64 GiB）使用 AITER MoE 和 FP8 E5M2 KV。以上两档都将 PLE 嵌入表卸载到 CPU，需为锁页内存预留充足的主机内存。BW1100（96 GiB）使用 AITER MoE 和 Triton QSA，嵌入表保留在卡上。宿主驱动须兼容 DTK 26.10。

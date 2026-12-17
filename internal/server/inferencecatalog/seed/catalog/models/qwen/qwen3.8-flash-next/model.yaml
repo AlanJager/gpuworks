@@ -762,8 +762,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: bf16-vllm-hygon-k100ai-tp8
-  display_name_zh_cn: K100_AI · BF16 · 8 卡
-  display_name_en: K100_AI · BF16 · 8 GPUs
+  display_name_zh_cn: K100_AI · BF16 · 8 卡（待真机验证）
+  display_name_en: K100_AI · BF16 · 8 GPUs (Unverified)
   scenario: balanced
   engine: vllm
   image: &q38_hygon_vllm harbor.sourcefind.cn:5443/hcu/admin/base/vllm:0.28.1-ubuntu22.04-dtk2610-py3.12
@@ -823,8 +823,8 @@ specs:
       endpoint: /v1/chat/completions
       mode: stream
 - name: bf16-vllm-hygon-bw1000-tp8
-  display_name_zh_cn: BW1000 · BF16 · 8 卡
-  display_name_en: BW1000 · BF16 · 8 GPUs
+  display_name_zh_cn: BW1000 · BF16 · 8 卡（待真机验证）
+  display_name_en: BW1000 · BF16 · 8 GPUs (Unverified)
   scenario: balanced
   engine: vllm
   image: *q38_hygon_vllm
@@ -868,8 +868,8 @@ specs:
   placement: *q38_hygon_tp8_64g
   api: *q38_hygon_chat
 - name: bf16-vllm-hygon-bw1100-tp8
-  display_name_zh_cn: BW1100 · BF16 · 8 卡
-  display_name_en: BW1100 · BF16 · 8 GPUs
+  display_name_zh_cn: BW1100 · BF16 · 8 卡（待真机验证）
+  display_name_en: BW1100 · BF16 · 8 GPUs (Unverified)
   scenario: balanced
   engine: vllm
   image: *q38_hygon_vllm
