@@ -48,13 +48,16 @@ func TestGiteeAscendPartitionCapability(t *testing.T) {
 	// 910B2C was rented out across 2026-10-02..03 while 910B2 stayed listable.
 	matrix := []giteePartitionMatrixEntry{
 		{
-			name: "CANN8_5_x86_64_910B2C", zone: "gitee", model: "Ascend 910B2C", archs: []string{"x86_64"}, frameworkVersion: "8.5",
-			image:       "easzlab.io.local:5000/ascend/torch-npu:2.9.0-CANN-8.5.1-py311-openeuler24.03",
+			// Gitee withdrew every CANN 8.5 image in 2026-12 (create answered
+			// "镜像不存在或不可用"); GET /compute/images?gpu_model_id=19 lists
+			// CANN 9.x only, and this torch-npu image for both models.
+			name: "CANN9_x86_64_910B2C", zone: "gitee", model: "Ascend 910B2C", archs: []string{"x86_64"}, frameworkVersion: "9",
+			image:       "easzlab.io.local:5000/metax/torch-npu:2.10.0-910b-openeuler24.03-py3.11",
 			wantRuntime: "udocker", wantProbeStatus: proto.PartitionProbeFailed,
 			wantProbeDetail: "only root user on physical machine",
 		},
 		{
-			// The CANN9 fallback profile: same outer-container boundary, same
+			// The 910B2 fallback profile: same outer-container boundary, same
 			// unprivileged vcann-rt probe verdict expected under udocker/PRoot.
 			// Gitee offers this image for both 910B2C and 910B2, and the 910B2
 			// arch is not advertised, so both arches are accepted here and the
@@ -66,10 +69,7 @@ func TestGiteeAscendPartitionCapability(t *testing.T) {
 			wantProbeDetail: "only root user on physical machine",
 		},
 		// x86_64/CANN9 and arm64/CANN9 serving coverage is asserted by the two
-		// full deploy+chat cases. Gitee lists a CANN8.5 arm64 image but rejects
-		// it as an outer rental with "镜像和主机不匹配"; the inner CANN8.5/PRoot
-		// limitation is recorded separately rather than mislabeled as passing
-		// coverage.
+		// full deploy+chat cases.
 	}
 	// Gitee's only stock signal is the create call, so when every profile
 	// reports no available host the whole matrix is retried every few minutes
