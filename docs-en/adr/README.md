@@ -936,7 +936,7 @@ Data written on only one member of a control-plane cluster is handled by class: 
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; the answer of product owner's decision 1 on the console API amended to 500 (product owner, 2026-12-11, amendment 2026-12-11); supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
 
 ## ADR 0121
 
@@ -1111,6 +1111,14 @@ Multi-factor sign-in: the list of methods is defined only in the leaf package `m
 Store multi-node layouts and PD policies as whole values on a template spec
 
 [Decision record](0144-template-layout-storage.md) · 2026-12-14
+
+**Status** Proposed
+
+## ADR 0147
+
+When the cluster cannot serve a request right now there is one answer, `messages.Refusal`, meaning only "nothing ran": a member answers 503 (a coded JSON body plus `retry`, with `Retry-After` when retryable) only when the request did not run, and a failure after which anything may have run is 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, decided by the request's write ledger; codes are produced only at the cluster boundary, and business handlers do not translate cluster errors; a business request waits at most W = 5 s before its work starts; read-only transactions take no writer slot, and the database client's waits end with the caller and follow the leader edge; a node's session has one verdict and one clock; long-lived streams end when leadership is lost, and the console has one reconnect policy driven by server data; the install command retries
+
+[Decision record](0147-one-cluster-refusal-and-console-reconnect.md) · 2026-12-10
 
 **Status** Proposed
 
@@ -1368,7 +1376,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: cd9f17eb7230ab1af27842377989424ad3021e3640561c09c3530d6d5fdb9a6f ## ADR 0119 -->
 
-<!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
+<!-- translation-source-sha256: 58f592637c993dcf935fdd56dec3f3fae9d1076023cbe322b606f8a8b36298f3 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
@@ -1413,6 +1421,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
+
+<!-- translation-source-sha256: 589f58e93442826975d59287d970b21e9c41ac338cb30cc5c2ee965e87bae9a0 ## ADR 0147 -->
 
 <!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
 
