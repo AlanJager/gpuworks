@@ -10,21 +10,21 @@ ENGRAM_MARKER_V2 = "# [GPUWORKS-HGGC-FIX1] shmem OOM guard (v2)"
 ENGRAM_OLD_MARKERS = ("# [GPUWORKS-HGGC-FIX1] shmem OOM guard",)
 
 
-def patch_engram(sgl: Path, allow_missing: bool = False) -> None:
+def patch_engram(sgl: Path, allow_missing: bool = False, create_backup: bool = True) -> None:
     path = sgl / "srt/layers/engram.py"
     if not path.is_file():
         if allow_missing:
             print("[SKIP] %s not present (older SGLang)" % path)
             return
         raise FileNotFoundError(str(path))
-    if prepare_patch_target(path, ENGRAM_MARKER_V2, ENGRAM_OLD_MARKERS):
+    if prepare_patch_target(path, ENGRAM_MARKER_V2, ENGRAM_OLD_MARKERS, create_backup=create_backup):
         print(f"[SKIP] {path} already patched (Fix 1 v2)")
         return
     src = path.read_text(encoding="utf-8")
 
     helper_anchor = "class _HostTable:"
-    if helper_anchor not in src:
-        raise RuntimeError(f"Anchor not found in {path}: {helper_anchor}")
+    if src.count(helper_anchor) != 1:
+        raise RuntimeError(f"Expected exactly 1 occurrence of {helper_anchor!r} in {path}, found {src.count(helper_anchor)}")
 
     helper_code = '''# [GPUWORKS-HGGC-FIX1] shmem OOM guard (v2)
 def _hggc_read_cgroup_stat_field(stat_path: str, field_names) -> int:
@@ -171,9 +171,12 @@ def _hggc_register_host_table(data_ptr: int, nbytes: int, group, is_shared: bool
         for r in range(world_size):
             _reg_err = None
             if rank == r:
-                err = torch.cuda.cudart().cudaHostRegister(data_ptr, nbytes, 0)
-                if int(err) != 0:
-                    _reg_err = f"cudaHostRegister({nbytes} bytes) failed on rank {r}: {err}"
+                try:
+                    err = torch.cuda.cudart().cudaHostRegister(data_ptr, nbytes, 0)
+                    if int(err) != 0:
+                        _reg_err = f"cudaHostRegister({nbytes} bytes) failed on rank {r}: {err}"
+                except Exception as _exc:
+                    _reg_err = f"cudaHostRegister({nbytes} bytes) raised on rank {r}: {_exc}"
             _hggc_broadcast_error_or_raise(_reg_err, group, src=r)
             group.barrier()
     else:
@@ -290,14 +293,14 @@ class _HostTable:'''
                     group.barrier()
         _hggc_register_host_table(self.bytes.data_ptr(), nbytes, group, is_shared=per_node)'''
 
-    if anchor_r1 in src:
+    if src.count(anchor_r1) == 1:
         src = src.replace(anchor_r1, repl_r1, 1)
         variant = "layout=shared/per_rank"
-    elif anchor_per_node in src:
+    elif src.count(anchor_per_node) == 1:
         src = src.replace(anchor_per_node, repl_per_node, 1)
         variant = "per_node-boolean"
     else:
-        raise RuntimeError(f"Could not find _HostTable.__init__ anchor in {path}")
+        raise RuntimeError(f"Could not uniquely locate _HostTable.__init__ anchor in {path}")
 
     # Guard _open_shared_fd on rank 0 BEFORE ftruncate(fd, nbytes): drop page cache first, then re-sample.
     # On multi-rank groups, defer raising to _HostTable.__init__'s coordinated collective so peer ranks
@@ -322,8 +325,8 @@ class _HostTable:'''
                     )
             fd = os.memfd_create(name, 0)
             os.ftruncate(fd, nbytes)'''
-    if ftrunc_anchor not in src:
-        raise RuntimeError(f"memfd_create anchor not found in {path}")
+    if src.count(ftrunc_anchor) != 1:
+        raise RuntimeError(f"Expected exactly 1 memfd_create anchor in {path}, found {src.count(ftrunc_anchor)}")
     src = src.replace(ftrunc_anchor, ftrunc_repl, 1)
 
     path.write_text(src, encoding="utf-8")

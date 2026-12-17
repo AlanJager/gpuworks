@@ -91,7 +91,7 @@ COPY hggc/sglang-fixes/ /opt/gpuworks/sglang-fixes/
 RUN <<EOF
     set -eux
     if [[ " ${REQUIRES} " == *" hggc_sglang_fixes "* ]]; then
-        python3 /opt/gpuworks/sglang-fixes/install_hggc_sglang_fixes.py
+        python3 /opt/gpuworks/sglang-fixes/install_hggc_sglang_fixes.py --no-backup
     else
         rm -rf /opt/gpuworks/sglang-fixes
         echo "sglang-fixes skipped for SGLANG_VERSION=${SGLANG_VERSION} REQUIRES='${REQUIRES}'"

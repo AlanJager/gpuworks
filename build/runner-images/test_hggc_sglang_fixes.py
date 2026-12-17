@@ -21,9 +21,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 FIX_DIR = ROOT / "hggc" / "sglang-fixes"
 INSTALLER = FIX_DIR / "install_hggc_sglang_fixes.py"
-REPRO = FIX_DIR / "repro_057.py"
-BENCH_2K = FIX_DIR / "bench_2k_c8_regression.py"
-LONGCTX_TEST = FIX_DIR / "test_long_context_oom_regression.py"
 ASSERT_REQUIRES = ROOT / "shared" / "assert_requires.sh"
 
 ENGRAM_R1 = """\
@@ -356,6 +353,12 @@ class _FakeTensor:
     def max(self):
         return _FakeTensor(max(_flatten(self.data)), dtype=self.dtype, device=self.device)
 
+    def numel(self):
+        n = 1
+        for d in self.shape:
+            n *= d
+        return n
+
     def item(self):
         return _flatten(self.data)[0]
 
@@ -368,6 +371,12 @@ class _FakeTensor:
 
     def __add__(self, other):
         return _broadcast_binop(self, other, lambda a, b: a + b)
+
+    def add_(self, other):
+        res = _broadcast_binop(self, other, lambda a, b: a + b)
+        self.data = res.data
+        self.shape = res.shape
+        return self
 
     def __sub__(self, other):
         return _broadcast_binop(self, other, lambda a, b: a - b)
@@ -470,11 +479,13 @@ class HggcSglangFixesTest(unittest.TestCase):
             (root / "kernels/ops/gemm/configs").mkdir(parents=True, exist_ok=True)
 
     def _run_installer(
-        self, target: Path, allow_missing: bool = False, check: bool = True
+        self, target: Path, allow_missing: bool = False, no_backup: bool = False, check: bool = True
     ) -> subprocess.CompletedProcess:
         cmd = [sys.executable, str(INSTALLER), "--target", str(target)]
         if allow_missing:
             cmd.append("--allow-missing")
+        if no_backup:
+            cmd.append("--no-backup")
         return subprocess.run(
             cmd, check=check, stdout=subprocess.PIPE, stderr=subprocess.PIPE, universal_newlines=True
         )
@@ -912,6 +923,22 @@ class HggcSglangFixesTest(unittest.TestCase):
             cw_calls = []
 
             def fake_apply_fp8_linear(**kwargs):
+                # Faithful channelwise apply_fp8_linear validation: rejects uint8 and 2D block scales (G > 1)
+                sc = kwargs.get("input_scale")
+                x_arg = kwargs["input"]
+                if sc is not None:
+                    if sc.dtype == "uint8":
+                        raise RuntimeError("channelwise apply_fp8_linear does not accept uint8 UE8M0 input_scale")
+                    ok = (
+                        sc.ndim == 0
+                        or sc.shape == (1,)
+                        or (sc.ndim == x_arg.ndim - 1 and sc.shape == x_arg.shape[:-1])
+                        or (sc.ndim == x_arg.ndim and sc.shape[:-1] == x_arg.shape[:-1] and sc.shape[-1] == 1)
+                    )
+                    if not ok:
+                        raise RuntimeError(
+                            f"channelwise apply_fp8_linear rejects block input_scale {sc.shape} for input {x_arg.shape}"
+                        )
                 cw_calls.append(kwargs)
                 return ("cw_ok", kwargs)
 
@@ -983,21 +1010,38 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertEqual(out_u8.dtype, "float32")
             self.assertEqual(out_u8.data, [[14.0, 20.0]])
 
-            # 6) Channelwise mode with both plain tensor and 3-tuple input
+            # 6) Channelwise mode: plain tensor, scalar/per-token tuple pass-through, and block/UE8M0 dequant fallback
             layer_cw = type("Layer", (), {})()
             layer_cw._ppu_block32_is_bf16 = False
             layer_cw._ppu_block32_is_cw = True
             layer_cw.weight = _FakeTensor([[1.0]], dtype="float8_e4m3fn")
             layer_cw.weight_scale = _FakeTensor([[1.0]], dtype="float32")
 
+            # 6a) Plain tensor
             method.apply(layer_cw, x_plain, bias=bias)
+            # 6b) Scalar / per-token (M, 1) float scale passes through directly
+            s_tok = _FakeTensor([[2.0]], dtype="float32")
+            method.apply(layer_cw, (x_q, s_tok, "bfloat16"), bias=bias)
+            # 6c) 2D block scale (M=1, G=2) MUST dequantize to BF16 and pass input_scale=None
             method.apply(layer_cw, (x_q, x_blk_scale, "bfloat16"), bias=bias)
-            self.assertEqual(len(cw_calls), 2)
+            # 6d) UE8M0 uint8 block scale MUST dequantize and pass input_scale=None
+            method.apply(layer_cw, (x_q, ue8m0_scale, "float32"), bias=bias)
+            # 6e) Malformed block scale raises RuntimeError
+            with self.assertRaises(RuntimeError):
+                method.apply(layer_cw, (x_q, _FakeTensor([[1.0, 2.0, 3.0]], dtype="float32"), "bfloat16"), bias=bias)
+
+            self.assertEqual(len(cw_calls), 4)
             self.assertIs(cw_calls[0]["input"], x_plain)
             self.assertTrue(cw_calls[0]["use_per_token_if_dynamic"])
             self.assertIs(cw_calls[1]["input"], x_q)
-            self.assertIs(cw_calls[1]["input_scale"], x_blk_scale)
+            self.assertIs(cw_calls[1]["input_scale"], s_tok)
             self.assertEqual(cw_calls[1]["pre_quant_output_dtype"], "bfloat16")
+            self.assertIsNone(cw_calls[2]["input_scale"])
+            self.assertEqual(cw_calls[2]["input"].dtype, "bfloat16")
+            self.assertEqual(cw_calls[2]["input"].data, [[10.0, 20.0, 6.0, 8.0]])
+            self.assertIsNone(cw_calls[3]["input_scale"])
+            self.assertEqual(cw_calls[3]["input"].dtype, "float32")
+            self.assertEqual(cw_calls[3]["input"].data, [[2.0, 4.0, 12.0, 16.0]])
 
     def test_dspark_commit_kv_proj_fused_handles_cw_and_bf16(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1107,7 +1151,7 @@ class HggcSglangFixesTest(unittest.TestCase):
                 self.assertEqual(bcast_calls, [], "SGLANG_DSV4_SAFE_NORM_BCAST must default to 0")
 
                 lp = ns_lp["LogitsProcessor"](type("Cfg", (), {})())
-                self.assertTrue(lp._sync_hidden_before_lm_head_057)
+                self.assertTrue(lp._sync_hidden_before_lm_head_hggc)
                 self.assertFalse(lp.multimem_enabled)
                 lp._get_logits(_FakeTensor([[1.0, 2.0]]), type("Head", (), {"weight": _FakeTensor([[1.0, 1.0]])})(), fb)
                 self.assertEqual(len(bcast_calls), 1)
@@ -1115,7 +1159,7 @@ class HggcSglangFixesTest(unittest.TestCase):
                 # Setting SAFE_NORM_BCAST=0 must NOT disable LOGITS_SYNC_HIDDEN
                 os.environ["SGLANG_DSV4_SAFE_NORM_BCAST"] = "0"
                 lp2 = ns_lp["LogitsProcessor"](type("Cfg", (), {})())
-                self.assertTrue(lp2._sync_hidden_before_lm_head_057)
+                self.assertTrue(lp2._sync_hidden_before_lm_head_hggc)
 
                 # Setting SAFE_NORM_BCAST=1 and LOGITS_SYNC_HIDDEN=0 works independently
                 os.environ["SGLANG_DSV4_SAFE_NORM_BCAST"] = "1"
@@ -1125,7 +1169,7 @@ class HggcSglangFixesTest(unittest.TestCase):
                 self.assertEqual(len(bcast_calls), 1)
 
                 lp3 = ns_lp["LogitsProcessor"](type("Cfg", (), {})())
-                self.assertFalse(lp3._sync_hidden_before_lm_head_057)
+                self.assertFalse(lp3._sync_hidden_before_lm_head_hggc)
                 bcast_calls.clear()
                 lp3._get_logits(_FakeTensor([[1.0, 2.0]]), type("Head", (), {"weight": _FakeTensor([[1.0, 1.0]])})(), fb)
                 self.assertEqual(bcast_calls, [])
@@ -1212,8 +1256,17 @@ class HggcSglangFixesTest(unittest.TestCase):
                         self.assertEqual(bcast_counts[0], expected_bcasts)
                         self.assertEqual(bcast_counts[4], expected_bcasts)
                         # Diverge print capped at 40 even though diverge_count reached 60
-                        self.assertEqual(lp_r4._debug_057_diverge_count, 60)
-                        self.assertEqual(buf.getvalue().count("[057-V4-PROBE][DIVERGE]"), 40)
+                        self.assertEqual(lp_r4._debug_logits_diverge_count, 60)
+                        self.assertEqual(buf.getvalue().count("[HGGC-V4-PROBE][DIVERGE]"), 40)
+
+                        # Empty tensor on idle DP rank must NOT crash probe (.numel() == 0)
+                        lp_empty = ns_lp["LogitsProcessor"](type("Cfg", (), {})())
+                        empty_t = _FakeTensor([], dtype="float32")
+                        empty_t.shape = (0, 2)
+                        current_rank["r"] = 0
+                        ref_r0 = empty_t
+                        with contextlib.redirect_stdout(io.StringIO()):
+                            lp_empty._get_logits(empty_t, head, meta)
                     finally:
                         for k, v in saved.items():
                             if v is None:
@@ -1299,107 +1352,81 @@ class HggcSglangFixesTest(unittest.TestCase):
             self.assertEqual(len(installed), 28)
             self.assertEqual(other.read_text(encoding="utf-8"), '{"sentinel": true}')
 
-    def test_bench_2k_c8_regression_error_preservation_and_exit_codes(self):
-        bench = _load_module(BENCH_2K, "bench_2k_test")
+    def test_no_backup_flag_leaves_zero_bak_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._write_tree(root, ENGRAM_R1)
+            self._run_installer(root, no_backup=True)
+            baks = list(root.rglob("*.bak.hggc"))
+            self.assertEqual(baks, [], f"Unexpected .bak.hggc files with --no-backup: {baks}")
 
-        # 1) EMPTY_TOTAL is NOT overwritten by decimal_csv/mcp_numeric/digit_seq checks
-        for kind in ("decimal_csv", "mcp_numeric", "digit_seq"):
-            r = bench._validate_case(
-                kind,
-                {"choices": [{"message": {"content": ""}, "finish_reason": "stop"}], "usage": {"completion_tokens": 0}},
+    def test_serial_host_register_exception_broadcasts_without_deadlock(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            self._write_tree(root, ENGRAM_R1)
+            self._run_installer(root)
+            src = (root / "srt/layers/engram.py").read_text(encoding="utf-8")
+
+            barrier = threading.Barrier(2)
+            bcast_box = {}
+
+            class _Grp:
+                world_size = 2
+
+                def __init__(self, r):
+                    self.rank_in_group = r
+
+                def broadcast_object(self, obj, src=0):
+                    if self.rank_in_group == src:
+                        bcast_box[src] = obj
+                    barrier.wait(timeout=5)
+                    return bcast_box[src]
+
+                def barrier(self):
+                    barrier.wait(timeout=5)
+
+            class _Cudart:
+                def __init__(self, r):
+                    self.r = r
+
+                def cudaHostRegister(self, ptr, nbytes, flags):
+                    if self.r == 0:
+                        raise OSError("simulated cudart crash on rank 0")
+                    return 0
+
+            errors = {}
+
+            src_no_imports = "\n".join(
+                ln for ln in src.splitlines() if ln not in ("import numpy as np", "import torch")
             )
-            self.assertEqual(r["issue"], "EMPTY_TOTAL", f"kind={kind} overwrote EMPTY_TOTAL")
 
-        # 2) EMPTY_CONTENT is NOT overwritten
-        r_ec = bench._validate_case(
-            "mcp_numeric",
-            {
-                "choices": [{"message": {"content": "", "reasoning_content": "thinking..."}, "finish_reason": "length"}],
-                "usage": {"completion_tokens": 20},
-            },
-        )
-        self.assertTrue(r_ec["issue"].startswith("EMPTY_CONTENT("), r_ec["issue"])
+            def worker(r):
+                fake_cuda = type("C", (), {"cudart": staticmethod(lambda: _Cudart(r))})()
+                fake_torch = type("T", (_FakeTorch,), {"cuda": fake_cuda})
+                ns = {"torch": fake_torch, "os": os, "mmap": __import__("mmap"), "np": None}
+                exec(compile(src_no_imports, f"engram_exc_r{r}.py", "exec"), ns)
+                try:
+                    ns["_hggc_register_host_table"](0x1000, 1024, _Grp(r), is_shared=True)
+                except Exception as exc:
+                    errors[r] = str(exc)
 
-        # 3) CTRL_CHARS is NOT overwritten even if kind validation also fails
-        r_ctrl = bench._validate_case(
-            "decimal_csv",
-            {
-                "choices": [{"message": {"content": "1,8001,15.2500,0.123456,V4.41\x07"}, "finish_reason": "stop"}],
-                "usage": {"completion_tokens": 10},
-            },
-        )
-        self.assertIn("CTRL_CHARS:", r_ctrl["issue"])
-        self.assertIn("short_csv_rows:", r_ctrl["issue"])
+            saved_mode = os.environ.get("SGLANG_ENGRAM_SERIAL_HOST_REGISTER")
+            os.environ["SGLANG_ENGRAM_SERIAL_HOST_REGISTER"] = "1"
+            try:
+                threads = [threading.Thread(target=worker, args=(r,)) for r in (0, 1)]
+                for t in threads:
+                    t.start()
+                for t in threads:
+                    t.join(timeout=10)
+                    self.assertFalse(t.is_alive(), "Peer rank deadlocked when rank 0 raised in cudaHostRegister")
+            finally:
+                if saved_mode is None:
+                    os.environ.pop("SGLANG_ENGRAM_SERIAL_HOST_REGISTER", None)
+                else:
+                    os.environ["SGLANG_ENGRAM_SERIAL_HOST_REGISTER"] = saved_mode
 
-        # 4) main() exit codes: 0 when all valid, 1 on any error/bad_char/ctrl_char/empty/validation failure
-        valid_csv = "\n".join(
-            f"{i},{8000+i},{15.25 + (i-1)*1.125:.4f},{0.123456 + (i-1)*0.010101:.6f},V4.{40+i}"
-            for i in range(1, 17)
-        )
-        valid_mcp = json.dumps(
-            {"port": 8642, "timeout_sec": 15, "offset": 6, "limit": 200, "threshold": 96.4125, "sample_rate": 0.0625}
-        )
-        valid_seq = "100283 87971\n" + "\n".join(f"{k}: {k}.125" for k in range(101, 181))
-
-        def make_valid_response(url, payload, timeout=180.0):
-            prompt = payload["messages"][0]["content"]
-            if "16-row CSV" in prompt:
-                msg = {"content": valid_csv}
-            elif "mcp_query_metrics" in prompt:
-                msg = {"content": "", "tool_calls": [{"function": {"arguments": valid_mcp}}]}
-            else:
-                msg = {"content": valid_seq}
-            return {
-                "choices": [{"message": msg, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 2000, "completion_tokens": 200},
-            }
-
-        orig_post = bench._post_json
-        try:
-            # PASS case
-            bench._post_json = make_valid_response
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = bench.main(["http://127.0.0.1:9", "PASS", "m", "3", "3", "none"])
-            self.assertEqual(rc, 0)
-
-            # Request error -> non-zero
-            bench._post_json = lambda *a, **kw: (_ for _ in ()).throw(RuntimeError("conn refused"))
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = bench.main(["http://127.0.0.1:9", "ERR", "m", "1", "1", "none"])
-            self.assertEqual(rc, 1)
-
-            # Bad char (¾) -> non-zero
-            def bad_char_resp(url, payload, timeout=180.0):
-                res = make_valid_response(url, payload, timeout)
-                res["choices"][0]["message"]["content"] = valid_csv + " ¾"
-                return res
-
-            bench._post_json = bad_char_resp
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = bench.main(["http://127.0.0.1:9", "BADCHAR", "m", "1", "1", "none"])
-            self.assertEqual(rc, 1)
-
-            # Control char -> non-zero
-            def ctrl_char_resp(url, payload, timeout=180.0):
-                res = make_valid_response(url, payload, timeout)
-                res["choices"][0]["message"]["content"] = valid_csv + "\x07"
-                return res
-
-            bench._post_json = ctrl_char_resp
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = bench.main(["http://127.0.0.1:9", "CTRL", "m", "1", "1", "none"])
-            self.assertEqual(rc, 1)
-
-            # Empty output -> non-zero
-            bench._post_json = lambda *a, **kw: {
-                "choices": [{"message": {"content": ""}, "finish_reason": "stop"}],
-                "usage": {"prompt_tokens": 100, "completion_tokens": 0},
-            }
-            with contextlib.redirect_stdout(io.StringIO()):
-                rc = bench.main(["http://127.0.0.1:9", "EMPTY", "m", "1", "1", "none"])
-            self.assertEqual(rc, 1)
-        finally:
-            bench._post_json = orig_post
+            self.assertIn("simulated cudart crash on rank 0", errors.get(0, ""))
+            self.assertIn("simulated cudart crash on rank 0", errors.get(1, ""))
 
     def test_assert_requires_hggc_sglang_fixes_gate(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1435,8 +1462,8 @@ class HggcSglangFixesTest(unittest.TestCase):
 
     def test_python36_compatibility_size_and_identifier_hygiene(self):
         scripts = sorted(FIX_DIR.glob("*.py"))
-        self.assertGreaterEqual(len(scripts), 7)
-        forbidden = ("tiy" + "gate-59", "sail" + "-qwen4", "sail" + "-b36", "b36e" + "2214", "report " + "057")
+        self.assertEqual(len(scripts), 5)
+        forbidden = ("tiy" + "gate-59", "sail" + "-qwen4", "sail" + "-b36", "b36e" + "2214", "report " + "057", "patch p1")
         for script in scripts:
             src = script.read_text(encoding="utf-8")
             lines = src.splitlines()

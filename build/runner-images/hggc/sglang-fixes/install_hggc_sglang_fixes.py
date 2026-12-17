@@ -68,14 +68,20 @@ def main():
         action="store_true",
         help="Skip files or anchors absent in older SGLang versions without failing",
     )
+    ap.add_argument(
+        "--no-backup",
+        action="store_true",
+        help="Do not leave .bak.hggc backup files beside patched sources (recommended for image builds)",
+    )
     args = ap.parse_args()
     sgl = Path(args.target) if args.target else sglang_root()
+    create_backup = not args.no_backup
     print(f"[INFO] Patching SGLang at {sgl}")
-    patch_engram(sgl, allow_missing=args.allow_missing)
-    patch_deepseek_v4(sgl, allow_missing=args.allow_missing)
-    patch_logits_processor(sgl, allow_missing=args.allow_missing)
-    patch_deep_select_1m(sgl, allow_missing=args.allow_missing)
-    patch_fp8_ppu_block32(sgl, allow_missing=args.allow_missing)
+    patch_engram(sgl, allow_missing=args.allow_missing, create_backup=create_backup)
+    patch_deepseek_v4(sgl, allow_missing=args.allow_missing, create_backup=create_backup)
+    patch_logits_processor(sgl, allow_missing=args.allow_missing, create_backup=create_backup)
+    patch_deep_select_1m(sgl, allow_missing=args.allow_missing, create_backup=create_backup)
+    patch_fp8_ppu_block32(sgl, allow_missing=args.allow_missing, create_backup=create_backup)
     install_zw_m890p_gemm_configs(sgl, allow_missing=args.allow_missing)
     print(
         "[OK] All HGGC SGLang fixes "

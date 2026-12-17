@@ -230,13 +230,15 @@ items:
       DIFFUSION_LABEL: "none"
     requires: [engine, overlays, hggc_sglang_fixes]
     note: >-
-      T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化档（已于 8× PPU-ZW810E 与 8× ZW-M890P
-      双架构 DeepSeek-V4.1-Flash-1214 / 1017 实测无回归并通过 TP/DP/EP 缓存自动重建验证）。内置 Engram
-      shmem_alloc_page Host OOM 防护、大内存自适应并发注册（SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto）与多 DP
-      posix_fadvise 锁竞争防护、v4 无损全词表 lm_head 同步（消除 TP=8 Rank-4 放大导致的 ¾/½/¼ 与 MCP 非数字故障，
-      覆盖 DSPARK TARGET_VERIFY）、1M 上下文稀疏预填充 deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → <=768 MiB）、
-      1214/1215 [32,32] FP8 权重加载期 channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型），
-      以及 28 个按 device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。
+      T-Head PPU（ZW810E / ZW-M890P）SGLang 0.5.23 稳定性与性能优化配方（r6 当前为 catalog: false，
+      已通过 Dockerfile.sglang 离线构建与 assert_requires 门禁，待完成真机服务验收与公网发布后再转正）。
+      早期同源 r5 overlay 基线已于 2026-12-15 在 8× PPU-ZW810E（宿主内核 4.19.90）与 8× ZW-M890P
+      （DeepSeek-V4.1-Flash-1214 / 1017）完成无回归与缓存自动重建验证。r6 内置 Engram shmem_alloc_page
+      Host/cgroup OOM 防护、大内存自适应并发注册（SGLANG_ENGRAM_SERIAL_HOST_REGISTER=auto）与多 DP
+      posix_fadvise 锁竞争防护、v4.1 无损全词表 lm_head 同步（覆盖 DSPARK TARGET_VERIFY）、1M 上下文稀疏预填充
+      deep_select.py 行分块防 OOM 补丁（峰值暂存 12 GiB → <=768 MiB）、1214/1215 [32,32] FP8 权重加载期
+      channelwise/bf16 快速路径（SGLANG_PPU_BLOCK32_MODE，默认关闭不影响其他模型），以及 28 个按
+      device_name=ZW-M890P 严格隔离的 FP8 GEMM 调优配置。
   - id: hggc13.0-vllm0.34.0
     revision: r1
     backend: hggc

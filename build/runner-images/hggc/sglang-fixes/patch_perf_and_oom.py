@@ -14,7 +14,7 @@ DSPARK_MARKER_V2 = "# [GPUWORKS-HGGC-DSPARK-B32-V2]"
 DSPARK_OLD_MARKERS = ("_ppu_block32_is_cw",)
 
 
-def patch_deep_select_1m(sgl: Path, allow_missing: bool = False) -> None:
+def patch_deep_select_1m(sgl: Path, allow_missing: bool = False, create_backup: bool = True) -> None:
     """Fix 3: Row-chunk DeepSelect FP32 fallback (_rank_fp32 & _paged_fp32) at <=256 MiB."""
     path = sgl / "kernels/ops/attention/deep_select.py"
     if not path.exists():
@@ -22,7 +22,7 @@ def patch_deep_select_1m(sgl: Path, allow_missing: bool = False) -> None:
             print("[SKIP] %s not present" % path)
             return
         raise FileNotFoundError(str(path))
-    if prepare_patch_target(path, DEEP_SELECT_MARKER, ()):
+    if prepare_patch_target(path, DEEP_SELECT_MARKER, (), create_backup=create_backup):
         print(f"[SKIP] {path} already patched with 1M-context row-chunking")
         return
     src = path.read_text(encoding="utf-8")
@@ -82,7 +82,7 @@ def patch_deep_select_1m(sgl: Path, allow_missing: bool = False) -> None:
             "lambda _x: _x.float()",
         ),
     ]
-    matched_rank = next(((a, c) for a, c in rank_variants if a in src), None)
+    matched_rank = next(((a, c) for a, c in rank_variants if src.count(a) == 1), None)
 
     paged_variants = [
         (
@@ -94,7 +94,7 @@ def patch_deep_select_1m(sgl: Path, allow_missing: bool = False) -> None:
             "lambda _x: _x.float()",
         ),
     ]
-    matched_paged = next(((a, c) for a, c in paged_variants if a in src), None)
+    matched_paged = next(((a, c) for a, c in paged_variants if src.count(a) == 1), None)
 
     if matched_rank is None or matched_paged is None:
         if allow_missing:
@@ -167,7 +167,7 @@ def patch_deep_select_1m(sgl: Path, allow_missing: bool = False) -> None:
     print(f"[PATCHED] Fix 3 (DeepSelect 1M-context FP32 row-chunking <=256 MiB) applied to {path} + py_compile OK")
 
 
-def _patch_dspark_commit_kv(sgl: Path, allow_missing: bool = False) -> None:
+def _patch_dspark_commit_kv(sgl: Path, allow_missing: bool = False, create_backup: bool = True) -> None:
     """Fix 4B: Guard DSpark commit_kv_proj_fused for both channelwise and bf16 repacked wkv layers."""
     dpath = sgl / "kernels/ops/speculative/dspark/dspark_draft_model.py"
     if not dpath.exists():
@@ -175,7 +175,7 @@ def _patch_dspark_commit_kv(sgl: Path, allow_missing: bool = False) -> None:
             print("[SKIP] %s not present" % dpath)
             return
         raise FileNotFoundError(str(dpath))
-    if prepare_patch_target(dpath, DSPARK_MARKER_V2, DSPARK_OLD_MARKERS):
+    if prepare_patch_target(dpath, DSPARK_MARKER_V2, DSPARK_OLD_MARKERS, create_backup=create_backup):
         print(f"[SKIP] {dpath} already patched (Fix 4B v2)")
         return
     dsrc = dpath.read_text(encoding="utf-8")
@@ -205,16 +205,16 @@ def _patch_dspark_commit_kv(sgl: Path, allow_missing: bool = False) -> None:
     print(f"[PATCHED] Fix 4B (DSpark commit_kv_proj_fused cw+bf16 guard) applied to {dpath} + py_compile OK")
 
 
-def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False) -> None:
+def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False, create_backup: bool = True) -> None:
     """Fix 4: Opt-in SGLANG_PPU_BLOCK32_MODE=bf16|channelwise for ZW-M890P [32,32] FP8 dense layers."""
     path = sgl / "srt/layers/quantization/fp8.py"
     if not path.exists():
         if allow_missing:
             print("[SKIP] %s not present" % path)
-            _patch_dspark_commit_kv(sgl, allow_missing=allow_missing)
+            _patch_dspark_commit_kv(sgl, allow_missing=allow_missing, create_backup=create_backup)
             return
         raise FileNotFoundError(str(path))
-    if prepare_patch_target(path, FP8_MARKER_V2, FP8_OLD_MARKERS):
+    if prepare_patch_target(path, FP8_MARKER_V2, FP8_OLD_MARKERS, create_backup=create_backup):
         print(f"[SKIP] {path} already patched with SGLANG_PPU_BLOCK32_MODE (v2)")
     else:
         src = path.read_text(encoding="utf-8")
@@ -280,75 +280,109 @@ def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False) -> None:
             return
         if self.block_fp8_as_mxfp8:"""
 
-        apply_block_prefix = """            if getattr(layer, "_ppu_block32_is_bf16", False):
-                if isinstance(x, tuple):
-                    _xq, _xs = x[0], x[1]
-                    _out_dtype = x[2] if len(x) > 2 else None
+        apply_block_prefix = """            _is_ppu_bf16 = getattr(layer, "_ppu_block32_is_bf16", False)
+            _is_ppu_cw = getattr(layer, "_ppu_block32_is_cw", False)
+            if _is_ppu_bf16 or _is_ppu_cw:
+                def _dequant_ppu_fp8_tuple(_xq, _xs, _target_dtype):
                     if _xs is None:
-                        x_in = _xq if _xq.dtype == layer.weight.dtype else _xq.to(layer.weight.dtype)
-                    else:
-                        _xf = _xq.float()
-                        _sf = (
-                            torch.pow(2.0, _xs.to(torch.float32) - 127.0)
-                            if _xs.dtype == torch.uint8
-                            else _xs.float()
-                        )
-                        _wbs = getattr(self, "weight_block_size", None)
-                        _gk = int(_wbs[1]) if (_wbs and len(_wbs) >= 2 and int(_wbs[1]) > 0) else 0
-                        _exp_g = (_xf.shape[-1] // _gk) if (_gk > 0 and _xf.shape[-1] % _gk == 0) else 0
-                        if _sf.ndim == 0 or _sf.shape == (1,):
+                        return _xq if _xq.dtype == _target_dtype else _xq.to(_target_dtype)
+                    _xf = _xq.float()
+                    _sf = (
+                        torch.pow(2.0, _xs.to(torch.float32) - 127.0)
+                        if _xs.dtype == torch.uint8
+                        else _xs.float()
+                    )
+                    _wbs = getattr(self, "weight_block_size", None)
+                    _gk = int(_wbs[1]) if (_wbs and len(_wbs) >= 2 and int(_wbs[1]) > 0) else 0
+                    _exp_g = (_xf.shape[-1] // _gk) if (_gk > 0 and _xf.shape[-1] % _gk == 0) else 0
+                    if _sf.ndim == 0 or _sf.shape == (1,):
+                        _xf = _xf * _sf
+                    elif _sf.ndim == _xf.ndim - 1 and _sf.shape == _xf.shape[:-1]:
+                        _xf = _xf * _sf.unsqueeze(-1)
+                    elif _sf.ndim == _xf.ndim and _sf.shape[:-1] == _xf.shape[:-1]:
+                        if _sf.shape[-1] in (1, _xf.shape[-1]):
                             _xf = _xf * _sf
-                        elif _sf.ndim == _xf.ndim - 1 and _sf.shape == _xf.shape[:-1]:
-                            _xf = _xf * _sf.unsqueeze(-1)
-                        elif _sf.ndim == _xf.ndim and _sf.shape[:-1] == _xf.shape[:-1]:
-                            if _sf.shape[-1] in (1, _xf.shape[-1]):
-                                _xf = _xf * _sf
-                            elif _exp_g > 0 and _sf.shape[-1] == _exp_g:
-                                _xf = (
-                                    _xf.reshape(*_xf.shape[:-1], _exp_g, _gk)
-                                    * _sf.unsqueeze(-1)
-                                ).reshape(_xf.shape)
-                            elif _exp_g == 0 and _sf.shape[-1] > 1 and _xf.shape[-1] % _sf.shape[-1] == 0:
-                                _g = _sf.shape[-1]
-                                _xf = (
-                                    _xf.reshape(*_xf.shape[:-1], _g, _xf.shape[-1] // _g)
-                                    * _sf.unsqueeze(-1)
-                                ).reshape(_xf.shape)
-                            else:
-                                raise RuntimeError(
-                                    f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)} (expected group_k={_gk})"
-                                )
-                        elif (
-                            _xf.ndim == 2
-                            and _sf.ndim == 2
-                            and _exp_g > 0
-                            and _sf.shape == (_exp_g, _xf.shape[0])
-                        ):
-                            _sf = _sf.t()
+                        elif _exp_g > 0 and _sf.shape[-1] == _exp_g:
                             _xf = (
-                                _xf.reshape(_xf.shape[0], _exp_g, _gk)
+                                _xf.reshape(*_xf.shape[:-1], _exp_g, _gk)
+                                * _sf.unsqueeze(-1)
+                            ).reshape(_xf.shape)
+                        elif _exp_g == 0 and _sf.shape[-1] > 1 and _xf.shape[-1] % _sf.shape[-1] == 0:
+                            _g = _sf.shape[-1]
+                            _xf = (
+                                _xf.reshape(*_xf.shape[:-1], _g, _xf.shape[-1] // _g)
                                 * _sf.unsqueeze(-1)
                             ).reshape(_xf.shape)
                         else:
                             raise RuntimeError(
                                 f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)} (expected group_k={_gk})"
                             )
-                        x_in = _xf.to(layer.weight.dtype)
-                    _out = torch.nn.functional.linear(x_in, layer.weight, bias)
-                    return _out if (_out_dtype is None or _out.dtype == _out_dtype) else _out.to(_out_dtype)
-                x_in = x if x.dtype == layer.weight.dtype else x.to(layer.weight.dtype)
-                return torch.nn.functional.linear(x_in, layer.weight, bias)
-            if getattr(layer, "_ppu_block32_is_cw", False):
+                    elif (
+                        _xf.ndim == 2
+                        and _sf.ndim == 2
+                        and _exp_g > 0
+                        and _sf.shape == (_exp_g, _xf.shape[0])
+                    ):
+                        _sf = _sf.t()
+                        _xf = (
+                            _xf.reshape(_xf.shape[0], _exp_g, _gk)
+                            * _sf.unsqueeze(-1)
+                        ).reshape(_xf.shape)
+                    else:
+                        raise RuntimeError(
+                            f"Incompatible FP8 activation scale shape {tuple(_sf.shape)} for input {tuple(_xf.shape)} (expected group_k={_gk})"
+                        )
+                    return _xf.to(_target_dtype)
+
+                if _is_ppu_bf16:
+                    if isinstance(x, tuple):
+                        _xq, _xs = x[0], x[1]
+                        _out_dtype = x[2] if len(x) > 2 else None
+                        x_in = _dequant_ppu_fp8_tuple(_xq, _xs, layer.weight.dtype)
+                        _out = torch.nn.functional.linear(x_in, layer.weight, bias)
+                        return _out if (_out_dtype is None or _out.dtype == _out_dtype) else _out.to(_out_dtype)
+                    x_in = x if x.dtype == layer.weight.dtype else x.to(layer.weight.dtype)
+                    return torch.nn.functional.linear(x_in, layer.weight, bias)
                 if isinstance(x, tuple):
+                    _xq, _xs = x[0], x[1]
+                    _out_dtype = x[2] if len(x) > 2 else None
+                    _cw_direct_scale = (
+                        _xs is None
+                        or (
+                            _xs.dtype != torch.uint8
+                            and (
+                                _xs.ndim == 0
+                                or _xs.shape == (1,)
+                                or (_xs.ndim == _xq.ndim - 1 and _xs.shape == _xq.shape[:-1])
+                                or (
+                                    _xs.ndim == _xq.ndim
+                                    and _xs.shape[:-1] == _xq.shape[:-1]
+                                    and _xs.shape[-1] == 1
+                                )
+                            )
+                        )
+                    )
+                    if _cw_direct_scale:
+                        return apply_fp8_linear(
+                            input=_xq,
+                            weight=layer.weight,
+                            weight_scale=layer.weight_scale,
+                            input_scale=_xs,
+                            bias=bias,
+                            cutlass_fp8_supported=self.cutlass_fp8_supported,
+                            use_per_token_if_dynamic=True,
+                            pre_quant_output_dtype=_out_dtype,
+                        )
+                    _deq_dtype = _out_dtype if _out_dtype is not None else torch.bfloat16
+                    _x_deq = _dequant_ppu_fp8_tuple(_xq, _xs, _deq_dtype)
                     return apply_fp8_linear(
-                        input=x[0],
+                        input=_x_deq,
                         weight=layer.weight,
                         weight_scale=layer.weight_scale,
-                        input_scale=x[1],
+                        input_scale=None,
                         bias=bias,
                         cutlass_fp8_supported=self.cutlass_fp8_supported,
                         use_per_token_if_dynamic=True,
-                        pre_quant_output_dtype=x[2] if len(x) > 2 else None,
                     )
                 return apply_fp8_linear(
                     input=x,
@@ -368,7 +402,7 @@ def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False) -> None:
         if src.count(anchor1) != 1 or matched_a2 is None:
             if allow_missing:
                 print("[SKIP] %s anchors not found for SGLANG_PPU_BLOCK32_MODE" % path)
-                _patch_dspark_commit_kv(sgl, allow_missing=allow_missing)
+                _patch_dspark_commit_kv(sgl, allow_missing=allow_missing, create_backup=create_backup)
                 return
             raise RuntimeError(f"fp8.py anchors not found in {path}")
 
@@ -382,7 +416,7 @@ def patch_fp8_ppu_block32(sgl: Path, allow_missing: bool = False) -> None:
         py_compile.compile(str(path), doraise=True)
         print(f"[PATCHED] Fix 4 v2 (SGLANG_PPU_BLOCK32_MODE=bf16|channelwise + tuple input) applied to {path} + py_compile OK")
 
-    _patch_dspark_commit_kv(sgl, allow_missing=allow_missing)
+    _patch_dspark_commit_kv(sgl, allow_missing=allow_missing, create_backup=create_backup)
 
 
 def install_zw_m890p_gemm_configs(sgl: Path, allow_missing: bool = False, src_dir: Path = None) -> None:

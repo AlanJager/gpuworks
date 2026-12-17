@@ -20,7 +20,12 @@ def backup_once(path: Path) -> None:
         print(f"[BACKUP] {bak}")
 
 
-def prepare_patch_target(path: Path, current_marker: str, old_markers=()) -> bool:
+def prepare_patch_target(
+    path: Path,
+    current_marker: str,
+    old_markers=(),
+    create_backup: bool = True,
+) -> bool:
     """Ensure a clean backup exists and restore older patch revisions before re-applying.
 
     Returns True when ``current_marker`` is already present (caller should skip),
@@ -39,5 +44,6 @@ def prepare_patch_target(path: Path, current_marker: str, old_markers=()) -> boo
         raise RuntimeError(
             f"{path} contains an older HGGC patch without a clean .bak.hggc backup; cannot safely upgrade"
         )
-    backup_once(path)
+    if create_backup:
+        backup_once(path)
     return False
