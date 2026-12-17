@@ -880,7 +880,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 [决策原文](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**状态** 已接受，已实施；补充 0070、0092；2026-12-12 修订决策 2（允许清单加 `TimeoutStopSec=`，GWKS-455），提议中
+**状态** 已接受，已实施；补充 0070、0092；2026-12-12 修订决策 2（允许清单加 `TimeoutStopSec=`，GWKS-455），产品负责人 2026-12-17 接受
 
 ## ADR 0114
 

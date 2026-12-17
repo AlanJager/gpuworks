@@ -880,7 +880,7 @@ Uninstall recognizes the product's own drop-ins: writers declare every drop-in n
 
 [Decision record](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), proposed
+**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), accepted by the product owner on 2026-12-17
 
 ## ADR 0114
 
@@ -1346,7 +1346,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 1c21402750c2a44493c5aba5151b2c552988c810dfab13a7fcaf745e67ba1b0e ## ADR 0112 -->
 
-<!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
+<!-- translation-source-sha256: 643011f2cbe5bc0e8d67b3d344e9fa98e4bfc63d015e848ca3e608c558b0b2c8 ## ADR 0113 -->
 
 <!-- translation-source-sha256: 2ab6761042e26ae0349da50df8206c7353a7c959b0721ec2d60d7cc3789103a5 ## ADR 0114 -->
 
