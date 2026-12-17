@@ -117,6 +117,8 @@ test("shows each item against the channel without naming the sources", async () 
     assert.ok(within(row(u.images)).getByText(u.upToDate));
     assert.ok((within(row(u.images)).getByRole("button", { name: u.apply }) as HTMLButtonElement).disabled);
     assert.ok(within(row(u.templates)).getByText(u.available));
+    const templateActions = within(row(u.templates)).getAllByRole("button").map(button => button.textContent);
+    assert.deepEqual(templateActions, [u.apply, u.uploadPackage]);
     assert.ok(!(within(row(u.templates)).getByRole("button", { name: u.apply }) as HTMLButtonElement).disabled);
   } finally {
     s.restore();
