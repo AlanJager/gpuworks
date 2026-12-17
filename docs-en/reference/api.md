@@ -537,6 +537,8 @@ Stopping cancels the nodes that have not started: queued ones, and those still d
 `q` matches node names, hostnames, and UUIDs. `state` indicates only the agent connection state: `online`, `offline`, or `connecting`;
 accelerator problems do not change it. Sortable columns are `name`, `state`, `agent_version`, `gpu_count`, `cpu_cores`, `mem_total`, and `created_at`.
 
+Node objects always return `has_gpu`: `true` means the observed inventory contains accelerators (including passed-through, driverless, or faulty cards), `false` means the latest successful probe confirmed no cards, and `null` means no inventory report has arrived or an empty inventory came from a failed probe. A failed probe retains previously observed card presence; connection state does not affect this field. `gpu_count` counts only cards owned by the node, so it can be smaller than the `gpus` hardware inventory.
+
 With pagination, node objects omit `topology` (topology) and `path_usage` (path usage); see `GET /api/v1/nodes/{uuid}` carries `container_resource_limits`, whether the node can enforce inference container CPU and memory limits (ADR 0121), read from the agent's live connection and not stored: `status` is `supported` (the agent declared `launch.resource_limits`), `unsupported` (`code` is the reason the agent reported, `RESOURCE_LIMITS_RUNTIME_UNSUPPORTED` or `RESOURCE_LIMITS_CGROUP_UNAVAILABLE`, with the node's runtime in `params.runtime`, or `AGENT_UPGRADE_REQUIRED` for an agent too old to report one) or `unknown` (the node is offline). A deployment with limits is not placed on an `unsupported` node. The node list does not carry the field.
 
 `GET /api/v1/nodes/{uuid}` for details.
@@ -3388,7 +3390,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 
-<!-- translation-source-sha256: 98c4940bec9d9b4daed0cf57ea7d5af70d4156588fdda2c82782b5fcf39f43ce ### Node List Filters and Response Fields -->
+<!-- translation-source-sha256: a85d7ec252cf64daefb3de7b679f146e91724083426b38d758e429fcdc5389eb ### Node List Filters and Response Fields -->
 
 <!-- translation-source-sha256: 5cbc41e3db2b2140cf4de6083271d425ace9f2101f59ec95a7daf1ed758eb953 ### Dashboard Summary Response Fields -->
 
