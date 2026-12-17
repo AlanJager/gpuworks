@@ -1,6 +1,6 @@
 # ADR 0113: 卸载认得产品自己写的 drop-in：按声明的文件名删掉，其余 `.conf` 照旧拒绝
 
-日期：2026-12-03 · 状态：已接受，已实施。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。2026-12-12 修订决策 2（GWKS-455，产品负责人 2026-12-17 接受）：允许清单加 `TimeoutStopSec=`，供企业版的 `stop-timeout.conf`（[ADR 0112](0112-server-unit-kill-mode-mixed.md) 决策 10、企业版 ADR 0053 决策 10）。产品负责人 2026-12-03 确定四点：被改过的产品 drop-in 卸载时删除并在计划里列出（决策 5）；开源 v26.12.0 同样受影响，工单范围扩大，修复回合到 26.12.1（后果）；`uninstall` 从此拒绝集群成员，加入失败留下 `.join` 标记的主机只给手工步骤，移除成员的命令归 GWKS-453（决策 8）；不涉及身份的操作者覆盖（如 `LimitNOFILE=`）照旧挡住卸载，拒绝时逐个列出文件（不做的事第一条）。
+日期：2026-12-03 · 状态：已接受，已实施。补充 [ADR 0070](0070-extension-tiers-and-edition-boundary.md) 决策 2 的安装钩子（`cli.Options` 传入、`selfinstall.InstallHook`）与 [ADR 0092](0092-host-identity-root-steps-run-system-tools.md) 决策 7 的钩子写 drop-in 规则；与 [ADR 0112](0112-server-unit-kill-mode-mixed.md) 的 `kill-mode.conf` 一起生效。修复 GWKS-610。2026-12-12 修订决策 2（GWKS-455，产品负责人 2026-12-17 接受）：允许清单加 `TimeoutStopSec=`，供企业版的 `stop-timeout.conf`（[ADR 0112](0112-server-unit-kill-mode-mixed.md) 决策 10、企业版 ADR 0055 决策 10）。产品负责人 2026-12-03 确定四点：被改过的产品 drop-in 卸载时删除并在计划里列出（决策 5）；开源 v26.12.0 同样受影响，工单范围扩大，修复回合到 26.12.1（后果）；`uninstall` 从此拒绝集群成员，加入失败留下 `.join` 标记的主机只给手工步骤，移除成员的命令归 GWKS-453（决策 8）；不涉及身份的操作者覆盖（如 `LimitNOFILE=`）照旧挡住卸载，拒绝时逐个列出文件（不做的事第一条）。
 
 ## 背景
 
@@ -33,7 +33,7 @@
    - `selfinstall` 新增接口 `DropInOwner`，方法是 `DropIns() []string`，与 `ServiceGroups` 同一种写法。写 drop-in 的一方列出自己为 server 单元写过的每一个名字（不带 `.conf`）。
    - 名字一旦写过就一直声明，包括以后不再写的名字，这样后来的版本仍然认得前面版本留下的文件。
    - **单机集合**用于 `gpuworks.service.d/`：核心钩子的 `host-identity`，加上本构建各安装钩子声明的名字（企业版 `license-host-identity`）。
-   - **成员集合**用于 `gpuworks-cluster-<hash>.service.d/`：`kill-mode`（新增常量 `selfinstall.KillModeDropInName`，与 `KillModeDropIn` 放在一起），加上企业版 `clustercli` 声明的名字（`license-host-identity`；2026-12-12 起还有 `stop-timeout`，企业版 ADR 0053 决策 10）。成员单元旁只有企业版的集群命令写，所以由它定义这个集合；核心只提供常量与检查函数。`kill-mode` 不在单机集合里：单机从不写它。
+   - **成员集合**用于 `gpuworks-cluster-<hash>.service.d/`：`kill-mode`（新增常量 `selfinstall.KillModeDropInName`，与 `KillModeDropIn` 放在一起），加上企业版 `clustercli` 声明的名字（`license-host-identity`；2026-12-12 起还有 `stop-timeout`，企业版 ADR 0055 决策 10）。成员单元旁只有企业版的集群命令写，所以由它定义这个集合；核心只提供常量与检查函数。`kill-mode` 不在单机集合里：单机从不写它。
    - **写入时就核对名字。** `selfinstall.WriteDropIn` 改为接受写入方（`DropInOwner`），名字不在写入方的 `DropIns()` 里时报错，不执行任何命令。忘了声明的钩子在 `install` 时就失败，不会拖到卸载时才发现。企业版 `clusterWriteDropIn` 改为接受名字而不是路径，路径由成员目录与名字拼出，名字同样核对成员集合。
    - 不写进安装记录：`installation` 的约定是「安装状态从机器上读，不重复记录」（`selfinstall/installation.go:27-29`），而且单机没有可以加字段的安装记录。另外，`cluster upgrade` 在成员上写的 drop-in 并不经过单机的安装流程。
 2. **产品 drop-in 的内容只能用一份封闭的允许清单（`selfinstall.CheckDropInContent`）。**
@@ -42,7 +42,7 @@
      - 节头 `[Service]`，其他节一律不允许；
      - `ExecStartPre=`（产品的启动前步骤；`ExecStart=`、`ExecStartPost=` 都不在清单里）；
      - `KillMode=`；
-     - `TimeoutStopSec=`（2026-12-12 修订，GWKS-455；产品负责人 2026-12-17 接受）：值只能是 1 到 4 位的正十进制整数紧跟 `s`，如 `105s`（最多 `9999s`，远大于最慢档位的 105 s；位数不设限时 `99999999s` 等于不限时）；没有前导零，不带空白、`%`、小数、其他单位或 `infinity`，`0s`（systemd 读作不限时）也拒绝。成员单元的停止时限随存储档位（ADR 0112 决策 10），升级不重写成员单元，所以企业版经产品 drop-in `stop-timeout.conf` 写这一行（企业版 ADR 0053 决策 10）。停止时限改不了单元运行什么、以谁运行、读哪份数据；值只收产品写的这一种写法，其余写法照旧当作清单之外。这种写法唯一的写出方是 `selfinstall.StopTimeoutDropIn`，企业版只经它渲染这个 drop-in；
+     - `TimeoutStopSec=`（2026-12-12 修订，GWKS-455；产品负责人 2026-12-17 接受）：值只能是 1 到 4 位的正十进制整数紧跟 `s`，如 `105s`（最多 `9999s`，远大于最慢档位的 105 s；位数不设限时 `99999999s` 等于不限时）；没有前导零，不带空白、`%`、小数、其他单位或 `infinity`，`0s`（systemd 读作不限时）也拒绝。成员单元的停止时限随存储档位（ADR 0112 决策 10），升级不重写成员单元，所以企业版经产品 drop-in `stop-timeout.conf` 写这一行（企业版 ADR 0055 决策 10）。停止时限改不了单元运行什么、以谁运行、读哪份数据；值只收产品写的这一种写法，其余写法照旧当作清单之外。这种写法唯一的写出方是 `selfinstall.StopTimeoutDropIn`，企业版只经它渲染这个 drop-in；
      - `Environment=`：按 systemd 的引号规则拆成单词，一行可以有多个赋值，每个单词都必须是 `名=值`，名字不能是 `GPUWORKS_DATA_DIR`、`GPUWORKS_ADDR`、`GPUWORKS_TRUSTED_PROXIES`。这三个是 v26.11.0 之前的单元传给 `serve` 的设置，旧版单元靠它们指明数据目录（修订 2026-12-10：`serve` 不再读它们，不带 `--config` 时遇到它们有值就拒绝启动，见 `cli/server_config.go` 的 `refusePreServerYAMLEnv`；名单照旧保留，产品 drop-in 设它们只会看起来像一个设置）；以后 `serve` 再从环境读别的设置，就把它加进来。
    - 其余一律拒绝，包括 `User=`、`Group=`、`DynamicUser=`、`EnvironmentFile=`、`PassEnvironment=`、`RootDirectory=`、`RootImage=`、`BindPaths=`、`BindReadOnlyPaths=`，以及引号不配对等解析不了的行。清单之外的东西都当作可能改变单元运行什么、以谁运行、读哪份数据。
    - 产品写过的内容都在清单内：ADR 0092 之前（含 v26.12.0）的核心 drop-in 只有 `ExecStartPre=`；ADR 0092 之后的核心与企业版 drop-in 多一行 `Environment=…_HOST_IDENTITY_DIR=…`；`kill-mode.conf` 只有 `KillMode=mixed`；企业版的 `stop-timeout.conf` 只有一行 `TimeoutStopSec=<秒>s`。企业版更早的版本执行 `license-host-identity --write` 的那一份，也只有 `ExecStartPre=`。

@@ -248,10 +248,10 @@ soak 第 4 轮（构建 85191693f，代码仍在 master 上）的日志里，控
 
     - **档位的来源。** 本进程的档位（`cluster.ProcessStorageTier()`：安装记录的档位；加入中的成员是集群在加入材料里告诉它的）。没有档位的进程（单机、单成员副本库）按 `standard`，时限不变。
     - **单元。** `RenderUnit` 加停止时限的输入 `UnitConfig.StopTimeout`（零值即 30 s），单机与 `standard`、`slow-storage` 的成员渲染出的单元逐字不变。它只用于 systemd 单元；launchd 的 `ExitTimeout` 不变（辅助程序只在 Linux 上运行）。开源导出整个 server 的停止时限 `app.MemberStopTimeout(tier)`，默认构建里同样可用。
-    - **企业版的跟进与时机。** 企业版的一半是企业版 ADR 0053 决策 10（工单 GWKS-455 的企业版一半）：安装器写成员单元时传入 `StopTimeout`；交接时等临时 server 退出（今天固定 30 s）与没有单元的升级等 server 退出（今天固定 20 s，即时限减 10 s）改用该时限；已有的成员单元经产品 drop-in `stop-timeout.conf`（一行 `TimeoutStopSec=`）得到新值，这需要 [ADR 0113](0113-uninstall-removes-product-drop-ins.md) 决策 2 的修订，与本补充的实施进同一个开源合并请求。企业版在每次安装、升级与改档位时都用 `app.MemberStopTimeout` 同时写单元里的值与 `stop-timeout.conf`，所以旧的 drop-in 不会盖过新写的单元（企业版 ADR 0053 决策 10）。企业版的跟进必须在把 `OSS_REF` 提到本补充实施之后的那个企业版合并请求里一起合入。原因：只有开源一半时，慢于 `slow-storage` 的成员在 systemd 下的停止若超过单元的 30 s，按决策 4 的路径 E 被 SIGKILL，辅助程序被杀（下次启动照被杀恢复），比今天以 `failed` 结束、辅助程序仍由 server 停下更差。
+    - **企业版的跟进与时机。** 企业版的一半是企业版 ADR 0055 决策 10（工单 GWKS-455 的企业版一半）：安装器写成员单元时传入 `StopTimeout`；交接时等临时 server 退出（今天固定 30 s）与没有单元的升级等 server 退出（今天固定 20 s，即时限减 10 s）改用该时限；已有的成员单元经产品 drop-in `stop-timeout.conf`（一行 `TimeoutStopSec=`）得到新值，这需要 [ADR 0113](0113-uninstall-removes-product-drop-ins.md) 决策 2 的修订，与本补充的实施进同一个开源合并请求。企业版在每次安装、升级与改档位时都用 `app.MemberStopTimeout` 同时写单元里的值与 `stop-timeout.conf`，所以旧的 drop-in 不会盖过新写的单元（企业版 ADR 0055 决策 10）。企业版的跟进必须在把 `OSS_REF` 提到本补充实施之后的那个企业版合并请求里一起合入。原因：只有开源一半时，慢于 `slow-storage` 的成员在 systemd 下的停止若超过单元的 30 s，按决策 4 的路径 E 被 SIGKILL，辅助程序被杀（下次启动照被杀恢复），比今天以 `failed` 结束、辅助程序仍由 server 停下更差。
     - **不在本补充之内。**
       - 加入的成员请求遇 503 的重试总长仍是 90 s（GWKS-1036）。安装器的加入带 `--timeout 5m`，放大后的值到不了；没有 90 s 不够的证据（工单里的加入失败是遇 503 不重试，那次 503 约 1.5 s）；放大还会把对永久性 503 的等待拉长到 4 倍。以后若需要，在负责加入时序的 ADR 里与企业版的 `--timeout` 一起定。
-      - 安装失败后从失败的步骤续跑（企业版 ADR 0053 决策 5）。
+      - 安装失败后从失败的步骤续跑（企业版 ADR 0055 决策 5）。
       - 停顿长过任何档位所能容忍的存储（上面工单里的主机）：ADR 0125 的告警会指出，放大这些时限不解决它。
 
 ## 不做的事
