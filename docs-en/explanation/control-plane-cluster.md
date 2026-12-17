@@ -440,6 +440,13 @@ Current limits:
 - A member that is down keeps its last report. As long as most members repeated theirs within the last 30 seconds the steps go on, and the member catches up when it returns.
 - What replaces the programs member by member and calls these steps in order is `gpuworks cluster upgrade` of the edition that provides the cluster; a build of this repository has no such command, and the console UI does not yet provide a button to trigger a cluster upgrade. Additionally, when an external load balancer removes all members based on `/api/v1/readyz` (503) during the window, clients receive the load balancer's own 503 (unless configured with a custom maintenance page or fallback forwarding); a member's self-contained 503 progress page is served only when requests reach a member directly.
 
+## Data Rewrites After a Build Change
+
+The steps a single server takes at every start, before it serves, fall into two kinds on a cluster ([ADR 0151](../adr/0151-start-steps-in-a-cluster.md)):
+
+- **The data rewrites a database gets once are made by the database leader at the start of every term** (decision 5): the one-time fix of the deployments' priority scheduling switch (once done it has a completion record and is not read again), and turning the proxies of the old network settings into proxy entries (done once the old settings rows are gone). A member assembling a business generation makes none of them. When a step fails (the database is often busy right after a leader change), the leader tries it again within its term, from 2 seconds doubling up to once an hour, and logs `a data step of the database failed; retried` (with `step`); a term that ends first leaves it to the next term.
+- **The embedded image catalog and inference template catalog are not replayed with a build**: decisions 1–4 take effect only together with the rule that a member missing a data file degrades rather than closing business. Until then, after a build change the catalogs stay those of the earlier build, and so does the recorded build. A cluster with one member replays them at start as a single server does.
+
 <!-- translation-source-sha256: d893a7614f922930a0120a0577e4098bee4fbdbc0a805c47575855a11736c20c # Control-Plane Cluster Behaviour and Limits -->
 
 <!-- translation-source-sha256: dca923bc3b28c21e5a06bd2cab3e7862342b2661b154368a905a65d66aa7d562 ## Composition -->
@@ -460,7 +467,9 @@ Current limits:
 
 <!-- translation-source-sha256: f136cff61b4ea04eff963b4fe67d0629beadfa0adc06ec8264e6731a93c32388 ## Protocol Version of the Database Helper -->
 
-<!-- translation-source-sha256: afb464c5d2712efb1167a88c368a0870ec9f266068017acef2032a7154359087 ## Upgrading the Cluster's Schema -->
+<!-- translation-source-sha256: 74bad0ada3594f59f14df1916ff1a3c5b889a5b887229252859336bac6a507db ## Upgrading the Cluster's Schema -->
+
+<!-- translation-source-sha256: 7623825a47cb26469cc069a905cb33000174b56cd5100f2640385fb4a0d22063 ## Data Rewrites After a Build Change -->
 
 <!-- translation-localized-code-block: 050f5168691e2c8ac1e090db5a1f37e1fc7eb0048899ba471b5f767016412275 b7879e22fb1e82920b4de9ee936bcb1f64d69b434a6a59ce3cedfe75ba239a31 -->
 

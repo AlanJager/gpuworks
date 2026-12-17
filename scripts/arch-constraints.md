@@ -1941,6 +1941,8 @@ grep -cE '^[[:space:]]+"[a-z_]+": +handoverGap\(' internal/server/app/leader_han
 `card_health`、`usage_report`、`notices`、`batches`、`usage_rollup`、`usage_backfill`、`extension_plugins`、
 `extension_scheduling_holds`、`replicated_settings_seed`（只在集群上注册，未合入主线前按 14 记的初值没有数到它）；有行的 5 个是 `controller`、`automation`、`health_checks`、`benchmarks`、`debug_session`（T1）。
 
+- 放宽 `leader_workers_without_handover_cell` 15→16（GWKS-1179）：新的只在 leader 上的工作者 `database_steps` 在任期开始时做每个数据库只做一次的数据改写（[ADR 0151](../docs/adr/0151-start-steps-in-a-cluster.md) 决策 5）；每一步是一个带完成记录的事务，换主时没有在途的工作可交接，矩阵行证明不了什么，任期里的执行由 `TestALeaderTermRunsTheDatabaseStepsAGenerationSkips` 验证；回落条件：交接矩阵有一行在换主前后留下待做的数据改写并检查新 leader 做完时，改成该行并降回 15
+
 每给一个工作者补上矩阵行，同一个改动里把它从缺口改成行并把限额降 1。看不到的：一项一行的写法之外（多行、换了函数名）
 不会被数到，测试要求每个工作者有且只有一项，换写法要在评审里拦。
 
