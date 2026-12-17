@@ -872,7 +872,7 @@ The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGT
 
 [Decision record](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
-**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 proposed (GWKS-455)
+**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 accepted by the product owner on 2026-12-17 (GWKS-455)
 
 ## ADR 0113
 
@@ -880,7 +880,7 @@ Uninstall recognizes the product's own drop-ins: writers declare every drop-in n
 
 [Decision record](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), proposed
+**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), accepted by the product owner on 2026-12-17
 
 ## ADR 0114
 
@@ -1344,9 +1344,9 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 4244e5eab3c217c74ae8fee29ef36aaf103b40632c9ff885b05a6cd6d71cad4c ## ADR 0110 -->
 
-<!-- translation-source-sha256: 7334dcda7547d1840a558a67c7225757a9a67c2eb8803272d35ef340148cc928 ## ADR 0112 -->
+<!-- translation-source-sha256: 9c33fa630694f6d7dab447d8dab77643e9826633687b324d4b15a8a28853e4a9 ## ADR 0112 -->
 
-<!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
+<!-- translation-source-sha256: 643011f2cbe5bc0e8d67b3d344e9fa98e4bfc63d015e848ca3e608c558b0b2c8 ## ADR 0113 -->
 
 <!-- translation-source-sha256: 512e8a7e64f9117cc24f9f6f66baa490b3e808566d58a774946f8c698499e172 ## ADR 0114 -->
 
