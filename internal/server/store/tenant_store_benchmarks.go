@@ -285,12 +285,19 @@ func (t *TenantStore) CancelBenchmarkRun(id uint, reason string) error {
 	}
 	now := time.Now().UTC()
 	updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
-	result := t.benchmarkRuns(t.db()).
-		Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
-	if result.Error != nil {
-		return result.Error
+	applied := false
+	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+		result := t.benchmarkRuns(t.mark(tx)).
+			Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
+		if result.Error != nil || result.RowsAffected == 0 {
+			return result.Error
+		}
+		applied = true
+		return closeBenchmarkProgress(tx, t.id, id, "canceled", reason, "")
+	}); err != nil {
+		return err
 	}
-	if result.RowsAffected > 0 && t.s.Bus != nil {
+	if applied && t.s.Bus != nil {
 		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
 	}
 	return nil

@@ -409,6 +409,17 @@ func TestCancelServerBenchmarkWaitsForInFlightRequestToStop(t *testing.T) {
 	if canceled.Code != http.StatusOK {
 		t.Fatalf("cancel status=%d body=%s", canceled.Code, canceled.Body.String())
 	}
+	var canceledBody map[string]json.RawMessage
+	if err := json.Unmarshal(canceled.Body.Bytes(), &canceledBody); err != nil {
+		t.Fatal(err)
+	}
+	var progress map[string]json.RawMessage
+	if err := json.Unmarshal(canceledBody["progress"], &progress); err != nil {
+		t.Fatal(err)
+	}
+	if string(canceledBody["state"]) != `"canceled"` || string(progress["state"]) != `"canceled"` || string(progress["stop_reason"]) != `"canceled"` {
+		t.Fatalf("cancellation wire response = %s", canceled.Body.Bytes())
+	}
 	select {
 	case <-requestCanceled:
 	case <-time.After(time.Second):
