@@ -232,6 +232,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"NodeSync.RequestSync":                     memberCall,
 	"NodeSync.ResetServerDialBackoff":          memberCall, // makes the server dial the node now
 	"NodeSync.SyncNode":                        memberCall,
+	"NodeSync.SyncNodeContext":                 memberCall,
 	"Notices.List":                             memberNone,
 	"Notices.MarkRead":                         memberNone,
 	"Notices.Refresh":                          memberNone,
