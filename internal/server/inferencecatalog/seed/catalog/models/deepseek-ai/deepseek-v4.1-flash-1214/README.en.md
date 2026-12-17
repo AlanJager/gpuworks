@@ -185,6 +185,49 @@ Accuracy (GSM8K first 200 / HumanEval 164, greedy): `w12-lossless` 99.0% / 97.6%
 
 The first few long requests right after the deployment starts are noticeably slower (about 22 s at 128K); after that the figures hold.
 
+## DGX Spark (GB10) × 4 · Hyperflare
+
+Profile `fp4-flare-nvidia-gb10-tp4` runs Local Inference Lab's signed 1214 runtime core for four DGX Spark (Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE`, branch `gb10`) on NVIDIA Hyperflare (`flare` 0.7.5). It uses MXFP4 experts and DSpark speculative decoding (up to seven draft tokens, adaptive verification), with 32 request slots, 1M context, and text and image input.
+
+- **Image**: `gpuworks-runner:cuda13.2-flare0.7.5-r1` contains the official release binary, NVIDIA's CUDA 13.2 forward-compatibility user-mode driver (`cuda-compat-13-2` 595.58.03) and the RDMA user-space libraries.
+  - The R580 driver that DGX OS ships (CUDA 13.0) rejects a kernel-node attribute in the core's CUDA graphs, so `flare run` stops at "Prepare execution" with `CUDA_ERROR_INVALID_VALUE`.
+  - The image's entrypoint switches to the compat libraries when the host driver is older than 595, and uses the host driver on 595 or newer. The hosts need no driver upgrade.
+- **Weights**: the upstream core, unchanged, grouped per rank on ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-FLARE-gb10-tp4`. Each `rank<r>/` holds the signed core (`model.safetensors`), `publisher.json`, and that rank's weights, kernels, graphs and Engram shards, about 129.6 GB. Each node downloads only its own rank.
+- **Startup**: every node runs `flare run --rank <r> --rendezvous <rank0>:<port> --prestaged` on its own files. Flare checks the core's signature on every start. The template's `--dangerously-approve-key` and `--dangerously-accept-publisher` accept only this publisher (Local Inference Lab, key fingerprint `937c0143…`), which also accepts the model's MIT license. A deployment serves about 40 seconds after its containers are created.
+- **Node requirements**: the four nodes share one "host RDMA" parameter network (two RoCE rails each). The Engram tables are read from disk with io_uring, so the template sets `seccomp=unconfined`.
+
+### Measurements (2026-12-17, 4 × DGX Spark, 200G RoCE switch)
+
+These were measured through the platform gateway with coding prompts, `temperature=0`, 4,096 output tokens per request and thinking on (the default). Throughput is aggregate tok/s:
+
+| Concurrency | Aggregate tok/s | Per-stream p50 | TTFT p50 / max |
+|---:|---:|---:|---|
+| 1 | 107 | 107 | 0.23 s |
+| 4 | 189 | 56 | 0.89 / 1.69 s |
+| 16 | 323 | 22 | 2.97 / 5.21 s |
+| 32 | 480 | 17 | 1.96 / 3.87 s |
+
+Accuracy was 95.0% on the first 200 GSM8K problems and 96.3% on the 164 HumanEval problems (greedy, 16 concurrent requests).
+
+**Prefill** was measured through the gateway with random prompts that miss the prefix cache and `max_tokens=1`:
+
+| Input | TTFT | Speed |
+|---:|---:|---:|
+| 2K | 0.58 s | 3,600 tok/s |
+| 8K | 1.17 s | 6,800 tok/s |
+| 32K | 3.40 s | 9,300 tok/s |
+| 128K | 12.3 s | 10,300 tok/s |
+| 256K | 24.5 s | 10,400 tok/s |
+
+Compared with `fp8-pico-nvidia-gb10-tp4` (the default profile):
+
+- Single-stream throughput is about 0.8×.
+- Throughput is on par at 4 and 16 streams and slightly higher at 32.
+- Prefill is somewhat slower.
+- It has 32 request slots, against pico's 126.
+
+Image understanding works: a picture of about 400 tokens gets its first token in about 1.4 s end to end.
+
 ## DGX Spark (GB10) × 2
 
 Two DGX Sparks run TP2, one rank per box.

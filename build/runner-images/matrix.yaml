@@ -138,6 +138,27 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722
     platforms: [linux/amd64]
     manual_only: true
+  # The official v0.7.5 release archives (flare-linux-amd64.tgz and
+  # flare-linux-arm64.tgz) on ubuntu:24.04 with NVIDIA's CUDA 13.2
+  # forward-compatibility driver (cuda-compat-13-2 595.58.03), one image per
+  # platform under one index. 0.7.4 is the first release with RoCE Proxy ABI 15,
+  # which the 4 x DGX Spark (GB10) cores of December 2026 require. Those cores
+  # replay graphs whose kernel-node attributes the DGX OS driver 580 (CUDA 13.0)
+  # rejects, so the image's /usr/local/bin/flare loads the compat libcuda on a
+  # host driver older than 595 (build/flare-runner/README.md).
+  - id: cuda13.2-flare0.7.5
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:24df475c907e32da41df45362d588170961726d98470e3fca48e5618bbd187e4
+    platforms: [linux/amd64, linux/arm64]
+    manual_only: true
+    note: >-
+      Flare 0.7.5 on 4 x DGX Spark (GB10, SM121), DGX OS kernel 6.17.0-1031-nvidia, driver 580.173.02,
+      200G RoCE switch, 2026-12-17: serves the DeepSeek-V4.1-Flash-1214 gb10 TP4 core with the
+      compat libcuda 595.58.03 (without it, Prepare execution fails in cuGraphKernelNodeSetAttribute
+      with CUDA_ERROR_INVALID_VALUE); RoCE over two rails needs the image's libibverbs.
   # Basalt (jesdga95/basalt, MIT): the official v0.7.0 release archive on the
   # CUDA 13.0 runtime with the server's Python environment (build/basalt-runner).
   # A single-card engine for Blackwell (sm_120) that serves its own .basalt packs.
