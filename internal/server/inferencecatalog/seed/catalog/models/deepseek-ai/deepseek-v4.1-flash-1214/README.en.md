@@ -207,7 +207,7 @@ These were measured through the platform gateway with coding prompts, `temperatu
 | 16 | 323 | 22 | 2.97 / 5.21 s |
 | 32 | 480 | 17 | 1.96 / 3.87 s |
 
-Accuracy was 95.0% on the first 200 GSM8K problems and 96.3% on the 164 HumanEval problems (greedy, 16 concurrent requests).
+Accuracy (greedy) was 98.0% on the first 200 GSM8K problems with `max_tokens` 4096, and 96.3% on the 164 HumanEval problems. Thinking is on by default: with `max_tokens` at 1024 some GSM8K answers are cut off mid-thought and the score drops to 95.0%.
 
 **Prefill** was measured through the gateway with random prompts that miss the prefix cache and `max_tokens=1`:
 
