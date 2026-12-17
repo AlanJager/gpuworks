@@ -177,6 +177,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, 400, err)
 		return
 	}
+	req.Search = benchmarkSearchLengths(req.Search, datasetConfig)
 	if req.TargetKind == "external" && strings.TrimSpace(req.Model) == "" {
 		writeErr(w, 400, benchmarkParameterError("model", "external target model required"))
 		return
