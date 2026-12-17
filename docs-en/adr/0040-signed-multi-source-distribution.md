@@ -1,6 +1,6 @@
 # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect
 
-Date: 2026-10-11 · Status: Accepted
+Date: 2026-10-11 · Status: Accepted; who replays under decision 5 in a control-plane cluster is in [ADR 0151](0151-start-steps-in-a-cluster.md)
 
 ## Context
 
@@ -128,7 +128,7 @@ Consequences: console upgrades have one more refusal (`SERVER_UPGRADE_START_PREF
 - **Checks (decision 6)** `auto_check_updates` controls automatic checks only. Explicit browsing is throttled independently per channel, sends no fleet report and leaves system update times and results unchanged. Import verifies the signature again. A changed digest requires renewed confirmation.
 - **Channel selection (decision 6)** Listing channels and the default selection uses only local information. An offline server cannot confirm that a saved link still points to the latest compatible package. The channels API therefore omits download links, and builds no longer embed them.
 
-<!-- translation-source-sha256: 5605f8c28ea5595b3d98cedfda1e49c76b36bc3b692a93067f1d715de9839a8f # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
+<!-- translation-source-sha256: 1827061fd3271075167106d6567a1c31aa37391add7f85f03a57c014c8753157 # ADR 0040: Server Upgrades and Official Catalogs Use a Signed-Index, Multi-Source Distribution Channel; the Last Official Catalog Import Takes Effect -->
 
 <!-- translation-source-sha256: 4c311a14c6fc75216b276b75d161202938f8b6d5fc2244f1d8d200f272d6c489 ## Context -->
 
