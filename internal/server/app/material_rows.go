@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -30,6 +31,23 @@ import (
 // A new class adds its reader here and says which of its checks look at the
 // row alone; the material code then gets only rows that passed them, so it
 // has no way to close a member on one.
+
+// materialRowSource is where the readers below read: the store, or one
+// read-only snapshot of it in which the wanted set is derived
+// (store.MaterialReadTx, ADR 0148 decision 4).
+type materialRowSource interface {
+	OfflineImageBlobRows(context.Context) ([]store.Image, error)
+	CompleteCatalogPackageReferences(context.Context) (store.CatalogPackageReferences, error)
+	BenchmarkDetailRows(context.Context) ([]store.BenchmarkPoint, error)
+	ModelLogoRows(context.Context) ([]store.Model, error)
+	BenchmarkTokenizerRows(context.Context) ([]store.BenchmarkRun, error)
+	BatchFileDigestsAcrossTenants(context.Context) ([]store.BatchFileDigest, error)
+}
+
+var (
+	_ materialRowSource = (*store.Store)(nil)
+	_ materialRowSource = (*store.MaterialReadTx)(nil)
+)
 
 // MaterialRowFault is one replicated row the material code leaves out
 // because of what the row alone says. It names the row, never its value.
@@ -67,13 +85,23 @@ func materialReferenceShapeFault(ref string) string {
 
 // offlineImageMaterialRows lists the images that carry an offline blob whose
 // row names a plain file and a valid digest and size.
-func offlineImageMaterialRows(ctx context.Context, st *store.Store) ([]store.Image, []MaterialRowFault, error) {
+func offlineImageMaterialRows(ctx context.Context, st materialRowSource) ([]store.Image, []MaterialRowFault, error) {
+	kept, faults, _, err := offlineImageMaterialRowsNaming(ctx, st)
+	return kept, faults, err
+}
+
+// offlineImageMaterialRowsNaming is offlineImageMaterialRows that also
+// answers the plain file names the rows it leaves out still name: no
+// cleanup removes a file any row names, wrong as the row may be (ADR 0148
+// decision 4).
+func offlineImageMaterialRowsNaming(ctx context.Context, st materialRowSource) ([]store.Image, []MaterialRowFault, []string, error) {
 	rows, err := st.OfflineImageBlobRows(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	kept := rows[:0]
 	var faults []MaterialRowFault
+	var named []string
 	for _, image := range rows {
 		row := fmt.Sprintf("image %d", image.ID)
 		switch {
@@ -81,17 +109,18 @@ func offlineImageMaterialRows(ctx context.Context, st *store.Store) ([]store.Ima
 			faults = append(faults, MaterialRowFault{Class: MaterialOfflineImage, Row: row, Reason: "offline_blob_path is not a plain file name"})
 		case !validMaterialDigest(image.OfflineBlobSHA256) || image.OfflineBlobBytes <= 0:
 			faults = append(faults, MaterialRowFault{Class: MaterialOfflineImage, Row: row, Reason: "the row has no valid offline blob digest and size"})
+			named = append(named, image.OfflineBlobPath)
 		default:
 			kept = append(kept, image)
 		}
 	}
-	return kept, faults, nil
+	return kept, faults, named, nil
 }
 
 // catalogPackageMaterialDigests lists the catalog packages the rows
 // reference; a row whose reference cannot be read is left out whole
 // (store.CatalogPackageReferences).
-func catalogPackageMaterialDigests(ctx context.Context, st *store.Store) ([]string, []MaterialRowFault, error) {
+func catalogPackageMaterialDigests(ctx context.Context, st materialRowSource) ([]string, []MaterialRowFault, error) {
 	references, err := st.CompleteCatalogPackageReferences(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -105,8 +134,11 @@ func catalogPackageMaterialDigests(ctx context.Context, st *store.Store) ([]stri
 }
 
 // benchmarkDetailMaterialRows lists the benchmark points whose detail
-// reference has the shape the writer stores (materialReferenceShapeFault).
-func benchmarkDetailMaterialRows(ctx context.Context, st *store.Store) ([]store.BenchmarkPoint, []MaterialRowFault, error) {
+// reference resolves, with DetailPath set to the name it resolves to in this
+// member's artifact directory, whichever member's path the row names. A
+// reference that does not resolve is a row fault (ADR 0118 decision 13, ADR
+// 0095 decision 18).
+func benchmarkDetailMaterialRows(ctx context.Context, st materialRowSource) ([]store.BenchmarkPoint, []MaterialRowFault, error) {
 	rows, err := st.BenchmarkDetailRows(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -114,10 +146,12 @@ func benchmarkDetailMaterialRows(ctx context.Context, st *store.Store) ([]store.
 	kept := rows[:0]
 	var faults []MaterialRowFault
 	for _, point := range rows {
-		if reason := materialReferenceShapeFault(point.DetailPath); reason != "" {
-			faults = append(faults, MaterialRowFault{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, point.RunID), Reason: reason})
+		name, ok := benchexec.DetailReferenceName(point.DetailPath, point.RunID, point.Seq)
+		if !ok {
+			faults = append(faults, MaterialRowFault{Class: MaterialBenchmarkDetail, Row: fmt.Sprintf("benchmark point %d of run %d", point.ID, point.RunID), Reason: "the reference is not this point's detail file"})
 			continue
 		}
+		point.DetailPath = name
 		kept = append(kept, point)
 	}
 	return kept, faults, nil
@@ -125,7 +159,7 @@ func benchmarkDetailMaterialRows(ctx context.Context, st *store.Store) ([]store.
 
 // modelLogoMaterialRows lists the models whose logo reference has the shape
 // the writer stores (materialReferenceShapeFault).
-func modelLogoMaterialRows(ctx context.Context, st *store.Store) ([]store.Model, []MaterialRowFault, error) {
+func modelLogoMaterialRows(ctx context.Context, st materialRowSource) ([]store.Model, []MaterialRowFault, error) {
 	rows, err := st.ModelLogoRows(ctx)
 	if err != nil {
 		return nil, nil, err
@@ -145,7 +179,7 @@ func modelLogoMaterialRows(ctx context.Context, st *store.Store) ([]store.Model,
 // benchmarkTokenizerMaterialRows lists the benchmark runs that name a
 // tokenizer. Which of them are material, and which are bad rows to report,
 // benchrun decides from the row alone (ADR 0095 decisions 9 and 10).
-func benchmarkTokenizerMaterialRows(ctx context.Context, st *store.Store) ([]store.BenchmarkRun, error) {
+func benchmarkTokenizerMaterialRows(ctx context.Context, st materialRowSource) ([]store.BenchmarkRun, error) {
 	return st.BenchmarkTokenizerRows(ctx)
 }
 
@@ -153,7 +187,7 @@ func benchmarkTokenizerMaterialRows(ctx context.Context, st *store.Store) ([]sto
 // and whose id is a plain file name, the name its bytes are kept under. The
 // server records a digest only after hashing the bytes and the store refuses
 // any other value, so the id is the only part of the row to check.
-func batchFileMaterialDigests(ctx context.Context, st *store.Store) ([]store.BatchFileDigest, []MaterialRowFault, error) {
+func batchFileMaterialDigests(ctx context.Context, st materialRowSource) ([]store.BatchFileDigest, []MaterialRowFault, error) {
 	rows, err := st.BatchFileDigestsAcrossTenants(ctx)
 	if err != nil {
 		return nil, nil, err

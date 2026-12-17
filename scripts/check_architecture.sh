@@ -146,8 +146,8 @@ tenant_table_skip='^(tenant_store[a-z_]*|cross_tenant[a-z_]*|tenant_guard[a-z_]*
 # tenantChildTables in internal/server/store/entities_tenant.go) grow with it.
 # acrossTenants, the cross-tenant handle, is a helper of every table: a
 # statement it issues is one of its listed call sites (cross_tenant_sites).
-tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges"
-tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge"
+tenant_handle_tables="users,user_identities,deployments,deleted_deployments,instances,api_keys,batches,batch_files,benchmark_runs,usage_hourly,usage_daily,management_sessions,platform_tokens,sign_in_tickets,mfa_factors,mfa_totp_factors,mfa_challenges,card_time_hourly,card_time_daily"
+tenant_handle_types="User,UserIdentity,Deployment,DeletedDeployment,Instance,APIKey,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,CardTimeHourly,CardTimeDaily"
 # The cross-tenant query builders start their statement on acrossTenants
 # and are listed call sites themselves; a chain from one is the handle's.
 tenant_handle_across_builders="apiKeyByPrefix,liveInstancesQuery,ledgerDeploymentsQuery,yieldEventsQuery,recentScheduleEventsQuery,residencyBoundaryQuery,residencyRemovedQuery,residencyWindowQuery,residencyPriorQuery,activityReplayQuery,historyKindQuery,openBenchmarkRunsQuery,queuedBenchmarkRunsQuery"
@@ -320,9 +320,9 @@ state_reads_skip='^internal/(testenv/|server/store/(account_state|migration_[a-z
 # `// Ownership:` line with them, and a child's parents with the tenant list.
 # A new entity type goes into a list here, into the ADRs, and gets its
 # comment, in the same change.
-ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily"
+ownership_tenant="User,UserIdentity,APIKey,ManagementSession,PlatformToken,SignInTicket,MFAFactor,TOTPFactor,MFAChallenge,Deployment,DeletedDeployment,Instance,Batch,BatchFile,BenchmarkRun,UsageHourly,UsageDaily,CardTimeHourly,CardTimeDaily"
 ownership_tenant_child="DeploymentNodeRequirement,LifecycleSchedule,InstanceEvent,InstanceModelFile,BenchmarkPoint,BatchMetadata,APIKeyDeployment,NoticeRead"
-ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession"
+ownership_platform="Node,GPU,CardHealthEpisode,DeletedNode,DebugSessionRecord,AgentUpgradeRun,AgentUpgradeItem,NodeSSHCredential,PlatformSSHKey,KubeCluster,KubeClusterPool,SlurmCluster,SlurmGPUNode,Provider,ProviderInstance,ProviderBootstrapToken,Storage,StorageNode,StorageNodeState,StorageCacheOperation,Network,NetworkAttachment,NetworkTestRun,ClusterIdentity,ClusterInvitation,ClusterAdmission,ActionDrainBarrier,ActionGrantReservation,ActionGrantRosterRecord,ActionGrantRosterMemberRecord,ActionRosterDrainBarrier,MaterialManifestRecord,MaterialRemoteReceipt,MaterialReplica,OfflineBlobGCClaim,CommittedNotification,PriorityClass,Setting,AIConfig,PluginFloor,PluginMarker,PluginRevocation,PluginTrustRoot,PluginTrustSerial,SchemaMigration,DataStep,NamespaceMigration,Profile,Tenant,Model,ModelFile,InferenceModel,InferenceSpecRow,ImageSeries,Image,ImageNode,PullSourceRule,PullSourceRuleEndpoint,PullSourceRuleRequirement,PullProxy,PullProxyRequirement,SyncGroup,SyncGroupRequirement,SourceCredential,UsageRolledDay,UsageRollupState,TerminalSession,MeteringPeriod,MeteringWriter"
 ownership_cloud="CloudHost,CloudResourceLease"
 ownership_pstate="Owner,AvailabilityTable,AvailabilityRow,AvailabilityStep,AvailabilityLimit,FleetCapacity,CapacityStep,CapacityKeep,NodeHold,Banner,BannerStep,Attestation,ActionRestriction,CountLimit,TenantCapacity,NoticeParam,Down,Override,Clock,Marker"
 
@@ -965,6 +965,34 @@ measure() {
          inside && /^\t"/ {n++}
          END {print n+0}' internal/server/api/delete_rule_routes_test.go
     ;;
+  read_routes_excluded_for_a_missing_fixture)
+    # Routes of effect read that are not read routes because the sweep's
+    # rig lacks what their handler needs (ADR 0147 decision 3 B): the
+    # entries of readRouteExclusions whose reason is exDependency, exAgent
+    # or exOutbound, which TestReadRoutesSendNothing holds to the routes of
+    # effect read. Prints NOTFOUND when the table is gone.
+    awk '/^var readRouteExclusions = map\[string\]string\{/ {inside=1; found=1; next}
+         inside && /^\}/ {inside=0}
+         inside && /^\t"[^"]+": +(exDependency|exAgent|exOutbound),$/ {n++}
+         END {if (found) print n+0; else print "NOTFOUND"}' internal/server/api/read_route_exclusions_test.go
+    ;;
+  cluster_refusal_writers)
+    # Places in internal/server's non-test code that set Retry-After or
+    # X-Gpuworks-Refusal on a response, the header name resolved with
+    # go/types, in the untagged and the dqlite build (ADR 0147 decision 2).
+    # The tool is built first, so a build failure (BROKEN) is told apart from
+    # a package that does not type-check (REFUSED); stderr is shown only when
+    # either fails. Intent: scripts/arch-constraints.md.
+    rw_dir=$(mktemp -d)
+    if ! CGO_ENABLED=0 go build -o "$rw_dir/refusalwriters" ./scripts/refusalwriters 2>"$rw_dir/err"; then
+      sed 's/^/    /' "$rw_dir/err" >&2
+      echo BROKEN
+    elif ! "$rw_dir/refusalwriters" -tags dqlite ./internal/server/... 2>"$rw_dir/err"; then
+      sed 's/^/    /' "$rw_dir/err" >&2
+      echo REFUSED
+    fi
+    rm -rf "$rw_dir"
+    ;;
   delete_tables_pending)
     # Tables whose resource is not in the deletion registry yet (ADR 0138
     # decision 7): the entries of deleteRegistryPending, which
@@ -1355,7 +1383,7 @@ leaf_is_waived() {
   return 1
 }
 
-for leaf in inferenceapi messages placement acquisition chipmatch partitioncap netplan pdmode kvbackend nodelabel uxrecord uxstore tracecontext traceexport usagereport yieldpolicy lifecycle; do
+for leaf in inferenceapi messages placement acquisition chipmatch partitioncap netplan pdmode kvbackend nodelabel uxrecord uxstore tracecontext traceexport usagereport yieldpolicy lifecycle metering; do
   if pkg_imports "./internal/server/$leaf" | grep -qF 'gpuworks/internal/server/store'; then
     if leaf_is_waived "$leaf"; then
       echo "  WAIVED: leaf package $leaf still imports store (planned removal)"
@@ -1574,6 +1602,7 @@ tree_forbids ./internal/server/leaderterm 'gpuworks/' 'leaderterm imports nothin
 tree_forbids ./internal/server/benchqueue 'gpuworks/' 'benchqueue imports nothing from this repository (a leaf: the queue rule the store and the read model share, ADR 0124)'
 tree_forbids ./internal/server/requestdrain 'gpuworks/' 'requestdrain imports nothing from this repository (a leaf: the bounded drain of the requests a serving period admitted, ADR 0109 decision 9; its owner injects sessions and the refusal)'
 tree_forbids ./internal/server/tenantscope 'gpuworks/' 'tenantscope imports nothing from this repository (a leaf: the tenant scopes the store builds and the independent stores read, ADR 0099)'
+tree_forbids ./internal/server/materialdigest 'gpuworks/' 'materialdigest imports nothing from this repository (a leaf: the trust-root digest cache the proof and the holder probe share, ADR 0109 decision 10)'
 
 # --- agent sessions -----------------------------------------------------------
 # ADR 0126 decision 3: every route keeps its class toward agent sessions

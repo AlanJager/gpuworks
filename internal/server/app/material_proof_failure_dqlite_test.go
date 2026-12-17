@@ -35,7 +35,11 @@ func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 			}
 			switch name {
 			case "received_manifest":
+				// A member lacking the manifest fetches it from the others
+				// (ADR 0148 decision 8): no member holds it here.
 				removeManifest(0)
+				removeManifest(1)
+				removeManifest(2)
 			case "received_manifest_after_quorum":
 				// Remove only the local canonical copy after its first verification,
 				// while an actual production TLS batch handler serves a valid remote.
@@ -119,7 +123,7 @@ func TestNativeCandidateProofFailureDiagnosticsPreserveReadiness(t *testing.T) {
 				if metrics.RemoteBatch.Calls != 0 || f.requests.Load() != beforeRequests {
 					t.Fatal("local failure unexpectedly reached remote quorum")
 				}
-			} else if metrics.ConsumerReferences.Calls != 2 || metrics.InstalledPaths.Calls != 1 || metrics.RemoteBatch.Calls < 1 || f.requests.Load() <= beforeRequests {
+			} else if metrics.InstalledPaths.Calls != 1 || metrics.RemoteBatch.Calls < 1 || f.requests.Load() <= beforeRequests {
 				t.Fatalf("failure did not reach actual final quorum/second verification: %+v", metrics)
 			}
 			if strings.HasPrefix(name, "remote_quorum") && metrics.RemoteBatch.VerifiedBytes != 0 {

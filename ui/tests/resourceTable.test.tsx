@@ -100,6 +100,31 @@ test("a key column with lines wraps its text onto that many lines; other columns
   assert.ok(state.matches(".whitespace-nowrap.text-ellipsis") && !state.querySelector(".resource-table-lines"));
 });
 
+// A number column sits under its header like any other: the header's title,
+// sort and filter marks are a flex row that text-align cannot move, so a
+// right-aligned column would leave its values off from its header. No column
+// sets its own text alignment.
+test("every column is left-aligned like its header, numbers included", () => {
+  // ResourceColumn no longer accepts align at compile time.
+  // @ts-expect-error align was removed from ResourceColumnBase
+  const _rejected: ResourceColumn<Row> = { key: "gpus", title: "GPUs", align: "right" };
+  void _rejected;
+  // A caller that still passes a right-aligned number column at runtime gets it left-aligned.
+  const asked = columns().map((column) => (column.key === "gpus" ? { ...column, align: "right" } as unknown as ResourceColumn<Row> : column));
+  renderTable({ data: rows.slice(0, 3), columns: asked });
+  const visibleCount = asked.filter((column) => !column.defaultHidden).length;
+  const headers = screen.getAllByRole("columnheader");
+  const cells = screen.getAllByRole("cell");
+  assert.equal(headers.length, visibleCount);
+  assert.equal(cells.length, 3 * visibleCount);
+  for (const cell of [...headers, ...cells]) {
+    assert.equal((cell as HTMLElement).style.textAlign, "", `${cell.textContent} sets no inline alignment`);
+    assert.equal(cell.classList.contains("text-right") || cell.classList.contains("text-center"), false, `${cell.textContent} sets no right/center utility`);
+  }
+  const gpus = screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell")[1]);
+  assert.deepEqual(gpus.map((cell) => cell.textContent), rows.slice(0, 3).map((row) => String(row.gpus)));
+});
+
 test("the page size can be changed and is remembered", async () => {
   renderTable();
   assert.equal(firstCells().length, 20);

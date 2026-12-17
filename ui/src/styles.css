@@ -18,6 +18,11 @@ html, body, #root { min-width: 320px; min-height: 100%; margin: 0; }
    body token there. Explicit text-label/title/heading utilities still win. */
 body { background: var(--surface-base); font-size: var(--font-size-body); line-height: var(--line-height-body); }
 :where([role="dialog"], [role="alertdialog"]) { font-size: var(--font-size-body); line-height: var(--line-height-body); }
+/* A centred Zeron dialog never outgrows the window, as antd's .ant-modal-content
+   (80vh, below): the dialog itself scrolls once taller than 80vh without clipping
+   child focus outlines or altering dialogs that manage their own inner scroll.
+   The dialog source is CLI-owned (docs/dev/ui.md), so the cap lives here. */
+:where([role="dialog"][data-placement="center"], [role="alertdialog"][data-placement="center"]) { max-height: 80vh; overflow-y: auto; overscroll-behavior: contain; }
 button, input, textarea, select { letter-spacing: 0; }
 :focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 

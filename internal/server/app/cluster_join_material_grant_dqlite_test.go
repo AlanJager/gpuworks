@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"math"
+	"net/http/httptest"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -25,21 +26,41 @@ type joinCheck struct {
 // joinThroughProof runs member index's join wait on its real proof, through
 // the exit a join's check calls (checkJoinedStoreMaterialReadiness). fault,
 // when set, runs once inside the proof's first peer request: after the
-// opening grant and before the closing one. settle, when set, runs before
-// every check with the number of checks made so far.
+// opening grant and before the closing one, and before the peer answers.
+// settle, when set, runs before every check with the number of checks made
+// so far.
 func (f *candidateGrantFixture) joinThroughProof(t *testing.T, ctx context.Context, index int, fault func() error, settle func(checks int) error) (bool, []joinCheck, error) {
+	t.Helper()
+	return f.joinThroughProofFaulting(t, ctx, index, fault, settle, false)
+}
+
+// joinThroughProofAfterAnAnswer is joinThroughProof with fault run once a
+// peer has answered the proof's first peer request and before that answer
+// reaches the proof: the remote step has its answer, and the closing grant
+// sees what fault changed.
+func (f *candidateGrantFixture) joinThroughProofAfterAnAnswer(t *testing.T, ctx context.Context, index int, fault func() error) (bool, []joinCheck, error) {
+	t.Helper()
+	return f.joinThroughProofFaulting(t, ctx, index, fault, nil, true)
+}
+
+func (f *candidateGrantFixture) joinThroughProofFaulting(t *testing.T, ctx context.Context, index int, fault func() error, settle func(checks int) error, answered bool) (bool, []joinCheck, error) {
 	t.Helper()
 	var once sync.Once
 	faulted := make(chan error, 1)
 	f.mu.Lock()
-	f.before = nil
+	f.before, f.served = nil, nil
 	if fault != nil {
-		f.before = func() { once.Do(func() { faulted <- fault() }) }
+		hook := func() { once.Do(func() { faulted <- fault() }) }
+		if answered {
+			f.served = func(int, *httptest.ResponseRecorder) { hook() }
+		} else {
+			f.before = hook
+		}
 	}
 	f.mu.Unlock()
 	defer func() {
 		f.mu.Lock()
-		f.before = nil
+		f.before, f.served = nil, nil
 		f.mu.Unlock()
 	}()
 	var checks []joinCheck
@@ -228,13 +249,38 @@ func TestNativeAJoinWaitsThroughEitherGrantWhileTheMemberListChanges(t *testing.
 		}
 	})
 
-	t.Run("the closing grant refuses another member's key", func(t *testing.T) {
-		// The third member's admission is revoked during the remote byte
-		// checks. The next check no longer counts it.
+	t.Run("a revocation during the remote step is no answer", func(t *testing.T) {
+		// The third member's admission is revoked before a peer answers the
+		// remote byte check. The holders then refuse its manifest with
+		// MATERIAL_READ_FORBIDDEN, which is no verdict on the bytes (ADR
+		// 0148 decision 1): the check is unanswered, and the next one no
+		// longer counts the third member.
+		admission := third(t)
+		t.Cleanup(func() {
+			if err := db.Model(&store.ClusterAdmission{}).Where("key_fingerprint = ?", f.keys[2]).UpdateColumn("revoked_at", admission.RevokedAt).Error; err != nil {
+				t.Error(err)
+			}
+		})
 		ready, checks, err := f.joinThroughProof(t, ctx, 0, func() error {
 			_, err := f.stores[0].RevokeClusterAdmission(ctx, expected.ClusterID, f.keys[2])
 			return err
 		}, nil)
+		if !ready || err != nil || len(checks) != 2 {
+			t.Fatalf("ready=%v err=%v after %d checks %+v, want ready after 2", ready, err, len(checks), checks)
+		}
+		if checks[0].stage != proofStageRemoteQuorum || !proofClusterLost(checks[0].cause) {
+			t.Fatalf("the first check stopped at %s (%v), want remote_quorum with no answer", checks[0].stage, checks[0].cause)
+		}
+	})
+
+	t.Run("the closing grant refuses another member's key", func(t *testing.T) {
+		// The third member's admission is revoked once a peer has answered
+		// the remote byte check, before its answer arrives. The closing
+		// grant refuses its key, and the next check no longer counts it.
+		ready, checks, err := f.joinThroughProofAfterAnAnswer(t, ctx, 0, func() error {
+			_, err := f.stores[0].RevokeClusterAdmission(ctx, expected.ClusterID, f.keys[2])
+			return err
+		})
 		if !ready || err != nil || len(checks) != 2 {
 			t.Fatalf("ready=%v err=%v after %d checks %+v, want ready after 2", ready, err, len(checks), checks)
 		}

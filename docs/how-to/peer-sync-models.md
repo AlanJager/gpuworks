@@ -36,6 +36,25 @@
 
 两个节点之间用哪张网由 server 按节点对选定，规则见[配置节点网络](configure-networks.md)：
 
+```mermaid
+flowchart LR
+    Pair["选定源节点与目标节点"] --> Net{"有共同的专用\n存储同步网络?"}
+    Net -->|是| DirectOnly["尝试专用网直连\nTLS 1.3 + 一次性指纹"]
+    Net -->|否| Mgmt{"两端都允许管理网\n承担存储同步?"}
+    Mgmt -->|否| NoPath["报错: NO_STORAGE_PATH\n（自动同步跳过并改走拉取）"]
+    Mgmt -->|是| DirectMgmt["尝试管理网直连\nTLS 1.3 + 一次性指纹"]
+    DirectOnly -->|TCP 不可达| RelayCheck{"允许管理网同步且\n独立数据通道可用?"}
+    DirectMgmt -->|TCP 不可达| RelayCheck
+    RelayCheck -->|是| Relay["管理服务器加密中继\n（不落盘 / 总预算 64 MiB/s）"]
+    RelayCheck -->|否| Fail["直连失败 -> 回退按规则拉取"]
+    DirectOnly -->|成功| Done["目标校验清单 / 导入镜像"]
+    DirectMgmt -->|成功| Done
+    Relay -->|成功| Done
+```
+
+> [!NOTE]
+> **中继限额与失败冷却**：Server 中继不落盘，默认单节点最多 1 个、单 Server 进程最多 2 个并发中继，总带宽预算 64 MiB/s；自动复制最终失败的节点对在内存冷却 **3 小时**（重启清空），中继排队繁忙本身不会触发冷却。
+
 - 两端共同的存储同步网络优先；否则两端都允许管理网承担存储同步时走管理网。
 - 目标只在该网络的地址上接收，源节点从本端在该网络的地址发起，并按一次性证书指纹校验。
 - 两端没有可用的共同网络时报 `NO_STORAGE_PATH`；自动复制会跳过该源，副本改为自己拉取或下载；手动指定该源时报该错误。镜像可先用**测试传输连接**检查；模型以复制任务的连接结果为准。

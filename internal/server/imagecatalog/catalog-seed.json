@@ -1,7 +1,7 @@
 {
   "schema_version": 8,
-  "catalog_version": "2026-12-17.f631ffec",
-  "sha256": "fa3087b304693c27d02ba17f263036bd53bf2ebe197302a4b0e0ef6c9a053ccb",
+  "catalog_version": "2026-12-17.19bec879",
+  "sha256": "e03ab84d544f059157d1760a3c2ccd1c938d12cc23eaa401101c4d19ca629886",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -40,6 +40,19 @@
           ],
           "registry_digest": "sha256:89be3f3037625f2fc1490fec65a1d1fe2e64749463f9720a80db6c76cb35f722",
           "auto_select": "manual"
+        },
+        {
+          "name": "cuda13.2-flare0.7.5-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1",
+          "engine_version": "0.7.5",
+          "framework_version": "13.2",
+          "arch": "multi",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1"
+          ],
+          "registry_digest": "sha256:24df475c907e32da41df45362d588170961726d98470e3fca48e5618bbd187e4",
+          "auto_select": "manual",
+          "notes": "Flare 0.7.5 on 4 x DGX Spark (GB10, SM121), DGX OS kernel 6.17.0-1031-nvidia, driver 580.173.02, 200G RoCE switch, 2026-12-17: serves the DeepSeek-V4.1-Flash-1214 gb10 TP4 core with the compat libcuda 595.58.03 (without it, Prepare execution fails in cuGraphKernelNodeSetAttribute with CUDA_ERROR_INVALID_VALUE); RoCE over two rails needs the image's libibverbs."
         }
       ]
     },
@@ -780,6 +793,19 @@
           "framework_version": "9.1",
           "arch": "multi",
           "registry_digest": "sha256:7e9182487d316d539de555e106456d0513bac3f9deea389722c4bbee5ffc6565"
+        },
+        {
+          "name": "cann9.3-910b-vllm0.34.0rc1-r1",
+          "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1",
+          "engine_version": "0.34.0rc1",
+          "framework_version": "9.3",
+          "arch": "multi",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1"
+          ],
+          "registry_digest": "sha256:d1e08b0bf3d85124c20a253adfa9d8ff10754367c432fd1e8cfb27bd8a8e070e",
+          "auto_select": "manual",
+          "notes": "上游 quay.io/ascend/vllm-ascend:v0.34.0rc1 多架构原样发布（amd64 与 arm64）， 已同步至华为 SWR 与 quay.io 公网仓库及离线网盘，CANN 9.3.0，vLLM 0.34.0，不含 mooncake； 需较新 910B 驱动（实测 26.2.RC1），标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档， 由 deepseek-ai/deepseek-v4.1-flash-1214 模板的 w4a8-vllm-ascend-910b-dp8-dspark 固定引用。 真机证据：2026-12-15 在 8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257） 验证 DeepSeek-V4.1-Flash-1214 W4A8（DP8+EP8+DSpark K=5+1M 上下文）： 64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。\nmodel: 910b"
         }
       ]
     },

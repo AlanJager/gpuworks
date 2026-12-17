@@ -46,7 +46,7 @@ flowchart LR
 ## 故障时的行为
 
 - **失去一个成员**：其余两个继续服务。入口应当依据 `GET /api/v1/readyz` 把请求转给返回 200 的成员。
-- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（`standard` 5 秒，`slow-storage` 7 秒）时，readyz 回 503 `proof_headroom`，成员健康检查的 `business_ready`、`entry_candidate` 同为 false，业务照常处理：这个成员快要停止接纳，入口应在余量之内把它摘掉。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒。readyz 回答时不读数据库，各档位的检查超时都是 2 秒。参考值：
+- **入口的健康检查**：`/api/v1/readyz` 按成员此刻的状态立即回答，不等资格确认续期。资格确认按集群的存储档位（`gpuworks cluster-status` 输出里的「存储档位」）续期；剩余时间少于这个档位的就绪余量（入口检查的 `fall × inter` 加 1 秒：`standard` 5 秒，`slow-storage` 7 秒）时，以及期限已到、而一次续期还在进行，且成员最近确认过、对等方仍在回答时，readyz 回 503，正文是 `CLUSTER_MEMBER_NOT_READY`（`retry` 为 `true`），带 `Retry-After: 2` 和 `X-Gpuworks-Refusal: proof_headroom`，成员健康检查的 `business_ready`、`entry_candidate` 同为 false。这段时间里业务照常处理，到达的请求不因余量被拒：这个成员快要停止接纳，入口应在余量之内把它摘掉。续期成功后 readyz 立即不再因余量回 503（只要它不是在自己窗口的末尾才完成）。没有答复、而成员最近确认过、对等方仍在回答的续期延续准入（见下面），这时 readyz 也可能不经成功的续期就回到 200。准入因期限用完而没有得到答复关闭时，业务请求与 readyz 都回 `proof_expired`（见下面「资格确认用完而没有否定结论时，业务代际保留一个资格确认窗口」）。续期被数据库拒绝时立即关闭，不保留窗口，回 `member_revoked`、`cluster_identity_conflict` 或 `cluster_data_superseded`。续期得到否定结论或无法归类的答复时，前一次确认的期限还没到就用到这个期限为止，此后没有答复的续期不再延续它；期限过后才到的这类答复立即关闭，不保留窗口，回 `proof_missing`。成员处在集群升级中、升级挡住续期或升级之后重新开放时，余量内回的是升级窗口的回答（见下面「升级集群的表结构」）。成员上 readyz 先看资格确认，没有问题时才回它自己的其他拒绝（`no_known_leader`、`leader_unreachable`、`clock_skew`、`request_deadline`）。在资格确认上，readyz 与业务准入只在余量这一段不一致，是有意的（[ADR 0147](../adr/0147-one-cluster-refusal-and-console-reconnect.md)）。例行续期不会让剩余时间跌进余量，包括慢存储上一次失败后重试的续期。所以入口检查的 `fall × inter` 不超过余量减 1 秒。readyz 回答时不读数据库，各档位的检查超时都是 2 秒。参考值：
 
   | 档位 | HAProxy | keepalived `vrrp_script` |
   |---|---|---|
@@ -99,11 +99,11 @@ flowchart LR
   - **采样与窗口**：不是 leader 的成员每次经成员通道探测 leader 时，用 leader 回答里的墙上时间测一次时钟偏差（往返超过 1 秒的样本丢弃），取最近 5 次探测里样本（至少 3 个）的中位数；样本不足以重新判断时保持已有结论，最多保持 3 次探测（连续 3 次无新中位数或无样本时忘掉结论、照常开放并记警告；隔一次有样本则保持）。
   - **阈值与动作**：偏差超过 5 秒记警告；超过 30 秒（登录票据有效期 60 秒的一半）后，`/api/v1/readyz`、agent 接入和业务请求立即回 503，拒绝代码 `clock_skew`、产品码 `CLUSTER_CLOCK_SKEW`、带 `Retry-After: 2`，带鉴权的成员健康回答里 `business_ready`、`entry_candidate` 为 false，升级进度里业务开放为 false；回到 5 秒以内才恢复。
   - **参照与观测**：leader 是参照，从不因时钟拒绝；`/healthz` 不受影响，带鉴权的成员健康回答里的 `clock_offset` 给出偏差、不确定度、参照的 leader 和状态。leader 自己与多数成员的偏差及据此交出 leader 目前不做。
-- **向不能提交写入的成员发写请求**：返回 503，没有任何内容被提交，客户端可以重发。
+- **向不能提交写入的成员发写请求，或数据库正在换主**：语句没有运行时返回 503 `CLUSTER_LEADER_CHANGING`，带 `Retry-After: 1`，没有任何内容被提交，客户端可以重发；`COMMIT` 已经发出、答复丢失时返回 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，写入可能已经生效，先读回结果再决定是否重做（见 [API 约定](../reference/api-conventions.md)）。
 - **数据库 leader 正在做检查点**：
   - **自动重发**：数据库 leader 整理预写日志（检查点或 SQLite 重建 WAL 索引，两者占用同一把锁）期间，收到的语句在执行前即被拒绝（`SQLITE_BUSY`，`checkpoint in progress`）。因语句未执行，server 会在同一连接上重发（含 `BEGIN`、`COMMIT`、读写及仲裁快照读），所在事务不受影响。数据库的其他忙回答（如写者被占用超过忙等时间）来自已执行的语句，不重发。
   - **时限与失败码**：重发总时长取本存储档位最长的选举计时且至少 1 秒（`standard` 1 秒，`slow-storage` 1.5 秒）。超时仍被拒绝时管理接口回 503，产品码 `CLUSTER_DATABASE_CHECKPOINT_BUSY`（参数 `statement`、`attempts`、`waited_ms`），未提交任何内容，客户端可重发。调用方取消时等待立即结束；成员停止的截止时间不截断已在 leader 连接上的等待（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md) 决策 9）。
-- **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503，正文是 `member business service is not ready`，带 `Retry-After: 2`。
+- **成员尚未开放业务**（刚启动、与多数失联，或材料尚未校验完成）：业务请求和 `/api/v1/readyz` 都返回 503 `CLUSTER_MEMBER_NOT_READY`（正文形状见 [API 约定](../reference/api-conventions.md)），带 `Retry-After: 2`。
 - **控制面恢复后 agent 多快重连**：成员关闭、正在停止、观察不到 leader 或到 leader 的成员通道不通时，给 agent 接入（`/api/v1/agent/connect`，WebSocket 升级之前）的 503 都带下表的拒绝代码，状态会自己结束的还带 `Retry-After`（一般是 2 秒，集群升级期间是 5 秒）；`member_revoked`、`cluster_identity_conflict`、`cluster_data_superseded`、`target_not_current` 要运维处理才会结束，不带 `Retry-After`。agent 的控制通道和数据通道这样重连：
   - **收到带 `Retry-After` 或拒绝代码的 503 或 429**：按 `Retry-After` 等待（只带拒绝代码时按 2 秒），不少于 1 秒、不多于 10 秒，再加至多一半的随机量（所以最长 15 秒），并把退避从头算。上面四个要运维处理的代码不在此列，见下面最后一条。
   - **server 接受了（回了注册确认）并服务了至少 10 秒的会话断开**（例如 leader 换了）：在 0 至 1 秒内随机选一个时刻重连，退避从头算，不管之前的停机让退避涨到了多少。注册后不到 10 秒就被断开的会话按退避逐级拉长，所以接受了又立刻断开的 server 不会被连续重拨。
@@ -143,19 +143,36 @@ flowchart LR
   | `proof_stopped`、`member_stopping` | 资格确认的后台任务被停止；成员正在停止自己的业务 |
   | `transport_refresh_refused`、`writer_refused` | 成员间连接的资格刷新得到了否定结论；数据库拒绝了一次写入，成员已不被接纳 |
   | `member_absent`、`own_origin_changed`、`origin_registered` | 成员不在观察到的成员名单里；成员的登记地址与已登记的不一致；有成员登记了变化后的地址 |
-  | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
+  | `material_probe_rejected`、`material_startup_rejected`、`material_check_rejected`、`material_pass_rejected` | 信任根档关键文件的检查得到了否定结论：对已发布清单的探测、启动后的第一轮同步、对已安装文件的定期检查、一轮同步 |
   | `other` | 表中没有的原因 |
 - **存储短暂卡顿**：
+
+```mermaid
+stateDiagram-v2
+    [*] --> Serving: 成员资格与关键文件证明有效
+    Serving --> Grace: 证明到期且无否定结论（存储卡顿 / 暂未答复）
+    note right of Grace
+        保留 agent 会话与数据通道
+        新业务 / readyz 回 503 proof_expired
+        窗口: standard 15s / slow-storage 29s
+    end note
+    Grace --> Serving: 窗口内续期成功（免重新装配）
+    Grace --> Withdrawn: 窗口用完 / 否定结论 / 成员停止（5s 排空 -> 503）
+    Serving --> Withdrawn: 关键文件不一致 / 成员被撤销（503 member_revoked）
+    Withdrawn --> Serving: 问题消除后重新装配并证明通过
+```
+
   - **资格续期宽限**：成员凭最近一次确认过的成员资格接纳请求，后台每隔几秒续期，单个请求不等待它，所以几秒卡顿不会拒绝或拖慢请求。续期得不到答复（卡顿、超时、找不到 leader）时，只要至少一半其他成员仍回答本成员，就继续接纳请求，满 4 个资格确认窗口（`standard` 60 秒，`slow-storage` 116 秒）仍未续上才关闭；与其他成员都断开的成员在一个窗口（15 秒、29 秒）用完时关闭（[ADR 0109](../adr/0109-member-serving-state.md) 决策 11）。
-  - **关键文件同步与发布**：向其他成员同步关键文件时，超时、找不到 leader 或一时得不到多数应答不关闭成员；仅当文件与已校验内容不一致、缺失或读不出时才关闭。停机时被命令改写本成员关键文件（如 `gpuworks cluster-storage-tier --set` 改写 `cluster-enrollment/config.json`）后，重启首次检查会按否定结论关闭，同一轮同步随即重新发布（提交时再关闭一次旧发布上的确认），下一次资格确认后即重新开放。关键文件只因否定结论关闭：接收新文件、装上新发布或发布新清单都不关闭（新字节写在已确认字节旁边，不替换）。
-  - **待复制文件宽容**：数据库刚引用、尚未发布的模型图标不算缺失，其余成员等下一轮同步收到即可（[ADR 0095](../adr/0095-material-references-bind-through-publication.md)）。评测请求明细同理：跑评测的成员先落盘，其余成员先收到文件再在下一轮列入自己清单，两段时间都不关闭成员。发布时一时不可达的成员恢复后若回 `MATERIAL_MANIFEST_NOT_RECEIVED` 且库中无回执，来源按待复制处理并在同一轮补发，不关闭来源。确认时逐个问完所有成员再下结论，任一成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
+  - **关键文件同步与发布**：向其他成员同步关键文件时，超时、找不到 leader 或一时得不到多数应答不关闭成员；仅当文件与已校验内容不一致、缺失或读不出时才关闭。停机时被命令改写本成员关键文件（如 `gpuworks cluster-storage-tier --set` 改写 `cluster-enrollment/config.json`）后，重启首次检查会按否定结论关闭，同一轮同步随即重新发布（提交时再关闭一次旧发布上的确认），下一次资格确认后即重新开放。关键文件分两档（[ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md)）。信任根（主密钥、成员身份、SSH 主机密钥固定、agent 覆盖程序）列在来源发布的清单里，关键文件方面只有它们的否定结论关闭成员：接收新文件、装上新发布或发布新清单都不关闭（新字节写在已确认字节旁边，不替换），其他成员的下一次资格确认按新的发布核对。
+  - **数据档文件**：数据档文件（离线镜像、目录包、评测分词器与请求明细、模型图标、批处理文件）不进清单，也从不关闭成员：每个成员每次完整同步时按数据库里的行推导自己应有的文件，缺的按摘要向持有它的成员取回，取不到时只有用到它的请求失败，下一轮再取；行不再引用的文件在连续两次推导都不需要、且写下已超过一个完整同步间隔后删除。
+  - **待复制文件宽容**：发布时一时不可达的成员恢复后若回 `MATERIAL_MANIFEST_NOT_RECEIVED` 且库中无回执，来源按待复制处理并在同一轮补发，不关闭来源。确认时逐个问完所有成员再下结论，任一成员的否定结论都会关闭来源。其他成员拒绝确认时，日志写明接收方的码：
 
   | 码 | 接收方发现了什么 |
   |---|---|
-  | `MATERIAL_MANIFEST_NOT_RECEIVED` | 从来没收到过这份清单：清单本身没有索引行，或所列某个文件没有索引行、路径上也什么都没有。有回执的成员这样回答（丢了确认过的字节）时关闭来源 |
+  | `MATERIAL_MANIFEST_NOT_RECEIVED` | 从来没收到过这份清单：清单本身没有索引行，或所列某个文件没有索引行、路径上也什么都没有。自检时有回执也按待复制处理，同一轮的完整复制重新推送并安装；完整复制里，这一轮没有把清单推给它的成员这样回答时关闭来源 |
   | `MATERIAL_MANIFEST_NOT_CURRENT` | 收到过但对不上：字节缺失或不同、主密钥不同、清单指针或成员关系不符、数据目录不可用 |
   | `MATERIAL_MANIFEST_INTERRUPTED` | 检查没得出结论就停了（还没开始接收、拿不到授权、数据库或连接中断），按不可达处理 |
-  | `MATERIAL_MANIFEST_REFERENCES_NOT_PORTABLE`、`MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 数据库引用没有指向受管路径；装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |
+  | `MATERIAL_MANIFEST_INSTALL_FAILED`、`MATERIAL_MANIFEST_NOT_INSTALLED`、`MATERIAL_MANIFEST_CHANGED_DURING_CHECK` | 装不上清单里的文件；装好的文件与清单不符；检查的内容在回答前变了 |
 - **资格确认用完而没有否定结论时，业务代际保留一个资格确认窗口**（[ADR 0109](../adr/0109-member-serving-state.md) 决策 9）：
   - **宽限期内不撤业务代际**：资格确认有效期用完且最近一次确认没有得到否定结论（如续期卡在存储上）时，成员保留 agent 会话与数据通道、成员间通道与后台工作，只停调度与控制循环。窗口内（`standard` 15 秒，`slow-storage` 29 秒）业务请求、新 agent 接入、其他成员转发的请求与 `/api/v1/readyz` 回 503 `proof_expired`，管理写入被拒，agent 上报照常落库。
   - **恢复与撤下**：窗口内一次续期成功即立即恢复业务、重启控制循环（无需重新装配）；无答复的续期既不恢复也不撤下；出现否定结论、其他关闭原因、成员停止或窗口用完，则撤下业务并在之后重新装配。撤下时先拒新请求，已接纳请求（含推理流）最多再排空 5 秒（agent 会话保留），超时截断，未开始回答的回 503 `generation_changed` 与 `Retry-After`（成员停止的 5 秒排空与监听器 5 秒关闭并行不相加，之后 10 秒内停下业务，更慢档位随档位加长，见 [ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）。日志分别记 `material proof ran out with no verdict`、`material proof is valid again inside the grace window` 与 `material proof grace window ran out`。
@@ -181,7 +198,7 @@ flowchart LR
 - **成员停止时先排空、撤出，最后停辅助程序；时限内停不完的停止以 `failed` 结束**（[ADR 0112](../adr/0112-server-unit-kill-mode-mixed.md)）：
   - **停止顺序与时限**：成员服务单元使用 `KillMode=mixed`，`systemctl stop`/`restart` 与升级换台只给 server 发 SIGTERM。server 先排空进行中请求（5 秒后断开未结束连接），再停下业务（`standard`/`slow-storage` 最多 10 秒），撤出成员，最后自己停辅助程序（等待时限 15 秒；停下后记 `database node stopped`，带 `duration_ms` 与 `exit=interrupt|killed`）。更慢档位按延迟与 50 ms 之比放大等存储的步骤（`slow-storage@200ms` 下业务 25 秒、辅助程序 60 秒，`TimeoutStopSec` 为 105 秒；默认 30 秒），外层 5 秒排空与等 leader 的 5 秒不变。空闲成员一秒内停完并以 `inactive` 结束，server 退出后 systemd 用 SIGKILL 清理残留进程。停止过的 server 进程不在同一进程里重跑。
   - **主动交出领导权**：停辅助程序前，若本成员是数据库 leader 且还有别的投票成员，先请数据库进程主动交接给 Raft 选出的投票成员（优先日志已追上者，不看就绪状态），避免其余成员等一次选举超时。交接排在停止中写入结束、连接池关闭之后，最多等最长选举计时（`slow-storage@160ms` 4.8 秒，最少 1 秒）。日志按结果记 `database leadership handed over`（`CLUSTER_LEADERSHIP_HANDED_OVER`）、`database leadership handover skipped`（`CLUSTER_LEADERSHIP_HANDOVER_SKIPPED`，`reason=not_leader|no_other_voter`）或 `database leadership not handed over`（`CLUSTER_LEADERSHIP_NOT_HANDED_OVER`，`reason=node_unreachable|refused|timed_out|no_successor`，随后照常停止并由其余成员选举）。
-  - **有多数派与无多数派时的停止中写入**：停止开始 5 秒后，仍在找 leader 或排队等写入的调用在再等一个选举窗口后放弃；已连到 leader 的写入从不截断，因此有多数派时会话结束、插件状态与最后一次用量落库照常提交。无多数派时（如另两个成员已停或故障）写入提交不了：未发出的记 `a write of the stopping member was not sent`（读仅 Debug 级记 `a read of the stopping member was not sent`），提交途中失联的记 `the outcome of a write of the stopping member is unknown`，最后汇总 `the stopping member gave up database calls it could not complete without a database leader`（带 `writes_not_sent`、`writes_outcome_unknown`、`reads_not_sent`），停止仍以 0 退出、`inactive` 结束；最后不到一分钟的用量增量可能丢失（`final token usage flush failed`），但不会重复计算。
+  - **有多数派与无多数派时的停止中写入**：停止开始 5 秒后，仍在找 leader 或排队等写入的调用在再等一个选举窗口后放弃；已连到 leader 的写入从不截断，因此有多数派时会话结束、插件状态与最后一次用量落库照常提交。无多数派时（如另两个成员已停或故障）写入提交不了：未发出的记 `a write of the stopping member was not sent`（读仅 Debug 级记 `a read of the stopping member was not sent`），提交途中失联的记 `the outcome of a write of the stopping member is unknown`，每行带 `class`（用量的最后一次落库为 `final_usage`，其余为 `other`）；最后汇总 `the stopping member gave up database calls it could not complete without a database leader`（带各类合计 `writes_not_sent`、`writes_outcome_unknown`、`reads_not_sent`，以及其中用量最后一次落库的 `final_usage_writes_not_sent`、`final_usage_writes_outcome_unknown`），停止仍以 0 退出、`inactive` 结束；最后不到一分钟的用量增量可能丢失（`final token usage flush failed`），但不会重复计算。
   - **超时与失败收尾**：若进行中工作在时限内停不完（如忽略取消的请求或用满余量的插件），server 非零退出、单元以 `failed` 结束（错误 `stop joined business generation` 或 `close server resources`）；超过 `TimeoutStopSec` 则由 systemd 发 SIGKILL 记 `timeout`。被杀的辅助程序留下的 Raft 日志仍保持一致，下次启动照常恢复。
 - **少于三个成员不受支持，也不要手工移除成员**。集群只剩两个成员时，数据库辅助程序只保留一个投票成员，另一个成员不再接收数据，再有一台故障集群就停止服务。成员所在的主机故障后，把它留在成员集合里：三个投票成员剩下两个，仍能提交写入。列出、移除与更换成员有管理接口（ADR 0137 决策 6），企业版命令与真机验证之前，主机故障后仍把它留在成员集合里。成员离开、失去投票权，或有投票成员连不上时，集群状态报告显示 `Overall: degraded` 并写明原因，不再显示 `ready`；集群还在组建时不算：最近一次准入成员后的五分钟内，且从未吊销过成员。
 
@@ -192,7 +209,7 @@ flowchart LR
 
 - **备份是手动的，恢复要停掉整个集群**：
   - **在线备份与前置核对**：集群不自动备份。任一成员可在集群正常服务时将数据库完整镜像、主密钥、集群身份以及数据库引用的文件（目录包、离线镜像、评测 tokenizer 与请求明细、模型图标）连同 SSH 主机指纹、agent 覆盖文件按成员读取路径写成一个归档。写归档前先执行与恢复相同的文件核对：缺失引用文件拒绝备份（`CLUSTER_BACKUP_MATERIAL_MISSING`，列全部缺失文件），文件不可读或与库记录不符亦拒绝（`CLUSTER_BACKUP_MATERIAL_INVALID`），不留半份归档；检查归档只需核对清单即可。SSH 主机指纹与 agent 覆盖文件不被库引用，有则打入归档并按清单核对。单机 `gpuworks upgrade` 备份不适用于集群（复制库不接受其快照方式）。
-  - **离线恢复与重新加入**：恢复时必须停掉全部成员，由取备份的成员在原数据目录路径上重建数据目录（数据库按完整路径引用评测文件），其余两个成员重新加入。恢复先核对库引用的每个文件都在归档内且一致，否则拒绝并不留痕迹；恢复出的成员仅保留归档副本记录（不保留旧成员副本记录、回执与清单发布），另两成员加入后重新发布清单并同步，因此非原种子或不同数据目录路径亦可恢复。归档中名实不符的复制副本（损坏缓存）会被丢弃并以 `CLUSTER_RESTORE_REPLICA_COPY_DISCARDED` 报告个数与路径（恢复照常完成，应检查原盘）。归档之后的写入和登录会话在恢复后不存在。
+  - **离线恢复与重新加入**：恢复时必须停掉全部成员，由取备份的成员重建数据目录（原路径或另一个空目录均可），其余两个成员重新加入。恢复先核对库引用的每个文件都在归档内且一致，否则拒绝并不留痕迹；恢复出的成员仅保留归档副本记录（不保留旧成员副本记录、回执与清单发布），另两成员加入后重新发布清单并同步，因此非原种子或不同数据目录路径亦可恢复。归档中名实不符的复制副本（损坏缓存）会被丢弃并以 `CLUSTER_RESTORE_REPLICA_COPY_DISCARDED` 报告个数与路径（恢复照常完成，应检查原盘）。归档之后的写入和登录会话在恢复后不存在。
 
 > [!CAUTION]
 > **恢复之后，各成员恢复之前的数据目录严禁再用来启动成员**，应当删除（需保留时移出服务单元使用的路径）。
@@ -207,6 +224,18 @@ flowchart LR
 ## 成员证书
 
 成员之间的每一条连接都是双向 TLS：数据库辅助程序之间的复制、server 对数据库的连接、成员通道、注册监听器上的成员路由。每次建立连接都按当前时间校验对方的成员证书，过期的证书连不进来。依据见 [ADR 0119](../adr/0119-member-certificate-renewal.md)。
+
+```mermaid
+flowchart LR
+    Issued["签发 / 续期\n有效期 365 天"] --> Renew["剩余不足 122 天\n自动向 leader 申请续期"]
+    Renew --> Hot["server 连接热生效\n（新连接立即可用）"]
+    Hot --> Restart["在旧证书到期前逐台重启成员\n（让数据库辅助程序加载新证书）"]
+    Restart --> Backup["重启完成后重做一次集群备份"]
+    Renew -.->|停机错过到期时间| Expired["证书过期无法续期\n移除成员并重新加入"]
+```
+
+> [!IMPORTANT]
+> **续期后必须逐台重启成员并重做备份**：当前版本的数据库辅助程序只在启动时读取成员证书。收到 `database process presents an earlier member certificate` 日志后，请在旧证书到期前逐台重启成员（每次重启一台，待集群恢复三个投票成员并就绪后再重启下一台），全部完成后重新做一次集群备份。
 
 - **有效期**：每个成员证书都是 365 天，首节点初始化、加入、续期都一样。
 - **续期**：剩余不足 122 天（三分之一个有效期）时，成员用当前证书向数据库 leader 申请续期，换来的新证书用同一个密钥，覆盖同样的地址，有效期重新算满 365 天。新证书写进 `<数据目录>/cluster-enrollment/server.pem` 以及数据库自己的两份副本。server 自己的连接不重启就换上新证书，之后建立的连接出示它，已经建立的连接不受影响。
@@ -316,6 +345,12 @@ time=2026-11-23T22:50:56.829Z level=INFO msg="cluster database leader changed" o
 
 ## 存储停顿告警
 
+> [!TIP]
+> **告警判定与处置速查**：单成员在最近 15 分钟内有 3 分钟的日志落盘或主循环延迟超过 `选举超时 ÷ 1.25` 即触发告警（纯提示，不自动换档、不影响 readyz）。
+> - `CLUSTER_STALLS_EXCEED_TIER`：按建议用 `gpuworks cluster-storage-tier --set` 逐台滚动升档，或停全群后 `--offline` 一步到位。
+> - `CLUSTER_STALLS_TIER_RECORDED`：更慢档位已记录，重启成员生效。
+> - `CLUSTER_STALLS_TOO_LONG_FOR_ANY_TIER`：停顿超过 2.4 秒上限，须升级磁盘或降低主机 I/O 负载。
+
 成员用自己的 `health` 角色记录判断本成员的存储是否跟得上档位（[ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)）。数据库辅助程序在日志写达到选举超时的五分之四、主循环晚到达到选举超时的四分之一、或 `ack_gap`/`leader_gap` 达到选举超时的一半时写出那一分钟的 `health`（本成员卸任 leader 或发起、重试选举时也写一条，带此前测得的值）；server 读每一条（包括超过每分钟 240 条上限、没写进日志的），取本成员自己的两项：日志写 `log_write_max_ms` 与主循环晚到 `loop_late_max_ms`，较大的一项超过选举超时 ÷ 1.25（`slow-storage` 是 600 毫秒）时，这一分钟算作超过。`ack_gap` 与 `leader_gap` 量的是别的成员，不计入。日志写的写出门槛与 server 的门槛相同，所以日志写超过门槛的每一分钟 server 都能看到。
 
 - 最近 15 分钟里有 3 分钟超过，告警成立，server 日志写一行 `WARN` 的 `cluster database storage stalls past the storage tier`；之后连续 15 分钟没有超过才解除，写一行 `INFO` 的 `cluster database storage stalls cleared`。窗口在 server 内存里，server 重启后清空；数据库进程被原地重启时保留。
@@ -404,3 +439,10 @@ sequenceDiagram
 - 成员每次启动都报告自己的程序，等待升级期间每隔几秒重报一次。某个成员在窗口内被换成另一个版本的程序并启动后，它的报告随之改变，后面的步骤会被拒绝。不带这项功能的旧版本不会报告，这种情况察觉不到；迁移完成之后它会因为表结构比它新而拒绝启动。
 - 成员停机时它最后一次报告仍然有效，只要多数成员在最近 30 秒内重报过，步骤就继续，停机的成员回来后再追上。
 - 逐台替换程序并依次调用这些步骤的是提供集群的发行版的 `gpuworks cluster upgrade`；这个仓库的构建没有这条命令，控制台界面也暂不提供一键触发集群升级的入口。此外，若前置负载均衡按 `/api/v1/readyz` 在窗口期把全部成员摘除，客户端会收到负载均衡自身的 503（除非入口层保留对成员或自定义维护页的转发），成员自带的 503 进度页仅在请求到达成员时直接呈现。
+
+## 换构建之后的数据改写
+
+单机 server 每次启动、对外服务之前做的几件事，在集群里分两类（[ADR 0151](../adr/0151-start-steps-in-a-cluster.md)）：
+
+- **每个数据库只做一次的数据改写由数据库 leader 在每个任期开始时执行**（决策 5）：部署优先调度开关的一次性修正（做过就有完成记录，不再读），以及旧网络设置里的代理转为代理条目（旧设置行不在了就是做完）。成员装配业务代际时不做这些改写。某一步失败（换主之后数据库常常一时忙）时，leader 在本任期内从 2 秒起加倍、最长每小时重试一次，日志记 `a data step of the database failed; retried`（带 `step`）；任期先结束的由下一个任期重做。
+- **内嵌镜像目录与推理模板目录不随构建重放**：决策 1–4 要等「成员缺数据档文件时降级而不关闭业务」的规则一同生效，在此之前集群换构建后目录仍是之前构建的，记录的构建也不变。只有一个成员的集群照单机在启动时重放。

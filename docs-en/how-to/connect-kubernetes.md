@@ -16,6 +16,25 @@ For step-by-step instructions for managed public cloud clusters (Alibaba Cloud A
 
 A cluster joins as one DaemonSet. One agent runs on each selected node and exchanges the cluster's connect token for its own node token; from then on it is exactly like an ordinary node: scheduling, deployment, gateway, logs, and terminals make no distinction. An instance becomes a Pod pinned to that node (`restartPolicy: Never`, host network, model directories mounted by hostPath at the same path), and `kubectl get pods -n gpuworks-system` shows every instance. Retries and rebuilds remain gpuworks's responsibility; Kubernetes does not restart failed instances.
 
+```mermaid
+sequenceDiagram
+    participant S as GPUWorks Server
+    participant A as Agent DaemonSet
+    participant K as Kubernetes / kubelet
+    participant P as Instance Pod
+    Note over A,K: 1. Enrollment: DaemonSet exchanges connect token for node token
+    S->>A: Send desired deployment state (target GPU)
+    A->>K: Create placeholder Pod (gpuworks-hold-*) for whole card
+    K-->>A: Allocate target GPU (prevents kube-scheduler reuse)
+    A->>P: Launch inference Pod (optional dGPU slicing across instances)
+    P-->>S: Instance ready and registered in gateway
+    Note over A,P: 2. Last instance stops and exceeds "Idle return" window
+    A->>K: Delete placeholder Pod to return GPU to Kubernetes
+```
+
+> [!NOTE]
+> **Borrowing behavior by scheduler mode**: Plain device plugins and ACK GPU sharing cannot request a specific card index, so gpuworks briefly creates one placeholder Pod per idle card on that node, keeps the target card, and returns the rest immediately. HAMi accepts an explicit card UUID/index and borrows only the wanted card.
+
 Each card has only one allocator at a time. When a device plugin (`nvidia.com/gpu` and similar) is installed on the node, the cards belong to the kubelet: for each card gpuworks wants to use, it starts a placeholder Pod (`gpuworks-hold-*`) that requests only one card. After all instances have stopped and the cluster's “Idle return” time has elapsed, the placeholder Pods are deleted and the cards go back to Kubernetes. Cards held by other Pods appear in gpuworks as externally occupied and are not scheduled. When the node has no device plugin, gpuworks uses the node's cards directly. When the cluster uses HAMi, ACK GPU sharing, or another way of splitting a card into several shares, borrowing works differently; see the next section.
 
 ## Coexisting with Other Workloads in the Cluster
@@ -129,6 +148,11 @@ The agent uses the node's own DNS (`dnsPolicy: Default`), like an agent installe
 
 ## Connect
 
+> [!IMPORTANT]
+> **Pre-connect pitfalls to avoid**
+> - **Do not share a state directory with a standalone host agent**: If `/opt/gpuworks/gpuworks-agent.conf` already exists on the node, uninstall the host agent first or set a separate state directory (such as `/opt/gpuworks-kube`) under Advanced; otherwise the DaemonSet agent refuses to start with a `GpuworksHostAgentConflict` event.
+> - **Use distinct namespaces for multiple entries of the same cluster**: Applying a second manifest in the same namespace overwrites the first entry's objects and silently moves its nodes.
+
 1. On the “External Platforms” page, click “Add External Platform” at the top right and, under “External platform”, choose “Kubernetes cluster” (a self-managed cluster, and a cluster on a cloud that has no account to connect, both go this way); the “Kubernetes cluster” card under “Quick Connect” (shown to administrators only) opens the same dialog with this already chosen. In the dialog, fill in the name and the “Management node address” (the address the agents in the cluster connect to the GPUWorks management node at; it must be reachable from the cluster's Pods, and is not the Kubernetes API server's address), and optionally the node selector (for example `nvidia.com/gpu.present=true`; empty means all nodes). There is no vendor field: the agent on each node detects its accelerator itself, so one entry is enough for a cluster with nodes from several vendors; nodes with no accelerator, or one of an unsupported vendor, stay in stand-by and do not become platform nodes.
 2. Options under “Advanced”:
    - State directory: the agent's directory on the node, `/opt/gpuworks` by default. When a host gpuworks agent is already installed on the node, use a different directory (for example `/opt/gpuworks-kube`), or uninstall the host agent first (`gpuworks-agent uninstall` — or, if it is no longer used and its binary was removed, delete the leftover `gpuworks-agent.conf` directly) and remove the standalone node in the console: a DaemonSet agent starting with a connect token refuses to start and records `GpuworksHostAgentConflict` whenever `gpuworks-agent.conf` is present in its state directory, rather than reusing the standalone token. On a node that shares a state directory with a host agent and previously inherited its token, the agent refuses startup and goes offline immediately on start (including right after an in-place upgrade) without rolling back automatically, and recovers once cleaned up or moved to a separate state directory.
@@ -230,7 +254,7 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 
 <!-- translation-source-sha256: c107c9747310435f7034ddb2b3d00d1996c7517337d7cddcaca80a26d1fc7cd1 # Connect a Kubernetes Cluster -->
 
-<!-- translation-source-sha256: 11e9890c7d7304cdf9f689086fd1be86f5a1001add2d4d1821c457ee33afd050 ## How It Works -->
+<!-- translation-source-sha256: 6fb917fad52e819e9641160adb2d7cf7fa22467ffb5b5e98cedf3d179f83524f ## How It Works -->
 
 <!-- translation-source-sha256: c3dac868c063bf015effc769d973ca3fbe8a0315b8bdb143f4f466dbc88891c2 ## Coexisting with Other Workloads in the Cluster -->
 
@@ -238,7 +262,7 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 
 <!-- translation-source-sha256: ee5ae6f24d432ac574c798552019a95644537fcf4671396768e1b21ceab9347e ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits -->
 
-<!-- translation-source-sha256: b716215663f923794865d5ed60c4a5600447e0e8f913ca081fc662f3213123b4 ## Connect -->
+<!-- translation-source-sha256: b182b781944c29ac0d3c0b855472132332e9ff950a0344ce923594b125b57711 ## Connect -->
 
 <!-- translation-source-sha256: 2cd82a06ab10cbcdbf13958d7e2f92b75b15ca98c8018657e47c1af757310e38 ## Edit a Cluster Entry -->
 
@@ -247,3 +271,5 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 <!-- translation-source-sha256: 19553e4acd988f22407a83aa797aa8c672d0a8ebc7974ed4b653c6c426ff23ab ## Day-to-Day Operations -->
 
 <!-- translation-source-sha256: 1f4eb435d659b31009373d29f14146f7923ad4aadb2e8102b102933db8df9e77 ## Limitations -->
+
+<!-- translation-localized-code-block: 702ba1492d003c2690b24a3ebaed7cc83a00c8f20111acd9bb5b42eb058b9cb1 2f91c36a90d95bdde47eeaf96ea687bbbe8049d815e25b622d0376c454cdb99a -->

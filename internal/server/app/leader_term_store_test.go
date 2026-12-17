@@ -55,8 +55,11 @@ var leaderWorkerStores = map[string]leaderStore{
 	// ops_statistics writes on every member.
 	"usage_rollup":               termView(),
 	"usage_backfill":             termView(),
+	"metering":                   termView(),
 	"extension_plugins":          termView(),
 	"extension_scheduling_holds": termView(),
+	// The once-per-database data rewrites, through the term's view.
+	"database_steps": termView(),
 	// On a cluster only: the seed writes through the rows it is given.
 	"replicated_settings_seed": termView(),
 }

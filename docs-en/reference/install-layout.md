@@ -71,6 +71,22 @@ These paths are host-wide and named by package id only: `install`, `upgrade`, `u
 
 The default dedicated directory is unchanged. For an existing control plane installed directly in `/opt/gpuworks`, a repair install or an actual upgrade moves the configuration to `/opt/gpuworks/server-config/server.yaml` and retains `/opt/gpuworks/server.yaml` as a controlled relative alias. The service uses the actual configuration path; the binary, PID, upgrade lock, backups, and working directory for relative paths remain associated with the original installation directory.
 
+```filetree {title="/opt/gpuworks/ Permission Boundaries After Shared-Root Migration"}
+/opt/gpuworks/                                 # root:root 0755 (setgid cleared; not writable by service account)
+├── gpuworks                                   # root:root 0755 (replaced only by root via private staging dir)
+├── server.yaml -> server-config/server.yaml   # Controlled relative compatibility alias
+├── .upgrade-staging/                          # 0700 private to upgrade runner (removed after upgrade)
+├── server-config/                             # Owned by service account (holds server.yaml for atomic Web UI saves)
+│   └── server.yaml
+├── tmp/ / backups/ / data/ / logs/            # Owned by service account (existing data and audit log preserved)
+└── gpuworks-agent*                            # Colocated agent foreign entries kept untouched and logged
+```
+
+> [!WARNING]
+> **Key operational limits in the shared root**
+> - **Console upgrades are disabled**: A control plane installed in `/opt/gpuworks` reports `shared_root` in the console and must be upgraded via `sudo /opt/gpuworks/gpuworks upgrade`. New installs should use the dedicated default `/opt/gpuworks/server`.
+> - **Use four octal digits to clear setgid**: When repairing permissions manually, run `sudo chmod 00755 /opt/gpuworks` (GNU `chmod 0755` preserves `2755` on directories).
+
 The shared root remains owned by root and unwritable by the ordinary service. Only the dedicated configuration directory is handed to the control-plane service. Web settings still save through a temporary file and atomic replacement, without granting access to agent binaries, helper libraries, or cache directories. Migration preserves existing comments and unmanaged keys. Arbitrary links, conflicting private files, and dangling aliases are rejected rather than treated as migration inputs.
 
 Older installers handed all of `/opt/gpuworks` to the service account (owner `gpuworks:gpuworks`, mode `2775`). A repair install or actual upgrade run as root or with `sudo` tightens permissions as follows:
@@ -111,6 +127,11 @@ Sensitive files default to owner-only access (`0600`). A Linux systemd installat
 
 The authorized group is the reserved platform group `gpuworks`, not an arbitrary primary group of a custom service account. The systemd unit explicitly records `Group=gpuworks`, and actual file GIDs must match it. Legacy default-service installations can retain their existing `gpuworks` operator-group authorization; unknown installations stay owner-only. Rolling back to an unfixed binary may reintroduce its older permissive behavior; upgrade to a fixed release again. If preflight finds legacy files that the operator lacks permission to harden, installation or upgrade is refused before stopping the service; retry as the file owner or root. Privileged writes require a validated trusted directory; if directory validation fails, run the complete command as the owner or root.
 
+> [!IMPORTANT]
+> **Sensitive files and POSIX ACL boundary**
+> - Members of the reserved `gpuworks` group can access `0660` sensitive files (databases, `master.key`, backups). Add only trusted operators to this group; macOS and standalone servers enforce owner-only `0600`.
+> - Shared database directories and sensitive directory chains on Linux **reject** extended or default POSIX ACLs to prevent permission leakage via file replacement or sidecar inheritance. If preflight reports an ACL error, inspect and clear extraneous ACLs with `getfacl` / `setfacl -b` before retrying.
+
 On Linux, group authorization first clears POSIX extended ACLs from sensitive files. Shared database directories, directories used for privileged writes, and sensitive directory chains receiving installation group permissions reject extended or default POSIX ACLs, preventing extra access through file replacement or sidecar inheritance. If the error identifies an ACL, review and remove unnecessary ACLs before retrying.
 
 ## Credential Files
@@ -119,6 +140,21 @@ Unit files are globally readable, so the initial password is **not** written to 
 
 ```json
 {"user": "admin", "password": "...", "created_at": "2026-09-10T09:00:00Z"}
+```
+
+```mermaid
+flowchart LR
+    CheckDB{"gpuworks.db exists?"}
+    CheckDB -->|Yes| Skip["Skip password resolution\nUse gpuworks reset-password"]
+    CheckDB -->|No| P1["1. --password flag"]
+    P1 -->|Unset| P2["2. GPUWORKS_ADMIN_PASSWORD"]
+    P2 -->|Unset| P3["3. Prompt / initial-credentials"]
+    P3 -->|Empty or non-TTY| P4["4. Random generation"]
+    P1 -->|Set| Save["Create admin on first start\nWrite initial-credentials"]
+    P2 -->|Set| Save
+    P3 -->|Set| Save
+    P4 --> Save
+    Save --> Cleanup["Auto-delete file after password change"]
 ```
 
 Password precedence during install:
@@ -251,11 +287,11 @@ UDOCKER_BUNDLE=
 
 <!-- translation-source-sha256: 1c11da35bac054e0bb8974da52c6241d7cb820f9c1a262fc8ded1356858cc740 ## Directory Layout -->
 
-<!-- translation-source-sha256: 75e99e6803fcdd0e74d6465d6fde0a797f5ce038ab63a51882d645d7a163cfce ### Control Plane Installed in the Agent's Shared Root -->
+<!-- translation-source-sha256: 1267cf39aaad87aa46da5c4ee9263da7bfd0c186e9abba8a62ad1714bd33b723 ### Control Plane Installed in the Agent's Shared Root -->
 
-<!-- translation-source-sha256: ac9d8e4cdb7a8e91c0afd9328ddbdacacd2efc87baa439b47f7b203237e3508c ## Permission Model -->
+<!-- translation-source-sha256: 19e7f0f923c3087fc12305aefd76e8b6b9c002ca90551b16c93055d5bb738b65 ## Permission Model -->
 
-<!-- translation-source-sha256: ff1629e8a3e17cea2e51b5ceb22a0be0ed6d987294e7b9a381e653b892ce2a42 ## Credential Files -->
+<!-- translation-source-sha256: 74a7e7c11b70e8fcba73c531df06bb8602a4144acc9015724ae304fe6e7ec8f2 ## Credential Files -->
 
 <!-- translation-source-sha256: 5bec77008dd27bc084c4d4d6c054df69acb034965d65899ae0cad17e979e11cc ## Interactive install Prompts -->
 
@@ -270,5 +306,9 @@ UDOCKER_BUNDLE=
 <!-- translation-source-sha256: d8bd9f7b2259ad221d5a309b17db9227de9804409a8f53e4acbe5f514aa5c258 ## Agent Configuration File -->
 
 <!-- translation-localized-code-block: 196cbed328d1cc1136178df8684940022795d10790f2222d585c69a8bb143c99 29f060a1261fd327cda6a61b4f64b8d99b33ea6e4618a05573f37700791de12f -->
+
+<!-- translation-localized-code-block: 28bb28622a3ca50d75d36e6145158e5c40e155c65a2ce82dd2fa77da2c84fe2a 48e96f4465511b8f73b218b89aa8acb76be2376a57a62eb1d3ad7abf8de3fc9b -->
+
+<!-- translation-localized-code-block: e5bc756de41ae0df1f3a995e0eeeda7941b57f8f61ba0551e92a28ea4957bacf 31ac350b6a1cf2e1038aea8a491d63fd5503c0f65cf3a089c55d10eebe2eda45 -->
 
 <!-- translation-localized-code-block: 0a0c78856b3bcc2f70519eaf27daec112ac8a20c1388e0ac5809fef7c3958d06 5126a8bc98f3780a7a6b25daeaa58a61a8cacb4075ece9e6bf89f05f91ec4fd7 Translate explanatory node-token placeholder -->

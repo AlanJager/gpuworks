@@ -243,7 +243,7 @@ export default function ModelsPage() {
       serverSort: true,
       render: (_: unknown, m: ModelListItem) => <ModelPresenceSummary presence={m.presence} onOpen={() => openFiles(m)} />,
     },
-    { key: "weight", title: t("column.weight"), width: 110, align: "right", serverSort: true, render: (_: unknown, m: ModelListItem) => (m.weight_gib ? `${m.weight_gib.toFixed(1)} GiB` : "—") },
+    { key: "weight", title: t("column.weight"), width: 110, serverSort: true, render: (_: unknown, m: ModelListItem) => (m.weight_gib ? `${m.weight_gib.toFixed(1)} GiB` : "—") },
     { key: "source_id", title: t("column.sourceID"), width: 240, serverSort: true, render: (_: unknown, model: ModelListItem) => model.source_id },
     {
       key: "published_at",

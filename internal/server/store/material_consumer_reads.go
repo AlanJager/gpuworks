@@ -29,10 +29,10 @@ func (s *Store) BenchmarkTokenizerRows(ctx context.Context) ([]BenchmarkRun, err
 }
 
 // BenchmarkDetailRows returns benchmark points of every tenant that name a
-// detail file.
+// detail file, with the run and sequence number the reference binds to.
 func (s *Store) BenchmarkDetailRows(ctx context.Context) ([]BenchmarkPoint, error) {
 	var rows []BenchmarkPoint
-	err := acrossTenants(s.db.WithContext(ctx)).db.Model(&BenchmarkPoint{}).Select("id", "run_id", "detail_path").Where("detail_path <> ''").Find(&rows).Error
+	err := acrossTenants(s.db.WithContext(ctx)).db.Model(&BenchmarkPoint{}).Select("id", "run_id", "seq", "detail_path").Where("detail_path <> ''").Find(&rows).Error
 	return rows, err
 }
 

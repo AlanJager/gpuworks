@@ -4,11 +4,8 @@ package app
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -29,6 +26,10 @@ type MaterialFile struct {
 	Class  MaterialClass
 	Path   string
 	SHA256 string
+	// Bytes is the length of the bytes SHA256 was computed over. A secret
+	// class has no canonical copy to take the manifest's length from (ADR
+	// 0148 decision 1), so the manifest takes it from here.
+	Bytes int64
 	// ScanSize and ScanModTime are what the scan saw when it hashed the
 	// file. They are diagnostics only: when the bytes copied later no
 	// longer match SHA256, they show whether the file changed in between.
@@ -89,7 +90,15 @@ func (i MaterialInventory) CheckCoverage(covered []MaterialClass) error {
 // Referenced files that are absent do not stop the scan: it reads on and
 // fails with all of them (materialsMissingError).
 func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
-	return inspectRequiredMaterials(ctx, dataDir, "", st)
+	return inspectMaterials(ctx, dataDir, "", st, false)
+}
+
+// inspectTrustRootMaterials is InspectRequiredMaterials over the trust-root
+// classes only, the files a material manifest lists (ADR 0148 decision 2):
+// it reads no data-class row and hashes no data-class file. Classes still
+// lists every class.
+func inspectTrustRootMaterials(ctx context.Context, dataDir string, st *store.Store) (MaterialInventory, error) {
+	return inspectMaterials(ctx, dataDir, "", st, true)
 }
 
 // inspectRequiredMaterials is InspectRequiredMaterials over files that a
@@ -97,6 +106,12 @@ func InspectRequiredMaterials(ctx context.Context, dataDir string, st *store.Sto
 // stages them: a reference by full path below served is read at the same
 // place below dataDir. An empty served is dataDir itself.
 func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *store.Store) (MaterialInventory, error) {
+	return inspectMaterials(ctx, dataDir, served, st, false)
+}
+
+// inspectMaterials is inspectRequiredMaterials, over the trust-root classes
+// only when trustRoots is set.
+func inspectMaterials(ctx context.Context, dataDir, served string, st *store.Store, trustRoots bool) (MaterialInventory, error) {
 	if st == nil || dataDir == "" {
 		return MaterialInventory{}, errors.New("material inventory requires a store and data directory")
 	}
@@ -167,11 +182,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if !info.Mode().IsRegular() {
 			return fmt.Errorf("%s material is not a regular file", class)
 		}
-		digest, err := hashMaterialFile(ctx, path)
+		digest, hashed, err := hashMaterialFileCounting(ctx, path)
 		if err != nil {
 			return fmt.Errorf("read %s material: %w", class, err)
 		}
-		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, ScanSize: info.Size(), ScanModTime: info.ModTime()})
+		result.Files = append(result.Files, MaterialFile{Class: class, Path: path, SHA256: digest, Bytes: hashed, ScanSize: info.Size(), ScanModTime: info.ModTime()})
 		return nil
 	}
 	addTree := func(class MaterialClass, path string) error {
@@ -195,8 +210,11 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 			if class == MaterialMemberIdentity && (strings.HasSuffix(entry.Name(), ".lock") || entry.Name() == ".pending") {
 				return nil
 			}
-			// The policy writer's temporary bytes are not published identity.
-			if class == MaterialMemberIdentity && filepath.Dir(file) == filepath.Join(root, "gpuworks.db.dqlite", ".transport") && strings.HasPrefix(entry.Name(), ".transport-policy-") {
+			// A file is material of this class only when the most specific
+			// registered path says so: the transport policy and its writer's
+			// temporary files are derived trust roots, never replicated or
+			// compared (ADR 0148 decision 3, GWKS-1092).
+			if !registeredMaterialOf(root, file, class) {
 				return nil
 			}
 			return add(class, file)
@@ -405,8 +423,10 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		for _, point := range points {
 			// A detail file reaches the other members after its reference does,
 			// like a logo: absent here, it is pending replication (ADR 0095
-			// decision 13).
-			detail := reference(point.DetailPath)
+			// decision 13). The reference is the name it resolved to, read in
+			// this member's artifact directory also under restore staging
+			// (ADR 0095 decision 18).
+			detail := point.DetailPath
 			pending, err := pendingMaterialReference(root, artifactRoot, detail)
 			if err != nil {
 				return fmt.Errorf("%s material: %w", MaterialBenchmarkDetail, err)
@@ -510,6 +530,13 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 		if !ok {
 			return MaterialInventory{}, fmt.Errorf("material class %q has no inventory scan", class)
 		}
+		tier, ok := memberdata.TierOf(class)
+		if !ok {
+			return MaterialInventory{}, fmt.Errorf("material class %q has no tier", class)
+		}
+		if trustRoots && tier != memberdata.TierTrustRoot {
+			continue
+		}
 		if err := scan(); err != nil {
 			return MaterialInventory{}, err
 		}
@@ -537,34 +564,17 @@ func inspectRequiredMaterials(ctx context.Context, dataDir, served string, st *s
 	return result, nil
 }
 
-func hashMaterialFile(ctx context.Context, path string) (string, error) {
-	file, err := os.Open(path)
+// registeredMaterialOf reports whether file, under root, is material of
+// class by the most specific registered path that covers it. Runtime assets
+// sit inside catalog packages, so a catalog scan also takes them.
+func registeredMaterialOf(root, file string, class MaterialClass) bool {
+	rel, err := filepath.Rel(root, file)
 	if err != nil {
-		return "", err
+		return false
 	}
-	defer file.Close()
-	return hashMaterialReader(ctx, file)
-}
-
-func hashMaterialReader(ctx context.Context, reader io.Reader) (string, error) {
-	hash := sha256.New()
-	buffer := make([]byte, 128<<10)
-	for {
-		if err := ctx.Err(); err != nil {
-			return "", err
-		}
-		n, err := reader.Read(buffer)
-		if n > 0 {
-			_, _ = hash.Write(buffer[:n])
-		}
-		if errors.Is(err, io.EOF) {
-			if err := ctx.Err(); err != nil {
-				return "", err
-			}
-			return hex.EncodeToString(hash.Sum(nil)), nil
-		}
-		if err != nil {
-			return "", err
-		}
+	p, ok := memberdata.Lookup(filepath.ToSlash(rel))
+	if !ok || p.Kind != memberdata.KindMaterial {
+		return false
 	}
+	return p.Class == class || (class == MaterialCatalogPackage && p.Class == MaterialRuntimeAsset)
 }

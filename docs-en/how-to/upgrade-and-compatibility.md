@@ -13,6 +13,9 @@ This guide covers console, command-line, and offline upgrades, along with limita
 
 ## Upgrade the Server
 
+> [!IMPORTANT]
+> **Upgrade order**: Always **upgrade the server first, then the agents**. If an agent upgrade batch still holds active slots or queued nodes, the console blocks server upgrades so the target version does not shift mid-rollout.
+
 Use the console or command line for an online upgrade. If the control plane cannot access the release source, use an offline package. Choose one of the following methods, then continue to [Upgrade the Agent](#升级-agent). If the server already runs the target version, check the agents directly.
 
 ### Upgrade Through the Console
@@ -75,6 +78,17 @@ You do not need to extract the release package. For verification commands, see [
 ## Upgrade the Agent
 
 Upgrading the control plane does not automatically update agents. Upgrades from the nodes page support Linux and macOS, and the installed version comes from the current server.
+
+```mermaid
+flowchart LR
+    Start["Start bulk Agent upgrade"] --> Canary["1. Canary first\nUpgrade 1 node and verify"]
+    Canary -->|Target version confirmed| Wave["2. Controlled concurrency\nMax 8 global slots / same-deployment mutex"]
+    Wave --> Drain["3. Preference drain\nUp to 60s when other replicas are awake"]
+    Drain --> Swap["4. In-place replace & restart Agent\n(inference containers usually stay up)"]
+    Swap -->|Reconnects on target| OK["Marked succeeded"]
+    Swap -->|Timeout| Unknown["Marked unknown outcome\n(5-min slot hold; Agent auto-rolls back)"]
+    Unknown -->|2 consecutive unknowns| Pause["Batch auto-pauses\nInvestigate then resume remaining"]
+```
 
 **When you upgrade nodes used for multi-node inference and PD disaggregation by hand with the install script or the offline package, upgrade them one at a time, waiting for each node to come back online; through the console, the system never upgrades nodes that serve the same deployment together (see below).** A multi-node deployment node being offline for more than 2 minutes fails the entire current generation of instances.
 
@@ -149,6 +163,8 @@ With a **new server + old agent**, each feature uses the following conditions. I
 
 With an **old server + new agent**, new features may not be available. Avoid keeping this combination long term; upgrade the server first. New agents have removed `model.register_path`, so a server that still calls that RPC cannot register node model directories or import shared-storage models. During a rolling control-plane upgrade, finish upgrading all control-plane members before upgrading agents; pause these registration and import operations while versions are mixed, and pause deleting the files of registered or imported models too: an older server does not check again before deleting, and would remove a parent directory registered with force as a whole.
 
+**Stop every member of a control-plane cluster before upgrading it to this release from an earlier one**: the manifest format members use to replicate key files changes in this release ([ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md) decision 2), and members of the two versions cannot run together, so a rolling upgrade is not possible; stop them all, then start each on the new release. If a member does not come back, the manifest of the earlier format it left behind neither closes the other members nor gives their readiness proofs a negative result, and they keep and serve the trust-root files it lists; once that member is upgraded and publishes again, or is removed, the manifest is no longer used.
+
 **A server or agent older than v26.11.0** is outside the support window ([ADR 0122](../adr/0122-compat-code-support-window.md)), and mixing it with the current release is not supported. The current server sends model file tasks with `path` or `rel_path` only, no longer with `target_path`, which only agents older than v26.11.0 read. The current agent checks the model name on an engine's port only against the `served_model_name` the server sends, and no longer parses `--served-model-name` out of the launch command; when the server gives no name (for example a `$variable` in the arguments, or a launch script the server cannot parse) it skips the check. Upgrade both sides to v26.11.0 or later first.
 
 The node list shows **Agent version** by default. Users with a saved layout can enable it in column settings. An offline Agent shows its stored version with a **Last known version** badge. If it has never reported a version, it shows only a **Not reported** badge. Reconnecting updates the classification.
@@ -171,6 +187,7 @@ Database migrations run automatically when the server starts; no separate comman
 | `account_states` (v1) | Once accounts can be locked ([ADR 0100](../adr/0100-account-and-tenant-states.md) decision 9) | Releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and let locked accounts sign in again | Never removed even if no account remains locked |
 | `account_states` (v2) | Once tenants can be disabled (migration 318) | Releases that know only v1 refuse to start with `PLUGIN_STATE_TOO_NEW`, preventing disabled tenants' accounts from signing in or starting new work | Written on every database, whether or not a tenant was ever disabled |
 | `mfa` (v1) | Once accounts can enroll a second factor (migration 319, [ADR 0143](../adr/0143-multi-factor-sign-in.md)) | Releases that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and let enrolled accounts sign in with password alone | Written on every database regardless of enrollment, and never removed |
+| `metering` (v1) | Once metering facts are recorded ([ADR 0103](../adr/0103-metering-facts.md) decision 7) | Releases from v26.12.0 on that do not know it refuse to start with `PLUGIN_STATE_TOO_NEW`; releases older than v26.12.0 read no marker and add tokens to metering hours already closed | Written on every database, and never removed |
 {.full-width}
 
 Diagnostics and auxiliary database compatibility rules:
@@ -181,6 +198,8 @@ Diagnostics and auxiliary database compatibility rules:
   - Each records the main database's `tenancy` marker version it was written under. If the main database is restored to a snapshot from before that version, the server refuses to start with `DATA_FILE_AHEAD_OF_DATABASE` (parameters `file`, `version`, and `database_version`) so the restored database cannot reuse IDs belonging to another tenant.
   - Restoring a snapshot from after the second tenant was created keeps both sides on the same version and starts normally. On every startup, before recording requests or issuing IDs, the server reads the highest deployment, API key, and account IDs used in those two stores and raises the main database's next IDs above them automatically.
   - While only the default tenant exists, both stores retain their schema versions and earlier releases open them; once a second tenant has been created, their schema versions increase and earlier releases refuse them.
+
+After upgrading to a release that records metering facts ([ADR 0103](../adr/0103-metering-facts.md)), three things change even without any extension: every server process commits one write transaction to the main database each minute, also when there are no requests, to state which hours it has finished writing; card time is recorded a second time in the main database, even when the data retention settings switch card time statistics off, and is included in upgrade backups; and the database carries the core version marker `metering` (see the table above), so an older release that does not know it (for example after `gpuworks upgrade --force`) refuses to start, `upgrade` rolls back automatically after the health probe fails, and to downgrade you restore the pre-upgrade snapshot as described in [Rollback](#回滚). For now the metered card time and the metering periods in the main database are not managed by the data retention settings yet and keep growing over time (one row per deployment and card model each hour).
 
 ## If Problems Occur
 
@@ -234,7 +253,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: 8cd0f224807fa6819be174b85d72455d526c1394a3c2701f29e2107922d2b2d7 ## Pre-Upgrade Checks -->
 
-<!-- translation-source-sha256: d3c9334b1193b33f73d15d643c0fc0a84dbfe407dc60d6509f306a1ec080600a ## Upgrade the Server -->
+<!-- translation-source-sha256: 9217dd8a2a748c2bff60f62d9d98aaf57c5f7a068c8737e4150e32f67d94ff54 ## Upgrade the Server -->
 
 <!-- translation-source-sha256: 96c845eb42de685c28ce3bc5de13b6212c5866b95f21776d7805b05883cc5412 ### Upgrade Through the Console -->
 
@@ -242,7 +261,7 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: cf3b0d7c8b8d5435c83c056e86c28c334ef81e6ced530832cebe8414dc9020ac ### Upgrade With an Offline Package -->
 
-<!-- translation-source-sha256: 1468cebea97855b9e56a8a28f48c19d816dba40c6fb03e3f92ac200f5eebf513 ## Upgrade the Agent -->
+<!-- translation-source-sha256: de835c2f3eba95307ebc29da8019517b44c037ba94828788320b79e96c70a7dd ## Upgrade the Agent -->
 
 <!-- translation-source-sha256: 708e4d867256804234fdd7c46dbcc4324b82c0c8045f232206a13a2c65e4b8b3 ### Upgrade Through the Console -->
 
@@ -254,9 +273,9 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 
 <!-- translation-source-sha256: b5ab0107e2535151e567e4efbd1b31c757bffd26351231b62c5b96cf27896339 ## Verify the Results -->
 
-<!-- translation-source-sha256: 17f73fff820f03da6d6933f61f7352f7e0d4247993811e0943eb3eda4a95a5ce ## What Happens When Versions Differ -->
+<!-- translation-source-sha256: d50c098e8bd86b2f810ce3af5bb83c9ae3544718dab1e2e892996bc37ce51aa8 ## What Happens When Versions Differ -->
 
-<!-- translation-source-sha256: 5885c2b8c4cb69d6cd827487988801db4371edbff4106f349e8fa794343d2a8b ### Database Migrations and Core Version Markers -->
+<!-- translation-source-sha256: c323d982960214f2f1ca16eb0bc34ab2119885e1b6cc064338822c3f1c4fcaa5 ### Database Migrations and Core Version Markers -->
 
 <!-- translation-source-sha256: 570412a6e5299ba41f2cb3d2e18c0acfc3e666baa9aeb579b840a82bf7f397d7 ## If Problems Occur -->
 
@@ -267,3 +286,5 @@ For options and backup layout, see the [CLI Reference](../reference/cli.md#gpuwo
 <!-- translation-localized-code-block: 3922c94b253dd971ff8ee6ae0ddcc7cfd4f7c28127fe2cdc7a322efe51808c1c 4afd6537a965876c65d49343fb5e1f684063bc8ac4f4c50eda0eac4ed077140b Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
 
 <!-- translation-localized-code-block: a55f0c19bcc94075a6148de522ad5e9559f13d4ecac8b070a5d0483f303608ab 853eb242efd6c57c33a48c52b2dee9bb32684441a0c5dd7ebbe8746ce3a92f39 Translate descriptive Chinese placeholders, preserving quotes, command flags, API fields, and actual paths. -->
+
+<!-- translation-localized-code-block: b2c1048706bee5d32e153e9ef36e3ce7b42189bca090523e1ed7c1b50d88da6c f3acaa01db464cba6c9dfff4136dad43ac4309fa6a45a601adc0e28bc3fec61c -->

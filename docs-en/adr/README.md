@@ -200,7 +200,7 @@ The server does not manage its own external address; the party obtaining it supp
 
 [Decision record](0025-server-holds-no-external-address.md) · 2026-09-27
 
-**Status** Accepted; supersedes 0012
+**Status** Accepted; supersedes 0012; decisions 1 and 2 and the second consequence amended by 0153
 
 ## ADR 0026
 
@@ -408,7 +408,7 @@ Store agent launch configuration in `<state>/gpuworks-agent.conf`; every launch 
 
 [Decision record](0051-agent-launch-configuration-file.md) · 2026-10-19
 
-**Status** Accepted
+**Status** Accepted; decision 2 amended by 0153
 
 ## ADR 0052
 
@@ -740,11 +740,11 @@ The tenant is the ownership boundary of core data: core tables are tenant-owned 
 
 ## ADR 0095
 
-In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865); addendum (2026-12-10): a member list that changes during a pass, probe, self-check or proof is pending, and only this member leaving the list closes it; a pass's failure falls into a closed set of typed outcomes, and an unclassified failure still closes but is logged as `unclassified`; a join waits within its deadline for its material, fails with `CLUSTER_JOIN_MATERIALS_PENDING` when the deadline passes first, and with `CLUSTER_JOIN_MATERIALS_NOT_READY` on any other answer (GWKS-453)
+In a control-plane cluster a key file the database references becomes a requirement only once some source writes it into a published manifest (majority acknowledgements): before that it is pending, and while this member has not received it, listing the manifest leaves it out without a negative verdict; a source's self-check takes added or removed entries of a pending class as work for the next full pass and does not close the member; bytes missing or different at a published path, a digest mismatch, a reference leaving its directory or going through a link, a non-regular file, an unreadable file, and any difference in another class still close; model logos are named by content and written atomically before the reference commits, and named bytes never change; step 1 covers model logos only, offline images, benchmark files and catalog packages together with the reference coverage check are step 2 (GWKS-609); addendum (2026-12-03): every receiver refusal carries a code, and a member skipped during a publication that never acknowledged the manifest and answers "not received" is pending and, like an unreachable one, does not close the source member (GWKS-616); addendum (2026-12-05): of a benchmark's `tokenizer_ref`, only a server-origin reference of the managed shape (`artifact://tokenizer-*` or a `benchmark-artifacts/tokenizer-*` path) is material and keeps its checks; `engine:`, node paths and malformed stored rows stay out of the inventory, a conclusion drawn from a replicated row alone, the same on every member, closes no member, unmanaged stored server-origin rows only warn, and the create endpoint answers 400 `BENCHMARK_TOKENIZER_NOT_MANAGED` (GWKS-782); addendum (2026-12-07): benchmark detail is a pending class and the reference check judges each source on its own: a detail reference a source's manifest does not list is pending for that source, and a detail the manifest lists keeps every check (GWKS-865); addendum (2026-12-10): a member list that changes during a pass, probe, self-check or proof is pending, and only this member leaving the list closes it; a pass's failure falls into a closed set of typed outcomes, and an unclassified failure still closes but is logged as `unclassified`; a join waits within its deadline for its material, fails with `CLUSTER_JOIN_MATERIALS_PENDING` when the deadline passes first, and with `CLUSTER_JOIN_MATERIALS_NOT_READY` on any other answer (GWKS-453); addendum (2026-12-11): a benchmark detail reference resolves by name in the member's own directory, and the directory in it no longer closes a member (GWKS-719)
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented; decision 16 addendum on role changes (2026-12-13, GWKS-1137) proposed; addendum (2026-12-11, GWKS-719) proposed
 
 ## ADR 0096
 
@@ -808,7 +808,7 @@ Metering facts: token usage and a new `card_time_hourly` (per tenant, owning acc
 
 [Decision record](0103-metering-facts.md) · 2026-12-02
 
-**Status** Proposed; addendum (2026-12-04, ADR 0120) proposed, pending the owner's confirmation
+**Status** Accepted (2026-12-09, the owner answered Q0–Q7), partly implemented (steps 1–2, step 6 in part); addendum (2026-12-04, ADR 0120) confirmed; decision 2 amended on 2026-12-10, decisions 4 and 6 on 2026-12-13
 
 ## ADR 0104
 
@@ -856,7 +856,7 @@ Member serving state: one owner per member process publishes an immutable snapsh
 
 [Decision record](0109-member-serving-state.md) · 2026-12-02
 
-**Status** Accepted, not yet implemented; revises 0064 and 0096; 2026-12-03 amendment (publish on own step-down, grace window on proof expiry) accepted 2026-12-03, the grace window implemented by step 2b, publishing on own step-down not yet implemented; 2026-12-04 amendment (end of decision 2: background workers run only within a leadership term, each term on fresh state, GWKS-705) merged by the product owner on 2026-12-04 (accepted), implemented by step 2c; 2026-12-04 amendment (decision 10: proof timing derived from the storage tier, readyz does not wait for a renewal, its business read bounded by the check timeout) implemented (#483); 2026-12-04 amendment (decision 11: an unanswered renewal carries admission over only while the peers answer, an expiry reopens only through a successful renewal) merged by the product owner on 2026-12-04 (accepted), implemented; 2026-12-04 amendment (decision 12, member clocks measured against the leader, readiness closed beyond 30 s) accepted 2026-12-04, implemented by step 2d (GWKS-735); 2026-12-05 amendment (decision 13, in a cluster upgrade with a migration business answers only the upgrade refusal from the moment it really stops until it really reopens: `CLUSTER_UPGRADE_IN_PROGRESS` while renewals are blocked only by peers waiting for the migration, and from the phase returning to `serving` until business really opens, GWKS-763) merged by the product owner on 2026-12-05 (accepted), implemented (#552); the same day's revision of its rule 3 (a member that forwards also waits for its route to the leader to be judged up, judged as a state) accepted by the product owner on 2026-12-06, implemented (#552); 2026-12-05 amendment decision 14 (a member that has lost the majority: when this member's database node steps down for lack of majority contact, or has had no leader for longer than max(election timeout, 2 s), readyz answers 503 `no_known_leader` at once; the business read moves to a background reader and answering readyz does no I/O; the `slow-storage` reference entry check timeout becomes 2 s; revises 0106 decision 2, GWKS-781) merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 4, the authenticated `/api/v1/healthz` on a member whose business is closed answers with that state's closed refusal, the same code as readyz) accepted by the product owner on 2026-12-06, implemented; 2026-12-05 amendment decision 15 (a closed member's 503 body changes from plain text to the product error `CLUSTER_MEMBER_NOT_READY`, status and headers unchanged, GWKS-769) accepted by the product owner on 2026-12-06, not yet implemented; 2026-12-06 amendment (decision 9, admitted requests drain for at most 5 s on a withdraw, then get a coded 503, GWKS-801) accepted by the product owner on 2026-12-07, implemented; 2026-12-06 amendment (a decision 9 item, a proof that fails only on a peer-quorum timeout still refuses after expiry and admits nothing in the grace window) accepted by the product owner on 2026-12-06; 2026-12-07 amendment (end of decision 2: leader-only workers reach the database through the store's term view, a term's calls run on for one final-write limit after it ends, the drain limit on `slow-storage` becomes 7 s, GWKS-784) accepted by the product owner on 2026-12-08, implemented; 2026-12-08 revision (end of decision 2: the leadership term ends at once when this member's own database node has lost its leader, GWKS-947) decided by the product owner on 2026-12-08, implemented (#691); the `benchmarks` row of the placement table added by 0124, implemented; 2026-12-07 amendment decision 16 (each member's own Raft progress is answered by its own database node and `cluster-status` lists it member by member, GWKS-802) accepted, implemented; 2026-12-07 amendment (decision 17, for key files only a negative verdict closes business admission, and publishing, installing and receiving new files close nothing, GWKS-800, GWKS-867) accepted, implemented; 2026-12-08 amendment (decision 18, a member's SQL connections to a database keep a fixed 3 s liveness limit, told apart by the ALPN name `gpuworks-dqlite-sql`, only Raft connections grow with the tier, GWKS-907) proposed, implemented with the fix (#662); 2026-12-08 correction (decision 12's inventory gains deployment event retention) implemented; 2026-12-09 revision of decision 12 (the clock verdict outlives a rebuild of the business stack, GWKS-958) proposed, implemented (#703); 2026-12-09 revision of decision 13 rule 3 (a route verdict carried over a rebuild does not count before the business generation's own first counted probe, GWKS-969) proposed, implemented (#708); 2026-12-10 addendum (decision 19, the management plane is not torn down with the business generation: invitation, member and join-claim routes stay mounted on the enrollment listener, one enrollment listener per process, and while business is closed a short management session from running `gpuworks admin-session` as root on a member host; resolves GWKS-1091 and GWKS-1090) proposed
+**Status** Accepted, not yet implemented; revises 0064 and 0096; 2026-12-03 amendment (publish on own step-down, grace window on proof expiry) accepted 2026-12-03, the grace window implemented by step 2b, publishing on own step-down not yet implemented; 2026-12-04 amendment (end of decision 2: background workers run only within a leadership term, each term on fresh state, GWKS-705) merged by the product owner on 2026-12-04 (accepted), implemented by step 2c; 2026-12-04 amendment (decision 10: proof timing derived from the storage tier, readyz does not wait for a renewal, its business read bounded by the check timeout) implemented (#483); 2026-12-04 amendment (decision 11: an unanswered renewal carries admission over only while the peers answer, an expiry reopens only through a successful renewal) merged by the product owner on 2026-12-04 (accepted), implemented; 2026-12-04 amendment (decision 12, member clocks measured against the leader, readiness closed beyond 30 s) accepted 2026-12-04, implemented by step 2d (GWKS-735); 2026-12-05 amendment (decision 13, in a cluster upgrade with a migration business answers only the upgrade refusal from the moment it really stops until it really reopens: `CLUSTER_UPGRADE_IN_PROGRESS` while renewals are blocked only by peers waiting for the migration, and from the phase returning to `serving` until business really opens, GWKS-763) merged by the product owner on 2026-12-05 (accepted), implemented (#552); the same day's revision of its rule 3 (a member that forwards also waits for its route to the leader to be judged up, judged as a state) accepted by the product owner on 2026-12-06, implemented (#552); 2026-12-05 amendment decision 14 (a member that has lost the majority: when this member's database node steps down for lack of majority contact, or has had no leader for longer than max(election timeout, 2 s), readyz answers 503 `no_known_leader` at once; the business read moves to a background reader and answering readyz does no I/O; the `slow-storage` reference entry check timeout becomes 2 s; revises 0106 decision 2, GWKS-781) merged by the product owner on 2026-12-05 (accepted), implemented (#583); 2026-12-05 amendment (decision 4, the authenticated `/api/v1/healthz` on a member whose business is closed answers with that state's closed refusal, the same code as readyz) accepted by the product owner on 2026-12-06, implemented; 2026-12-05 amendment decision 15 (a closed member's 503 body changes from plain text to the product error `CLUSTER_MEMBER_NOT_READY`, status and headers unchanged, GWKS-769) accepted by the product owner on 2026-12-06, not yet implemented; 2026-12-06 amendment (decision 9, admitted requests drain for at most 5 s on a withdraw, then get a coded 503, GWKS-801) accepted by the product owner on 2026-12-07, implemented; 2026-12-06 amendment (a decision 9 item, a proof that fails only on a peer-quorum timeout still refuses after expiry and admits nothing in the grace window) accepted by the product owner on 2026-12-06; 2026-12-07 amendment (end of decision 2: leader-only workers reach the database through the store's term view, a term's calls run on for one final-write limit after it ends, the drain limit on `slow-storage` becomes 7 s, GWKS-784) accepted by the product owner on 2026-12-08, implemented; 2026-12-08 revision (end of decision 2: the leadership term ends at once when this member's own database node has lost its leader, GWKS-947) decided by the product owner on 2026-12-08, implemented (#691); the `benchmarks` row of the placement table added by 0124, implemented; 2026-12-07 amendment decision 16 (each member's own Raft progress is answered by its own database node and `cluster-status` lists it member by member, GWKS-802) accepted, implemented; 2026-12-07 amendment (decision 17, for key files only a negative verdict closes business admission, and publishing, installing and receiving new files close nothing, GWKS-800, GWKS-867) accepted, implemented; 2026-12-08 amendment (decision 18, a member's SQL connections to a database keep a fixed 3 s liveness limit, told apart by the ALPN name `gpuworks-dqlite-sql`, only Raft connections grow with the tier, GWKS-907) proposed, implemented with the fix (#662); 2026-12-08 correction (decision 12's inventory gains deployment event retention) implemented; 2026-12-09 revision of decision 12 (the clock verdict outlives a rebuild of the business stack, GWKS-958) proposed, implemented (#703); 2026-12-09 revision of decision 13 rule 3 (a route verdict carried over a rebuild does not count before the business generation's own first counted probe, GWKS-969) proposed, implemented (#708); 2026-12-10 addendum (decision 19, the management plane is not torn down with the business generation: invitation, member and join-claim routes stay mounted on the enrollment listener, one enrollment listener per process, and while business is closed a short management session from running `gpuworks admin-session` as root on a member host; resolves GWKS-1091 and GWKS-1090) proposed; 2026-12-12 revision of decision 10 (a renewal no longer reads local trust-root files that have not changed; due re-digests run in the background) accepted, implemented; decision 4's path table, decision 10's reference entry and decision 14's 503 while business reads are unavailable amended by 0153
 
 ## ADR 0110
 
@@ -872,7 +872,7 @@ The server's systemd unit moves to `KillMode=mixed`: `systemctl stop` sends SIGT
 
 [Decision record](0112-server-unit-kill-mode-mixed.md) · 2026-12-03
 
-**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 proposed (GWKS-455)
+**Status** Proposed; decisions 1–8 implemented (2026-12-03); decision 9 implemented (2026-12-05), awaiting the product owner's confirmation; decision 10 accepted by the product owner on 2026-12-17 (GWKS-455)
 
 ## ADR 0113
 
@@ -880,7 +880,7 @@ Uninstall recognizes the product's own drop-ins: writers declare every drop-in n
 
 [Decision record](0113-uninstall-removes-product-drop-ins.md) · 2026-12-03
 
-**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), proposed
+**Status** Accepted, implemented; supplements 0070 and 0092; decision 2 amended 2026-12-12 (the allowlist gains `TimeoutStopSec=`, GWKS-455), accepted by the product owner on 2026-12-17
 
 ## ADR 0114
 
@@ -916,11 +916,11 @@ A TCP-mode entry tells the server who the client is with the PROXY protocol: sou
 
 ## ADR 0118
 
-Benchmark detail is staged in a file in the same directory first, and contiguity is derived from the staged length (every chunk but the last is exactly 64 KiB, a constant moved into `internal/proto`), with no new state; only a whole, verified stream from chunk 0 is published, a gap publishes the usable prefix with the agent's existing truncation marker or nothing when there is no prefix, and both add the run warning `BENCHMARK_DETAIL_PARTS_MISSING`; the published name carries the content digest and bytes are written before the reference (ADR 0095 decision 4), so two members never hold different bytes under one name; after a session ends as `leader_changed` the member publishes the node's staged prefixes; the sink settles staging when it is assembled; reading derives `incomplete` once the run and the point ended without whole detail, and the console states the cause, shown / attempted counts and Run Again, with no Retry; the download answers 404 for any detail that is not a whole gzip stream; detail-only statuses no longer write the replicated `benchmark_runs.progress`; fixes GWKS-691
+Benchmark detail is staged in a file in the same directory first, and contiguity is derived from the staged length (every chunk but the last is exactly 64 KiB, a constant moved into `internal/proto`), with no new state; only a whole, verified stream from chunk 0 is published, a gap publishes the usable prefix with the agent's existing truncation marker or nothing when there is no prefix, and both add the run warning `BENCHMARK_DETAIL_PARTS_MISSING`; the published name carries the content digest and bytes are written before the reference (ADR 0095 decision 4), so two members never hold different bytes under one name; after a session ends as `leader_changed` the member publishes the node's staged prefixes; the sink settles staging when it is assembled; reading derives `incomplete` once the run and the point ended without whole detail, and the console states the cause, shown / attempted counts and Run Again, with no Retry; the download answers 404 for any detail that is not a whole gzip stream; detail-only statuses no longer write the replicated `benchmark_runs.progress`; fixes GWKS-691; addendum (2026-12-11): a detail reference is the published name and resolves only to this run's and point's file in the member's own directory, and the API no longer answers a path on a member (GWKS-719)
 
 [Decision record](0118-benchmark-detail-publishes-only-whole-streams.md) · 2026-12-03
 
-**Status** Accepted, implemented; supersedes the detail-block row and G3/G8 of 0110 decision 9 (PR #407)
+**Status** Accepted, implemented; supersedes the detail-block row and G3/G8 of 0110 decision 9 (PR #407); addendum (2026-12-11, GWKS-719) proposed
 
 ## ADR 0119
 
@@ -932,11 +932,11 @@ Every member certificate lasts 365 days; once less than a third (about 122 days)
 
 ## ADR 0120
 
-Data written on only one member of a control-plane cluster is handled by class: batch files are replicated by ADR 0095's material model (new pending class `batch-file`, an addendum to 0095): an input reaches a majority over the member transfer before its file row is committed (receivers check their free space), results are replicated in segments sealed by 8 MiB or 60 seconds with the replicated offset derived from the segment list and `checkpoint_offset` keeping its meaning, dispatch slows past a bound, a leader without the bytes probes holders found by the receipts and fetches instead of holding the batch, existing files are adopted once the cluster upgrade finishes, and backups include them; a new benchmark tokenizer reference is the location-independent `artifact://<content name>` and the inventory takes `.tiktoken`, existing runs are not rewritten and old paths are resolved at execution, node-started loads are refused at creation, and the replication rule is left to ADR 0095 step 2; diagnostic bundles stay on their member, with the list read from every member and the download forwarded over the member route; raw logs, metrics and request records keep one copy per member, read from every member, merged and with gaps marked; service quality, GPU utilization and scheduling activity summaries move into the replicated database, with deltas that arrive with requests added by the receiving member and kept from counting twice on an unknown commit outcome by the strictly increasing `last_flush_ms` on ADR 0103's writer row (an addendum to 0103, pending its owner's confirmation), scheduling activity written in whole hours by the leader after replaying the replicated database's events at the start of every term, summary cleanup on the leader only, and existing data imported by class (scheduling activity within retention recomputed from events); card time belongs to ADR 0103; plugin packages are replicated as material, with processes on the leader provided by GWKS-705; business settings in `server.yaml` move into the replicated database on a cluster with automatic checks only announcing, and listen addresses and restart are refused on a cluster; the product owner decided the eight product questions on 2026-12-05, taking the recommendation on each (GWKS-712)
+Data written on only one member of a control-plane cluster is handled by class: batch files are replicated by ADR 0095's material model (new pending class `batch-file`, an addendum to 0095): an input reaches a majority over the member transfer before its file row is committed (receivers check their free space), results are replicated in segments sealed by 8 MiB or 60 seconds with the replicated offset derived from the segment list and `checkpoint_offset` keeping its meaning, dispatch slows past a bound, a leader without the bytes probes holders found by the receipts and fetches instead of holding the batch, existing files are adopted once the cluster upgrade finishes, and backups include them; a new benchmark tokenizer reference is the location-independent `artifact://<content name>` and the inventory takes `.tiktoken`, existing runs are not rewritten and old paths are resolved at execution, node-started loads are refused at creation, and the replication rule is left to ADR 0095 step 2; diagnostic bundles stay on their member, with the list read from every member and the download forwarded over the member route; raw logs, metrics and request records keep one copy per member, read from every member, merged and with gaps marked; service quality, GPU utilization and scheduling activity summaries move into the replicated database, with deltas that arrive with requests added by the receiving member and kept from counting twice on an unknown commit outcome by the strictly increasing `last_flush_ms` on ADR 0103's writer row (an addendum to 0103, confirmed by its owner on 2026-12-09), scheduling activity written in whole hours by the leader after replaying the replicated database's events at the start of every term, summary cleanup on the leader only, and existing data imported by class (scheduling activity within retention recomputed from events); card time belongs to ADR 0103; plugin packages are replicated as material, with processes on the leader provided by GWKS-705; business settings in `server.yaml` move into the replicated database on a cluster with automatic checks only announcing, and listen addresses and restart are refused on a cluster; the product owner decided the eight product questions on 2026-12-05, taking the recommendation on each (GWKS-712)
 
 [Decision record](0120-member-local-data-in-a-cluster.md) · 2026-12-04
 
-**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; supplements 0095 and 0103 (the 0103 addendum pending confirmation by 0103's owner)
+**Status** Accepted (2026-12-05); decision 6.5 added (2026-12-09, GWKS-804); steps 1 and 2 implemented (GWKS-796), step 3, decision 1.6's output and error files, step 5 and step 6's log, metric and request record reads of decision 4.2 implemented (GWKS-797), step 8 implemented (GWKS-804), decision 5 and step 7 replaced by an interim in this release (plugin installs and upgrades refused on a cluster, GWKS-804, amendment 2026-12-09; full design in GWKS-1019), the rest not yet implemented; the answer of product owner's decision 1 on the console API amended to 500 (product owner, 2026-12-11, amendment 2026-12-11); supplements 0095 and 0103 (the 0103 addendum confirmed by 0103's owner on 2026-12-09)
 
 ## ADR 0121
 
@@ -1114,6 +1114,38 @@ Store multi-node layouts and PD policies as whole values on a template spec
 
 **Status** Proposed
 
+## ADR 0147
+
+When the cluster cannot serve a request right now there is one answer, `messages.Refusal`, meaning only "nothing ran": a member answers 503 (a coded JSON body plus `retry`, with `Retry-After` when retryable) only when the request did not run, and a failure after which anything may have run is 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, decided by the request's write ledger; codes are produced only at the cluster boundary, and business handlers do not translate cluster errors; a business request waits at most W = 5 s before its work starts; read-only transactions take no writer slot, and the database client's waits end with the caller and follow the leader edge; a node's session has one verdict and one clock; long-lived streams end when leadership is lost, and the console has one reconnect policy driven by server data; the install command retries
+
+[Decision record](0147-one-cluster-refusal-and-console-reconnect.md) · 2026-12-10
+
+**Status** Proposed
+
+## ADR 0148
+
+Key files come in two tiers: trust roots (the master key, member identity and transport, SSH host keys, agent overrides) stay in the published manifest and the eligibility proof, a negative finding closes the member, and the bytes of the master key and member identity never leave their member; the data tier (catalog packages, runtime assets, offline images, benchmark input and detail, model logos, batch files) enters neither, and the proof no longer reads the consumers' tables; a member missing bytes takes them from its own canonical copies, then from holders, by the wanted set derived from the replicated database (packages by package digest), a consumer that cannot get them fails only that request with a retryable 503 `MATERIAL_NOT_ON_THIS_MEMBER` (`BENCHMARK_TOKENIZER_UNAVAILABLE` for a benchmark), and the gap is shown as information outside the readiness verdict; a file rewritten during a pass is pending, and the transport policy is a trust root that is not replicated and is guarded by its writer; the proof fetches a missing manifest on the spot; an interrupted receiver answers `MATERIAL_TRANSFER_INTERRUPTED`; narrows ADR 0095 decisions 1–3, 5–8 and 12–17, ADR 0109 decision 17, ADR 0115, ADR 0120 decisions 2.3 and 7.2, and ADR 0137 decision 9 (GWKS-1105, 1107, 1098, 869, 1092, 884, 941, 1094, 741, 1055)
+
+[Decision record](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
+
+**Status** Proposed; decisions 1–4 partly implemented (2026-12-14); today no product path writes offline image files; until writers register new data-class files, a new file reaches every member, all online, within at most two full syncs, and within one once they do
+
+## ADR 0151
+
+In a cluster, the once-per-build and once-per-database start steps belong to the leader
+
+[Decision record](0151-start-steps-in-a-cluster.md) · 2026-12-16
+
+**Status** Accepted (by the product owner on 2026-12-17)
+
+## ADR 0153
+
+The access address is a replicated platform setting (`access_address`, URL only, changed by administrators), checked before saving: it resolves, is not a member's own listener, the members run one version, three times it yields an entry proof signed by a ready member of this cluster (`GET /api/v1/entry-proof`, the member's public key and a signature, no certificate), and an address on the members has exactly one holder; a failure answers 409 with per-item codes; a plain `http` address migrates only agents already on plain HTTP, and `https` never drops to `http`; the console prefills per function (agent, console, gateway); agents get the desired address and a pin set through `Registered` and `access.address`, pin TLS and have the server verify the proof over the current session before probing with their token, rewriting their configuration and reconnecting, keep the migration record in `access-address.json`, fall back only if they cannot register within the 10-minute confirmation period and the old address works within the 10 minutes that follow, with a cap and backoff on fallbacks, at most 20 online nodes per second; Kubernetes and Slurm entries are rewritten with it, and product-managed Kubernetes entries apply their manifest again once the probes pass and Slurm entries from a cloud account run setup again; entry health checks read readyz as ready, answering (a 503 with `X-Gpuworks-Refusal` that is not a persistent refusal, business reads being unavailable now carrying `business_reads_unavailable`) or not answering, the reference HAProxy (2.2 or later) using backup servers (GWKS-987); 9001, 9002 and 9443 between members never use the access address; amends 0025 decisions 1 and 2, 0051 decision 2, and 0109 decisions 4, 10 and 14
+
+[Decision record](0153-access-address-is-a-replicated-setting.md) · 2026-12-09
+
+**Status** Accepted (by the product owner on 2026-12-17; product decisions made 2026-12-09)
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0141 (the node holds its own boundary when the server is compromised) and 0142 (tighter management-plane access) were withdrawn and moved out of the ADR directory as pending designs, to take new numbers when taken up; decisions 3 and 6 of 0142, on TOTP, are superseded by 0143. Numbers 0141 and 0142 are no longer used.
@@ -1168,7 +1200,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 640260761f86dc468ae5de6d731f73e1abc7aaff4bcfc3259e6ab240132a4bc4 ## ADR 0024 -->
 
-<!-- translation-source-sha256: e205aee59720ba8fd6774c1e0741b75438e4461353b7f9a7941721fd993d7ac5 ## ADR 0025 -->
+<!-- translation-source-sha256: edb2adf9c45f3743ef85122af26ea46c10ff436e6496066a5b2d5d88134c5934 ## ADR 0025 -->
 
 <!-- translation-source-sha256: 57fdb291555580b46b4545effde873df0c2a1bc9da583636722ff58bc9f4f1e0 ## ADR 0026 -->
 
@@ -1220,7 +1252,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: f54d2bed265f906a5ceb8fa52ab19016e3738468bd40b47e91396969fe5d4881 ## ADR 0050 -->
 
-<!-- translation-source-sha256: 014677027678b40aeff8e347e49f31f4b744a9916660c3f8dd185267ed653455 ## ADR 0051 -->
+<!-- translation-source-sha256: 066399469897d02fc2709a0472a9fefb40c84c08231b4c6a17e5f9b60dd5c044 ## ADR 0051 -->
 
 <!-- translation-source-sha256: b8c91c4d0dccbcd73d6d5d73bd047d5923d5419b4342884eb32086b72be00c97 ## ADR 0052 -->
 
@@ -1304,7 +1336,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: 8ec7823e1505104373623589424920d3c813ce511f6fdaad99940bf62f6c61ed ## ADR 0095 -->
+<!-- translation-source-sha256: 8e0b96e3415d522d811bdb21df1e95deb340ba54c401f5cdcb58fca68fb3a907 ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
@@ -1320,7 +1352,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: a759b027bc2a684c9362f55ce6fb54656eda43bc0dd62ab9205e8351af3dee74 ## ADR 0102 -->
 
-<!-- translation-source-sha256: 0f9f38b82646169ceaecbb630b9d9d8b44ee12a18a4ce1d24bf4d93a857b26bc ## ADR 0103 -->
+<!-- translation-source-sha256: fe430e86d18a74d187828126fa8df9ef6ecc9926984e2eeaee9b8fd0d415d47f ## ADR 0103 -->
 
 <!-- translation-source-sha256: 75eb19d20144413df4a84249c4d80aba5a566050cbe1e19c4dff46681ca755b3 ## ADR 0104 -->
 
@@ -1332,13 +1364,13 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: adfbb851eaaaceecce6fff5b2bd9172d88d92fc9648214749755684482fd4417 ## ADR 0108 -->
 
-<!-- translation-source-sha256: 48bb044e1896b22ace8fb48ea956f0896a3cc01f2a875d790ffd09ab741b8ab3 ## ADR 0109 -->
+<!-- translation-source-sha256: 8f19f371dd7b125d286e9397b20af9fa1f70ea1a2899ef796eaa75a8a80d8e1c ## ADR 0109 -->
 
 <!-- translation-source-sha256: 4244e5eab3c217c74ae8fee29ef36aaf103b40632c9ff885b05a6cd6d71cad4c ## ADR 0110 -->
 
-<!-- translation-source-sha256: 7334dcda7547d1840a558a67c7225757a9a67c2eb8803272d35ef340148cc928 ## ADR 0112 -->
+<!-- translation-source-sha256: 9c33fa630694f6d7dab447d8dab77643e9826633687b324d4b15a8a28853e4a9 ## ADR 0112 -->
 
-<!-- translation-source-sha256: dbe5690d6483675cd1ab32ef625a627200391516c91cf0d38ae4cadbd8aceaae ## ADR 0113 -->
+<!-- translation-source-sha256: 643011f2cbe5bc0e8d67b3d344e9fa98e4bfc63d015e848ca3e608c558b0b2c8 ## ADR 0113 -->
 
 <!-- translation-source-sha256: 512e8a7e64f9117cc24f9f6f66baa490b3e808566d58a774946f8c698499e172 ## ADR 0114 -->
 
@@ -1348,11 +1380,11 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 098daccc60626fe379b72cfb6f35128a892acba54bd66e2bb51f3a211584fcc6 ## ADR 0117 -->
 
-<!-- translation-source-sha256: f946d713cc39468296f10ecb146d5cfd7732c5f398a1a2ab0a3d0d9cdf9b9898 ## ADR 0118 -->
+<!-- translation-source-sha256: 71730ef75aa1cfd3708be45801b775b46cd6c4b21584929ae34e8c47e909d317 ## ADR 0118 -->
 
 <!-- translation-source-sha256: f861305cc93078d504ef1c474d3199da13177b40226605560d69c77f6b4b25d9 ## ADR 0119 -->
 
-<!-- translation-source-sha256: 2e9aae2eda34cbefd80557535fa722c27a55d4fa13a6250e88543133b4826d55 ## ADR 0120 -->
+<!-- translation-source-sha256: 0154c1e155b14d0cb035a9b90e43d8ec07783e18f5b8953ff34271f5d9338ff6 ## ADR 0120 -->
 
 <!-- translation-source-sha256: d7522476b354e285dbff9bcf283af4a3e6e380e855553768b476d99df7259c02 ## ADR 0121 -->
 
@@ -1397,5 +1429,13 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
+
+<!-- translation-source-sha256: 589f58e93442826975d59287d970b21e9c41ac338cb30cc5c2ee965e87bae9a0 ## ADR 0147 -->
+
+<!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
+
+<!-- translation-source-sha256: 5a11795d90acf0589bed888004d5c35c4e441c135af4efc3e41fbb74165c59e8 ## ADR 0151 -->
+
+<!-- translation-source-sha256: b9fee66a5c24bef17c6bcc50a4978a45341678b087c7b5ddf92b1d081ecb93f7 ## ADR 0153 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->

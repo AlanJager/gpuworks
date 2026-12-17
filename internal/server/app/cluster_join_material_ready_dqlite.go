@@ -15,6 +15,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -175,29 +176,56 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 	for _, key := range grantKeys {
 		covered[key] = struct{}{}
 	}
-	manifestsBySource := make(map[uint64]materialManifest, len(pointers))
 	sources := make([]store.ClusterTransportMember, 0, len(pointers))
 	for _, source := range members {
-		pointer, published := pointers[source.ID]
-		if !published {
+		if _, published := pointers[source.ID]; !published {
 			continue
 		}
 		if _, ok := covered[source.KeyFingerprint]; !ok {
 			return materialProofInterrupted(ctx, proofStagePointerNotCovered)
 		}
-		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
+		sources = append(sources, source)
+	}
+	// A manifest this member lacks, or a non-secret file it lists, is
+	// fetched from the proof's own members first, all of it within one
+	// deadline and indexed in one write; what was fetched, or is still
+	// missing at its consumer path, is installed once the manifest checks
+	// out (ADR 0148 decision 8).
+	fetch, fetchDone := newMaterialProofFetch(ctx, st, bundle, receiver, expected, members)
+	fetched := make(map[uint64]bool, len(sources))
+	fetchErrs := make(map[uint64]error, len(sources))
+	for _, source := range sources {
+		fetched[source.ID], fetchErrs[source.ID] = fetch.manifest(pointers[source.ID])
+	}
+	indexErr := fetch.index()
+	fetchDone()
+	manifestsBySource := make(map[uint64]materialManifest, len(pointers))
+	// proved are the pointers this proof judges: every source's but those of
+	// another member still publishing an earlier manifest version, which a
+	// proof leaves out as no answer instead of waiting for (ADR 0148
+	// decision 2). The closing check still compares every pointer.
+	proved := maps.Clone(pointers)
+	judged := sources[:0:0]
+	for _, source := range sources {
+		manifest, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointers[source.ID], errors.Join(fetchErrs[source.ID], indexErr))
+		if errors.Is(err, errMaterialManifestEarlierVersion) && source.ID != memberID {
+			log.DebugContext(ctx, "candidate material proof leaves out a source of an earlier manifest version; it is no answer until the source publishes again",
+				"source_member", source.ID, "digest", pointers[source.ID].Digest)
+			delete(proved, source.ID)
+			continue
+		}
 		if err != nil {
 			return fail(proofStageReceivedManifest, &materialOfSource{source: source.ID, err: err})
 		}
-		consumerStarted := candidateProofStart(ctx)
-		consumerErr := checkCandidateMaterialConsumerReferences(ctx, st, receiver, manifest)
-		candidateProofObserve(ctx, proofConsumerReferences, consumerStarted, 0)
-		if consumerErr != nil {
-			return fail(proofStageConsumerReferences, consumerErr)
-		}
+		judged = append(judged, source)
+		// A conflict at a consumer path is for installed_paths to judge.
+		materialProofInstallLogged(ctx, receiver, manifest, fetched[source.ID], log)
 		manifestsBySource[source.ID] = manifest
-		sources = append(sources, source)
 	}
+	if len(judged) == 0 {
+		return materialProofInterrupted(ctx, proofStageReceivedManifest)
+	}
+	sources = judged
 	installedStarted := candidateProofStart(ctx)
 	installedErr := checkCandidateInstalledMaterialSets(ctx, receiver, manifestsBySource)
 	candidateProofObserve(ctx, proofInstalledPaths, installedStarted, 0)
@@ -241,7 +269,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 				return err
 			}
 			defer client.CloseIdleConnections()
-			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, pointers, manifestsBySource, peer.ID, progress)
+			return verifyCandidateRemoteMaterialSetsWithProgress(requestCtx, client, peer.EnrollmentOrigin, proved, manifestsBySource, peer.ID, progress)
 		})
 		recordMaterialPeerOutcome(peer.EnrollmentOrigin, workCtx, err)
 		renewalPeerAnswered(ctx, peer.ID, err)
@@ -270,12 +298,8 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		pointer := pointers[source.ID]
 		// The unrecorded checkers: the recheck names its own stage, which the
 		// recording wrappers would otherwise take first.
-		manifest, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer)
-		if err != nil {
+		if _, err := verifyReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
 			return fail(proofStageRecheckReceivedManifest, &materialOfSource{source: source.ID, err: err})
-		}
-		if err := checkMaterialConsumerReferences(ctx, st, receiver, manifest); err != nil {
-			return fail(proofStageRecheckConsumerReferences, err)
 		}
 	}
 	// The closing grant re-increments the same key set in one transaction and
@@ -287,7 +311,7 @@ func proveJoinedStoreMaterial(ctx context.Context, st *store.Store, bundle *enro
 		recordCandidateProofStage(ctx, proofStageClosingGrant, err)
 		return false, err
 	}
-	if interrupted, interruptErr := materialMembershipInterrupted(ctx, err, members, current); interrupted || err != nil || !slices.Equal(members, current) {
+	if interrupted, interruptErr := materialMembershipInterrupted(ctx, err, members, current); interrupted || err != nil || !sameMembersAsideFromRoles(members, current) {
 		if interrupted {
 			if ctx.Err() == nil {
 				// A lost leader or a shrinking membership, not the caller.
@@ -426,10 +450,12 @@ func everyNonVoterUnanswered(unanswered []*materialPeerUnanswered, voted []bool)
 // materialMembershipInterrupted reports a lost leader, a grant that only
 // dropped members already observed, or one that only added members that
 // joined meanwhile: no verdict, the next proof reads the new list (ADR 0095
-// decision 16; GWKS-453). A changed key or any other definitive mismatch
-// stays a negative proof.
+// decision 16; GWKS-453). A change of roles alone is no change: the
+// database promotes and demotes members by itself, and the material majority
+// is counted over members (decision 16, GWKS-1137). A changed key or any
+// other definitive mismatch stays a negative proof.
 func materialMembershipInterrupted(ctx context.Context, err error, previous, current []store.ClusterTransportMember) (bool, error) {
-	if err == nil && slices.Equal(previous, current) {
+	if err == nil && sameMembersAsideFromRoles(previous, current) {
 		return false, nil
 	}
 	if cerr := ctx.Err(); cerr != nil {
@@ -461,8 +487,23 @@ func materialReadinessFailure(ctx context.Context, cause ...error) (bool, error)
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
+	// A manifest of another version is no answer, not a negative one: a
+	// member of the earlier version that has not come back leaves its
+	// publication until it publishes again (ADR 0148 decision 2).
 	for _, err := range cause {
-		if proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) {
+		if errors.Is(err, errMaterialManifestVersion) {
+			return false, context.DeadlineExceeded
+		}
+	}
+
+	for _, err := range cause {
+		// A fetch no holder gave a verdict on leaves the proof unanswered,
+		// as a read it could not start does (ADR 0148 decision 8).
+		// So does a cached digest that compared nothing: the file changed
+		// while it was read, the digest is past 3W, or the cache stopped
+		// (ADR 0109 decision 10, amendment of 2026-12-12).
+		var noVerdict *memberdata.NoVerdictError
+		if proofClusterLost(err) || store.ProofReadUnanswered.Unanswered(err) || errors.As(err, &noVerdict) || materialDigestNoVerdict(err) {
 			return false, context.DeadlineExceeded
 		}
 	}

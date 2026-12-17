@@ -3,7 +3,7 @@
 Date: 2026-12-01 · Status: Accepted; step 1 implemented, step 2 as recorded in the implementation status of [ADR 0099](0099-resource-ownership-classified.md), step 3 partly implemented (see [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md)); the four constraints of decision 9 are in effect. Revises [ADR 0085](0085-external-identity-connectors.md) decision 2, adds to its decisions 4 and 5 and to [ADR 0071](0071-installable-extensions.md) decisions 11 and 16; the extension level terms are in [ADR 0084](0084-extension-levels-and-table-kind-registry.md).
 
 - 2026-12-02: decision 1 (child tables take the parent's tenant), decision 6's list of historical migrations and the step 2 classification are refined and revised by [ADR 0099](0099-resource-ownership-classified.md).
-- 2026-12-02 (proposed): decision 9.4 is revised by [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request).
+- 2026-12-02 (accepted 2026-12-09): decision 9.4 is revised by [ADR 0103](0103-metering-facts.md) (extension reads are bounded by the calling request).
 - 2026-12-08: step 3 is refined by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) (account management, where a sign-in lands, tenants disabled but never deleted, how the three checks of 7.4 are made), which also revises the row on answering feature availability per tenant in decision 8, the item on splitting `settings` in decision 9, and the bus isolation of 9.4.
 - 2026-12-13: whether a second tenant can be created is decided by [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md) decision 11.4: while no extension sets a tenant capacity only the default tenant is allowed, none can be created, and existing tenants are unaffected.
 
@@ -125,7 +125,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 - Step 3 is partly implemented (credentials carry a tenant and the three checks of 7.4, 2026-12-08; creating and renaming tenants with ADR 0136 decision 11, 2026-12-10, amended 2026-12-13); the rest is in [ADR 0136](0136-tenant-accounts-sign-in-and-compatibility.md); while no extension sets a tenant capacity no tenant can be created, and existing tenants are unaffected.
 - The implementation of step 2 is recorded in the implementation status of [ADR 0099](0099-resource-ownership-classified.md).
 
-<!-- translation-source-sha256: 55d86f38dcdeea4c2d782ece660520f3587303c85ca89b5d4b65f9f5c08dd303 # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
+<!-- translation-source-sha256: fc3e2afd8a73a93e5a1b4dccb13125508a3e7345062222ed98d30198506b6bab # ADR 0094: The Tenant Is the Ownership Boundary of Core Data, and Accounts Are Separate per Tenant -->
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 

@@ -5,7 +5,6 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 
 	"github.com/go-chi/chi/v5"
 
@@ -41,14 +40,15 @@ func (a *apiHandlers) deleteBenchmark(w http.ResponseWriter, r *http.Request) {
 	if root != "." {
 		benchexec.RemoveRunDetailStaging(root, id)
 		for _, point := range points {
-			clean := filepath.Clean(point.DetailPath)
-			if clean != "." && strings.HasPrefix(clean, root+string(os.PathSeparator)) {
-				_ = os.Remove(clean)
+			// This member's copy, under the name the reference resolves to
+			// (ADR 0118 decisions 13 and 14).
+			if path, ok := benchexec.ResolveDetail(root, point.DetailPath, id, point.Seq); ok {
+				_ = os.Remove(path)
 			}
 		}
 	}
 	if run.LoadOrigin != "server" && a.d.NodeSync != nil {
-		_ = a.d.NodeSync.SyncNode(run.LoadOrigin)
+		_ = a.d.NodeSync.SyncNodeContext(r.Context(), run.LoadOrigin)
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

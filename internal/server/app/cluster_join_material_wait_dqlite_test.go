@@ -175,7 +175,7 @@ func TestAJoinWaitingForAManifestNamesItsSource(t *testing.T) {
 	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 	pointer := store.MaterialManifestRecord{SourceMemberID: 11, ClusterID: expected.ClusterID, SourceKey: strings.Repeat("b", 64), Digest: materialTestDigest([]byte("a manifest this member never received")), Bytes: 64}
 	check := func(ctx context.Context) (bool, error) {
-		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer, nil); err != nil {
 			// As the proof: a step that waits for replication is "not ready".
 			return false, nil
 		}
@@ -192,27 +192,17 @@ func TestAJoinWaitingForAManifestNamesItsSource(t *testing.T) {
 }
 
 func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
-	dir, receiver, manifest, _, _ := receivedPackageRootFixture(t)
-
-	master := []byte("shared master key")
-	if err := os.WriteFile(filepath.Join(dir, "master.key"), master, 0600); err != nil {
-		t.Fatal(err)
-	}
-	benchInput := []byte(`{"tokenizer":"pending-test"}`)
-	benchFile := manifestFile(MaterialBenchmarkInput, "benchmark-artifacts/tokenizer-class.json", benchInput)
-	if _, err := receiver.receive(t.Context(), benchFile.SHA256, bytes.NewReader(benchInput)); err != nil {
-		t.Fatal(err)
-	}
-	manifest.Files = append(manifest.Files,
-		manifestFile(MaterialMasterSecret, "master.key", master),
-		benchFile,
-	)
+	// A manifest lists only trust roots (ADR 0148 decision 2): the agent
+	// overrides and the SSH host pins are installed by replication, the
+	// master key is only checked.
+	dir, receiver, manifest, _, _ := receivedTrustRootFixture(t)
 	manifests := map[uint64]materialManifest{1: manifest}
+	agentPath := filepath.Join(dir, "dl", "gpuworks-agent-linux-amd64")
 
-	// 1. Before materialize runs: catalog-packages does not exist yet -> pending.
+	// 1. Before materialize runs: dl/ does not exist yet -> pending.
 	err := checkCandidateInstalledMaterialSets(t.Context(), receiver, manifests)
 	if err == nil || !materialNotInstalled(err) {
-		t.Fatalf("missing catalog-packages: err=%v materialNotInstalled=%v, want true", err, materialNotInstalled(err))
+		t.Fatalf("missing dl/: err=%v materialNotInstalled=%v, want true", err, materialNotInstalled(err))
 	}
 
 	// 2. Materialize everything, then simulate partial materialization states.
@@ -224,8 +214,7 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 	}
 
 	// 3. Individual ReceiveFile missing while parent directory exists -> pending.
-	benchPath := filepath.Join(dir, "benchmark-artifacts", "tokenizer-class.json")
-	if err := os.Remove(benchPath); err != nil {
+	if err := os.Remove(agentPath); err != nil {
 		t.Fatal(err)
 	}
 	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, manifests)
@@ -234,7 +223,7 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 	}
 
 	// 4. Parent directory of ReceiveFile missing -> pending.
-	if err := os.RemoveAll(filepath.Join(dir, "benchmark-artifacts")); err != nil {
+	if err := os.RemoveAll(filepath.Join(dir, "dl")); err != nil {
 		t.Fatal(err)
 	}
 	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, manifests)
@@ -244,22 +233,22 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 
 	// 5. Symlink in place of parent directory -> verdict, not pending.
 	outside := t.TempDir()
-	if err := os.Symlink(outside, filepath.Join(dir, "benchmark-artifacts")); err != nil {
+	if err := os.Symlink(outside, filepath.Join(dir, "dl")); err != nil {
 		t.Fatal(err)
 	}
 	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, manifests)
 	if err == nil || materialNotInstalled(err) {
 		t.Fatalf("symlink parent: err=%v materialNotInstalled=%v, want false", err, materialNotInstalled(err))
 	}
-	if err := os.Remove(filepath.Join(dir, "benchmark-artifacts")); err != nil {
+	if err := os.Remove(filepath.Join(dir, "dl")); err != nil {
 		t.Fatal(err)
 	}
 
 	// 6. Conflicting bytes at consumer path -> verdict, not pending.
-	if err := os.MkdirAll(filepath.Join(dir, "benchmark-artifacts"), 0700); err != nil {
+	if err := materializeReceivedManifest(t.Context(), receiver, manifest); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(benchPath, []byte("wrong bytes"), 0600); err != nil {
+	if err := os.WriteFile(agentPath, []byte("wrong bytes"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, manifests)
@@ -267,8 +256,8 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 		t.Fatalf("conflicting bytes: err=%v materialNotInstalled=%v, want false", err, materialNotInstalled(err))
 	}
 
-	// Restore valid benchmark file.
-	if err := os.Remove(benchPath); err != nil {
+	// Restore the valid agent override.
+	if err := os.Remove(agentPath); err != nil {
 		t.Fatal(err)
 	}
 	if err := materializeReceivedManifest(t.Context(), receiver, manifest); err != nil {
@@ -276,6 +265,10 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 	}
 
 	// 7. Missing ReceiveCheckOnly (master.key) -> verdict, never waiting for materialize.
+	master, err := os.ReadFile(filepath.Join(dir, "master.key"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Remove(filepath.Join(dir, "master.key")); err != nil {
 		t.Fatal(err)
 	}
@@ -291,10 +284,19 @@ func TestCheckInstalledMaterialPendingAndVerdicts(t *testing.T) {
 	other := manifest
 	other.SourceMemberID = 2
 	other.Files = slices.Clone(manifest.Files)
-	other.Files[len(other.Files)-1] = manifestFile(MaterialBenchmarkInput, "benchmark-artifacts/tokenizer-class.json", []byte(`{"tokenizer":"other"}`))
+	other.Files[0] = manifestFile(MaterialAgentOverride, "dl/gpuworks-agent-linux-amd64", []byte("another amd64 agent binary"))
 	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, map[uint64]materialManifest{1: manifest, 2: other})
 	if err == nil || materialNotInstalled(err) {
 		t.Fatalf("sources disagree: err=%v materialNotInstalled=%v, want false", err, materialNotInstalled(err))
+	}
+
+	// 9. A manifest that lists a data-class file -> verdict, not pending, even
+	// when the file is not installed.
+	data := manifest
+	data.Files = append(slices.Clone(manifest.Files), manifestFile(MaterialBenchmarkInput, "benchmark-artifacts/tokenizer-class.json", []byte(`{"tokenizer":"pending-test"}`)))
+	err = checkCandidateInstalledMaterialSets(t.Context(), receiver, map[uint64]materialManifest{1: data})
+	if err == nil || materialNotInstalled(err) {
+		t.Fatalf("data-class entry: err=%v materialNotInstalled=%v, want false", err, materialNotInstalled(err))
 	}
 }
 
@@ -327,15 +329,29 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The master key is checked at its consumer path and has no canonical
+	// copy; the agent override is the file whose row is on its way (ADR 0148
+	// decision 1).
+	override := []byte("private agent override")
+	overridePath := filepath.Join(root, "dl", "override-agent")
+	if err := os.MkdirAll(filepath.Dir(overridePath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(overridePath, override, 0600); err != nil {
+		t.Fatal(err)
+	}
 	expected := store.ClusterIdentity{ClusterID: strings.Repeat("a", 32)}
 	key := strings.Repeat("b", 64)
-	digest := materialTestDigest(body)
-	raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{{Class: MaterialMasterSecret, Path: master, SHA256: digest}}}, map[string]string{digest: master}, expected, 11, key)
+	digest := materialTestDigest(override)
+	raw, err := buildMaterialManifest(root, MaterialInventory{Classes: slices.Clone(requiredMaterialClasses), Files: []MaterialFile{
+		{Class: MaterialAgentOverride, Path: overridePath, SHA256: digest, Bytes: int64(len(override))},
+		{Class: MaterialMasterSecret, Path: master, SHA256: materialTestDigest(body), Bytes: int64(len(body))},
+	}}, map[string]string{digest: overridePath}, expected, 11, key)
 	if err != nil {
 		t.Fatal(err)
 	}
 	// Both arrive; only the manifest's row is written so far.
-	for _, data := range [][]byte{body, raw} {
+	for _, data := range [][]byte{override, raw} {
 		if _, err := receiver.receive(t.Context(), materialTestDigest(data), bytes.NewReader(data)); err != nil {
 			t.Fatal(err)
 		}
@@ -353,9 +369,9 @@ func TestAJoinWaitsForAFileWhoseIndexRowIsStillOnItsWay(t *testing.T) {
 	check := func(ctx context.Context) (bool, error) {
 		calls++
 		if calls == 3 {
-			record(body)
+			record(override)
 		}
-		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer); err != nil {
+		if _, err := verifyCandidateReceivedMaterialManifestBytes(ctx, st, receiver, expected, pointer, nil); err != nil {
 			return false, nil // as the proof: "not ready"
 		}
 		return true, nil
