@@ -539,6 +539,8 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 `q` 匹配节点名称、主机名、UUID。`state` 只表示 agent 的连接状态：`online`、`offline`、`connecting`，
 加速卡的问题不改变它。可排序的列为 `name`、`state`、`agent_version`、`gpu_count`、`cpu_cores`、`mem_total`、`created_at`。
 
+节点对象始终返回 `has_gpu`：`true` 表示已有探测清单包含加速卡（包括直通、无驱动或故障卡），`false` 表示最近成功探测确认没有卡，`null` 表示尚未收到探测结果，或空清单来自失败探测。探测失败时保留已有卡的存在事实，连接状态不影响此字段。`gpu_count` 只统计节点自有卡容量，因此可能小于 `gpus` 硬件清单长度。
+
 分页时，节点对象省略 `topology`（拓扑）和 `path_usage`（路径用量），详情见 `GET /api/v1/nodes/{uuid}`。
 分页响应另带两个不受筛选影响的字段：`all` 是全部节点数；`labels` 是全体节点的用户标签，结构为 `[{"key", "values"}]`。
 

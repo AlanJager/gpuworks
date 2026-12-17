@@ -114,6 +114,7 @@ type Node struct {
 	MemTotalGiB    float64 `json:"mem_total_gib"`
 	DiskTotalGiB   float64 `json:"disk_total_gib"`
 	GPUCount       int     `json:"gpu_count"`
+	HasGPU         *bool   `json:"has_gpu"`
 	// GPUProbeError is why the last accelerator probe failed and
 	// GPUProbeFailedAt since when probes have been failing, so a reader
 	// knows the cards shown are as the last successful probe left them and
