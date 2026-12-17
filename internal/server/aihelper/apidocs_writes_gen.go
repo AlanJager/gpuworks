@@ -253,7 +253,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/models/{}/download": "发起公共仓库下载：`storage_id` 选存储（省略为默认存储），本地存储再给 `node_uuid` 或 `node_uuids`，共享存储由一台写入节点下载一次；已经有这个模型的节点或共享存储不重新下载，全部已有时回 200 `{\"status\":\"present\"}`，否则回 202 `{\"status\":\"downloading\"}`",
 
-	"POST /api/v1/models/{}/download/cancel": "取消指定存储的模型下载（`storage_id`，本地存储另带 `node_uuid`）；保留已下载数据以供重试",
+	"POST /api/v1/models/{}/download/cancel": "取消指定存储的模型下载（`storage_id`，本地存储另带 `node_uuid`）；空体、纯空白与 `{}` 均选择默认存储，本地存储仍需 `node_uuid`；保留已下载数据以供重试",
 
 	"POST /api/v1/models/{}/metadata/refresh": "重新拉取模型元数据（config/README/logo）。什么都没读到时按来源站点的回答报错：404 `MODEL_REPO_NOT_FOUND` / `MODEL_REVISION_NOT_FOUND`、403 `MODEL_REPO_ACCESS_DENIED`（`params.host`、`params.repo`、`params.status` 为站点与它的 HTTP 状态码）；站点没有给出关于仓库的回答时 502 `MODEL_METADATA_UNREACHABLE` 或 `MODEL_METADATA_FORBIDDEN`",
 

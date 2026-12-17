@@ -17,7 +17,7 @@ func (a *apiHandlers) cancelModelDownload(w http.ResponseWriter, r *http.Request
 		StorageID uint   `json:"storage_id"`
 		NodeUUID  string `json:"node_uuid"`
 	}
-	if !decodeJSONBody(w, r, &req) {
+	if !decodeJSONBodyAs(w, r, &req, jsonBody{Optional: true}) {
 		return
 	}
 	modelID := parseUint(chi.URLParam(r, "id"))
