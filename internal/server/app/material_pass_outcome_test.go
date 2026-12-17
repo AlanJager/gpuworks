@@ -39,6 +39,7 @@ func TestEveryMaterialPassOutcomeIsDecided(t *testing.T) {
 		passPendingUnreachable:       {unreachable, false},
 		passPendingUndecided:         {fmt.Errorf("grant: %w", dqlitedriver.ErrNoAvailableLeader), false},
 		passPendingMembershipChanged: {materialMembershipChangedDuring("full replication", 1, "https://a.invalid", grown), false},
+		passPendingRewritten:         {fmt.Errorf("persist: %w", &materialLocalDigestMismatch{Class: MaterialMemberIdentity, Path: "/data/cluster-enrollment/server.pem", err: errMaterialTransferDigestMismatch}), false},
 		passMemberAbsent:             {materialMembershipChangedDuring("full replication", 1, "https://a.invalid", members[1:]), true},
 		passCanceled:                 {context.Canceled, true},
 		passVerdict:                  {fmt.Errorf("transfer: %w", errMaterialTransferDigestMismatch), true},
@@ -75,6 +76,7 @@ func TestEveryMaterialPassOutcomeIsDecided(t *testing.T) {
 		{errors.Join(unreachable, rows[passVerdict].err), passVerdict},
 		{fmt.Errorf("pass: %w", errors.Join(rows[passPendingMembershipChanged].err, rows[passMemberAbsent].err)), passMemberAbsent},
 		{emptyJoin{}, passUnclassified},
+		{fmt.Errorf("probe: %w", &materialMemberWithoutOrigin{member: 4}), passPendingUnreachable},
 	} {
 		if got := materialPassOutcomeOf(tc.err); got != tc.want {
 			t.Errorf("%v: outcome %q, want %q", tc.err, got, tc.want)
@@ -93,7 +95,7 @@ func TestAMembershipChangeDuringAPassClosesOnlyAMemberThatLeft(t *testing.T) {
 	peer := store.ClusterTransportMember{ID: 2, EnrollmentOrigin: "https://b.invalid"}
 	joiner := store.ClusterTransportMember{ID: 4, EnrollmentOrigin: "https://d.invalid"}
 	moved := store.ClusterTransportMember{ID: 2, EnrollmentOrigin: "https://moved.invalid"}
-	for _, during := range []string{"full replication", "remote probe", "restart check"} {
+	for _, during := range []string{"full replication", "manifest transfer", "remote probe", "restart check"} {
 		for _, tc := range []struct {
 			name    string
 			current []store.ClusterTransportMember
@@ -114,6 +116,22 @@ func TestAMembershipChangeDuringAPassClosesOnlyAMemberThatLeft(t *testing.T) {
 				t.Errorf("%s, %s: closes=%v, want %v (%v)", during, tc.name, got, tc.closes, err)
 			}
 		}
+	}
+}
+
+// A publication the store refused because the live list no longer matches
+// the peers it verified is the next pass's work; any other refusal keeps
+// its own outcome.
+func TestAPublicationRefusedForAChangedListIsPending(t *testing.T) {
+	if got := materialPassOutcomeOf(materialPublicationFailure(fmt.Errorf("publish: %w", store.ErrMaterialManifestMembershipChanged))); got != passPendingMembershipChanged {
+		t.Errorf("changed list: outcome %q", got)
+	}
+	if got := materialPassOutcomeOf(materialPublicationFailure(store.ErrMaterialManifestNoMajority)); got != passPendingUndecided {
+		t.Errorf("no majority: outcome %q", got)
+	}
+	other := errors.New("material manifest source size differs")
+	if materialPublicationFailure(other) != other || materialPublicationFailure(nil) != nil {
+		t.Error("a publication failure that is not a changed list was rewritten")
 	}
 }
 

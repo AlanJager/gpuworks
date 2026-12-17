@@ -21,12 +21,13 @@ type materialPassOutcome string
 const (
 	// Pending: the next pass repeats the work; the member keeps serving on
 	// its proof, which still runs out on its own.
-	passPendingUnpublished       materialPassOutcome = "pending_unpublished"        // references newer than the publication (decision 1)
+	passPendingUnpublished       materialPassOutcome = "pending_unpublished"        // the publication is of an earlier manifest version (ADR 0148 decision 2)
 	passPendingMember            materialPassOutcome = "pending_member"             // a skipped member has not received the manifest yet (decision 7)
 	passPendingCheckpoint        materialPassOutcome = "pending_checkpoint"         // the database was checkpointing
-	passPendingUnreachable       materialPassOutcome = "pending_unreachable"        // a member did not answer
-	passPendingUndecided         materialPassOutcome = "pending_undecided"          // no leader, too few answers, or a commit of unknown outcome
+	passPendingUnreachable       materialPassOutcome = "pending_unreachable"        // a member did not answer, or has no HTTPS origin yet
+	passPendingUndecided         materialPassOutcome = "pending_undecided"          // no leader, too few answers, a commit of unknown outcome, or a manifest of another version
 	passPendingMembershipChanged materialPassOutcome = "pending_membership_changed" // the member list changed around this member (decision 16)
+	passPendingRewritten         materialPassOutcome = "pending_rewritten"          // a file of this member changed while the pass read it (ADR 0148 decision 3)
 
 	// Closing.
 	passMemberAbsent materialPassOutcome = "member_absent" // this member is gone from the member list
@@ -38,6 +39,7 @@ const (
 // materialPassOutcomes is every outcome, in the order above.
 var materialPassOutcomes = []materialPassOutcome{
 	passPendingUnpublished, passPendingMember, passPendingCheckpoint, passPendingUnreachable, passPendingUndecided, passPendingMembershipChanged,
+	passPendingRewritten,
 	passMemberAbsent, passCanceled, passVerdict, passUnclassified,
 }
 
@@ -45,7 +47,8 @@ var materialPassOutcomes = []materialPassOutcome{
 // An outcome outside the set closes.
 func (o materialPassOutcome) closes() bool {
 	switch o {
-	case passPendingUnpublished, passPendingMember, passPendingCheckpoint, passPendingUnreachable, passPendingUndecided, passPendingMembershipChanged:
+	case passPendingUnpublished, passPendingMember, passPendingCheckpoint, passPendingUnreachable, passPendingUndecided, passPendingMembershipChanged,
+		passPendingRewritten:
 		return false
 	default:
 		return true
@@ -75,16 +78,20 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 	}
 	var pending *materialMemberPending
 	var changed *materialMembershipChanged
+	var noOrigin *materialMemberWithoutOrigin
+	var rewritten *materialLocalDigestMismatch
 	switch {
-	case errors.Is(err, errMaterialInventoryUnpublished):
+	case errors.Is(err, errMaterialInventoryUnpublished), errors.Is(err, errMaterialRestartAlone):
+		// Nothing to compare: an earlier version's publication, or no peer.
 		return passPendingUnpublished
 	case errors.As(err, &pending):
 		return passPendingMember
 	case materialCheckpointContention(err):
 		return passPendingCheckpoint
-	case peerUnreachable(err):
+	case peerUnreachable(err), errors.As(err, &noOrigin):
 		return passPendingUnreachable
-	case store.ReplicationUndecided.Unanswered(err):
+	case store.ReplicationUndecided.Unanswered(err), errors.Is(err, errMaterialManifestVersion):
+		// A manifest of another version is no answer (ADR 0148 decision 2).
 		return passPendingUndecided
 	case errors.As(err, &changed):
 		if changed.selfAbsent {
@@ -93,6 +100,10 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 		return passPendingMembershipChanged
 	case errors.Is(err, context.Canceled):
 		return passCanceled
+	case errors.As(err, &rewritten), errors.Is(err, errMaterialOwnRewritten):
+		// Checked before the verdicts: the mismatch wraps the digest
+		// refusal, which is a verdict about bytes received from a peer.
+		return passPendingRewritten
 	case materialPassVerdict(err):
 		return passVerdict
 	}
@@ -105,8 +116,7 @@ func materialPassOutcomeOf(err error) materialPassOutcome {
 func materialPassVerdict(err error) bool {
 	var refusal *materialMemberRefusal
 	var missing *materialsMissingError
-	var mismatch *materialLocalDigestMismatch
 	var receiver *materialReceiverStatus
-	return errors.As(err, &refusal) || errors.As(err, &missing) || errors.As(err, &mismatch) || errors.As(err, &receiver) ||
+	return errors.As(err, &refusal) || errors.As(err, &missing) || errors.As(err, &receiver) ||
 		errors.Is(err, errMaterialTransferDigestMismatch) || errors.Is(err, errMaterialRestartUnpublishedBytes)
 }

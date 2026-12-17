@@ -744,7 +744,7 @@ In a control-plane cluster a key file the database references becomes a requirem
 
 [Decision record](0095-material-references-bind-through-publication.md) · 2026-12-01
 
-**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) proposed
+**Status** Accepted; step 1 and the addendum (2026-12-03) implemented; addendum (2026-12-04, ADR 0120) accepted with ADR 0120 on 2026-12-05, not yet implemented; addendum (2026-12-05, GWKS-782) accepted by the product owner on 2026-12-06, implemented; addendum (2026-12-07, GWKS-865) accepted, implemented; addendum (2026-12-08, GWKS-893) proposed; decision 12 extended to offline images, catalog packages, benchmark detail and model logos (GWKS-792), implemented; addendum (2026-12-10, GWKS-453) accepted by the product owner on 2026-12-10, implemented; decision 16 addendum on role changes (2026-12-13, GWKS-1137) proposed
 
 ## ADR 0096
 
@@ -1114,6 +1114,14 @@ Store multi-node layouts and PD policies as whole values on a template spec
 
 **Status** Proposed
 
+## ADR 0148
+
+Key files come in two tiers: trust roots (the master key, member identity and transport, SSH host keys, agent overrides) stay in the published manifest and the eligibility proof, a negative finding closes the member, and the bytes of the master key and member identity never leave their member; the data tier (catalog packages, runtime assets, offline images, benchmark input and detail, model logos, batch files) enters neither, and the proof no longer reads the consumers' tables; a member missing bytes takes them from its own canonical copies, then from holders, by the wanted set derived from the replicated database (packages by package digest), a consumer that cannot get them fails only that request with a retryable 503 `MATERIAL_NOT_ON_THIS_MEMBER` (`BENCHMARK_TOKENIZER_UNAVAILABLE` for a benchmark), and the gap is shown as information outside the readiness verdict; a file rewritten during a pass is pending, and the transport policy is a trust root that is not replicated and is guarded by its writer; the proof fetches a missing manifest on the spot; an interrupted receiver answers `MATERIAL_TRANSFER_INTERRUPTED`; narrows ADR 0095 decisions 1–3, 5–8 and 12–17, ADR 0109 decision 17, ADR 0115, ADR 0120 decisions 2.3 and 7.2, and ADR 0137 decision 9 (GWKS-1105, 1107, 1098, 869, 1092, 884, 941, 1094, 741, 1055)
+
+[Decision record](0148-data-materials-degrade-trust-roots-close.md) · 2026-12-10
+
+**Status** Proposed; decisions 1–4 partly implemented (2026-12-14); today no product path writes offline image files; until writers register new data-class files, a new file reaches every member, all online, within at most two full syncs, and within one once they do
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane.
@@ -1304,7 +1312,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: 44dec2713c251c8a6cedbef4eaab306a489fdebef1501ba8e1675dd9efd2ccbb ## ADR 0094 -->
 
-<!-- translation-source-sha256: dd50a908b0c2406f5f3a5b36edcaa96022f7cd1241802f252074090f672b5a2d ## ADR 0095 -->
+<!-- translation-source-sha256: 0b73944a466c81443ccb0235791c054364de57464409362459250c5750140400 ## ADR 0095 -->
 
 <!-- translation-source-sha256: 3f776d4d4de7c7d5b22abd70a5acedeca174ce1ab72f57884cc29b47551b6458 ## ADR 0096 -->
 
@@ -1397,5 +1405,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: 6e227a00c3e7dc1fcda388a1a49112e26f6fb0309ed7288b251c93dcd46d1568 ## ADR 0143 -->
 
 <!-- translation-source-sha256: 316a9f75995b3a6c888f041559558b40ee4232a1b263a9fe736860980cb0c029 ## ADR 0144 -->
+
+<!-- translation-source-sha256: 8678de1ae8911c46931655812fdf681936b69ff3e7e08c360eac2464b28f005e ## ADR 0148 -->
 
 <!-- translation-source-sha256: 006daa8193d4726056097a5f09c6955186ee8c1454d9571cc3bcabdbee10c29e ## Numbering history -->

@@ -239,7 +239,7 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 		m.mu.Unlock()
 		return nil, messages.NewProductError(messages.ErrorDiagnosticsBundleRunning, "a diagnostics collection is already running", map[string]any{"bundle": id})
 	}
-	run := &runningBundle{done: make(chan struct{})}
+	run := &runningBundle{done: make(chan struct{}), written: make(chan struct{})}
 	if inTerm {
 		if m.term == nil {
 			m.mu.Unlock()
@@ -273,7 +273,9 @@ func (m *Manager) beginBundle(req BundleRequest, inTerm bool) (*runningBundle, e
 // written, so a caller that reads the collection ended can start the next
 // one at once (GWKS-1073); the collection stays owned here until its
 // manifest is written, so a reader that finds it running and unowned reads
-// it again to the outcome (Bundle).
+// it again to the outcome (Bundle), and a term that ends meanwhile waits for
+// that write (RunTerm), so the manifest a later start reads is the outcome
+// rather than running.
 func (m *Manager) finishBundle(run *runningBundle, b Bundle, err error) {
 	m.mu.Lock()
 	second := run.finished
@@ -283,9 +285,9 @@ func (m *Manager) finishBundle(run *runningBundle, b Bundle, err error) {
 			m.bundle = nil
 		}
 		if m.finishing == nil {
-			m.finishing = map[string]bool{}
+			m.finishing = map[string]*runningBundle{}
 		}
-		m.finishing[b.ID] = true
+		m.finishing[b.ID] = run
 	}
 	kept := run.kept
 	hook := m.outcomeHook
@@ -317,6 +319,7 @@ func (m *Manager) finishBundle(run *runningBundle, b Bundle, err error) {
 	m.mu.Lock()
 	delete(m.finishing, b.ID)
 	m.mu.Unlock()
+	close(run.written)
 	m.log.Warn("diagnostics collection finished", "bundle", b.ID, "state", b.State, "code", b.Code, "size_bytes", b.SizeBytes, "err", b.Error)
 }
 

@@ -72,8 +72,8 @@ func memberUnavailable(id string, tried int) *Error {
 // ensureLocal brings the bytes of f to this server's disk when they are not
 // there and another member holds them. It reports false when they are not
 // here and cannot be brought: a file no member is known to hold, a single
-// server, or ErrNotHeld, with the number of members tried; any other error
-// is returned.
+// server, or a fetch nothing served (memberdata.FetchFailed), with the
+// number of members it asked; any other error is returned.
 func (s *Service) ensureLocal(ctx context.Context, f File) (here bool, tried int, err error) {
 	path, err := s.filePath(f.ID)
 	if err != nil {
@@ -97,12 +97,10 @@ func (s *Service) ensureLocal(ctx context.Context, f File) (here bool, tried int
 	_ = tmp.Close()
 	defer os.Remove(tmp.Name())
 	if err := s.cfg.Materials.Fetch(ctx, memberdata.Ref{Class: memberdata.ClassBatchFile, Name: f.SHA256, SHA256: f.SHA256, Size: f.Bytes}, tmp.Name()); err != nil {
-		if errors.Is(err, ErrNotHeld) {
-			var notHeld *NotHeldError
-			if errors.As(err, &notHeld) {
-				tried = notHeld.Tried
-			}
-			return false, tried, nil
+		// A fetch nothing served, whatever its holders answered, leaves the
+		// file not here (ADR 0148 decision 8).
+		if memberdata.FetchFailed(err) {
+			return false, memberdata.FetchTried(err), nil
 		}
 		return false, 0, err
 	}

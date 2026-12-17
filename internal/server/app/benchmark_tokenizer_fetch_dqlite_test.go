@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // tiktokenVocabulary is a two-entry tiktoken vocabulary, the format the
@@ -23,9 +24,10 @@ var tiktokenVocabulary = []byte("YQ== 0\nYg== 1\n")
 
 // GWKS-796 on three native members: a tiktoken vocabulary imported on one
 // member was never listed by its material pass (the scan took only .json),
-// so no other member ever received it. Now the pass carries it to every
-// member's artifact directory like a tokenizer.json (ADR 0120 decision 2.2).
-// This test fails on a tree without that decision.
+// so no other member ever received it. Now, once a run names it, every
+// member's full sync brings it to its artifact directory like a
+// tokenizer.json (ADR 0120 decision 2.2, ADR 0148 decisions 1 and 4). This
+// test fails on a tree without that decision.
 func TestNativeAnImportedTiktokenReachesEveryMember(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
 	defer cancel()
@@ -34,31 +36,48 @@ func TestNativeAnImportedTiktokenReachesEveryMember(t *testing.T) {
 		return replicateRequiredMaterials(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], "", true, enrollmentNativeLog())
 	}
 	publishSetupManifests(t, len(f.bundles), pass)
-	name := "tokenizer-" + "0123456789abcdef" + ".tiktoken"
-	dir := filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts")
-	if err := os.MkdirAll(dir, 0o750); err != nil {
+	var members materialSyncMembers
+	imported := benchexec.TokenizerFiles{
+		Dir: filepath.Join(f.bundles[0].dataDir, "benchmark-artifacts"),
+		// As App.keepBenchmarkTokenizer: held before the copy is written.
+		Keep: func(ctx context.Context, digest string, raw []byte) error {
+			f.memberApp(&members, 0).holdOwnMaterialCopy(digest)
+			return keepClusterBenchmarkTokenizer(ctx, f.bundles[0].dataDir, f.stores[0], digest, raw)
+		},
+	}
+	name, err := imported.Store(ctx, tiktokenVocabulary, ".tiktoken")
+	if err != nil {
+		t.Fatalf("import on member 0: %v", err)
+	}
+	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tiktoken", LoadOrigin: "server", TokenizerRef: "artifact://" + name, State: "pending"}
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), tiktokenVocabulary, 0o640); err != nil {
-		t.Fatal(err)
-	}
-	if err := pass(0); err != nil {
-		t.Fatalf("pass of the member the vocabulary was imported on: %v", err)
-	}
-	for i, bundle := range f.bundles {
-		got, err := os.ReadFile(filepath.Join(bundle.dataDir, "benchmark-artifacts", name))
-		if err != nil || !bytes.Equal(got, tiktokenVocabulary) {
-			t.Fatalf("member %d imported tiktoken after the pass: %q %v", i, got, err)
+	everyMember := func() bool {
+		for _, bundle := range f.bundles {
+			got, err := os.ReadFile(filepath.Join(bundle.dataDir, "benchmark-artifacts", name))
+			if err != nil || !bytes.Equal(got, tiktokenVocabulary) {
+				return false
+			}
 		}
+		return true
+	}
+	if f.syncUntil(t, ctx, &members, 3, everyMember) == 0 {
+		for i, bundle := range f.bundles {
+			got, err := os.ReadFile(filepath.Join(bundle.dataDir, "benchmark-artifacts", name))
+			t.Errorf("member %d imported tiktoken after three full syncs: %q %v", i, got, err)
+		}
+		t.FailNow()
 	}
 }
 
 // GWKS-796, ADR 0120 decision 2.3 on three native members: a tokenizer
 // imported on member 0 is recorded as held there at once, and member 1,
 // asked to run with it before any material pass, fetches it from member 0
-// over the enrollment listener and opens its own copy. After a pass made
-// members 1 and 2 holders too, a holder that lost its copy or answers other
-// bytes is skipped for the next one; when no holder answers with the bytes
+// over the enrollment listener and opens its own copy. Once a run names it,
+// every member's full sync puts it into its canonical copies (ADR 0148
+// decisions 1 and 4); a holder that lost its copy or answers other bytes is
+// then skipped for the next one, and when no holder answers with the bytes
 // the run's tokenizer is not found, and nothing is written.
 func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 180*time.Second)
@@ -68,10 +87,13 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 		return replicateRequiredMaterials(ctx, f.bundles[i].dataDir, f.stores[i], f.bundles[i], "", true, enrollmentNativeLog())
 	}
 	publishSetupManifests(t, len(f.bundles), pass)
+	var members materialSyncMembers
 	files := func(i int) benchexec.TokenizerFiles {
 		return benchexec.TokenizerFiles{
 			Dir: filepath.Join(f.bundles[i].dataDir, "benchmark-artifacts"),
+			// As App.keepBenchmarkTokenizer: held before the copy is written.
 			Keep: func(ctx context.Context, digest string, raw []byte) error {
+				f.memberApp(&members, i).holdOwnMaterialCopy(digest)
 				return keepClusterBenchmarkTokenizer(ctx, f.bundles[i].dataDir, f.stores[i], digest, raw)
 			},
 			Fetch: func(ctx context.Context, name string) ([]byte, error) {
@@ -103,19 +125,31 @@ func TestNativeAMemberFetchesATokenizerItHasNotReceived(t *testing.T) {
 		t.Fatalf("member 2 resolving member 0's path = %q, %v", path, err)
 	}
 
-	// Member 0's pass replicates the file; members 1 and 2 hold canonical
-	// copies and receipts name them.
-	if err := pass(0); err != nil {
-		t.Fatalf("pass of member 0 after the import: %v", err)
+	// A run names the file: every member's full sync puts it into its
+	// canonical copies and indexes it.
+	run := store.BenchmarkRun{TenantID: store.DefaultTenantID, Name: "imported tokenizer", LoadOrigin: "server", TokenizerRef: ref, State: "pending"}
+	if _, err := f.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&run, store.BenchmarkConflictStart); err != nil {
+		t.Fatal(err)
 	}
 	digest := tokenizerDigestOf(tiktokenVocabulary)
 	replica := func(i int) string {
 		return filepath.Join(f.bundles[i].dataDir, "material-replicas", digest[:2], digest)
 	}
-	for i := range f.bundles {
-		if _, err := os.Stat(replica(i)); err != nil {
-			t.Fatalf("member %d holds no canonical copy after the pass: %v", i, err)
+	everyCopy := func() bool {
+		for i := range f.bundles {
+			if _, err := os.Stat(replica(i)); err != nil {
+				return false
+			}
 		}
+		return true
+	}
+	if f.syncUntil(t, ctx, &members, 3, everyCopy) == 0 {
+		for i := range f.bundles {
+			if _, err := os.Stat(replica(i)); err != nil {
+				t.Errorf("member %d holds no canonical copy after three full syncs: %v", i, err)
+			}
+		}
+		t.FailNow()
 	}
 	// Member 0 lost its copy: member 2 skips it and fetches from member 1.
 	if err := os.Remove(replica(0)); err != nil {

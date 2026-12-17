@@ -45,11 +45,9 @@ const (
 	proofStagePointers                   candidateProofFailureStage = "pointers"
 	proofStagePointerNotCovered          candidateProofFailureStage = "pointer_not_covered"
 	proofStageReceivedManifest           candidateProofFailureStage = "received_manifest"
-	proofStageConsumerReferences         candidateProofFailureStage = "consumer_references"
 	proofStageInstalledPaths             candidateProofFailureStage = "installed_paths"
 	proofStageRemoteQuorum               candidateProofFailureStage = "remote_quorum"
 	proofStageRecheckReceivedManifest    candidateProofFailureStage = "recheck_received_manifest"
-	proofStageRecheckConsumerReferences  candidateProofFailureStage = "recheck_consumer_references"
 	proofStageClosingGrant               candidateProofFailureStage = "closing_grant"
 	proofStagePointersChangedDuringProof candidateProofFailureStage = "pointers_changed"
 
@@ -72,7 +70,11 @@ func recordCandidateProofStage(ctx context.Context, stage candidateProofFailureS
 		return
 	}
 	class := proofNotReadyClass
-	if cause != nil {
+	if reason := peerUnansweredReasonOf(cause); reason != "" {
+		// A peer's answer that was no verdict, by its reason: holds_no_copy
+		// or serves_no_route.
+		class = reason
+	} else if cause != nil {
 		class = closedMemberErrorClass(cause)
 	}
 	recorder.mu.Lock()
