@@ -291,6 +291,12 @@ func (s *Session) call(ctx context.Context, method string, params any) (json.Raw
 		s.pendMu.Unlock()
 	}()
 
+	if !proto.ReadOnlyRPC(method) {
+		// Marked before it is sent: once sent, the agent may run it, so a
+		// later refusal of the request is not "nothing ran" (ADR 0147
+		// decision 3 B).
+		rpccontext.Sending(ctx, rpccontext.RPCSend)
+	}
 	req := rpcRequest{Method: method, Params: params}
 	if err := s.send(proto.TRPCReq, id, req); err != nil {
 		return nil, err
@@ -370,12 +376,23 @@ func (h *Hub) PushToNode(uuid string, su proto.StateUpdate) error {
 	return s.PushUpdate(su)
 }
 
-// SyncNode re-sends the full desired state to a node (used after big changes).
+// SyncNode re-sends the full desired state to a node (used after big
+// changes). It is for callers that serve no request (the controller, the
+// benchmark executor); a request's handler calls SyncNodeContext.
 func (h *Hub) SyncNode(uuid string) error {
+	return h.SyncNodeContext(context.Background(), uuid)
+}
+
+// SyncNodeContext is SyncNode for a request: the replay changes what the
+// node runs, so it is marked on ctx's write ledger before it is sent, like a
+// node RPC that is not read-only (ADR 0147 decision 3 B). A node without a
+// session is sent nothing and nothing is marked.
+func (h *Hub) SyncNodeContext(ctx context.Context, uuid string) error {
 	s := h.session(uuid)
 	if s == nil {
 		return errors.New("node not connected: " + uuid)
 	}
+	rpccontext.Sending(ctx, rpccontext.RPCSend)
 	return s.pushInitialState()
 }
 

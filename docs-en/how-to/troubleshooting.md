@@ -205,7 +205,7 @@ Once fixed, confirm the node appears on the Compute Nodes page and is online. If
 
 ## A Control-Plane Cluster Member Refuses Requests
 
-**Symptom**: requests sent through one member get 503 with the body `member business service is not ready`.
+**Symptom**: requests sent through one member get 503 whose body has `code` `CLUSTER_MEMBER_NOT_READY` (`error` `member business service is not ready`).
 
 **How to confirm**: read the code in the response header `X-Gpuworks-Refusal` (meanings in [Control-Plane Cluster Behaviour and Limits](../explanation/control-plane-cluster.md#故障时的行为)), then look in that member's server log for why it closed its business (`<install-dir>` is that member's installation directory):
 
@@ -1671,7 +1671,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 5063b7bd23f4b8a1300866f0a58f968b44a51dc23d1a3535012132ec037571e2 ## Slurm Node Does Not Join or Does Not Come Online -->
 
-<!-- translation-source-sha256: 824f18757e22f14fa2eae4718604b9d9ff8a45756845fd5e5085f8c7d21dcf19 ## A Control-Plane Cluster Member Refuses Requests -->
+<!-- translation-source-sha256: faa23174646a6a16e1ef46e39aa0807422eca3a219c82a2e3a71043ffe24da1d ## A Control-Plane Cluster Member Refuses Requests -->
 
 <!-- translation-source-sha256: fc8263c67b6c2225a36d30fbd133f1a560cc7ba87dbb0da987cb34f48aef0e05 ## Automatic Recovery After a Node Disconnects -->
 

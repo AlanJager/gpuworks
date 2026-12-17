@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -53,6 +54,12 @@ func pointsOf(db *gorm.DB, runID uint) *gorm.DB {
 // A run whose State the caller already set is a recorded run (a fixture, a
 // restored row): it is inserted as it is, neither admitted nor queued.
 func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+	return t.CreateBenchmarkRunContext(context.Background(), run, policy)
+}
+
+// CreateBenchmarkRunContext is CreateBenchmarkRun on ctx: a request's write
+// reaches its write ledger (ADR 0147 decision 3 B).
+func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
 	if !policy.Valid() {
 		return nil, fmt.Errorf("unknown benchmark conflict policy %q", policy)
 	}
@@ -70,7 +77,7 @@ func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConf
 		// What a transaction that did not commit decided, and the id its
 		// insert took, belong to it.
 		*run = given
-		err = t.s.db.Transaction(func(tx *gorm.DB) error {
+		err = t.s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 			if err := requirePriorityClass(tx, run.PriorityClass); err != nil {
 				return err
 			}
