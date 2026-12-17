@@ -226,6 +226,15 @@ Compared with `fp8-pico-nvidia-gb10-tp4` (the default profile):
 - Prefill is somewhat slower.
 - It has 32 request slots, against pico's 126.
 
+**KV capacity and long context**: the KV pool holds about 13.4 million tokens (11.34 GiB a rank, 104,732 pages, reported as `flare_total_kv_tokens`). The 32 request slots share it, and each request can run to 1M tokens. By capacity, that is about 12 sessions near 1M at once, or 32 sessions of about 400K tokens each. Of pico Wave 12's 126 slots, only one reaches 1M and the rest stop at 64K each; its session store is at most 12 GiB a rank, plus a disk spill tier.
+
+So:
+
+- For tens to over a hundred streams of up to a few tens of thousands of tokens each, use pico.
+- When several 100K–1M sessions (long documents, large codebases, long agent runs) run at the same time, use this profile.
+
+These are capacities worked out from both engines' startup logs and metrics; concurrent long-context runs were not measured.
+
 Image understanding works: a picture of about 400 tokens gets its first token in about 1.4 s end to end.
 
 ## DGX Spark (GB10) × 2
