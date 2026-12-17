@@ -247,7 +247,19 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 	if len(after.Pending) != 0 {
 		t.Fatalf("the restored member waits for %v", after.Pending)
 	}
+	// The restore writes a new cluster generation into the enrollment
+	// configuration (ADR 0137 decision 11), so that file is checked field by
+	// field below rather than by the backed-up digest.
+	enrollmentConfig := filepath.Join(cfg.DataDir, enrollmentDirectory, "config.json")
 	for _, file := range before.Files {
+		if file.Path == enrollmentConfig {
+			if !slices.ContainsFunc(after.Files, func(restored MaterialFile) bool {
+				return restored.Class == file.Class && restored.Path == file.Path
+			}) {
+				t.Errorf("after the restore %s material %s is not there", file.Class, file.Path)
+			}
+			continue
+		}
 		rebuilt := slices.ContainsFunc(clusterBackupMaterialCases[MaterialMemberIdentity], func(c clusterBackupMaterialCase) bool {
 			return c.restoreRebuilds && strings.HasPrefix(file.Path, filepath.Join(cfg.DataDir, filepath.Dir(filepath.FromSlash(c.path)))+string(filepath.Separator))
 		})
@@ -268,6 +280,8 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 		}
 	}
 
+	requireRestoredEnrollment(ctx, t, cfg.DataDir+".before-restore", cfg.DataDir, reopened)
+
 	signer, token := adminSession(t, reopened)
 	router := api.Router(api.Deps{Store: reopened, AuthSigner: signer, Benchmarks: api.BenchmarkHooks{ArtifactDir: filepath.Join(cfg.DataDir, "benchmark-artifacts")}})
 	request := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/benchmarks/%d/points/1/detail", seeded.runID), nil)
@@ -283,5 +297,33 @@ func TestClusterRestorePutsEveryMaterialAtItsPath(t *testing.T) {
 	}
 	if pin, ok := pins.Get(seeded.sshEndpoint); !ok || pin != seeded.sshPin {
 		t.Fatalf("SSH host pin after the restore = %q, %v", pin, ok)
+	}
+}
+
+// requireRestoredEnrollment checks the one member-identity file a restore
+// rewrites on purpose: the enrollment configuration carries the new cluster
+// generation the restore wrote into the database (ADR 0137 decision 11), and
+// every other field is the backed-up member's, whichever data directory the
+// restore went into.
+func requireRestoredEnrollment(ctx context.Context, t *testing.T, backedUpDir, restoredDir string, restored *store.Store) {
+	t.Helper()
+	want, ok, err := readStatusEnrollment(backedUpDir)
+	if err != nil || !ok {
+		t.Fatalf("the backed-up enrollment configuration = %v, %v", ok, err)
+	}
+	got, ok, err := readStatusEnrollment(restoredDir)
+	if err != nil || !ok {
+		t.Fatalf("the restored enrollment configuration = %v, %v", ok, err)
+	}
+	generation, err := restored.ClusterGeneration(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Generation <= want.Generation || got.Generation != generation {
+		t.Fatalf("restored enrollment generation = %d, want above the backed-up %d and equal to the database's %d", got.Generation, want.Generation, generation)
+	}
+	got.Generation = want.Generation
+	if got != want {
+		t.Fatalf("restored enrollment configuration = %+v, want the backed-up %+v apart from the generation", got, want)
 	}
 }
